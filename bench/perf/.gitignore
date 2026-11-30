@@ -1,4 +1,0 @@
-# 采样原始输出仅保留在本地；公开仓库只保留 runner、fixtures 和报告摘要。
-out/
-run/
-*.log
