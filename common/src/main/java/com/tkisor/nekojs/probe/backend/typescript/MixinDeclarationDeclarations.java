@@ -14,7 +14,7 @@ final class MixinDeclarationDeclarations {
     static String render(Collection<Class<?>> classes, Collection<String> warnings) {
         var targets = new TreeMap<String, TreeSet<String>>();
         for (Class<?> target : classes) {
-            if (target.isArray() || target.isPrimitive()) continue;
+            if (target.isArray() || target.isPrimitive() || isExcludedJdkTarget(target)) continue;
             var selectors = new TreeSet<String>();
             try {
                 // Declared methods only: inherited selectors cannot be injected into this class.
@@ -68,5 +68,18 @@ final class MixinDeclarationDeclarations {
                   };
                 }
                 """).toString();
+    }
+
+    /**
+     * Mixin runtimes cannot transform JDK bootstrap or platform classes, and reflecting their
+     * private or package-private declared methods couples declarations to JDK patch releases.
+     */
+    private static boolean isExcludedJdkTarget(Class<?> target) {
+        String name = target.getName();
+        return name.startsWith("java.")
+                || name.startsWith("javax.")
+                || name.startsWith("jdk.")
+                || name.startsWith("sun.")
+                || name.startsWith("com.sun.");
     }
 }

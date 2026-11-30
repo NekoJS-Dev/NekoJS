@@ -163,8 +163,7 @@ class ProbeOutputCompatibilityTest {
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
                 String rel = dir.relativize(file).toString().replace('\\', '/');
-                String content = ProbeGoldenSupport.legacyExpectedContent(rel, Files.readString(file, StandardCharsets.UTF_8));
-                files.put(rel, normalize(content));
+                files.put(rel, normalize(Files.readString(file, StandardCharsets.UTF_8)));
                 return FileVisitResult.CONTINUE;
             }
         });
