@@ -28,10 +28,10 @@ public final class NekoJSFabricClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        // Keep the local utility off /nekojs so it cannot shadow the server command tree.
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
-                dispatcher.register(ClientCommands.literal("nekojs")
-                        .then(ClientCommands.literal("browse")
-                                .executes(context -> BrowseCommand.open()))));
+                dispatcher.register(ClientCommands.literal("nekojs-browse")
+                        .executes(context -> BrowseCommand.open())));
         LOGGER.info("NekoJS fabric client entrypoint reached.");
         registerScriptEntityRenderers();
         Runnable refreshPackResources = com.tkisor.nekojs.fabric.resource.FabricClientPackResources.register(

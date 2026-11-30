@@ -5,7 +5,7 @@
 <a id="wiki-section-1"></a>
 # 命令
 
-所有 NekoJS 命令都以 `/nekojs` 开头。除了 `/nekojs browse`，其他命令都需要管理员权限（单人游戏里打开作弊即可）。
+服务端命令都以 `/nekojs` 开头。Fabric 的本地浏览命令使用独立的 `/nekojs-browse`，避免遮蔽服务端命令；NeoForge 仍使用 `/nekojs browse`。除浏览命令外，其他命令都需要管理员权限（单人游戏里打开作弊即可）。
 
 <a id="wiki-section-2"></a>
 ## 常用命令
@@ -19,7 +19,7 @@
 | `/nekojs view_all_errors` | 查看完整的错误列表 |
 | `/nekojs probe` | 生成代码补全用的类型声明 |
 | `/nekojs hand` | 查看手上物品的 ID、组件和标签，可点击复制 |
-| `/nekojs browse` | 在文件管理器里打开 `nekojs` 文件夹 |
+| Fabric: `/nekojs-browse`；NeoForge: `/nekojs browse` | 在文件管理器里打开 `nekojs` 文件夹 |
 
 <a id="wiki-section-3"></a>
 ## 重新加载脚本

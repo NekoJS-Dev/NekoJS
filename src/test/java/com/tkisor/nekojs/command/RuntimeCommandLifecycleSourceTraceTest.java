@@ -167,4 +167,14 @@ class RuntimeCommandLifecycleSourceTraceTest {
         assertTrue(argument.contains("implements ArgumentType<String>"),
                 "the shared AddressArgument must stay brigadier-only so every node compiles it");
     }
+
+    @Test
+    void fabricClientBrowseRootDoesNotShadowServerCommands() {
+        Path root = repoRoot();
+        String client = read(root.resolve("src/fabric/java/com/tkisor/nekojs/fabric/NekoJSFabricClient.java"));
+
+        assertTrue(client.contains("ClientCommands.literal(\"nekojs-browse\")"));
+        assertFalse(client.contains("ClientCommands.literal(\"nekojs\")"),
+                "client-only commands must not claim the server command root");
+    }
 }
