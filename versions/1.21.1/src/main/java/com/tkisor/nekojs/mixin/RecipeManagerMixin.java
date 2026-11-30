@@ -29,6 +29,7 @@ import graal.graalvm.polyglot.PolyglotException;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import com.tkisor.nekojs.core.stage.gate.StageRegistryAccess.RecipeDescriptor;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -145,6 +146,8 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
                     nekojs$syncCommittedRecipes(server);
                     replaySucceeded = InlineRecipeStageRegistry.withDraft(draft,
                             () -> nekojs$runAfterRecipes(eventJS, true));
+                    // Candidate errors are already published before finishPublishedPlans() runs afterCommit().
+                    nekojs$broadcastReloadStatus(server);
                 } finally {
                     nekojs$recordScriptReplay(replaySucceeded);
                 }
@@ -284,18 +287,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
             nekojs$refreshInlineRecipeStages();
 
             com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.SERVER).debug("Script execution completed, total recipes: {}", this.byName.size());
-            if (ServerLifecycleHooks.getCurrentServer() != null) {
-                List<ServerPlayer> players = ServerLifecycleHooks.getCurrentServer().getPlayerList().getPlayers();
-                players.forEach(player -> {
-                    if (player.hasPermissions(2)) {
-                        if (!ScriptErrorReporter.hasErrors()) {
-                            player.sendSystemMessage(NekoErrorUIHelper.getSuccessComponent());
-                        } else {
-                            player.sendSystemMessage(NekoErrorUIHelper.getErrorComponent(ScriptErrorReporter.errorCount()));
-                        }
-                    }
-                });
-            }
+            nekojs$broadcastReloadStatus(null);
             replaySucceeded = successful[0];
             return replaySucceeded;
         } catch (Throwable t) {
@@ -415,6 +407,20 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
             com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.SERVER).error("afterRecipes lifecycle phase crashed", e);
         }
         return successful;
+    }
+
+    @Unique
+    private void nekojs$broadcastReloadStatus(MinecraftServer server) {
+        MinecraftServer target = server != null && server.getPlayerList() != null ? server : nekojs$currentServer();
+        if (target == null) return;
+        Component message = !ScriptErrorReporter.hasErrors()
+                ? NekoErrorUIHelper.getSuccessComponent()
+                : NekoErrorUIHelper.getErrorComponent(ScriptErrorReporter.errorCount());
+        target.getPlayerList().getPlayers().forEach(player -> {
+            if (player.hasPermissions(2)) {
+                player.sendSystemMessage(message);
+            }
+        });
     }
 
     @Unique

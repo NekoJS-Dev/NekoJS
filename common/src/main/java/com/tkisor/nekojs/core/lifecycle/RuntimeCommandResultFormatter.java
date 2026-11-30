@@ -87,12 +87,39 @@ public final class RuntimeCommandResultFormatter {
     }
 
     /**
-     * User-facing error text: the message only. The exception class name stays in logs
-     * (callers log the throwable); a null/blank message falls back to the simple class name
-     * so the failure line never ends up with an empty reason.
+     * User-facing error text: the first non-blank line of the message only (never embedded stack frames).
+     * The exception class name and full stack trace stay in logs (callers log the throwable); a null/blank
+     * message falls back to the simple class name so the failure line never ends up with an empty reason.
      */
     static String errorMessage(Throwable error) {
         String message = error.getMessage();
-        return message == null || message.isBlank() ? error.getClass().getSimpleName() : message;
+        if (message == null || message.isBlank()) {
+            return error.getClass().getSimpleName();
+        }
+        int lineBreak = indexOfLineBreak(message);
+        if (lineBreak < 0) {
+            return message;
+        }
+        String firstLine = message.substring(0, lineBreak).trim();
+        if (!firstLine.isEmpty()) {
+            return firstLine;
+        }
+        for (String line : message.split("\\R")) {
+            String trimmed = line.trim();
+            if (!trimmed.isEmpty()) {
+                return trimmed;
+            }
+        }
+        return error.getClass().getSimpleName();
+    }
+
+    private static int indexOfLineBreak(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\n' || c == '\r') {
+                return i;
+            }
+        }
+        return -1;
     }
 }

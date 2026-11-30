@@ -33,6 +33,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -639,6 +640,24 @@ class NekoModuleIdentityLifecycleTest {
         assertTrue(staged.sourceColumn() > 0
                         && staged.sourceColumn() <= "throw new Error('jsx-rewrite-boom');".length(),
                 staged.detail());
+    }
+
+    @Test
+    void esmImportingFailingCjsChildPreservesChildDiagnosticAcrossNativeImport() throws Exception {
+        Path dir = paths.serverScripts().resolve("src");
+        Files.writeString(dir.resolve("esm-cjs-child.js"), "const x = 1;\nthrow new Error('child-cjs-boom');\n");
+        Files.writeString(dir.resolve("esm-cjs-entry.js"), "import './esm-cjs-child.js';\nconsole.log('unreachable');\n");
+
+        Throwable failure = assertThrows(java.util.concurrent.CompletionException.class,
+                () -> host.loadEntryAsync("./server_scripts/src/esm-cjs-entry.js").join());
+
+        NekoModuleError staged = NekoModulePipelinePrepareTest.assertStaged(
+                failure, NekoModuleError.Stage.EXECUTE, NekoModuleError.OWNER_EXECUTION);
+        assertEquals("server_scripts/src/esm-cjs-child.js", staged.sourcePath().replace('\\', '/'));
+        assertEquals(2, staged.sourceLine(), staged.detail());
+        assertTrue(String.valueOf(staged.getMessage()).contains("child-cjs-boom"), staged.detail());
+        assertFalse(String.valueOf(staged.getMessage()).contains("NekoModuleError.execute"), staged.detail());
+        assertFalse(String.valueOf(staged.getMessage()).contains("__neko_error_text"), staged.detail());
     }
 
     private static Value asValue(Object exports) {

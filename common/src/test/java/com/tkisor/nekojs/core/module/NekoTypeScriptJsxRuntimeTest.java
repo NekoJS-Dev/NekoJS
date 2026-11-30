@@ -551,14 +551,12 @@ class NekoTypeScriptJsxRuntimeTest {
         NekoModuleError staged = NekoModulePipelinePrepareTest.assertStaged(
                 failure, NekoModuleError.Stage.EXECUTE, NekoModuleError.OWNER_EXECUTION);
         assertTrue(String.valueOf(staged.getMessage()).contains("dynamic-child-boom"), String.valueOf(staged));
-        // Known limitation: a literal dynamic import of a failing CommonJS child loses the child's module
-        // identity when the promise crosses back to the host, so the failure is attributed to the
-        // importing entry with no invented location. The synchronous interop path above does preserve
-        // the child identity.
-        assertEquals("server_scripts/src/dynamic-boom-entry.ts", staged.sourcePath().replace('\\', '/'),
+        assertEquals("server_scripts/src/dynamic-boom-child.ts", staged.sourcePath().replace('\\', '/'),
                 staged.detail());
-        assertEquals(-1, staged.sourceLine(),
-                "no authored location is available, so none may be invented: " + staged.detail());
+        assertEquals(2, staged.sourceLine(),
+                "the dynamic import of a failing CommonJS child must preserve the child's authored throw line: "
+                        + staged.detail());
+        assertTrue(staged.sourceColumn() > 0, staged.detail());
     }
 
     @Test

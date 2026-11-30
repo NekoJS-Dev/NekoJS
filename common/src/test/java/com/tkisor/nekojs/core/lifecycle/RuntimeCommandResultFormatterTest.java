@@ -86,6 +86,19 @@ class RuntimeCommandResultFormatterTest {
     }
 
     @Test
+    void multiLineErrorMessagesAreTrimmedToFirstLineWithoutStackFrames() {
+        var report = new ReloadFailureReport(
+                ScriptType.SERVER, 14, ReloadPhase.EXECUTION, "server/src/main.js",
+                "ScriptManager[server]", "script-execution",
+                new RuntimeException("[NEKO-4090] Unknown or unavailable installed hook\n    at com.tkisor.nekojs.Foo.bar (Foo.java:10)"));
+
+        String line = RuntimeCommandResultFormatter.reloadFailure(report, false);
+        assertTrue(line.contains("error=[NEKO-4090] Unknown or unavailable installed hook;"));
+        assertFalse(line.contains("\n"));
+        assertFalse(line.contains("at com.tkisor.nekojs.Foo.bar"));
+    }
+
+    @Test
     void testRunKeepsExecutionAndAssertionOutcomesSeparate() {
         var caughtFailure = new NekoRuntimeRoot.TestRunResult(true, true,
                 new com.tkisor.nekojs.api.testing.TestRunReport(true, true, 2, 1));

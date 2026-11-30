@@ -309,16 +309,29 @@ public final class NekoScriptModuleLoaderHost {
 
     @CalledByDynamicCode
     public Object nativeImport(String parentPath, String specifier) throws IOException {
-        NekoResolvedModule resolved = resolveChild(parentPath, specifier);
-        recordDependency(parentPath, resolved);
-        return loadResolved(resolved);
+        boundaryFailure.remove();
+        try {
+            NekoResolvedModule resolved = resolveChild(parentPath, specifier);
+            recordDependency(parentPath, resolved);
+            return loadResolved(resolved);
+        } catch (NekoModuleError staged) {
+            // Preserve the child module's staged diagnostic across the GraalJS ESM promise boundary.
+            boundaryFailure.set(staged);
+            throw staged;
+        }
     }
 
     @CalledByDynamicCode
     public CompletableFuture<?> nativeImportAsync(String parentPath, String specifier) throws IOException {
-        NekoResolvedModule resolved = resolveChild(parentPath, specifier);
-        recordDependency(parentPath, resolved);
-        return loadResolvedAsync(resolved);
+        boundaryFailure.remove();
+        try {
+            NekoResolvedModule resolved = resolveChild(parentPath, specifier);
+            recordDependency(parentPath, resolved);
+            return loadResolvedAsync(resolved);
+        } catch (NekoModuleError staged) {
+            boundaryFailure.set(staged);
+            throw staged;
+        }
     }
 
     @CalledByDynamicCode
