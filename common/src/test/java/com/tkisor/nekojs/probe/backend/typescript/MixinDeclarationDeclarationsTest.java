@@ -84,4 +84,18 @@ class MixinDeclarationDeclarationsTest {
                 Mixin.target("unscanned.Target", async target => {});
                 """.formatted(Target.class.getName()));
     }
+
+    @Test void omitsJdkRuntimeClassesFromSuggestedTargets() {
+        var warnings = new ArrayList<String>();
+        String text = MixinDeclarationDeclarations.render(List.of(
+                String.class,
+                java.lang.invoke.VarHandle.AccessMode.class,
+                javax.security.auth.Subject.class,
+                Target.class), warnings);
+        assertTrue(warnings.isEmpty(), warnings::toString);
+        assertTrue(text.contains('"' + Target.class.getName() + '"'), text);
+        assertFalse(text.contains("\"java.lang.String\""), text);
+        assertFalse(text.contains("\"java.lang.invoke.VarHandle$AccessMode\""), text);
+        assertFalse(text.contains("\"javax.security.auth.Subject\""), text);
+    }
 }
