@@ -1,0 +1,21 @@
+<!-- arch-grower：本文件由 .arch/records.json 生成，请勿手改；用 arch verify / open / rescope / legacy 等命令维护 -->
+# 待办项 (Open Items)
+
+## 未关闭
+
+- [OI-01] Fabric feature parity & release inclusion: Fabric currently lacks FluidBuilder, dynamic registry adapter, villager trade mutation, JSX client UI host, ClientRenderEvents, MixinWorkspace startup prep, SpecCoverageProcessor wiring, and is excluded from release JAR packaging.
+  - 作用域：platform_version_tree · 待决策 · 用户处理 · 登记：2026-11-30
+- [OI-02] Unwired script-layer recipe schema API: RecipeTypeDefinitionStorage.replaceScript is documented as the highest-precedence layer (event.registerSchema), but has no production caller in inspected sources.
+  - 作用域：events_gameplay_recipes · 调研 · 代理处理 · 登记：2026-11-30
+- [OI-03] ProbeOutputCommitter atomicity & AI index coverage: ProbeOutputCommitter updates files in place (not directory-atomic despite stale Javadoc), and the AI authoring member index covers TypeScript declarations only (not Python .pyi).
+  - 作用域：probe_authoring_gates · 待决策 · 用户处理 · 登记：2026-11-30
+- [OI-04] UI Inspector pixel capture: JsxHostAdapter.inspect currently returns viewport metadata (neoforge-viewport-meta) without wired pixel screenshot capture.
+  - 作用域：client_ui_rendering · 调研 · 代理处理 · 登记：2026-11-30
+- [OI-05] Stale docs/comments & CI wiring checks: settings.gradle.kts still mentions zero Graal imports in api.*, NekoPluginExtensionProvider Javadoc says 14 points (manifest has 15), CommonStableEvents Javadoc says 80 events/8 groups (actual 88/9), and root CI omits addons/nekujs.
+  - 作用域：probe_authoring_gates · 调研 · 代理处理 · 登记：2026-11-30
+- [OI-06] 1.21.1 vs 26.x parity gaps from Track C: 1.21.1 TagEventJS constructor omits BuilderTags.flushInto(), 1.21.1 ModificationDomainOwner lacks block modifications/sync, and 1.21.1 NekoJSClient omits PostEffectDomainOwner.applyInitialPlan().
+  - 作用域：events_gameplay_recipes · 调研 · 代理处理 · 登记：2026-11-30
+- [OI-07] Additional Fabric parity gaps from Track C: Fabric lacks TagEventJS/TagLoaderMixin, PostEffect implementation, binary NBT I/O codec (NBT_BINARY_IO capability), and several NeoForge type adapters (sized ingredient/fluid, JsonObject, Fireworks).
+  - 作用域：platform_version_tree · 待决策 · 用户处理 · 登记：2026-11-30
+- [OI-08] Managed surface & capability resolver caveats: JsApiSurfaceResolver does not read ApiContribution.scriptTypes and initializes empty moduleExports; CapabilityResolver ignores provider priority and rejects MULTIPLE eligible providers.
+  - 作用域：plugin_runtime · 调研 · 代理处理 · 登记：2026-11-30

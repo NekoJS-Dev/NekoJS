@@ -1,0 +1,53 @@
+<!-- arch-grower：本文件由 .arch/records.json 生成，请勿手改；用 arch verify / open / rescope / legacy 等命令维护 -->
+# 已验证现实事实与硬约束 (Ground Truth)
+
+## 作用域 · global
+
+- [GT-01] common/ (including com.tkisor.nekojs.api.*) has zero Minecraft or mod-loader dependencies while explicitly allowing Graal imports. -> 架构约束：Never import net.minecraft, net.minecraftforge, net.neoforged, net.fabricmc, or com.mojang in common/; verified by :common:checkCommonIsolation, guardLint, and CommonIsolationPrefixAgreementTest.
+  - 来源：common/build.gradle#L154-L201 · 日期：2026-11-30
+
+## 作用域 · core_hub
+
+- [GT-02] NekoRuntimeRoot is the sole runtime owner with no static global getter; ordinary reload switches script generations without rebuilding NekoPluginRuntime. -> 架构约束：Keep root-owned resources (PluginRuntime, shared Engine, module cache, state stores) separate from generation-owned Contexts/listeners; route SERVER/CLIENT/TEST reloads through transactional candidate preflight and owner-thread commit.
+  - 来源：common/src/main/java/com/tkisor/nekojs/core/lifecycle/NekoRuntimeRoot.java · 日期：2026-11-30
+
+## 作用域 · plugin_runtime
+
+- [GT-03] NekoBuiltinPointsPlugin registers 15 built-in Extension Points collected in Kahn topological order before sealing NekoPluginRuntime. -> 架构约束：Every new collection hook on NekoJSPlugin must pair with a Point in NekoBuiltinPointsPlugin and pass PluginHookPairingTest; direct lifecycle hooks remain separate from collection channels.
+  - 来源：common/src/main/java/com/tkisor/nekojs/core/plugin/NekoBuiltinPointsPlugin.java · 日期：2026-11-30
+- [GT-09] Managed API contributions via registerApiSurface must match the owning plugin's verified contract and identity; NekoScriptCatalog is a read-only observation snapshot, not the normative contract. -> 架构约束：Validate symbol/type closure and legacy-global collisions in JsApiSurfaceResolver before freezing per-environment registries; never treat catalog snapshots as mutable runtime truth.
+  - 来源：common/src/main/java/com/tkisor/nekojs/api/surface/ApiContributionRegistry.java · 日期：2026-11-30
+
+## 作用域 · script_engine_sandbox
+
+- [GT-04] NekoSharedHostAccess uses HostAccess.ALL for semi-trusted scripts; ClassFilter only gates class lookup, and SandboxPolicy protects nekojs/config/ and gameDir write bounds. -> 架构约束：Never treat ClassFilter as an object-capability sandbox; preserve SandboxPolicy write bans on nekojs/config/ and keep virtual/prepared module sources read-only.
+  - 来源：common/src/main/java/com/tkisor/nekojs/core/NekoSharedHostAccess.java · 日期：2026-11-30
+
+## 作用域 · platform_version_tree
+
+- [GT-05] Stonecutter 0.9.7 builds 5 nodes (NeoForge 1.21.1/26.1.2/26.2.0 and Fabric 26.1.2/26.2.0) from one tree, with src/fabric raw and versions/<node> taking override precedence. -> 架构约束：Use IPlatform and ServiceLoader compat facades (McPlatformCompat/McClientCompat/McVersionCompat) or node overrides instead of inline version guards; never load McClientCompat on a dedicated server.
+  - 来源：settings.gradle.kts#L28-L45 · 日期：2026-11-30
+
+## 作用域 · events_gameplay_recipes
+
+- [GT-06] EventGroups freeze after bootstrap and publish stable (88 events across 9 groups) and versioned views over the same underlying bus; RecipeManagerMixin replays script edits from cached raw JSON. -> 架构约束：Keep event groups out of automatic globals (import via nekojs:event/stable or nekojs:event/versioned), keep filtering distinct from native cancellation, and always replay recipes from immutable source JSON copies.
+  - 来源：common/src/main/java/com/tkisor/nekojs/api/event/EventPublication.java · 日期：2026-11-30
+- [GT-10] Item/block modifications and client post-effects are collected as inert generation-scoped declarations, preflighted without side effects, and applied from NekoJS-owned baselines at commit. -> 架构约束：Never mutate live items, blocks, or shader managers during collection or preflight; restore only NekoJS-owned baselines before applying the committed declaration sequence.
+  - 来源：common/src/main/java/com/tkisor/nekojs/core/modification/ModificationCandidatePlan.java · 日期：2026-11-30
+
+## 作用域 · client_ui_rendering
+
+- [GT-07] JSX client screens belong to a CLIENT script generation; candidate roots stay hidden until commit, host-tree updates are transactional, and textures are capped at 16 MiB / 8192px / 16M pixels. -> 架构约束：Run UI mutations and texture uploads only on the client owner thread (or explicit enqueue); never expose uncommitted candidate screens or live guest handles through UiInspector.
+  - 来源：src/main/java/com/tkisor/nekojs/client/ui/JsxHostAdapter.java · 日期：2026-11-30
+
+## 作用域 · sync_persistence_mixin
+
+- [GT-08] PackSyncClient verifies hashes, trust signatures, counts, and byte limits before staging synced packs; PDataSyncService maintains a revisioned read-only client mirror; NbtFileStore and StagePersistence fail closed. -> 架构约束：Never bypass pack trust/rollback staging, never accept stale PData revisions, and never silently treat corrupt persistence files or failed atomic writes as empty defaults.
+  - 来源：common/src/main/java/com/tkisor/nekojs/core/pack/sync/PackSyncClient.java · 日期：2026-11-30
+- [GT-12] ClientData sync is strictly S2C (key <= 256 chars, JSON <= 32,768 chars, last-write-wins, JsonNull occupies key slot) and updates common ClientDataStore.SHARED on the client main thread. -> 架构约束：Keep ClientData storage and read bindings in common/ free of Minecraft types; drop malformed JSON without throwing across the network thread and clear state on world exit.
+  - 来源：common/src/main/java/com/tkisor/nekojs/wrapper/clientdata/ClientDataStore.java · 日期：2026-11-30
+
+## 作用域 · registry_content_resources
+
+- [GT-11] CapabilityResolver enforces a single eligible provider per environment (zero -> unavailable, >1 -> failure); portable NbtValue excludes native Minecraft types and long arrays with finite floats/doubles and homogeneous lists. -> 架构约束：Validate environment containment and provider uniqueness before activating capabilities; bound native NBT binary codecs with NbtBinaryLimits.
+  - 来源：common/src/main/java/com/tkisor/nekojs/api/capability/CapabilityResolver.java · 日期：2026-11-30

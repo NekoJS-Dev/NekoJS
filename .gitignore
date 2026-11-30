@@ -20,6 +20,8 @@ logs/
 .idea/
 *.iml
 .vscode/
+.eclipse/
+**/.eclipse/
 
 # Python gate 工具缓存
 __pycache__/

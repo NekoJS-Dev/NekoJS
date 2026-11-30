@@ -1,0 +1,357 @@
+{
+  "locale": "zh-CN",
+  "title": "NekoJS 架构全景图",
+  "seed": "NekoJS：基于 GraalJS 的多版本、多加载器 Minecraft 脚本平台，具备事务化脚本重载、基于扩展点的插件运行时以及严格隔离的引擎与平台边界。",
+  "nodes": {
+    "core_hub": {
+      "label": "运行时核心与生命周期中枢",
+      "spec": "单一运行时所有权根（NekoRuntimeRoot）与启动编排器（NekoRuntimeAssembly），统一持有共享 Graal 引擎、各脚本类型 ScriptManager、事务化候选重载以及内存级全局/跨类型共享状态。"
+    },
+    "core_hub_in": {
+      "label": "启动编排 (NekoRuntimeAssembly)",
+      "spec": "按固定顺序编排进程启动：引导 NekoPluginRuntime、解析编译器与 Probe 配置、挂载加载器钩子、构建共享引擎与模块缓存、构造 NekoRuntimeRoot、执行 STARTUP 脚本并初始化 AI 辅助模块。"
+    },
+    "core_hub_core": {
+      "label": "运行时所有权根 (NekoRuntimeRoot)",
+      "spec": "唯一运行时所有权实体，仅由加载器入口及指令/重载/关闭边界持有（不提供全局单例访问）。将根级资源（插件运行时、共享引擎、模块缓存、状态存储）与代数级脚本上下文严格隔离。"
+    },
+    "core_hub_out": {
+      "label": "脚本管理器与事务化重载",
+      "spec": "管理各脚本类型（STARTUP、SERVER、CLIENT、TEST）的执行快照。SERVER/CLIENT/TEST 全量重载在持有线程上构建并预检候选代（PREPARATION → BINDING → EXECUTION → DOMAIN_PLAN → STATE_PLAN → COMMIT），失败时完整回滚；STARTUP 重载为非事务性。"
+    },
+    "state_stores": {
+      "label": "全局与跨类型状态存储",
+      "spec": "提供按脚本类型隔离的内存 global 存储与显式跨类型 shared 存储。在候选阶段暂存顶层键写入并在提交点联合发布，但不回滚已共享嵌套 Java 对象的原地修改。"
+    },
+    "plugin_runtime": {
+      "label": "插件与扩展点运行时",
+      "spec": "可扩展的引导体系：内置能力与第三方插件通过 15 个公共扩展点（以及版本树中的注册表扩展点）参与贡献，最终冻结为普通重载期间保持不变的只读 NekoPluginRuntime。"
+    },
+    "plugin_discovery": {
+      "label": "插件发现与过滤",
+      "spec": "加载 @RegisterNekoJSPlugin 实现（NeoForge 通过 FML 注解扫描；Fabric 通过内置列表与 fabric.mod.json 入口），按 clientOnly 和 requiredMods 过滤，并按优先级降序、类名及归属 ID 确定性排序。"
+    },
+    "extension_point_bootstrap": {
+      "label": "扩展点拓扑引导",
+      "spec": "注册 NekoBuiltinPointsPlugin 中的 15 个内置扩展点及第三方 NekoPluginExtensionProvider，基于 Kahn 拓扑排序处理强/弱依赖，收集 Contributor 与配对 NekoJSPlugin 钩子产物并封存。"
+    },
+    "immutable_plugin_runtime": {
+      "label": "不可变插件运行时 (NekoPluginRuntime)",
+      "spec": "将收集到的绑定、类型适配器、编译器、事件组、配方模式、Probe 后端及扩展句柄冻结为只读快照，在后续各代脚本重载中直接复用。"
+    },
+    "script_engine_sandbox": {
+      "label": "编译器、模块管线与 GraalJS 沙箱",
+      "spec": "端到端脚本编译与执行栈：TypeScript/JSX/Python 前端编译、支持 nekojs:/java: 虚拟路由的原生 ESM/CommonJS 模块管线、Node.js 兼容垫片，以及带 HostAccess 类型适配和 Bean 属性代理的半受信任 GraalJS 沙箱。"
+    },
+    "script_compilers": {
+      "label": "多语言脚本编译器",
+      "spec": "可扩展的 IScriptCompiler 注册表，支持 TypeScript 类型擦除（拒绝装饰器）、JSX/TSX 降级（经典模式与自动 nekojs/jsx-runtime）以及带 SourceMap 的 Python 子集转译，并与原生 JS 共存。"
+    },
+    "module_pipeline": {
+      "label": "ESM/CJS 模块管线与虚拟路由",
+      "spec": "对原生 ESM（.mjs / AUTO）与 CommonJS（.cjs）执行词法分析、语法解析、链接与求值，提供 nekojs:event/stable、nekojs:event/versioned、nekojs/api/*、nekojs/plugins/* 与 java:* 虚拟路由，并通过 ModuleReloadCoordinator 联动失效缓存。"
+    },
+    "node_compat_shims": {
+      "label": "Node.js 兼容垫片",
+      "spec": "为每个脚本运行时代数安装内置 Java/JS 兼容模块（fs、path、util、assert、test、timers、process、events、buffer、module、os、crypto 与 jsx-runtime）。"
+    },
+    "graal_sandbox_bindings": {
+      "label": "GraalJS 沙箱、HostAccess 与绑定",
+      "spec": "基于 NekoSharedEngine 为各脚本类型创建独立 Context，配置 NekoSharedHostAccess（HostAccess.ALL + JSTypeAdapter 转换）、ClassFilter 类查找过滤、SandboxPolicy/NekoJSFileSystem 路径写入限制，以及 BindingRegistry/JavaMemberIndex Bean 属性暴露。"
+    },
+    "platform_version_tree": {
+      "label": "多版本树与加载器适配层",
+      "spec": "基于 Stonecutter 0.9.7 的单仓 5 节点架构（NeoForge 1.21.1 / 26.1.2 / 26.2.0 与 Fabric 26.1.2 / 26.2.0），通过 IPlatform 与 ServiceLoader 兼容门面隔离加载器入口与版本差异。"
+    },
+    "platform_facades": {
+      "label": "IPlatform 与版本兼容门面",
+      "spec": "通过启动期安装的 IPlatform SPI 与 ServiceLoader 门面 McPlatformCompat、McClientCompat（仅客户端）及 McVersionCompat（26.x 服务端安全）连接引擎与 Minecraft，避免业务代码中散落版本守卫。"
+    },
+    "neoforge_nodes": {
+      "label": "NeoForge 节点 (1.21.1 / 26.1.2 / 26.2.0)",
+      "spec": "NeoForge 主入口（NekoJSMod），负责挂载原生注册表监听器、准备 Mixin 工作区、FML 插件扫描以及 versions/<node>/src 节点专属覆写。"
+    },
+    "fabric_nodes": {
+      "label": "Fabric 节点 (26.1.2 / 26.2.0)",
+      "spec": "Fabric 入口（NekoJSFabricMod），采用未经 Stonecutter 预处理的 src/fabric 源码树与 versions/<node> 覆写，按依赖顺序排空注册批处理，并读取 fabric.mod.json 插件入口。"
+    },
+    "stonecutter_source_layering": {
+      "label": "Stonecutter 源码分层机制",
+      "spec": "按优先级叠加共享 src/main、原生 src/fabric 以及节点本地 versions/<node>/src 覆写（节点本地优先），并以 26.1.2 作为默认直接编译参考节点。"
+    },
+    "events_gameplay_recipes": {
+      "label": "事件、配方与游戏玩法子系统",
+      "spec": "脚本事件总线引擎与稳定/版本化虚拟模块视图、双加载器事件桥接、四层模式驱动配方引擎及原始 JSON 重放，以及阶段门控、村民交易、指令与 JEI 等玩法子系统。"
+    },
+    "event_bus_engine": {
+      "label": "EventBus 与稳定/版本化发布",
+      "spec": "核心 EventGroup、EventBus、CancellableEventBus、DispatchEventBus 与 EventBusJS 调用层。在同一底层总线上同时发布 9 组共 88 个稳定事件视图与版本化原生视图，且不污染全局作用域。"
+    },
+    "loader_event_bridges": {
+      "label": "NeoForge 与 Fabric 事件桥接",
+      "spec": "EventBusForgeBridge 与 FabricEventBusBridge 在触发线程上将原生加载器事件转换为脚本载荷，并将脚本投递过滤与原生事件取消语义严格分离。"
+    },
+    "recipe_engine": {
+      "label": "模式驱动配方引擎",
+      "spec": "在 RecipeTypeDefinitionStorage 中汇聚自动发现的编解码模式（NeoForge 扫描器）、插件覆写与数据包定义。RecipeManagerMixin 从缓存的原始 JSON 副本重放脚本修改并原子替换生效配方表。"
+    },
+    "gameplay_systems": {
+      "label": "阶段、村民交易、指令与 JEI",
+      "spec": "提供世界绑定的阶段门控（StageDomainOwner/StageGateEnforcer，JSON 损坏时显式报错 [NEKO-4072]）、NeoForge 事务化村民交易（Fabric 显式标记不可用）、Brigadier /nekojs 指令树以及可选 JEI 联动。"
+    },
+    "registry_content_resources": {
+      "label": "通用注册表、动态内容与资源包",
+      "spec": "元数据驱动的启动期通用注册表与延迟协同注册（方块物品、流体方块与桶）、NeoForge 26+ 动态注册表手术、事务化数据/资产生成以及脚本资源包挂载。"
+    },
+    "generic_registry": {
+      "label": "通用注册表与协同注册",
+      "spec": "RegistryInfosPoint 区分已知注册表目录与启动期可写目录，RegistryTypesPoint 映射构建器工厂。StartupRegistryRuntime 随加载器注册通道依次排空队列，并支持 BlockItem 与 NeoForge 专属流体的延迟协同注册。"
+    },
+    "dynamic_registry": {
+      "label": "动态注册表通道 (NeoForge 26+)",
+      "spec": "面向 item、soundEvent 与 mobEffect 的封闭式动态注册门面，通过候选计划与 RegistrySurgery 协同生效，仅在 NeoForge 26+ 启用（Fabric 尚未接入）。"
+    },
+    "datagen_and_packs": {
+      "label": "事务化数据生成与资源包挂载",
+      "spec": "DataGenerationBatch 通过备份与回滚机制发布生成的 data/assets 文件而不覆盖用户手写文件；NekoJSPackLoader 与 FabricDirectoryPackSource 将脚本包挂载进 Minecraft 资源系统。"
+    },
+    "client_ui_rendering": {
+      "label": "客户端 JSX UI、渲染与检视器",
+      "spec": "事务化 JSX 客户端 UI 运行时（nekojs/jsx-runtime + NeoForge 26+ JsxHostAdapter）、受限纹理资源解析加载、只读 UI 检视器快照，以及分层 HUD 与世界渲染管线。"
+    },
+    "jsx_ui_runtime": {
+      "label": "JSX UI 运行时与宿主适配器",
+      "spec": "jsx-runtime.ts 驱动响应式信号、布局与候选树协调；JsxHostAdapter 与 UiRootLifecycle（NeoForge 26+）强制 CLIENT 主线程执行，在代数提交前隐藏候选界面并原子提交 JsxHostTree。"
+    },
+    "ui_resource_resolver": {
+      "label": "受限 UI 资源解析器",
+      "spec": "在客户端线程解析受约束的 UiResourceId 纹理路径，严格限制体积与像素上限（16 MiB、单轴 8192px、总像素 1600 万），并负责 GPU 纹理上传与释放。"
+    },
+    "ui_inspector_diagnostics": {
+      "label": "UI 检视器与诊断 (NEKO-6/7/8xxx)",
+      "spec": "输出不可变的只读 InspectorSnapshots（保留树、布局、资源与视口元数据；像素截图尚未接入）及结构化的 NEKO-6xxx/7xxx/8xxx 诊断编码。"
+    },
+    "client_world_rendering": {
+      "label": "HUD 与世界渲染管线",
+      "spec": "ClientRenderRegistry 按脚本代暂存基于 ID 的 HUD 与世界渲染回调；NeoForge ClientRenderEvents 按层级与优先级通过节点专属 WorldRenderPlatform 适配器调度绘制。"
+    },
+    "sync_persistence_mixin": {
+      "label": "网络同步、持久化与 MixinJS",
+      "spec": "主线程安全的脚本网络收发、带哈希/信任校验及回滚的服务器脚本包同步、带版本号的实体 PData 镜像同步、严格失败的 NBT 文件存储以及根持有的 MixinJS 运行时钩子。"
+    },
+    "script_network_pack_sync": {
+      "label": "脚本网络与脚本包同步",
+      "spec": "NekoScriptPayload（单包上限 64 条消息）切回游戏主线程投递；PackSyncServer/PackSyncClient 执行哈希、签名信任、数量与总字节校验，并通过 ServerPackCache 在暂存激活失败时回滚。"
+    },
+    "pdata_and_file_persistence": {
+      "label": "实体 PData 同步与原子 NBT 存储",
+      "spec": "EntityPDataStore 与 PDataSyncService 将实体持久化标签同步至带版本号的只读客户端镜像（单次刷写上限 256 个实体并拒绝过期包）。NbtFileStore 强制相对路径与原子替换，失败即报错。"
+    },
+    "mixinjs_runtime": {
+      "label": "MixinJS 工作区与运行时载体",
+      "spec": "将开发环境准备阶段（MixinWorkspace/MixinPreparation，于 NeoForge 启动期调用）与根级持有的 MixinRuntime 回调载体及 Fabric 的 MixinBootstrapGuard 分离。"
+    },
+    "probe_authoring_gates": {
+      "label": "Probe、AI 辅助文档与质量门禁",
+      "spec": "开发者与 AI 生态工具及架构防线：基于共享反射 IR 的 Probe 类型生成（.d.ts / .pyi）、带 SHA-256 校验的内置英文手册与 MCP 服务、编译期 SpecCoverageProcessor 与多节点 CI 门禁。"
+    },
+    "probe_type_generator": {
+      "label": "Probe 类型声明生成器",
+      "spec": "ProbeCoordinator 一次性收集类并构建共享反射 IR，并发调度 TypeScript（.d.ts 与 API 模块索引）及 Python（.pyi）后端，经由 ProbeOutputCommitter 写出变更文件。"
+    },
+    "ai_authoring_mcp": {
+      "label": "内置 AI 手册与 MCP 服务",
+      "spec": "AuthoringRuntime 与 AuthoringBundle 校验内置英文手册、示例、Skills 与 AGENTS 模板的 SHA-256 清单；AuthoringMcp 提供离线只读快照查询（实时控制默认关闭）。"
+    },
+    "compile_and_ci_gates": {
+      "label": "隔离性、钩子配对与 CI 质量门禁",
+      "spec": "强制执行 common 无 MC/加载器依赖隔离（checkCommonIsolation + guardLint）、@PlatformAvailability 覆盖校验（NeoForge 启用 SpecCoverageProcessor）、PluginHookPairingTest、ApiManifestGoldenTest 及 5 节点 CI 脚本。"
+    },
+    "nekujs_addon": {
+      "label": "NekuJS 兼容扩展 (1.21.1)",
+      "spec": "独立打包的可选 NeoForge 1.21.1 / Java 21 兼容扩展（addons/nekujs），通过 NekoJS 插件钩子桥接有限的旧版 KubeJS 风格插件与配方模式，但不取代 GraalJS 引擎。"
+    },
+    "script_testing": {
+      "label": "脚本测试运行时 (TEST)",
+      "spec": "通过 NekoRuntimeRoot.runTests 与 ScriptManager.runTestScripts 执行显式 ScriptType.TEST 事务化重载，最多排空 1,000 轮定时器并生成脱离宿主上下文的 TestRunReport（至少 1 次通过断言且无失败方为总通过）。"
+    },
+    "managed_api_surface": {
+      "label": "受管 API Surface 与脚本目录",
+      "spec": "直调式 registerApiSurface 钩子与 CoreManagedApiBootstrap（ID、Platform、Text、JsonIO、NBT、Registry、Performance）、JsApiSurfaceResolver 配合校验归属契约并冻结各环境门面；NekoScriptCatalog 导出受管与旧版观测快照。"
+    },
+    "preflight_and_properties": {
+      "label": "脚本预检与文件头属性",
+      "spec": "将顶部 // 注释头属性（PRIORITY、MODLOADED、DISABLE、AFTER）解析为按序号索引的 ScriptProperties 决定加载顺序；ScriptPreflightRunner 为各提供方维护工作线程校验源码/产物并经 SourceMap 映射诊断。"
+    },
+    "nbt_and_type_adapters": {
+      "label": "可移植 NBT 编解码与类型适配器",
+      "spec": "JSTypeAdapter/AbstractJSTypeAdapter 在 NeoForge 与 Fabric 上耦合 JS 识别、转换与 Probe 输入形态；DefaultNbtFacade 与 NeoForgeNbtBinaryCodec 在 NbtBinaryLimits 限制下桥接 NbtValue 与原生 Tag（Fabric 无二进制 NBT I/O）。"
+    },
+    "legacy_1211_overrides": {
+      "label": "1.21.1 节点专属覆写 (86 个文件)",
+      "spec": "versions/1.21.1/src/main/java 下的节点本地兼容实现，桥接与 26.x 共享基线之间的 API 代差：ResourceLocation 与 Identifier、GuiGraphics 与 GuiGraphicsExtractor、旧版 PostChain JSON、反射修改 Item#components 与 1.21.1 data() 数据生成。"
+    },
+    "modification_and_tags": {
+      "label": "物品/方块修改与标签加载",
+      "spec": "ModificationDomainOwner 在 DOMAIN_PLAN 阶段收集惰性 ModificationDeclaration，预检后于提交点从基线恢复并按序应用（26.x 支持物品+方块+同步；1.21.1 仅反射支持物品）；TagEventJS 在 TagLoaderMixin 内缓冲替换/增删操作（NeoForge 专属）。"
+    },
+    "entity_goals_selectors": {
+      "label": "实体 AI 目标、选择器与稳定视图",
+      "spec": "GoalRegistry 向 NekoScriptMob 与进服实体按类型注入 AI 目标工厂；EntitySelectorsJS/EntitySelectorFactory 兼容 26.1/26.2 边界类差异解析实体查询；StableEntities 将原生实体包装为可移植契约视图。"
+    },
+    "capability_system": {
+      "label": "跨加载器能力系统 (Capability)",
+      "spec": "将受管 API 能力解析（CapabilityResolver：每个环境严格唯一可用提供方）与原生能力注册（NeoForge 的 CapabilityRegistryEventJS/Plan 与 Fabric 的 FabricCapabilities 桥接）分离。"
+    },
+    "posteffect_shaders": {
+      "label": "客户端后处理着色器管线",
+      "spec": "PostEffectDomainOwner 按 CLIENT 代收集惰性后处理声明，经 PostEffectChainJson 预检生成 26.x PostChainConfig 或 1.21.1 PostChain JSON，通过 ShaderManagerMixin 注入着色器源码并暴露 PostEffectsJS 运行时开关（仅 NeoForge）。"
+    },
+    "error_gui_painter_renderers": {
+      "label": "错误面板 GUI、PainterJS 与实体渲染器",
+      "spec": "视图逻辑解耦的游戏内错误面板（DashboardLayout/DashboardView/AbstractErrorDashboardScreen）、按 GUI 缩放绘制并保留 32 位 ARGB 位模式的 PainterJS + McFontAdapter，以及经校验的自定义实体渲染器注册。"
+    },
+    "clientdata_sync": {
+      "label": "ClientData 服务端到客户端同步",
+      "spec": "服务端脚本通过 ClientData.sync/syncTo 推送 JSON（键长 <= 256、JSON <= 32,768 字符），经双端 ClientDataSyncPacket 切回客户端主线程写入 common 层只读共享存储 ClientDataStore.SHARED，并在退出世界时清理。"
+    }
+  },
+  "edges": {
+    "core_hub->plugin_runtime": "启动期单次引导的 NekoPluginRuntime 与冻结扩展产物",
+    "core_hub->script_engine_sandbox": "共享 Graal 引擎、模块缓存与候选 Context 生命周期",
+    "core_hub->platform_version_tree": "加载器启动入口、IPlatform SPI 与主线程调度",
+    "core_hub->events_gameplay_recipes": "候选/生效监听器切换与领域重载计划",
+    "core_hub->registry_content_resources": "STARTUP 脚本注册通道与数据包重载协同",
+    "core_hub->client_ui_rendering": "CLIENT 代绑定与事务化 UI/渲染提交",
+    "core_hub->sync_persistence_mixin": "同步包重载触发与根级持有的 MixinRuntime",
+    "core_hub->probe_authoring_gates": "用于 Probe 与 AI 文档快照的运行时元数据导出",
+    "plugin_runtime->script_engine_sandbox": "冻结的编译器、绑定、类型适配器与 Node 模块",
+    "plugin_runtime->events_gameplay_recipes": "冻结的事件组、配方命名空间与模式覆写",
+    "platform_version_tree->registry_content_resources": "加载器注册表通道与目录资源包源",
+    "nekujs_addon->plugin_runtime": "通过 Plugin API 接入的可选 1.21.1 旧版插件贡献",
+    "nekujs_addon->events_gameplay_recipes": "旧版配方模式来源桥接",
+    "core_hub::core_hub_in->core_hub_core": "完成引导的 PluginRuntime、共享引擎与模块缓存",
+    "core_hub::core_hub_core->core_hub_out": "各脚本类型生命周期与重载指令",
+    "core_hub::core_hub_out->state_stores": "暂存的候选写入集与原子提交",
+    "core_hub::state_stores->core_hub_out": "冲突检测与失败时回退至当前生效快照",
+    "plugin_runtime::plugin_discovery->extension_point_bootstrap": "过滤并按优先级排序后的插件实例",
+    "plugin_runtime::extension_point_bootstrap->immutable_plugin_runtime": "拓扑排序并封存后的各扩展点产物",
+    "script_engine_sandbox::script_compilers->module_pipeline": "编译后 JS 源码、语言修订版与 SourceMap",
+    "script_engine_sandbox::node_compat_shims->module_pipeline": "内置 Node 与 jsx-runtime 虚拟模块",
+    "script_engine_sandbox::module_pipeline->graal_sandbox_bindings": "准备就绪的只读模块源码与导入依赖图",
+    "platform_version_tree::platform_facades->neoforge_nodes": "NeoForge IPlatform 与兼容层 ServiceLoader 实现",
+    "platform_version_tree::platform_facades->fabric_nodes": "Fabric IPlatform 与兼容层 ServiceLoader 实现",
+    "platform_version_tree::platform_facades->stonecutter_source_layering": "按节点选择兼容门面与源码覆写优先级",
+    "events_gameplay_recipes::event_bus_engine->loader_event_bridges": "冻结事件组与候选/生效监听令牌",
+    "events_gameplay_recipes::loader_event_bridges->recipe_engine": "服务端配方加载与重载钩子",
+    "events_gameplay_recipes::loader_event_bridges->gameplay_systems": "玩家、世界、交易与指令回调",
+    "registry_content_resources::generic_registry->datagen_and_packs": "已注册对象元数据与自动生成的方块/物品资产",
+    "registry_content_resources::dynamic_registry->datagen_and_packs": "动态候选注册表描述符",
+    "client_ui_rendering::jsx_ui_runtime->ui_resource_resolver": "受限 UiResourceId 解析与纹理生命周期",
+    "client_ui_rendering::jsx_ui_runtime->ui_inspector_diagnostics": "保留树快照与 NEKO-6/7/8xxx 诊断信息",
+    "client_ui_rendering::ui_resource_resolver->client_world_rendering": "已上传 GPU 纹理与帧资源",
+    "sync_persistence_mixin::script_network_pack_sync->pdata_and_file_persistence": "主线程网络分发与切换世界边界清理",
+    "sync_persistence_mixin::pdata_and_file_persistence->mixinjs_runtime": "实体/运行时注入载体与持久化钩子",
+    "probe_authoring_gates::probe_type_generator->ai_authoring_mcp": "生成的 TypeScript 声明与 API 成员索引",
+    "probe_authoring_gates::ai_authoring_mcp->compile_and_ci_gates": "版本化 SHA-256 文档清单与 API 金标准契约",
+    "core_hub::core_hub_out->script_testing": "显式 TEST 事务化执行与有界定时器排空",
+    "plugin_runtime::extension_point_bootstrap->managed_api_surface": "经校验的归属契约与旧版全局名保留",
+    "plugin_runtime::managed_api_surface->immutable_plugin_runtime": "按环境冻结的 API 注册表与目录快照",
+    "script_engine_sandbox::script_compilers->preflight_and_properties": "解析后的脚本头属性、编译产物与 SourceMap",
+    "script_engine_sandbox::preflight_and_properties->module_pipeline": "加载顺序、运行资格与预检诊断",
+    "script_engine_sandbox::nbt_and_type_adapters->graal_sandbox_bindings": "TargetTypeMappings、可移植 NbtValue 与 Probe 输入形态",
+    "platform_version_tree::platform_facades->legacy_1211_overrides": "1.21.1 代差兼容实现与节点本地覆写优先级",
+    "events_gameplay_recipes::loader_event_bridges->modification_and_tags": "DOMAIN_PLAN 基线差分与 TagLoaderMixin 钩子",
+    "events_gameplay_recipes::loader_event_bridges->entity_goals_selectors": "实体入场钩子、AI 目标工厂与选择器查询",
+    "registry_content_resources::generic_registry->capability_system": "已注册方块/物品/实体与经校验的能力计划",
+    "client_ui_rendering::posteffect_shaders->client_world_rendering": "经校验的 PostChain JSON、GLSL 源码与开关状态",
+    "client_ui_rendering::ui_inspector_diagnostics->error_gui_painter_renderers": "错误诊断数据、字体度量与校验后的实体渲染器类型",
+    "sync_persistence_mixin::script_network_pack_sync->clientdata_sync": "ClientDataSyncPacket S2C 主线程分发与退世界清理"
+  },
+  "facts": {
+    "GT-01": {
+      "fact": "common/（含 com.tkisor.nekojs.api.*）对 Minecraft 与模组加载器保持零依赖，同时显式允许导入 Graal。",
+      "constraint": "严禁在 common/ 中导入 net.minecraft、net.minecraftforge、net.neoforged、net.fabricmc 或 com.mojang；由 :common:checkCommonIsolation、guardLint 与 CommonIsolationPrefixAgreementTest 强制校验。"
+    },
+    "GT-02": {
+      "fact": "NekoRuntimeRoot 是唯一运行时所有权实体且不提供静态全局单例；普通重载仅切换脚本代而不重建 NekoPluginRuntime。",
+      "constraint": "严格分离根级资源（PluginRuntime、共享引擎、模块缓存、状态存储）与代数级上下文/监听器；SERVER/CLIENT/TEST 重载必须走候选预检与所有者线程提交。"
+    },
+    "GT-03": {
+      "fact": "NekoBuiltinPointsPlugin 注册了 15 个内置扩展点，在封存 NekoPluginRuntime 前按 Kahn 拓扑序完成收集。",
+      "constraint": "在 NekoJSPlugin 上新增收集型钩子必须同时在 NekoBuiltinPointsPlugin 配对扩展点并通过 PluginHookPairingTest；直接回调钩子不走扩展点收集通道。"
+    },
+    "GT-04": {
+      "fact": "NekoSharedHostAccess 面向半受信任脚本启用 HostAccess.ALL；ClassFilter 仅过滤类查找，SandboxPolicy 保护 nekojs/config/ 与 gameDir 写入边界。",
+      "constraint": "不可将 ClassFilter 当作对象能力沙箱；必须保持 SandboxPolicy 对 nekojs/config/ 的禁写以及虚拟/预处理模块源码的只读属性。"
+    },
+    "GT-05": {
+      "fact": "Stonecutter 0.9.7 基于单棵源码树构建 5 个节点（NeoForge 1.21.1/26.1.2/26.2.0 与 Fabric 26.1.2/26.2.0），其中 src/fabric 为原生非预处理源码且 versions/<node> 拥有覆写优先级。",
+      "constraint": "优先通过 IPlatform 与 ServiceLoader 兼容门面（McPlatformCompat/McClientCompat/McVersionCompat）或节点覆写处理差异，禁止在业务代码中散落内联版本守卫，且切勿在专用服务端加载 McClientCompat。"
+    },
+    "GT-06": {
+      "fact": "EventGroup 在引导后冻结并在同一底层总线上发布稳定（9 组 88 个事件）与版本化视图；RecipeManagerMixin 基于缓存的原始 JSON 副本重放配方修改。",
+      "constraint": "事件组不得注入自动全局变量（需通过 nekojs:event/stable 或 nekojs:event/versioned 导入）；保持脚本过滤与原生事件取消语义分离，并始终从不可变原始 JSON 副本重放配方。"
+    },
+    "GT-07": {
+      "fact": "JSX 客户端界面归属于特定 CLIENT 脚本代；候选根节点在提交前保持隐藏，宿主树更新为事务性操作，纹理受 16 MiB / 8192px / 1600 万像素上限保护。",
+      "constraint": "所有 UI 状态变更与纹理上传必须在客户端主线程（或显式队列）执行；禁止通过 UiInspector 暴露未提交的候选界面或存活的脚本句柄。"
+    },
+    "GT-08": {
+      "fact": "PackSyncClient 在暂存同步包前校验哈希、信任签名、数量与字节上限；PDataSyncService 维护带版本号的只读客户端镜像；NbtFileStore 与 StagePersistence 均采取严格失败策略。",
+      "constraint": "禁止绕过脚本包信任校验与回滚暂存，禁止接收过期 PData 版本号，且禁止把损坏的持久化文件或失败的原子写入静默视为空默认值。"
+    },
+    "GT-09": {
+      "fact": "通过 registerApiSurface 提交的受管 API 贡献必须匹配所属插件的已校验契约与身份；NekoScriptCatalog 只是只读观测快照，并非规范契约本身。",
+      "constraint": "在 JsApiSurfaceResolver 冻结各环境注册表前校验符号/类型闭包与旧版全局名冲突；禁止把目录快照当作可变运行时真值。"
+    },
+    "GT-10": {
+      "fact": "物品/方块修改与客户端后处理效果均以代作用域内的惰性声明收集，经无副作用预检后在提交点从 NekoJS 持有基线恢复并应用。",
+      "constraint": "禁止在收集或预检阶段直接修改运行时物品、方块或着色器管理器；提交应用前仅恢复 NekoJS 持有的基线字段。"
+    },
+    "GT-11": {
+      "fact": "CapabilityResolver 强制每个环境最多只有 1 个合格提供方（0 个为不可用，>1 个报错）；可移植 NbtValue 排除原生 Minecraft 类型与长整型数组，要求浮点有限且列表同质。",
+      "constraint": "激活能力前必须校验环境包含关系与提供方唯一性；原生 NBT 二进制编解码必须受 NbtBinaryLimits 限制。"
+    },
+    "GT-12": {
+      "fact": "ClientData 同步严格为服务端到客户端单向通道（键长 <= 256、JSON <= 32,768 字符、后写覆盖、JsonNull 占位），并在客户端主线程更新 common 层的 ClientDataStore.SHARED。",
+      "constraint": "ClientData 存储与只读绑定必须留在无 Minecraft 依赖的 common/；畸形 JSON 必须丢弃并记录日志而不向网络线程抛异常，并在退出世界时清理。"
+    }
+  },
+  "graveyard": {
+    "GY-01": {
+      "scheme": "在共享 Stonecutter 版本树中继续支持 Forge 1.20.1",
+      "reason": "Forge 1.20.1 的 API 与 1.21.1/26.x 共享树相差一个时代，条件守卫和替换规则无法桥接，强行移植等同于维护第二套代码库（见 settings.gradle.kts:11-12）。"
+    },
+    "GY-02": {
+      "scheme": "单独拆分 common-api Gradle 模块以隔离公共契约",
+      "reason": "已改为将 com.tkisor.nekojs.api.* 保留在 common/ 内，并通过 guardLint 与 :common:checkCommonIsolation 按包前缀强制校验零 MC/加载器导入（见 ADR-0007 与 settings.gradle.kts:14-16）。"
+    }
+  },
+  "open_items": {
+    "OI-01": {
+      "question": "Fabric 功能对等性与发布产物纳入：Fabric 目前缺少 FluidBuilder、动态注册表适配器、村民交易修改、JSX 客户端 UI 宿主、ClientRenderEvents、启动期 MixinWorkspace 准备及 SpecCoverageProcessor 接入，且暂未纳入 Release JAR 打包。"
+    },
+    "OI-02": {
+      "question": "脚本层配方模式 API 未接线：RecipeTypeDefinitionStorage.replaceScript 在文档中定义为最高优先级（event.registerSchema），但在已检查源码中尚无生产调用点。"
+    },
+    "OI-03": {
+      "question": "ProbeOutputCommitter 原子性与 AI 索引覆盖范围：ProbeOutputCommitter 实际为原地逐文件更新（并非目录级原子提交，与过期 Javadoc 描述不符），且 AI 成员索引目前仅覆盖 TypeScript 声明而不包含 Python .pyi。"
+    },
+    "OI-04": {
+      "question": "UI 检视器像素截图未接线：JsxHostAdapter.inspect 当前仅返回视口元数据（neoforge-viewport-meta），尚未接入实际像素截图。"
+    },
+    "OI-05": {
+      "question": "过期注释与 CI 接线核对：settings.gradle.kts 仍写着 api.* 零 Graal 导入、NekoPluginExtensionProvider Javadoc 写着 14 个扩展点（实际清单为 15 个）、CommonStableEvents Javadoc 写着 8 组 80 个事件（实际为 9 组 88 个），且根 CI 工作流未涵盖 addons/nekujs。"
+    },
+    "OI-06": {
+      "question": "Track C 补充发现的 1.21.1 与 26.x 对等性缺口：1.21.1 的 TagEventJS 构造函数未调用 BuilderTags.flushInto()，1.21.1 的 ModificationDomainOwner 缺少方块修改与同步路径，且 1.21.1 的 NekoJSClient 未调用 PostEffectDomainOwner.applyInitialPlan()。"
+    },
+    "OI-07": {
+      "question": "Track C 补充发现的 Fabric 对等性缺口：Fabric 目前缺少 TagEventJS/TagLoaderMixin、PostEffect 实现、二进制 NBT I/O 编解码器（NBT_BINARY_IO 能力）以及部分 NeoForge 类型适配器（定长原料/流体、JsonObject、烟花编解码器）。"
+    },
+    "OI-08": {
+      "question": "受管 Surface 与能力解析器边界待确认：JsApiSurfaceResolver 尚未读取 ApiContribution.scriptTypes 且向 FrozenApiRegistry 传入空 moduleExports；CapabilityResolver 忽略提供方 priority 并拒绝 MULTIPLE 多个合格提供方。"
+    }
+  }
+}

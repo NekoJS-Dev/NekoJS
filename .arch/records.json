@@ -1,0 +1,285 @@
+{
+  "version": 1,
+  "settings": {
+    "global_fact_char_limit": 4000
+  },
+  "facts": [
+    {
+      "id": "GT-01",
+      "scope": [
+        "global"
+      ],
+      "text": "common/ (including com.tkisor.nekojs.api.*) has zero Minecraft or mod-loader dependencies while explicitly allowing Graal imports.",
+      "constraint": "Never import net.minecraft, net.minecraftforge, net.neoforged, net.fabricmc, or com.mojang in common/; verified by :common:checkCommonIsolation, guardLint, and CommonIsolationPrefixAgreementTest.",
+      "source": "common/build.gradle#L154-L201",
+      "date": "2026-11-30",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-02",
+      "scope": [
+        "core_hub"
+      ],
+      "text": "NekoRuntimeRoot is the sole runtime owner with no static global getter; ordinary reload switches script generations without rebuilding NekoPluginRuntime.",
+      "constraint": "Keep root-owned resources (PluginRuntime, shared Engine, module cache, state stores) separate from generation-owned Contexts/listeners; route SERVER/CLIENT/TEST reloads through transactional candidate preflight and owner-thread commit.",
+      "source": "common/src/main/java/com/tkisor/nekojs/core/lifecycle/NekoRuntimeRoot.java",
+      "date": "2026-11-30",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-03",
+      "scope": [
+        "plugin_runtime"
+      ],
+      "text": "NekoBuiltinPointsPlugin registers 15 built-in Extension Points collected in Kahn topological order before sealing NekoPluginRuntime.",
+      "constraint": "Every new collection hook on NekoJSPlugin must pair with a Point in NekoBuiltinPointsPlugin and pass PluginHookPairingTest; direct lifecycle hooks remain separate from collection channels.",
+      "source": "common/src/main/java/com/tkisor/nekojs/core/plugin/NekoBuiltinPointsPlugin.java",
+      "date": "2026-11-30",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-04",
+      "scope": [
+        "script_engine_sandbox"
+      ],
+      "text": "NekoSharedHostAccess uses HostAccess.ALL for semi-trusted scripts; ClassFilter only gates class lookup, and SandboxPolicy protects nekojs/config/ and gameDir write bounds.",
+      "constraint": "Never treat ClassFilter as an object-capability sandbox; preserve SandboxPolicy write bans on nekojs/config/ and keep virtual/prepared module sources read-only.",
+      "source": "common/src/main/java/com/tkisor/nekojs/core/NekoSharedHostAccess.java",
+      "date": "2026-11-30",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-05",
+      "scope": [
+        "platform_version_tree"
+      ],
+      "text": "Stonecutter 0.9.7 builds 5 nodes (NeoForge 1.21.1/26.1.2/26.2.0 and Fabric 26.1.2/26.2.0) from one tree, with src/fabric raw and versions/<node> taking override precedence.",
+      "constraint": "Use IPlatform and ServiceLoader compat facades (McPlatformCompat/McClientCompat/McVersionCompat) or node overrides instead of inline version guards; never load McClientCompat on a dedicated server.",
+      "source": "settings.gradle.kts#L28-L45",
+      "date": "2026-11-30",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-06",
+      "scope": [
+        "events_gameplay_recipes"
+      ],
+      "text": "EventGroups freeze after bootstrap and publish stable (88 events across 9 groups) and versioned views over the same underlying bus; RecipeManagerMixin replays script edits from cached raw JSON.",
+      "constraint": "Keep event groups out of automatic globals (import via nekojs:event/stable or nekojs:event/versioned), keep filtering distinct from native cancellation, and always replay recipes from immutable source JSON copies.",
+      "source": "common/src/main/java/com/tkisor/nekojs/api/event/EventPublication.java",
+      "date": "2026-11-30",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-07",
+      "scope": [
+        "client_ui_rendering"
+      ],
+      "text": "JSX client screens belong to a CLIENT script generation; candidate roots stay hidden until commit, host-tree updates are transactional, and textures are capped at 16 MiB / 8192px / 16M pixels.",
+      "constraint": "Run UI mutations and texture uploads only on the client owner thread (or explicit enqueue); never expose uncommitted candidate screens or live guest handles through UiInspector.",
+      "source": "src/main/java/com/tkisor/nekojs/client/ui/JsxHostAdapter.java",
+      "date": "2026-11-30",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-08",
+      "scope": [
+        "sync_persistence_mixin"
+      ],
+      "text": "PackSyncClient verifies hashes, trust signatures, counts, and byte limits before staging synced packs; PDataSyncService maintains a revisioned read-only client mirror; NbtFileStore and StagePersistence fail closed.",
+      "constraint": "Never bypass pack trust/rollback staging, never accept stale PData revisions, and never silently treat corrupt persistence files or failed atomic writes as empty defaults.",
+      "source": "common/src/main/java/com/tkisor/nekojs/core/pack/sync/PackSyncClient.java",
+      "date": "2026-11-30",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-09",
+      "scope": [
+        "plugin_runtime"
+      ],
+      "text": "Managed API contributions via registerApiSurface must match the owning plugin's verified contract and identity; NekoScriptCatalog is a read-only observation snapshot, not the normative contract.",
+      "constraint": "Validate symbol/type closure and legacy-global collisions in JsApiSurfaceResolver before freezing per-environment registries; never treat catalog snapshots as mutable runtime truth.",
+      "source": "common/src/main/java/com/tkisor/nekojs/api/surface/ApiContributionRegistry.java",
+      "date": "2026-11-30",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-10",
+      "scope": [
+        "events_gameplay_recipes"
+      ],
+      "text": "Item/block modifications and client post-effects are collected as inert generation-scoped declarations, preflighted without side effects, and applied from NekoJS-owned baselines at commit.",
+      "constraint": "Never mutate live items, blocks, or shader managers during collection or preflight; restore only NekoJS-owned baselines before applying the committed declaration sequence.",
+      "source": "common/src/main/java/com/tkisor/nekojs/core/modification/ModificationCandidatePlan.java",
+      "date": "2026-11-30",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-11",
+      "scope": [
+        "registry_content_resources"
+      ],
+      "text": "CapabilityResolver enforces a single eligible provider per environment (zero -> unavailable, >1 -> failure); portable NbtValue excludes native Minecraft types and long arrays with finite floats/doubles and homogeneous lists.",
+      "constraint": "Validate environment containment and provider uniqueness before activating capabilities; bound native NBT binary codecs with NbtBinaryLimits.",
+      "source": "common/src/main/java/com/tkisor/nekojs/api/capability/CapabilityResolver.java",
+      "date": "2026-11-30",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-12",
+      "scope": [
+        "sync_persistence_mixin"
+      ],
+      "text": "ClientData sync is strictly S2C (key <= 256 chars, JSON <= 32,768 chars, last-write-wins, JsonNull occupies key slot) and updates common ClientDataStore.SHARED on the client main thread.",
+      "constraint": "Keep ClientData storage and read bindings in common/ free of Minecraft types; drop malformed JSON without throwing across the network thread and clear state on world exit.",
+      "source": "common/src/main/java/com/tkisor/nekojs/wrapper/clientdata/ClientDataStore.java",
+      "date": "2026-11-30",
+      "supersedes": [],
+      "detail": ""
+    }
+  ],
+  "graveyard": [
+    {
+      "id": "GY-01",
+      "node": "platform_version_tree",
+      "scheme": "Forge 1.20.1 support in the shared Stonecutter version tree",
+      "reason": "Forge 1.20.1 APIs diverge by an entire era from the 1.21.1/26.x shared source tree; guards and replacements cannot bridge it without maintaining a separate codebase (settings.gradle.kts:11-12).",
+      "date": "2026-11-30",
+      "detail": ""
+    },
+    {
+      "id": "GY-02",
+      "node": "platform_version_tree",
+      "scheme": "Separate common-api Gradle module for public contract isolation",
+      "reason": "Replaced by keeping com.tkisor.nekojs.api.* inside common/ and enforcing zero Minecraft/loader imports via guardLint and :common:checkCommonIsolation (ADR-0007, settings.gradle.kts:14-16).",
+      "date": "2026-11-30",
+      "detail": ""
+    }
+  ],
+  "open_items": [
+    {
+      "id": "OI-01",
+      "scope": [
+        "platform_version_tree"
+      ],
+      "question": "Fabric feature parity & release inclusion: Fabric currently lacks FluidBuilder, dynamic registry adapter, villager trade mutation, JSX client UI host, ClientRenderEvents, MixinWorkspace startup prep, SpecCoverageProcessor wiring, and is excluded from release JAR packaging.",
+      "kind": "decision",
+      "owner": "user",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-11-30",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-02",
+      "scope": [
+        "events_gameplay_recipes"
+      ],
+      "question": "Unwired script-layer recipe schema API: RecipeTypeDefinitionStorage.replaceScript is documented as the highest-precedence layer (event.registerSchema), but has no production caller in inspected sources.",
+      "kind": "research",
+      "owner": "agent",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-11-30",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-03",
+      "scope": [
+        "probe_authoring_gates"
+      ],
+      "question": "ProbeOutputCommitter atomicity & AI index coverage: ProbeOutputCommitter updates files in place (not directory-atomic despite stale Javadoc), and the AI authoring member index covers TypeScript declarations only (not Python .pyi).",
+      "kind": "decision",
+      "owner": "user",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-11-30",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-04",
+      "scope": [
+        "client_ui_rendering"
+      ],
+      "question": "UI Inspector pixel capture: JsxHostAdapter.inspect currently returns viewport metadata (neoforge-viewport-meta) without wired pixel screenshot capture.",
+      "kind": "research",
+      "owner": "agent",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-11-30",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-05",
+      "scope": [
+        "probe_authoring_gates"
+      ],
+      "question": "Stale docs/comments & CI wiring checks: settings.gradle.kts still mentions zero Graal imports in api.*, NekoPluginExtensionProvider Javadoc says 14 points (manifest has 15), CommonStableEvents Javadoc says 80 events/8 groups (actual 88/9), and root CI omits addons/nekujs.",
+      "kind": "research",
+      "owner": "agent",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-11-30",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-06",
+      "scope": [
+        "events_gameplay_recipes"
+      ],
+      "question": "1.21.1 vs 26.x parity gaps from Track C: 1.21.1 TagEventJS constructor omits BuilderTags.flushInto(), 1.21.1 ModificationDomainOwner lacks block modifications/sync, and 1.21.1 NekoJSClient omits PostEffectDomainOwner.applyInitialPlan().",
+      "kind": "research",
+      "owner": "agent",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-11-30",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-07",
+      "scope": [
+        "platform_version_tree"
+      ],
+      "question": "Additional Fabric parity gaps from Track C: Fabric lacks TagEventJS/TagLoaderMixin, PostEffect implementation, binary NBT I/O codec (NBT_BINARY_IO capability), and several NeoForge type adapters (sized ingredient/fluid, JsonObject, Fireworks).",
+      "kind": "decision",
+      "owner": "user",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-11-30",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-08",
+      "scope": [
+        "plugin_runtime"
+      ],
+      "question": "Managed surface & capability resolver caveats: JsApiSurfaceResolver does not read ApiContribution.scriptTypes and initializes empty moduleExports; CapabilityResolver ignores provider priority and rejects MULTIPLE eligible providers.",
+      "kind": "research",
+      "owner": "agent",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-11-30",
+      "resolved_at": ""
+    }
+  ],
+  "legacy": []
+}
