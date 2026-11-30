@@ -20,9 +20,9 @@ import java.util.function.Predicate;
 /// [NekoPluginExtensionProvider#registerPluginExtensionPoints]. Registration returns a
 /// [NekoPluginExtensionHandle], which yields the product once bootstrap has completed.
 ///
-/// Collection order is determined by [#dependencies()] and [#optionalDependencies()]; no other
-/// factor, registration order included, can change it. Cycles, and dependencies on missing points,
-/// fail before any collection runs.
+/// Collection order is determined by [#dependencies()] and [#optionalDependencies()]. There is no
+/// guarantee that other factors (e.g. registration order) affect it, so do not rely on them.
+/// Cycles, and dependencies on missing points, fail before any collection runs.
 ///
 /// A point that needs another point's product can read it through [NekoPluginExtensionContext].
 ///
@@ -51,7 +51,7 @@ public interface NekoExtensionPoint<R> {
         /// Sets the condition on which this point should be enabled
         Builder<P, A, R> enabledWhen(Predicate<NekoPluginExtensionContext> predicate);
 
-        /// Only enable this point when in client. This will override any previous [#enabledWhen] call
+        /// Only enable this point when in client. This will overwrite any previous [#enabledWhen] call
         Builder<P, A, R> clientOnly();
 
         /// Only plugins that are instances of this type will reach `collector`. When omitted, all
@@ -62,7 +62,8 @@ public interface NekoExtensionPoint<R> {
         /// receives [NekoPluginExtensionContext] for reading result from previous points
         <A_> Builder<P, A_, R> initializer(Function<NekoPluginExtensionContext, A_> initializer);
 
-        /// Required. Defines how a plugin might contribute to accumulator
+        /// Required. Defines how a plugin might contribute to accumulator. This will overwrite any
+        /// previous [#finisher] call.
         Builder<P, A, A> collector(BiConsumer<P, A> collector);
 
         /// Transform the accumulator to the final result, called after all plugins have been

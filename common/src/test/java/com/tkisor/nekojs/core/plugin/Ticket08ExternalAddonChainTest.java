@@ -153,7 +153,7 @@ class Ticket08ExternalAddonChainTest {
             assertEquals(List.of("primary", "secondary"),
                     ExternalAddonFixture.call(greetings, "greetings"),
                     "custom point collects every greeter plugin in priority order");
-            // the initializer read the FINISHED nekojs:bindings product (declared dependsOnId):
+            // the initializer read the FINISHED nekojs:bindings product (declared via dependsOn(...)):
             // SERVER bindings = ExampleAddon (addon hook) + ChainRecorder (hook form)
             // + ChainContributor (explicit Contributor form)
             assertEquals(3, ExternalAddonFixture.call(greetings, "serverBindingCount"),

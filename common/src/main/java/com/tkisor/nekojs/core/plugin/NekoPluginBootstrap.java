@@ -421,7 +421,7 @@ public final class NekoPluginBootstrap {
             }
             throw new IllegalStateException("Data-dependency ordering violation: extension point '"
                     + pointId + "' is registered but has not finished yet. Declare dependsOn('"
-                    + pointId + "') (or dependsOnId) so the bootstrap topological order runs it first.");
+                    + pointId + "') so the bootstrap topological order runs it first.");
         }
 
         /** Required dependency: any kind of absence throws an error that states the reason. */

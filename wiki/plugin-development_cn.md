@@ -74,7 +74,7 @@ public class MyAddonPlugin implements NekoPluginExtensionProvider {
 **开发守则：**
 - **不要缓存 Registry**：只能在 `registerPluginExtensionPoints` 期间向传入的 `registry` 写入，之后写入无效且会报错。
 - **ID 全局唯一**：建议命名为 `<模组ID>:<名称>`。
-- **冲突策略**：注册时必须指定合并策略（如 `append()` 或 `failFast()`）。
+- **冲突处理**：冲突语义由累加器自己决定。键控累加器在自己的 `register` 里决定重复时覆盖、警告还是抛错；扩展点没有合并策略开关。
 
 如需给前端提供稳定身份，在 `registerScriptCompilers` 钩子中调用 `registry.registerFrontend(id, implementationRevision, implementation, semantics)`。实现可以是 `NekoLanguagePlugin`，也可以是封装 `IScriptCompiler` 的 `NekoScriptLanguage`。使用唯一的小写命名空间 ID 和非空的实现修订，并通过 `FrontendSemantics` 声明源、产物和额外能力。这一次注册同时加入具名和自动候选，不必再用旧接口注册同一实现。已有未具名实现仍只参与自动选择；`replaceLanguage` 可以更换自动候选，但不会删除已注册的具名候选。示例和内置 ID 见已安装的编写手册中 Script language pipelines 一章。
 

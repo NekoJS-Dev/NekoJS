@@ -110,7 +110,7 @@ public final class ExampleAddonPlugin implements NekoPluginExtensionProvider, Gr
     }
 
     private static GreetingAccumulator newAccumulator(NekoPluginExtensionContext context) {
-        // data dependency on the frozen nekojs:bindings product (ordering declared via dependsOnId)
+        // data dependency on the frozen nekojs:bindings product (ordering declared via dependsOn(...))
         Map<ScriptType, Map<String, Binding>> bindings = context.result("nekojs:bindings", mapType());
         int serverBindings = bindings == null ? 0
                 : bindings.getOrDefault(ScriptType.SERVER, Map.of()).size();

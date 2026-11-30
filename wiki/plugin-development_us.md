@@ -368,8 +368,8 @@ public class MyAddonPlugin implements NekoPluginExtensionProvider {
 
 Rules:
 
-- `initializer`, `collector` and `finisher` are all required; `build()` fails with a `NullPointerException` naming the missing one.
-- `builder(id)` collects from every plugin. Chain `requirePluginType(...)` before `collector(...)` to narrow it; the collector then receives your type.
+- `initializer` and `collector` are required; `build()` fails with a `NullPointerException` naming the missing one. `finisher` is optional: when it is omitted, the collected accumulator itself is published as the product.
+- `builder(id)` collects from every plugin. Chain `requirePluginType(...)` before `collector(...)` to narrow it; the collector then receives your type. `builder(id, YourContributor.class)` does both in one call.
 - The ID must be globally unique, including against the built-in `nekojs:*` IDs; a duplicate throws `IllegalArgumentException`. An empty or blank ID is rejected too. Use `<your modid>:<name>`.
 - Extension points can only be registered inside `registerPluginExtensionPoints`; registering later throws `IllegalStateException`.
 - If you need another point's result, declare it with `dependsOn(...)`; use `dependsOnOptional(...)` when the target may be absent in some environment. Both accept point instances or plain IDs.
