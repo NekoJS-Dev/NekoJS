@@ -19,16 +19,23 @@ final class UiTextLayoutCache {
 
     TextLayout layout(FontAdapter font, String fontId, String text, double fontSize, int width,
                       boolean wrap, TextLayouter.Truncation truncation, long resourceRevision) {
+        return layout(font, fontId, text, fontSize, width, wrap, truncation, false, resourceRevision);
+    }
+
+    TextLayout layout(FontAdapter font, String fontId, String text, double fontSize, int width,
+                      boolean wrap, TextLayouter.Truncation truncation, boolean preserveWhitespace,
+                      long resourceRevision) {
         if (revision != resourceRevision) {
             clear();
             revision = resourceRevision;
         }
         String value = text == null ? "" : text;
         double size = fontSize <= 0 ? font.lineHeight() : fontSize;
-        Key key = new Key(fontId, value, size, width, wrap, truncation);
+        Key key = new Key(fontId, value, size, width, wrap, truncation, preserveWhitespace);
         Entry previous = entries.get(key);
         if (previous != null) return previous.layout();
-        TextLayout result = TextLayouter.layoutScaled(new MeasuringFont(font), value, size, width, wrap, truncation);
+        TextLayout result = TextLayouter.layoutScaled(
+                new MeasuringFont(font), value, size, width, wrap, truncation, preserveWhitespace);
         long weight = value.length();
         for (String line : result.lines()) weight += line.length();
         if (weight > MAX_CHARACTERS) return result;
@@ -47,7 +54,7 @@ final class UiTextLayoutCache {
     }
 
     private record Key(String font, String text, double size, int width, boolean wrap,
-                       TextLayouter.Truncation truncation) { }
+                       TextLayouter.Truncation truncation, boolean preserveWhitespace) { }
 
     private record Entry(TextLayout layout, int characters) { }
 

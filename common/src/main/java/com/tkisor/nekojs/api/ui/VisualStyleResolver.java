@@ -54,6 +54,8 @@ public final class VisualStyleResolver {
         Double opacity = parseOpacity(props.get("opacity"), location, diagnostics);
         Double fontSize = parseFontSize(props.get("fontSize"), location, diagnostics);
         Boolean truncate = parseBoolean(props.get("truncate"), "truncate", location, diagnostics);
+        Boolean preserveWhitespace = parseBoolean(
+                props.get("preserveWhitespace"), "preserveWhitespace", location, diagnostics);
         VisualSpec.ImageFit fit = parseFit(props.get("fit"), location, diagnostics);
         VisualSpec.CropRect crop = parseCrop(props.get("crop"), location, diagnostics);
         UiResourceId image = parseResourceId(props.get("resource"), null, location, diagnostics);
@@ -67,7 +69,7 @@ public final class VisualStyleResolver {
             checkResource(definition, resources::resolveFont, "font", location, diagnostics);
         }
         return new VisualSpec(color, background, borderColor, borderWidth, radius, opacity, fontSize,
-                truncate, image, fit, crop, icon, font, diagnostics);
+                truncate, image, fit, crop, icon, font, preserveWhitespace, diagnostics);
     }
 
     private static UiColor parseColor(Object value, String prop, UiDiagnostic.Location location,

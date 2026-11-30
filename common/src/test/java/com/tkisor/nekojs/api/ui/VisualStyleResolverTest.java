@@ -190,6 +190,17 @@ class VisualStyleResolverTest {
         }
     }
 
+    @Test
+    void preserveWhitespaceResolvesBooleanAndDiagnosesNonBoolean() {
+        VisualSpec enabled = VisualStyleResolver.resolve(Map.of("preserveWhitespace", true), LOCATION);
+        assertEquals(Boolean.TRUE, enabled.preserveWhitespace());
+        assertTrue(enabled.diagnostics().isEmpty());
+
+        VisualSpec invalid = VisualStyleResolver.resolve(Map.of("preserveWhitespace", "yes"), LOCATION);
+        assertNull(invalid.preserveWhitespace());
+        assertEquals("NEKO-6002", invalid.diagnostics().getFirst().code());
+    }
+
     /** Resolver stub that reports every id as resolved. */
     private static final class ExistingFileResolver implements UiResourceResolver {
         @Override

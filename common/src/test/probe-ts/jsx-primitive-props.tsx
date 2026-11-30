@@ -30,6 +30,7 @@ const visualPanel = <panel opacity={0.5} />;
 const visualImage = <image resource="mymod:gui/hero" fit="contain" opacity={0.25} icon="mymod:gui/icon" crop={{ x: 1, y: 2, width: 8, height: 9 }} />;
 const arrayCrop = <image resource="mymod:gui/hero" crop={[1, 2, 8, 9]} />;
 const truncated = <label truncate>long text</label>;
+const preservedLabel = <label preserveWhitespace>{"   line 1\n\nline 3"}</label>;
 const selectedFont = <label text="custom" font="mymod:custom" />;
 const responsiveFont = <label font={{ base: 'minecraft:default', profiles: { 4: 'mymod:custom.json' } }} />;
 UI.element('label', { font: { base: 'minecraft:default', profiles: { 3: 'mymod:custom' } } });
@@ -49,6 +50,8 @@ const badLabelOpacity = <label opacity={0.5} />;
 const badCrop = <image crop="nope" />;
 // @ts-expect-error panel has no truncate prop
 const badTruncate = <panel truncate />;
+// @ts-expect-error panel has no preserveWhitespace prop
+const badPreserveWhitespace = <panel preserveWhitespace />;
 
 const themedButton = <button tooltip="Hint" appearance={{ background: '#123', color: 'white', hover: { color: 'red' }, disabled: { color: 0xff808080 } }} />;
 const themedInput = <input value="hello" tooltip="Type" appearance={{ placeholderColor: '#abc', cursorColor: 'blue', selectionColor: 'gray', focused: { borderColor: '#fff' } }} />;

@@ -204,6 +204,35 @@ class NekoTypeScriptJsxRuntimeTest {
     }
 
     @Test
+    void preserveWhitespaceLabelsForwardFiveArgumentMeasurementToHost() throws Exception {
+        write("preserve-whitespace.ts", """
+                import { UI } from 'nekojs/jsx-runtime';
+                const calls = [];
+                const host = {
+                    isOwnerThread: () => true, enqueue: () => false, supportsPrimitive: () => true,
+                    layout: () => {}, reportDiagnostic: () => {},
+                    measureText: function(text, size, maximumWidth, font, preserveWhitespace) {
+                        calls.push({ argc: arguments.length, font, preserveWhitespace });
+                        return { width: 12, height: 27 };
+                    },
+                    begin: () => ({ create: () => 1, update: () => {}, order: () => {}, remove: () => {},
+                        commit: () => {}, rollback: () => {} })
+                };
+                const root = UI.createRoot(() => UI.element('label', {
+                    text: '  a\\n\\nb', width: 'auto', preserveWhitespace: true
+                }), host, { id: 'preserve-ws', viewport: { width: 320, height: 180 } });
+                export const observed = calls;
+                root.close();
+                """);
+        Value proof = asValue(host.loadEntry("./server_scripts/src/preserve-whitespace.ts"));
+        assertTrue(proof.getMember("observed").getArraySize() >= 1);
+        Value first = proof.getMember("observed").getArrayElement(0);
+        assertEquals(5, first.getMember("argc").asInt());
+        assertTrue(first.getMember("font").isNull());
+        assertTrue(first.getMember("preserveWhitespace").asBoolean());
+    }
+
+    @Test
     void malformedResponsiveFontsFailWithRootDiagnosticsBeforeHostCreation() throws Exception {
         write("invalid-font.ts", """
                 import { UI } from 'nekojs/jsx-runtime';

@@ -22,6 +22,7 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
 import java.util.Locale;
@@ -214,7 +215,11 @@ public final class BuiltinErrorDashboard extends Screen {
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         return route(() -> host.dispatchScroll(mouseX, mouseY, scrollY));
     }
-    @Override public boolean keyPressed(KeyEvent event) { return route(() -> host.key(event.key(), event.modifiers())); }
+    @Override public boolean keyPressed(KeyEvent event) {
+        return route(() -> (event.key() == GLFW.GLFW_KEY_ESCAPE
+                && view != null && view.hasMember("escape") && view.invokeMember("escape").asBoolean())
+                || host.key(event.key(), event.modifiers()));
+    }
     @Override public boolean charTyped(CharacterEvent event) {
         return route(() -> view.invokeMember("textInput", event.codepoint(), host.inputFocused()).asBoolean()
                 || host.textInput(event.codepoint()));

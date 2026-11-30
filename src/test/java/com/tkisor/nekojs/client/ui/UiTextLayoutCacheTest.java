@@ -23,6 +23,7 @@ class UiTextLayoutCacheTest {
         assertNotSame(first, cache.layout(font, null, "sample", 9, 80, true, TextLayouter.Truncation.OFF, 1));
         assertNotSame(first, cache.layout(font, null, "sample", 9, 100, false, TextLayouter.Truncation.OFF, 1));
         assertNotSame(first, cache.layout(font, null, "sample", 9, 100, true, TextLayouter.Truncation.ELLIPSIS, 1));
+        assertNotSame(first, cache.layout(font, null, "sample", 9, 100, true, TextLayouter.Truncation.OFF, true, 1));
     }
 
     @Test

@@ -130,7 +130,7 @@ declare module 'nekojs/jsx-runtime' {
         enqueue(action: NekoUiCallback): boolean
         supportsPrimitive(type: NekoUiPrimitive): boolean
         layout(tree: readonly NekoUiHostNode[], viewport: NekoUiViewport, snapshot: NekoUiLayoutSnapshot, publish?: boolean): void
-        measureText?(text: string, fontSize: number, maxWidth: number, font?: string): { readonly width: number; readonly height: number }
+        measureText?(text: string, fontSize: number, maxWidth: number, font?: string | null, preserveWhitespace?: boolean): { readonly width: number; readonly height: number }
         begin(): NekoUiHostTransaction
         reportDiagnostic(diagnostic: NekoUiDiagnostic): void
         viewport?(): NekoUiViewportInput
@@ -296,7 +296,7 @@ declare module 'nekojs/jsx-runtime' {
         workspace: NekoUiSharedProps
         window: Omit<NekoUiSharedProps, 'width' | 'height' | 'minWidth' | 'minHeight' | 'maxWidth' | 'maxHeight'> & { id: string; title: string; x: number; y: number; width: number; height: number; minWidth?: number; minHeight?: number; maxWidth?: number; maxHeight?: number; responsiveRect?: NekoUiWindowResponsiveRect; mode?: 'normal' | 'maximized'; active?: boolean; draggable?: boolean; closable?: boolean; titlebarHeight?: number; titlebarButtonWidth?: number; titlebarTitle?: boolean; resizable?: boolean; minimizable?: boolean; maximizable?: boolean; onResize?: (event: NekoUiWindowResizeEvent) => void; onMinimize?: NekoUiEventCallback; onMaximize?: NekoUiEventCallback; onRestore?: NekoUiEventCallback }
         scroll: NekoUiSharedProps & { scrollX?: NekoUiResponsive<boolean>; scrollY?: NekoUiResponsive<boolean>; scrollOffset?: NekoUiResponsive<number> }
-        label: NekoUiSharedProps & { text?: string; color?: string | number; fontSize?: NekoUiResponsive<number>; font?: NekoUiResponsive<string>; wrap?: boolean; truncate?: boolean }
+        label: NekoUiSharedProps & { text?: string; color?: string | number; fontSize?: NekoUiResponsive<number>; font?: NekoUiResponsive<string>; wrap?: boolean; truncate?: boolean; preserveWhitespace?: boolean }
         button: NekoUiSharedProps & { text?: string; disabled?: boolean; tooltip?: string; appearance?: NekoUiControlAppearance }
         input: NekoUiSharedProps & { value?: string; placeholder?: string; maxLength?: number; disabled?: boolean; tooltip?: string; appearance?: NekoUiControlAppearance }
         slider: NekoUiSharedProps & { value?: number; min?: number; max?: number; step?: number; disabled?: boolean; tooltip?: string; appearance?: NekoUiControlAppearance }

@@ -134,7 +134,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
     enqueue(action: NekoUiCallback): boolean
     supportsPrimitive(type: NekoUiPrimitive): boolean
     layout(tree: readonly NekoUiHostNode[], viewport: NekoUiViewport, snapshot: NekoUiLayoutSnapshot, publish?: boolean): void
-    measureText?(text: string, fontSize: number, maxWidth: number, font?: string): { readonly width: number; readonly height: number }
+    measureText?(text: string, fontSize: number, maxWidth: number, font?: string | null, preserveWhitespace?: boolean): { readonly width: number; readonly height: number }
     begin(): NekoUiHostTransaction
     reportDiagnostic(diagnostic: NekoUiDiagnostic): void
     viewport?(): NekoUiViewportInput
@@ -304,7 +304,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
     workspace: NekoUiSharedProps
     window: Omit<NekoUiSharedProps, 'width' | 'height' | 'minWidth' | 'minHeight' | 'maxWidth' | 'maxHeight'> & { id: string; title: string; x: number; y: number; width: number; height: number; minWidth?: number; minHeight?: number; maxWidth?: number; maxHeight?: number; responsiveRect?: NekoUiWindowResponsiveRect; mode?: 'normal' | 'maximized'; active?: boolean; draggable?: boolean; closable?: boolean; titlebarHeight?: number; titlebarButtonWidth?: number; titlebarTitle?: boolean; resizable?: boolean; minimizable?: boolean; maximizable?: boolean; onResize?: (event: NekoUiWindowResizeEvent) => void; onMinimize?: NekoUiEventCallback; onMaximize?: NekoUiEventCallback; onRestore?: NekoUiEventCallback }
     scroll: NekoUiSharedProps & { scrollX?: NekoUiResponsive<boolean>; scrollY?: NekoUiResponsive<boolean>; scrollOffset?: NekoUiResponsive<number> }
-    label: NekoUiSharedProps & { text?: string; color?: string | number; fontSize?: NekoUiResponsive<number>; font?: NekoUiResponsive<string>; wrap?: boolean; truncate?: boolean }
+    label: NekoUiSharedProps & { text?: string; color?: string | number; fontSize?: NekoUiResponsive<number>; font?: NekoUiResponsive<string>; wrap?: boolean; truncate?: boolean; preserveWhitespace?: boolean }
     button: NekoUiSharedProps & { text?: string; disabled?: boolean; tooltip?: string; appearance?: NekoUiControlAppearance }
     input: NekoUiSharedProps & { value?: string; placeholder?: string; maxLength?: number; disabled?: boolean; tooltip?: string; appearance?: NekoUiControlAppearance }
     slider: NekoUiSharedProps & { value?: number; min?: number; max?: number; step?: number; disabled?: boolean; tooltip?: string; appearance?: NekoUiControlAppearance }
@@ -374,7 +374,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
     workspace: [],
     window: ['title', 'x', 'y', 'active', 'draggable', 'closable', 'titlebarHeight', 'titlebarButtonWidth', 'titlebarTitle', 'responsiveRect', 'mode', 'resizable', 'minimizable', 'maximizable'],
     scroll: ['scrollX', 'scrollY', 'scrollOffset'],
-    label: ['text', 'color', 'fontSize', 'font', 'wrap', 'truncate'],
+    label: ['text', 'color', 'fontSize', 'font', 'wrap', 'truncate', 'preserveWhitespace'],
     button: ['text', 'disabled', 'tooltip', 'appearance'],
     input: ['value', 'placeholder', 'maxLength', 'disabled', 'tooltip', 'appearance'],
     slider: ['value', 'min', 'max', 'step', 'disabled', 'tooltip', 'appearance'],
@@ -687,6 +687,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
       throw fail('layout', 'opacity must be a number in [0, 1]')
     }
     if (props.truncate != null && typeof props.truncate !== 'boolean') throw fail('layout', 'truncate must be a boolean')
+    if (props.preserveWhitespace != null && typeof props.preserveWhitespace !== 'boolean') throw fail('layout', 'preserveWhitespace must be a boolean')
     if (props.crop != null && !validCrop(props.crop)) throw fail('layout', 'crop must be {x, y, width, height} or a 4-number array')
     if (type === 'input' && props.value != null && typeof props.value !== 'string') throw fail('layout', 'input.value must be a string')
     if (type === 'input' && props.maxLength != null
@@ -799,12 +800,14 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
     return Math.min(Math.max(value, min), max)
   }
 
-  function textMetrics(adapter, text, fontSize, maxWidth, font) {
+  function textMetrics(adapter, text, fontSize, maxWidth, font, preserveWhitespace) {
     if (typeof adapter.measureText !== 'function') {
       throw fail('layout', 'UI host Adapter does not implement measureText; the common runtime never guesses text widths')
     }
-    const result = font == null ? adapter.measureText(text, fontSize, maxWidth)
-      : adapter.measureText(text, fontSize, maxWidth, font)
+    const result = preserveWhitespace === true
+      ? adapter.measureText(text, fontSize, maxWidth, font == null ? null : font, true)
+      : (font == null ? adapter.measureText(text, fontSize, maxWidth)
+        : adapter.measureText(text, fontSize, maxWidth, font))
     if (result == null || !Number.isFinite(result.width) || !Number.isFinite(result.height)
       || result.width < 0 || result.height < 0) throw fail('layout', 'Font Adapter returned invalid text metrics')
     return result
@@ -820,7 +823,9 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
     if (node.type === '#text' || TEXT_CHILDREN.has(node.type)) {
       const text = String(props.text == null ? '' : props.text)
       const fontSize = props.fontSize == null ? 9 * scale : props.fontSize * scale
-      const measured = textMetrics(adapter, text, fontSize, Math.max(0, availableWidth), props.font)
+      const measured = textMetrics(
+        adapter, text, fontSize, Math.max(0, availableWidth), props.font,
+        node.type === 'label' && props.preserveWhitespace === true)
       return { width: measured.width, height: measured.height }
     }
     const children = node.children.filter(child => child.type !== 'dialog')

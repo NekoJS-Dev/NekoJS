@@ -247,14 +247,20 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
      */
     @ScriptOutput("import('java:java/util').$Map<string, unknown> & { readonly width: number; readonly height: number }")
     public Map<String, Object> measureText(String text, double fontSize, int maxWidth) {
-        return measureText(text, fontSize, maxWidth, null);
+        return measureText(text, fontSize, maxWidth, null, false);
     }
 
     @ScriptOutput("import('java:java/util').$Map<string, unknown> & { readonly width: number; readonly height: number }")
     public Map<String, Object> measureText(String text, double fontSize, int maxWidth, String font) {
+        return measureText(text, fontSize, maxWidth, font, false);
+    }
+
+    @ScriptOutput("import('java:java/util').$Map<string, unknown> & { readonly width: number; readonly height: number }")
+    public Map<String, Object> measureText(
+            String text, double fontSize, int maxWidth, String font, boolean preserveWhitespace) {
         requireUsable("measure text");
         TextLayout layout = textLayouts.layout(selectedFont(font), font, text, fontSize, maxWidth,
-                true, TextLayouter.Truncation.OFF, resources.textLayoutRevision());
+                true, TextLayouter.Truncation.OFF, preserveWhitespace, resources.textLayoutRevision());
         return Map.of("width", layout.width(), "height", layout.height());
     }
 
@@ -426,8 +432,10 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                 String font = node.props.get("font") instanceof String name ? name : null;
                 node.textFont = selectedFont(font);
                 boolean truncate = node.visual != null && Boolean.TRUE.equals(node.visual.truncate());
+                boolean preserveWhitespace = node.visual != null && Boolean.TRUE.equals(node.visual.preserveWhitespace());
                 node.textLayout = textLayouts.layout(node.textFont, font, text(node.props.get("text")), fontSize,
-                        Math.max(1, node.width), !truncate, truncationFor(node.visual), resources.textLayoutRevision());
+                        Math.max(1, node.width), !truncate, truncationFor(node.visual), preserveWhitespace,
+                        resources.textLayoutRevision());
                 node.textScale = fontSize <= 0 ? 1 : fontSize / fontAdapter.lineHeight();
             }
             prepareVisuals(node.children, designScale, paintWidth, paintHeight);
@@ -465,8 +473,14 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         diagnosticCount++;
         Value envelope = Value.asValue(diagnostic);
         if (builtinFailure != null) {
+            Value error = memberOrNull(envelope, "error");
+            String detail = text(memberOrNull(envelope, "message"));
+            if (detail.isEmpty() && error != null) {
+                Value errorMessage = memberOrNull(error, "message");
+                detail = errorMessage != null ? errorMessage.asString() : error.toString();
+            }
             builtinFailure.accept(new IllegalStateException("[NEKO-7015] Built-in UI reported a render or host diagnostic: "
-                    + text(memberOrNull(envelope, "message"))));
+                    + detail));
             return;
         }
         String rootId = text(memberOrNull(envelope, "rootId"));

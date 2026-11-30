@@ -34,12 +34,27 @@ public final class TextLayouter {
      * @return measured layout, never null
      */
     public static TextLayout layout(FontAdapter font, String text, int maxWidth, boolean wrap, Truncation truncation) {
+        return layout(font, text, maxWidth, wrap, truncation, false);
+    }
+
+    /**
+     * Lays text out at the adapter's base size, optionally preserving blank lines and
+     * leading/internal spaces verbatim for code or stack views.
+     */
+    public static TextLayout layout(
+            FontAdapter font, String text, int maxWidth, boolean wrap, Truncation truncation,
+            boolean preserveWhitespace) {
         int limit = Math.max(1, maxWidth);
         List<String> lines = new ArrayList<>();
         boolean truncated = false;
-        for (String paragraph : paragraphs(text)) {
+        List<String> paragraphs = preserveWhitespace ? preservedParagraphs(text) : paragraphs(text);
+        for (String paragraph : paragraphs) {
             if (wrap) {
-                appendWrapped(font, paragraph, limit, lines);
+                if (preserveWhitespace) {
+                    appendWrappedPreservingWhitespace(font, paragraph, limit, lines);
+                } else {
+                    appendWrapped(font, paragraph, limit, lines);
+                }
             } else {
                 lines.add(paragraph);
             }
@@ -74,9 +89,19 @@ public final class TextLayouter {
      */
     public static TextLayout layoutScaled(
             FontAdapter font, String text, double fontSize, int maxWidth, boolean wrap, Truncation truncation) {
+        return layoutScaled(font, text, fontSize, maxWidth, wrap, truncation, false);
+    }
+
+    /**
+     * Lays text out for a requested font size, optionally preserving blank lines and spaces verbatim.
+     */
+    public static TextLayout layoutScaled(
+            FontAdapter font, String text, double fontSize, int maxWidth, boolean wrap, Truncation truncation,
+            boolean preserveWhitespace) {
         double scale = fontSize <= 0 ? 1.0 : fontSize / font.lineHeight();
-        if (scale == 1.0) return layout(font, text, maxWidth, wrap, truncation);
-        TextLayout base = layout(font, text, maxWidth <= 0 ? 0 : (int) Math.floor(maxWidth / scale), wrap, truncation);
+        if (scale == 1.0) return layout(font, text, maxWidth, wrap, truncation, preserveWhitespace);
+        TextLayout base = layout(
+                font, text, maxWidth <= 0 ? 0 : (int) Math.floor(maxWidth / scale), wrap, truncation, preserveWhitespace);
         return new TextLayout(
                 (int) Math.ceil(base.width() * scale),
                 (int) Math.ceil(base.height() * scale),
@@ -84,6 +109,64 @@ public final class TextLayouter {
                 base.truncated(),
                 (int) Math.ceil(base.lineHeight() * scale),
                 (int) Math.round(base.ascent() * scale));
+    }
+
+    private static List<String> preservedParagraphs(String text) {
+        if (text == null || text.isEmpty()) return List.of("");
+        String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
+        List<String> paragraphs = new ArrayList<>();
+        int start = 0;
+        for (int i = 0; i <= normalized.length(); i++) {
+            if (i == normalized.length() || normalized.charAt(i) == '\n') {
+                paragraphs.add(normalized.substring(start, i));
+                start = i + 1;
+            }
+        }
+        return paragraphs;
+    }
+
+    private static void appendWrappedPreservingWhitespace(
+            FontAdapter font, String paragraph, int limit, List<String> lines) {
+        if (paragraph.isEmpty()) {
+            lines.add("");
+            return;
+        }
+        int start = 0;
+        while (start < paragraph.length()) {
+            int end = fittingEnd(font, paragraph, start, limit);
+            if (end == start) end = start + Character.charCount(paragraph.codePointAt(start));
+            lines.add(paragraph.substring(start, end));
+            start = end;
+        }
+    }
+
+    private static int fittingEnd(FontAdapter font, String text, int start, int limit) {
+        // Exponential + binary search avoids quadratic prefix measurements on long lines.
+        int fitted = start;
+        int step = 1;
+        while (fitted < text.length()) {
+            int end = fitted;
+            int count = 0;
+            while (end < text.length() && count < step) {
+                end += Character.charCount(text.codePointAt(end));
+                count++;
+            }
+            if (font.stringWidth(text.substring(start, end)) <= limit) {
+                fitted = end;
+                step = Math.min(1 << 20, step * 2);
+                continue;
+            }
+            int low = 0;
+            int high = count;
+            while (low < high) {
+                int mid = (low + high + 1) / 2;
+                int candidate = text.offsetByCodePoints(fitted, mid);
+                if (font.stringWidth(text.substring(start, candidate)) <= limit) low = mid;
+                else high = mid - 1;
+            }
+            return text.offsetByCodePoints(fitted, low);
+        }
+        return fitted;
     }
 
     private static List<String> paragraphs(String text) {

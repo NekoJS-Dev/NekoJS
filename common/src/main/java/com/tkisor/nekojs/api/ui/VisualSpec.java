@@ -19,9 +19,10 @@ import java.util.Optional;
  * @param image       image resource id, when present and valid
  * @param fit         image fit mode, when present and valid
  * @param crop        image source crop in texture pixels, when present and valid
- * @param icon        icon resource id, when present and valid
- * @param font        logical font id, when present and valid; availability does not prove provider loading
- * @param diagnostics diagnostics gathered while resolving, never null
+ * @param icon               icon resource id, when present and valid
+ * @param font               logical font id, when present and valid; availability does not prove provider loading
+ * @param preserveWhitespace whether blank lines and spaces are kept verbatim when laying out text
+ * @param diagnostics        diagnostics gathered while resolving, never null
  */
 public record VisualSpec(
         UiColor color,
@@ -37,6 +38,7 @@ public record VisualSpec(
         CropRect crop,
         UiResourceId icon,
         UiResourceId font,
+        Boolean preserveWhitespace,
         List<UiDiagnostic> diagnostics) {
     public VisualSpec {
         diagnostics = List.copyOf(diagnostics);
@@ -45,9 +47,17 @@ public record VisualSpec(
     public VisualSpec(UiColor color, UiColor background, UiColor borderColor, Integer borderWidth,
                       Integer radius, Double opacity, Double fontSize, Boolean truncate,
                       UiResourceId image, ImageFit fit, CropRect crop, UiResourceId icon,
+                      UiResourceId font, List<UiDiagnostic> diagnostics) {
+        this(color, background, borderColor, borderWidth, radius, opacity, fontSize,
+                truncate, image, fit, crop, icon, font, null, diagnostics);
+    }
+
+    public VisualSpec(UiColor color, UiColor background, UiColor borderColor, Integer borderWidth,
+                      Integer radius, Double opacity, Double fontSize, Boolean truncate,
+                      UiResourceId image, ImageFit fit, CropRect crop, UiResourceId icon,
                       List<UiDiagnostic> diagnostics) {
         this(color, background, borderColor, borderWidth, radius, opacity, fontSize,
-                truncate, image, fit, crop, icon, null, diagnostics);
+                truncate, image, fit, crop, icon, null, null, diagnostics);
     }
 
     /** How an image is fitted into its box. */

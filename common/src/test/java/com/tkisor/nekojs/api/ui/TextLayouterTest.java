@@ -134,4 +134,24 @@ class TextLayouterTest {
         TextLayout scaled = TextLayouter.layoutScaled(FONT, "aaa bbb ccc", 9, 10, true, TextLayouter.Truncation.OFF);
         assertEquals(base, scaled);
     }
+
+    @Test
+    void preserveWhitespaceKeepsBlankLinesAndIndentation() {
+        String code = "   12 | a\n\n > 14 |   x + y";
+        TextLayout collapsed = TextLayouter.layout(FONT, code, 100, true, TextLayouter.Truncation.OFF, false);
+        assertEquals(List.of("12 | a", "> 14 | x + y"), collapsed.lines());
+
+        TextLayout preserved = TextLayouter.layout(FONT, code, 100, true, TextLayouter.Truncation.OFF, true);
+        assertEquals(List.of("   12 | a", "", " > 14 |   x + y"), preserved.lines());
+        assertEquals(30, preserved.width());
+        assertEquals(27, preserved.height());
+    }
+
+    @Test
+    void preserveWhitespaceWrapsLongIndentedLinesWithoutCollapsingSpaces() {
+        TextLayout layout = TextLayouter.layout(FONT, "  abcd", 8, true, TextLayouter.Truncation.OFF, true);
+        assertEquals(List.of("  ab", "cd"), layout.lines());
+        assertEquals(8, layout.width());
+        assertEquals(18, layout.height());
+    }
 }

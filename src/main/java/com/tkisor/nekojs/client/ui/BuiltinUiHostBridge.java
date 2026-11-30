@@ -24,7 +24,8 @@ final class BuiltinUiHostBridge {
                 "supportsPrimitive", (ProxyExecutable) args -> adapter.supportsPrimitive(args[0].asString()),
                 "measureText", (ProxyExecutable) args -> ProxyObject.fromMap(adapter.measureText(args[0].asString(),
                         args[1].asDouble(), (int) Math.floor(args[2].asDouble()),
-                        args.length > 3 && !args[3].isNull() ? args[3].asString() : null)),
+                        args.length > 3 && !args[3].isNull() ? args[3].asString() : null,
+                        args.length > 4 && !args[4].isNull() && args[4].asBoolean())),
                 "layout", (ProxyExecutable) args -> {
                     adapter.layout(args[0], args[1], args[2], args.length > 3 && args[3].asBoolean()); return null;
                 },
