@@ -219,10 +219,10 @@
       "kind": "research",
       "owner": "agent",
       "blocking": false,
-      "status": "open",
-      "resolution": "",
+      "status": "resolved",
+      "resolution": "Wired real framebuffer screenshot capture across all 5 nodes: added zero-AWT pure-Java UiPngEncoder + PixelRect projection, extended InspectorScreenshot with optional PNG bytes/Base64/writePng, added McClientCompat.mainRenderTarget across 1.21.1/26.1/26.2/Fabric, wired sync (1.21.1) and async Vulkan/GL-safe (26.x) UiPlatform.captureFramebuffer, and added captureScreenshot/inspectWithScreenshot/saveScreenshot with layout-revision invalidation and injectable headless backend on JsxHostAdapter.",
       "created": "2026-11-30",
-      "resolved_at": ""
+      "resolved_at": "2026-12-02"
     },
     {
       "id": "OI-05",

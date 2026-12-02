@@ -1,5 +1,7 @@
 package com.tkisor.nekojs.platform.compat;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -67,6 +69,11 @@ public final class McClientCompat {
         /// Queues a task onto the client main-thread event loop (`Minecraft#schedule` on 26.x,
         /// `Minecraft#tell` on 1.21.1), always deferring execution rather than running inline.
         void scheduleClientTask(Runnable task);
+
+        /// Returns the client's main framebuffer render target (`Minecraft#getMainRenderTarget` on
+        /// 1.21.1 and 26.1.x, `Minecraft#gameRenderer.mainRenderTarget()` on 26.2.x), or `null` when
+        /// the client or renderer has not initialized a render target.
+        RenderTarget mainRenderTarget(Minecraft minecraft);
 
     }
 }

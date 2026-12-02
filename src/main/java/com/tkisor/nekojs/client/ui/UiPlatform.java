@@ -1,7 +1,13 @@
 package com.tkisor.nekojs.client.ui;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import com.tkisor.nekojs.api.ui.InspectorScreenshot;
+import com.tkisor.nekojs.api.ui.UiPngEncoder;
+import com.tkisor.nekojs.platform.compat.McClientCompat;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -15,6 +21,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 
 /// Version-specific GUI rendering, font styling, item lookup, and cursor helpers for 26.x nodes.
 /// Overridden for 1.21.1 under `versions/1.21.1/src/main/java`.
@@ -97,5 +104,60 @@ final class UiPlatform {
             case "n", "s" -> CursorTypes.RESIZE_NS;
             default -> CursorTypes.RESIZE_ALL;
         });
+    }
+
+    /// Captures the live 26.x main framebuffer into an [InspectorScreenshot] with PNG bytes.
+    /// Returns a completed future with `null` when no live render target or graphics device is
+    /// available (such as in headless tests) or when the projected region falls outside the framebuffer.
+    static CompletableFuture<InspectorScreenshot> captureFramebuffer(
+            Minecraft minecraft, boolean regionMount, int regionX, int regionY, int regionWidth, int regionHeight) {
+        if (minecraft == null) {
+            return CompletableFuture.completedFuture(null);
+        }
+        RenderTarget target = McClientCompat.get().mainRenderTarget(minecraft);
+        if (target == null || target.getColorTexture() == null || target.width <= 0 || target.height <= 0) {
+            return CompletableFuture.completedFuture(null);
+        }
+        var window = minecraft.getWindow();
+        int guiWidth = window != null && window.getGuiScaledWidth() > 0 ? window.getGuiScaledWidth() : target.width;
+        int guiHeight = window != null && window.getGuiScaledHeight() > 0 ? window.getGuiScaledHeight() : target.height;
+        CompletableFuture<InspectorScreenshot> future = new CompletableFuture<>();
+        try {
+            Screenshot.takeScreenshot(target, image -> {
+                if (image == null) {
+                    future.complete(null);
+                    return;
+                }
+                try (NativeImage source = image) {
+                    if (regionMount) {
+                        UiPngEncoder.PixelRect crop = UiPngEncoder.projectRegionToPixels(
+                                source.getWidth(), source.getHeight(), guiWidth, guiHeight,
+                                regionX, regionY, regionWidth, regionHeight);
+                        if (crop == null) {
+                            future.complete(null);
+                            return;
+                        }
+                        try (NativeImage cropped = new NativeImage(crop.width(), crop.height(), false)) {
+                            source.copyRect(cropped, crop.x(), crop.y(), 0, 0,
+                                    crop.width(), crop.height(), false, false);
+                            byte[] png = UiPngEncoder.encodeArgb(
+                                    cropped.getPixels(), cropped.getWidth(), cropped.getHeight());
+                            future.complete(new InspectorScreenshot(
+                                    "minecraft-region-framebuffer", cropped.getWidth(), cropped.getHeight(), png));
+                        }
+                    } else {
+                        byte[] png = UiPngEncoder.encodeArgb(
+                                source.getPixels(), source.getWidth(), source.getHeight());
+                        future.complete(new InspectorScreenshot(
+                                "minecraft-framebuffer", source.getWidth(), source.getHeight(), png));
+                    }
+                } catch (Throwable failure) {
+                    future.completeExceptionally(failure);
+                }
+            });
+        } catch (RuntimeException unavailable) {
+            return CompletableFuture.completedFuture(null);
+        }
+        return future;
     }
 }

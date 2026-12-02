@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ServiceLoader;
 
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /// Wiring regression for the client compat layer: shared code obtains the per-node compat
@@ -19,5 +20,7 @@ class McClientCompatWiringTest {
                         .findFirst().isPresent(),
                 "no McClientCompat.Impl provider on this platform's test classpath: "
                         + "expected META-INF/services entry from the version module");
+        assertNull(McClientCompat.get().mainRenderTarget(null),
+                "mainRenderTarget(null) must safely return null on every node");
     }
 }

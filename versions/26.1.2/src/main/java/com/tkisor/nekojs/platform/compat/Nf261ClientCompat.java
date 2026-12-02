@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.platform.compat;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
@@ -42,6 +43,11 @@ public final class Nf261ClientCompat implements McClientCompat.Impl {
     @Override
     public void scheduleClientTask(Runnable task) {
         Minecraft.getInstance().schedule(task);
+    }
+
+    @Override
+    public RenderTarget mainRenderTarget(Minecraft minecraft) {
+        return minecraft == null ? null : minecraft.getMainRenderTarget();
     }
 
 }

@@ -1,6 +1,7 @@
 //? if <26 {
 /*package com.tkisor.nekojs.platform.compat;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
@@ -44,6 +45,11 @@ return new HoverEvent(HoverEvent.Action.SHOW_TEXT, text);
 @Override
 public void scheduleClientTask(Runnable task) {
 Minecraft.getInstance().tell(task);
+}
+
+@Override
+public RenderTarget mainRenderTarget(Minecraft minecraft) {
+return minecraft == null ? null : minecraft.getMainRenderTarget();
 }
 
 }

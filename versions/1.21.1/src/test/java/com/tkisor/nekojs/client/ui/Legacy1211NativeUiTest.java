@@ -577,6 +577,9 @@ class Legacy1211NativeUiTest {
                 @Override public void scheduleClientTask(Runnable task) {
                     clientTasks.add(task);
                 }
+                @Override public com.mojang.blaze3d.pipeline.RenderTarget mainRenderTarget(Minecraft minecraft) {
+                    return null;
+                }
             };
         }
 

@@ -22,11 +22,15 @@ import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Value;
 import net.minecraft.client.Minecraft;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Retained host transaction and owner-thread bridge for the common JSX runtime. One adapter
@@ -81,6 +85,39 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     private Clipboard clipboard;
     private JsxModalScope modalScope;
     private JsxItemVisual.Resolver itemResolver;
+    private FramebufferCaptureBackend framebufferCaptureBackend;
+    private volatile InspectorScreenshot retainedScreenshot;
+    private volatile long screenshotRevision;
+
+    /// Pluggable framebuffer capture backend for real GPU readback and headless test doubles.
+    @FunctionalInterface
+    interface FramebufferCaptureBackend {
+        CompletableFuture<InspectorScreenshot> capture(
+                boolean regionMount, int regionX, int regionY, int viewportWidth, int viewportHeight);
+    }
+
+    void setFramebufferCaptureBackend(FramebufferCaptureBackend backend) {
+        requireUsable("configure the framebuffer capture backend");
+        this.framebufferCaptureBackend = java.util.Objects.requireNonNull(backend, "backend");
+    }
+
+    private FramebufferCaptureBackend framebufferCaptureBackend() {
+        if (framebufferCaptureBackend == null) {
+            framebufferCaptureBackend = (region, x, y, width, height) ->
+                    UiPlatform.captureFramebuffer(minecraft, region, x, y, width, height);
+        }
+        return framebufferCaptureBackend;
+    }
+
+    private void invalidateScreenshot() {
+        screenshotRevision++;
+        retainedScreenshot = null;
+    }
+
+    private static InspectorScreenshot metadataScreenshot(InspectorSnapshot snapshot) {
+        return new InspectorScreenshot("minecraft-viewport-meta",
+                snapshot.viewport().width(), snapshot.viewport().height());
+    }
 
     void itemResolver(JsxItemVisual.Resolver resolver) {
         requireUsable("configure the item visual resolver");
@@ -311,12 +348,9 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         return Map.of("width", Math.max(1, width), "height", Math.max(1, height));
     }
 
-    /**
-     * Inspector output: the retained runtime layout snapshot decorated with the host-only facts
-     * (focus, resource statuses, retained phase errors, capture metadata) through the same
-     * shared collection path the fake host tests use. Pixel capture itself is auxiliary and not
-     * wired here; the metadata names the viewport-derived origin it was synthesized from.
-     */
+    /// Returns the retained runtime layout snapshot decorated with host-only facts (focus, resource
+    /// statuses, retained phase errors, and either the latest retained framebuffer screenshot for
+    /// this layout or viewport-derived capture metadata).
     @Override
     public InspectorSnapshot inspect() {
         requireUsable("inspect the UI root");
@@ -330,10 +364,73 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         }
         // The capture metadata describes the retained frame, not the live viewport: a
         // resize that has not been laid out yet must not relabel the measured frame.
+        InspectorScreenshot screenshot = retainedScreenshot != null
+                ? retainedScreenshot
+                : metadataScreenshot(lastSnapshot);
         return InspectorSnapshots.decorate(lastSnapshot, focusedIds(tree.roots()),
                 resources::resolveTexture, resources::resolveFont, List.copyOf(retainedErrors),
-                new InspectorScreenshot("neoforge-viewport-meta",
-                        lastSnapshot.viewport().width(), lastSnapshot.viewport().height()));
+                screenshot);
+    }
+
+    /// Captures a live framebuffer screenshot for the current retained layout, cropping to the
+    /// mounted region when this adapter is a region mount. Falls back cleanly to a metadata-only
+    /// [InspectorScreenshot] when no live framebuffer is available (for example, in headless tests).
+    public CompletableFuture<InspectorScreenshot> captureScreenshot() {
+        requireUsable("capture a UI screenshot");
+        InspectorSnapshot snapshot = lastSnapshot;
+        if (snapshot == null) return CompletableFuture.completedFuture(null);
+        long revision = screenshotRevision;
+        InspectorScreenshot fallback = metadataScreenshot(snapshot);
+        int captureWidth = viewportWidth > 0 ? viewportWidth : snapshot.viewport().width();
+        int captureHeight = viewportHeight > 0 ? viewportHeight : snapshot.viewport().height();
+        CompletableFuture<InspectorScreenshot> raw;
+        try {
+            raw = framebufferCaptureBackend().capture(regionMount, regionX, regionY, captureWidth, captureHeight);
+        } catch (RuntimeException failure) {
+            return CompletableFuture.failedFuture(failure);
+        }
+        if (raw == null) {
+            return CompletableFuture.completedFuture(fallback);
+        }
+        return raw.thenApply(captured -> {
+            InspectorScreenshot resolved = captured != null ? captured : fallback;
+            if (resolved.hasPixels() && !lifecycle.isClosed() && screenshotRevision == revision) {
+                retainedScreenshot = resolved;
+            }
+            return resolved;
+        });
+    }
+
+    /// Captures a live framebuffer screenshot and returns the decorated [InspectorSnapshot]
+    /// attached to that capture. All host state is collected synchronously on the owner thread
+    /// before awaiting asynchronous GPU readback.
+    @Override
+    public CompletableFuture<InspectorSnapshot> inspectWithScreenshot() {
+        requireUsable("inspect the UI root with a screenshot");
+        InspectorSnapshot base = inspect();
+        if (base == null) return CompletableFuture.completedFuture(null);
+        return captureScreenshot().thenApply(captured -> new InspectorSnapshot(
+                base.rootId(), base.source(), base.viewport(), base.nodes(),
+                base.diagnostics(), base.errors(), captured));
+    }
+
+    /// Captures a live framebuffer screenshot and writes the PNG payload to `outputPath`, creating
+    /// parent directories when needed. Fails exceptionally with [IllegalStateException] when no
+    /// pixel payload is available.
+    public CompletableFuture<Path> saveScreenshot(Path outputPath) {
+        requireUsable("save a UI screenshot");
+        java.util.Objects.requireNonNull(outputPath, "outputPath");
+        return captureScreenshot().thenApply(screenshot -> {
+            if (screenshot == null || !screenshot.hasPixels()) {
+                throw new IllegalStateException("No pixel screenshot is available to write to " + outputPath);
+            }
+            try {
+                screenshot.writePng(outputPath);
+                return outputPath;
+            } catch (IOException failure) {
+                throw new UncheckedIOException("Failed to write UI screenshot to " + outputPath, failure);
+            }
+        });
     }
 
     /** Receives the frozen common layout candidate and its snapshot without mutating guest data. */
@@ -363,6 +460,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                 lastSnapshot = pendingSnapshot;
                 layoutBasis = candidate;
                 pendingSnapshot = null;
+                invalidateScreenshot();
             } catch (RuntimeException failure) {
                 transaction.rollback();
                 pendingSnapshot = null;
@@ -548,6 +646,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         validateRegion(x, y, width, height);
         regionX = x;
         regionY = y;
+        invalidateScreenshot();
         if (viewportWidth != width || viewportHeight != height) resize(width, height);
     }
 
@@ -680,6 +779,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         resizeCount++;
         viewportWidth = Math.max(0, width);
         viewportHeight = Math.max(0, height);
+        invalidateScreenshot();
         if (root != null) {
             try {
                 if (builtinSession == null) root.invokeMember("resize", viewport());
@@ -1614,6 +1714,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                     layoutBasis = null;
                     lastSnapshot = null;
                     pendingSnapshot = null;
+                    invalidateScreenshot();
                 }
             } finally {
                 try {
@@ -1757,6 +1858,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             transaction.commit(tree.roots(), nodes -> next[0] = projected(layoutBasis, nodes));
             lastSnapshot = next[0];
             layoutCount++;
+            invalidateScreenshot();
         } catch (RuntimeException failure) {
             transaction.rollback();
             throw failure;
@@ -1899,6 +2001,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             lastSnapshot = committed[0];
             layoutBasis = committed[0] == null ? null : candidate;
             pendingSnapshot = null;
+            invalidateScreenshot();
             finishPreparedResources();
             inputRoots();
         }

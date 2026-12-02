@@ -1,7 +1,13 @@
 package com.tkisor.nekojs.client.ui;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.tkisor.nekojs.api.ui.InspectorScreenshot;
+import com.tkisor.nekojs.api.ui.UiPngEncoder;
+import com.tkisor.nekojs.platform.compat.McClientCompat;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -14,6 +20,7 @@ import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 
 /// 1.21.1 override for [UiPlatform], mapping shared JSX UI operations onto 1.21.1 `GuiGraphics`,
 /// `PoseStack`, `ResourceLocation`, and `BuiltInRegistries`.
@@ -114,5 +121,46 @@ final class UiPlatform {
 
     static void requestResizeCursor(GuiGraphics graphics, String edge) {
         // 1.21.1 GuiGraphics does not expose per-frame cursor requests.
+    }
+
+    /// Captures the live 1.21.1 main framebuffer into an [InspectorScreenshot] with PNG bytes.
+    /// Returns a completed future with `null` when no live render target or GL context is
+    /// available (such as in headless tests) or when the projected region falls outside the framebuffer.
+    static CompletableFuture<InspectorScreenshot> captureFramebuffer(
+            Minecraft minecraft, boolean regionMount, int regionX, int regionY, int regionWidth, int regionHeight) {
+        if (minecraft == null) {
+            return CompletableFuture.completedFuture(null);
+        }
+        RenderTarget target = McClientCompat.get().mainRenderTarget(minecraft);
+        if (target == null || target.getColorTextureId() <= 0 || target.width <= 0 || target.height <= 0) {
+            return CompletableFuture.completedFuture(null);
+        }
+        var window = minecraft.getWindow();
+        int guiWidth = window != null && window.getGuiScaledWidth() > 0 ? window.getGuiScaledWidth() : target.width;
+        int guiHeight = window != null && window.getGuiScaledHeight() > 0 ? window.getGuiScaledHeight() : target.height;
+        try (NativeImage source = Screenshot.takeScreenshot(target)) {
+            if (regionMount) {
+                UiPngEncoder.PixelRect crop = UiPngEncoder.projectRegionToPixels(
+                        source.getWidth(), source.getHeight(), guiWidth, guiHeight,
+                        regionX, regionY, regionWidth, regionHeight);
+                if (crop == null) {
+                    return CompletableFuture.completedFuture(null);
+                }
+                try (NativeImage cropped = new NativeImage(crop.width(), crop.height(), false)) {
+                    source.copyRect(cropped, crop.x(), crop.y(), 0, 0,
+                            crop.width(), crop.height(), false, false);
+                    byte[] png = UiPngEncoder.encodeAbgr(
+                            cropped.getPixelsRGBA(), cropped.getWidth(), cropped.getHeight());
+                    return CompletableFuture.completedFuture(new InspectorScreenshot(
+                            "minecraft-region-framebuffer", cropped.getWidth(), cropped.getHeight(), png));
+                }
+            }
+            byte[] png = UiPngEncoder.encodeAbgr(
+                    source.getPixelsRGBA(), source.getWidth(), source.getHeight());
+            return CompletableFuture.completedFuture(new InspectorScreenshot(
+                    "minecraft-framebuffer", source.getWidth(), source.getHeight(), png));
+        } catch (RuntimeException unavailable) {
+            return CompletableFuture.completedFuture(null);
+        }
     }
 }
