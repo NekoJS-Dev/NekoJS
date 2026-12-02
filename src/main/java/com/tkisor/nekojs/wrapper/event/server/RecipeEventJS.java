@@ -19,7 +19,9 @@ import com.tkisor.nekojs.api.recipe.RecipeJsonValueConverter;
 import com.tkisor.nekojs.api.recipe.definition.RecipeFieldDefinition;
 import com.tkisor.nekojs.api.recipe.definition.RecipeFieldRole;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinition;
+import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionJsonLoader;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionRegistry;
+import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionStorage;
 import com.tkisor.nekojs.api.stage.StageScope;
 import com.tkisor.nekojs.core.stage.gate.InlineRecipeStageRegistry;
 import com.tkisor.nekojs.wrapper.RecipeRegistryProxy;
@@ -73,7 +75,10 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     private final Map<Identifier, JsonElement> jsons;
     private final Map<Identifier, RecipeCreationContext> contexts = new HashMap<>();
     private final HolderLookup.Provider registries;
-    private final RecipeTypeDefinitionRegistry recipeTypeDefinitions;
+    private final RecipeTypeDefinitionRegistry baseRecipeTypeDefinitions;
+    private final Map<String, RecipeTypeDefinition> scriptRecipeDefinitions = new LinkedHashMap<>();
+    private RecipeTypeDefinitionRegistry scriptRecipeTypeDefinitions = RecipeTypeDefinitionRegistry.EMPTY;
+    private RecipeTypeDefinitionRegistry recipeTypeDefinitions;
     private int recipeCounter = 0;
     private final Deque<Runnable> beforeEncode = new ArrayDeque<>();
     private boolean preparingRecipes;
@@ -99,7 +104,8 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         // RecipeJsonBuilder would overwrite that recipe.
         this.takenIds.addAll(jsons.keySet());
         this.registries = registries;
-        this.recipeTypeDefinitions = recipeTypeDefinitions == null ? RecipeTypeDefinitionRegistry.EMPTY : recipeTypeDefinitions;
+        this.baseRecipeTypeDefinitions = recipeTypeDefinitions == null ? RecipeTypeDefinitionRegistry.EMPTY : recipeTypeDefinitions;
+        this.recipeTypeDefinitions = this.baseRecipeTypeDefinitions;
     }
 
     public Map<Identifier, JsonElement> getFinalJsons() { return this.jsons; }
@@ -149,6 +155,56 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     }
 
     public RecipeTypeDefinitionRegistry getRecipeTypeDefinitions() { return this.recipeTypeDefinitions; }
+
+    /// Returns the recipe type definitions registered via [#registerSchema] during this event run.
+    @HideFromJS
+    public RecipeTypeDefinitionRegistry getScriptRecipeTypeDefinitions() { return this.scriptRecipeTypeDefinitions; }
+
+    /// Registers a script-scoped recipe type schema under a `"namespace:name"` identifier.
+    ///
+    /// The schema becomes available immediately on `event.recipes` and for schema-aware
+    /// `replaceInput`/`replaceOutput` during this reload, overriding lower-priority layers for the
+    /// same key, and is committed to [RecipeTypeDefinitionStorage] only if the reload succeeds.
+    @Doc("Registers a script-scoped recipe type schema using a 'namespace:name' identifier.")
+    @Param(name = "typeId", value = "recipe type identifier in 'namespace:name' form")
+    @Param(name = "definition", value = "JSON schema definition object declaring fields, optional constructors, id_prefix/idPrefix, and unique keys")
+    public void registerSchema(String typeId, RecipeJsonValue definition) {
+        RecipeTypeDefinitionJsonLoader.TypeId parsed = RecipeTypeDefinitionJsonLoader.parseTypeId(typeId);
+        registerSchema(parsed.namespace(), parsed.name(), definition);
+    }
+
+    /// Registers a script-scoped recipe type schema under `(namespace, name)`.
+    ///
+    /// The schema becomes available immediately on `event.recipes` and for schema-aware
+    /// `replaceInput`/`replaceOutput` during this reload, overriding lower-priority layers for the
+    /// same key, and is committed to [RecipeTypeDefinitionStorage] only if the reload succeeds.
+    @Doc("Registers a script-scoped recipe type schema under a namespace and type name.")
+    @Param(name = "namespace", value = "recipe type namespace, e.g. 'coolmod'")
+    @Param(name = "name", value = "recipe type name within the namespace, e.g. 'crusher'")
+    @Param(name = "definition", value = "JSON schema definition object declaring fields, optional constructors, id_prefix/idPrefix, and unique keys")
+    public void registerSchema(String namespace, String name, RecipeJsonValue definition) {
+        RecipeTypeDefinitionJsonLoader.validateTypeSegments(namespace, name);
+        String key = namespace + ":" + name;
+        JsonObject json = requireSchemaObject(definition, key);
+        RecipeTypeDefinition parsed = RecipeTypeDefinitionJsonLoader.parse(namespace, name, json);
+        this.scriptRecipeDefinitions.put(key, parsed);
+        RecipeTypeDefinitionRegistry.Builder builder = RecipeTypeDefinitionRegistry.builder();
+        this.scriptRecipeDefinitions.values().forEach(builder::add);
+        this.scriptRecipeTypeDefinitions = builder.build();
+        this.recipeTypeDefinitions = this.baseRecipeTypeDefinitions.merge(this.scriptRecipeTypeDefinitions);
+        RecipeTypeDefinitionStorage.updateScriptDraft(this.scriptRecipeTypeDefinitions);
+    }
+
+    private JsonObject requireSchemaObject(RecipeJsonValue value, String key) {
+        if (value == null) {
+            throw new IllegalArgumentException("[NEKO-5210] Invalid recipe definition " + key + ": definition must be a JSON object");
+        }
+        JsonElement json = RecipeJsonValueConverter.toJson(this, value);
+        if (json == null || !json.isJsonObject()) {
+            throw new IllegalArgumentException("[NEKO-5210] Invalid recipe definition " + key + ": definition must be a JSON object");
+        }
+        return json.getAsJsonObject();
+    }
 
     @Override
     public Set<String> ids() {
@@ -415,12 +471,10 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         return match.items().anyMatch(holder -> BuiltInRegistries.ITEM.getKey(holder.value()).equals(id));
     }
 
-    /**
-     * Names that mark an input slot for the given recipe: the conservative hardcoded fallback
-     * (classic ingredient slots) plus any schema field tagged role=INPUT for this recipe type
-     * (e.g. smithing template/base/addition, shaped pattern/key).
-     */
-    private Set<String> inputKeysFor(JsonObject json) {
+    /// Names that mark an input slot for the given recipe: the conservative hardcoded fallback
+    /// (classic ingredient slots) plus any schema field tagged `role=INPUT` (both field name and
+    /// leaf JSON path key) for this recipe type.
+    Set<String> inputKeysFor(JsonObject json) {
         Set<String> keys = new HashSet<>();
         keys.add("ingredient");
         keys.add("ingredients");
@@ -430,13 +484,13 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         RecipeTypeDefinition def = definitionOf(json);
         if (def != null) {
             for (RecipeFieldDefinition field : def.fields().values()) {
-                if (field.role() == RecipeFieldRole.INPUT) keys.add(field.name());
+                if (field.role() == RecipeFieldRole.INPUT) addFieldKey(keys, field);
             }
         }
         return keys;
     }
 
-    private Set<String> outputKeysFor(JsonObject json) {
+    Set<String> outputKeysFor(JsonObject json) {
         Set<String> keys = new HashSet<>();
         keys.add("result");
         keys.add("results");
@@ -445,18 +499,38 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         RecipeTypeDefinition def = definitionOf(json);
         if (def != null) {
             for (RecipeFieldDefinition field : def.fields().values()) {
-                if (field.role() == RecipeFieldRole.OUTPUT) keys.add(field.name());
+                if (field.role() == RecipeFieldRole.OUTPUT) addFieldKey(keys, field);
             }
         }
         return keys;
+    }
+
+    private static void addFieldKey(Set<String> keys, RecipeFieldDefinition field) {
+        keys.add(field.name());
+        String path = field.path();
+        if (path != null && !path.isBlank()) {
+            int dot = path.lastIndexOf('.');
+            keys.add(dot >= 0 ? path.substring(dot + 1) : path);
+        }
     }
 
     private RecipeTypeDefinition definitionOf(JsonObject json) {
         if (json == null || !json.has("type") || !json.get("type").isJsonPrimitive()) return null;
         String type = json.get("type").getAsString();
         int colon = type.indexOf(':');
-        if (colon <= 0) return null;
-        return recipeTypeDefinitions.get(type.substring(0, colon), type.substring(colon + 1));
+        if (colon > 0) {
+            RecipeTypeDefinition direct = recipeTypeDefinitions.get(type.substring(0, colon), type.substring(colon + 1));
+            if (direct != null) return direct;
+        }
+        for (String namespace : recipeTypeDefinitions.namespaces()) {
+            for (String name : recipeTypeDefinitions.types(namespace)) {
+                RecipeTypeDefinition candidate = recipeTypeDefinitions.get(namespace, name);
+                if (candidate != null && type.equals(candidate.type())) {
+                    return candidate;
+                }
+            }
+        }
+        return null;
     }
 
     public void remove(RecipeFilter filter) {

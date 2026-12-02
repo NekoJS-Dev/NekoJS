@@ -127,11 +127,11 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
     @Override
     public Prepared nekojs$prepareScriptReplay(Consumer<RecipeEventJS> dispatch) {
         InlineRecipeStageRegistry draft = new InlineRecipeStageRegistry();
-        return InlineRecipeStageRegistry.withDraft(draft, () -> {
+        return InlineRecipeStageRegistry.withDraft(draft, () -> RecipeTypeDefinitionStorage.withScriptDraft(() -> {
             Map<ResourceLocation, JsonElement> rawJsons = new HashMap<>(this.nekojs$baseJsons);
             boolean[] successful = {true};
             nekojs$filterRecipes(rawJsons, this.registries.createSerializationContext(JsonOps.INSTANCE), successful, true);
-            RecipeEventJS eventJS = new RecipeEventJS(rawJsons, this.registries, RecipeTypeDefinitionStorage.current());
+            RecipeEventJS eventJS = new RecipeEventJS(rawJsons, this.registries, RecipeTypeDefinitionStorage.nonScript());
             nekojs$runStrictBeforeRecipeHooks(eventJS);
             dispatch.accept(eventJS);
             eventJS.prepareRecipesForDecode();
@@ -139,7 +139,11 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
             Map<NekoId, JsonElement> acceptedJsons = new LinkedHashMap<>();
             List<RecipeHolder<?>> holders = nekojs$decodeRecipes(eventJS, successful, acceptedJsons);
             AcceptedTable acceptedTable = AcceptedTable.capture(acceptedJsons);
-            Runnable publish = nekojs$prepareRecipePublication(holders);
+            Runnable publishRecipes = nekojs$prepareRecipePublication(holders);
+            Runnable publish = () -> {
+                RecipeTypeDefinitionStorage.replaceScript(eventJS.getScriptRecipeTypeDefinitions());
+                publishRecipes.run();
+            };
             return new Prepared(draft.snapshot(), nekojs$describeRecipes(holders), acceptedTable, publish, server -> {
                 boolean replaySucceeded = false;
                 try {
@@ -152,7 +156,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
                     nekojs$recordScriptReplay(replaySucceeded);
                 }
             });
-        });
+        }));
     }
 
     @Unique
@@ -225,7 +229,8 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
     @Override
     public boolean nekojs$applyScriptsChecked() {
         InlineRecipeStageRegistry draft = new InlineRecipeStageRegistry();
-        return InlineRecipeStageRegistry.withDraft(draft, () -> nekojs$applyDraftChecked(draft));
+        return InlineRecipeStageRegistry.withDraft(draft, () -> RecipeTypeDefinitionStorage.withScriptDraft(
+                () -> nekojs$applyDraftChecked(draft)));
     }
 
     @Unique
@@ -253,7 +258,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
             int afterCount = this.nekojs$rawJsons.size();
             NekoJS.LOGGER.debug("Filtered out {} recipes that did not meet conditions", beforeCount - afterCount);
 
-            RecipeEventJS eventJS = new RecipeEventJS(this.nekojs$rawJsons, this.registries, RecipeTypeDefinitionStorage.current());
+            RecipeEventJS eventJS = new RecipeEventJS(this.nekojs$rawJsons, this.registries, RecipeTypeDefinitionStorage.nonScript());
             try {
                 // Ingredient actions (damage/keep/replaceIngredient) are pure script state: the whole table is
                 // cleared before the scripts run again and rebuilt by the RecipeJsonBuilder action calls made
@@ -282,6 +287,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
             if (!successful[0]) return false;
             this.replaceRecipes(newHolders);
             InlineRecipeStageRegistry.SHARED.replaceSnapshot(draft.snapshot(), false);
+            RecipeTypeDefinitionStorage.replaceScript(eventJS.getScriptRecipeTypeDefinitions());
             recipesCommitted = true;
             if (!nekojs$runAfterRecipes(eventJS, false)) successful[0] = false;
             nekojs$refreshInlineRecipeStages();

@@ -191,10 +191,10 @@
       "kind": "research",
       "owner": "agent",
       "blocking": false,
-      "status": "open",
-      "resolution": "",
+      "status": "resolved",
+      "resolution": "Wired event.registerSchema(typeId, def) and event.registerSchema(namespace, name, def) on 26.x/1.21.1/Fabric RecipeEventJS, switched RecipeNamespaceProxy to Supplier-backed live definitions, added thread-local script draft isolation + atomic replaceScript commit on RecipeManagerMixin, hardened RecipeTypeDefinitionJsonLoader with [NEKO-5210], and verified across all 5 nodes.",
       "created": "2026-11-30",
-      "resolved_at": ""
+      "resolved_at": "2026-12-02"
     },
     {
       "id": "OI-03",

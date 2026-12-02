@@ -106,7 +106,7 @@ public class RecipeRegistryProxy implements ProxyObject {
     private Object namespaceMember(String namespace) {
         return new RecipeNamespaceProxy(new RecipeEventSchemaHost(event), namespace,
                 NekoRecipeNamespaces.createHandler(namespace, event),
-                event.getRecipeTypeDefinitions());
+                event::getRecipeTypeDefinitions);
     }
 
     private static String stringArgument(Value[] arguments, int index, String name) {

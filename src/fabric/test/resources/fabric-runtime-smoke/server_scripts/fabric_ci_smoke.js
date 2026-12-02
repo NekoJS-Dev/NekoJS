@@ -10,11 +10,33 @@ ServerEvents.recipes(event => {
     throw new Error("Fabric recipe schema did not apply the serializer, field path, and default")
   }
   recipe.validate()
+
+  event.registerSchema("fabric_ci:script_smelting", {
+    type: "minecraft:smelting",
+    idPrefix: "fabric_script_smelting",
+    fields: {
+      output: { path: "result", kind: "item_stack", role: "output" },
+      input: { path: "ingredient", kind: "ingredient", role: "input" },
+      time: { path: "cookingtime", kind: "int", optional: true, default: 45 }
+    },
+    constructors: [["output", "input"]]
+  })
+  if (!event.recipes.hasType("fabric_ci", "script_smelting")) {
+    throw new Error("Fabric event.registerSchema did not expose the registered schema on event.recipes")
+  }
+  const draftSchema = RecipeSchema.describe("fabric_ci", "script_smelting")
+  if (!draftSchema.exists || draftSchema.type !== "minecraft:smelting") {
+    throw new Error("Fabric RecipeSchema.describe did not see script-registered schema during recipes event")
+  }
 })
 
 ServerEvents.afterRecipes(event => {
   if (event.count({ id: schemaRecipeId }) !== 1) {
     throw new Error("Fabric did not load the recipe created through the JSON schema")
+  }
+  const committedSchema = RecipeSchema.describe("fabric_ci", "script_smelting")
+  if (!committedSchema.exists || committedSchema.type !== "minecraft:smelting") {
+    throw new Error("Fabric did not commit event.registerSchema into RecipeTypeDefinitionStorage")
   }
   console.info("FABRIC-CI-SMOKE: recipe JSON schema ok")
 })

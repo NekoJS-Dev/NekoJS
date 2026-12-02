@@ -188,7 +188,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
         InlineRecipeStageRegistry draft = new InlineRecipeStageRegistry();
         Map<Identifier, List<IngredientActionRegistry.Action>> actions = new HashMap<>();
         return InlineRecipeStageRegistry.withDraft(draft, () -> IngredientActionRegistry.withDraft(actions,
-                () -> nekojs$applyDraftChecked(draft, actions)));
+                () -> RecipeTypeDefinitionStorage.withScriptDraft(() -> nekojs$applyDraftChecked(draft, actions))));
     }
 
     @Unique
@@ -207,7 +207,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
             this.nekojs$rawJsons.putAll(this.nekojs$baseJsons);
             nekojs$filterRecipeConditions(this.nekojs$rawJsons);
 
-            RecipeEventJS eventJS = new RecipeEventJS(this.nekojs$rawJsons, this.registries, RecipeTypeDefinitionStorage.current());
+            RecipeEventJS eventJS = new RecipeEventJS(this.nekojs$rawJsons, this.registries, RecipeTypeDefinitionStorage.nonScript());
             try {
                 // Ingredient actions (damage/keep/replaceIngredient) are pure script state: the whole table is
                 // cleared before the scripts rerun and rebuilt by the RecipeJsonBuilder calls made while the
@@ -238,6 +238,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
             this.recipes = newRecipes;
             IngredientActionRegistry.publishDraft(actions);
             InlineRecipeStageRegistry.SHARED.replaceSnapshot(draft.snapshot(), false);
+            RecipeTypeDefinitionStorage.replaceScript(eventJS.getScriptRecipeTypeDefinitions());
             recipesCommitted = true;
             if (!nekojs$runAfterRecipes(eventJS, false)) successful[0] = false;
             nekojs$refreshInlineRecipeStages();
@@ -269,37 +270,39 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
         InlineRecipeStageRegistry inlineStages = new InlineRecipeStageRegistry();
         Map<Identifier, List<IngredientActionRegistry.Action>> ingredientActions = new HashMap<>();
         return InlineRecipeStageRegistry.withDraft(inlineStages, () ->
-                IngredientActionRegistry.withDraft(ingredientActions, () -> {
-                    Map<Identifier, JsonElement> rawJsons = new HashMap<>(this.nekojs$baseJsons);
-                    nekojs$filterRecipeConditions(rawJsons);
-                    RecipeEventJS eventJS = new RecipeEventJS(rawJsons, this.registries, RecipeTypeDefinitionStorage.current());
-                    var pluginRuntime = NekoRuntimeAccess.get();
-                    if (pluginRuntime instanceof NekoPluginRuntime runtime) {
-                        for (var hook : runtime.beforeRecipeLoadingHooks()) hook.accept(eventJS);
-                    } else {
-                        pluginRuntime.beforeRecipeLoading(eventJS);
-                    }
-                    dispatch.accept(eventJS);
-                    eventJS.prepareRecipesForDecode();
-                    Map<NekoId, JsonElement> acceptedJsons = new LinkedHashMap<>();
-                    RecipeMap preparedRecipes = nekojs$decodeRecipes(eventJS, inlineStages, acceptedJsons, new boolean[]{true});
-                    var acceptedTable = CandidateRecipeReplay.AcceptedTable.capture(acceptedJsons);
-                    return new CandidateRecipeReplay.Prepared(inlineStages.snapshot(), nekojs$describeRecipes(preparedRecipes.values()), acceptedTable, () -> {
-                        IngredientActionRegistry.publishDraft(ingredientActions);
-                        this.recipes = preparedRecipes;
-                    }, server -> {
-                        boolean successful = false;
-                        try {
-                            nekojs$syncCommittedRecipes(server);
-                            successful = InlineRecipeStageRegistry.withDraft(inlineStages, () ->
-                                    IngredientActionRegistry.withDraft(new HashMap<>(), () -> nekojs$runAfterRecipes(eventJS, true)));
-                            // Candidate errors are already published before finishPublishedPlans() runs afterCommit().
-                            nekojs$broadcastReloadStatus(server);
-                        } finally {
-                            nekojs$recordScriptReplay(successful);
-                        }
-                    });
-                }));
+                IngredientActionRegistry.withDraft(ingredientActions, () ->
+                        RecipeTypeDefinitionStorage.withScriptDraft(() -> {
+                            Map<Identifier, JsonElement> rawJsons = new HashMap<>(this.nekojs$baseJsons);
+                            nekojs$filterRecipeConditions(rawJsons);
+                            RecipeEventJS eventJS = new RecipeEventJS(rawJsons, this.registries, RecipeTypeDefinitionStorage.nonScript());
+                            var pluginRuntime = NekoRuntimeAccess.get();
+                            if (pluginRuntime instanceof NekoPluginRuntime runtime) {
+                                for (var hook : runtime.beforeRecipeLoadingHooks()) hook.accept(eventJS);
+                            } else {
+                                pluginRuntime.beforeRecipeLoading(eventJS);
+                            }
+                            dispatch.accept(eventJS);
+                            eventJS.prepareRecipesForDecode();
+                            Map<NekoId, JsonElement> acceptedJsons = new LinkedHashMap<>();
+                            RecipeMap preparedRecipes = nekojs$decodeRecipes(eventJS, inlineStages, acceptedJsons, new boolean[]{true});
+                            var acceptedTable = CandidateRecipeReplay.AcceptedTable.capture(acceptedJsons);
+                            return new CandidateRecipeReplay.Prepared(inlineStages.snapshot(), nekojs$describeRecipes(preparedRecipes.values()), acceptedTable, () -> {
+                                IngredientActionRegistry.publishDraft(ingredientActions);
+                                RecipeTypeDefinitionStorage.replaceScript(eventJS.getScriptRecipeTypeDefinitions());
+                                this.recipes = preparedRecipes;
+                            }, server -> {
+                                boolean successful = false;
+                                try {
+                                    nekojs$syncCommittedRecipes(server);
+                                    successful = InlineRecipeStageRegistry.withDraft(inlineStages, () ->
+                                            IngredientActionRegistry.withDraft(new HashMap<>(), () -> nekojs$runAfterRecipes(eventJS, true)));
+                                    // Candidate errors are already published before finishPublishedPlans() runs afterCommit().
+                                    nekojs$broadcastReloadStatus(server);
+                                } finally {
+                                    nekojs$recordScriptReplay(successful);
+                                }
+                            });
+                        })));
     }
 
     @Unique

@@ -18,6 +18,7 @@ import graal.graalvm.polyglot.proxy.ProxyObject;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
@@ -373,6 +374,38 @@ class RecipeInvocationContractTest {
                 assertEquals(0, host.schemaCalls);
                 assertEquals(0, host.rawCalls);
             }
+        }
+    }
+
+    @Test
+    void supplierBackedNamespaceProxyObservesSchemasRegisteredAfterProxyCreation() {
+        try (Context context = Context.newBuilder("js").build()) {
+            RecordingHost host = new RecordingHost();
+            AtomicReference<RecipeTypeDefinitionRegistry> definitions =
+                    new AtomicReference<>(RecipeTypeDefinitionRegistry.EMPTY);
+            ProxyObject namespace = new RecipeNamespaceProxy(host, "coolmod", null, definitions::get);
+
+            // Access before registration hits raw JSON fallback and lists no schema keys.
+            assertEquals(0, ((String[]) namespace.getMemberKeys()).length);
+            JsonObject fallback = assertInstanceOf(JsonObject.class,
+                    call(namespace, "crusher", context.eval("js", "({value: 1})")));
+            assertEquals("coolmod:crusher", fallback.get("type").getAsString());
+            assertEquals(1, host.rawCalls);
+            assertEquals(0, host.schemaCalls);
+
+            // Update registry behind the supplier; the existing cached proxy must pick it up immediately.
+            RecipeTypeDefinition schema = new RecipeTypeDefinition("coolmod", "crusher", "coolmod:crusher", "coolmod_crusher",
+                    List.of(List.of("value")),
+                    Map.of("value", new com.tkisor.nekojs.api.recipe.definition.RecipeFieldDefinition(
+                            "value", "value", RecipeFieldKind.JSON, false, false, null,
+                            com.tkisor.nekojs.api.recipe.definition.RecipeFieldRole.OTHER)),
+                    List.of());
+            definitions.set(RecipeTypeDefinitionRegistry.builder().add(schema).build());
+
+            assertArrayEquals(new String[]{"crusher"}, (String[]) namespace.getMemberKeys());
+            assertInstanceOf(SchemaRecipeBuilder.class,
+                    call(namespace, "crusher", context.eval("js", "({value: 2})")));
+            assertEquals(1, host.schemaCalls);
         }
     }
 }

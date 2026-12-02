@@ -5,8 +5,6 @@
 
 - [OI-01] Fabric feature parity & release inclusion: Fabric currently lacks FluidBuilder, dynamic registry adapter, villager trade mutation, JSX client UI host, ClientRenderEvents, MixinWorkspace startup prep, SpecCoverageProcessor wiring, and is excluded from release JAR packaging.
   - 作用域：platform_version_tree · 待决策 · 用户处理 · 登记：2026-11-30
-- [OI-02] Unwired script-layer recipe schema API: RecipeTypeDefinitionStorage.replaceScript is documented as the highest-precedence layer (event.registerSchema), but has no production caller in inspected sources.
-  - 作用域：events_gameplay_recipes · 调研 · 代理处理 · 登记：2026-11-30
 - [OI-03] ProbeOutputCommitter atomicity & AI index coverage: ProbeOutputCommitter updates files in place (not directory-atomic despite stale Javadoc), and the AI authoring member index covers TypeScript declarations only (not Python .pyi).
   - 作用域：probe_authoring_gates · 待决策 · 用户处理 · 登记：2026-11-30
 - [OI-04] UI Inspector pixel capture: JsxHostAdapter.inspect currently returns viewport metadata (neoforge-viewport-meta) without wired pixel screenshot capture.
@@ -22,6 +20,9 @@
 
 ## 已解决
 
+- [OI-02] Unwired script-layer recipe schema API: RecipeTypeDefinitionStorage.replaceScript is documented as the highest-precedence layer (event.registerSchema), but has no production caller in inspected sources.
+  - 作用域：events_gameplay_recipes · 解决：2026-12-02
+  - 结论：Wired event.registerSchema(typeId, def) and event.registerSchema(namespace, name, def) on 26.x/1.21.1/Fabric RecipeEventJS, switched RecipeNamespaceProxy to Supplier-backed live definitions, added thread-local script draft isolation + atomic replaceScript commit on RecipeManagerMixin, hardened RecipeTypeDefinitionJsonLoader with [NEKO-5210], and verified across all 5 nodes.
 - [OI-06] 1.21.1 vs 26.x parity gaps from Track C: 1.21.1 TagEventJS constructor omits BuilderTags.flushInto(), 1.21.1 ModificationDomainOwner lacks block modifications/sync, and 1.21.1 NekoJSClient omits PostEffectDomainOwner.applyInitialPlan().
   - 作用域：events_gameplay_recipes · 解决：2026-12-02
   - 结论：Resolved across 1.21.1: BuilderTags/TaggableBuilder (6 builders) wired into TagEventJS.flushInto(), BlockModification + ModificationSyncWire + login sync enabled in 1.21.1 ModificationDomainOwner, and NekoJSClient now invokes PostEffectDomainOwner.applyInitialPlan(); verified via :1.21.1:test and :1.21.1:platformGateTest.
