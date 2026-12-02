@@ -247,10 +247,10 @@
       "kind": "research",
       "owner": "agent",
       "blocking": false,
-      "status": "open",
-      "resolution": "",
+      "status": "resolved",
+      "resolution": "Resolved across 1.21.1: BuilderTags/TaggableBuilder (6 builders) wired into TagEventJS.flushInto(), BlockModification + ModificationSyncWire + login sync enabled in 1.21.1 ModificationDomainOwner, and NekoJSClient now invokes PostEffectDomainOwner.applyInitialPlan(); verified via :1.21.1:test and :1.21.1:platformGateTest.",
       "created": "2026-11-30",
-      "resolved_at": ""
+      "resolved_at": "2026-12-02"
     },
     {
       "id": "OI-07",
@@ -278,6 +278,20 @@
       "status": "open",
       "resolution": "",
       "created": "2026-11-30",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-09",
+      "scope": [
+        "client_ui_rendering"
+      ],
+      "question": "In-game live client smoke test of unified JSX Error Dashboard, ClientUI.region, and Tag/BlockModification reloads on 1.21.1 NeoForge and 26.1.2/26.2.0 Fabric",
+      "kind": "device_test",
+      "owner": "user",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-12-02",
       "resolved_at": ""
     }
   ],
