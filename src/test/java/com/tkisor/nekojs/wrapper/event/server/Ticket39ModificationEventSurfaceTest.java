@@ -66,11 +66,9 @@ class Ticket39ModificationEventSurfaceTest {
                         .filter(e -> e.group().equals("ItemEvents") && e.name().equals("modification")).count(),
                 "exactly one catalog entry per bus (no duplicate declaration)");
 
-//? if >=26 {
         EventCatalogEntry block = entryOf(entries, "BlockEvents", "modification").orElseThrow(
                 () -> new AssertionError("BlockEvents.modification missing from the catalog"));
         assertPostedObjectBus(block, BlockModificationEventJS.class);
-//?}
     }
 
     @Test
@@ -79,11 +77,9 @@ class Ticket39ModificationEventSurfaceTest {
         assertEquals(void.class, ItemModificationEventJS.class
                 .getMethod("modify", String.class, java.util.function.Consumer.class).getReturnType());
         assertTrue(ItemModificationEventJS.class.getMethod("getModifiedCount").getReturnType() == int.class);
-//? if >=26 {
         assertEquals(void.class, BlockModificationEventJS.class
                 .getMethod("modify", String.class, java.util.function.Consumer.class).getReturnType());
         assertTrue(BlockModificationEventJS.class.getMethod("getModifiedCount").getReturnType() == int.class);
-//?}
     }
 
     private static final class StubRuntime implements IPluginRuntime {

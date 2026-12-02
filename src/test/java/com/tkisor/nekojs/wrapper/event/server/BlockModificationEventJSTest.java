@@ -1,7 +1,6 @@
 // TODO(fabric): the fabric side has no matching implementation yet; remove this whole-file guard
 // once the port is done
 //? if neoforge {
-//? if >=26 {
 package com.tkisor.nekojs.wrapper.event.server;
 
 import com.tkisor.nekojs.api.ScriptType;
@@ -73,6 +72,7 @@ class BlockModificationEventJSTest {
         plan.publish();
     }
 
+//? if >=26 {
     @Test
     void candidateCollectionBeforeServerBindingStaysInert() {
         CandidateStatePlan[] captured = new CandidateStatePlan[1];
@@ -107,6 +107,7 @@ class BlockModificationEventJSTest {
         assertTrue(captured[0] instanceof ModificationCandidatePlan);
         assertTrue(((ModificationCandidatePlan) captured[0]).isEmpty());
     }
+//?}
 
 
     @Test
@@ -234,5 +235,4 @@ class BlockModificationEventJSTest {
                 .collect(Collectors.toUnmodifiableSet());
     }
 }
-//?}
 //?}

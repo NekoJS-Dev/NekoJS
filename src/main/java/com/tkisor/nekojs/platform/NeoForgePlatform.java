@@ -7,7 +7,7 @@ package com.tkisor.nekojs.platform;
 import com.tkisor.nekojs.api.nbt.NbtBinaryCodec;
 import com.tkisor.nekojs.api.registry.RegistryQueryService;
 import com.tkisor.nekojs.api.registry.NeoForgeRegistryQueryService;
-import com.tkisor.nekojs.platform.nbt.NeoForgeNbtBinaryCodec;
+import com.tkisor.nekojs.platform.nbt.MinecraftNbtBinaryCodec;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.loading.FMLLoader;
 import net.neoforged.fml.loading.FMLPaths;
@@ -52,7 +52,7 @@ public class NeoForgePlatform implements IPlatform {
                     .ifPresent(uri -> visitor.accept(owner, uri));
         }
     }
-    private static final NbtBinaryCodec NBT_BINARY_CODEC = NeoForgeNbtBinaryCodec.INSTANCE;
+    private static final NbtBinaryCodec NBT_BINARY_CODEC = MinecraftNbtBinaryCodec.INSTANCE;
 
     @Override
     public boolean isClient() {

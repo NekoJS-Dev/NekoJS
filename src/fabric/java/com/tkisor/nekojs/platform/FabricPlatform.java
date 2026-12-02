@@ -1,5 +1,7 @@
 package com.tkisor.nekojs.platform;
 
+import com.tkisor.nekojs.api.nbt.NbtBinaryCodec;
+import com.tkisor.nekojs.platform.nbt.MinecraftNbtBinaryCodec;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -94,7 +96,12 @@ public final class FabricPlatform implements IPlatform {
     public Set<PlatformCapability> capabilities() {
         return Set.of(PlatformCapability.TAGS, PlatformCapability.RESOURCE_PACKS,
                 PlatformCapability.RECIPE_SCHEMA_AWARE, PlatformCapability.NETWORK_CUSTOM_CHANNEL,
-                PlatformCapability.CAPABILITIES);
+                PlatformCapability.NBT_BINARY_IO, PlatformCapability.CAPABILITIES);
+    }
+
+    @Override
+    public NbtBinaryCodec nbtBinaryCodec() {
+        return MinecraftNbtBinaryCodec.INSTANCE;
     }
 
     @Override

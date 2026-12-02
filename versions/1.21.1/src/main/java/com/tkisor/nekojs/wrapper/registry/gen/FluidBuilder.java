@@ -3,6 +3,8 @@
 // side changes behavior.
 package com.tkisor.nekojs.wrapper.registry.gen;
 
+import com.tkisor.nekojs.wrapper.registry.TaggableBuilder;
+import java.util.List;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BucketItem;
@@ -33,7 +35,7 @@ import java.util.function.Supplier;
  * event.fluid('mymod:molten_iron', b =&gt; { b.density = 3000; b.lightLevel = 15; b.noBucket() })
  * </pre>
  */
-public class FluidBuilder extends RegistryObjectBuilder<Fluid> {
+public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements TaggableBuilder<FluidBuilder> {
 
     private String displayName = null;
     private int density = 1000;
@@ -84,6 +86,23 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> {
         };
         additionalBuilders = new AdditionalBuilders(flowing, liquidBlock, bucketItem);
         return additionalBuilders;
+    }
+
+    /// [TaggableBuilder]: fluid tags belong to the FLUID registry.
+    @Override
+    public net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> getTagRegistry() {
+        return Registries.FLUID;
+    }
+
+    @Override
+    public ResourceLocation getLocation() {
+        return id;
+    }
+
+    /// Tags both source and flowing fluid ids, matching vanilla water/lava tag semantics.
+    @Override
+    public List<ResourceLocation> getTagTargets() {
+        return List.of(id, getFlowingId());
     }
 
     // ---- Data properties: explicit setters and JavaBean properties share one write path ----

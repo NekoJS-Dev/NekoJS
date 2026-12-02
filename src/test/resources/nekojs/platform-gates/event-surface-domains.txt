@@ -11,7 +11,7 @@
 #   也不执行平台原生回调；它证明的是「注册面存在且成员一致」，不是 runtime smoke。
 # 只读基线：事件面变更须先改实现/入口，再更新本文件并在工单 33 REPORT 留记录。
 # 精确逐项输出：versions/<node>/build/nekojs-gates/event-surface-<node>.json
-BlockEvents | 1.21.1 = present | buses=blockEntityTick,broken,entityMultiPlaced,entityPlaced,farmlandTrample,fluidPlaced,leftClicked,neighborNotify,placed,portalSpawn,randomTick,rightClicked,toolModification
+BlockEvents | 1.21.1 = present | buses=blockEntityTick,broken,entityMultiPlaced,entityPlaced,farmlandTrample,fluidPlaced,leftClicked,modification,neighborNotify,placed,portalSpawn,randomTick,rightClicked,toolModification
 BlockEvents | 26.1.2 = present | buses=blockEntityTick,broken,entityMultiPlaced,entityPlaced,farmlandTrample,fluidPlaced,leftClicked,modification,neighborNotify,placed,portalSpawn,randomTick,rightClicked,toolModification
 BlockEvents | 26.2.0 = present | buses=blockEntityTick,broken,entityMultiPlaced,entityPlaced,farmlandTrample,fluidPlaced,leftClicked,modification,neighborNotify,placed,portalSpawn,randomTick,rightClicked,toolModification
 BlockEvents | 26.1.2-fabric = present | buses=blockEntityTick,broken,entityMultiPlaced,entityPlaced,farmlandTrample,fluidPlaced,leftClicked,modification,neighborNotify,placed,portalSpawn,randomTick,rightClicked,toolModification
@@ -89,8 +89,8 @@ ScriptEvents | 26.2.0-fabric = present | buses=client,server
 ServerEvents | 1.21.1 = present | buses=aboutToStart,afterRecipes,datapackSync,generateData,lootTableLoad,lootTables,recipes,started,starting,stopped,stopping,tags,tagsUpdated,tickPost,tickPre,tradeDeclaration,tradeReload
 ServerEvents | 26.1.2 = present | buses=aboutToStart,afterRecipes,datapackSync,generateData,lootTableLoad,lootTables,recipes,started,starting,stopped,stopping,tags,tagsUpdated,tickPost,tickPre,tradeDeclaration,tradeReload
 ServerEvents | 26.2.0 = present | buses=aboutToStart,afterRecipes,datapackSync,generateData,lootTableLoad,lootTables,recipes,started,starting,stopped,stopping,tags,tagsUpdated,tickPost,tickPre,tradeDeclaration,tradeReload
-ServerEvents | 26.1.2-fabric = present | buses=aboutToStart,afterRecipes,datapackSync,lootTableLoad,recipes,started,starting,stopped,stopping,tagsUpdated,tickPost,tickPre,tradeDeclaration,tradeReload
-ServerEvents | 26.2.0-fabric = present | buses=aboutToStart,afterRecipes,datapackSync,lootTableLoad,recipes,started,starting,stopped,stopping,tagsUpdated,tickPost,tickPre,tradeDeclaration,tradeReload
+ServerEvents | 26.1.2-fabric = present | buses=aboutToStart,afterRecipes,datapackSync,lootTableLoad,recipes,started,starting,stopped,stopping,tags,tagsUpdated,tickPost,tickPre,tradeDeclaration,tradeReload
+ServerEvents | 26.2.0-fabric = present | buses=aboutToStart,afterRecipes,datapackSync,lootTableLoad,recipes,started,starting,stopped,stopping,tags,tagsUpdated,tickPost,tickPre,tradeDeclaration,tradeReload
 StageEvents | 1.21.1 = present | buses=added,clientAdded,clientRemoved,customize,expired,gates,removed
 StageEvents | 26.1.2 = present | buses=added,clientAdded,clientRemoved,customize,expired,gates,removed
 StageEvents | 26.2.0 = present | buses=added,clientAdded,clientRemoved,customize,expired,gates,removed

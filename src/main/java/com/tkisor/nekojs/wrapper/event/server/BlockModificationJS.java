@@ -1,4 +1,3 @@
-//? if >=26 {
 package com.tkisor.nekojs.wrapper.event.server;
 
 import com.tkisor.nekojs.api.annotation.Doc;
@@ -417,4 +416,3 @@ public class BlockModificationJS implements graal.graalvm.polyglot.proxy.ProxyOb
         block.getStateDefinition().getPossibleStates().forEach(action);
     }
 }
-//?}

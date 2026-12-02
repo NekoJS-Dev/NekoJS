@@ -1,6 +1,3 @@
-// 26.x only: the BlockEvents.modification bus and the BlockModificationJS property face are
-// 26.x APIs (1.21.1 has no such bus).
-//? if >=26 {
 package com.tkisor.nekojs.wrapper.event.server;
 
 import com.tkisor.nekojs.api.ScriptType;
@@ -194,4 +191,3 @@ class Ticket39BlockModificationScriptE2ETest {
         assertEquals(true, Blocks.OAK_FENCE.defaultBlockState().requiresCorrectToolForDrops());
     }
 }
-//?}

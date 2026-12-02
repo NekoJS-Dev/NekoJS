@@ -10,9 +10,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.Rarity;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-//? if >=26 {
 import net.minecraft.world.level.block.Blocks;
-//?}
 
 import java.util.List;
 import java.util.Map;
@@ -57,7 +55,6 @@ class Ticket39SameTargetReplacementTest {
         assertEquals(originalStack, Items.DIAMOND.components().getOrDefault(DataComponents.MAX_STACK_SIZE, 1));
     }
 
-    //? if >=26 {
     @Test
     void laterBlockDeclarationReplacesAllEarlierPropertiesInAMixedBatch() {
         assumeTrue(VanillaRegistryProbe.available(), "vanilla registries unavailable in this JVM");
@@ -143,7 +140,6 @@ class Ticket39SameTargetReplacementTest {
         return Blocks.REDSTONE_LAMP.getStateDefinition().getPossibleStates().stream()
                 .map(state -> state.getLightEmission()).toList();
     }
-    //?}
 
     private static Context newContext() {
         return Context.newBuilder("js")

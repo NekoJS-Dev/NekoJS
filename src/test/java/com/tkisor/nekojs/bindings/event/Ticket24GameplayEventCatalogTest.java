@@ -49,9 +49,7 @@ import com.tkisor.nekojs.wrapper.event.player.InventoryChangedEventJS;
 import com.tkisor.nekojs.wrapper.event.registry.CapabilityRegistryEventJS;
 import com.tkisor.nekojs.wrapper.event.entity.GoalRegisterEventJS;
 import com.tkisor.nekojs.wrapper.event.server.ItemModificationEventJS;
-//? if >=26 {
 import com.tkisor.nekojs.wrapper.event.server.BlockModificationEventJS;
-//?}
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -252,10 +250,8 @@ class Ticket24GameplayEventCatalogTest {
                 new Expected("placed", BlockEvent.EntityPlaceEvent.class, ScriptType.SERVER, Block.class),
                 new Expected("leftClicked", PlayerInteractEvent.LeftClickBlock.class, ScriptType.SERVER, Block.class),
                 new Expected("randomTick", RandomTickEvent.class, ScriptType.SERVER, Block.class),
-                new Expected("blockEntityTick", BlockEntityTickEvent.class, ScriptType.SERVER, BlockEntityType.class)
-//? if >=26 {
-                , new Expected("modification", BlockModificationEventJS.class, ScriptType.SERVER, null)
-//?}
+                new Expected("blockEntityTick", BlockEntityTickEvent.class, ScriptType.SERVER, BlockEntityType.class),
+                new Expected("modification", BlockModificationEventJS.class, ScriptType.SERVER, null)
         );
 
         put(families, "ItemEvents",

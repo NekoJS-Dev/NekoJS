@@ -14,27 +14,23 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Golden for the typed Builder contract surface. Real builder classes go through
- * {@link RegistryBuilderContract} reflection into {@link RegistryBuilderSurfaces#derive}, the
- * same derive function production {@code registerTypeDocs} uses, and then into a TS declaration
- * through {@link RegistryBuilderTsRenderer}, the same renderer the probe backend uses for
- * {@code @registry-builders/index.d.ts}. Runtime members ({@link BuilderSurface}), the definition
- * fingerprint, the TS and Python declarations and this golden all derive from that one contract
- * reflection input, so no second member table is written by hand.
- *
- * <p>The golden freezes only the loader-independent surface, the 12 built-in builder types. The
- * fluid system is NeoForge-only ({@code FluidBuilder} sits entirely behind a loader guard), so
- * its entries stay out of the golden and the NeoForge side asserts them in memory inside the
- * guard. 26.x and 1.21.1 differ in real ways: on 1.21.1 the six versioned builders do not
- * implement TaggableBuilder, painting has no author/title, and the potion effect overloads have
- * a different shape. Each version therefore freezes its own golden file, selected by the guards.
- * Ordinary tests only read the golden. To update it, change the input (the builder classes),
- * rerun this test for the actual output, compare by hand and update the golden, then record the
- * old and new diff, the reason, the impact and the review in the "golden differences" section
- * of the baseline REPORT. The root-tree golden has no regenerate switch; follow the same process
- * used for the managed surface (see managed-surface REGENERATE.md §1).
- */
+/// Golden for the typed Builder contract surface. Real builder classes go through
+/// [RegistryBuilderContract] reflection into [RegistryBuilderSurfaces#derive], the
+/// same derive function production `registerTypeDocs` uses, and then into a TS declaration
+/// through [RegistryBuilderTsRenderer], the same renderer the probe backend uses for
+/// `@registry-builders/index.d.ts`. Runtime members ([BuilderSurface]), the definition
+/// fingerprint, the TS and Python declarations and this golden all derive from that one contract
+/// reflection input, so no second member table is written by hand.
+///
+/// The golden freezes only the loader-independent surface, the 12 built-in builder types. The
+/// fluid system is NeoForge-only (`FluidBuilder` sits entirely behind a loader guard), so
+/// its entries stay out of the golden and the NeoForge side asserts them in memory inside the
+/// guard. 26.x and 1.21.1 differ in real ways: on 1.21.1 `ItemBuilder` has no `trimMaterial`,
+/// `FoodBuilder` has no `buildConsumable()`, and painting has no author/title. Each version
+/// therefore freezes its own golden file, selected by the guards.
+/// Ordinary tests only read the golden. To update it after changing the builder classes, rerun this
+/// test to inspect the actual output, update the golden file, and review the diff before committing
+/// (the root-tree golden has no regenerate flag).
 class RegistryBuilderSurfaceGoldenTest {
 
     /** A loader-independent registry key, part of the frozen golden surface. Fluids are asserted in the NeoForge guard. */
@@ -44,8 +40,8 @@ class RegistryBuilderSurfaceGoldenTest {
 //? if >=26 {
         GOLDEN = "/golden/registry/startup-builders.d.ts";
 //?} else {
-        /*// 1.21.1 builder members differ from 26.x (TaggableBuilder not implemented, painting has no
-        // author/title, potion effect overload shape differs), so each version freezes its own
+        /*// 1.21.1 builder members differ from 26.x (ItemBuilder has no trimMaterial, FoodBuilder has
+        // no buildConsumable(), painting has no author/title), so each version freezes its own
         // golden (see the five-node difference table in the REPORT)
         GOLDEN = "/golden/registry/startup-builders-1.21.1.d.ts";
          *///?}

@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.bindings.event;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.event.DispatchKey;
 import com.tkisor.nekojs.api.event.EventBusForgeBridge;
 import com.tkisor.nekojs.api.event.EventBusJS;
@@ -9,6 +10,7 @@ import com.tkisor.nekojs.api.event.StableBlockEvent;
 import com.tkisor.nekojs.event.level.BlockEntityTickEvent;
 import com.tkisor.nekojs.event.level.RandomTickEvent;
 import com.tkisor.nekojs.wrapper.event.block.BlockBrokenEventJS;
+import com.tkisor.nekojs.wrapper.event.server.BlockModificationEventJS;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Block;
@@ -42,6 +44,12 @@ public final class BlockEvents {
                         .cancellable()
                         .scriptTypes(ScriptType.SERVER);
             });
+
+    /// Runtime block property modification (posted by the modification domain owner, not the
+    /// native event bridge).
+    @Doc("Runtime block property modification event (hardness, resistance, light emission, friction, jump factor).")
+    public static final EventBusJS<BlockModificationEventJS, Void> MODIFICATION =
+            GROUP.server("modification", BlockModificationEventJS.class, api -> api.versioned());
 
     public static final EventBusJS<BlockEvent.EntityPlaceEvent, Block> ENTITY_PLACED =
             GROUP.server("entityPlaced", BlockEvent.EntityPlaceEvent.class, dispatchByBlock(), api -> {

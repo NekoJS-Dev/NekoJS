@@ -82,7 +82,17 @@ public class ServerEventListener {
         if (root != null) ProbeCoordinator.runStartupProbeIfConfigured(root.probeBackends());
     }
 
-    /** Activates world packs, mounts script data, and applies initial modification, trade, and stage plans before server start. */
+    /// Sends the committed item/block modification plan to newly connected players.
+    @SubscribeEvent
+    public static void onModificationPlayerLoggedIn(
+            net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
+            com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner owner = modificationDomain();
+            if (owner != null) owner.syncTo(player);
+        }
+    }
+
+    /// Activates world packs, mounts script data, and applies initial modification, trade, and stage plans before server start.
     @SubscribeEvent
     public static void onServerAboutToStart(ServerAboutToStartEvent event) {
         var server = event.getServer();
@@ -90,10 +100,10 @@ public class ServerEventListener {
         if (stageDomainOwner != null) stageDomainOwner.bindServer(server);
         activateWorldPacks(server);
         mountScriptPackData(server);
-        // Active item listeners collect the initial generation plan; the domain owner preflights
-        // the full batch before restoring baselines and applying changes. Transactional SERVER
-        // reload replays this plan in DOMAIN_PLAN. The block property/modification surface is
-        // absent on 1.21.1, as is dynamic registration; node re-extraction must preserve both gaps.
+        // Active item and block listeners collect the initial generation plan; the domain owner
+        // preflights the full batch before restoring baselines and applying changes. Transactional
+        // SERVER reload replays this plan in DOMAIN_PLAN. Dynamic registration remains absent on
+        // 1.21.1.
         com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner modificationDomain = modificationDomain();
         if (modificationDomain != null) {
             modificationDomain.applyInitialPlan(server);

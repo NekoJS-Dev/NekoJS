@@ -16,35 +16,24 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Source trace for registration timing and for the loader's explicit payload subset (plain file
- * reads, so every node runs it):
- *
- * <ul>
- *   <li>Platform network registration happens only at a loader's own initialization entry:
- *       NeoForge's {@code RegisterPayloadHandlersEvent} subscriber ({@code NekoJSNetwork}) and
- *       the fabric entrypoints ({@code NekoJSFabricMod#onInitialize} /
- *       {@code NekoJSFabricClient}). {@code PlayPacketDispatchers.install} appears exactly twice
- *       in the main sources, once per loader, and the reload and command files contain no call
- *       that registers a payload. Together these pin that property across repeated
- *       SERVER/CLIENT reloads: the reload path registers nothing, and the lifecycle tests plus
- *       this routing fixture never touch the dispatcher. The platform event firing only once is
- *       a loader rule pinned by characterization.</li>
- *   <li>The fabric network side is an explicit subset: it registers exactly script_payload
- *       (both directions), client_data_sync, pdata_sync, pack_hashes and pack_bundle, and
- *       {@code ShowErrorListPacket} (error panel / display) has zero references under
- *       {@code src/fabric}. The fabric side does not imitate editor, dashboard or client
- *       display parity.</li>
- * </ul>
- *
- * <p><b>Later addition (2026-09-29, platform wiring review)</b>: the NeoForge side registers a
- * seventh payload type, {@code nekojs:dynamic_registry_sync} (both directions, batch
- * transactions for the dynamic registry), at the same {@code RegisterPayloadHandlersEvent}
- * point, through the {@code McPlatformCompat.Impl#registerDynamicSyncPayload} facade (the 26.x
- * implementation registers it; the 1.21.1 default is empty, since that node has no dynamic
- * registry). Same channel, same registration point, purely additional type. The fabric explicit
- * subset stays at 6 calls / 5 types.
- */
+/// Source trace for registration timing and for the loader's explicit payload subset (plain file
+/// reads, so every node runs it):
+///
+/// - Platform network registration happens only at a loader's own initialization entry:
+///   NeoForge's `RegisterPayloadHandlersEvent` subscriber (`NekoJSNetwork`) and the Fabric
+///   entrypoints (`NekoJSFabricMod#onInitialize` / `NekoJSFabricClient`).
+///   `PlayPacketDispatchers.install` appears exactly twice in the main sources, once per loader,
+///   and the reload and command files contain no call that registers a payload. Together these pin
+///   that property across repeated SERVER/CLIENT reloads: the reload path registers nothing, and
+///   the lifecycle tests plus this routing fixture never touch the dispatcher.
+/// - The Fabric network side registers its explicit subset of 7 registration calls across 6 payload
+///   types: `script_payload` (both directions), `client_data_sync`, `show_error_list` (error
+///   dashboard display), `pdata_sync`, `pack_hashes`, and `pack_bundle`, while omitting editor
+///   sync packets (`ScriptSyncFiles`, `FetchScriptContent`).
+/// - The NeoForge side also registers `nekojs:dynamic_registry_sync` (both directions, batch
+///   transactions for the dynamic registry) at the same `RegisterPayloadHandlersEvent` point
+///   through `McPlatformCompat.Impl#registerDynamicSyncPayload` (implemented on 26.x; empty
+///   default on 1.21.1).
 class NetworkRegistrationSourceTraceTest {
 
     // ---- Locating the repo root (a node test runs with CWD versions/<node>; walk up to the controller script) ----
@@ -240,20 +229,18 @@ class NetworkRegistrationSourceTraceTest {
             // Count call sites only ("PayloadTypeRegistry."), not import lines
             registryCalls += countOccurrences(source, "PayloadTypeRegistry.");
         }
-        // FabricPlayNetwork(3: client_data_sync and script_payload in both directions) + FabricPDataSync(1)
-        // + FabricPackSync(2: pack_hashes/pack_bundle) = 6 registration calls for 5 payload types
-        assertEquals(6, registryCalls,
-                "fabric payload type registrations must stay the explicit six calls / five types");
+        // FabricPlayNetwork(4: client_data_sync, show_error_list, and script_payload in both directions)
+        // + FabricPDataSync(1) + FabricPackSync(2: pack_hashes/pack_bundle) = 7 registration calls for 6 payload types
+        assertEquals(7, registryCalls,
+                "fabric payload type registrations must stay the explicit seven calls / six types");
     }
 
     @Test
-    void fabricOmitsEditorDashboardAndDisplayPackets() {
+    void fabricOmitsEditorSyncPackets() {
         Path root = repoRoot();
         try (Stream<Path> walk = Files.walk(root.resolve("src/fabric"))) {
             for (Path file : walk.filter(p -> p.toString().endsWith(".java")).toList()) {
                 String code = codeLinesOnly(read(file));
-                assertFalse(code.contains("ShowErrorListPacket"),
-                        () -> "display-domain packet leaked into fabric face: " + file);
                 assertFalse(code.contains("ScriptSyncFiles"),
                         () -> "editor sync packet leaked into fabric face: " + file);
                 assertFalse(code.contains("FetchScriptContent"),

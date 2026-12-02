@@ -34,10 +34,10 @@ import java.util.List;
 import java.util.Map;
 import java.io.UTFDataFormatException;
 
-public final class NeoForgeNbtBinaryCodec implements NbtBinaryCodec {
-    public static final NeoForgeNbtBinaryCodec INSTANCE = new NeoForgeNbtBinaryCodec();
+public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
+    public static final MinecraftNbtBinaryCodec INSTANCE = new MinecraftNbtBinaryCodec();
 
-    private NeoForgeNbtBinaryCodec() {
+    private MinecraftNbtBinaryCodec() {
     }
     @Override
     public NbtValue.CompoundValue decodeCompressed(byte[] compressed, NbtBinaryLimits limits) throws NbtBinaryException {
@@ -79,9 +79,6 @@ public final class NeoForgeNbtBinaryCodec implements NbtBinaryCodec {
 
     private static NbtValue.CompoundValue fromNativeCompound(CompoundTag compound, PortableBudget budget, int depth)
             throws NbtBinaryException {
-        // 26.x ListTag no longer remembers the element type of an empty list, so the
-        // strictness the 1.21.1 codec enforces via ListTag.getElementType()
-        // has to be checked here with a second pass over the raw compressed bytes.
         budget.visit(depth);
         Map<String, NbtValue> values = new LinkedHashMap<>();
         for (String key : compound.getAllKeys()) {

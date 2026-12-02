@@ -1,4 +1,4 @@
-//? if >=26 {
+//~ mc_legacy_api
 package com.tkisor.nekojs.wrapper.registry;
 
 import net.minecraft.core.Registry;
@@ -85,4 +85,3 @@ public final class BuilderTags {
         }
     }
 }
-//?}

@@ -33,8 +33,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-public final class NeoForgeNbtBinaryCodec implements NbtBinaryCodec {
-    public static final NeoForgeNbtBinaryCodec INSTANCE = new NeoForgeNbtBinaryCodec();
+public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
+    public static final MinecraftNbtBinaryCodec INSTANCE = new MinecraftNbtBinaryCodec();
+
+    private MinecraftNbtBinaryCodec() {
+    }
 
     @Override
     public NbtValue.CompoundValue decodeCompressed(byte[] compressed, NbtBinaryLimits limits) throws NbtBinaryException {

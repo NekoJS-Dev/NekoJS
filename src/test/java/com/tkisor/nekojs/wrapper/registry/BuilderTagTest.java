@@ -1,14 +1,12 @@
-// The Fabric side has no matching implementation yet; this whole-file guard goes away once the
-// port is done.
-//? if neoforge {
-//? if >=26 {
 package com.tkisor.nekojs.wrapper.registry;
 
 import com.tkisor.nekojs.wrapper.event.server.TagEventJS;
 import com.tkisor.nekojs.wrapper.registry.gen.BlockBuilder;
 import com.tkisor.nekojs.wrapper.registry.gen.EnchantmentBuilder;
 import com.tkisor.nekojs.wrapper.registry.gen.EntityTypeBuilder;
+//? if neoforge {
 import com.tkisor.nekojs.wrapper.registry.gen.FluidBuilder;
+//?}
 import com.tkisor.nekojs.wrapper.registry.gen.ItemBuilder;
 import com.tkisor.nekojs.wrapper.registry.gen.PaintingVariantBuilder;
 import net.minecraft.core.registries.Registries;
@@ -204,6 +202,7 @@ class BuilderTagTest {
         assertEquals(List.of(id("mymod:epic_painting")), paintingAdder.added.get(id("minecraft:placeable")));
     }
 
+    //? if neoforge {
     @Test
     void fluidBuilderTagCoversSourceAndFlowingFluids() {
         FluidBuilder builder = new FluidBuilder(id("mymod:molten_iron"));
@@ -216,6 +215,7 @@ class BuilderTagTest {
                 List.of(id("mymod:molten_iron"), id("mymod:flowing_molten_iron")),
                 adder.added.get(id("c:molten_iron")));
     }
+    //?}
 
     // ------------------------------------------------------------------
     // Composition with the ServerEvents.tags machinery (TagEventJS)
@@ -232,7 +232,7 @@ class BuilderTagTest {
         List<TagLoader.EntryWithSource> entries = sourceMap.get(id("c:tools/pickaxe"));
         assertEquals(1, entries.size());
         // TagEntry is identity-equal, so compare by fields
-        assertEquals(id("mymod:my_pick"), entries.getFirst().entry().getId());
+        assertEquals(id("mymod:my_pick"), entries.getFirst().entry().id);
         assertEquals("NekoJS", entries.getFirst().source());
     }
 
@@ -260,8 +260,6 @@ class BuilderTagTest {
 
         List<TagLoader.EntryWithSource> entries = sourceMap.get(id("c:tools/pickaxe"));
         assertEquals(1, entries.size());
-        assertEquals(id("minecraft:iron_pickaxe"), entries.getFirst().entry().getId());
+        assertEquals(id("minecraft:iron_pickaxe"), entries.getFirst().entry().id);
     }
 }
-//?}
-//?}

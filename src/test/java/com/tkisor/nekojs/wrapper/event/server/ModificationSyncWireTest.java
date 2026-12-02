@@ -1,4 +1,3 @@
-//? if >=26 {
 package com.tkisor.nekojs.wrapper.event.server;
 
 import com.tkisor.nekojs.core.modification.ModificationDeclaration;
@@ -22,7 +21,7 @@ class ModificationSyncWireTest {
                 new ModificationDeclaration("block", "minecraft:redstone_lamp", Map.of("lightEmission", 7), null));
 
         List<ModificationDeclaration> actual = ModificationSyncWire.decode(
-                ModificationSyncWire.encode(4L, expected).getStringOr("declarations", ""));
+                ModificationSyncWire.getStringOr(ModificationSyncWire.encode(4L, expected), "declarations", ""));
 
         assertEquals(expected.size(), actual.size());
         assertEquals(expected.get(0).kind(), actual.get(0).kind());
@@ -33,4 +32,3 @@ class ModificationSyncWireTest {
         assertEquals(7, actual.get(1).properties().get("lightEmission"));
     }
 }
-//?}

@@ -3,6 +3,8 @@
 // side changes behavior.
 package com.tkisor.nekojs.wrapper.registry.gen;
 
+import com.tkisor.nekojs.wrapper.registry.TaggableBuilder;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.decoration.PaintingVariant;
 
@@ -15,7 +17,7 @@ import net.minecraft.world.entity.decoration.PaintingVariant;
  * event.paintingVariant('mymod:sea', b =&gt; { b.width = 32; b.height = 16 })
  * </pre>
  */
-public class PaintingVariantBuilder extends RegistryObjectBuilder<PaintingVariant> {
+public class PaintingVariantBuilder extends RegistryObjectBuilder<PaintingVariant> implements TaggableBuilder<PaintingVariantBuilder> {
 
     private int width = 16;
     private int height = 16;
@@ -24,6 +26,17 @@ public class PaintingVariantBuilder extends RegistryObjectBuilder<PaintingVarian
 
     public PaintingVariantBuilder(ResourceLocation id) {
         super(id);
+    }
+
+    /// [TaggableBuilder]: painting variant tags belong to the PAINTING_VARIANT registry.
+    @Override
+    public net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> getTagRegistry() {
+        return Registries.PAINTING_VARIANT;
+    }
+
+    @Override
+    public ResourceLocation getLocation() {
+        return id;
     }
 
     // ---- Data properties: explicit setters and JavaBean properties share one write path ----

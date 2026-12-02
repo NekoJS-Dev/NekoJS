@@ -1,4 +1,3 @@
-//? if >=26 {
 package com.tkisor.nekojs.wrapper.event.server;
 
 import com.google.gson.Gson;
@@ -38,8 +37,8 @@ public final class ModificationSyncWire {
 
     public static void handleClient(CompoundTag data) {
         try {
-            long generation = data.getLongOr(GENERATION, -1L);
-            List<ModificationDeclaration> declarations = decode(data.getStringOr(DECLARATIONS, ""));
+            long generation = getLongOr(data, GENERATION, -1L);
+            List<ModificationDeclaration> declarations = decode(getStringOr(data, DECLARATIONS, ""));
             CLIENT_OWNER.preflight(declarations);
             CLIENT_OWNER.apply(declarations);
             NekoJS.LOGGER.info("Applied server Item/Block modification sync generation={} ({} declaration(s))",
@@ -47,6 +46,22 @@ public final class ModificationSyncWire {
         } catch (RuntimeException failure) {
             NekoJS.LOGGER.error("[NEKO-3011] Server Item/Block modification sync rejected", failure);
         }
+    }
+
+    static long getLongOr(CompoundTag data, String key, long fallback) {
+//? if >=26 {
+        return data.getLongOr(key, fallback);
+//?} else {
+        /*return data.contains(key, net.minecraft.nbt.Tag.TAG_LONG) ? data.getLong(key) : fallback;
+*///?}
+    }
+
+    static String getStringOr(CompoundTag data, String key, String fallback) {
+//? if >=26 {
+        return data.getStringOr(key, fallback);
+//?} else {
+        /*return data.contains(key, net.minecraft.nbt.Tag.TAG_STRING) ? data.getString(key) : fallback;
+*///?}
     }
 
     static CompoundTag encode(long generation, List<ModificationDeclaration> declarations) {
@@ -105,4 +120,3 @@ public final class ModificationSyncWire {
         return value;
     }
 }
-//?}

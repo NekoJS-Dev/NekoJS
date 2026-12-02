@@ -21,6 +21,7 @@ interface BlockBuilder {
     setResistance(resistance: number): void;
     setSound(sound: string): void;
     sound: string;
+    tag(...tags: string[]): any;
     unbreakable(): void;
 }
 
@@ -54,6 +55,7 @@ interface EnchantmentBuilder {
     setWeight(weight: number): void;
     slots: string;
     supportedItems: string;
+    tag(...tags: string[]): any;
     weight: number;
 }
 
@@ -89,6 +91,7 @@ interface EntityTypeBuilder {
     size(width: number, height: number): void;
     spawnEgg(backgroundColor: number, highlightColor: number): void;
     readonly spawnEggId: any;
+    tag(...tags: string[]): any;
     texture: string;
     trackingRange: number;
     updateInterval: number;
@@ -121,6 +124,7 @@ interface ItemBuilder {
     setParentModel(parentModel: string | null): void;
     setRarity(rarity: string): void;
     setTextures(textures: Record<string, string>): void;
+    tag(...tags: string[]): any;
     texture(textureId: string): void;
     texture(slot: string, textureId: string): void;
     textures: Record<string, string>;

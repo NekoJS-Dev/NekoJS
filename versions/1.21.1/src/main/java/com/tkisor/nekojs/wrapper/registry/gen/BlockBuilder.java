@@ -2,6 +2,7 @@
 // The content is that file evaluated at this node; keep this file in sync when 26.x behavior changes.
 package com.tkisor.nekojs.wrapper.registry.gen;
 
+import com.tkisor.nekojs.wrapper.registry.TaggableBuilder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BlockItem;
@@ -23,7 +24,7 @@ import java.util.function.Consumer;
  * {@code Supplier}: the BlockItem gets the block through {@link #get()} lazily, so it is only
  * built when the registration event drains.
  */
-public class BlockBuilder extends RegistryObjectBuilder<Block> {
+public class BlockBuilder extends RegistryObjectBuilder<Block> implements TaggableBuilder<BlockBuilder> {
 
     /**
      * Render type declared for the block. 26.x asset generation consumes it:
@@ -54,6 +55,17 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> {
     public BlockBuilder(ResourceLocation id) {
         super(id);
         this.item = new ItemBuilder(id);
+    }
+
+    /// [TaggableBuilder]: block tags belong to the BLOCK registry.
+    @Override
+    public net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> getTagRegistry() {
+        return Registries.BLOCK;
+    }
+
+    @Override
+    public ResourceLocation getLocation() {
+        return id;
     }
 
     // ---- Data properties: the explicit setter and the JavaBean property share one write point ----

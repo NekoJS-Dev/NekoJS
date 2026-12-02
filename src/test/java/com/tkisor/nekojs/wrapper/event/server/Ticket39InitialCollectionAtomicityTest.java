@@ -13,10 +13,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-//? if >=26 {
 import com.tkisor.nekojs.bindings.event.BlockEvents;
 import net.minecraft.world.level.block.Blocks;
-//?}
 
 import java.util.List;
 
@@ -45,9 +43,7 @@ class Ticket39InitialCollectionAtomicityTest {
     @AfterEach
     void tearDown() {
         ItemEvents.MODIFICATION.clearTokens(ScriptType.SERVER);
-        //? if >=26 {
         BlockEvents.MODIFICATION.clearTokens(ScriptType.SERVER);
-        //?}
         try {
             owner.close();
         } finally {
@@ -87,7 +83,6 @@ class Ticket39InitialCollectionAtomicityTest {
         assertEquals(16, Items.DIAMOND.components().getOrDefault(DataComponents.MAX_STACK_SIZE, 1));
     }
 
-    //? if >=26 {
     @Test
     void activeGuestBlockCallbackFailureRejectsStartupCollectionWithoutRegistryAccess() {
         BlockEvents.MODIFICATION.execute(context.eval("js", """
@@ -120,7 +115,6 @@ class Ticket39InitialCollectionAtomicityTest {
         assertEquals(originalStack, Items.DIAMOND.components().getOrDefault(DataComponents.MAX_STACK_SIZE, 1));
         assertEquals(originalHardness, Blocks.STONE.defaultBlockState().getDestroySpeed(null, null));
     }
-    //?}
 
     private void assertRejected(String marker) {
         assertEquals(ModificationDomainOwner.Outcome.RECOVERY_FAILED, owner.lastDiagnostics().outcome());

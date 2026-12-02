@@ -24,3 +24,8 @@ accessible method net/minecraft/core/particles/SimpleParticleType <init> (Z)V
 # 绑定时扩数组（KeyMappingHelper 在 options 构建后不可用，见孪生注释）。
 mutable field net/minecraft/client/Options keyMappings [Lnet/minecraft/client/KeyMapping;
 
+# Tag modification surface: TagEventJS matches TagEntry by (id, tag) on both loaders;
+# NeoForge widens these fields via accesstransformer.cfg and Fabric mirrors them here.
+accessible field net/minecraft/tags/TagEntry id Lnet/minecraft/resources/Identifier;
+accessible field net/minecraft/tags/TagEntry tag Z
+

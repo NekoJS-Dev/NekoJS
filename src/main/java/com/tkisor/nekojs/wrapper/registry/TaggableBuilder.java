@@ -1,4 +1,3 @@
-//? if >=26 {
 package com.tkisor.nekojs.wrapper.registry;
 
 import com.tkisor.nekojs.api.annotation.Doc;
@@ -29,11 +28,9 @@ public interface TaggableBuilder<Self extends TaggableBuilder<Self>> {
     /** The id of the object being tagged (the builder's registration id). */
     Identifier getLocation();
 
-    /**
-     * The default target is the registration id alone; override when one builder registers several objects
-     * (such as {@link FluidBuilder}'s source + flowing fluids, matching the vanilla water tag, which holds both
-     * {@code water} and {@code flowing_water}).
-     */
+    /// The default target is the registration id alone; override when one builder registers several objects
+    /// (such as `FluidBuilder`'s source + flowing fluids, matching the vanilla water tag, which holds both
+    /// `water` and `flowing_water`).
     default List<Identifier> getTagTargets() {
         return List.of(getLocation());
     }
@@ -79,4 +76,3 @@ public interface TaggableBuilder<Self extends TaggableBuilder<Self>> {
         return Identifier.parse(normalized);
     }
 }
-//?}

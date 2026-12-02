@@ -5,6 +5,7 @@ package com.tkisor.nekojs.wrapper.registry.gen;
 import com.tkisor.nekojs.wrapper.entity.GoalRegistry;
 import com.tkisor.nekojs.wrapper.entity.NekoScriptMob;
 import com.tkisor.nekojs.wrapper.registry.EntityAttributeBuilderJS;
+import com.tkisor.nekojs.wrapper.registry.TaggableBuilder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
@@ -39,7 +40,7 @@ import java.util.function.Supplier;
  * })
  * </pre>
  */
-public class EntityTypeBuilder extends RegistryObjectBuilder<EntityType<?>> {
+public class EntityTypeBuilder extends RegistryObjectBuilder<EntityType<?>> implements TaggableBuilder<EntityTypeBuilder> {
 
     /** Entities recorded during build (persistent: used by client renderers, goal checks and attribute event lookups). */
     private static final Map<ResourceLocation, EntityTypeBuilder> REGISTERED = new HashMap<>();
@@ -80,6 +81,17 @@ public class EntityTypeBuilder extends RegistryObjectBuilder<EntityType<?>> {
 
     public EntityTypeBuilder(ResourceLocation id) {
         super(id);
+    }
+
+    /// [TaggableBuilder]: entity type tags belong to the ENTITY_TYPE registry.
+    @Override
+    public net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> getTagRegistry() {
+        return Registries.ENTITY_TYPE;
+    }
+
+    @Override
+    public ResourceLocation getLocation() {
+        return id;
     }
 
     // ---- Data properties: the explicit setter and the JavaBean property share one write point ----

@@ -1,10 +1,12 @@
 // Shared 26.x/1.21.1 test tree: this file has no version guard (TagEventJS has the same package
 // and name on both sides, and the constructed inputs are strings only).
-//? if neoforge {
 package com.tkisor.nekojs.wrapper.event.server;
 
+import com.tkisor.nekojs.wrapper.registry.BuilderTags;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagLoader;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -29,6 +31,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class TagEventJSApplyContractTest {
 
+    @BeforeEach
+    @AfterEach
+    void clearPendingBuilderTags() {
+        BuilderTags.clear();
+    }
+
     private static Identifier id(String text) {
         return Identifier.parse(text);
     }
@@ -47,7 +55,7 @@ class TagEventJSApplyContractTest {
     private static List<String> entryIds(Map<Identifier, List<TagLoader.EntryWithSource>> map, String tag) {
         List<String> ids = new ArrayList<>();
         for (TagLoader.EntryWithSource entry : map.get(id(tag))) {
-            ids.add(entry.entry().getId().toString());
+            ids.add(entry.entry().id.toString());
         }
         return ids;
     }
@@ -127,4 +135,3 @@ class TagEventJSApplyContractTest {
                 "querying does not mutate the source map");
     }
 }
-//?}

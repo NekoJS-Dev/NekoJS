@@ -6,6 +6,7 @@ entityPlaced
 farmlandTrample
 fluidPlaced
 leftClicked
+modification
 neighborNotify
 placed
 portalSpawn

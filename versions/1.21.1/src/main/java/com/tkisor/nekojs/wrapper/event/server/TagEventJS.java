@@ -3,6 +3,7 @@
 // changes behavior.
 package com.tkisor.nekojs.wrapper.event.server;
 
+import com.tkisor.nekojs.wrapper.registry.BuilderTags;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagEntry;
 import net.minecraft.tags.TagLoader;
@@ -30,6 +31,7 @@ public final class TagEventJS {
         // before the script listeners run, so a later add/remove from the script still wins and
         // apply() writes everything back in one pass. These pending entries are not consumed here:
         // every tag (re)load injects them again, which is why they survive a /reload.
+        BuilderTags.flushInto(registryId, this::add);
     }
 
     public ResourceLocation getRegistry() {

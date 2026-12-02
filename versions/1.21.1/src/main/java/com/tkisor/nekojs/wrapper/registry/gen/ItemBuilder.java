@@ -4,6 +4,7 @@
 package com.tkisor.nekojs.wrapper.registry.gen;
 
 import com.tkisor.nekojs.wrapper.registry.FoodBuilderJS;
+import com.tkisor.nekojs.wrapper.registry.TaggableBuilder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -22,7 +23,7 @@ import java.util.function.Consumer;
  * Composite configuration (food) stays a void method. Glowing and fuel use an anonymous subclass
  * only when a method must be overridden.
  */
-public class ItemBuilder extends RegistryObjectBuilder<Item> {
+public class ItemBuilder extends RegistryObjectBuilder<Item> implements TaggableBuilder<ItemBuilder> {
 
     /** Items assigned to a creative tab: item id to tab id, consumed during BuildCreativeModeTabContents. */
     public static final Map<ResourceLocation, ResourceLocation> GROUP_ASSIGNMENTS = new HashMap<>();
@@ -44,6 +45,17 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> {
 
     public ItemBuilder(ResourceLocation id) {
         super(id);
+    }
+
+    /// [TaggableBuilder]: item tags belong to the ITEM registry.
+    @Override
+    public net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> getTagRegistry() {
+        return Registries.ITEM;
+    }
+
+    @Override
+    public ResourceLocation getLocation() {
+        return id;
     }
 
     // ---- Data properties: explicit setters and JavaBean properties share one write path ----

@@ -45,9 +45,7 @@ class Ticket39ModificationOwnershipTest {
     void payloadsAndOwnerHoldNoProcessLevelStaticSnapshotState() {
         assertNoStaticSnapshotState(ItemModificationEventJS.class);
         assertNoStaticSnapshotState(ModificationDomainOwner.class);
-//? if >=26 {
         assertNoStaticSnapshotState(BlockModificationEventJS.class);
-//?}
     }
 
     private static void assertNoStaticSnapshotState(Class<?> type) {
@@ -95,19 +93,15 @@ class Ticket39ModificationOwnershipTest {
         assertEquals(void.class, itemModify.getReturnType(),
                 "modify only records a declaration; it applies nothing to live objects");
 
-//? if >=26 {
         Method blockModify = BlockModificationEventJS.class
                 .getDeclaredMethod("modify", String.class, Consumer.class);
         assertEquals(void.class, blockModify.getReturnType());
-//?}
     }
 
     @Test
     void viewsExposeNoLiveMutationSeam() {
         assertNoPublicLiveMutationSeam(ItemModificationJS.class);
-//? if >=26 {
         assertNoPublicLiveMutationSeam(BlockModificationJS.class);
-//?}
     }
 
     private static void assertNoPublicLiveMutationSeam(Class<?> viewType) {
@@ -135,10 +129,8 @@ class Ticket39ModificationOwnershipTest {
         assertNoNetworkReference(ModificationDomainOwner.class);
         assertNoNetworkReference(com.tkisor.nekojs.core.modification.ModificationCandidatePlan.class);
         assertNoNetworkReference(com.tkisor.nekojs.core.modification.ModificationDeclaration.class);
-//? if >=26 {
         assertNoNetworkReference(BlockModificationEventJS.class);
         assertNoNetworkReference(BlockModificationJS.class);
-//?}
     }
 
     private static void assertNoNetworkReference(Class<?> type) {

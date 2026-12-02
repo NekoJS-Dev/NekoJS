@@ -1,5 +1,3 @@
-// 26.x only: BlockBehaviour.Properties modification uses 26.x APIs; 1.21.1 has no BlockEvents.modification event.
-//? if >=26 {
 package com.tkisor.nekojs.wrapper.event.server;
 
 import com.tkisor.nekojs.api.annotation.Doc;
@@ -108,4 +106,3 @@ public class BlockModificationEventJS {
         return location;
     }
 }
-//?}

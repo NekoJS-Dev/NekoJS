@@ -1,7 +1,5 @@
 // 26.x implementation; no version guard should appear in this file again. The 1.21.1 implementation is the
 // file of the same name under versions/1.21.1/src, so changing this file's behavior means updating it too.
-//? if neoforge {
-// TODO(fabric): fabric has no matching implementation yet; drop the whole-file guard once the port is done
 package com.tkisor.nekojs.wrapper.event.server;
 
 import com.tkisor.nekojs.wrapper.registry.BuilderTags;
@@ -52,7 +50,7 @@ public final class TagEventJS {
 
     public void remove(Identifier tag, Identifier entry) {
         removals.computeIfAbsent(tag, k -> new ArrayList<>())
-                .add(new TagLoader.EntryWithSource(TagEntry.element(entry), SOURCE, true));
+                .add(new TagLoader.EntryWithSource(TagEntry.element(entry), SOURCE));
     }
 
     /** Clears every entry of the tag (applied later, so it composes correctly with add/remove). */
@@ -105,11 +103,11 @@ public final class TagEventJS {
             // that remove() creates would never match the same-id entry in the source list (including builder pending entries)
             var toRemove = entry.getValue().stream()
                     .map(TagLoader.EntryWithSource::entry)
-                    .map(e -> new RemovalKey(e.getId(), e.isTag()))
+                    .map(e -> new RemovalKey(e.id, e.tag))
                     .collect(java.util.stream.Collectors.toSet());
             list.removeIf(e -> {
                 var target = e.entry();
-                return toRemove.contains(new RemovalKey(target.getId(), target.isTag()));
+                return toRemove.contains(new RemovalKey(target.id, target.tag));
             });
         }
     }
@@ -118,4 +116,3 @@ public final class TagEventJS {
     private record RemovalKey(Identifier id, boolean tag) {
     }
 }
-//?}

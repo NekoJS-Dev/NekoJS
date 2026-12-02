@@ -2,6 +2,7 @@
 // The content is that file evaluated at this node; keep this file in sync when 26.x behavior changes.
 package com.tkisor.nekojs.wrapper.registry.gen;
 
+import com.tkisor.nekojs.wrapper.registry.TaggableBuilder;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -22,7 +23,7 @@ import net.minecraft.world.item.enchantment.Enchantment;
  * event.enchantment('mymod:venom', b =&gt; { b.supportedItems = 'minecraft:enchantable/weapon'; b.maxLevel = 3 })
  * </pre>
  */
-public class EnchantmentBuilder extends RegistryObjectBuilder<Enchantment> {
+public class EnchantmentBuilder extends RegistryObjectBuilder<Enchantment> implements TaggableBuilder<EnchantmentBuilder> {
 
     /**
      * Item tag id that can be enchanted (such as 'minecraft:enchantable/weapon';
@@ -43,6 +44,17 @@ public class EnchantmentBuilder extends RegistryObjectBuilder<Enchantment> {
 
     public EnchantmentBuilder(ResourceLocation id) {
         super(id);
+    }
+
+    /// [TaggableBuilder]: enchantment tags belong to the ENCHANTMENT registry.
+    @Override
+    public net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> getTagRegistry() {
+        return Registries.ENCHANTMENT;
+    }
+
+    @Override
+    public ResourceLocation getLocation() {
+        return id;
     }
 
     // ---- Data properties: the explicit setter and the JavaBean property share one write point ----

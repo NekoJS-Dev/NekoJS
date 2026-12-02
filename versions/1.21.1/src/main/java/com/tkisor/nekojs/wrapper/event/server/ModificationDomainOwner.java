@@ -1,11 +1,11 @@
 // 1.21.1 implementation, paired with the 26.x file of the same name under the version tree's src/.
-// The block half exists only on 26.x: this node has no BlockEvents.modification bus, publishes
-// components through the reflective Item.components field, and models fireResistant as the
-// FIRE_RESISTANT:Unit component, so no damage type registry is needed.
+// Publishes item components through the reflective Item.components field and models fireResistant
+// as the FIRE_RESISTANT:Unit component, so no damage type registry is needed.
 package com.tkisor.nekojs.wrapper.event.server;
 
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.bindings.event.BlockEvents;
 import com.tkisor.nekojs.bindings.event.ItemEvents;
 import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
 import com.tkisor.nekojs.core.modification.ModificationApplier;
@@ -16,55 +16,75 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Unit;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Rarity;
+import net.minecraft.world.level.block.Block;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Domain owner and platform adapter for item modification; the 1.21.1 twin of the 26.x file,
- * which carries the shared semantics. This node differs in:
- * <ul>
- *   <li>no block half (1.21.1 has no {@code BlockEvents.modification});</li>
- *   <li>components are published by writing the {@code Item#components} field reflectively
- *       (26.x calls {@code Holder.Reference#bindComponents});</li>
- *   <li>fireResistant is the {@code FIRE_RESISTANT:Unit} component (26.x uses DAMAGE_RESISTANT
- *       plus an IS_FIRE HolderSet, which needs the server's damage type registry). This node
- *       needs no server binding, so {@link #bindServer(MinecraftServer)} only keeps the
- *       lifecycle symmetric.</li>
- * </ul>
- */
+/// Collects, validates, and applies item and block property modifications on the server; the
+/// 1.21.1 twin of the 26.x file, carrying the same shared semantics. This node differs in:
+///
+/// - item components are published by writing the `Item#components` field reflectively
+///   (26.x calls `Holder.Reference#bindComponents`);
+/// - `fireResistant` is the `FIRE_RESISTANT:Unit` component (26.x uses `DAMAGE_RESISTANT`
+///   plus an `IS_FIRE` `HolderSet`, which needs the server's damage type registry), so
+///   candidate collection does not wait for server binding;
+/// - [bindServer(MinecraftServer)] tracks the active server for client modification sync.
 public final class ModificationDomainOwner implements CandidateDomainCollector, ModificationApplier, AutoCloseable {
 
-    /** Collector id, aligned with {@code ModificationCandidatePlan.DOMAIN}. */
+    /// Collector identifier (aligned with `ModificationCandidatePlan.DOMAIN`).
     public static final String DOMAIN = ModificationCandidatePlan.DOMAIN;
 
-    /** Stack size limit aligned with 26.x; 1.21.1 has no ABSOLUTE_MAX_STACK_SIZE constant, so the
-     *  same value is used here. */
+    /// Stack size limit aligned with 26.x; 1.21.1 has no `ABSOLUTE_MAX_STACK_SIZE` constant.
     private static final int MAX_STACK_SIZE_LIMIT = 99;
 
-    /** Original component baseline per item (process-wide exception: frozen while the default
-     *  components are registered; an instance field owned by the root). */
+    /// Original item default components captured before first modification, held per runtime root.
     private final Map<String, DataComponentMap> itemBaselines = new java.util.LinkedHashMap<>();
-    /** Outcome of the last run, exposed for diagnostics: tells active, blocked, recovery-failed and
-     *  restored apart. */
+    /// Original block property snapshots, including the original light-emission functions.
+    private final Map<String, BlockModificationJS.PropertySnapshot> blockBaselines = new java.util.LinkedHashMap<>();
+    /// Server bound at about-to-start, used to sync committed plans to connected clients.
+    private volatile MinecraftServer boundServer;
+    /// Most recent collection/application outcome exposed for diagnostics.
     private volatile Diagnostics lastDiagnostics = new Diagnostics(Outcome.INITIAL, "none", 0, 0, List.of(), null);
-    /** Fingerprint of the plan that was applied last successfully; the initial generation uses it to
-     *  skip an identical plan. */
+    /// Fingerprint of the last successfully applied plan, used to skip duplicate startup runs.
     private volatile String lastAppliedFingerprint;
+
+    /// Snapshot of the last successfully published declarations, used for client catch-up on login.
+    private volatile List<ModificationDeclaration> activeDeclarations = List.of();
+    private volatile long syncGeneration;
 
     public ModificationDomainOwner() {
     }
 
-    /** Symmetric lifecycle placeholder: fireResistant on this node has no registry dependency. */
+    // ---- Server binding and client sync ----
+
+    /// Binds the server at about-to-start for client modification sync.
     public void bindServer(MinecraftServer server) {
+        this.boundServer = server;
     }
 
-    /** Symmetric lifecycle placeholder. */
+    /// Unbinds when the server stops.
     public void clearServer() {
+        this.boundServer = null;
+    }
+
+    /// Sends the current committed plan to a newly logged-in player.
+    public void syncTo(ServerPlayer player) {
+        if (player != null && boundServer != null) {
+            ModificationSyncWire.sendTo(player, syncGeneration, activeDeclarations);
+        }
+    }
+
+    /// Sends the committed plan to all connected clients after a successful server apply.
+    private void syncToClients(List<ModificationDeclaration> declarations) {
+        if (boundServer != null) {
+            ModificationSyncWire.broadcast(syncGeneration, declarations);
+        }
     }
 
     // ---- CandidateDomainCollector (DOMAIN_PLAN stage) ----
@@ -83,17 +103,22 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
     public void collect(CandidateDomainCollector.Handle handle) {
         ModificationCandidatePlan plan = new ModificationCandidatePlan(this);
         handle.dispatch(ItemEvents.MODIFICATION, new ItemModificationEventJS(plan));
+        handle.dispatch(BlockEvents.MODIFICATION, new BlockModificationEventJS(plan));
         handle.registerPlan(plan);
     }
 
     // ---- Initial generation (collection point at server startup) ----
 
-    /** Collects, preflights and applies the initial generation (same semantics as 26.x; no block half). */
+    /// Collects, preflights, and applies modifications for the initial generation by dispatching
+    /// to active listeners. If preflight fails, the entire batch is blocked without partial changes
+    /// and the error is recorded in diagnostics. Skips re-applying if the plan fingerprint matches
+    /// the last successfully applied plan.
     public void applyInitialPlan(MinecraftServer server) {
         bindServer(server);
         ModificationCandidatePlan plan = new ModificationCandidatePlan(this);
         try {
             ItemEvents.MODIFICATION.postForCollection(new ItemModificationEventJS(plan));
+            BlockEvents.MODIFICATION.postForCollection(new BlockModificationEventJS(plan));
         } catch (Throwable t) {
             lastDiagnostics = new Diagnostics(Outcome.RECOVERY_FAILED, "startup-dispatch",
                     0, 0, List.of(), String.valueOf(t));
@@ -104,14 +129,14 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
                 adapterId(), plan.declarations(), plan.collectionFailure());
         if (fingerprint.equals(lastAppliedFingerprint)) {
             lastDiagnostics = new Diagnostics(Outcome.SKIPPED_IDENTICAL, "startup",
-                    countKind(plan.declarations(), "item"), 0, List.of(), null);
+                    countKind(plan.declarations(), "item"), countKind(plan.declarations(), "block"), List.of(), null);
             return;
         }
         try {
             plan.preflight();
         } catch (Throwable t) {
             lastDiagnostics = new Diagnostics(Outcome.BLOCKED, "startup",
-                    countKind(plan.declarations(), "item"), 0, List.of(), String.valueOf(t));
+                    countKind(plan.declarations(), "item"), countKind(plan.declarations(), "block"), List.of(), String.valueOf(t));
             NekoJS.LOGGER.error("NekoJS modification plan blocked at startup (keeping existing values): {}", t.toString());
             return;
         }
@@ -128,11 +153,12 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
     @Override
     public void preflight(List<ModificationDeclaration> declarations) {
         for (ModificationDeclaration declaration : declarations) {
-            if (!"item".equals(declaration.kind())) {
-                throw new IllegalArgumentException(
-                        "Unknown modification kind '" + declaration.kind() + "': expected item (block is 26.x only)");
+            switch (declaration.kind()) {
+                case "item" -> preflightItem(declaration);
+                case "block" -> preflightBlock(declaration);
+                default -> throw new IllegalArgumentException(
+                        "Unknown modification kind '" + declaration.kind() + "': expected item or block");
             }
-            preflightItem(declaration);
         }
     }
 
@@ -164,12 +190,24 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
         }
     }
 
-    /**
-     * Applies a plan, at the commit point or for the initial generation: restores every baseline
-     * NekoJS holds, then applies the complete new plan in declaration order. If something throws
-     * unexpectedly, it restores as far as it can, records RECOVERY_FAILED and rethrows the
-     * exception (same as 26.x).
-     */
+    private void preflightBlock(ModificationDeclaration declaration) {
+        ResourceLocation id = ResourceLocation.tryParse(declaration.targetId());
+        Block block = id == null ? null : BuiltInRegistries.BLOCK.getOptional(id).orElse(null);
+        if (block == null) {
+            throw new IllegalArgumentException("Unknown block: " + declaration.targetId());
+        }
+        Map<String, Object> properties = declaration.properties();
+        Float hardness = floatProperty(properties, "hardness");
+        Float resistance = floatProperty(properties, "resistance");
+        Integer lightLevel = intProperty(properties, "lightLevel");
+        Float friction = floatProperty(properties, "friction");
+        BlockModificationJS.validateRanges(hardness, resistance, lightLevel, friction);
+    }
+
+    /// Restores all baselines held by NekoJS and then applies the new plan in declaration order
+    /// (each declaration builds on the baseline, so a later declaration for the same target
+    /// replaces earlier ones). If an unexpected error occurs after preflight, attempts to restore
+    /// baselines, records [Outcome#RECOVERY_FAILED], and rethrows.
     @Override
     public void apply(List<ModificationDeclaration> declarations) {
         apply(declarations, "commit");
@@ -178,6 +216,7 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
     private void apply(List<ModificationDeclaration> declarations, String source) {
         List<String> restored = new ArrayList<>();
         try {
+            // (1) Restore NekoJS baselines so targets omitted from the new plan return to original values
             for (Map.Entry<String, DataComponentMap> entry : itemBaselines.entrySet()) {
                 Item item = resolveItem(entry.getKey());
                 if (item != null) {
@@ -185,31 +224,53 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
                     restored.add("item:" + entry.getKey());
                 }
             }
+            for (Map.Entry<String, BlockModificationJS.PropertySnapshot> entry : blockBaselines.entrySet()) {
+                Block block = resolveBlock(entry.getKey());
+                if (block != null) {
+                    entry.getValue().applyTo(block);
+                    restored.add("block:" + entry.getKey());
+                }
+            }
+            // (2) Apply declarations in order, each starting from baseline
             for (ModificationDeclaration declaration : declarations) {
-                applyItem(declaration);
+                switch (declaration.kind()) {
+                    case "item" -> applyItem(declaration);
+                    case "block" -> applyBlock(declaration);
+                    default -> throw new IllegalArgumentException(
+                            "Unknown modification kind '" + declaration.kind() + "'");
+                }
             }
             lastAppliedFingerprint = ModificationCandidatePlan.fingerprintOf(adapterId(), declarations, null);
             boolean restoredOnly = declarations.isEmpty();
             lastDiagnostics = new Diagnostics(restoredOnly ? Outcome.RESTORED : Outcome.APPLIED, source,
-                    countKind(declarations, "item"), 0, List.copyOf(restored), null);
+                    countKind(declarations, "item"), countKind(declarations, "block"), List.copyOf(restored), null);
+            activeDeclarations = List.copyOf(declarations);
+            syncGeneration++;
+            syncToClients(activeDeclarations);
             if (!declarations.isEmpty()) {
-                NekoJS.LOGGER.info("NekoJS modifications applied at {} ({} item(s))",
-                        source, countKind(declarations, "item"));
+                NekoJS.LOGGER.info("NekoJS modifications applied at {} ({} item(s), {} block(s))",
+                        source, countKind(declarations, "item"), countKind(declarations, "block"));
             }
         } catch (Throwable t) {
+            // Best-effort baseline restore before reporting the failure
             try {
                 for (Map.Entry<String, DataComponentMap> entry : itemBaselines.entrySet()) {
                     Item item = resolveItem(entry.getKey());
                     if (item != null) ItemModificationEventJS.applyComponents(item, entry.getValue());
                 }
+                for (Map.Entry<String, BlockModificationJS.PropertySnapshot> entry : blockBaselines.entrySet()) {
+                    Block block = resolveBlock(entry.getKey());
+                    if (block != null) entry.getValue().applyTo(block);
+                }
             } catch (Throwable suppressed) {
                 t.addSuppressed(suppressed);
             }
-            // A failed batch does not count as a successful application, so reset the fingerprint
-            // (same semantics as 26.x).
+            // Clear the last applied fingerprint so a subsequent run will not treat a failed batch
+            // as SKIPPED_IDENTICAL while targets actually sit at baseline.
             lastAppliedFingerprint = null;
             lastDiagnostics = new Diagnostics(Outcome.RECOVERY_FAILED, source,
-                    countKind(declarations, "item"), 0, List.copyOf(restored), String.valueOf(t));
+                    countKind(declarations, "item"), countKind(declarations, "block"),
+                    List.copyOf(restored), String.valueOf(t));
             throw t instanceof RuntimeException runtime ? runtime
                     : new IllegalStateException("modification apply failed", t);
         }
@@ -244,6 +305,31 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
         }
     }
 
+    private void applyBlock(ModificationDeclaration declaration) {
+        Block block = resolveBlock(declaration.targetId());
+        if (block == null) {
+            throw new IllegalStateException("Block disappeared between preflight and apply: "
+                    + declaration.targetId());
+        }
+        BlockModificationJS.PropertySnapshot baseline = blockBaselines.computeIfAbsent(
+                declaration.targetId(), key -> BlockModificationJS.PropertySnapshot.capture(block));
+        baseline.applyTo(block);
+        BlockModificationJS view = new BlockModificationJS(block);
+        Map<String, Object> properties = declaration.properties();
+        Float hardness = floatProperty(properties, "hardness");
+        if (hardness != null) view.setHardness(hardness);
+        Float resistance = floatProperty(properties, "resistance");
+        if (resistance != null) view.setResistance(resistance);
+        Integer lightLevel = intProperty(properties, "lightLevel");
+        if (lightLevel != null) view.setLightLevel(lightLevel);
+        if (properties.containsKey("requiresTool")) view.setRequiresTool((Boolean) properties.get("requiresTool"));
+        Float friction = floatProperty(properties, "friction");
+        if (friction != null) view.setFriction(friction);
+        Float jumpFactor = floatProperty(properties, "jumpFactor");
+        if (jumpFactor != null) view.setJumpFactor(jumpFactor);
+        view.applyTo(block);
+    }
+
     private DataComponentMap baselineItemComponents(String targetId, Item item) {
         return itemBaselines.computeIfAbsent(targetId, key -> item.components());
     }
@@ -253,9 +339,19 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
         return id == null ? null : BuiltInRegistries.ITEM.getOptional(id).orElse(null);
     }
 
+    private static Block resolveBlock(String targetId) {
+        ResourceLocation id = ResourceLocation.tryParse(targetId);
+        return id == null ? null : BuiltInRegistries.BLOCK.getOptional(id).orElse(null);
+    }
+
     private static Integer intProperty(Map<String, Object> properties, String name) {
         Object value = properties.get(name);
         return value == null ? null : ((Number) value).intValue();
+    }
+
+    private static Float floatProperty(Map<String, Object> properties, String name) {
+        Object value = properties.get(name);
+        return value == null ? null : ((Number) value).floatValue();
     }
 
     private static int countKind(List<ModificationDeclaration> declarations, String kind) {
@@ -264,13 +360,12 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
 
     // ---- Diagnostics (public view) ----
 
-    /** Outcome of the last collection or application. */
+    /// Returns diagnostics for the most recent collection or apply run.
     public Diagnostics lastDiagnostics() {
         return lastDiagnostics;
     }
 
-    /** Closes the root: restores every held baseline and clears them, so an independent test root
-     *  starts from a clean state. */
+    /// Restores all captured baselines and clears state when the runtime root closes.
     @Override
     public void close() {
         try {
@@ -278,18 +373,25 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
                 Item item = resolveItem(entry.getKey());
                 if (item != null) ItemModificationEventJS.applyComponents(item, entry.getValue());
             }
+            for (Map.Entry<String, BlockModificationJS.PropertySnapshot> entry : blockBaselines.entrySet()) {
+                Block block = resolveBlock(entry.getKey());
+                if (block != null) entry.getValue().applyTo(block);
+            }
         } finally {
             itemBaselines.clear();
+            blockBaselines.clear();
             lastAppliedFingerprint = null;
+            boundServer = null;
+            activeDeclarations = List.of();
         }
     }
 
-    /** Modification outcomes, the same enum as 26.x; the block count is always 0 on this node. */
+    /// Outcome of the most recent modification collection or apply run.
     public enum Outcome {
         INITIAL, APPLIED, RESTORED, SKIPPED_IDENTICAL, BLOCKED, RECOVERY_FAILED
     }
 
-    /** Record of the most recent modification outcome, exposed as diagnostics. */
+    /// Diagnostic snapshot of the most recent modification run.
     public record Diagnostics(Outcome outcome, String source, int itemDeclarations, int blockDeclarations,
                               List<String> restoredTargets, String detail) {
     }

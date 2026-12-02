@@ -23,8 +23,35 @@ if (typeof ServerEvents.started !== "function") {
   throw new Error("Fabric smoke bindings are unavailable")
 }
 
+if (typeof ServerEvents.tags !== "function") {
+  throw new Error("Fabric ServerEvents.tags binding is unavailable")
+}
+
+ServerEvents.tags("minecraft:item", event => {
+  event.add("fabric_ci:smoke_items", "minecraft:stone")
+  console.info("FABRIC-CI-SMOKE: ServerEvents.tags ok")
+})
+
+if (!Platform.capabilities().includes("nbt-binary-io")) {
+  throw new Error("Fabric Platform.capabilities() is missing nbt-binary-io")
+}
+
 ServerEvents.started(event => {
   console.info("FABRIC-CI-SMOKE: server started")
+  const nbtPath = "fabric_ci/smoke_roundtrip.nbt"
+  NBT.write(nbtPath, { name: "fabric_smoke", count: 42 })
+  const roundtrip = NBT.read(nbtPath)
+  if (roundtrip == null) {
+    throw new Error("Fabric NBT binary round-trip returned null")
+  }
+  const fields = {}
+  for (const entry of roundtrip.entries()) {
+    fields[entry.key()] = entry.value().scalar()
+  }
+  if (fields.name !== "fabric_smoke" || fields.count !== 42) {
+    throw new Error("Fabric NBT binary round-trip mismatch: " + roundtrip.toSnbt())
+  }
+  console.info("FABRIC-CI-SMOKE: NBT binary round-trip ok")
   // 票 31 AC：真实兼容面调用。level.spawnLightning 经运行时 Graal remapper 解析到
   // inject.MixinLevel 注入的 LevelExtension#neko$spawnLightning，再经共享树 McVersionCompat
   //（ServiceLoader provider = 节点 override Fabric26xVersionCompat）取闪电实体类型。

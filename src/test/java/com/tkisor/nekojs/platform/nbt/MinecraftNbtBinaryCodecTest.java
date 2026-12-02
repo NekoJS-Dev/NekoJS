@@ -1,6 +1,3 @@
-// TODO(fabric): the fabric side has no matching implementation yet; remove this whole-file guard
-// once the port is done
-//? if neoforge {
 package com.tkisor.nekojs.platform.nbt;
 
 import com.tkisor.nekojs.api.data.NbtValue;
@@ -32,10 +29,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Tag("nbt-smoke")
-class NeoForgeNbtBinaryCodecTest {
+class MinecraftNbtBinaryCodecTest {
     private static final String STANDARD_FIXTURE =
             "H4sIAAAAAAAEAONiYOBgYMlLzE0FkqnZ+cwMrMn5pXklDAwMTAwAOXKi+x0AAAA=";
-    private final NeoForgeNbtBinaryCodec codec = NeoForgeNbtBinaryCodec.INSTANCE;
+    private final MinecraftNbtBinaryCodec codec = MinecraftNbtBinaryCodec.INSTANCE;
 
     @TempDir
     Path tempDir;
@@ -193,4 +190,3 @@ class NeoForgeNbtBinaryCodecTest {
         void run() throws Exception;
     }
 }
-//?}

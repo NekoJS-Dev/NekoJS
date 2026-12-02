@@ -3,7 +3,7 @@ import { $BlockEntityTickEvent, $RandomTickEvent } from "java:com/tkisor/nekojs/
 import { $DataGeneratorJS } from "java:com/tkisor/nekojs/wrapper";
 import { $BlockBrokenEventJS } from "java:com/tkisor/nekojs/wrapper/event/block";
 import { $InventoryChangedEventJS } from "java:com/tkisor/nekojs/wrapper/event/player";
-import { $ItemModificationEventJS, $LootTableEventJS, $RecipeEventJS, $TagEventJS } from "java:com/tkisor/nekojs/wrapper/event/server";
+import { $BlockModificationEventJS, $ItemModificationEventJS, $LootTableEventJS, $RecipeEventJS, $TagEventJS } from "java:com/tkisor/nekojs/wrapper/event/server";
 import { $String } from "java:java/lang";
 import { $ResourceLocation } from "java:net/minecraft/resources";
 import { $EntityType } from "java:net/minecraft/world/entity";
@@ -28,6 +28,7 @@ declare global {
     namespace BlockEvents {
         function broken(handler: ((event: $BlockBrokenEventJS) => void)): void;
         function broken(extra: $Block, handler: ((event: $BlockBrokenEventJS) => void)): void;
+        function modification(handler: ((event: $BlockModificationEventJS) => void)): void;
         function entityPlaced(handler: ((event: $BlockEvent$EntityPlaceEvent) => void)): void;
         function entityPlaced(extra: $Block, handler: ((event: $BlockEvent$EntityPlaceEvent) => void)): void;
         function entityMultiPlaced(handler: ((event: $BlockEvent$EntityMultiPlaceEvent) => void)): void;
