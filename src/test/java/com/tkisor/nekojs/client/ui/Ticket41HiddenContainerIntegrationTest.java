@@ -1,4 +1,4 @@
-//? if neoforge && >=26 {
+//? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import net.minecraft.client.input.CharacterEvent;

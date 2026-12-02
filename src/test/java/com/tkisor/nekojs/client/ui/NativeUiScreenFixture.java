@@ -1,4 +1,4 @@
-//? if neoforge && >=26 {
+//? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import com.tkisor.nekojs.api.ScriptType;
@@ -213,6 +213,9 @@ final class NativeUiScreenFixture implements AutoCloseable {
                     Component title, Component description) { }
             @Override public net.minecraft.network.chat.HoverEvent hoverEventShowText(Component text) {
                 return new net.minecraft.network.chat.HoverEvent.ShowText(text);
+            }
+            @Override public void scheduleClientTask(Runnable task) {
+                clientTasks.add(task);
             }
         };
     }
@@ -447,9 +450,15 @@ final class NativeUiScreenFixture implements AutoCloseable {
     }
 
     private static void setField(Object target, String name, Object value) throws Exception {
-        Field field = target.getClass().getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(target, value);
+        for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+            try {
+                Field field = type.getDeclaredField(name);
+                field.setAccessible(true);
+                field.set(target, value);
+                return;
+            } catch (NoSuchFieldException ignored) { }
+        }
+        throw new NoSuchFieldException(target.getClass().getName() + "." + name);
     }
 }
 //?}

@@ -40,4 +40,9 @@ public final class Nf262ClientCompat implements McClientCompat.Impl {
         return new HoverEvent.ShowText(text);
     }
 
+    @Override
+    public void scheduleClientTask(Runnable task) {
+        Minecraft.getInstance().schedule(task);
+    }
+
 }

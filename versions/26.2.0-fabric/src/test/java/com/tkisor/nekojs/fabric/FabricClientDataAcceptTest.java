@@ -25,7 +25,8 @@ class FabricClientDataAcceptTest {
     }
 
     private static void accept(String key, String json) throws Exception {
-        Method method = FabricPlayNetwork.class.getDeclaredMethod("acceptClientData",
+        Class<?> clientOnly = Class.forName(FabricPlayNetwork.class.getName() + "$ClientOnly");
+        Method method = clientOnly.getDeclaredMethod("acceptClientData",
                 ClientDataSyncPacket.class, PacketSender.class);
         method.setAccessible(true);
         // The sender identifies the active session for packets on the reserved stage channel.

@@ -1,4 +1,3 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import com.tkisor.nekojs.api.ui.InspectorNode;
@@ -114,4 +113,3 @@ final class JsxHostLayout {
         return new InspectorNode.Rect(left, top, Math.max(0, right - left), Math.max(0, bottom - top));
     }
 }
-//?}

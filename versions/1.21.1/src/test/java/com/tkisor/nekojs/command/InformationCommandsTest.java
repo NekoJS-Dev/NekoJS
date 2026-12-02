@@ -3,13 +3,19 @@ package com.tkisor.nekojs.command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.resources.ResourceLocation;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class InformationCommandsTest {
+    @BeforeAll
+    static void bootstrapRegistries() {
+        VanillaRegistryProbe.registryMetadataAvailable();
+    }
     @Test
     void commandTreeKeepsRootPermissionAndParsesNamespacedTagPaths() {
         var permission = (java.util.function.Predicate<CommandSourceStack>) source -> false;

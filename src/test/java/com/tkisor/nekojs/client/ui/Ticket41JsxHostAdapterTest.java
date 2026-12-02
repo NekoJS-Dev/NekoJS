@@ -1,4 +1,3 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import org.junit.jupiter.api.Test;
@@ -234,7 +233,7 @@ class Ticket41JsxHostAdapterTest {
     @Test
     void screenPaintUsesCommittedHostNodesWithoutGuestRender() throws Exception {
         Path root = sourceRoot();
-        String screen = Files.readString(root.resolve("JsxScreen.java"));
+        String screen = Files.readString(root.resolve("AbstractJsxScreen.java"));
         String adapter = Files.readString(root.resolve("JsxHostAdapter.java"));
         String hostTree = Files.readString(root.resolve("JsxHostTree.java"));
         assertTrue(screen.contains("adapter.paintNode"), "paint must consume committed host nodes");
@@ -316,4 +315,3 @@ class Ticket41JsxHostAdapterTest {
                 : Path.of("../../src/main/java/com/tkisor/nekojs/client/ui");
     }
 }
-//?}

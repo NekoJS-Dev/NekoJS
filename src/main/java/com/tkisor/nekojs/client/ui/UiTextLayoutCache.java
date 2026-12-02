@@ -1,4 +1,3 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import com.tkisor.nekojs.api.ui.FontAdapter;
@@ -84,4 +83,3 @@ final class UiTextLayoutCache {
         public int ascent() { return source.ascent(); }
     }
 }
-//?}

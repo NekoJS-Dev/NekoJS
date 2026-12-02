@@ -1,4 +1,4 @@
-//? if neoforge && >=26 {
+//? if neoforge {
 package com.tkisor.nekojs.client.ui;
 
 import com.tkisor.nekojs.api.ScriptType;

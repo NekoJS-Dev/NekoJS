@@ -1,4 +1,3 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import java.util.ArrayList;
@@ -431,4 +430,3 @@ final class JsxHostTree {
 
     private static String text(Object value) { return value == null ? "" : String.valueOf(value); }
 }
-//?}

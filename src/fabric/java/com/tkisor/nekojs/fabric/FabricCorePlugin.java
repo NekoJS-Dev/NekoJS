@@ -156,6 +156,7 @@ public final class FabricCorePlugin implements NekoJSPlugin, EventsPoint.Contrib
                     com.tkisor.nekojs.api.facade.I18nFacade.class);
             registry.register(i18n);
             registry.register(i18n, expose -> expose.stable());
+            registry.register("ClientUI", new com.tkisor.nekojs.bindings.static_access.ClientUiJS());
             registry.register("Minecraft", net.minecraft.client.Minecraft.class);
             registry.register("Screen", net.minecraft.client.gui.screens.Screen.class);
             registry.register("Window", com.mojang.blaze3d.platform.Window.class);

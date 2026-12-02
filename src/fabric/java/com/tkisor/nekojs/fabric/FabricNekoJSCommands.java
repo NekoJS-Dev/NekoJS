@@ -14,9 +14,13 @@ import com.tkisor.nekojs.api.recipe.IRecipeManagerExtension;
 import com.tkisor.nekojs.command.AddressArgument;
 import com.tkisor.nekojs.command.InformationCommands;
 import com.tkisor.nekojs.core.ScriptLocator;
+import com.tkisor.nekojs.core.error.NekoErrorUIHelper;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
 import com.tkisor.nekojs.core.lifecycle.RuntimeCommandResultFormatter;
+import com.tkisor.nekojs.network.ErrorSummaryDTO;
+import com.tkisor.nekojs.network.PlayPacketDispatchers;
+import com.tkisor.nekojs.network.ShowErrorListPacket;
 import com.tkisor.nekojs.platform.Platform;
 import com.tkisor.nekojs.probe.ProbeBackend;
 import com.tkisor.nekojs.probe.ProbeBackendRegistry;
@@ -297,7 +301,7 @@ public final class FabricNekoJSCommands {
     }
 
     // ------------------------------------------------------------------
-    //  error / view_all_errors (text fallback: the error UI and network panel are not ported)
+    //  error / view_all_errors
     // ------------------------------------------------------------------
 
     private static LiteralArgumentBuilder<CommandSourceStack> errorCommand(Supplier<NekoRuntimeRoot> rootProvider) {
@@ -311,7 +315,7 @@ public final class FabricNekoJSCommands {
                     }
                     int count = root.errors().count();
                     if (count > 0) {
-                        source.sendFailure(Component.literal(count + " script error(s); use /nekojs view_all_errors to list."));
+                        source.sendFailure(NekoErrorUIHelper.getErrorComponent(count));
                     } else {
                         source.sendSuccess(() -> Component.translatable("nekojs.command.error.healthy"), false);
                     }
@@ -328,7 +332,12 @@ public final class FabricNekoJSCommands {
                         source.sendFailure(Component.literal("NekoJS runtime is not available."));
                         return 0;
                     }
-                    var errors = root.errors().errors();
+                    NekoRuntimeRoot.ErrorSnapshot snapshot = root.errors();
+                    if (source.getEntity() instanceof ServerPlayer player) {
+                        PlayPacketDispatchers.get().sendToPlayer(player, new ShowErrorListPacket(errorSnapshot(snapshot)));
+                        return 1;
+                    }
+                    var errors = snapshot.errors();
                     if (errors.isEmpty()) {
                         source.sendSuccess(() -> Component.translatable("nekojs.command.error.none"), false);
                         return 1;
@@ -342,12 +351,25 @@ public final class FabricNekoJSCommands {
                 });
     }
 
+    private static List<ErrorSummaryDTO> errorSnapshot(NekoRuntimeRoot.ErrorSnapshot snapshot) {
+        return snapshot.errors().stream()
+                .map(err -> err.diagnostic().toErrorSummary(
+                        err.getOccurrenceCount(),
+                        err.getDisplayPath(),
+                        err.getErrorMessage(),
+                        err.getFullDetailText()
+                )).toList();
+    }
+
     private static void sendReloadResult(CommandSourceStack source, NekoRuntimeRoot root, String successMessage) {
         sendReloadResult(source, root, Component.literal(successMessage));
     }
 
     private static void sendReloadResult(CommandSourceStack source, NekoRuntimeRoot root, Component successMessage) {
         NekoRuntimeRoot.ErrorSnapshot errors = root.errors();
+        if (source.getEntity() instanceof ServerPlayer player) {
+            PlayPacketDispatchers.get().sendToPlayer(player, new ShowErrorListPacket(errorSnapshot(errors), false));
+        }
         int count = errors.count();
         if (count > 0) {
             MutableComponent message = successMessage.copy().append(" (" + count + " error(s) remain)")

@@ -1,4 +1,3 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import java.util.ArrayList;
@@ -95,4 +94,3 @@ final class JsxWindowChrome {
         }
     }
 }
-//?}

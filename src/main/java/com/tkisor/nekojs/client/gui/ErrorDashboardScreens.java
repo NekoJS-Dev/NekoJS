@@ -1,4 +1,3 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.client.gui;
 
 import com.tkisor.nekojs.NekoJS;
@@ -39,4 +38,3 @@ public final class ErrorDashboardScreens {
         }
     }
 }
-//?}

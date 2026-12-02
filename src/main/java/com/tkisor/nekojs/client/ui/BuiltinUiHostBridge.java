@@ -1,4 +1,3 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import graal.graalvm.polyglot.Value;
@@ -73,4 +72,3 @@ final class BuiltinUiHostBridge {
 
     static String nullableText(Value value) { return value.isNull() ? null : value.asString(); }
 }
-//?}

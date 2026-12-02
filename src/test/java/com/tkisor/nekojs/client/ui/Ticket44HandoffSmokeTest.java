@@ -1,4 +1,3 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import com.tkisor.nekojs.api.ScriptType;
@@ -233,4 +232,3 @@ class Ticket44HandoffSmokeTest {
                 "no opacity prop leaves the winning color untouched");
     }
 }
-//?}

@@ -1,4 +1,3 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import com.tkisor.nekojs.api.ui.UiDiagnostic;
@@ -340,4 +339,3 @@ class Ticket44TextureLoadingTest {
         public Stream<PackResources> listPacks() { return Stream.empty(); }
     }
 }
-//?}

@@ -48,8 +48,9 @@ class RuntimeCommandLifecycleSourceTraceTest {
         assertTrue(legacyNeoForge.contains("source.hasPermission(2)"));
         assertTrue(fabric.contains("Commands.LEVEL_GAMEMASTERS.check(source.permissions())"));
         assertTrue(modernNeoForge.contains("new ShowErrorListPacket"));
-        assertTrue(fabric.contains("script error(s); use /nekojs view_all_errors"));
-        assertFalse(fabric.contains("ShowErrorListPacket"), "Fabric must keep its text-only error surface");
+        assertTrue(fabric.contains("NekoErrorUIHelper.getErrorComponent"));
+        assertTrue(fabric.contains("new ShowErrorListPacket"),
+                "Fabric must send ShowErrorListPacket to open and refresh the error dashboard");
 
         for (Path path : commandFiles) {
             String source = read(path);

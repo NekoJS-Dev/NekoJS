@@ -9,6 +9,7 @@ import com.tkisor.nekojs.fabric.event.FabricServerEventBindings;
 import com.tkisor.nekojs.network.ClientDataSyncPacket;
 import com.tkisor.nekojs.network.PlayPacketDispatcher;
 import com.tkisor.nekojs.network.PlayPacketDispatchers;
+import com.tkisor.nekojs.network.ShowErrorListPacket;
 import com.tkisor.nekojs.wrapper.clientdata.ClientDataStore;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -25,35 +26,26 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 
-/**
- * Fabric bridge for play-phase networking: sets up the {@link PlayPacketDispatcher} send side and
- * registers the play payload types (the S2C sync packet and the bidirectional script channel) with
- * their receivers. The payload classes and wire format come from the shared tree.
- *
- * <p>The explicit Fabric play subset: {@code ClientData} key-value sync ({@code ClientData.sync} to
- * {@code clientData.get}), reserved stage/gate synchronization over {@link StageWireProtocol#CHANNEL_KEY},
- * and the script channel {@code NekoScriptPayload} (bidirectional, delivered neutrally through
- * {@link com.tkisor.nekojs.network.NetworkMessageHandler}). Pdata sync goes through
- * {@link FabricPDataSync}, and configuration-phase pack distribution goes through
- * {@link FabricPackSync}.
- */
+/// Fabric bridge for play-phase networking: sets up the [PlayPacketDispatcher] send side and
+/// registers the play payload types (the S2C sync packets and the bidirectional script channel) with
+/// their receivers. The payload classes and wire format come from the shared tree.
+///
+/// Client-only networking hooks and types are isolated inside [ClientOnly] so loading
+/// [FabricPlayNetwork] on a dedicated server never links client classes.
 public final class FabricPlayNetwork {
 
-    /** Sending to the whole server needs a server instance, and script threads have no context, so the
-     * current instance is held for the life of the server. */
+    /// Sending to the whole server needs a server instance, and script threads have no context, so the
+    /// current instance is held for the life of the server.
     private static volatile MinecraftServer currentServer;
-    private static StageClientSession stageClientSession;
-
-    /** Clears only when the client leaves an old world; the null-to-level change on first join does not
-     * clear. See {@link ClientLevelWatch}. */
-    private static final ClientLevelWatch LEVEL_WATCH = new ClientLevelWatch();
 
     private FabricPlayNetwork() {}
 
-    /** Server side: send-side setup plus S2C payload type registration (called from common init). */
+    /// Server side: send-side setup plus S2C/C2S payload type registration (called from common init).
     public static void registerServer() {
         PayloadTypeRegistry.clientboundPlay().register(
                 ClientDataSyncPacket.TYPE, ClientDataSyncPacket.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(
+                ShowErrorListPacket.TYPE, ShowErrorListPacket.STREAM_CODEC);
         PlayPacketDispatchers.install(new FabricDispatcher());
         // Script-defined channel (Network.sendToServer/sendToPlayer/sendToAll): types in both directions
         // plus the server receiver. The receiver runs on the network thread, so it hops to the server
@@ -80,77 +72,94 @@ public final class FabricPlayNetwork {
         if (currentServer == server) currentServer = null;
     }
 
-    /** Client side: receivers, plus clearing the store and stage mirror on disconnect and world change. */
+    /// Client side: receivers, plus clearing the store and stage mirror on disconnect and world change.
     public static void registerClient() {
-        ClientPlayNetworking.registerGlobalReceiver(ClientDataSyncPacket.TYPE, (payload, context) -> {
-            var client = context.client();
-            var sender = context.responseSender();
-            client.execute(() -> acceptClientData(payload, sender));
-        });
-        // Script channel client receiver: hops to the client main thread first, then posts the event
-        // neutrally
-        ClientPlayNetworking.registerGlobalReceiver(com.tkisor.nekojs.network.NekoScriptPayload.TYPE,
-                (payload, context) -> context.client().execute(() ->
-                        com.tkisor.nekojs.network.NetworkMessageHandler.postClientEvent(payload)));
-        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
-            if (stageClientSession != null && stageClientSession.connection() != handler) clearClientStages();
-            stageClientSession = new StageClientSession(handler, sender);
-            if (client.player != null && client.player.connection == handler) {
-                ClientStageMirror.SHARED.setLocalPlayer(
-                        client.player.getStringUUID(), client.player.getScoreboardName());
-            }
-        });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            ClientDataStore.SHARED.clear();
-            client.execute(() -> {
-                if (stageClientSession == null || stageClientSession.connection() != handler) return;
-                stageClientSession = null;
-                clearClientStages();
+        ClientOnly.registerClient();
+    }
+
+    private static final class ClientOnly {
+
+        private static StageClientSession stageClientSession;
+
+        /// Clears only when the client leaves an old world; the null-to-level change on first join does not
+        /// clear. See [ClientLevelWatch].
+        private static final ClientLevelWatch LEVEL_WATCH = new ClientLevelWatch();
+
+        private ClientOnly() {}
+
+        private static void registerClient() {
+            ClientPlayNetworking.registerGlobalReceiver(ClientDataSyncPacket.TYPE, (payload, context) -> {
+                var client = context.client();
+                var sender = context.responseSender();
+                client.execute(() -> acceptClientData(payload, sender));
             });
-        });
-        // Watching the client level instance clears only when leaving an existing world (the previous
-        // level is non-null); the null-to-level change on first join does not clear, so data pushed on
-        // join is preserved. The rule lives in ClientLevelWatch.
-        ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (LEVEL_WATCH.leftPreviousLevel(client.level)) {
+            ClientPlayNetworking.registerGlobalReceiver(ShowErrorListPacket.TYPE, (payload, context) ->
+                    context.client().execute(() ->
+                            com.tkisor.nekojs.client.gui.ErrorDashboardScreens.showOrUpdate(
+                                    payload.errors(), payload.openIfMissing())));
+            // Script channel client receiver: hops to the client main thread first, then posts the event
+            // neutrally
+            ClientPlayNetworking.registerGlobalReceiver(com.tkisor.nekojs.network.NekoScriptPayload.TYPE,
+                    (payload, context) -> context.client().execute(() ->
+                            com.tkisor.nekojs.network.NetworkMessageHandler.postClientEvent(payload)));
+            ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+                if (stageClientSession != null && stageClientSession.connection() != handler) clearClientStages();
+                stageClientSession = new StageClientSession(handler, sender);
+                if (client.player != null && client.player.connection == handler) {
+                    ClientStageMirror.SHARED.setLocalPlayer(
+                            client.player.getStringUUID(), client.player.getScoreboardName());
+                }
+            });
+            ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
                 ClientDataStore.SHARED.clear();
-            }
-            if (stageClientSession != null && client.player != null
-                    && client.player.connection == stageClientSession.connection()) {
-                ClientStageMirror.SHARED.setLocalPlayer(
-                        client.player.getStringUUID(), client.player.getScoreboardName());
-                if (client.level != null) ClientStageMirror.SHARED.tickClient();
-            }
-        });
-    }
-
-    private record StageClientSession(ClientPacketListener connection, PacketSender sender) {}
-
-    private static void clearClientStages() {
-        ClientStageMirror.SHARED.clear();
-        StageWireProtocol.clearCachedSummary(ClientStageMirror.SHARED);
-    }
-
-    /**
-     * Parses incoming {@link ClientDataSyncPacket} payloads on the client main thread, routing
-     * reserved stage packets to {@link StageWireProtocol} and script data entries to
-     * {@link ClientDataStore#SHARED}.
-     */
-    private static void acceptClientData(ClientDataSyncPacket payload, PacketSender sender) {
-        if (StageWireProtocol.CHANNEL_KEY.equals(payload.key())) {
-            if (stageClientSession == null || stageClientSession.sender() != sender) return;
-            try {
-                StageWireProtocol.applyOnClient(payload.json(), ClientStageMirror.SHARED);
-            } catch (Exception e) {
-                NekoJS.LOGGER.warn("Discarding malformed client stage sync packet: {}", e.toString());
-            }
-            return;
+                client.execute(() -> {
+                    if (stageClientSession == null || stageClientSession.connection() != handler) return;
+                    stageClientSession = null;
+                    clearClientStages();
+                });
+            });
+            // Watching the client level instance clears only when leaving an existing world (the previous
+            // level is non-null); the null-to-level change on first join does not clear, so data pushed on
+            // join is preserved. The rule lives in ClientLevelWatch.
+            ClientTickEvents.END_CLIENT_TICK.register(client -> {
+                if (LEVEL_WATCH.leftPreviousLevel(client.level)) {
+                    ClientDataStore.SHARED.clear();
+                }
+                if (stageClientSession != null && client.player != null
+                        && client.player.connection == stageClientSession.connection()) {
+                    ClientStageMirror.SHARED.setLocalPlayer(
+                            client.player.getStringUUID(), client.player.getScoreboardName());
+                    if (client.level != null) ClientStageMirror.SHARED.tickClient();
+                }
+            });
         }
-        try {
-            JsonElement json = JsonParser.parseString(payload.json());
-            ClientDataStore.SHARED.accept(payload.key(), json);
-        } catch (Exception e) {
-            NekoJS.LOGGER.warn("Discarding malformed client data packet for key {}: {}", payload.key(), e.toString());
+
+        private record StageClientSession(ClientPacketListener connection, PacketSender sender) {}
+
+        private static void clearClientStages() {
+            ClientStageMirror.SHARED.clear();
+            StageWireProtocol.clearCachedSummary(ClientStageMirror.SHARED);
+        }
+
+        /// Parses incoming [ClientDataSyncPacket] payloads on the client main thread, routing
+        /// reserved stage packets to [StageWireProtocol] and script data entries to
+        /// [ClientDataStore#SHARED].
+        private static void acceptClientData(ClientDataSyncPacket payload, PacketSender sender) {
+            if (StageWireProtocol.CHANNEL_KEY.equals(payload.key())) {
+                if (stageClientSession == null || stageClientSession.sender() != sender) return;
+                try {
+                    StageWireProtocol.applyOnClient(payload.json(), ClientStageMirror.SHARED);
+                } catch (Exception e) {
+                    NekoJS.LOGGER.warn("Discarding malformed client stage sync packet: {}", e.toString());
+                }
+                return;
+            }
+            try {
+                JsonElement json = JsonParser.parseString(payload.json());
+                ClientDataStore.SHARED.accept(payload.key(), json);
+            } catch (Exception e) {
+                NekoJS.LOGGER.warn("Discarding malformed client data packet for key {}: {}", payload.key(), e.toString());
+            }
         }
     }
 

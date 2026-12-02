@@ -1,4 +1,3 @@
-//? if neoforge {
 package com.tkisor.nekojs.client.gui;
 
 import com.tkisor.nekojs.client.gui.dashboard.DashboardText;
@@ -186,5 +185,4 @@ public abstract class AbstractErrorDashboardScreen extends Screen {
         return view == null ? title : Component.literal(DashboardText.display(view.narration()));
     }
 }
-//?}
 

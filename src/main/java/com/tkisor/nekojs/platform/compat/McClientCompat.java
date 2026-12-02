@@ -64,5 +64,9 @@ public final class McClientCompat {
          */
         HoverEvent hoverEventShowText(Component text);
 
+        /// Queues a task onto the client main-thread event loop (`Minecraft#schedule` on 26.x,
+        /// `Minecraft#tell` on 1.21.1), always deferring execution rather than running inline.
+        void scheduleClientTask(Runnable task);
+
     }
 }

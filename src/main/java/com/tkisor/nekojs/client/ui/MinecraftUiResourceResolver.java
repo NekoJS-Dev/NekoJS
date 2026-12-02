@@ -1,4 +1,3 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import com.tkisor.nekojs.api.ui.ResourceStatus;
@@ -361,4 +360,3 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
         }
     }
 }
-//?}

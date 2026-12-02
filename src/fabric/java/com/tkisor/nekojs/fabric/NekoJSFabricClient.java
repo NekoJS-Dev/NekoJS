@@ -28,6 +28,16 @@ public final class NekoJSFabricClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        com.tkisor.nekojs.client.gui.ErrorDashboardScreens.install(
+                () -> {
+                    var root = NekoJSFabricMod.runtimeRootOrNull();
+                    if (root == null) {
+                        throw new IllegalStateException("[NEKO-7015] Fabric runtime root is not assembled");
+                    }
+                    return root.openBuiltinUiSession(
+                            com.tkisor.nekojs.platform.compat.McClientCompat.get()::scheduleClientTask);
+                },
+                com.tkisor.nekojs.platform.compat.McClientCompat.get());
         // Keep the local utility off /nekojs so it cannot shadow the server command tree.
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
                 dispatcher.register(ClientCommands.literal("nekojs-browse")

@@ -37,6 +37,9 @@ public class NekoJSClient {
 
     /** Registers client commands, lifecycle hooks, reload listeners, and entity renderers. */
     public static void register(IEventBus modEventBus, NekoRuntimeRoot root) {
+        com.tkisor.nekojs.client.gui.ErrorDashboardScreens.install(
+                () -> root.openBuiltinUiSession(com.tkisor.nekojs.platform.compat.McClientCompat.get()::scheduleClientTask),
+                com.tkisor.nekojs.platform.compat.McClientCompat.get());
         NeoForge.EVENT_BUS.addListener((RegisterClientCommandsEvent event) ->
                 event.getDispatcher().register(Commands.literal("nekojs")
                         .then(Commands.literal("browse").executes(context -> BrowseCommand.open()))));
@@ -54,13 +57,30 @@ public class NekoJSClient {
         ClientEvents.bindModBus(modEventBus);
     }
 
-    /// Some events need a very early hook point, such as RegisterKeyMappingsEvent
-    private static void onClientSetup(FMLConstructModEvent event, NekoRuntimeRoot root) {
+    /// Some events need a very early hook point, such as RegisterKeyMappingsEvent.
+    static void onClientSetup(FMLConstructModEvent event, NekoRuntimeRoot root) {
         event.enqueueWork(() -> {
             NekoJS.LOGGER.debug("Client environment ready, loading CLIENT scripts...");
             root.load(ScriptType.CLIENT);
             com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.CLIENT).debug("Early script injection...");
+            // Collection point for the initial generation declared by CLIENT scripts (scripts declare
+            // register/unregister through ClientEvents.postEffects). The initial load is not a transactional
+            // path, so there is no candidate and no commit: collect once against the active bus and install
+            // the full generation only after the domain owner preflight passes. If it fails, the whole batch
+            // is rejected and the previous active declarations stay. Later F3+T resource reloads go through
+            // the DOMAIN_PLAN phase of the transactional reload, with the same owner and collect call.
+            com.tkisor.nekojs.client.posteffect.PostEffectDomainOwner postEffects = postEffectDomain(root);
+            if (postEffects != null) {
+                postEffects.applyInitialPlan();
+            }
         });
+    }
+
+    /// Returns the post-effect declaration domain owner (a domain collector authorized by root), or
+    /// `null` when none is registered, in which case the collection point is skipped.
+    private static com.tkisor.nekojs.client.posteffect.PostEffectDomainOwner postEffectDomain(NekoRuntimeRoot root) {
+        var collector = root == null ? null : root.domainCollector(com.tkisor.nekojs.client.posteffect.PostEffectDomainOwner.DOMAIN);
+        return collector instanceof com.tkisor.nekojs.client.posteffect.PostEffectDomainOwner owner ? owner : null;
     }
 
     private static void onRegisterEntityRenderers(EntityRenderersEvent.RegisterRenderers event) {

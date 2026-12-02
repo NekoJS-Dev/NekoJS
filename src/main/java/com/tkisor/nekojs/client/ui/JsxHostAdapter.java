@@ -1,7 +1,5 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.client.ui;
 
-import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.annotation.ScriptOutput;
 import com.tkisor.nekojs.api.event.ScriptErrorReporter;
@@ -50,6 +48,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     private boolean mountFocused;
     private int tooltipOffsetX;
     private int tooltipOffsetY;
+    private Runnable pendingTooltip;
     private double windowDragOffsetX;
     private double windowDragOffsetY;
     private JsxWindowChrome.ResizeCapture windowResize;
@@ -271,9 +270,8 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         if (spec.font() == null || resources.resolveFont(rawFont).state() != com.tkisor.nekojs.api.ui.ResourceStatus.State.RESOLVED) {
             return fontAdapter;
         }
-        net.minecraft.network.chat.Style style = net.minecraft.network.chat.Style.EMPTY.withFont(
-                new net.minecraft.network.chat.FontDescription.Resource(
-                        net.minecraft.resources.Identifier.parse(spec.font().toString())));
+        net.minecraft.network.chat.Style style = UiPlatform.withFont(
+                net.minecraft.resources.Identifier.parse(spec.font().toString()));
         return new McFontAdapter(minecraft.font, style);
     }
 
@@ -585,30 +583,41 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                 && x < (double) regionX + viewportWidth && y < (double) regionY + viewportHeight;
     }
 
-    /** Paints the committed tree; region hosts restore the caller's pose and scissor stack. */
+    /// Paints the committed tree; region hosts restore the caller's pose and scissor stack
+    /// before emitting any deferred tooltip so 1.21.1 tooltips are never clipped or shifted.
     public void render(net.minecraft.client.gui.GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         if (!productionRouting() || tree.roots().isEmpty()) return;
         if (!regionMount) {
             paintNodes(graphics, mouseX, mouseY);
             return;
         }
-        graphics.pose().pushMatrix();
+        Runnable previousTooltip = pendingTooltip;
+        pendingTooltip = null;
+        Runnable deferredTooltip = null;
+        UiPlatform.pushPose(graphics);
         int previousX = tooltipOffsetX;
         int previousY = tooltipOffsetY;
         try {
-            graphics.pose().translate((float) regionX, (float) regionY);
-            graphics.enableScissor(0, 0, viewportWidth, viewportHeight);
+            UiPlatform.translate(graphics, (float) regionX, (float) regionY);
+            UiPlatform.enableScissor(graphics, 0, 0, viewportWidth, viewportHeight);
             try {
                 tooltipOffsetX = regionX;
                 tooltipOffsetY = regionY;
-                paintNodes(graphics, mouseX - regionX, mouseY - regionY);
+                boolean hovered = insideRegion(mouseX, mouseY);
+                paintNodesInternal(graphics, hovered ? mouseX - regionX : Integer.MIN_VALUE,
+                        hovered ? mouseY - regionY : Integer.MIN_VALUE);
+                deferredTooltip = pendingTooltip;
             } finally {
                 graphics.disableScissor();
             }
         } finally {
             tooltipOffsetX = previousX;
             tooltipOffsetY = previousY;
-            graphics.pose().popMatrix();
+            pendingTooltip = previousTooltip;
+            UiPlatform.popPose(graphics);
+        }
+        if (deferredTooltip != null) {
+            deferredTooltip.run();
         }
     }
 
@@ -751,6 +760,19 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     }
 
     void paintNodes(net.minecraft.client.gui.GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        Runnable previousTooltip = pendingTooltip;
+        pendingTooltip = null;
+        try {
+            paintNodesInternal(graphics, mouseX, mouseY);
+            if (pendingTooltip != null) {
+                pendingTooltip.run();
+            }
+        } finally {
+            pendingTooltip = previousTooltip;
+        }
+    }
+
+    private void paintNodesInternal(net.minecraft.client.gui.GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         inputRoots();
         JsxHostTree.Node hoveredWindow = JsxWorkspaceScope.chromeAt(tree.roots(), mouseX, mouseY);
         String resizeEdge = null;
@@ -759,12 +781,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             resizeEdge = JsxWindowChrome.resizeEdge(hoveredWindow, mouseX, mouseY);
         }
         if (resizeEdge != null) {
-            // Minecraft owns these cursor handles and resets the request each frame, including after close.
-            graphics.requestCursor(switch (resizeEdge) {
-                case "e", "w" -> CursorTypes.RESIZE_EW;
-                case "n", "s" -> CursorTypes.RESIZE_NS;
-                default -> CursorTypes.RESIZE_ALL;
-            });
+            UiPlatform.requestResizeCursor(graphics, resizeEdge);
         }
         List<JsxHostTree.Node> dialogs = JsxModalScope.dialogs(tree.roots());
         int backgroundMouse = Integer.MIN_VALUE;
@@ -775,7 +792,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         for (int index = 0; index < dialogs.size(); index++) {
             JsxHostTree.Node dialog = dialogs.get(index);
             boolean top = index == dialogs.size() - 1;
-            if (dialog.hasClip) graphics.enableScissor(dialog.clipX, dialog.clipY,
+            if (dialog.hasClip) UiPlatform.enableScissor(graphics, dialog.clipX, dialog.clipY,
                     dialog.clipX + dialog.clipWidth, dialog.clipY + dialog.clipHeight);
             try {
                 graphics.fill(dialog.x, dialog.y, dialog.x + dialog.width, dialog.y + dialog.height, 0xA0000000);
@@ -792,7 +809,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         if (node.removed || !visible(node) || "dialog".equals(node.type)) return;
         if (node.hasClip && (node.clipWidth <= 0 || node.clipHeight <= 0)) return;
         if (node.hasClip) {
-            graphics.enableScissor(node.clipX, node.clipY, node.clipX + node.clipWidth, node.clipY + node.clipHeight);
+            UiPlatform.enableScissor(graphics, node.clipX, node.clipY, node.clipX + node.clipWidth, node.clipY + node.clipHeight);
         }
         try {
             paintNodeContents(graphics, node, mouseX, mouseY);
@@ -827,23 +844,23 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                         ? JsxWindowChrome.controlAt(node, mouseX, mouseY) : null;
                 int titleRight = controls.isEmpty() ? x + width : controls.getLast().x();
                 int textY = y + Math.max(0, (titlebarHeight - minecraft.font.lineHeight) / 2 + 1);
-                graphics.enableScissor(x, y, titleRight, y + titlebarHeight);
+                UiPlatform.enableScissor(graphics, x, y, titleRight, y + titlebarHeight);
                 try {
                     if (!Boolean.FALSE.equals(node.props.get("titlebarTitle"))) {
-                        graphics.text(minecraft.font, text(node.props.get("title")), x + 4, textY, 0xFFFFFFFF, false);
+                        UiPlatform.drawText(graphics, minecraft.font, text(node.props.get("title")), x + 4, textY, 0xFFFFFFFF, false);
                     }
                 } finally {
                     graphics.disableScissor();
                 }
                 for (JsxWindowChrome.Control control : controls) {
-                    graphics.enableScissor(control.x(), y, control.x() + control.width(), y + titlebarHeight);
+                    UiPlatform.enableScissor(graphics, control.x(), y, control.x() + control.width(), y + titlebarHeight);
                     try {
                         if (control.equals(hoveredControl)) {
                             graphics.fill(control.x(), y, control.x() + control.width(), y + titlebarHeight,
                                     "dismiss".equals(control.event()) ? 0xFFE81123 : 0xFF5A6D82);
                         }
                         int textX = control.x() + Math.max(0, (control.width() - minecraft.font.width(control.glyph())) / 2);
-                        graphics.text(minecraft.font, control.glyph(), textX, textY, 0xFFFFFFFF, false);
+                        UiPlatform.drawText(graphics, minecraft.font, control.glyph(), textX, textY, 0xFFFFFFFF, false);
                     } finally {
                         graphics.disableScissor();
                     }
@@ -860,7 +877,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                 node.texturePlan.paint(graphics);
             } else {
                 graphics.fill(x, y, x + width, y + height, applyOpacity(spec, argb(spec.background(), 0xFF1A1D22)));
-                graphics.outline(x, y, width, height, applyOpacity(spec, argb(spec.borderColor(), 0xFF707780)));
+                UiPlatform.drawOutline(graphics, x, y, width, height, applyOpacity(spec, argb(spec.borderColor(), 0xFF707780)));
             }
         } else if ("item".equals(type)) {
             if (node.itemVisual != null && width > 0 && height > 0
@@ -877,7 +894,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         if ("scroll".equals(type)) {
             JsxScrollBar.Geometry bar = JsxScrollBar.geometry(node);
             boolean overBar = bar != null && contains(node, mouseX, mouseY) && bar.contains(mouseX, mouseY);
-            graphics.enableScissor(x, y, x + width, y + height);
+            UiPlatform.enableScissor(graphics, x, y, x + width, y + height);
             try {
                 for (JsxHostTree.Node child : node.children) {
                     paintNode(graphics, child, overBar ? Integer.MIN_VALUE : mouseX, overBar ? Integer.MIN_VALUE : mouseY);
@@ -907,12 +924,17 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             }
         }
         if (contains(node, mouseX, mouseY) && node.props.get("tooltip") != null) {
-            graphics.setTooltipForNextFrame(Minecraft.getInstance().font,
-                    net.minecraft.network.chat.Component.literal(text(node.props.get("tooltip"))),
-                    mouseX + tooltipOffsetX, mouseY + tooltipOffsetY);
+            net.minecraft.network.chat.Component tooltipText =
+                    net.minecraft.network.chat.Component.literal(text(node.props.get("tooltip")));
+            int tooltipX = mouseX + tooltipOffsetX;
+            int tooltipY = mouseY + tooltipOffsetY;
+            pendingTooltip = () -> UiPlatform.showTooltip(graphics, Minecraft.getInstance().font, tooltipText, tooltipX, tooltipY);
         } else if ("item".equals(type) && node.itemVisual != null
                 && !Boolean.FALSE.equals(node.props.get("itemTooltip")) && contains(node, mouseX, mouseY)) {
-            node.itemVisual.tooltip(graphics, minecraft.font, mouseX + tooltipOffsetX, mouseY + tooltipOffsetY);
+            JsxItemVisual.Resolved visual = node.itemVisual;
+            int tooltipX = mouseX + tooltipOffsetX;
+            int tooltipY = mouseY + tooltipOffsetY;
+            pendingTooltip = () -> visual.tooltip(graphics, minecraft.font, tooltipX, tooltipY);
         }
     }
 
@@ -925,9 +947,9 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         boolean scaled = node.coordinateScale != 1;
         if (scaled) {
             // Use design units for every control detail; hit testing keeps the committed logical rectangle.
-            graphics.pose().pushMatrix();
-            graphics.pose().translate((float) x, (float) y);
-            graphics.pose().scale((float) node.coordinateScale, (float) node.coordinateScale);
+            UiPlatform.pushPose(graphics);
+            UiPlatform.translate(graphics, (float) x, (float) y);
+            UiPlatform.scale(graphics, (float) node.coordinateScale, (float) node.coordinateScale);
             x = 0;
             y = 0;
             width = node.controlWidth();
@@ -936,7 +958,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         try {
             paintControlContents(graphics, node, mouseX, mouseY, x, y, width, height);
         } finally {
-            if (scaled) graphics.pose().popMatrix();
+            if (scaled) UiPlatform.popPose(graphics);
         }
     }
 
@@ -948,9 +970,9 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             Map<String, UiColor> colors = node.appearance.resolve(hovered, node.focused, node.pressed, disabled);
             int fill = disabled ? 0xFF404040 : node.pressed ? 0xFF29415C : hovered ? 0xFF5A7FA8 : 0xFF3A536F;
             graphics.fill(x, y, x + width, y + height, controlColor(colors, "background", fill));
-            graphics.outline(x, y, width, height,
+            UiPlatform.drawOutline(graphics, x, y, width, height,
                     controlColor(colors, "borderColor", node.focused ? 0xFFFFFFFF : 0xFF9AA7B5));
-            graphics.centeredText(minecraft.font, text(node.props.get("text")), x + width / 2,
+            UiPlatform.drawCenteredText(graphics, minecraft.font, text(node.props.get("text")), x + width / 2,
                     y + Math.max(0, (height - minecraft.font.lineHeight) / 2),
                     controlColor(colors, "color", disabled ? 0xFF888888 : 0xFFFFFFFF));
         } else if ("input".equals(node.type)) {
@@ -959,7 +981,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             Map<String, UiColor> colors = node.appearance.resolve(contains(node, mouseX, mouseY),
                     node.focused, node.pressed, bool(node.props.get("disabled")));
             graphics.fill(x, y, x + width, y + height, controlColor(colors, "background", 0xFF20252B));
-            graphics.outline(x, y, width, height,
+            UiPlatform.drawOutline(graphics, x, y, width, height,
                     controlColor(colors, "borderColor", node.focused ? 0xFFFFFFFF : 0xFF707780));
             int centerY = y + height / 2;
             graphics.fill(x + 4, centerY - 1, Math.max(x + 4, x + width - 4), centerY + 1,
@@ -973,16 +995,16 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
 
     private void paintWindowOutline(net.minecraft.client.gui.GuiGraphicsExtractor graphics, JsxHostTree.Node node) {
         if (node.width <= 0 || node.height <= 0) return;
-        int scale = minecraft.getWindow() == null ? 1 : Math.max(1, minecraft.getWindow().getGuiScale());
+        int scale = UiPlatform.guiScale(minecraft);
         // Cancel GUI scaling locally so the passive outline stays one framebuffer pixel wide.
-        graphics.pose().pushMatrix();
+        UiPlatform.pushPose(graphics);
         try {
-            graphics.pose().translate((float) node.x, (float) node.y);
-            graphics.pose().scale(1.0f / scale);
-            graphics.outline(0, 0, node.width * scale, node.height * scale,
+            UiPlatform.translate(graphics, (float) node.x, (float) node.y);
+            UiPlatform.scale(graphics, 1.0f / scale, 1.0f / scale);
+            UiPlatform.drawOutline(graphics, 0, 0, node.width * scale, node.height * scale,
                     bool(node.props.get("active")) ? 0xFF697582 : 0xFF454D57);
         } finally {
-            graphics.pose().popMatrix();
+            UiPlatform.popPose(graphics);
         }
     }
 
@@ -996,14 +1018,14 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         Map<String, UiColor> colors = node.appearance.resolve(contains(node, mouseX, mouseY),
                 node.focused, node.pressed, bool(node.props.get("disabled")));
         graphics.fill(x, y, x + width, y + height, controlColor(colors, "background", 0xFF20252B));
-        graphics.outline(x, y, width, height,
+        UiPlatform.drawOutline(graphics, x, y, width, height,
                 controlColor(colors, "borderColor", node.focused ? 0xFFFFFFFF : 0xFF707780));
         node.followInputCursor(fontAdapter::stringWidth);
         int left = x + 4;
         int right = Math.max(left, x + width - 4);
         int top = y + 4;
         int bottom = Math.max(top, y + height - 4);
-        graphics.enableScissor(left, top, right, bottom);
+        UiPlatform.enableScissor(graphics, left, top, right, bottom);
         try {
             String input = node.inputValue;
             boolean empty = input.isEmpty();
@@ -1014,7 +1036,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                         Math.max(left, Math.min(right, selectionEndX)), bottom,
                         controlColor(colors, "selectionColor", 0xFF4A6A95));
             }
-            graphics.text(minecraft.font, empty ? text(node.props.get("placeholder")) : input,
+            UiPlatform.drawText(graphics, minecraft.font, empty ? text(node.props.get("placeholder")) : input,
                     left - node.inputScroll, y + 6, controlColor(colors, empty ? "placeholderColor" : "color",
                             empty ? 0xFF888888 : 0xFFFFFFFF), false);
             if (node.focused) {
@@ -1058,10 +1080,10 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             firstLine = Math.max(0, (int) Math.floor(((double) node.clipY - y - lineHeight) / lineHeight));
             endLine = (int) Math.min(endLine, Math.ceil(((double) node.clipY + node.clipHeight - y) / lineHeight) + 1);
         }
-        graphics.pose().pushMatrix();
+        UiPlatform.pushPose(graphics);
         try {
-            graphics.pose().translate((float) x, (float) y);
-            graphics.pose().scale((float) node.textScale, (float) node.textScale);
+            UiPlatform.translate(graphics, (float) x, (float) y);
+            UiPlatform.scale(graphics, (float) node.textScale, (float) node.textScale);
             // Bound submissions to the visible line window; the native scissor alone still pays for every glyph.
             for (int lineIndex = firstLine; lineIndex < endLine; lineIndex++) {
                 // Advance in base-font units and apply the pose scale once; rounded logical gaps accumulate drift.
@@ -1069,11 +1091,12 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                 double top = y + baseline * node.textScale;
                 if (node.hasClip && (top >= (double) node.clipY + node.clipHeight
                         || top + lineHeight <= node.clipY)) continue;
-                graphics.text(Minecraft.getInstance().font, node.textFont.text(node.textLayout.lines().get(lineIndex)),
+                UiPlatform.drawText(graphics, Minecraft.getInstance().font,
+                        node.textFont.text(node.textLayout.lines().get(lineIndex)),
                         0, baseline, argbColor, false);
             }
         } finally {
-            graphics.pose().popMatrix();
+            UiPlatform.popPose(graphics);
         }
     }
 
@@ -1484,7 +1507,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             // run as a client-thread task, so re-queueing here defers the decision to after that
             // task — the epoch check in runDeferredOpen then sees either the committed
             // generation (open) or the discarded candidate (explicit drop with a diagnostic).
-            minecraft.schedule(this::runDeferredOpen);
+            McClientCompat.get().scheduleClientTask(this::runDeferredOpen);
             return;
         }
         throw new IllegalStateException("[NEKO-7001] Cannot open the JSX Screen: this UI root belongs "
@@ -1887,4 +1910,3 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         }
     }
 }
-//?}

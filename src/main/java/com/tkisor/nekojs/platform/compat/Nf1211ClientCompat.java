@@ -41,5 +41,10 @@ public HoverEvent hoverEventShowText(Component text) {
 return new HoverEvent(HoverEvent.Action.SHOW_TEXT, text);
 }
 
+@Override
+public void scheduleClientTask(Runnable task) {
+Minecraft.getInstance().tell(task);
+}
+
 }
  *///?}

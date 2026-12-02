@@ -1,14 +1,12 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import com.tkisor.nekojs.api.ui.UiDiagnostic;
 import com.tkisor.nekojs.api.ui.UiErrorCodes;
 import com.tkisor.nekojs.api.ui.VisualSpec;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
-/** Immutable texture geometry prepared before paint; painting performs no file reads or decoding. */
+/// Immutable texture geometry prepared before paint; painting performs no file reads or decoding.
 public record UiTextureBlitPlan(Identifier texture, int x, int y, int width, int height,
                                 float sourceX, float sourceY, int sourceWidth, int sourceHeight,
                                 int textureWidth, int textureHeight, int argb) {
@@ -53,8 +51,8 @@ public record UiTextureBlitPlan(Identifier texture, int x, int y, int width, int
     }
 
     public void paint(GuiGraphicsExtractor graphics) {
-        graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, sourceX, sourceY, width, height,
-                sourceWidth, sourceHeight, textureWidth, textureHeight, argb);
+        UiPlatform.blitTexture(graphics, texture, x, y, width, height,
+                sourceX, sourceY, sourceWidth, sourceHeight, textureWidth, textureHeight, argb);
     }
 
     private static Result invalid(MinecraftUiResourceResolver.Texture texture, UiDiagnostic.Location location,
@@ -65,4 +63,3 @@ public record UiTextureBlitPlan(Identifier texture, int x, int y, int width, int
 
     public record Result(UiTextureBlitPlan plan, UiDiagnostic diagnostic) { }
 }
-//?}

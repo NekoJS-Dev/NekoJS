@@ -1,4 +1,3 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.bindings.static_access;
 
 import com.tkisor.nekojs.api.annotation.Doc;
@@ -24,4 +23,3 @@ public final class ClientUiJS {
         return JsxHostAdapter.region(x, y, width, height);
     }
 }
-//?}

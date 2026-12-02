@@ -1,4 +1,4 @@
-//? if neoforge && >=26 {
+//? if >=26 {
 package com.tkisor.nekojs.client.gui;
 
 import com.tkisor.nekojs.client.gui.dashboard.DashboardLayout;

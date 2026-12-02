@@ -1,4 +1,3 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.client.ui;
 
 /** Overlay geometry shared by scrollbar painting and pointer routing. */
@@ -51,4 +50,3 @@ final class JsxScrollBar {
 
     record Capture(long identity, boolean horizontal, boolean thumb, double grabFraction) { }
 }
-//?}

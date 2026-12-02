@@ -1,4 +1,3 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import com.tkisor.nekojs.api.ScriptType;
@@ -183,4 +182,3 @@ class Ticket42UiGenerationLifecycleTest {
         assertTrue(root.reasons.isEmpty(), "a root closed by its script must not be closed again");
     }
 }
-//?}

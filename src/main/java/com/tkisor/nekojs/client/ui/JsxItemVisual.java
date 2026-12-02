@@ -1,9 +1,7 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -14,7 +12,7 @@ import java.math.BigInteger;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/** Validates item visuals and resolves one detached stack per staged node change. */
+/// Validates item visuals and resolves one detached stack per staged node change.
 final class JsxItemVisual {
     private static final Pattern ITEM_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9/._-]+");
 
@@ -81,11 +79,11 @@ final class JsxItemVisual {
         return count;
     }
 
-    /** The adapter owns thread checks and calls this resolver only while staging changes. */
+    /// The adapter owns thread checks and calls this resolver only while staging changes.
     static Resolver minecraft() {
         return descriptor -> {
-            Item item = BuiltInRegistries.ITEM.get(Identifier.parse(descriptor.item()))
-                    .orElseThrow(() -> invalid("unknown item: " + descriptor.item())).value();
+            Item item = UiPlatform.findItem(Identifier.parse(descriptor.item()))
+                    .orElseThrow(() -> invalid("unknown item: " + descriptor.item()));
             if (item == Items.AIR) {
                 throw invalid("air cannot be displayed as an item visual: " + descriptor.item());
             }
@@ -93,13 +91,12 @@ final class JsxItemVisual {
             return new Resolved() {
                 @Override
                 public void paint(GuiGraphicsExtractor graphics, Font font, int x, int y) {
-                    graphics.item(stack, x, y);
-                    graphics.itemDecorations(font, stack, x, y);
+                    UiPlatform.drawItem(graphics, font, stack, x, y);
                 }
 
                 @Override
                 public void tooltip(GuiGraphicsExtractor graphics, Font font, int mouseX, int mouseY) {
-                    graphics.setTooltipForNextFrame(font, stack, mouseX, mouseY);
+                    UiPlatform.showItemTooltip(graphics, font, stack, mouseX, mouseY);
                 }
             };
         };
@@ -109,4 +106,3 @@ final class JsxItemVisual {
         return new IllegalArgumentException("[NEKO-6012] Invalid JSX item visual: " + message);
     }
 }
-//?}

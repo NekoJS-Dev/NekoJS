@@ -39,7 +39,7 @@ public class NekoJSClient {
     /** Registers client mod-bus listeners, reload hooks, and rendering integrations on the given event bus. */
     public static void register(IEventBus modEventBus, NekoRuntimeRoot root) {
         com.tkisor.nekojs.client.gui.ErrorDashboardScreens.install(
-                () -> root.openBuiltinUiSession(net.minecraft.client.Minecraft.getInstance()::schedule),
+                () -> root.openBuiltinUiSession(com.tkisor.nekojs.platform.compat.McClientCompat.get()::scheduleClientTask),
                 com.tkisor.nekojs.platform.compat.McClientCompat.get());
         NeoForge.EVENT_BUS.addListener((RegisterClientCommandsEvent event) ->
                 event.getDispatcher().register(Commands.literal("nekojs")
@@ -58,7 +58,7 @@ public class NekoJSClient {
     }
 
     /// Some events need a very early point in time, such as RegisterKeyMappingsEvent
-    private static void onClientSetup(FMLConstructModEvent event, NekoRuntimeRoot root) {
+    static void onClientSetup(FMLConstructModEvent event, NekoRuntimeRoot root) {
         event.enqueueWork(() -> {
             NekoJS.LOGGER.debug("Client environment ready, loading CLIENT scripts...");
             root.load(ScriptType.CLIENT);

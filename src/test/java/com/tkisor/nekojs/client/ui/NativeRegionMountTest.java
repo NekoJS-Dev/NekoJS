@@ -1,4 +1,4 @@
-//? if neoforge && >=26 {
+//? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import com.tkisor.nekojs.bindings.static_access.ClientUiJS;
@@ -51,6 +51,10 @@ class NativeRegionMountTest {
             assertTrue(graphics.clipStack.isEmpty(), "all nested scissors must be restored");
             assertEquals("Local tip", graphics.tooltip);
             assertEquals(List.of(45, 65), graphics.tooltipPosition, "deferred tooltip uses caller GUI coordinates");
+            graphics.tooltip = null;
+            // Mouse outside the region (even if overlapping an oversized child) must suppress hover and tooltip.
+            invoke(fixture.adapter, "render", graphics, 25, 65);
+            assertNull(graphics.tooltip, "mouse outside region must suppress hover tooltip");
             graphics.failText = true;
             assertThrows(IllegalStateException.class, () -> invoke(fixture.adapter, "render", graphics, 45, 65));
             assertEquals(before, new Matrix3x2f(graphics.matrices));

@@ -1,4 +1,4 @@
-//? if neoforge && >=26 {
+//? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import com.google.gson.Gson;
@@ -260,10 +260,8 @@ class NativeBuiltinErrorDashboardTest {
         return null;
     }
 
-    private static JsxHostAdapter host(BuiltinErrorDashboard screen) throws Exception {
-        var field = BuiltinErrorDashboard.class.getDeclaredField("host");
-        field.setAccessible(true);
-        return (JsxHostAdapter) field.get(screen);
+    private static JsxHostAdapter host(BuiltinErrorDashboard screen) {
+        return screen.host();
     }
 }
 //?}

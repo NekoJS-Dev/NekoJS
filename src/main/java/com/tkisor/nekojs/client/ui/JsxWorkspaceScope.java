@@ -1,4 +1,3 @@
-//? if neoforge && >=26 {
 package com.tkisor.nekojs.client.ui;
 
 import java.util.ArrayList;
@@ -253,4 +252,3 @@ final class JsxWorkspaceScope {
         return new IllegalArgumentException("[NEKO-7013] " + message);
     }
 }
-//?}
