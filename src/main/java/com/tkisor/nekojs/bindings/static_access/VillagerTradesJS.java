@@ -1,4 +1,3 @@
-//? if neoforge {
 package com.tkisor.nekojs.bindings.static_access;
 
 import com.tkisor.nekojs.api.annotation.Doc;
@@ -30,4 +29,3 @@ public class VillagerTradesJS {
     }
 
 }
-//?}

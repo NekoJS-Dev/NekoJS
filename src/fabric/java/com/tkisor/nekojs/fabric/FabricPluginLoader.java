@@ -1,12 +1,14 @@
 package com.tkisor.nekojs.fabric;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
+import com.tkisor.nekojs.client.posteffect.NekoPostEffectPlugin;
 import com.tkisor.nekojs.core.NekoJSBasePluginManager;
 import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
 import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
 import com.tkisor.nekojs.probe.NekoProbeBuiltinPlugin;
 import com.tkisor.nekojs.probe.MinecraftTypeDocsPlugin;
 import com.tkisor.nekojs.util.selector.EntitySelectorsPlugin;
+import com.tkisor.nekojs.villager.VillagerTradesPlugin;
 import com.tkisor.nekojs.wrapper.registry.gen.NekoRegistryPointsPlugin;
 import net.fabricmc.loader.api.FabricLoader;
 
@@ -42,6 +44,8 @@ public final class FabricPluginLoader {
             PythonTranspilerPlugin.class,
             NekoRegistryPointsPlugin.class,
             EntitySelectorsPlugin.class,
+            VillagerTradesPlugin.class,
+            NekoPostEffectPlugin.class,
             FabricCorePlugin.class);
 
     public static void loadPlugins() {

@@ -7,6 +7,7 @@ import com.tkisor.nekojs.api.stage.StageEvents;
 import com.tkisor.nekojs.api.stage.StagePlayerRef;
 import com.tkisor.nekojs.api.stage.StagesFacade;
 import com.tkisor.nekojs.bindings.event.BlockEvents;
+import com.tkisor.nekojs.core.JsonObjectAdapter;
 import com.tkisor.nekojs.core.plugin.AdaptersPoint;
 import com.tkisor.nekojs.core.plugin.EventsPoint;
 import com.tkisor.nekojs.core.stage.NekoIdAdapter;
@@ -32,7 +33,11 @@ import com.tkisor.nekojs.js.type_adapter.ParticleTypeAdapter;
 import com.tkisor.nekojs.js.type_adapter.PotionAdapter;
 import com.tkisor.nekojs.js.type_adapter.SoundEventAdapter;
 import com.tkisor.nekojs.js.type_adapter.TagKeyAdapter;
+import com.tkisor.nekojs.js.type_adapter.TypeAdapterDsl;
 import com.tkisor.nekojs.js.type_adapter.Vec3Adapter;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.item.component.Fireworks;
 
 import java.util.List;
 
@@ -261,8 +266,12 @@ public final class FabricCorePlugin implements NekoJSPlugin, EventsPoint.Contrib
         registry.register(new com.tkisor.nekojs.js.type_adapter.IngredientAdapter());
         registry.register(new com.tkisor.nekojs.js.type_adapter.RecipeFilterAdapter());
         registry.register(new com.tkisor.nekojs.js.type_adapter.RecipeJsonValueAdapter());
-        // Automatic registry adapter fallback: dynamically adds string ID conversion for vanilla registry types without manual adapters
+        registry.register(new JsonObjectAdapter());
+        // Codec fallback adapter (precedence=LOWEST): arbitrary JS value -> JsonElement -> codec.parse(JsonOps)
+        TypeAdapterDsl.registerCodec(registry, Fireworks.class, Fireworks.CODEC);
+        // Automatic registry adapter fallback: dynamically adds string ID conversion for vanilla registry types
+        // without manual adapters across both BuiltInRegistries and Registries holders.
         com.tkisor.nekojs.js.type_adapter.RegistryAutoAdapterScanner.installInto(
-                registry, List.of(net.minecraft.core.registries.BuiltInRegistries.class));
+                registry, List.of(BuiltInRegistries.class, Registries.class));
     }
 }

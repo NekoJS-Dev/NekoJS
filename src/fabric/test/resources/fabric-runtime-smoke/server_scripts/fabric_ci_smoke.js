@@ -58,8 +58,31 @@ if (!Platform.capabilities().includes("nbt-binary-io")) {
   throw new Error("Fabric Platform.capabilities() is missing nbt-binary-io")
 }
 
+if (typeof VillagerTrades === "undefined" || typeof VillagerTrades.query !== "function") {
+  throw new Error("Fabric VillagerTrades binding is unavailable")
+}
+if (typeof ServerEvents.tradeDeclaration !== "function" || typeof ServerEvents.tradeReload !== "function") {
+  throw new Error("Fabric ServerEvents.tradeDeclaration / tradeReload bindings are unavailable")
+}
+ServerEvents.tradeDeclaration(event => {
+  event.add("minecraft:farmer/level_1", {
+    cost: "1x minecraft:emerald",
+    result: "4x minecraft:apple",
+    maxUses: 12,
+    xp: 2
+  })
+})
+ServerEvents.tradeReload(event => {
+  event.getTotal()
+})
+
 ServerEvents.started(event => {
   console.info("FABRIC-CI-SMOKE: server started")
+  const tradeQuery = VillagerTrades.query()
+  if (String(tradeQuery.getStatus()) !== "ACTIVE" || tradeQuery.getTotal() < 1) {
+    throw new Error("Fabric VillagerTrades startup commit failed: " + VillagerTrades.describe())
+  }
+  console.info("FABRIC-CI-SMOKE: VillagerTrades ok (" + VillagerTrades.describe() + ")")
   const nbtPath = "fabric_ci/smoke_roundtrip.nbt"
   NBT.write(nbtPath, { name: "fabric_smoke", count: 42 })
   const roundtrip = NBT.read(nbtPath)

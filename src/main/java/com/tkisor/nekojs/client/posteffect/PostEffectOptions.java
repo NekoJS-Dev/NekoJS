@@ -1,4 +1,3 @@
-//? if neoforge {
 package com.tkisor.nekojs.client.posteffect;
 
 import com.tkisor.nekojs.api.AdapterInputShape;
@@ -22,4 +21,3 @@ public final class PostEffectOptions implements ScriptInputShapeProvider {
     @Override
     public AdapterInputShape inputShape() { return SCHEMA.inputShape(); }
 }
-//?}

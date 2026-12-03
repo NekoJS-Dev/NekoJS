@@ -176,11 +176,11 @@ public final class NekoJSFabricMod extends NekoJS implements ModInitializer {
         StageDomainOwner stageDomainOwner = new StageDomainOwner();
         stageDomainOwner.bindReloadRoot(runtimeRoot);
         runtimeRoot.registerDomainCollector(stageDomainOwner);
-        // Fabric has no registry mutation adapter for villager trades, so this registers an explicitly
-        // unavailable owner. Collection still goes through the same events, and preflight rejects the
-        // whole batch with the unavailable reason; it is not a silent no-op.
-        com.tkisor.nekojs.wrapper.event.server.VillagerTradeUnavailableDomainOwner villagerTrades =
-                new com.tkisor.nekojs.wrapper.event.server.VillagerTradeUnavailableDomainOwner();
+        // Villager trades domain owner: event collection and reloadable trade registry mutation at
+        // the legal commit point both live in the shared 26.x owner, and the root lifetime holds
+        // the domain ledger.
+        com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner villagerTrades =
+                new com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner();
         runtimeRoot.registerDomainCollector(villagerTrades);
         com.tkisor.nekojs.core.villager.VillagerTradesFacade.install(villagerTrades.state());
         // Fires goal registration after the STARTUP scripts load, mirroring NekoJSMod: the script

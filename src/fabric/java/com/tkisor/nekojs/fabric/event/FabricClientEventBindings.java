@@ -2,6 +2,7 @@ package com.tkisor.nekojs.fabric.event;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.StableClientEvent;
@@ -9,6 +10,8 @@ import com.tkisor.nekojs.api.event.StableClientInputEvent;
 import com.tkisor.nekojs.api.event.StableCommandRegistrationEvent;
 import com.tkisor.nekojs.api.event.StablePlayerEvent;
 import com.tkisor.nekojs.client.ClientEventThread;
+import com.tkisor.nekojs.client.posteffect.PostEffectEventJS;
+import com.tkisor.nekojs.client.render.RenderRegistrationBusJS;
 import com.tkisor.nekojs.stage.StageGateEnforcer;
 import com.tkisor.nekojs.wrapper.client.PainterJS;
 import com.tkisor.nekojs.wrapper.client.ScreenRenderEventJS;
@@ -81,6 +84,26 @@ public final class FabricClientEventBindings {
     /** Per-screen Painter payload, backed by Fabric ScreenEvents.afterExtract. */
     public static final EventBusJS<ScreenRenderEventJS, Void> SCREEN_RENDER =
             CLIENT_EVENTS.client("screenRender", ScreenRenderEventJS.class, api -> api.versioned());
+
+    /// Post-processing declaration event: scripts declare post-processing chains (`register` /
+    /// `unregister`) to be installed on client reload. Runtime changes use the `PostEffects`
+    /// binding (`set`, `clear`, `toggle`, `current`) instead of this event.
+    @Doc("Post-processing declaration event for registering or unregistering shader chains on client reload.")
+    public static final EventBusJS<PostEffectEventJS, Void> POST_EFFECTS =
+            CLIENT_EVENTS.client("postEffects", PostEffectEventJS.class, api -> api.versioned());
+
+    /// Script HUD renderer registration entry (calling it registers a resident renderer tracked by
+    /// id rather than a regular listener). Form:
+    /// `hudRender('my_hud', { layer: 'normal', priority: 0 }, (ctx, gui) => {})`.
+    @Doc("Registers a resident HUD renderer by id: hudRender(id, options, (ctx, gui) => {}).")
+    public static final EventBusJS<Object, Void> HUD_RENDER =
+            CLIENT_EVENTS.add("hudRender", ScriptType.CLIENT, RenderRegistrationBusJS.hud(), api -> api.versioned());
+
+    /// Script world renderer registration entry (same registration model as [#HUD_RENDER]).
+    /// Form: `worldRender('my_lines', { layer: 'normal', priority: 0 }, ctx => {})`.
+    @Doc("Registers a resident 3D world renderer by id: worldRender(id, options, ctx => {}).")
+    public static final EventBusJS<Object, Void> WORLD_RENDER =
+            CLIENT_EVENTS.add("worldRender", ScriptType.CLIENT, RenderRegistrationBusJS.world(), api -> api.versioned());
 
     // ---- Fabric-API-native client events (published as both versioned and stable) ----
 

@@ -1,4 +1,3 @@
-//? if neoforge {
 package com.tkisor.nekojs.client.posteffect;
 
 import com.tkisor.nekojs.api.AdapterInputShape;
@@ -57,4 +56,3 @@ class RenderRegistrationContractTest {
                 .map(shape -> ((AdapterInputShape.LiteralValue) shape).text()).toList());
     }
 }
-//?}

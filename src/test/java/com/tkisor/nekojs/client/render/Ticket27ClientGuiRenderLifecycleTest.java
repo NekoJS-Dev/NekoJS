@@ -1,9 +1,8 @@
-//? if neoforge {
 //? if >=26 {
 package com.tkisor.nekojs.client.render;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.bindings.event.client.ClientEvents;
+import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
 import com.tkisor.nekojs.core.lifecycle.NekoReloadException;
 import com.tkisor.nekojs.core.state.CandidateStatePlan;
@@ -229,13 +228,29 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
                 "the per-frame fast path agrees: the world layer has no renderer left");
     }
 
+    private static EventBusJS<?, ?> screenRenderBus() {
+//? if neoforge {
+        return com.tkisor.nekojs.bindings.event.client.ClientEvents.SCREEN_RENDER;
+//?} else {
+        /*return com.tkisor.nekojs.fabric.event.FabricClientEventBindings.SCREEN_RENDER;
+*///?}
+    }
+
+    private static EventBusJS<?, ?> hudBus() {
+//? if neoforge {
+        return com.tkisor.nekojs.bindings.event.client.ClientEvents.HUD;
+//?} else {
+        /*return com.tkisor.nekojs.fabric.event.FabricClientEventBindings.HUD;
+*///?}
+    }
+
     @Test
     void screenRenderAndHudListenersFollowTheSameCandidateBoundary() throws Exception {
         harness.writeClientScript("listeners.js", listenerScript());
         harness.loadClientScripts();
-        assertTrue(ClientEvents.SCREEN_RENDER.hasListeners(),
+        assertTrue(screenRenderBus().hasListeners(),
                 "the initial load installs the screen render listener on the production bus");
-        assertTrue(ClientEvents.HUD.hasListeners(),
+        assertTrue(hudBus().hasListeners(),
                 "the initial load installs the hud listener on the production bus");
 
         List<Boolean> screenDuringCandidate = new ArrayList<>();
@@ -245,7 +260,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
             @Override public ScriptType scriptType() { return ScriptType.CLIENT; }
 
             @Override public void collect(Handle handle) {
-                screenDuringCandidate.add(ClientEvents.SCREEN_RENDER.hasListeners());
+                screenDuringCandidate.add(screenRenderBus().hasListeners());
             }
         });
 
@@ -257,19 +272,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         harness.reloadClientScripts();
         assertEquals(List.of(true), screenDuringCandidate,
                 "during DOMAIN_PLAN the production route still serves the old generation's listener");
-        assertTrue(ClientEvents.SCREEN_RENDER.hasListeners(),
+        assertTrue(screenRenderBus().hasListeners(),
                 "the committed generation serves the screen render listener");
-        assertTrue(ClientEvents.HUD.hasListeners(), "the committed generation serves the hud listener");
+        assertTrue(hudBus().hasListeners(), "the committed generation serves the hud listener");
 
         // A generation that declares no listener retires the old one at the commit, instead of
-         // keeping the per-frame callback alive.
+        // keeping the per-frame callback alive.
         harness.writeClientScript("listeners.js", "global.noListeners = true\n");
         harness.reloadClientScripts();
-        assertFalse(ClientEvents.SCREEN_RENDER.hasListeners(),
+        assertFalse(screenRenderBus().hasListeners(),
                 "a generation that declares no screen render listener retires the old one");
-        assertFalse(ClientEvents.HUD.hasListeners(),
+        assertFalse(hudBus().hasListeners(),
                 "a generation that declares no hud listener retires the old one");
     }
 }
-//?}
 //?}

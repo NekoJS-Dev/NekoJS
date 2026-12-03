@@ -29,3 +29,7 @@ mutable field net/minecraft/client/Options keyMappings [Lnet/minecraft/client/Ke
 accessible field net/minecraft/tags/TagEntry id Lnet/minecraft/resources/Identifier;
 accessible field net/minecraft/tags/TagEntry tag Z
 
+# Post-effect runtime activation: GameRenderer#setPostEffect is private in 26.x;
+# NeoForge widens it in its patches and Fabric mirrors it here.
+accessible method net/minecraft/client/renderer/GameRenderer setPostEffect (Lnet/minecraft/resources/Identifier;)V
+

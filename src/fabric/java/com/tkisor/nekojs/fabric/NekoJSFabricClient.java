@@ -2,6 +2,10 @@ package com.tkisor.nekojs.fabric;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.client.BrowseCommand;
+import com.tkisor.nekojs.client.posteffect.PostEffectDomainOwner;
+import com.tkisor.nekojs.client.render.ClientRenderDomainOwner;
+import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
+import com.tkisor.nekojs.fabric.client.FabricClientRenderEvents;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import com.tkisor.nekojs.client.renderer.NekoEntityRenderers;
@@ -52,6 +56,11 @@ public final class NekoJSFabricClient implements ClientModInitializer {
         // Script key bindings: the register entry plus pressed/released/tick polling through
         // ClientTickEvents.
         com.tkisor.nekojs.bindings.event.client.KeyBindEvents.register();
+        var initialRoot = NekoJSFabricMod.runtimeRootOrNull();
+        if (initialRoot != null) {
+            registerClientDomainCollectors(initialRoot);
+        }
+        FabricClientRenderEvents.register();
         FabricClientEventBindings.register(() -> {
             // The root comes from the loader entry's package-private accessor, because the loader
             // instantiates the fabric entrypoint reflectively and cannot inject it. If assembly is
@@ -60,9 +69,30 @@ public final class NekoJSFabricClient implements ClientModInitializer {
             if (root == null) {
                 throw new IllegalStateException("[NEKO-1017] Fabric CLIENT runtime root is not assembled");
             }
-            root.load(ScriptType.CLIENT);
+            loadClientScriptsAndApplyInitialDomains(root);
         });
         LOGGER.info("NekoJS Fabric client bindings registered.");
+    }
+
+    /// Registers client-only transactional domain collectors on the runtime root before initial
+    /// CLIENT script loading.
+    static void registerClientDomainCollectors(NekoRuntimeRoot root) {
+        if (root.domainCollector(PostEffectDomainOwner.DOMAIN) == null) {
+            root.registerDomainCollector(new PostEffectDomainOwner(FabricClientEventBindings.POST_EFFECTS));
+        }
+        if (root.domainCollector(ClientRenderDomainOwner.DOMAIN) == null) {
+            root.registerDomainCollector(new ClientRenderDomainOwner());
+        }
+    }
+
+    /// Loads CLIENT scripts and triggers the initial post-effect declaration batch collection,
+    /// mirroring `NekoJSClient#onClientSetup` on NeoForge.
+    static void loadClientScriptsAndApplyInitialDomains(NekoRuntimeRoot root) {
+        root.load(ScriptType.CLIENT);
+        var collector = root.domainCollector(PostEffectDomainOwner.DOMAIN);
+        if (collector instanceof PostEffectDomainOwner postEffects) {
+            postEffects.applyInitialPlan();
+        }
     }
 
     /** Registers the configured visible renderer for every startup entity type. */

@@ -1,4 +1,3 @@
-//? if neoforge {
 //? if >=26 {
 package com.tkisor.nekojs.client.render;
 
@@ -253,5 +252,4 @@ class Ticket26ClientInputHudLifecycleTest {
                 "the commit point activates exactly one listener for the id (no duplicate)");
     }
 }
-//?}
 //?}

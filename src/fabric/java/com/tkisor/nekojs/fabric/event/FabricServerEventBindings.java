@@ -27,6 +27,7 @@ import com.tkisor.nekojs.wrapper.event.server.LootTableLoadEventJS;
 import com.tkisor.nekojs.wrapper.event.server.ServerLifecycleEventJS;
 import com.tkisor.nekojs.wrapper.event.server.ServerTickEventJS;
 import com.tkisor.nekojs.wrapper.event.server.TagUpdatedEventJS;
+import com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -168,6 +169,10 @@ public final class FabricServerEventBindings {
         MinecraftServer server = currentServer;
         if (server == null || !server.isSameThread()) return;
         if (server.getRecipeManager() != resources.getRecipeManager()) return;
+        VillagerTradeDomainOwner villagerTradeDomain = resolveVillagerTradeDomainOwner(runtimeRoot);
+        if (villagerTradeDomain != null) {
+            villagerTradeDomain.replayAfterResourceReload();
+        }
         TAGS_UPDATED.postStableModuleNotification(new StableTagsUpdate(server), ScriptType.SERVER);
     }
 
@@ -409,6 +414,10 @@ public final class FabricServerEventBindings {
                 owner.clearServer();
             }
         }
+        VillagerTradeDomainOwner villagerTradeDomain = resolveVillagerTradeDomainOwner(rootSupplier);
+        if (villagerTradeDomain != null) {
+            villagerTradeDomain.clearServer();
+        }
     }
 
     private static void releaseStoppedScripts(
@@ -450,6 +459,17 @@ public final class FabricServerEventBindings {
             }
         }
         return StageDomainOwner.current();
+    }
+
+    private static VillagerTradeDomainOwner resolveVillagerTradeDomainOwner(
+            java.util.function.Supplier<com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot> rootSupplier) {
+        com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot root = rootSupplier.get();
+        if (root == null) {
+            return null;
+        }
+        com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector collector =
+                root.domainCollector(VillagerTradeDomainOwner.DOMAIN);
+        return collector instanceof VillagerTradeDomainOwner owner ? owner : null;
     }
 
     private static boolean isCurrentPlayerTransition(Player player) {
@@ -534,6 +554,10 @@ public final class FabricServerEventBindings {
             if (modificationCollector instanceof com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner owner) {
                 owner.applyInitialPlan(server);
             }
+            VillagerTradeDomainOwner villagerTradeDomain = resolveVillagerTradeDomainOwner(rootSupplier);
+            if (villagerTradeDomain != null) {
+                villagerTradeDomain.applyInitialPlan(server);
+            }
             STARTING.post(new ServerLifecycleEventJS(server));
         });
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
@@ -604,6 +628,12 @@ public final class FabricServerEventBindings {
         });
         // Tag updates: Fabric TAGS_LOADED (RegistryAccess, updated).
         CommonLifecycleEvents.TAGS_LOADED.register((registries, client) -> {
+            if (!client) {
+                VillagerTradeDomainOwner villagerTradeDomain = resolveVillagerTradeDomainOwner(rootSupplier);
+                if (villagerTradeDomain != null) {
+                    villagerTradeDomain.replayAfterResourceReload();
+                }
+            }
             if (TAGS_UPDATED.hasListeners()) TAGS_UPDATED.post(new TagUpdatedEventJS(registries, client));
         });
         // Loot table load: per-table MODIFY (builder pattern).

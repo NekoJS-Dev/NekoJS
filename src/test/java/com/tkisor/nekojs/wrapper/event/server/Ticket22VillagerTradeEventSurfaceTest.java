@@ -3,12 +3,14 @@ package com.tkisor.nekojs.wrapper.event.server;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.catalog.EventCatalogEntry;
 import com.tkisor.nekojs.api.data.Binding;
+import com.tkisor.nekojs.api.data.BindingRegistry;
 import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
 import com.tkisor.nekojs.api.villager.VillagerTradeDeclarationEvent;
 import com.tkisor.nekojs.api.villager.VillagerTradeReloadEvent;
 import com.tkisor.nekojs.bindings.event.ServerEvents;
+import com.tkisor.nekojs.bindings.static_access.VillagerTradesJS;
 import com.tkisor.nekojs.core.villager.VillagerTradeCandidatePlan;
 import com.tkisor.nekojs.core.villager.VillagerTradeDeclaration;
 import com.tkisor.nekojs.core.villager.VillagerTradeDeclarationEventJS;
@@ -16,12 +18,11 @@ import com.tkisor.nekojs.core.villager.VillagerTradeDomainState;
 import com.tkisor.nekojs.core.villager.VillagerTradeQuerySurface;
 import com.tkisor.nekojs.core.villager.VillagerTradeReloadEventJS;
 import com.tkisor.nekojs.core.villager.VillagerTradeSetSnapshot;
-import com.tkisor.nekojs.core.villager.VillagerTradeUnavailableException;
 import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
+import com.tkisor.nekojs.villager.VillagerTradesPlugin;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -157,43 +159,27 @@ class Ticket22VillagerTradeEventSurfaceTest {
         assertTrue(reload.getTradeSets().isEmpty());
     }
 
-    /**
-     * Fabric (and any node without a registered adapter) must answer explicitly. The unavailable
-     * owner only exists on fabric, so it is reached reflectively; when the class is absent the
-     * same contract is asserted through the facade/binding path, which reports the same reason.
-     */
+    /// Every supported node now provides `VillagerTradeDomainOwner` and `VillagerTradesPlugin`
+    /// instead of a permanent unavailable stub; querying the facade before any domain state is
+    /// installed still reports an explicit `unavailable:` status rather than a silent empty snapshot.
     @Test
-    void nodeWithoutAnAdapterAnswersExplicitUnavailableInsteadOfSilentSuccess() throws Exception {
-        Class<?> ownerClass = loadQuiet("com.tkisor.nekojs.wrapper.event.server.VillagerTradeUnavailableDomainOwner");
-        if (ownerClass != null) {
-            Object owner = ownerClass.getDeclaredConstructor().newInstance();
-            assertEquals(VillagerTradeCandidatePlan.DOMAIN, ownerClass.getMethod("domain").invoke(owner));
-            assertEquals(ScriptType.SERVER, ownerClass.getMethod("scriptType").invoke(owner));
+    void pluginExposesBindingAndUninstalledFacadeReportsExplicitUnavailable() {
+        assertNull(loadQuiet("com.tkisor.nekojs.wrapper.event.server.VillagerTradeUnavailableDomainOwner"),
+                "VillagerTradeUnavailableDomainOwner must not remain once Fabric wires VillagerTradeDomainOwner");
+        assertNotNull(loadQuiet("com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner"),
+                "every node must expose VillagerTradeDomainOwner");
 
-            RecordingHandle handle = new RecordingHandle(ScriptType.SERVER);
-            // Observe the node's own domain state (published only by a successful commit).
-            Object nodeState = ownerClass.getMethod("state").invoke(owner);
-            handle.state = (com.tkisor.nekojs.core.villager.VillagerTradeDomainState) nodeState;
-            ownerClass.getMethod("collect", com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector.Handle.class)
-                    .invoke(owner, handle);
-
-            assertNotNull(handle.plan, "the unavailable owner still participates in the joint boundary");
-            assertFalse(handle.collectedDeclarations.isEmpty(),
-                    "a declaration is collected (not dropped at call time) so the rejection is explicit");
-            VillagerTradeUnavailableException unavailable = assertThrows(VillagerTradeUnavailableException.class,
-                    handle.plan::preflight);
-            assertTrue(unavailable.reason().contains("Fabric"),
-                    "the reason names the node: " + unavailable.reason());
-            // The declaration is collected and then rejected as a whole: the batch never commits,
-            // so the node neither applies nor pretends to apply it (explicit, not a silent no-op).
-            assertEquals(1, handle.plan.declarations().size(),
-                    "the declaration is carried by the batch that gets rejected");
-            assertFalse(handle.plan.isPublished(), "an unavailable node never publishes a batch");
-            assertEquals(0, handle.state.committedSnapshot().total(),
-                    "no snapshot is published by the unavailable node");
-        } else {
-            Assumptions.assumeTrue(false,
-                    "VillagerTradeUnavailableDomainOwner only exists on fabric; the facade path covers this node");
+        VillagerTradesPlugin plugin = new VillagerTradesPlugin();
+        for (ScriptType type : ScriptType.values()) {
+            BindingRegistry.BindingRegistryImpl registry = new BindingRegistry.BindingRegistryImpl(type);
+            plugin.registerBinding(registry);
+            Binding binding = registry.viewRegistered().get("VillagerTrades");
+            if (type == ScriptType.SERVER) {
+                assertNotNull(binding, "VillagerTradesPlugin must register VillagerTrades for SERVER scripts");
+                assertInstanceOf(VillagerTradesJS.class, binding.value());
+            } else {
+                assertNull(binding, "VillagerTrades must only be registered for SERVER scripts: " + type);
+            }
         }
 
         // Facade path on every node: no installed state means an explicit unavailable answer.

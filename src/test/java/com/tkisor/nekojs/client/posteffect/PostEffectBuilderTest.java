@@ -1,4 +1,3 @@
-//? if neoforge {
 package com.tkisor.nekojs.client.posteffect;
 
 import com.tkisor.nekojs.core.NekoSharedHostAccess;
@@ -219,4 +218,3 @@ class PostEffectBuilderTest {
         assertEquals("{}", plan.finish().getFirst().chainJson());
     }
 }
-//?}

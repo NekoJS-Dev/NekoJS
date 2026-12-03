@@ -50,6 +50,9 @@
     "stage.MixinMiningEnchantmentStageGate",
     "stage.MixinMiningEnchantmentPredicateStageGate"
   ],
+  "client": [
+    "ShaderManagerMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

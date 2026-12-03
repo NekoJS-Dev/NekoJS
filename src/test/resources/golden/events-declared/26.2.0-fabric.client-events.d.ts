@@ -1,10 +1,13 @@
 import { $StableClientEvent, $StableClientInputEvent, $StablePlayerEvent } from "java:com/tkisor/nekojs/api/event";
 import { $KeyBindEvents$KeyBindEventJS } from "java:com/tkisor/nekojs/bindings/event/client";
+import { $PostEffectEventJS } from "java:com/tkisor/nekojs/client/posteffect";
+import { $HudRenderContextJS, $WorldRenderContextJS } from "java:com/tkisor/nekojs/client/render";
 import { $PainterJS, $ScreenRenderEventJS } from "java:com/tkisor/nekojs/wrapper/client";
 import { $ClientCommandRegistryEventJS, $ClientPlayerNetworkEventJS, $ClientTickEventJS } from "java:com/tkisor/nekojs/wrapper/event/client";
 import { $ItemTooltipEventJS } from "java:com/tkisor/nekojs/wrapper/event/item";
 import { $RecipeViewerCategoryListJS, $RecipeViewerEntryListJS, $RecipeViewerInformationJS, $RecipeViewerRecipeListJS } from "java:com/tkisor/nekojs/wrapper/viewer";
 import { $String } from "java:java/lang";
+import { $GuiGraphicsExtractor } from "java:net/minecraft/client/gui";
 import { $Item } from "java:net/minecraft/world/item";
 
 declare module "@side-only/client/events" {
@@ -19,6 +22,22 @@ declare global {
         function tick(handler: ((event: $ClientTickEventJS) => void)): void;
         function hud(handler: ((event: $PainterJS) => void)): void;
         function screenRender(handler: ((event: $ScreenRenderEventJS) => void)): void;
+        function postEffects(handler: ((event: $PostEffectEventJS) => void)): void;
+        function hudRender(
+            id: string,
+            callback: (ctx: $HudRenderContextJS, graphics: $GuiGraphicsExtractor) => void
+        ): boolean;
+        function hudRender(
+            id: string,
+            options: ({ layer?: ("background" | "normal" | "foreground"), priority?: number } | ("background" | "normal" | "foreground") | number),
+            callback: (ctx: $HudRenderContextJS, graphics: $GuiGraphicsExtractor) => void
+        ): boolean;
+        function worldRender(id: string, callback: (ctx: $WorldRenderContextJS) => void): boolean;
+        function worldRender(
+            id: string,
+            options: ({ layer?: ("early" | "normal" | "late"), priority?: number } | ("early" | "normal" | "late") | number),
+            callback: (ctx: $WorldRenderContextJS) => void
+        ): boolean;
         function loggedIn(handler: ((event: $ClientPlayerNetworkEventJS) => void)): void;
         function loggedOut(handler: ((event: $ClientPlayerNetworkEventJS) => void)): void;
         function commandRegistry(handler: ((event: $ClientCommandRegistryEventJS) => void)): void;

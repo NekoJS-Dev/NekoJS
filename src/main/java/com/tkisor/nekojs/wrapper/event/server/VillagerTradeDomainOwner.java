@@ -1,6 +1,5 @@
 // 26.x shared implementation (1.21.1 has a paired file under versions/1.21.1). This file depends only on net.minecraft.*,
-// with no loader imports, so both 26.x loader nodes share the same Adapter; the fabric node does not wire it up yet
-// (it uses an explicit unavailable owner instead).
+// with no loader imports, so both NeoForge and Fabric 26.x nodes share the same domain owner and adapter.
 //? if >=26 {
 package com.tkisor.nekojs.wrapper.event.server;
 

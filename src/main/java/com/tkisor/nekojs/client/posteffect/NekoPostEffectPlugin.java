@@ -1,5 +1,3 @@
-// TODO(fabric): no equivalent implementation on the fabric side yet; remove the whole-file guard once the port is done
-//? if neoforge {
 package com.tkisor.nekojs.client.posteffect;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
@@ -22,4 +20,3 @@ public class NekoPostEffectPlugin implements NekoJSPlugin, com.tkisor.nekojs.cor
         }
     }
 }
-//?}

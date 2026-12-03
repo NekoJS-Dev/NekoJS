@@ -1,4 +1,3 @@
-//? if neoforge {
 package com.tkisor.nekojs.client.posteffect;
 
 import com.tkisor.nekojs.api.ScriptType;
@@ -359,4 +358,3 @@ class PostEffectDeclarationLifecycleTest {
         }
     }
 }
-//?}

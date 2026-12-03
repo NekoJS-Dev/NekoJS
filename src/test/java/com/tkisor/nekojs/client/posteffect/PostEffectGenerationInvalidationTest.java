@@ -1,4 +1,3 @@
-//? if neoforge {
 package com.tkisor.nekojs.client.posteffect;
 
 import net.minecraft.resources.Identifier;
@@ -162,4 +161,3 @@ class PostEffectGenerationInvalidationTest {
         PostEffectDeclarationHarness.resetDeclarations();
     }
 }
-//?}

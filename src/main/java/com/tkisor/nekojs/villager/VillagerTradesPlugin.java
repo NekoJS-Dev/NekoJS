@@ -1,6 +1,3 @@
-// TODO(fabric): fabric has no implementation yet; remove this whole-file guard once the port is
-// done
-//? if neoforge {
 package com.tkisor.nekojs.villager;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
@@ -34,4 +31,3 @@ public class VillagerTradesPlugin implements NekoJSPlugin, com.tkisor.nekojs.cor
                 List.of("ServerEvents.tradeDeclaration(event => { event.add('minecraft:farmer/level_1', { cost: '1x minecraft:emerald', result: '5x minecraft:apple', maxUses: 12, xp: 2 }) })", "VillagerTrades.query().describe()")));
     }
 }
-//?}

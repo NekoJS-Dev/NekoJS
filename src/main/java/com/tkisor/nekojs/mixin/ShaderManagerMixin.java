@@ -1,5 +1,3 @@
-// TODO(fabric): there is no Fabric implementation yet; drop the whole-file guard once the port is done.
-//? if neoforge {
 //? if >=26 {
 package com.tkisor.nekojs.mixin;
 
@@ -65,5 +63,4 @@ public abstract class ShaderManagerMixin {
         PostEffectManager.invalidatePostChainCache();
     }
 }
-//?}
 //?}

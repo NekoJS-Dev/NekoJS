@@ -1,4 +1,3 @@
-//? if neoforge {
 package com.tkisor.nekojs.client.posteffect;
 
 import com.tkisor.nekojs.api.annotation.HideFromJS;
@@ -130,4 +129,3 @@ public final class PostEffectBuilder implements ProxyObject {
         throw invalid;
     }
 }
-//?}

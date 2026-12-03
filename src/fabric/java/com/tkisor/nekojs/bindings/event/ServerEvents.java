@@ -6,11 +6,9 @@
 // into one ServerEvents group for scripts.
 //
 // Villager trades: the payloads use the same common classes from the shared tree (each bus has a
-// single payload type across nodes, written the same way as ItemEvents.modification). Fabric has
-// no adapter that mutates the trade registry, so it wires VillagerTradeUnavailableDomainOwner:
-// declarations are still collected, and the whole batch is rejected during preflight with an
-// explicit unavailable reason (the reload reports a structured failure and the previous active
-// set is kept), rather than being silently ignored.
+// single payload type across nodes, written the same way as ItemEvents.modification). Fabric wires
+// the shared 26.x VillagerTradeDomainOwner so declarations preflight and commit against the
+// server's reloadable VILLAGER_TRADE / TRADE_SET registries.
 package com.tkisor.nekojs.bindings.event;
 
 import com.tkisor.nekojs.api.ScriptType;
@@ -60,12 +58,11 @@ public interface ServerEvents {
     EventBusJS<TagEventJS, Identifier> TAGS =
             GROUP.server("tags", TagEventJS.class, TAG_REGISTRY_KEY, api -> api.versioned());
 
-    /** Villager trade declarations: see the file header; on Fabric the whole batch is explicitly
-     * unavailable. */
+    /// Villager trade declarations collected during server startup and transactional reload.
     EventBusJS<VillagerTradeDeclarationEventJS, Void> TRADE_DECLARATION =
             GROUP.server("tradeDeclaration", VillagerTradeDeclarationEventJS.class, api -> api.versioned());
 
-    /** Villager trade reload sub-event: same as above. */
+    /// Villager trade reload sub-event for inspecting committed trade counts and releasing obsolete sets.
     EventBusJS<VillagerTradeReloadEventJS, Void> TRADE_RELOAD =
             GROUP.server("tradeReload", VillagerTradeReloadEventJS.class, api -> api.versioned());
 }

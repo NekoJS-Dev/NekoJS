@@ -1,6 +1,3 @@
-// Fabric has no equivalent implementation yet; remove the whole-file guard once the port is
-// done.
-//? if neoforge {
 // 26.x implementation, so this file must not contain version guards. The 1.21.1 implementation
 // is the same-named file under versions/1.21.1/src; changing this file's behavior means
 // updating that one too.
@@ -287,4 +284,3 @@ public final class PostEffectEventJS implements ProxyObject {
         return result;
     }
 }
-//?}

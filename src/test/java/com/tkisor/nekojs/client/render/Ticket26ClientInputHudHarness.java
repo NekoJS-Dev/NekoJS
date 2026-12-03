@@ -1,4 +1,3 @@
-//? if neoforge {
 //? if >=26 {
 package com.tkisor.nekojs.client.render;
 
@@ -6,7 +5,6 @@ import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.data.Binding;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
-import com.tkisor.nekojs.bindings.event.client.ClientEvents;
 import com.tkisor.nekojs.bindings.event.client.KeyBindEvents;
 import com.tkisor.nekojs.core.NekoCoreContext;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
@@ -59,7 +57,11 @@ public final class Ticket26ClientInputHudHarness implements AutoCloseable {
     public final NekoRuntimeRoot root;
 
     public Ticket26ClientInputHudHarness() {
-        groups.put("ClientEvents", ClientEvents.GROUP);
+//? if neoforge {
+        groups.put("ClientEvents", com.tkisor.nekojs.bindings.event.client.ClientEvents.GROUP);
+//?} else {
+        /*groups.put("ClientEvents", com.tkisor.nekojs.fabric.event.FabricClientEventBindings.CLIENT_EVENTS);
+*///?}
         groups.put("KeyBindEvents", KeyBindEvents.GROUP);
         bridge.setPluginRuntime(pluginRuntime);
         NekoJSPaths paths = NekoJSPaths.get();
@@ -250,5 +252,4 @@ public final class Ticket26ClientInputHudHarness implements AutoCloseable {
         return impl;
     }
 }
-//?}
 //?}

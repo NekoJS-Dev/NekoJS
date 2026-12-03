@@ -1,11 +1,9 @@
-//? if neoforge {
 package com.tkisor.nekojs.client.posteffect;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.data.Binding;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
-import com.tkisor.nekojs.bindings.event.client.ClientEvents;
 import com.tkisor.nekojs.core.NekoCoreContext;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
@@ -49,7 +47,11 @@ final class PostEffectDeclarationHarness implements AutoCloseable {
     final NekoRuntimeRoot root;
 
     PostEffectDeclarationHarness() {
-        groups.put("ClientEvents", ClientEvents.GROUP);
+//? if neoforge {
+        groups.put("ClientEvents", com.tkisor.nekojs.bindings.event.client.ClientEvents.GROUP);
+//?} else {
+        /*groups.put("ClientEvents", com.tkisor.nekojs.fabric.event.FabricClientEventBindings.CLIENT_EVENTS);
+*///?}
         bridge.setPluginRuntime(pluginRuntime);
         NekoJSPaths paths = NekoJSPaths.get();
         SandboxConfig config = new SandboxConfig(false, false, false, false, true, true, false, true);
@@ -204,4 +206,3 @@ final class PostEffectDeclarationHarness implements AutoCloseable {
         return impl;
     }
 }
-//?}

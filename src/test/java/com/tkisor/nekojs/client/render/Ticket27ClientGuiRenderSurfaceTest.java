@@ -179,26 +179,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
     }
 
     @Test
-    void catalogGoldenKeepsRenderMembersUniqueAndFabricExplicitlyWithoutThem() throws IOException {
+    void catalogGoldenKeepsRenderMembersUniqueAcrossAllNodes() throws IOException {
         List<String[]> rows = readGoldenRows("/nekojs/platform-gates/event-surface-domains.txt");
         assertFalse(rows.isEmpty(), "the ticket-33 cross-node event surface baseline must exist");
 
         int clientEventsRows = 0;
         for (String[] row : rows) {
             String group = row[0], node = row[1], buses = row[2];
-            boolean fabric = node.endsWith("-fabric");
             List<String> names = Arrays.asList(buses.split(","));
             if (group.equals("ClientEvents")) {
                 clientEventsRows++;
                 for (String member : RENDER_PRESENTATION_MEMBERS) {
-                    if (fabric && !Set.of("hud", "screenRender").contains(member)) {
-                        assertFalse(names.contains(member),
-                                "Fabric " + node + " must not advertise unimplemented renderer registration '"
-                                        + member + "'");
-                    } else {
-                        assertEquals(1, names.stream().filter(member::equals).count(),
-                                "ClientEvents." + member + " must be declared exactly once for " + node);
-                    }
+                    assertEquals(1, names.stream().filter(member::equals).count(),
+                            "ClientEvents." + member + " must be declared exactly once for " + node);
                 }
             } else {
                 for (String member : RENDER_PRESENTATION_MEMBERS) {

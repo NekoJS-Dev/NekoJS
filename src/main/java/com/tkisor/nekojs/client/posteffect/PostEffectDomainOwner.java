@@ -1,6 +1,3 @@
-// Fabric has no equivalent implementation yet; remove the whole-file guard once the port is
-// done.
-//? if neoforge {
 // 26.x implementation, so this file must not contain version guards. The 1.21.1 implementation
 // is the same-named file under versions/1.21.1/src; changing this file's behavior means
 // updating that one too.
@@ -9,11 +6,11 @@
 package com.tkisor.nekojs.client.posteffect;
 
 import com.tkisor.nekojs.NekoJS;
+import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
 import com.tkisor.nekojs.core.posteffect.PostEffectApplier;
 import com.tkisor.nekojs.core.posteffect.PostEffectCandidatePlan;
 import com.tkisor.nekojs.core.posteffect.PostEffectDeclaration;
-import com.tkisor.nekojs.bindings.event.client.ClientEvents;
 import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
@@ -21,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -56,12 +54,28 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
     /** Collector identity (enters the structured reload failure as {@code domain-collect:<id>}). */
     public static final String DOMAIN = PostEffectCandidatePlan.DOMAIN;
 
+    private final EventBusJS<PostEffectEventJS, Void> postEffectsBus;
     private volatile long activeGeneration = -1L;
     private volatile Set<String> activeIds = Set.of();
     private volatile Diagnostics lastDiagnostics =
             new Diagnostics(Outcome.INITIAL, "none", -1L, 0, 0, List.of(), null);
 
+    /// Creates a post-effect domain owner bound to the active loader's `ClientEvents.postEffects` bus.
     public PostEffectDomainOwner() {
+        this(defaultPostEffectsBus());
+    }
+
+    /// Creates a post-effect domain owner bound to an explicit `postEffects` declaration bus.
+    public PostEffectDomainOwner(EventBusJS<PostEffectEventJS, Void> postEffectsBus) {
+        this.postEffectsBus = Objects.requireNonNull(postEffectsBus, "postEffectsBus");
+    }
+
+    private static EventBusJS<PostEffectEventJS, Void> defaultPostEffectsBus() {
+//? if neoforge {
+        return com.tkisor.nekojs.bindings.event.client.ClientEvents.POST_EFFECTS;
+//?} else {
+        /*return com.tkisor.nekojs.fabric.event.FabricClientEventBindings.POST_EFFECTS;
+*///?}
     }
 
     // ---- CandidateDomainCollector (DOMAIN_PLAN phase) ----
@@ -86,7 +100,7 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
         PostEffectCandidatePlan plan = PostEffectCandidatePlan.beginBatch(
                 this, activeGeneration + 1L, activeIds);
         try {
-            handle.dispatch(ClientEvents.POST_EFFECTS, new PostEffectEventJS(plan));
+            handle.dispatch(postEffectsBus, new PostEffectEventJS(plan));
         } finally {
             // Even if a listener callback throws and the candidate fails, the plan is already frozen and
             // the failed candidate collects no further declarations.
@@ -109,7 +123,7 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
         PostEffectCandidatePlan plan = PostEffectCandidatePlan.beginBatch(
                 this, activeGeneration + 1L, activeIds);
         try {
-            ClientEvents.POST_EFFECTS.post(new PostEffectEventJS(plan));
+            postEffectsBus.post(new PostEffectEventJS(plan));
         } catch (Throwable dispatchFailure) {
             plan.finish();
             lastDiagnostics = new Diagnostics(Outcome.RECOVERY_FAILED, "initial-dispatch",
@@ -267,4 +281,3 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
                               int retired, List<String> releasedIds, String detail) {
     }
 }
-//?}
