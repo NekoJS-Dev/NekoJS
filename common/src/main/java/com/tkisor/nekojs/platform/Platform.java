@@ -1,11 +1,16 @@
 package com.tkisor.nekojs.platform;
 
 import com.tkisor.nekojs.api.annotation.HideFromJS;
+import com.tkisor.nekojs.api.nbt.NbtBinaryCodec;
+import com.tkisor.nekojs.api.recipe.definition.RecipeFieldKind;
+import com.tkisor.nekojs.api.registry.RegistryQueryService;
 
+import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 public final class Platform {
     private static volatile IPlatform INSTANCE;
@@ -24,10 +29,11 @@ public final class Platform {
     }
 
     private static IPlatform get() {
-        if (INSTANCE == null) {
+        IPlatform instance = INSTANCE;
+        if (instance == null) {
             throw new IllegalStateException("Platform has not been initialized");
         }
-        return INSTANCE;
+        return instance;
     }
 
     @HideFromJS
@@ -41,6 +47,10 @@ public final class Platform {
 
     public static boolean isDevelopment() {
         return get().isDevelopment();
+    }
+
+    public static boolean isMixinJsEnabled() {
+        return get().isMixinJsEnabled();
     }
 
     public static String getCurrentThreadName() {
@@ -63,6 +73,18 @@ public final class Platform {
         return get().getMods();
     }
 
+    public static Map<String, Path> loadedPackRoots() {
+        return get().loadedPackRoots();
+    }
+
+    public static void visitLoadedPackRoots(BiConsumer<String, Path> visitor) {
+        get().visitLoadedPackRoots(visitor);
+    }
+
+    public static void visitLoadedMixinPlans(BiConsumer<String, URI> visitor) {
+        get().visitLoadedMixinPlans(visitor);
+    }
+
     public static IModInfo getInfo(String modID) {
         return get().getInfo(modID);
     }
@@ -79,6 +101,14 @@ public final class Platform {
         return get().capabilities();
     }
 
+    public static NbtBinaryCodec nbtBinaryCodec() {
+        return get().nbtBinaryCodec();
+    }
+
+    public static RegistryQueryService registryQueryService() {
+        return get().registryQueryService();
+    }
+
     public static String getLoaderId() {
         return get().getLoaderId();
     }
@@ -91,7 +121,7 @@ public final class Platform {
         return get().defaultScanPackages();
     }
 
-    public static String recipeFieldKindPackage(com.tkisor.nekojs.api.recipe.definition.RecipeFieldKind kind) {
+    public static String recipeFieldKindPackage(RecipeFieldKind kind) {
         return get().recipeFieldKindPackage(kind);
     }
 }

@@ -2,8 +2,6 @@ package com.tkisor.nekojs.platform.compat;
 
 import net.minecraft.world.entity.EntityType;
 
-import java.util.ServiceLoader;
-
 /**
  * Common-side facade for compile-time symbol differences between 26.x versions.
  *
@@ -24,11 +22,10 @@ import java.util.ServiceLoader;
  */
 public final class McVersionCompat {
 
-    private static final Impl IMPL = ServiceLoader.load(Impl.class, McVersionCompat.class.getClassLoader())
-            .findFirst()
-            .orElseThrow(() -> new IllegalStateException(
-                    "No McVersionCompat.Impl provider on classpath: expected a per-version impl "
-                            + "in the 26.1/26.2 nodes, NeoForge or Fabric (META-INF/services)"));
+    private static final Impl IMPL = CompatServiceLoader.loadUnique(
+            Impl.class,
+            McVersionCompat.class.getClassLoader(),
+            "a per-version impl in the 26.1/26.2 nodes, NeoForge or Fabric (META-INF/services)");
 
     private McVersionCompat() {}
 

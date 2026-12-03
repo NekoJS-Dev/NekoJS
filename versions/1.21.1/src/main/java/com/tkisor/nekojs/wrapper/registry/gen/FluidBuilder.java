@@ -3,6 +3,7 @@
 // side changes behavior.
 package com.tkisor.nekojs.wrapper.registry.gen;
 
+import com.tkisor.nekojs.platform.compat.McPlatformCompat;
 import com.tkisor.nekojs.wrapper.registry.TaggableBuilder;
 import java.util.List;
 import net.minecraft.core.registries.Registries;
@@ -240,7 +241,7 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
     @Override
     public Fluid build() {
         Fluid source = new BaseFlowingFluid.Source(properties());
-        if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT) {
+        if (McPlatformCompat.get().isClientDist()) {
             com.tkisor.nekojs.client.ClientBlockRenderTypes.applyFluid(source, "translucent");
         }
         return source;
@@ -305,7 +306,7 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
                 .strength(100.0F)
                 .noLootTable();
         LiquidBlock liquid = new LiquidBlock((net.minecraft.world.level.material.FlowingFluid) get(), props);
-        if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT) {
+        if (McPlatformCompat.get().isClientDist()) {
             com.tkisor.nekojs.client.ClientBlockRenderTypes.apply(liquid, "translucent");
         }
         return liquid;

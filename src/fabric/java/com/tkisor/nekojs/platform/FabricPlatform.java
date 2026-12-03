@@ -1,9 +1,12 @@
 package com.tkisor.nekojs.platform;
 
 import com.tkisor.nekojs.api.nbt.NbtBinaryCodec;
+import com.tkisor.nekojs.api.registry.MinecraftRegistryQueryService;
+import com.tkisor.nekojs.api.registry.RegistryQueryService;
 import com.tkisor.nekojs.platform.nbt.MinecraftNbtBinaryCodec;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.fabricmc.api.EnvType;
@@ -64,7 +67,7 @@ public final class FabricPlatform implements IPlatform {
         }
     }
 
-    private Map<String, IModInfo> modCache;
+    private volatile Map<String, IModInfo> modCache;
 
     @Override
     public boolean isClient() {
@@ -96,33 +99,56 @@ public final class FabricPlatform implements IPlatform {
 
     @Override
     public Map<String, IModInfo> getMods() {
-        if (modCache == null) {
-            modCache = new LinkedHashMap<>();
-            for (var mod : FabricLoader.getInstance().getAllMods()) {
-                var metadata = mod.getMetadata();
-                modCache.put(
-                        metadata.getId(),
-                        new FabricModInfo(metadata.getId(), metadata.getName(), metadata.getVersion().getFriendlyString()));
+        Map<String, IModInfo> cache = modCache;
+        if (cache == null) {
+            synchronized (this) {
+                cache = modCache;
+                if (cache == null) {
+                    Map<String, IModInfo> built = new LinkedHashMap<>();
+                    for (var mod : FabricLoader.getInstance().getAllMods()) {
+                        var metadata = mod.getMetadata();
+                        built.put(
+                                metadata.getId(),
+                                new FabricModInfo(metadata.getId(), metadata.getName(), metadata.getVersion().getFriendlyString()));
+                    }
+                    cache = Map.copyOf(built);
+                    modCache = cache;
+                }
             }
         }
-        return modCache;
+        return cache;
     }
 
     @Override
     public IModInfo getInfo(String modID) {
-        return getMods().computeIfAbsent(modID, id -> new FabricModInfo(id, id, "unknown"));
+        IModInfo info = getMods().get(modID);
+        return info != null ? info : new FabricModInfo(modID, modID, "unknown");
     }
 
     @Override
     public Set<PlatformCapability> capabilities() {
-        return Set.of(PlatformCapability.TAGS, PlatformCapability.RESOURCE_PACKS,
-                PlatformCapability.RECIPE_SCHEMA_AWARE, PlatformCapability.NETWORK_CUSTOM_CHANNEL,
-                PlatformCapability.NBT_BINARY_IO, PlatformCapability.CAPABILITIES);
+        return Set.of(
+                PlatformCapability.TAGS,
+                PlatformCapability.RESOURCE_PACKS,
+                PlatformCapability.CLIENT_SCREENS,
+                PlatformCapability.CLIENT_KEYBINDS,
+                PlatformCapability.CLIENT_RENDERERS,
+                PlatformCapability.RECIPE_HOT_RELOAD,
+                PlatformCapability.RECIPE_SCHEMA_AWARE,
+                PlatformCapability.NETWORK_CUSTOM_CHANNEL,
+                PlatformCapability.NBT_BINARY_IO,
+                PlatformCapability.CAPABILITIES
+        );
     }
 
     @Override
     public NbtBinaryCodec nbtBinaryCodec() {
         return MinecraftNbtBinaryCodec.INSTANCE;
+    }
+
+    @Override
+    public RegistryQueryService registryQueryService() {
+        return MinecraftRegistryQueryService.INSTANCE;
     }
 
     @Override
@@ -136,5 +162,10 @@ public final class FabricPlatform implements IPlatform {
                 .getModContainer("fabricloader")
                 .map(container -> container.getMetadata().getVersion().getFriendlyString())
                 .orElse("unknown");
+    }
+
+    @Override
+    public List<String> defaultScanPackages() {
+        return List.of("net.minecraft", "net.fabricmc", "com.mojang");
     }
 }

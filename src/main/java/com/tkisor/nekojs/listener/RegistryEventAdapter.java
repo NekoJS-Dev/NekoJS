@@ -86,12 +86,7 @@ public final class RegistryEventAdapter {
      * all registration is done, so items can safely be resolved from {@link BuiltInRegistries#ITEM}.
      */
     public static void onBuildCreativeTabContents(BuildCreativeModeTabContentsEvent event) {
-        // 26.x: ResourceKey.identifier() (the type was renamed to Identifier)
-        //? if >=26 {
         var tabId = event.getTabKey().identifier();
-//?} else {
-        /*var tabId = event.getTabKey().identifier();
-*///?}
         ItemBuilder.GROUP_ASSIGNMENTS.entrySet().stream()
                 .filter(entry -> entry.getValue().equals(tabId))
                 .forEach(entry -> acceptCreativeTabEntry(event, entry.getKey()));

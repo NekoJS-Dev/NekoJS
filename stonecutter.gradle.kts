@@ -69,56 +69,150 @@ stonecutter parameters {
     }
 }
 
-// ---- 守卫体检任务（长期护栏）----------------------------------------------------
-// 八条规则，每条对应一种"守卫写坏了但编译器不报错"的形态：
-//   1. 守卫必须配对（`//? if` 数 == 闭合数）——手工编辑最容易破坏的不变量；
-//   2. 守卫不能落在 Java 文本块（"""）内——标记会被当字符串内容，stonecutter 报
-//      Unmatched scope closer；
-//   3. 守卫分支首行不能以 `/*` 开头——与"分支被禁用"的磁盘表示歧义，真 javadoc 会被
-//      当成禁用包装剥掉；
-//   4. 密度：单文件 `//? if` ≤ 20，超限须写 `// guard-exempt(20): 理由` 豁免标记
-//      （纯 Java 注释，不用 `//?` 前缀——那是 stonecutter 指令语法），豁免清单每次输出；
-//   5. 连续守卫段 > 8 行软告警——"方法级密度"的代理指标，避免脆弱的大括号追踪；
-//   6. 模块边界（ADR-0007 2026-08-30 修订 + 票 33 实施）：common 里 com.tkisor.nekojs.api.*
-//      与其它 common 包一律**零 MC/Loader import**（net.minecraft / net.neoforged /
-//      net.fabricmc / net.minecraftforge / com.mojang）。Graal 不是禁止项——common（含
-//      api.*）允许直接依赖 GraalJS，不为隔离 Graal 抽 DTO / adapter 或另立 API jar。
-//      当前基线为零 MC/Loader 违规，新增即硬失败；前缀表与 common/build.gradle 的
-//      checkCommonIsolation、ModulePipelineIsolationTest 保持同集合（票 33 review F1）；
-//   7. wrapper 层零 loader import（ADR-0004）。例外一：整文件 loader 守卫
-//      （`//? if neoforge/fabric {` 包住全文件）的 wrapper 文件是显式平台面，其 loader
-//      import 在对侧编译单元根本不存在，不计违规、只做提示性列出；例外二：行内 loader
-//      守卫（如配方面的流体分支 `//? if neoforge`）内的 loader import 同理在对侧求值时
-//      整段消失——按守卫深度豁免，只有守卫外的 loader import 才是漏网的双面污染；
-//   8. 恒假常量：守卫条件引用的 loader 常量必须至少在一个节点取值为真。平台事实源是
-//      versions/*/gradle.properties 的 deps.platform（与 constants.match 同源）。否则
-//      该分支永不激活，而这既不报编译错也不报守卫错，只能在这里拦。
+// ---- Guard & boundary lint gate --------------------------------------------------
+// Ten rules covering guard hazards, module isolation, and platform/facade boundaries:
+//   1. Paired guards (`//? if` count == closing `//?}` count) across `src/` and `versions/*/src/`.
+//   2. No guard inside a Java text block (`"""`).
+//   3. No guard branch opening directly onto a standalone `/*` or `/**` block/doc comment.
+//   4. Guard density: <= 20 `//? if` per file unless marked with `// guard-exempt(20): <reason>`.
+//   5. Consecutive guard run > 8 lines emits a soft warning.
+//   6. Common module isolation (ADR-0007): zero MC/loader imports in `common/` (including `api.*`).
+//      Prefix list stays aligned with `common/build.gradle` and `ModulePipelineIsolationTest`
+//      (verified by `CommonIsolationPrefixAgreementTest`).
+//   7. Shared wrapper layer (`src/main/java/com/tkisor/nekojs/wrapper/`, ADR-0004): zero unguarded
+//      loader imports or inline loader FQNs (`net.neoforged.*`, `net.fabricmc.*`, `net.minecraftforge.*`).
+//   8. No always-false loader constants: every loader constant referenced in a guard condition must
+//      be true on at least one node (`deps.platform` in `versions/*/gradle.properties`).
+//   9. Platform-scoped isolation: `versions/<node>/src/` (platform from `deps.platform`) and
+//      `src/fabric/` (Fabric) must not contain cross-platform loader imports or FQNs; legacy
+//      `net.minecraftforge.*` is forbidden everywhere.
+//  10. Facade discipline: direct `FMLEnvironment` references (import or inline FQN) are forbidden
+//      outside `com/tkisor/nekojs/platform/compat/`; use `McPlatformCompat.get().isClientDist()`.
 val guardLint = tasks.register("guardLint") {
     group = "verification"
-    description = "Lints stonecutter guards (pairing, hazard shapes, density) and module boundaries."
+    description = "Lints Stonecutter guards, loader/facade boundaries, and common module isolation."
 
-    val sources = fileTree("src") { include("**/*.java") }
-    // 契约包按包前缀取材：api.* 与引擎实现同住 common，边界不再由模块划分承载（ADR-0007）
+    val sharedSources = fileTree("src") { include("**/*.java") }
+    // Scan only per-node override sources under versions/<node>/src/, excluding versions/<node>/build/.
+    val versionSources = fileTree("versions") { include("*/src/**/*.java") }
     val apiSources = fileTree("common/src/main/java/com/tkisor/nekojs/api") { include("**/*.java") }
     val commonSources = fileTree("common/src/main/java") { include("**/*.java") }
     val nodeProperties = fileTree("versions") { include("*/gradle.properties") }
-    inputs.files(sources, apiSources, commonSources, nodeProperties)
+    inputs.files(sharedSources, versionSources, apiSources, commonSources, nodeProperties)
 
     val densityLimit = 20
     val runLimit = 8
     val exemptMarker = Regex("""^\s*//\s*guard-exempt\((\d+)\):\s*(.+)""")
-    val wrapperLoaderImportHardFail = true // wrapper 层未守卫文件零 loader import（规则 7）
-    // 探测面刻意比当前支持的加载器宽：net.minecraftforge 现在不该出现，真出现了要报出来
-    val loaderImport = Regex("""^\s*import\s+(net\.neoforged|net\.fabricmc|net\.minecraftforge)\b.*""")
-    // 前缀表与 common/build.gradle 的 checkCommonIsolation forbiddenPrefixes、
-    // ModulePipelineIsolationTest 的禁止项保持同集合（票 33 review F1）：三处是同一隔离
-    // 不变量的三个强制点，任一处漏项都会让"只跑那一个门禁"变弱。一致性由
-    // CommonIsolationPrefixAgreementTest 断言。
+    val wrapperLoaderImportHardFail = true
+    // Matches both import declarations and inline fully-qualified loader references (e.g. FQN calls).
+    val loaderPackageRef = Regex("""\b(net\.neoforged|net\.fabricmc|net\.minecraftforge)\.(?:[A-Za-z_]|\*)""")
+    val fmlEnvironmentRef = Regex("""\bFMLEnvironment\b""")
+    // Keep this exact declaration shape: CommonIsolationPrefixAgreementTest parses the prefix group
+    // from `val mcLoaderImport = Regex(...)` to enforce parity with checkCommonIsolation and
+    // ModulePipelineIsolationTest.
     val mcLoaderImport = Regex("""^\s*import\s+(net\.minecraft|net\.neoforged|net\.fabricmc|net\.minecraftforge|com\.mojang)\b.*""")
-    // 历史 Graal 禁令已按 ADR-0007 撤销：common（含 api.*）允许使用 GraalJS。这里不再提供
-    // graalImport 硬失败规则，避免出现"规则还在但早已空转"的假门禁；MC/loader 隔离由
-    // mcLoaderImport 继续强制（L1/L2 + checkCommonIsolation + ModulePipelineIsolationTest）。
-    val wrapperDir = "src/main/java/com/tkisor/nekojs/wrapper/"
+    val sharedWrapperDir = "src/main/java/com/tkisor/nekojs/wrapper/"
+    val compatPackageSegment = "/com/tkisor/nekojs/platform/compat/"
+    val tripleQuote = "\"\"\""
+    val disabledBranchCloser = Regex("""\*/\s*//\?""")
+
+    // Extracts Java code tokens per line by stripping comments and string/char literals while
+    // unwrapping Stonecutter disabled-branch wrappers (`/* ... *///?}`) so inactive branches are
+    // still checked for loader/facade violations.
+    fun extractLintCodeLines(lines: List<String>): List<String> {
+        val result = ArrayList<String>(lines.size)
+        var inBlockComment = false
+        var inTextBlock = false
+        var inDisabledBranch = false
+        var afterGuardHeader = false
+
+        for (raw in lines) {
+            var work = raw
+            val trimmed = raw.trim()
+            if (!inDisabledBranch) {
+                val isGuardHeader = trimmed.startsWith("//? if ") ||
+                    trimmed.startsWith("//?} else") ||
+                    trimmed.startsWith("//? else")
+                if (isGuardHeader || trimmed == "//?}") {
+                    afterGuardHeader = isGuardHeader
+                    result += ""
+                    continue
+                }
+                if (afterGuardHeader) {
+                    afterGuardHeader = false
+                    if (!inBlockComment && !inTextBlock &&
+                        trimmed.startsWith("/*") && trimmed != "/*" && !trimmed.startsWith("/**")
+                    ) {
+                        val openIdx = work.indexOf("/*")
+                        work = work.substring(0, openIdx) + "  " + work.substring(openIdx + 2)
+                        inDisabledBranch = true
+                    }
+                }
+            }
+            if (inDisabledBranch) {
+                val closerMatch = disabledBranchCloser.find(work)
+                if (closerMatch != null) {
+                    val suffix = work.substring(closerMatch.range.first + 2).trim()
+                    work = work.substring(0, closerMatch.range.first)
+                    inDisabledBranch = false
+                    afterGuardHeader = suffix.startsWith("//?} else") ||
+                        suffix.startsWith("//? else") ||
+                        suffix.startsWith("//? if ")
+                }
+            }
+
+            val buf = StringBuilder(work.length)
+            var i = 0
+            val n = work.length
+            while (i < n) {
+                when {
+                    inBlockComment -> {
+                        val end = work.indexOf("*/", i)
+                        if (end < 0) i = n else {
+                            inBlockComment = false
+                            i = end + 2
+                        }
+                    }
+                    inTextBlock -> {
+                        val end = work.indexOf(tripleQuote, i)
+                        if (end < 0) i = n else {
+                            inTextBlock = false
+                            i = end + 3
+                        }
+                    }
+                    work.startsWith("//", i) -> i = n
+                    !inDisabledBranch && work.startsWith("/*", i) -> {
+                        inBlockComment = true
+                        i += 2
+                    }
+                    work.startsWith(tripleQuote, i) -> {
+                        inTextBlock = true
+                        i += 3
+                    }
+                    work[i] == '"' || work[i] == '\'' -> {
+                        val quote = work[i]
+                        i++
+                        while (i < n) {
+                            if (work[i] == '\\') {
+                                i += 2
+                            } else if (work[i] == quote) {
+                                i++
+                                break
+                            } else {
+                                i++
+                            }
+                        }
+                    }
+                    else -> {
+                        buf.append(work[i])
+                        i++
+                    }
+                }
+            }
+            result += buf.toString()
+        }
+        return result
+    }
 
     doLast {
         val problems = mutableListOf<String>()
@@ -127,115 +221,148 @@ val guardLint = tasks.register("guardLint") {
         val exemptions = mutableListOf<String>()
         var guards = 0
 
-        // 规则 8 的事实源：节点平台集合（deps.platform，与 constants.match 同源）。
+        // Source of truth for per-node loader platforms (shared with Stonecutter constants.match).
         val platformLine = Regex("""^deps\.platform=(\S+)$""")
-        val nodePlatforms = nodeProperties.files
-            .flatMap { f -> f.readLines().mapNotNull { platformLine.matchEntire(it.trim())?.groupValues?.get(1) } }
-            .toSet()
+        val nodePlatformByName = nodeProperties.files.mapNotNull { f ->
+            val node = f.parentFile.name
+            val platform = f.readLines().firstNotNullOfOrNull {
+                platformLine.matchEntire(it.trim())?.groupValues?.get(1)
+            }
+            platform?.let { node to it }
+        }.toMap()
+        val nodePlatforms = nodePlatformByName.values.toSet()
         val usedConstants = sortedSetOf<String>()
         val constantToken = Regex("""\b(neoforge|fabric|forge)\b""")
 
         fun rel(f: File) = f.relativeTo(project.projectDir).invariantSeparatorsPath
 
-        // 最外层守卫 = 文件里第一个 `//? if` 行（嵌套守卫必在内层）；条件含 loader
-        // token 即"最外层 loader 守卫"——loader import 随外层分支在对侧编译单元整体消失。
         val outerLoaderGuard = Regex("""^//\? if .*\b(neoforge|fabric)\b.*\{$""")
+        val allSources = (sharedSources.files + versionSources.files).sortedBy { rel(it) }
 
-        sources.forEach { source ->
+        allSources.forEach { source ->
             val lines = source.readLines()
+            val codeLines = extractLintCodeLines(lines)
             var opens = 0
             var closes = 0
             var guardDepth = 0
             var inTextBlock = false
             var run = 0
             var maxRun = 0
-            var loaderImports = 0
+            var unguardedWrapperLoaderRefs = 0
             val path = rel(source)
-            val inWrapper = path.startsWith(wrapperDir)
-            // 整文件 loader 守卫 = 显式平台面，不计入 wrapper 零 loader import 目标
-            //（对侧编译单元无这些 import）。两个条件都要满足：首个 `//? if`（最外层）
-            // 条件含 loader token，且最后一个非空行是该守卫的收尾 `//?}`——只看首行会把
-            //「方法级 loader 守卫 + 其余裸奔」的文件误判成平台面（hardFail 被静默绕过）。
+            val inSharedWrapper = path.startsWith(sharedWrapperDir)
+            val inCompatLayer = path.contains(compatPackageSegment)
+            val versionNode = if (path.startsWith("versions/")) {
+                path.removePrefix("versions/").substringBefore("/")
+            } else {
+                null
+            }
+            val expectedPlatform = when {
+                versionNode != null -> nodePlatformByName[versionNode]
+                path.startsWith("src/fabric/") -> "fabric"
+                else -> null
+            }
+            if (versionNode != null && expectedPlatform == null) {
+                problems += "$path: version node '$versionNode' is missing deps.platform in versions/$versionNode/gradle.properties"
+            }
+
+            // Whole-file loader-guarded shared wrapper files are explicit platform-facing surfaces.
             val lastSignificant = lines.lastOrNull { it.isNotBlank() }?.trim()
-            val platformFacingWrapper = inWrapper &&
+            val platformFacingWrapper = inSharedWrapper &&
                 lines.firstOrNull { it.trim().startsWith("//? if ") }
                     ?.let { outerLoaderGuard.matches(it.trim()) } == true &&
                 (lastSignificant?.removePrefix("*/")?.trim() == "//?}")
+
             lines.forEachIndexed { index, raw ->
                 val line = raw.trim()
+                val code = codeLines[index]
                 if (line.startsWith("//? if ")) {
                     opens++
                     guards++
                     guardDepth++
-                    // 规则 8：收集条件里的 loader 常量引用（如 `//? if neoforge && >=26 {`）
                     constantToken.findAll(line).forEach { usedConstants += it.value }
                     if (inTextBlock) {
-                        problems += "${source.name}:${index + 1} 守卫落在文本块内（stonecutter 会报 Unmatched scope closer）"
+                        problems += "$path:${index + 1}: guard inside a Java text block (Stonecutter reports Unmatched scope closer)"
                     }
                     val next = lines.getOrNull(index + 1)?.trim().orEmpty()
                     if (next.startsWith("/*") && !next.startsWith("/**/")) {
-                        // 注释态的合法形态是 `/*` 紧贴分支首行内容；单独一行 `/*` 说明包了 javadoc
                         if (next == "/*" || next.startsWith("/**")) {
-                            problems += "${source.name}:${index + 2} 守卫分支首行以块注释开头（真 javadoc 会被当禁用包装剥掉）"
+                            problems += "$path:${index + 2}: guard branch starts with a block/doc comment (ambiguous with disabled-branch wrapper)"
                         }
                     }
                 }
-                // 连续守卫段：`//? if` / `//?}` / `//?} else {` / `//? else`（含 `*/` 前缀形态）
                 val normalized = line.removePrefix("*/").trim()
                 val isGuardLine = normalized.startsWith("//? if ") || normalized == "//?}" ||
                     normalized.startsWith("//?} else") || normalized.startsWith("//? else")
                 run = if (isGuardLine) run + 1 else 0
                 if (run > maxRun) maxRun = run
-                // 闭合只算真正的收尾（`//?}` / `*///?}`）；`//?} else {` 这类是**续接**，
-                // 记成闭合会把双分支守卫误判为"未配对"。
                 if (normalized == "//?}") {
                     closes++
                     if (guardDepth > 0) guardDepth--
                 }
-                // 行内守卫内的 loader import 在对侧求值时整段消失，与整文件守卫同理豁免；
-                // 只有守卫外（depth=0）的 loader import 才是漏网的双面污染。
-                if (inWrapper && guardDepth == 0 && loaderImport.matches(line)) loaderImports++
-                // 文本块起止（同一行成对出现时不翻转）
-                val quotes = Regex("\"\"\"").findAll(raw).count()
+
+                // Rule 7: unguarded loader imports or inline FQNs in shared wrapper tree.
+                if (inSharedWrapper && guardDepth == 0 && loaderPackageRef.containsMatchIn(code)) {
+                    unguardedWrapperLoaderRefs++
+                }
+
+                // Rule 9: reverse cross-platform leakage in platform-scoped trees, and legacy Forge anywhere.
+                loaderPackageRef.findAll(code).forEach { match ->
+                    val pkg = match.groupValues[1]
+                    when {
+                        pkg == "net.minecraftforge" ->
+                            problems += "$path:${index + 1}: forbidden legacy Forge reference ($pkg): $line"
+                        expectedPlatform == "neoforge" && pkg == "net.fabricmc" ->
+                            problems += "$path:${index + 1}: cross-platform Fabric reference in NeoForge node '$versionNode': $line"
+                        expectedPlatform == "fabric" && pkg == "net.neoforged" ->
+                            problems += "$path:${index + 1}: cross-platform NeoForge reference in Fabric scope: $line"
+                    }
+                }
+
+                // Rule 10: forbid direct FMLEnvironment access outside platform/compat/.
+                if (!inCompatLayer && fmlEnvironmentRef.containsMatchIn(code)) {
+                    problems += "$path:${index + 1}: direct FMLEnvironment reference bypasses McPlatformCompat (use McPlatformCompat.get().isClientDist()): $line"
+                }
+
+                val quotes = Regex(tripleQuote).findAll(raw).count()
                 if (quotes % 2 == 1) inTextBlock = !inTextBlock
             }
+
             if (opens != closes) {
-                problems += "${source.name}: 守卫未配对（if=$opens, close=$closes）"
+                problems += "$path: unpaired guards (if=$opens, close=$closes)"
             }
             if (opens > densityLimit) {
                 val reason = lines.firstNotNullOfOrNull { exemptMarker.find(it)?.groupValues?.get(2)?.trim() }
                 if (reason == null) {
-                    problems += "$path: 守卫 $opens 条 > $densityLimit（治理，或加豁免标记 `// guard-exempt(20): 理由`，ADR-0008）"
+                    problems += "$path: $opens guards exceed limit $densityLimit (refactor or add `// guard-exempt(20): <reason>`, ADR-0008)"
                 } else {
-                    exemptions += "$path: $opens 条 — $reason"
+                    exemptions += "$path: $opens guards — $reason"
                 }
             }
             if (maxRun > runLimit) {
-                warnings += "$path: 连续守卫段 $maxRun 行 > $runLimit（方法级密度代理，考虑抽 facade 或拆分，ADR-0008）"
+                warnings += "$path: consecutive guard run of $maxRun lines > $runLimit (consider extracting a compat facade, ADR-0008)"
             }
-            if (inWrapper && loaderImports > 0 && !platformFacingWrapper) {
-                val msg = "$path: loader import $loaderImports 处（ADR-0004 目标为零）"
+            if (inSharedWrapper && unguardedWrapperLoaderRefs > 0 && !platformFacingWrapper) {
+                val msg = "$path: $unguardedWrapperLoaderRefs unguarded loader reference(s) in shared wrapper (ADR-0004)"
                 if (wrapperLoaderImportHardFail) problems += msg else warnings += msg
-            } else if (platformFacingWrapper && loaderImports > 0) {
-                platformFacing += "$path: loader import $loaderImports 处（整文件平台面，informational）"
+            } else if (platformFacingWrapper && unguardedWrapperLoaderRefs > 0) {
+                platformFacing += "$path: $unguardedWrapperLoaderRefs loader reference(s) (whole-file platform-facing, informational)"
             }
         }
 
-        // 规则 8：恒假常量——被守卫引用、但没有任何节点平台能取真的常量 = 永不激活分支
-        //（写坏不报编译错，只能在这里拦）
+        // Rule 8: always-false loader constants.
         usedConstants.forEach { c ->
             if (c !in nodePlatforms) {
-                problems += "守卫常量 `$c` 无任何节点取值为真（节点平台集合：$nodePlatforms）——恒假分支（规则 8）"
+                problems += "guard constant '$c' is never true on any node (platforms: $nodePlatforms) — always-false branch (rule 8)"
             }
         }
 
-        // 模块边界（ADR-0007 修订版）：api.* 与 common 其它包一律零 MC/Loader import。
-        // Graal 不是禁止项（common 有意拥有 GraalJS 引擎），因此这里只拦 MC/loader。
+        // Rule 6: common module isolation (ADR-0007).
         apiSources.forEach { f ->
             f.readLines().forEach { line ->
                 val t = line.trim()
                 if (mcLoaderImport.matches(t)) {
-                    problems += "${rel(f)}: 违反 L1 边界（com.tkisor.nekojs.api.* 零 MC/Loader import，ADR-0007）: $t"
+                    problems += "${rel(f)}: violates L1 boundary (zero MC/loader imports in com.tkisor.nekojs.api.*, ADR-0007): $t"
                 }
             }
         }
@@ -243,17 +370,21 @@ val guardLint = tasks.register("guardLint") {
             f.readLines().forEach { line ->
                 val t = line.trim()
                 if (mcLoaderImport.matches(t)) {
-                    problems += "${rel(f)}: 违反 L2 边界（common 零 MC/Loader import，ADR-0007）: $t"
+                    problems += "${rel(f)}: violates L2 boundary (zero MC/loader imports in common, ADR-0007): $t"
                 }
             }
         }
 
-        logger.lifecycle("guardLint: 守卫块 $guards，扫描 ${sources.files.size} 个文件；超限豁免 ${exemptions.size} 个；警告 ${warnings.size} 条")
+        logger.lifecycle(
+            "guardLint: $guards guards across ${allSources.size} files " +
+                "(shared=${sharedSources.files.size}, versions=${versionSources.files.size}); " +
+                "exemptions=${exemptions.size}; warnings=${warnings.size}"
+        )
         exemptions.forEach { logger.lifecycle("  [exempt] $it") }
         warnings.forEach { logger.warn("guardLint: $it") }
         platformFacing.forEach { logger.lifecycle("guardLint: [platform-facing] $it") }
         if (problems.isNotEmpty()) {
-            throw GradleException("guardLint 发现 ${problems.size} 个问题：\n" + problems.joinToString("\n") { "  - $it" })
+            throw GradleException("guardLint found ${problems.size} problem(s):\n" + problems.joinToString("\n") { "  - $it" })
         }
     }
 }

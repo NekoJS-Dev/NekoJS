@@ -9,7 +9,7 @@ DataMap | DataMap binding[CLIENT] | UNAVAILABLE | neoforge-only: NekoJSCorePlugi
 DataMap | DataMap binding[SERVER] | UNAVAILABLE | neoforge-only: NekoJSCorePlugin/DataMapJS absent on fabric; script-side undefined identifier at preflight (explicit failure)
 DataMap | DataMap binding[STARTUP] | UNAVAILABLE | neoforge-only: NekoJSCorePlugin/DataMapJS absent on fabric; script-side undefined identifier at preflight (explicit failure)
 DataMap | DataMap binding[TEST] | UNAVAILABLE | neoforge-only: NekoJSCorePlugin/DataMapJS absent on fabric; script-side undefined identifier at preflight (explicit failure)
-DataMap | Registry.get(...).dataMapIds/dataMapValue alternative | UNAVAILABLE | IPlatform default method returns empty/null (silent no-op deviation, recorded in REPORT; owner loader-port/W6; override=false)
+DataMap | Registry.get(...).dataMapIds/dataMapValue alternative | UNAVAILABLE | MinecraftRegistryQueryService provides vanilla registry queries on fabric; dataMapIds/dataMapValue inherit empty/null defaults (no Fabric DataMap API; override=true)
 EntitySelectors | EntitySelectors binding[CLIENT] | UNAVAILABLE | not registered (query needs a ServerLevel; startup/client have none)
 EntitySelectors | EntitySelectors binding[SERVER] | SUPPORTED | registered via FabricPluginLoader builtin list valueType=com.tkisor.nekojs.util.selector.EntitySelectorsJS; runtime query smoke not exercised on fabric (REPORT §7)
 EntitySelectors | EntitySelectors binding[STARTUP] | UNAVAILABLE | not registered (query needs a ServerLevel; startup/client have none)

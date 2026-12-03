@@ -7,8 +7,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 
-import java.util.ServiceLoader;
-
 /**
  * Client-side facade for compile-time symbol differences between versions.
  *
@@ -34,11 +32,10 @@ import java.util.ServiceLoader;
  */
 public final class McClientCompat {
 
-    private static final Impl IMPL = ServiceLoader.load(Impl.class, McClientCompat.class.getClassLoader())
-            .findFirst()
-            .orElseThrow(() -> new IllegalStateException(
-                    "No McClientCompat.Impl provider on classpath: expected a per-version impl "
-                            + "in neoforge-1.21.1/neoforge-26.1/neoforge-26.2 (META-INF/services)"));
+    private static final Impl IMPL = CompatServiceLoader.loadUnique(
+            Impl.class,
+            McClientCompat.class.getClassLoader(),
+            "a per-version impl in the active version module (META-INF/services)");
 
     private McClientCompat() {}
 

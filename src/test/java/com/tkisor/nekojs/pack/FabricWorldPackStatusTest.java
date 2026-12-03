@@ -114,9 +114,13 @@ class FabricWorldPackStatusTest {
     void fabricPackListDescribesMountedSourcesWithoutClaimingWorldActivation() {
         String fabricCommands = codeLinesOnly(
                 read(repoRoot().resolve("src/fabric/java/com/tkisor/nekojs/fabric/FabricNekoJSCommands.java")));
-        assertTrue(fabricCommands.contains("Component.translatable(\"nekojs.command.packs.empty\")"));
-        assertTrue(fabricCommands.contains("registry.allPacks()"));
+        String sharedSupport = codeLinesOnly(
+                read(repoRoot().resolve("src/main/java/com/tkisor/nekojs/command/NekoJSCommandSupport.java")));
+        assertTrue(fabricCommands.contains("NekoJSCommandSupport.register("));
+        assertTrue(sharedSupport.contains("Component.translatable(\"nekojs.command.packs.empty\")"));
+        assertTrue(sharedSupport.contains("registry.allPacks()"));
         assertFalse(fabricCommands.contains("looked in nekojs/packs/ and <world>/nekojs_packs/"));
+        assertFalse(sharedSupport.contains("looked in nekojs/packs/ and <world>/nekojs_packs/"));
     }
 
     @Test

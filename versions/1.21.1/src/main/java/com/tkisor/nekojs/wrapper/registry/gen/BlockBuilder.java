@@ -2,6 +2,7 @@
 // The content is that file evaluated at this node; keep this file in sync when 26.x behavior changes.
 package com.tkisor.nekojs.wrapper.registry.gen;
 
+import com.tkisor.nekojs.platform.compat.McPlatformCompat;
 import com.tkisor.nekojs.wrapper.registry.TaggableBuilder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
@@ -202,8 +203,7 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
         }
 
         Block block = new Block(props);
-        if (renderType != null && !renderType.isBlank()
-                && net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT) {
+        if (renderType != null && !renderType.isBlank() && McPlatformCompat.get().isClientDist()) {
             com.tkisor.nekojs.client.ClientBlockRenderTypes.apply(block, renderType);
         }
         return block;

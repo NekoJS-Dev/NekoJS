@@ -124,12 +124,11 @@ class QueryToolCapabilityMatrixTest {
         }
     }
 
-    /**
-     * DataMap portable alternative (the Registry facade dataMap queries): on neoforge
-     * NeoForgeRegistryQueryService exists (SUPPORTED). On fabric the IPlatform default method is
-     * not overridden, so the query silently returns an empty value at runtime (a recorded
-     * deviation, owner loader-port/W6).
-     */
+    /// DataMap portable alternative (the `Registry` facade dataMap queries): on NeoForge
+    /// `NeoForgeRegistryQueryService` exists (`SUPPORTED`). On Fabric, `FabricPlatform` overrides
+    /// `registryQueryService()` with `MinecraftRegistryQueryService` for vanilla built-in registry
+    /// queries, while DataMap queries still use the default empty/null semantics because Fabric has
+    /// no DataMap API.
     private static void probeDataMapPortableAlternative(Map<String, String> rows, boolean neoforge) {
         if (neoforge) {
             CapabilityStatus api = loadClassQuiet(
@@ -148,6 +147,8 @@ class QueryToolCapabilityMatrixTest {
         } else {
             assertNull(loadClassQuiet("com.tkisor.nekojs.api.registry.NeoForgeRegistryQueryService"),
                     "NeoForge registry query service must not exist on fabric");
+            assertNotNull(loadClassQuiet("com.tkisor.nekojs.api.registry.MinecraftRegistryQueryService"),
+                    "Shared MinecraftRegistryQueryService must be loadable on fabric");
             boolean overridesService = false;
             try {
                 Method method = Class.forName("com.tkisor.nekojs.platform.FabricPlatform", false,
@@ -157,11 +158,13 @@ class QueryToolCapabilityMatrixTest {
             } catch (ClassNotFoundException | NoSuchMethodException ignored) {
                 // Not overridden means the default method semantics apply.
             }
+            assertTrue(overridesService, "FabricPlatform must override registryQueryService()");
             rows.put("DataMap|registry-facade-alternative",
                     "DataMap | Registry.get(...).dataMapIds/dataMapValue alternative | "
                             + CapabilityStatus.UNAVAILABLE
-                            + " | IPlatform default method returns empty/null (silent no-op deviation, "
-                            + "recorded in REPORT; owner loader-port/W6; override=" + overridesService + ")");
+                            + " | MinecraftRegistryQueryService provides vanilla registry queries on fabric; "
+                            + "dataMapIds/dataMapValue inherit empty/null defaults (no Fabric DataMap API; override="
+                            + overridesService + ")");
         }
     }
 

@@ -5,6 +5,7 @@
 package com.tkisor.nekojs.platform;
 
 import com.tkisor.nekojs.api.nbt.NbtBinaryCodec;
+import com.tkisor.nekojs.api.recipe.definition.RecipeFieldKind;
 import com.tkisor.nekojs.api.registry.RegistryQueryService;
 import com.tkisor.nekojs.api.registry.NeoForgeRegistryQueryService;
 import com.tkisor.nekojs.platform.nbt.MinecraftNbtBinaryCodec;
@@ -157,6 +158,16 @@ public class NeoForgePlatform implements IPlatform {
         // Without this package the probe emits imports referencing those types but no declarations,
         // leaving every one of them unresolved in the IDE
         return List.of("net.minecraft", "net.neoforged", "com.mojang");
+    }
+
+    @Override
+    public String recipeFieldKindPackage(RecipeFieldKind kind) {
+        if (kind == null) return null;
+        return switch (kind) {
+            case FLUID_STACK -> "net.neoforged.neoforge.fluids";
+            case FLUID_INGREDIENT, SIZED_FLUID_INGREDIENT -> "net.neoforged.neoforge.fluids.crafting";
+            default -> IPlatform.super.recipeFieldKindPackage(kind);
+        };
     }
 }
 //?}

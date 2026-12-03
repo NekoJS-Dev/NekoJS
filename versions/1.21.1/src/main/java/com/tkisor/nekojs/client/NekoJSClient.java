@@ -156,9 +156,7 @@ public class NekoJSClient {
             com.tkisor.nekojs.resource.NekoJSPackLoader.prepareItemAssets(net.minecraft.server.packs.PackType.CLIENT_RESOURCES);
             PluginGenerationHooks.fireGenerateAssets(generator);
             ClientEvents.GENERATE_ASSETS.post(generator, "after_mods");
-            // Once the script model files are on disk, fill in a default model for blocks that declared a
-            // renderType but did not write their own model
-            // (26.x model driver: translucent needs a force_translucent texture reference)
+            // Fill in default template models for registered spawn eggs that did not provide a custom item model.
             generateSpawnEggModels(generator);
             // The language set for this round is the plugin's generatedLangs() declarations plus the
             // languages of script keyed listeners, in lexicographic order. Validate the whole set before

@@ -7,8 +7,6 @@ package com.tkisor.nekojs.platform.compat;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
-import java.util.ServiceLoader;
-
 /**
  * Version facade for symbol differences shared by both sides (client and server). It covers three
  * kinds of differences:
@@ -31,11 +29,10 @@ import java.util.ServiceLoader;
  */
 public final class McPlatformCompat {
 
-    private static final Impl IMPL = ServiceLoader.load(Impl.class, McPlatformCompat.class.getClassLoader())
-            .findFirst()
-            .orElseThrow(() -> new IllegalStateException(
-                    "No McPlatformCompat.Impl provider on classpath: expected a per-version impl "
-                            + "(META-INF/services)"));
+    private static final Impl IMPL = CompatServiceLoader.loadUnique(
+            Impl.class,
+            McPlatformCompat.class.getClassLoader(),
+            "a per-version impl (META-INF/services)");
 
     private McPlatformCompat() {}
 

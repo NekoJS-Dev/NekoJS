@@ -4,12 +4,12 @@ import com.tkisor.nekojs.api.annotation.HideFromJS;
 import com.tkisor.nekojs.api.data.NekoId;
 
 public final class NekoIdCompat {
-    private static Adapter ADAPTER;
+    private static volatile Adapter ADAPTER;
 
     private NekoIdCompat() {}
 
     @HideFromJS
-    public static void init(Adapter adapter) {
+    public static synchronized void init(Adapter adapter) {
         if (ADAPTER != null) {
             throw new IllegalStateException("NekoIdCompat has already been initialized");
         }
@@ -37,10 +37,11 @@ public final class NekoIdCompat {
     }
 
     private static Adapter get() {
-        if (ADAPTER == null) {
+        Adapter adapter = ADAPTER;
+        if (adapter == null) {
             throw new IllegalStateException("NekoIdCompat has not been initialized");
         }
-        return ADAPTER;
+        return adapter;
     }
 
     public interface Adapter {

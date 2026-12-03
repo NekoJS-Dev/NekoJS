@@ -184,6 +184,7 @@ class NetworkRegistrationSourceTraceTest {
         // registers a second time, and the test fails.
         Path root = repoRoot();
         List<Path> reloadFacing = List.of(
+                root.resolve("src/main/java/com/tkisor/nekojs/command/NekoJSCommandSupport.java"),
                 root.resolve("src/main/java/com/tkisor/nekojs/command/NekoJSCommands.java"),
                 root.resolve("versions/1.21.1/src/main/java/com/tkisor/nekojs/command/NekoJSCommands.java"),
                 root.resolve("src/fabric/java/com/tkisor/nekojs/fabric/FabricNekoJSCommands.java"),

@@ -96,30 +96,24 @@ public interface IPlatform {
     /** Loader version string, e.g. "4.0.0". */
     String getLoaderVersion();
 
-    /**
-     * Java package prefixes that probe type generation scans by default. Only the MC/loader
-     * packages of the platform itself: {@code java}, {@code com.mojang} and
-     * {@code com.tkisor.nekojs} are always appended by the probe config layer. A platform
-     * overrides this to expose its own packages.
-     */
+    /// Java package prefixes that probe type generation scans by default. Only the platform's own
+    /// packages belong here: `java` and `com.tkisor.nekojs` are always appended by the probe config
+    /// layer. Platform adapters override this to expose their Minecraft, Mojang, and loader packages.
     default List<String> defaultScanPackages() {
         return List.of("net.minecraft");
     }
 
-    /**
-     * Recipe schema field kind to the Java package of its value class, used for imports in the
-     * probe recipes declaration. NeoForge 1.21+ uses {@code net.minecraft.world.item[.crafting]};
-     * 1.12.2 overrides it to {@code net.minecraft.item[.crafting]}. Returns {@code null} when the
-     * kind has no class mapping. The package must match the real class: otherwise the same alias
-     * ($ItemStack_/$Ingredient_) in the generated file is imported twice from two modules, TS
-     * reports Duplicate identifier and the whole recipes declaration fails.
-     */
+    /// Maps a recipe schema field kind to the Java package of its value class, used for imports in
+    /// the probe recipes declaration. The neutral default covers vanilla Minecraft 1.21+ item and
+    /// ingredient types and returns `null` for loader-specific or unmapped kinds. Platform adapters
+    /// override this to provide loader-specific fluid packages (such as NeoForge) or legacy version
+    /// paths. The package must match the real class; otherwise the same alias (`$ItemStack_`,
+    /// `$Ingredient_`) is imported from two modules and TypeScript rejects the declaration file.
     default String recipeFieldKindPackage(RecipeFieldKind kind) {
+        if (kind == null) return null;
         return switch (kind) {
             case INGREDIENT -> "net.minecraft.world.item.crafting";
             case ITEM_STACK -> "net.minecraft.world.item";
-            case FLUID_STACK -> "net.neoforged.neoforge.fluids";
-            case FLUID_INGREDIENT, SIZED_FLUID_INGREDIENT -> "net.neoforged.neoforge.fluids.crafting";
             default -> null;
         };
     }

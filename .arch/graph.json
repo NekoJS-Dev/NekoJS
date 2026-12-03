@@ -1,5 +1,5 @@
 {
-  "step": 173,
+  "step": 188,
   "topology": "star",
   "nodes": [
     {
@@ -464,12 +464,12 @@
             "src/main/java/com/tkisor/nekojs/platform/compat/McClientCompat.java",
             "src/main/java/com/tkisor/nekojs/platform/compat/McVersionCompat.java"
           ],
-          "last_tag": "",
+          "last_tag": "node-platform_facades-s179",
           "role": "hub",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "unit",
+            "date": "2026-12-03"
           }
         },
         {
@@ -484,12 +484,12 @@
             "buildSrc/src/main/kotlin/nekojs.neoforge-node.gradle.kts",
             "versions/26.1.2/gradle.properties"
           ],
-          "last_tag": "",
+          "last_tag": "node-neoforge_nodes-s183",
           "role": "spoke",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "unit",
+            "date": "2026-12-03"
           }
         },
         {
@@ -504,12 +504,12 @@
             "buildSrc/src/main/kotlin/nekojs.fabric-node.gradle.kts",
             "versions/26.2.0-fabric/gradle.properties"
           ],
-          "last_tag": "",
+          "last_tag": "node-fabric_nodes-s181",
           "role": "spoke",
           "impl": "built",
           "verify": {
             "level": "unit",
-            "date": "2026-12-02"
+            "date": "2026-12-03"
           }
         },
         {
@@ -524,12 +524,12 @@
             "stonecutter.gradle.kts",
             "buildSrc/src/main/kotlin/nekojs.node-sources.gradle.kts"
           ],
-          "last_tag": "",
+          "last_tag": "node-stonecutter_source_layering-s185",
           "role": "spoke",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "unit",
+            "date": "2026-12-03"
           }
         },
         {
@@ -546,12 +546,12 @@
             "versions/1.21.1/src/main/java/com/tkisor/nekojs/platform/nbt/MinecraftNbtBinaryCodec.java",
             "versions/1.21.1/src/main/java/com/tkisor/nekojs/client/ui/UiPlatform.java"
           ],
-          "last_tag": "",
+          "last_tag": "node-legacy_1211_overrides-s187",
           "role": "spoke",
           "impl": "built",
           "verify": {
             "level": "unit",
-            "date": "2026-12-02"
+            "date": "2026-12-03"
           }
         }
       ],

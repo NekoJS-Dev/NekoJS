@@ -172,6 +172,12 @@ class StageCrossNodeWiringSourceTraceTest {
     @Test
     void allThreeCommandEntrypointsMountStagesLiteral() {
         Path root = repoRoot();
+        Path supportFile = root.resolve("src/main/java/com/tkisor/nekojs/command/NekoJSCommandSupport.java");
+        assertTrue(Files.isRegularFile(supportFile), "Missing shared command support: " + supportFile);
+        String supportCode = executableCodeLinesOnly(read(supportFile));
+        assertTrue(BUILD_STAGES_LITERAL_CALL.matcher(supportCode).find(),
+                supportFile + " must mount StageCommandsHelper.buildStagesLiteral()");
+
         List<Path> commandEntrypoints = List.of(
                 root.resolve("src/main/java/com/tkisor/nekojs/command/NekoJSCommands.java"),
                 root.resolve("versions/1.21.1/src/main/java/com/tkisor/nekojs/command/NekoJSCommands.java"),
@@ -180,8 +186,8 @@ class StageCrossNodeWiringSourceTraceTest {
         for (Path commandFile : commandEntrypoints) {
             assertTrue(Files.isRegularFile(commandFile), "Missing command entrypoint: " + commandFile);
             String code = executableCodeLinesOnly(read(commandFile));
-            assertTrue(BUILD_STAGES_LITERAL_CALL.matcher(code).find(),
-                    commandFile + " must mount StageCommandsHelper.buildStagesLiteral()");
+            assertTrue(code.contains("NekoJSCommandSupport.register("),
+                    commandFile + " must delegate command tree wiring to NekoJSCommandSupport");
         }
     }
 }

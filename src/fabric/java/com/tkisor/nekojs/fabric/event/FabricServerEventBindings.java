@@ -342,10 +342,6 @@ public final class FabricServerEventBindings {
                 && server.getRecipeManager() instanceof com.tkisor.nekojs.api.recipe.IRecipeManagerExtension recipes) {
             try {
                 recipes.nekojs$applyScripts();
-                StageDomainOwner stageOwner = resolveStageDomainOwner(rootSupplier);
-                if (stageOwner != null) {
-                    stageOwner.refreshInlineRecipesAndSync(server);
-                }
             } catch (Exception failure) {
                 com.tkisor.nekojs.NekoJS.LOGGER.error("[NEKO-1017] WORLD recipe replay failed after server startup", failure);
                 var root = rootSupplier.get();
