@@ -106,13 +106,13 @@ class ClassFilterTest {
         return new SandboxConfig(base.allowThreads(), allowReflection, base.allowAsm(), base.allowFsWriteOutsideNekojs(),
                 base.enableEsmAuthoring(), base.conciseScriptErrorLogs(), base.jsxAutomaticRuntime(),
                 base.scriptMemberValidation(), base.packSyncMode(), base.packSyncAllowUnsigned(),
-                base.dynamicRegistryEnabled(), base.mixinJsEnabled());
+                base.mixinJsEnabled());
     }
 
     private static SandboxConfig withAllowThreads(SandboxConfig base, boolean allowThreads) {
         return new SandboxConfig(allowThreads, base.allowReflection(), base.allowAsm(), base.allowFsWriteOutsideNekojs(),
                 base.enableEsmAuthoring(), base.conciseScriptErrorLogs(), base.jsxAutomaticRuntime(),
                 base.scriptMemberValidation(), base.packSyncMode(), base.packSyncAllowUnsigned(),
-                base.dynamicRegistryEnabled(), base.mixinJsEnabled());
+                base.mixinJsEnabled());
     }
 }

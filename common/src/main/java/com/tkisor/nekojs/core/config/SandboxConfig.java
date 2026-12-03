@@ -14,8 +14,7 @@ public record SandboxConfig(
         boolean scriptMemberValidation,
         String packSyncMode,
         boolean packSyncAllowUnsigned,
-        boolean dynamicRegistryEnabled,
-        /** Enables native MixinJS startup integration only after an explicit engine opt-in. */
+        /// Enables native MixinJS startup integration only after an explicit engine opt-in.
         boolean mixinJsEnabled,
         Map<String, LanguagePipeline> languagePipelines
 ) {
@@ -47,33 +46,32 @@ public record SandboxConfig(
             boolean allowThreads, boolean allowReflection, boolean allowAsm, boolean allowFsWriteOutsideNekojs,
             boolean enableEsmAuthoring, boolean conciseScriptErrorLogs, boolean jsxAutomaticRuntime,
             boolean scriptMemberValidation, String packSyncMode, boolean packSyncAllowUnsigned,
-            boolean dynamicRegistryEnabled, boolean mixinJsEnabled
+            boolean mixinJsEnabled
     ) {
         this(allowThreads, allowReflection, allowAsm, allowFsWriteOutsideNekojs, enableEsmAuthoring,
                 conciseScriptErrorLogs, jsxAutomaticRuntime, scriptMemberValidation, packSyncMode,
-                packSyncAllowUnsigned, dynamicRegistryEnabled, mixinJsEnabled, Map.of());
+                packSyncAllowUnsigned, mixinJsEnabled, Map.of());
     }
 
-    /** Retains pack and dynamic settings while leaving MixinJS disabled by default. */
+    /// Retains pack sync settings while leaving MixinJS disabled by default.
     public SandboxConfig(
             boolean allowThreads, boolean allowReflection, boolean allowAsm, boolean allowFsWriteOutsideNekojs,
             boolean enableEsmAuthoring, boolean conciseScriptErrorLogs, boolean jsxAutomaticRuntime,
-            boolean scriptMemberValidation, String packSyncMode, boolean packSyncAllowUnsigned,
-            boolean dynamicRegistryEnabled
+            boolean scriptMemberValidation, String packSyncMode, boolean packSyncAllowUnsigned
     ) {
         this(allowThreads, allowReflection, allowAsm, allowFsWriteOutsideNekojs, enableEsmAuthoring,
                 conciseScriptErrorLogs, jsxAutomaticRuntime, scriptMemberValidation, packSyncMode,
-                packSyncAllowUnsigned, dynamicRegistryEnabled, false);
+                packSyncAllowUnsigned, false);
     }
 
-    /** Short constructor for the eight independent script permission and authoring settings. */
+    /// Short constructor for the eight independent script permission and authoring settings.
     public SandboxConfig(
             boolean allowThreads, boolean allowReflection, boolean allowAsm, boolean allowFsWriteOutsideNekojs,
             boolean enableEsmAuthoring, boolean conciseScriptErrorLogs, boolean jsxAutomaticRuntime,
             boolean scriptMemberValidation
     ) {
         this(allowThreads, allowReflection, allowAsm, allowFsWriteOutsideNekojs, enableEsmAuthoring,
-                conciseScriptErrorLogs, jsxAutomaticRuntime, scriptMemberValidation, PACK_SYNC_OFF, false, false, false);
+                conciseScriptErrorLogs, jsxAutomaticRuntime, scriptMemberValidation, PACK_SYNC_OFF, false, false);
     }
 
     public static SandboxConfig defaultConfig() {

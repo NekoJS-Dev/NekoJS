@@ -31,9 +31,6 @@ class MixinConfigIntegrityTest {
     @Test
     void mixinConfigParsesAndEveryListedClassLoads() throws Exception {
         verifyConfig("nekojs.mixins.json");
-        if (getClass().getResource("/nekojs-dynamic.mixins.json") != null) {
-            verifyConfig("nekojs-dynamic.mixins.json");
-        }
     }
 
     private void verifyConfig(String resource) throws Exception {

@@ -183,7 +183,7 @@ class FileEditorConfigContributorTest {
                     prev.allowThreads(), prev.allowReflection(), prev.allowAsm(),
                     prev.allowFsWriteOutsideNekojs(), prev.enableEsmAuthoring(),
                     prev.conciseScriptErrorLogs(), automatic, prev.scriptMemberValidation(), prev.packSyncMode(), prev.packSyncAllowUnsigned(),
-                prev.dynamicRegistryEnabled(), prev.mixinJsEnabled()));
+                prev.mixinJsEnabled()));
             body.run();
         } finally {
             ClassFilter.INSTANCE.updateConfig(prev);

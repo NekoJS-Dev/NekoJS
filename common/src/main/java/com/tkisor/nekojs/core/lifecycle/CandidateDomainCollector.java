@@ -5,35 +5,30 @@ import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.core.state.CandidateStatePlan;
 import graal.graalvm.polyglot.Context;
 
-/**
- * Collects domain contributions for a candidate generation. It is a domain collection mount point
- * owned by {@link NekoRuntimeRoot}. A reload transaction calls each collector once for the
- * candidate being built, after EVENT_PLAN and before STATE_PLAN
- * ({@code ReloadPhase.DOMAIN_PLAN}). The collector dispatches its domain collect events to the
- * <b>candidate's pending listeners</b>, produces an inert domain plan, and attaches it to the
- * same candidate through {@link Handle#registerPlan(CandidateStatePlan)}, so the plan takes part
- * in that candidate's joint preflight and joint publication ({@code CandidateStatePlan}).
- *
- * <p>This interface carries no domain semantics in common: the implementations for Item/Block
- * modification and for the dynamic registration facades live in the shared MC-facing layer of the
- * version tree (plus the paired 1.21.1 files) and are registered into the root by platform
- * assembly (the loader entry). It adds no second runtime owner, no second event bus and no public
- * domain runtime; a collector is only a reload-phase mount point owned by the root.
- *
- * <p>Rules:
- * <ul>
- *   <li>{@link #collect(Handle)} runs synchronously on the owner thread (the reload holds the
- *       instance lock). A throw fails the candidate (domain = {@code "domain-collect:" + domain()})
- *       and the old active generation stays;</li>
- *   <li>The collector decides how listener errors are handled. A domain that must fail as a whole
- *       (modification) lets the exception bubble through {@link Handle#dispatch}, which fails the
- *       candidate. A domain that wants data-level failures recorded in the plan and rejected
- *       exactly at preflight (dynamic registration) handles listeners one by one with
- *       {@link Handle#listenersOf}/{@link Handle#execute};</li>
- *   <li>Register a plan even when there are no listeners (an empty plan): the "restore baseline"
- *       semantics of declaration removal depends on an empty plan taking part in commit.</li>
- * </ul>
- */
+/// Collects domain contributions for a candidate generation. It is a domain collection mount point
+/// owned by [NekoRuntimeRoot]. A reload transaction calls each collector once for the
+/// candidate being built, after `EVENT_PLAN` and before `STATE_PLAN`
+/// (`ReloadPhase.DOMAIN_PLAN`). The collector dispatches its domain collect events to the
+/// **candidate's pending listeners**, produces an inert domain plan, and attaches it to the
+/// same candidate through [Handle#registerPlan(CandidateStatePlan)], so the plan takes part
+/// in that candidate's joint preflight and joint publication (`CandidateStatePlan`).
+///
+/// This interface carries no domain semantics in common: the domain collector implementations
+/// (such as Item/Block modification and villager trades) live in the shared MC-facing layer of
+/// the version tree and are registered into the root by platform assembly (the loader entry).
+/// It adds no second runtime owner, no second event bus and no public domain runtime; a collector
+/// is only a reload-phase mount point owned by the root.
+///
+/// Rules:
+/// - [#collect(Handle)] runs synchronously on the owner thread (the reload holds the
+///   instance lock). A throw fails the candidate (`domain = "domain-collect:" + domain()`)
+///   and the old active generation stays;
+/// - The collector decides how listener errors are handled. A domain that must fail as a whole
+///   (such as modification) lets the exception bubble through [Handle#dispatch], which fails the
+///   candidate. A domain that wants data-level failures recorded in the plan and rejected
+///   at preflight handles listeners one by one with [Handle#listenersOf]/[Handle#execute];
+/// - Register a plan even when there are no listeners (an empty plan): the "restore baseline"
+///   semantics of declaration removal depends on an empty plan taking part in commit.
 public interface CandidateDomainCollector {
 
     /**

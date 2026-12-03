@@ -75,13 +75,11 @@ public record RegistryBuilderSurfaceEntry(
      */
     public record Member(String name, MemberKind kind, String tsType, String pyType) {}
 
-    /**
-     * Associate script-only members with an event's host identity without reflecting or exposing that host.
-     * Entries for the same event and payload name contribute members to one declaration in each backend.
-     * A nonempty TypeScript builder namespace isolates associated types from legacy global declarations;
-     * Each scoped variant maps accepted selector spellings to one declaration. The older constructors
-     * describe unscoped payloads, including those used by dynamic registry events.
-     */
+    /// Associate script-only members with an event's host identity without reflecting or exposing that host.
+    /// Entries for the same event and payload name contribute members to one declaration in each backend.
+    /// A nonempty TypeScript builder namespace isolates associated types from legacy global declarations;
+    /// each scoped variant maps accepted selector spellings to one declaration. The older constructors
+    /// describe unscoped payloads.
     public record EventPayload(Class<?> eventType, String name, List<Member> members,
                                String typescriptBuilderNamespace, List<EventVariant> variants) {
         public EventPayload(Class<?> eventType, String name, List<Member> members) {

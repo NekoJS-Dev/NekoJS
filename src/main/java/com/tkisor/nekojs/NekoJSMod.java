@@ -204,14 +204,7 @@ public class NekoJSMod extends NekoJS {
         stageDomainOwner.bindReloadRoot(root);
         root.registerDomainCollector(stageDomainOwner);
         ServerEventListener.bindStageDomain(stageDomainOwner);
-        // Registers the candidate domain collector of the dynamic registration facade (a process-level
-        // singleton) on the same root: the reload DOMAIN_PLAN phase collects the inert definition
-        // plans together. The facade is a 26.x NeoForge surface that has not been ported to Fabric,
-        // so the line is version-guarded.
-        //? if >=26 {
-        root.registerDomainCollector(com.tkisor.nekojs.dynamic.DynamicRegistryFacade.runtime());
-//?}
-// Villager trades domain owner: event collection and the registry mutation at the legal
+        // Villager trades domain owner: event collection and the registry mutation at the legal
 // commit point both live in the Adapter, and the root lifetime holds the domain ledger. The
 // node difference is only in the implementation: 26.x uses the VILLAGER_TRADE / TRADE_SET
 // reloadable registries, and the paired owner on 1.21.1 uses the classic static trade pool.
@@ -240,12 +233,6 @@ public class NekoJSMod extends NekoJS {
             // point retires the previous generation's renderers. Without this collector the empty
             // batch never reaches the commit and the old table is never replaced.
             root.registerDomainCollector(new com.tkisor.nekojs.client.render.ClientRenderDomainOwner());
-            // Client wiring for the dynamic registration batch transaction (dropping staged prepare hooks
-            // when the connection is lost). The guard reason matches the facade registration line
-            // above: the dynamic registration surface is a >=26 NeoForge surface.
-            //? if >=26 {
-            com.tkisor.nekojs.dynamic.DynamicRegistryClientSync.install();
-//?}
             NekoJSClient.register(modEventBus, root);
         }
     }

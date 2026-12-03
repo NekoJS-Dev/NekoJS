@@ -100,8 +100,6 @@ public final class NekoJSCommands {
 
                         .then(packsCommand(root))
 
-                        .then(registryCommand())
-
                         .then(Commands.literal("trust")
                                 .then(Commands.argument("address", AddressArgument.address())
                                         .executes(context -> trustServer(context.getSource(), AddressArgument.getAddress(context, "address")))))
@@ -120,36 +118,6 @@ public final class NekoJSCommands {
                 .collect(Collectors.joining("|"));
         source.sendSuccess(() -> Component.translatable("nekojs.command.usage", Component.literal(subtree)), false);
         return 1;
-    }
-
-    /**
-     * {@code /nekojs registry} prints a health snapshot of dynamic registration: the entry
-     * count of each registry plus the stale entries left over.
-     * {@code /nekojs registry stale} lists only the ids that scripts no longer register after
-     * the last reload.
-     */
-    private static LiteralArgumentBuilder<CommandSourceStack> registryCommand() {
-        return Commands.literal("registry")
-                .executes(context -> {
-                    for (var s : com.tkisor.nekojs.dynamic.DynamicRegistryDebug.snapshot()) {
-                        context.getSource().sendSystemMessage(Component.literal(s.summary()));
-                    }
-                    return 1;
-                })
-                .then(Commands.literal("stale")
-                        .executes(context -> {
-                            boolean any = false;
-                            for (var s : com.tkisor.nekojs.dynamic.DynamicRegistryDebug.snapshot()) {
-                                for (String id : s.prettyStaleIds()) {
-                                    context.getSource().sendSystemMessage(Component.literal(id));
-                                    any = true;
-                                }
-                            }
-                            if (!any) {
-                                context.getSource().sendSystemMessage(Component.literal("No stale dynamic registry entries."));
-                            }
-                            return 1;
-                        }));
     }
 
     /**

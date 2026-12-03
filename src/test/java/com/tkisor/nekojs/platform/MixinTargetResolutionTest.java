@@ -71,9 +71,6 @@ class MixinTargetResolutionTest {
     @Test
     void everyConfiguredMixinTargetResolves() throws Exception {
         verifyConfig(CONFIG_RESOURCE);
-        if (getClass().getClassLoader().getResource("nekojs-dynamic.mixins.json") != null) {
-            verifyConfig("nekojs-dynamic.mixins.json");
-        }
     }
 
     private void verifyConfig(String resource) throws Exception {

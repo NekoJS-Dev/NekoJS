@@ -295,7 +295,6 @@ jobs:
               nekojs-fabric.accesswidener \
               nekojs-fabric.mixins.json \
               nekojs-fabric-shared.mixins.json \
-              nekojs-fabric-dynamic.mixins.json \
               com/tkisor/nekojs/fabric/NekoJSFabricMod.class \
               com/tkisor/nekojs/fabric/NekoJSFabricClient.class \
               com/tkisor/nekojs/NekoJS.class; do
@@ -305,7 +304,6 @@ jobs:
               META-INF/accesstransformer.cfg \
               META-INF/neoforge.mods.toml \
               nekojs.mixins.json \
-              nekojs-dynamic.mixins.json \
               nekojs.interface_injection.json; do
             if grep -Fxq "$forbidden" "$entries"; then
               echo "Forbidden NeoForge resource leaked into $artifact: $forbidden" >&2

@@ -71,10 +71,11 @@ class SandboxConfigLoaderTest {
             assertTrue(loaded.allowFsWriteOutsideNekojs());
             assertEquals(SandboxConfig.PACK_SYNC_ALL, loaded.packSyncMode());
             assertTrue(loaded.packSyncAllowUnsigned());
-            assertTrue(loaded.dynamicRegistryEnabled());
             assertTrue(loaded.mixinJsEnabled());
             assertTrue(SandboxConfigLoader.readMixinJsEnabled(tempDir));
-            assertNoRetiredKeys(Files.readString(engineConfig, StandardCharsets.UTF_8));
+            String persisted = Files.readString(engineConfig, StandardCharsets.UTF_8);
+            assertNoRetiredKeys(persisted);
+            assertFalse(persisted.contains("[dynamicRegistry]"), persisted);
         }
     }
 
@@ -99,10 +100,10 @@ class SandboxConfigLoaderTest {
                 .map(java.lang.reflect.RecordComponent::getName).collect(java.util.stream.Collectors.toSet());
         assertEquals(java.util.Set.of("allowThreads", "allowReflection", "allowAsm", "allowFsWriteOutsideNekojs",
                 "enableEsmAuthoring", "conciseScriptErrorLogs", "jsxAutomaticRuntime", "scriptMemberValidation",
-                "packSyncMode", "packSyncAllowUnsigned", "dynamicRegistryEnabled", "mixinJsEnabled", "languagePipelines"), components);
+                "packSyncMode", "packSyncAllowUnsigned", "mixinJsEnabled", "languagePipelines"), components);
         var arities = java.util.Arrays.stream(SandboxConfig.class.getConstructors())
                 .map(java.lang.reflect.Constructor::getParameterCount).collect(java.util.stream.Collectors.toSet());
-        assertEquals(java.util.Set.of(8, 11, 12, 13), arities);
+        assertEquals(java.util.Set.of(8, 10, 11, 12), arities);
     }
 
     @Test
@@ -316,9 +317,9 @@ class SandboxConfigLoaderTest {
     void retainedSandboxConstructorsUseDefaultPipelineSelections() {
         var shortConfig = new SandboxConfig(false, false, false, false, true, true, false, true);
         var originalConfig = new SandboxConfig(false, false, false, false, true, true, false, true,
-                SandboxConfig.PACK_SYNC_ALL, true, true);
+                SandboxConfig.PACK_SYNC_ALL, true);
         var fullConfig = new SandboxConfig(false, false, false, false, true, true, false, true,
-                SandboxConfig.PACK_SYNC_ALL, true, true, true);
+                SandboxConfig.PACK_SYNC_ALL, true, true);
         assertTrue(shortConfig.languagePipelines().isEmpty());
         assertTrue(originalConfig.languagePipelines().isEmpty());
         assertTrue(fullConfig.languagePipelines().isEmpty());
@@ -326,7 +327,6 @@ class SandboxConfigLoaderTest {
         assertFalse(shortConfig.mixinJsEnabled());
         assertFalse(originalConfig.mixinJsEnabled());
         assertTrue(originalConfig.packSyncAllowUnsigned());
-        assertTrue(originalConfig.dynamicRegistryEnabled());
     }
 
     @Test

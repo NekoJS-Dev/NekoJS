@@ -44,12 +44,6 @@ public class NekoJSNetwork {
         // lives in the McPlatformCompat implementations.
         McPlatformCompat.get().registerScriptPayload(registrar);
 
-        // Dynamic Registry batch transaction sync packet: the 7th payload type (bidirectional) on the same
-        // RegisterPayloadHandlersEvent and the same channel "1". Only nodes with dynamic registry support
-        // register it in the compat implementations (Nf261/Nf262); the other nodes keep the explicit
-        // payload subset, and the default implementation registers nothing.
-        McPlatformCompat.get().registerDynamicSyncPayload(registrar);
-
         // Multiplayer script pack distribution: configuration-phase payloads (S2C). The server pushes the
         // hash list and the bundle from PackSyncConfigurationTask, which hooks the official
         // RegisterConfigurationTasksEvent entry point and needs no mixin.

@@ -143,18 +143,15 @@ val generateModMetadata = tasks.register<ProcessResources>("generateModMetadata"
 }
 sourceSets.main { resources.srcDir(generateModMetadata) }
 
-// 共享树的 resources（src/main/resources、resources-modern/-legacy、templates）由 stonecutter
-// 挂进本节点。其中 AT / mods.toml / interface_injection 是 NeoForge 机制，fabric jar 不应携带；
-// nekojs.mixins.json / nekojs-dynamic.mixins.json 里既有 NeoForge 专属 mixin 也有对两加载器
-// 中立的条目——中立的那批由节点自己的 nekojs-fabric-shared/-dynamic.mixins.json 按条目激活
-// （清单见 docs/fabric-port-status.md），整文件 exclude 的目的是不把 NeoForge 专属条目带进来。
-// stonecutter 在 afterEvaluate 追加 srcDir，但 CopySpec 的 exclude 过滤器在执行期生效，仍然有效。
+// Shared resources (src/main/resources, resources-modern/-legacy, templates) are attached by
+// Stonecutter. AT / mods.toml / interface_injection are NeoForge-only, and nekojs.mixins.json mixes
+// NeoForge-specific and loader-neutral entries (Fabric activates loader-neutral mixins explicitly
+// via nekojs-fabric-shared.mixins.json), so exclude the NeoForge config files here.
 val fabricForbiddenResourceEntries = setOf(
     "META-INF/accesstransformer.cfg",
     "META-INF/neoforge.mods.toml",
     "neoforge.mods.toml",
     "nekojs.mixins.json",
-    "nekojs-dynamic.mixins.json",
     "nekojs.interface_injection.json",
 )
 tasks.processResources {
@@ -266,7 +263,6 @@ val verifyFabricRuntimeArtifact = tasks.register("verifyFabricRuntimeArtifact") 
             "nekojs-fabric.accesswidener",
             "nekojs-fabric.mixins.json",
             "nekojs-fabric-shared.mixins.json",
-            "nekojs-fabric-dynamic.mixins.json",
             "com/tkisor/nekojs/fabric/NekoJSFabricMod.class",
             "com/tkisor/nekojs/fabric/NekoJSFabricClient.class",
             "com/tkisor/nekojs/NekoJS.class",

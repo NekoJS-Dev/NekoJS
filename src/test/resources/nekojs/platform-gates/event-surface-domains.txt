@@ -31,11 +31,6 @@ CommandEvents | 26.1.2 = present | buses=command,register
 CommandEvents | 26.2.0 = present | buses=command,register
 CommandEvents | 26.1.2-fabric = present | buses=command,register
 CommandEvents | 26.2.0-fabric = present | buses=command,register
-DynamicRegistryEvents | 1.21.1 = not-verified | buses=-
-DynamicRegistryEvents | 26.1.2 = present | buses=dynamicRegistry
-DynamicRegistryEvents | 26.2.0 = present | buses=dynamicRegistry
-DynamicRegistryEvents | 26.1.2-fabric = not-verified | buses=-
-DynamicRegistryEvents | 26.2.0-fabric = not-verified | buses=-
 EntityEvents | 1.21.1 = present | buses=damagePost,damagePre,death,drops,finalizeSpawn,joinLevel,leaveLevel,tickPost,tickPre,useItemFinished,useItemStarted,useItemStopped,useItemTick
 EntityEvents | 26.1.2 = present | buses=damagePost,damagePre,death,drops,finalizeSpawn,joinLevel,leaveLevel,tickPost,tickPre,useItemFinished,useItemStarted,useItemStopped,useItemTick
 EntityEvents | 26.2.0 = present | buses=damagePost,damagePre,death,drops,finalizeSpawn,joinLevel,leaveLevel,tickPost,tickPre,useItemFinished,useItemStarted,useItemStopped,useItemTick

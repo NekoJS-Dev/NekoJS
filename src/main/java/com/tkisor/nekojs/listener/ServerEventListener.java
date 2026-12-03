@@ -119,11 +119,6 @@ public class ServerEventListener {
         if (stageDomainOwner != null) {
             stageDomainOwner.onServerAboutToStart(event.getServer());
         }
-        // Collect the first inert dynamic batch after server registries become available.
-        // The guard preserves the 1.21.1 node's deliberate absence when re-extracting its source.
-//? if >=26 {
-        com.tkisor.nekojs.dynamic.DynamicRegistryFacade.fireInitialCollection();
-//?}
     }
 
     @SubscribeEvent

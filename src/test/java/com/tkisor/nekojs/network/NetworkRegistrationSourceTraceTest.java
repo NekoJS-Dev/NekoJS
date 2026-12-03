@@ -30,10 +30,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 ///   types: `script_payload` (both directions), `client_data_sync`, `show_error_list` (error
 ///   dashboard display), `pdata_sync`, `pack_hashes`, and `pack_bundle`, while omitting editor
 ///   sync packets (`ScriptSyncFiles`, `FetchScriptContent`).
-/// - The NeoForge side also registers `nekojs:dynamic_registry_sync` (both directions, batch
-///   transactions for the dynamic registry) at the same `RegisterPayloadHandlersEvent` point
-///   through `McPlatformCompat.Impl#registerDynamicSyncPayload` (implemented on 26.x; empty
-///   default on 1.21.1).
 class NetworkRegistrationSourceTraceTest {
 
     // ---- Locating the repo root (a node test runs with CWD versions/<node>; walk up to the controller script) ----
@@ -138,13 +134,6 @@ class NetworkRegistrationSourceTraceTest {
         // through the facade.
         assertTrue(source.contains("McPlatformCompat.get().registerScriptPayload(registrar)"),
                 "the bidirectional script payload must be registered through the version compat facade");
-        // The dynamic registry batch-transaction payload registers through the compat facade at the
-        // same loader event and on the same channel, so there is no second registration point
-        // (26.x registers it, 1.21.1 defaults to an empty implementation). The wire golden lives
-        // in DynamicSyncPayloadWireFormatTest.
-        assertTrue(source.contains("McPlatformCompat.get().registerDynamicSyncPayload(registrar)"),
-                "the dynamic registry sync payload must register at the same single loader event"
-                        + " through the version compat facade (no second registration point)");
     }
 
     /** Pins the registration direction of the explicit fabric subset. */

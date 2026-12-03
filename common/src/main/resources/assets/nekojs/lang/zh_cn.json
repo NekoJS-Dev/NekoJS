@@ -1,5 +1,4 @@
 {
-  "nekojs.dynamic_registry.configuration_failed": "动态注册表同步失败。请检查客户端与服务端日志，在两端启用 dynamicRegistry 后重新连接。",
   "nekojs.command.reloading": "§e[NekoJS] 正在重载脚本...",
   "nekojs.command.test.not_configured": "[NekoJS] 没有设置测试脚本。",
   "nekojs.command.test.incomplete": "[NekoJS] 测试没有运行完。",

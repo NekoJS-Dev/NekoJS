@@ -19,8 +19,7 @@
   },
   "mixins": [
     "nekojs-fabric.mixins.json",
-    "nekojs-fabric-shared.mixins.json",
-    "nekojs-fabric-dynamic.mixins.json"
+    "nekojs-fabric-shared.mixins.json"
   ],
   "accessWidener": "nekojs-fabric.accesswidener",
   "depends": {

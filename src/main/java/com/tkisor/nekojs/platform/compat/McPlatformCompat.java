@@ -61,14 +61,6 @@ public final class McPlatformCompat {
          * version's implementation.
          */
         void registerScriptPayload(PayloadRegistrar registrar);
-
-        /**
-         * Registers the single dynamic registry payload for configuration and play on supported nodes.
-         * The default remains inert for 1.21.1; Fabric has its own explicit networking subset.
-         * NekoJSNetwork calls this once at assembly, never during reload or connection handling.
-         */
-        default void registerDynamicSyncPayload(PayloadRegistrar registrar) {
-        }
     }
 }
 //?}

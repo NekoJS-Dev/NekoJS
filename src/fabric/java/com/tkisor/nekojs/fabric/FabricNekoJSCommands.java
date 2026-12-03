@@ -91,7 +91,6 @@ public final class FabricNekoJSCommands {
                         .then(errorCommand(rootProvider))
                         .then(viewAllErrorsCommand(rootProvider))
                         .then(packsCommand(rootProvider))
-                        .then(registryCommand())
                         .then(trustCommand())
                         .then(StageCommandsHelper.buildStagesLiteral())
                         .then(probeCommand(rootProvider)),
@@ -588,34 +587,8 @@ public final class FabricNekoJSCommands {
     }
 
     // ------------------------------------------------------------------
-    //  Registry health and read-only fluid inspection
+    //  Read-only fluid inspection
     // ------------------------------------------------------------------
-
-    /** /nekojs registry: health snapshot of dynamic registration. The dynamic registration side is not
-     * ported to Fabric, so the snapshot is always empty. */
-    private static LiteralArgumentBuilder<CommandSourceStack> registryCommand() {
-        return Commands.literal("registry")
-                .executes(context -> {
-                    for (var s : com.tkisor.nekojs.dynamic.DynamicRegistryDebug.snapshot()) {
-                        context.getSource().sendSystemMessage(Component.literal(s.summary()));
-                    }
-                    return 1;
-                })
-                .then(Commands.literal("stale")
-                        .executes(context -> {
-                            boolean any = false;
-                            for (var s : com.tkisor.nekojs.dynamic.DynamicRegistryDebug.snapshot()) {
-                                for (String id : s.prettyStaleIds()) {
-                                    context.getSource().sendSystemMessage(Component.literal(id));
-                                    any = true;
-                                }
-                            }
-                            if (!any) {
-                                context.getSource().sendSystemMessage(Component.literal("No stale dynamic registry entries."));
-                            }
-                            return 1;
-                        }));
-    }
 
     private static Fluid containedFluid(ItemStack stack) {
         var storage = ContainerItemContext.withConstant(stack)

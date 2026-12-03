@@ -92,7 +92,7 @@ public final class SandboxConfigLoader {
     }
 
     private static SandboxConfig readConfig(UnmodifiableConfig config, Path path) {
-        for (String section : List.of("packSync", "dynamicRegistry", "mixinjs")) {
+        for (String section : List.of("packSync", "mixinjs")) {
             if (config.contains(section) && !(config.get(section) instanceof UnmodifiableConfig)) {
                 throw new EngineConfigException(path, "Expected a TOML table for " + section);
             }
@@ -108,7 +108,6 @@ public final class SandboxConfigLoader {
                 requiredBoolean(config, path, "scriptMemberValidation", true),
                 config.get("packSync.mode") instanceof String mode ? mode : SandboxConfig.PACK_SYNC_OFF,
                 booleanValue(config, "packSync.allowUnsigned", false),
-                booleanValue(config, "dynamicRegistry.enabled", false),
                 booleanValue(config, "mixinjs.enabled", false),
                 readLanguagePipelines(config, path)
         );
@@ -249,8 +248,8 @@ public final class SandboxConfigLoader {
         changed |= setupConfigEntry(config, "packSync.allowUnsigned", false,
                 " Accept server script packs without an Ed25519 signature. false (default) rejects unsigned packs and disconnects with a prompt.");
 
-        changed |= setupConfigEntry(config, "dynamicRegistry.enabled", false,
-                " Allow scripts to register NEW game content (items, etc.) AFTER the server has started, via the DynamicRegistry binding (WORLD/RELOADABLE modes with snapshot-stale tracking). Experimental; keep disabled unless you need it.");
+        changed |= removeConfigEntry(config, "dynamicRegistry.enabled");
+        changed |= removeConfigEntry(config, "dynamicRegistry");
 
         changed |= setupConfigEntry(config, "mixinjs.enabled", false,
                 " Enables native MixinJS startup integration. Disabled by default; changes require a full process restart. Does not enable script reflection or ASM access.");

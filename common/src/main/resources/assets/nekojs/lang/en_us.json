@@ -1,5 +1,4 @@
 {
-  "nekojs.dynamic_registry.configuration_failed": "Dynamic registry synchronization failed. Check both client and server logs, enable dynamicRegistry on both sides, and reconnect.",
   "nekojs.command.reloading": "§e[NekoJS] Reloading scripts...",
   "nekojs.command.test.not_configured": "[NekoJS] No test scripts are set up.",
   "nekojs.command.test.incomplete": "[NekoJS] Tests did not finish running.",
