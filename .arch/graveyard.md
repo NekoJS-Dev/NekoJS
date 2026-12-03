@@ -5,3 +5,5 @@
   - GY-01 · 2026-11-30
 - ❌ [节点 platform_version_tree / Separate common-api Gradle module for public contract isolation] 废弃原因：Replaced by keeping com.tkisor.nekojs.api.* inside common/ and enforcing zero Minecraft/loader imports via guardLint and :common:checkCommonIsolation (ADR-0007, settings.gradle.kts:14-16).
   - GY-02 · 2026-11-30
+- ❌ [节点 registry_content_resources / Runtime DynamicRegistry hot-registration (RegistrySurgery + 2PC configuration/play sync)] 废弃原因：Removed across common, NeoForge, and Fabric by user decision due to high maintenance cost of mutating frozen BuiltInRegistries via reflection across MC versions and loaders; startup static RegistryEvents and datapack builders remain the supported content registration path.
+  - GY-03 · 2026-12-03

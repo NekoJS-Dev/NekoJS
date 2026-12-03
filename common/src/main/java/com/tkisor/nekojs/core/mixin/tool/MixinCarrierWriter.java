@@ -105,9 +105,17 @@ final class MixinCarrierWriter {
     }
 
     static final String FORMAT = "2";
+    private static final Set<String> MODERN_MINECRAFT_VERSIONS = Set.of("26.1.2", "26.2", "26.2.0");
 
     static boolean gameLibrary(MixinPlan.Profile profile) {
-        return profile.loader().equals("neoforge") && Set.of("26.1.2", "26.2", "26.2.0").contains(profile.minecraft());
+        return profile.loader().equals("neoforge") && MODERN_MINECRAFT_VERSIONS.contains(profile.minecraft());
+    }
+
+    /// Returns `true` for modern NeoForge and Fabric profiles that support automatic workspace
+    /// preparation (`nekojs-mixins-auto-<hash>.jar`).
+    static boolean supportsAutoPreparation(MixinPlan.Profile profile) {
+        return (profile.loader().equals("neoforge") || profile.loader().equals("fabric"))
+                && MODERN_MINECRAFT_VERSIONS.contains(profile.minecraft());
     }
 
     static Path write(Path output, MixinPlan plan, Map<String, byte[]> sources) throws IOException {
@@ -173,7 +181,23 @@ final class MixinCarrierWriter {
                     versionRange="[%s]"
                     """.formatted(id, config, id, id, plan.profile().minecraft(), id, plan.profile().loaderVersion()));
         } else {
-            put(files, "fabric.mod.json", JSON.toJson(Map.of("schemaVersion", 1, "id", id, "version", "1.0.0", "environment", plan.profile().side().equals("server") ? "server" : "client", "mixins", List.of(config), "depends", Map.of("nekojs", "*", "minecraft", plan.profile().minecraft(), "fabricloader", plan.profile().loaderVersion()))));
+            var metadata = new LinkedHashMap<String, Object>();
+            metadata.put("schemaVersion", 1);
+            metadata.put("id", id);
+            metadata.put("version", "1.0.0");
+            metadata.put("environment", plan.profile().side().equals("server") ? "server" : "client");
+            metadata.put("mixins", List.of(config));
+            // Managed auto-jars intentionally remain inert in mods/ across upgrades (Windows file
+            // locks). Omitting `depends` prevents stale auto-jars from blocking Fabric Loader mod
+            // resolution when Minecraft, Fabric Loader, or NekoJS changes; MixinBootstrapGuard
+            // enforces exact version and selection matching fail-closed.
+            if (!managed) {
+                metadata.put("depends", Map.of(
+                        "nekojs", "*",
+                        "minecraft", plan.profile().minecraft(),
+                        "fabricloader", plan.profile().loaderVersion()));
+            }
+            put(files, "fabric.mod.json", JSON.toJson(metadata));
         }
         Path target = output.toAbsolutePath().normalize(); Files.createDirectories(target.getParent());
         // Never silently replace an installed carrier; structural changes require explicit removal and restart.

@@ -100,8 +100,80 @@ class MixinPreparationTest {
     }
 
     @Test void onlySupportedModernProfilesCanPrepareAutomatically() {
-        var legacy = new MixinPlan.Profile("1.21.1", "neoforge", "21.1.227", "runtime", "client");
-        assertThrows(IllegalArgumentException.class, () -> MixinPreparation.prepare(game, legacy, true, List.of(), name -> target()));
+        var legacyNeoForge = new MixinPlan.Profile("1.21.1", "neoforge", "21.1.227", "runtime", "client");
+        assertThrows(IllegalArgumentException.class, () -> MixinPreparation.prepare(game, legacyNeoForge, true, List.of(), name -> target()));
+        var legacyFabric = new MixinPlan.Profile("1.21.1", "fabric", "0.19.3", "runtime", "client");
+        assertThrows(IllegalArgumentException.class, () -> MixinPreparation.prepare(game, legacyFabric, true, List.of(), name -> target()));
+    }
+
+    @Test void fabricModernProfilesPrepareAdmitUpgradeAndRetireCleanly() throws Exception {
+        for (var profile : List.of(
+                new MixinPlan.Profile("26.1.2", "fabric", "0.19.3", "runtime", "client"),
+                new MixinPlan.Profile("26.2", "fabric", "0.19.3", "runtime", "server"))) {
+            Path isolated = Files.createTempDirectory(game, "fabric-" + profile.minecraft() + "-");
+            Path decl = isolated.resolve("nekojs/mixins/demo.mixin.js");
+            Files.createDirectories(decl.getParent());
+            Files.writeString(decl, SOURCE);
+
+            assertTrue(MixinPreparation.prepare(isolated, profile, true, List.of(), name -> target()));
+            String firstHash = MixinLibrarySelection.selected(isolated);
+            assertNotNull(firstHash);
+            Path firstJar = MixinPreparation.cache(isolated, firstHash);
+            MixinPlan firstPlan;
+            try (var jar = new JarFile(firstJar.toFile())) {
+                var attrs = jar.getManifest().getMainAttributes();
+                assertEquals(MixinCarrierWriter.FORMAT, attrs.getValue("NekoJS-Mixin-Format"));
+                assertEquals("nekojs_mixins_" + firstHash.substring(0, 16), attrs.getValue("NekoJS-Mixin-Owner"));
+                assertEquals(firstHash, attrs.getValue("NekoJS-Mixin-Managed"));
+                assertNull(attrs.getValue("FMLModType"));
+                assertNull(jar.getEntry("META-INF/neoforge.mods.toml"));
+                assertNotNull(jar.getEntry("nekojs/generated/mixins/p" + firstHash + "/BootstrapPlugin.class"));
+
+                var fabricMeta = com.google.gson.JsonParser.parseString(
+                        new String(jar.getInputStream(jar.getJarEntry("fabric.mod.json")).readAllBytes(),
+                                java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+                assertEquals("nekojs_mixins_" + firstHash.substring(0, 16), fabricMeta.get("id").getAsString());
+                assertEquals(profile.side(), fabricMeta.get("environment").getAsString());
+                assertFalse(fabricMeta.has("depends"), "managed Fabric auto-jar must omit depends");
+
+                firstPlan = MixinCarrierWriter.JSON.fromJson(
+                        new String(jar.getInputStream(jar.getJarEntry("META-INF/nekojs/mixin-plan.json")).readAllBytes(),
+                                java.nio.charset.StandardCharsets.UTF_8), MixinPlan.class);
+            }
+            assertEquals(profile, firstPlan.profile());
+            assertFalse(MixinPreparation.prepare(isolated, profile, true, List.of(firstPlan), name -> target()));
+
+            // Loader version upgrade publishes a new auto-jar while keeping the old archive intact.
+            var upgraded = new MixinPlan.Profile(profile.minecraft(), "fabric", "0.19.4", "runtime", profile.side());
+            assertTrue(MixinPreparation.prepare(isolated, upgraded, true, List.of(firstPlan), name -> target()));
+            String secondHash = MixinLibrarySelection.selected(isolated);
+            assertNotEquals(firstHash, secondHash);
+            assertTrue(Files.exists(firstJar));
+
+            // Removing all declarations clears selection while retaining the archive on disk.
+            Files.delete(decl);
+            MixinPlan secondPlan;
+            try (var jar = new JarFile(MixinPreparation.cache(isolated, secondHash).toFile());
+                 var input = jar.getInputStream(jar.getJarEntry("META-INF/nekojs/mixin-plan.json"))) {
+                secondPlan = MixinCarrierWriter.JSON.fromJson(
+                        new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8), MixinPlan.class);
+            }
+            assertTrue(MixinPreparation.prepare(isolated, upgraded, true, List.of(secondPlan), name -> target()));
+            assertNull(MixinLibrarySelection.selected(isolated));
+            assertTrue(Files.exists(MixinPreparation.cache(isolated, secondHash)));
+            assertFalse(MixinPreparation.prepare(isolated, upgraded, true, List.of(), name -> target()));
+        }
+    }
+
+    @Test void fabricOwnershipCheckRejectsManualCarrierCopiedIntoCachePath() throws Exception {
+        var profile = new MixinPlan.Profile("26.1.2", "fabric", "0.19.3", "runtime", "client");
+        source(SOURCE);
+        var compiled = MixinCompiler.compile(game.resolve("nekojs/mixins"), profile, name -> target());
+        Path manualCache = MixinPreparation.cache(game, compiled.plan().hash());
+        MixinCarrierWriter.write(manualCache, compiled.plan(), compiled.sources(), false);
+        MixinLibrarySelection.select(game, compiled.plan().hash());
+        assertThrows(IllegalArgumentException.class,
+                () -> MixinPreparation.prepare(game, profile, true, List.of(), name -> target()));
     }
 
     private boolean prepare(List<MixinPlan> admitted) throws Exception {

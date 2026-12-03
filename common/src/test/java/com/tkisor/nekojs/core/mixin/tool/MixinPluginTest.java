@@ -55,6 +55,21 @@ class MixinPluginTest {
         }
     }
 
+    @Test void managedFabricArtifactOmitsDependsAndMarksManagedHash() throws Exception {
+        var profile = new MixinPlan.Profile("26.1.2", "fabric", "0.19.3", "runtime", "client");
+        var plan = new MixinPlan(1, profile, "c".repeat(64), List.of());
+        Path output = root.resolve("fabric-managed.jar");
+        MixinCarrierWriter.write(output, plan, Map.of(), true);
+        try (var jar = new JarFile(output.toFile())) {
+            assertEquals(plan.hash(), jar.getManifest().getMainAttributes().getValue("NekoJS-Mixin-Managed"));
+            assertNull(jar.getManifest().getMainAttributes().getValue("FMLModType"));
+            assertNotNull(jar.getEntry("nekojs/generated/mixins/p" + plan.hash() + "/BootstrapPlugin.class"));
+            var metadata = com.google.gson.JsonParser.parseString(text(jar, "fabric.mod.json")).getAsJsonObject();
+            assertFalse(metadata.has("depends"), "managed Fabric auto-jar must not declare Fabric Loader depends");
+            assertEquals("nekojs_mixins_" + plan.hash().substring(0, 16), metadata.get("id").getAsString());
+        }
+    }
+
     private static String text(JarFile jar, String name) throws Exception {
         try (var input = jar.getInputStream(jar.getEntry(name))) {
             return new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);

@@ -1,5 +1,5 @@
 {
-  "step": 170,
+  "step": 173,
   "topology": "star",
   "nodes": [
     {
@@ -796,7 +796,7 @@
         {
           "id": "dynamic_registry",
           "label": "Dynamic Registry Channel (NeoForge 26+)",
-          "status": "solid",
+          "status": "fog",
           "type": "adapter",
           "stage": "",
           "spec": "Closed dynamic registration facade (item, soundEvent, mobEffect) with candidate plans and RegistrySurgery, gated to NeoForge 26+ (not wired on Fabric).",
@@ -859,11 +859,6 @@
           "from": "generic_registry",
           "to": "datagen_and_packs",
           "contract": "Registered object metadata & generated item/block assets"
-        },
-        {
-          "from": "dynamic_registry",
-          "to": "datagen_and_packs",
-          "contract": "Dynamic candidate registry descriptors"
         },
         {
           "from": "generic_registry",
@@ -1106,7 +1101,7 @@
           "status": "solid",
           "type": "adapter",
           "stage": "",
-          "spec": "Separates development workspace preparation (MixinWorkspace/MixinPreparation, invoked at NeoForge startup) from root-owned MixinRuntime callback carriers and Fabric's MixinBootstrapGuard.",
+          "spec": "Separates development workspace auto-preparation (MixinWorkspace/MixinPreparation on both modern NeoForge 26.x GAMELIBRARY and Fabric 26.x managed carriers without depends) from root-owned MixinRuntime callback carriers, MixinBootstrapGuard selection validation, and unselected managed-jar filtering.",
           "file_path": [
             "src/main/java/com/tkisor/nekojs/mixinjs/MixinWorkspace.java",
             "common/src/main/java/com/tkisor/nekojs/core/mixin/MixinRuntime.java",
@@ -1117,8 +1112,8 @@
           "role": "exit",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "unit",
+            "date": "2026-12-03"
           }
         },
         {

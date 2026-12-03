@@ -37,9 +37,30 @@ public final class FabricPlatform implements IPlatform {
     @Override
     public void visitLoadedMixinPlans(java.util.function.BiConsumer<String, java.net.URI> visitor) {
         if (!isMixinJsEnabled()) return;
+        String selected;
+        try {
+            selected = com.tkisor.nekojs.core.mixin.MixinLibrarySelection.selected(getGameDir());
+        } catch (java.io.IOException invalidSelection) {
+            throw new IllegalStateException("[NEKO-4090] Managed mixin selection could not be read", invalidSelection);
+        }
         for (var mod : FabricLoader.getInstance().getAllMods()) {
-            mod.findPath("META-INF/nekojs/mixin-plan.json")
-                    .ifPresent(path -> visitor.accept(mod.getMetadata().getId(), path.toUri()));
+            var plan = mod.findPath("META-INF/nekojs/mixin-plan.json");
+            if (plan.isEmpty()) continue;
+            if (!shouldAdmitMixinPlan(mod.findPath("META-INF/MANIFEST.MF"), selected)) continue;
+            visitor.accept(mod.getMetadata().getId(), plan.get().toUri());
+        }
+    }
+
+    /// Filters out unselected managed Fabric carrier jars (`NekoJS-Mixin-Managed != selected`) so
+    /// stale auto-generated archives left in `mods/` are never mistaken for manual carrier mods.
+    static boolean shouldAdmitMixinPlan(java.util.Optional<Path> manifestPath, String selected) {
+        if (manifestPath.isEmpty()) return true;
+        try (var input = java.nio.file.Files.newInputStream(manifestPath.get())) {
+            var manifest = new java.util.jar.Manifest(input);
+            String managed = manifest.getMainAttributes().getValue("NekoJS-Mixin-Managed");
+            return managed == null || managed.equals(selected);
+        } catch (java.io.IOException failure) {
+            throw new IllegalStateException("[NEKO-4090] Managed mixin manifest could not be read", failure);
         }
     }
 

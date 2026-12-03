@@ -25,7 +25,9 @@ public final class MixinToolMain {
             System.out.println(MixinCarrierWriter.write(Path.of(options.get("--output")), plan, compilation.sources()));
             System.out.println(MixinCarrierWriter.gameLibrary(profile)
                     ? "Generated an internal game library, not a carrier mod. Automatic workspace preparation is available in development. Restart is required."
-                    : "Install the carrier mod and fully restart. NekoJS is a required dependency.");
+                    : MixinCarrierWriter.supportsAutoPreparation(profile)
+                            ? "Install the carrier mod and fully restart. NekoJS is a required dependency. Automatic workspace preparation is also available in development."
+                            : "Install the carrier mod and fully restart. NekoJS is a required dependency.");
         }
     }
     private static byte[] target(Path classes, String name) throws Exception {

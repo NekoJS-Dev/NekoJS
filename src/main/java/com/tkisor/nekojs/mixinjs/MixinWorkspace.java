@@ -1,11 +1,11 @@
-//? if neoforge {
 package com.tkisor.nekojs.mixinjs;
 
 import com.tkisor.nekojs.core.mixin.MixinCarriers;
 import com.tkisor.nekojs.core.mixin.tool.MixinPreparation;
 import com.tkisor.nekojs.platform.Platform;
 
-/** Owns next-launch preparation, before any script generation or runtime root is created. */
+/// Owns next-launch MixinJS preparation on modern NeoForge and Fabric nodes, before any script
+/// generation or runtime root is created.
 public final class MixinWorkspace {
     private MixinWorkspace() {}
 
@@ -27,4 +27,3 @@ public final class MixinWorkspace {
         }
     }
 }
-//?}

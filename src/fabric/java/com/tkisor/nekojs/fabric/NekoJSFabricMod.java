@@ -127,6 +127,7 @@ public final class NekoJSFabricMod extends NekoJS implements ModInitializer {
         // behavior as the command surface in the shared tree.
         FabricNekoJSCommands.registerCallback(NekoJSFabricMod::runtimeRootOrNull);
         initializeWorkspace();
+        com.tkisor.nekojs.mixinjs.MixinWorkspace.prepare();
         try {
             initializeScripts();
         } catch (com.tkisor.nekojs.core.config.EngineConfigException failure) {
