@@ -27,7 +27,8 @@ REPO = Path(__file__).resolve().parent.parent
 
 WORKFLOW = ".github/workflows/ci-build.yml"
 PLATFORM_GATE_TASK = "platformGateTest"
-PROCESSOR_OPTION = "-Anekojs.platform"
+PROCESSOR_LOADER_OPTION = "-Anekojs.loader"
+PROCESSOR_MC_OPTION = "-Anekojs.mc"
 
 
 # ---------------------------------------------------------------- 公共形状
@@ -305,73 +306,76 @@ def gate_subsets(repo=REPO):
     return gate
 
 
-# ---------------------------------------------------------------- gate: processor 延期
+# ---------------------------------------------------------------- gate: processor wiring
 
 def gate_processor(repo=REPO):
-    """Fabric common-api-processor 延期（票 33 AC1）。
+    """SpecCoverageProcessor wiring across NeoForge and Fabric nodes.
 
-    事实源 = 各节点 convention 的 annotationProcessor 接线 + -Anekojs.platform 选项 +
-    节点 properties 的 deps.platform_tag + 处理器源码接受的 option 词表。四者一致才证明
-    "未接入"，而不是靠文档声明。
+    Verifies that SpecCoverageProcessor declares the dimension-based options
+    `nekojs.loader` and `nekojs.mc` (with zero hardcoded platform tag list),
+    that every version node's build convention wires `:common-api-processor`
+    and passes `-Anekojs.loader=<platform>` and `-Anekojs.mc=...`, and that
+    every version node defines `deps.minecraft` without obsolete `deps.platform_tag`.
     """
     processor_rel = ("common-api-processor/src/main/java/com/tkisor/nekojs/api/spec/processor/"
                      "SpecCoverageProcessor.java")
-    gate = Gate("fabric-processor-deferral", "build-convention owner",
+    gate = Gate("spec-coverage-processor-wiring", "build-convention owner",
                 ["buildSrc/src/main/kotlin/nekojs.neoforge-node.gradle.kts",
                  "buildSrc/src/main/kotlin/nekojs.fabric-node.gradle.kts",
                  "versions/*/gradle.properties", processor_rel])
     nodes = parse_nodes(repo)
-    processor_text = (repo / processor_rel).read_text(encoding="utf-8")
-    accepted = [v for v in ("nf26", "nf121", "cr") if '"%s"' % v in processor_text]
-    gate.row("processor-options", "declared", "accepts=" + ",".join(accepted) + " (source of truth: "
-             + processor_rel + ")")
-    if not accepted:
-        gate.fail("processor-options", None, processor_rel, "至少一个平台 option",
-                  "无法从处理器源码读出接受的平台 option 词表（gate 输入失效）")
+    processor_text = strip_comments((repo / processor_rel).read_text(encoding="utf-8"))
+    declares_loader = re.search(r'LOADER_OPTION\s*=\s*"nekojs\.loader"', processor_text) is not None
+    declares_mc = re.search(r'MC_OPTION\s*=\s*"nekojs\.mc"', processor_text) is not None
+    gate.row("processor-options", "declared",
+             "loader_option=%s mc_option=%s (source of truth: %s)"
+             % (str(declares_loader).lower(), str(declares_mc).lower(), processor_rel))
+    if not declares_loader:
+        gate.fail("processor-options", None, processor_rel, 'LOADER_OPTION = "nekojs.loader"',
+                  'SpecCoverageProcessor does not declare LOADER_OPTION = "nekojs.loader"')
+    if not declares_mc:
+        gate.fail("processor-options", None, processor_rel, 'MC_OPTION = "nekojs.mc"',
+                  'SpecCoverageProcessor does not declare MC_OPTION = "nekojs.mc"')
 
     for node in nodes:
-        convention = repo / ("buildSrc/src/main/kotlin/nekojs.%s-node.gradle.kts"
-                             % node["platform"])
+        platform = node["platform"]
+        convention = repo / ("buildSrc/src/main/kotlin/nekojs.%s-node.gradle.kts" % platform)
         raw = convention.read_text(encoding="utf-8") if convention.is_file() else ""
-        # 票 33 review F4：必须剥注释后再匹配。注释里留一行
-        # // "-Anekojs.platform=nf26" 而删掉真实传参时，纯文本包含匹配会假阳。
+        # Strip comments before matching so a commented-out compiler arg cannot cause a false pass.
         text = strip_comments(raw)
         wired = 'annotationProcessor(project(":common-api-processor"))' in text
-        passes_option = PROCESSOR_OPTION + "=" in text
-        tag = node["props"].get("deps.platform_tag")
+        expected_loader_arg = '"%s=%s"' % (PROCESSOR_LOADER_OPTION, platform)
+        passes_loader = expected_loader_arg in text
+        passes_mc = PROCESSOR_MC_OPTION + "=" in text
+        mc_version = node["props"].get("deps.minecraft", "")
+        obsolete_tag = node["props"].get("deps.platform_tag")
 
-        gate.row(node["id"], "platform=" + node["platform"],
-                 "wired=" + str(wired).lower() + " option_arg=" + str(passes_option).lower()
-                 + " platform_tag=" + str(tag))
-
-        if node["platform"] == "fabric":
-            if wired:
-                gate.fail(node["id"], node["id"], str(convention.relative_to(repo)),
-                          "Fabric 节点不挂 :common-api-processor（1.2.0 延期）",
-                          "Fabric convention 挂上了处理器 —— 延期被偷换成临时接线")
-            if passes_option:
-                gate.fail(node["id"], node["id"], str(convention.relative_to(repo)),
-                          "Fabric 节点不传 " + PROCESSOR_OPTION,
-                          "Fabric convention 传了平台 option")
-            if tag in accepted:
-                gate.fail(node["id"], node["id"], "versions/" + node["id"] + "/gradle.properties",
-                          "Fabric 节点不宣称处理器 option",
-                          "Fabric 平台标签 %s 已在处理器接受词表 %s 内 —— 延期结论必须重审"
-                          % (tag, accepted))
-            continue
+        gate.row(node["id"], "platform=" + platform,
+                 "wired=%s loader_arg=%s mc_arg=%s mc=%s obsolete_platform_tag=%s"
+                 % (str(wired).lower(), str(passes_loader).lower(), str(passes_mc).lower(),
+                    mc_version or "<missing>", obsolete_tag if obsolete_tag is not None else "none"))
 
         if not wired:
             gate.fail(node["id"], node["id"], str(convention.relative_to(repo)),
-                      "NeoForge 既有接线保持（processor 在 annotationProcessor）",
-                      "NeoForge convention 不再挂 :common-api-processor")
-        if not passes_option:
+                      "%s convention wires :common-api-processor" % platform,
+                      "%s convention does not declare annotationProcessor(project(\":common-api-processor\"))"
+                      % platform)
+        if not passes_loader:
             gate.fail(node["id"], node["id"], str(convention.relative_to(repo)),
-                      "NeoForge 既有接线保持（传 " + PROCESSOR_OPTION + "）",
-                      "NeoForge convention 不再传平台 option")
-        if tag not in accepted:
+                      "%s convention passes %s=%s" % (platform, PROCESSOR_LOADER_OPTION, platform),
+                      "%s convention does not pass %s=%s" % (platform, PROCESSOR_LOADER_OPTION, platform))
+        if not passes_mc:
+            gate.fail(node["id"], node["id"], str(convention.relative_to(repo)),
+                      "%s convention passes %s=..." % (platform, PROCESSOR_MC_OPTION),
+                      "%s convention does not pass %s=..." % (platform, PROCESSOR_MC_OPTION))
+        if not mc_version:
             gate.fail(node["id"], node["id"], "versions/" + node["id"] + "/gradle.properties",
-                      "平台 option 值在处理器接受词表 %s 内" % accepted,
-                      "节点 deps.platform_tag=%s 不在处理器接受词表内（选项表与节点图漂移）" % tag)
+                      "deps.minecraft is defined",
+                      "node %s is missing deps.minecraft" % node["id"])
+        if obsolete_tag is not None:
+            gate.fail(node["id"], node["id"], "versions/" + node["id"] + "/gradle.properties",
+                      "deps.platform_tag is not present",
+                      "node %s still defines obsolete deps.platform_tag=%s" % (node["id"], obsolete_tag))
     return gate
 
 
@@ -619,19 +623,54 @@ def selftest(repo=REPO):
         target.write_text(target.read_text(encoding="utf-8")
                           .replace(":26.2.0-fabric:build ", ""), encoding="utf-8")
 
-    def break_processor_wired(copy):
-        """AC1 反向：Fabric 节点偷接 processor。"""
+    def break_fabric_processor_unwired(copy):
+        """Remove :common-api-processor wiring from Fabric convention."""
         target = copy / "buildSrc/src/main/kotlin/nekojs.fabric-node.gradle.kts"
         text = target.read_text(encoding="utf-8")
-        target.write_text(text + '\nannotationProcessor(project(":common-api-processor"))\n'
-                                 '// "-Anekojs.platform=fabric"\n', encoding="utf-8")
+        target.write_text(text.replace('annotationProcessor(project(":common-api-processor"))',
+                                       '// annotationProcessor(project(":common-api-processor"))'),
+                          encoding="utf-8")
 
-    def break_option_comment(copy):
-        """F4 假阳：真传参被注释掉、注释里仍留形如 -Anekojs.platform=nf26 的文本。"""
+    def break_fabric_loader_option_comment(copy):
+        """Comment out -Anekojs.loader=fabric in Fabric convention."""
+        target = copy / "buildSrc/src/main/kotlin/nekojs.fabric-node.gradle.kts"
+        text = target.read_text(encoding="utf-8")
+        target.write_text(text.replace('"-Anekojs.loader=fabric",',
+                                       '// "-Anekojs.loader=fabric",'), encoding="utf-8")
+
+    def break_fabric_mc_option_comment(copy):
+        """Comment out -Anekojs.mc in Fabric convention."""
+        target = copy / "buildSrc/src/main/kotlin/nekojs.fabric-node.gradle.kts"
+        text = target.read_text(encoding="utf-8")
+        target.write_text(text.replace('"-Anekojs.mc=$mcVersion",',
+                                       '// "-Anekojs.mc=$mcVersion",'), encoding="utf-8")
+
+    def break_obsolete_platform_tag(copy):
+        """Re-introduce obsolete deps.platform_tag in a version node."""
+        target = copy / "versions/26.1.2-fabric/gradle.properties"
+        text = target.read_text(encoding="utf-8")
+        target.write_text(text + "\ndeps.platform_tag=fab26\n", encoding="utf-8")
+
+    def break_missing_minecraft_prop(copy):
+        """Remove deps.minecraft from a version node."""
+        target = copy / "versions/26.1.2-fabric/gradle.properties"
+        text = target.read_text(encoding="utf-8")
+        target.write_text(re.sub(r"^deps\.minecraft=.*\n?", "", text, flags=re.M), encoding="utf-8")
+
+    def break_processor_mc_option_decl(copy):
+        """Remove MC_OPTION declaration from SpecCoverageProcessor."""
+        target = copy / ("common-api-processor/src/main/java/com/tkisor/nekojs/api/spec/processor/"
+                         "SpecCoverageProcessor.java")
+        text = target.read_text(encoding="utf-8")
+        target.write_text(text.replace('static final String MC_OPTION = "nekojs.mc";',
+                                       '// removed MC_OPTION'), encoding="utf-8")
+
+    def break_neoforge_option_comment(copy):
+        """F4 false-pass guard: real compiler arg commented out while comment still contains the flag."""
         target = copy / "buildSrc/src/main/kotlin/nekojs.neoforge-node.gradle.kts"
         text = target.read_text(encoding="utf-8")
-        target.write_text(text.replace('"-Anekojs.platform=$platformTag",',
-                                       '// "-Anekojs.platform=$platformTag",'), encoding="utf-8")
+        target.write_text(text.replace('"-Anekojs.loader=neoforge",',
+                                       '// "-Anekojs.loader=neoforge",'), encoding="utf-8")
 
     def lay_node_evidence(copy, node, prefix, failures=None, omit=None):
         """给某节点铺设最小 gate + check + artifact 证据。"""
@@ -682,10 +721,20 @@ def selftest(repo=REPO):
 
     print("selftest（每个 case 在临时副本上植入故障）:")
     expect_fail("ci-subset 漏节点", break_subset, gate_subsets, "ci-subset-consistency")
-    expect_fail("fabric 偷接 processor", break_processor_wired, gate_processor,
-                "fabric-processor-deferral")
-    expect_fail("option 被注释掉（F4）", break_option_comment, gate_processor,
-                "fabric-processor-deferral")
+    expect_fail("fabric processor unwired", break_fabric_processor_unwired, gate_processor,
+                "spec-coverage-processor-wiring")
+    expect_fail("fabric loader option commented", break_fabric_loader_option_comment, gate_processor,
+                "spec-coverage-processor-wiring")
+    expect_fail("fabric mc option commented", break_fabric_mc_option_comment, gate_processor,
+                "spec-coverage-processor-wiring")
+    expect_fail("obsolete platform_tag present", break_obsolete_platform_tag, gate_processor,
+                "spec-coverage-processor-wiring")
+    expect_fail("deps.minecraft missing", break_missing_minecraft_prop, gate_processor,
+                "spec-coverage-processor-wiring")
+    expect_fail("processor MC_OPTION missing", break_processor_mc_option_decl, gate_processor,
+                "spec-coverage-processor-wiring")
+    expect_fail("neoforge loader option commented (F4)", break_neoforge_option_comment, gate_processor,
+                "spec-coverage-processor-wiring")
     expect_fail("节点报告多条 failure（F2）", break_multi_failure, gate_nodes, "node-report",
                 expected_details=("domain=A", "domain=B", "domain=C"))
     # 断言具体是"该节点的 source trace 缺失"，而不是靠别的节点没构建也报 node-report 蒙对

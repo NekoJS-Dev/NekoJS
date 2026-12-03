@@ -1,5 +1,5 @@
 {
-  "step": 161,
+  "step": 170,
   "topology": "star",
   "nodes": [
     {
@@ -388,13 +388,13 @@
             "common/src/main/java/com/tkisor/nekojs/api/JSTypeAdapter.java",
             "common/src/main/java/com/tkisor/nekojs/api/data/NbtValue.java",
             "common/src/main/java/com/tkisor/nekojs/core/api/facade/DefaultNbtFacade.java",
-            "src/main/java/com/tkisor/nekojs/platform/nbt/NeoForgeNbtBinaryCodec.java"
+            "src/main/java/com/tkisor/nekojs/platform/nbt/MinecraftNbtBinaryCodec.java"
           ],
           "last_tag": "",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "unit",
+            "date": "2026-12-02"
           }
         }
       ],
@@ -679,8 +679,8 @@
           "role": "exit",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "unit",
+            "date": "2026-12-02"
           }
         },
         {
@@ -966,8 +966,8 @@
           "role": "exit",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "unit",
+            "date": "2026-12-02"
           }
         },
         {
@@ -987,8 +987,8 @@
           "last_tag": "",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "unit",
+            "date": "2026-12-02"
           }
         },
         {
@@ -1225,7 +1225,7 @@
           "status": "solid",
           "type": "reality_gate",
           "stage": "",
-          "spec": "Enforces common MC/loader isolation (checkCommonIsolation + guardLint), @PlatformAvailability coverage (SpecCoverageProcessor on NeoForge), PluginHookPairingTest, ApiManifestGoldenTest, and tools/nekojs-ci-gates.py across the 5-node matrix.",
+          "spec": "Enforces common MC/loader isolation (checkCommonIsolation + guardLint), dimension-based @PlatformAvailability (loaders/minMc/maxMc) coverage via SpecCoverageProcessor (-Anekojs.loader/-Anekojs.mc) across all 5 nodes, PluginHookPairingTest, ApiManifestGoldenTest, and tools/nekojs-ci-gates.py.",
           "file_path": [
             "common/build.gradle",
             "common-api-processor/src/main/java/com/tkisor/nekojs/api/spec/processor/SpecCoverageProcessor.java",
@@ -1238,8 +1238,8 @@
           "role": "exit",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "unit",
+            "date": "2026-12-03"
           }
         }
       ],

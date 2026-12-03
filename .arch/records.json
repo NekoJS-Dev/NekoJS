@@ -177,10 +177,10 @@
       "kind": "decision",
       "owner": "user",
       "blocking": false,
-      "status": "open",
-      "resolution": "",
+      "status": "resolved",
+      "resolution": "Closed 4 of 8 items (JSX client UI host in 56e4d0d2; VillagerTradeDomainOwner, ClientRenderEvents, and SpecCoverageProcessor fab26 wiring in Fabric Wave 1). Split the remaining 4 items cleanly into focused open items: Fabric FluidBuilder design, Fabric MixinWorkspace + DynamicRegistry transport, and Fabric release JAR packaging.",
       "created": "2026-11-30",
-      "resolved_at": ""
+      "resolved_at": "2026-12-02"
     },
     {
       "id": "OI-02",
@@ -261,10 +261,10 @@
       "kind": "decision",
       "owner": "user",
       "blocking": false,
-      "status": "open",
-      "resolution": "",
+      "status": "resolved",
+      "resolution": "Closed all portable Fabric parity items from Track C: TagEventJS/TagLoaderMixin and MinecraftNbtBinaryCodec (NBT_BINARY_IO) landed in 05b2aeda; JsonObjectAdapter, Fireworks.CODEC, and Registries.class auto-adapters plus PostEffect + ShaderManagerMixin + GameRenderer.setPostEffect AW landed in Fabric Wave 1. Remaining 4 adapters (SizedIngredient, FluidStack, FluidIngredient, SizedFluidIngredient) are NeoForge-only types.",
       "created": "2026-11-30",
-      "resolved_at": ""
+      "resolved_at": "2026-12-02"
     },
     {
       "id": "OI-08",
@@ -287,6 +287,48 @@
       ],
       "question": "In-game live client smoke test of unified JSX Error Dashboard, ClientUI.region, and Tag/BlockModification reloads on 1.21.1 NeoForge and 26.1.2/26.2.0 Fabric",
       "kind": "device_test",
+      "owner": "user",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-12-02",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-10",
+      "scope": [
+        "platform_version_tree"
+      ],
+      "question": "Fabric FluidBuilder API design & parity: NeoForge FluidBuilder couples to FluidType/BaseFlowingFluid; decide Fabric FlowingFluid + FluidVariantAttributes + FluidRenderingRegistry mapping and shared golden impact.",
+      "kind": "decision",
+      "owner": "user",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-12-02",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-11",
+      "scope": [
+        "sync_persistence_mixin"
+      ],
+      "question": "Fabric MixinWorkspace auto-prep & DynamicRegistry hot-sync: enable automatic MixinPreparation/MixinBootstrapGuard on Fabric (handling stale auto-jars in mods/) and port DynamicRegistry 2PC configuration/play sync transport with fabric-registry-sync-v0 verification.",
+      "kind": "research",
+      "owner": "agent",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-12-02",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-12",
+      "scope": [
+        "platform_version_tree"
+      ],
+      "question": "Fabric release JAR packaging: decide when to promote nekojs-fabric-* from CI-only artifacts into public release workflows (GitHub Release / CurseForge / Modrinth).",
+      "kind": "decision",
       "owner": "user",
       "blocking": false,
       "status": "open",

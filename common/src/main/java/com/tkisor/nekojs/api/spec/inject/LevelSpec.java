@@ -3,26 +3,24 @@ package com.tkisor.nekojs.api.spec.inject;
 import com.tkisor.nekojs.api.annotation.RemapByPrefix;
 import com.tkisor.nekojs.api.spec.PlatformAvailability;
 
-/**
- * Cross-platform extension interface for Level (NF_ONLY: CR 1.12.2 has no matching extension for
- * {@code World} yet).
- *
- * <p>Each NF platform's {@code LevelExtension} must {@code extends LevelSpec}.
- *
- * <p><b>Return types</b>: methods declared to return {@code Object} (getBlockState/getPlayers/data)
- * are overridden with a covariant return type on each platform (NF returns {@code BlockState} /
- * {@code List<? extends Player>} / {@code AttachedData<Level>}). The spec names no concrete type,
- * which keeps {@code common} free of Minecraft classes.
- *
- * <p>These methods are <b>not</b> in the spec: they are host-side conveniences whose parameters
- * include MC-version-specific types, so the JS layer cannot use them:
- * <ul>
- *   <li>{@code spawnEntity(EntityType, ...)} — EntityType is an MC type
- *   <li>{@code spawnLightning(...)} — delegates to spawnEntity
- * </ul>
- */
+/// Cross-platform extension interface for `Level`.
+///
+/// Required on NeoForge and Fabric (`loaders = {"neoforge", "fabric"}`); not required on Cleanroom
+/// 1.12.2, which has no matching extension for `World`.
+///
+/// Each NeoForge and Fabric `LevelExtension` must `extends LevelSpec`.
+///
+/// **Return types:** methods declared to return `Object` (`getBlockState`/`getPlayers`/`data`) are
+/// overridden with a covariant return type on each platform (for example `BlockState` /
+/// `List<? extends Player>` / `AttachedData<Level>`). The spec names no concrete type, which keeps
+/// `common` free of Minecraft classes.
+///
+/// These methods are **not** in the spec: they are host-side conveniences whose parameters include
+/// MC-version-specific types, so the JS layer cannot use them:
+/// - `spawnEntity(EntityType, ...)` — `EntityType` is an MC type
+/// - `spawnLightning(...)` — delegates to `spawnEntity`
 @RemapByPrefix("neko$")
-@PlatformAvailability(PlatformAvailability.Scope.NF_ONLY)
+@PlatformAvailability(loaders = {"neoforge", "fabric"})
 public interface LevelSpec {
 
     /** Block state at the given coordinates. */

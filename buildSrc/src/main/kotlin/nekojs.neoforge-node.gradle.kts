@@ -31,7 +31,6 @@ val libs = the<LibrariesForLibs>()
 val mcVersion = property("deps.minecraft") as String
 val neoVersion = property("deps.neo") as String
 val jeiFileId = property("deps.jei") as String
-val platformTag = property("deps.platform_tag") as String
 val mcRange = property("deps.mc_range") as String
 val neoRange = property("deps.neo_range") as String
 val javaRelease = (property("deps.java") as String).toInt()
@@ -297,7 +296,8 @@ tasks.withType<JavaCompile>().configureEach {
         "-parameters",
         "-Xlint:all",
         "-Xlint:-processing",
-        "-Anekojs.platform=$platformTag",
+        "-Anekojs.loader=neoforge",
+        "-Anekojs.mc=$mcVersion",
     ))
 }
 
@@ -352,6 +352,7 @@ val platformGateTest = tasks.register<Test>("platformGateTest") {
     ).withPropertyName("platformGateReports")
     // 节点身份是 event/surface 基线的一级键（同 loader 的不同 MC 节点可有合法差异）
     systemProperty("nekojs.node", project.name)
+    systemProperty("nekojs.mc", mcVersion)
     systemProperty("user.language", "en")
     systemProperty("user.country", "US")
     systemProperty("user.timezone", "UTC")

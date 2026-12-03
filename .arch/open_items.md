@@ -3,21 +3,26 @@
 
 ## 未关闭
 
-- [OI-01] Fabric feature parity & release inclusion: Fabric currently lacks FluidBuilder, dynamic registry adapter, villager trade mutation, JSX client UI host, ClientRenderEvents, MixinWorkspace startup prep, SpecCoverageProcessor wiring, and is excluded from release JAR packaging.
-  - 作用域：platform_version_tree · 待决策 · 用户处理 · 登记：2026-11-30
 - [OI-03] ProbeOutputCommitter atomicity & AI index coverage: ProbeOutputCommitter updates files in place (not directory-atomic despite stale Javadoc), and the AI authoring member index covers TypeScript declarations only (not Python .pyi).
   - 作用域：probe_authoring_gates · 待决策 · 用户处理 · 登记：2026-11-30
 - [OI-05] Stale docs/comments & CI wiring checks: settings.gradle.kts still mentions zero Graal imports in api.*, NekoPluginExtensionProvider Javadoc says 14 points (manifest has 15), CommonStableEvents Javadoc says 80 events/8 groups (actual 88/9), and root CI omits addons/nekujs.
   - 作用域：probe_authoring_gates · 调研 · 代理处理 · 登记：2026-11-30
-- [OI-07] Additional Fabric parity gaps from Track C: Fabric lacks TagEventJS/TagLoaderMixin, PostEffect implementation, binary NBT I/O codec (NBT_BINARY_IO capability), and several NeoForge type adapters (sized ingredient/fluid, JsonObject, Fireworks).
-  - 作用域：platform_version_tree · 待决策 · 用户处理 · 登记：2026-11-30
 - [OI-08] Managed surface & capability resolver caveats: JsApiSurfaceResolver does not read ApiContribution.scriptTypes and initializes empty moduleExports; CapabilityResolver ignores provider priority and rejects MULTIPLE eligible providers.
   - 作用域：plugin_runtime · 调研 · 代理处理 · 登记：2026-11-30
 - [OI-09] In-game live client smoke test of unified JSX Error Dashboard, ClientUI.region, and Tag/BlockModification reloads on 1.21.1 NeoForge and 26.1.2/26.2.0 Fabric
   - 作用域：client_ui_rendering · 真机实测 · 用户处理 · 登记：2026-12-02
+- [OI-10] Fabric FluidBuilder API design & parity: NeoForge FluidBuilder couples to FluidType/BaseFlowingFluid; decide Fabric FlowingFluid + FluidVariantAttributes + FluidRenderingRegistry mapping and shared golden impact.
+  - 作用域：platform_version_tree · 待决策 · 用户处理 · 登记：2026-12-02
+- [OI-11] Fabric MixinWorkspace auto-prep & DynamicRegistry hot-sync: enable automatic MixinPreparation/MixinBootstrapGuard on Fabric (handling stale auto-jars in mods/) and port DynamicRegistry 2PC configuration/play sync transport with fabric-registry-sync-v0 verification.
+  - 作用域：sync_persistence_mixin · 调研 · 代理处理 · 登记：2026-12-02
+- [OI-12] Fabric release JAR packaging: decide when to promote nekojs-fabric-* from CI-only artifacts into public release workflows (GitHub Release / CurseForge / Modrinth).
+  - 作用域：platform_version_tree · 待决策 · 用户处理 · 登记：2026-12-02
 
 ## 已解决
 
+- [OI-01] Fabric feature parity & release inclusion: Fabric currently lacks FluidBuilder, dynamic registry adapter, villager trade mutation, JSX client UI host, ClientRenderEvents, MixinWorkspace startup prep, SpecCoverageProcessor wiring, and is excluded from release JAR packaging.
+  - 作用域：platform_version_tree · 解决：2026-12-02
+  - 结论：Closed 4 of 8 items (JSX client UI host in 56e4d0d2; VillagerTradeDomainOwner, ClientRenderEvents, and SpecCoverageProcessor fab26 wiring in Fabric Wave 1). Split the remaining 4 items cleanly into focused open items: Fabric FluidBuilder design, Fabric MixinWorkspace + DynamicRegistry transport, and Fabric release JAR packaging.
 - [OI-02] Unwired script-layer recipe schema API: RecipeTypeDefinitionStorage.replaceScript is documented as the highest-precedence layer (event.registerSchema), but has no production caller in inspected sources.
   - 作用域：events_gameplay_recipes · 解决：2026-12-02
   - 结论：Wired event.registerSchema(typeId, def) and event.registerSchema(namespace, name, def) on 26.x/1.21.1/Fabric RecipeEventJS, switched RecipeNamespaceProxy to Supplier-backed live definitions, added thread-local script draft isolation + atomic replaceScript commit on RecipeManagerMixin, hardened RecipeTypeDefinitionJsonLoader with [NEKO-5210], and verified across all 5 nodes.
@@ -27,3 +32,6 @@
 - [OI-06] 1.21.1 vs 26.x parity gaps from Track C: 1.21.1 TagEventJS constructor omits BuilderTags.flushInto(), 1.21.1 ModificationDomainOwner lacks block modifications/sync, and 1.21.1 NekoJSClient omits PostEffectDomainOwner.applyInitialPlan().
   - 作用域：events_gameplay_recipes · 解决：2026-12-02
   - 结论：Resolved across 1.21.1: BuilderTags/TaggableBuilder (6 builders) wired into TagEventJS.flushInto(), BlockModification + ModificationSyncWire + login sync enabled in 1.21.1 ModificationDomainOwner, and NekoJSClient now invokes PostEffectDomainOwner.applyInitialPlan(); verified via :1.21.1:test and :1.21.1:platformGateTest.
+- [OI-07] Additional Fabric parity gaps from Track C: Fabric lacks TagEventJS/TagLoaderMixin, PostEffect implementation, binary NBT I/O codec (NBT_BINARY_IO capability), and several NeoForge type adapters (sized ingredient/fluid, JsonObject, Fireworks).
+  - 作用域：platform_version_tree · 解决：2026-12-02
+  - 结论：Closed all portable Fabric parity items from Track C: TagEventJS/TagLoaderMixin and MinecraftNbtBinaryCodec (NBT_BINARY_IO) landed in 05b2aeda; JsonObjectAdapter, Fireworks.CODEC, and Registries.class auto-adapters plus PostEffect + ShaderManagerMixin + GameRenderer.setPostEffect AW landed in Fabric Wave 1. Remaining 4 adapters (SizedIngredient, FluidStack, FluidIngredient, SizedFluidIngredient) are NeoForge-only types.

@@ -1,13 +1,13 @@
 package com.tkisor.nekojs.platform;
 
 import com.tkisor.nekojs.api.spec.PlatformAvailability;
+import com.tkisor.nekojs.api.spec.PlatformAvailabilityMatcher;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Method;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,31 +22,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Contract/spec coverage gate: one of the non-processor replacement gates for the deferred
- * Fabric {@code common-api-processor}. It runs on the <b>node's real compiled output</b> and does not
- * depend on an annotation processor.
- *
- * <p><b>Owner</b>: the Managed Surface/Probe owner defines the spec; the build convention owner
- * owns the wiring. <b>Input</b>: the
- * {@code com.tkisor.nekojs.api.spec.inject.*} classes actually compiled onto this node's
- * classpath (the spec declarations: {@code @PlatformAvailability} scope plus {@code neko$}
- * methods) and {@code com.tkisor.nekojs.api.inject.*Extension} (the platform implementation
- * side). <b>Per-item output</b>: each spec's scope, whether this node requires it, its
- * implementation side, and the override status of every {@code neko$} method, compared line by
- * line against the read-only baseline
- * {@code /nekojs/platform-gates/spec-coverage-<loader>.txt}; the run also writes
- * {@code build/nekojs-gates/spec-coverage-<loader>.json} for CI to fold into the same report.
- * <b>Failure diagnosis</b>: each failure names the missing <i>contract</i> (which spec has no
- * implementation side on this node) and the missing <i>method</i> (which {@code spec.neko$xxx}
- * the implementation side does not declare itself), with node/scope/impl.
- *
- * <p>Relation to {@code common-api-processor}: the processor only accepts {@code nf26/nf121/cr},
- * has no Fabric platform option or scope, and that support is deferred to 1.2.0. This gate covers
- * the same contract through the compiled reflection surface. It is <b>not</b> a processor
- * equivalent and does not change the support matrix or the verification scope of the capabilities
- * Fabric has already declared.
- */
+/// Contract/spec coverage gate running on each node's real compiled output.
+///
+/// **Owner**: the Managed Surface/Probe owner defines the spec; the build convention owner owns
+/// the wiring.
+///
+/// **Input**: the `com.tkisor.nekojs.api.spec.inject.*` interfaces actually compiled onto this
+/// node's classpath (the spec declarations: `@PlatformAvailability` dimensions plus `neko$`
+/// methods) and `com.tkisor.nekojs.api.inject.*Extension` (the platform implementation side).
+///
+/// **Per-item output**: each spec's canonical availability description, whether this node requires
+/// it (evaluated via [PlatformAvailabilityMatcher] against the node's real loader and Minecraft
+/// version), its implementation side, and the override status of every `neko$` method, compared
+/// line by line against the read-only baseline `/nekojs/platform-gates/spec-coverage-<loader>.txt`.
+/// The run also writes `build/nekojs-gates/spec-coverage-<node>.json` for CI aggregation.
 @Tag("platform-gate")
 class PlatformSpecContractGateTest {
 
@@ -59,23 +48,28 @@ class PlatformSpecContractGateTest {
     void specCoverageMatchesReadonlyFixtureAndReportsGaps() throws Exception {
         String loader = loaderId();
         String node = nodeId();
+        String mcVersion = mcVersion();
         String mcPredicate = minecraftPredicate();
         assertTrue(!"unknown".equals(loader),
-                "节点必须能从 classpath 判定自己的 loader（FabricPlatform/NeoForgePlatform）");
+                "Node must resolve its loader from classpath (FabricPlatform/NeoForgePlatform)");
         assertTrue(node != null && !node.isBlank(),
-                "gate 必须知道自己在哪个节点运行（Gradle 注入 -Dnekojs.node=<node>）");
+                "Gate must know which node it is running on (Gradle injects -Dnekojs.node=<node>)");
+        assertTrue(PlatformAvailabilityMatcher.isValidVersion(mcVersion),
+                "Gate must receive a valid Minecraft version (Gradle injects -Dnekojs.mc=<mcVersion>), got: "
+                        + mcVersion);
         assertTrue(mcPredicate != null,
-                "节点必须能从打包 metadata 读出 minecraft 依赖谓词（fabric.mod.json / neoforge.mods.toml）");
+                "Node must expose its Minecraft dependency predicate from packaged metadata (fabric.mod.json / neoforge.mods.toml)");
 
         List<Class<?>> specs = specs();
-        assertTrue(specs.size() >= 10, "规范 spec 数量异常（期望 >=10）：" + specs.size());
+        assertTrue(specs.size() >= 10, "Unexpected spec interface count (expected >= 10): " + specs.size());
 
         Map<String, String> rows = new TreeMap<>();
         List<String> gaps = new ArrayList<>();
 
         for (Class<?> spec : specs) {
-            PlatformAvailability.Scope scope = scopeOf(spec);
-            boolean required = requiredOn(scope, loader);
+            PlatformAvailability availability = spec.getAnnotation(PlatformAvailability.class);
+            String scope = PlatformAvailabilityMatcher.describe(availability);
+            boolean required = PlatformAvailabilityMatcher.matches(availability, loader, mcVersion);
             Class<?> impl = implementor(spec);
 
             if (impl == null) {
@@ -84,9 +78,10 @@ class PlatformSpecContractGateTest {
                         + (required ? "required on " + loader + " but no *Extension extends it"
                                     : "not required on " + loader));
                 if (required) {
-                    gaps.add("missing-contract spec=" + spec.getName() + " node=" + loader
+                    gaps.add("missing-contract spec=" + spec.getName() + " node=" + node
+                            + " loader=" + loader + " mc=" + mcVersion
                             + " scope=" + scope + " owner=Managed Surface/Probe owner"
-                            + " :: 规范 scope 要求本节点实现，但 api.inject 里没有任何 *Extension 直接 extends 该 spec");
+                            + " :: spec availability requires this node to implement it, but no *Extension in api.inject directly extends it");
                 }
                 continue;
             }
@@ -104,28 +99,28 @@ class PlatformSpecContractGateTest {
                         + (declared ? "declared-by-impl" : "inherits-sentinel-default"));
                 if (!declared) {
                     gaps.add("missing-method spec=" + spec.getName() + " method=" + methodName
-                            + " node=" + loader + " impl=" + impl.getName()
+                            + " node=" + node + " loader=" + loader + " impl=" + impl.getName()
                             + " owner=Managed Surface/Probe owner"
-                            + " :: 实现面未自行声明该方法，只会继承 spec 的 UnsupportedOperationException 哨兵");
+                            + " :: implementation interface does not declare this method and would inherit the sentinel UnsupportedOperationException");
                 }
             }
         }
 
-        emitReport(node, loader, mcPredicate, rows, gaps);
+        emitReport(node, loader, mcVersion, mcPredicate, rows, gaps);
 
         String fixturePath = FIXTURE_DIR + "spec-coverage-" + loader + ".txt";
         assertEquals(normalize(readFixture(fixturePath)), normalize(String.join("\n", rows.values())),
-                "spec 覆盖基线漂移（fixture=" + fixturePath
-                        + "）。确认是规范/实现的有意变更后更新 fixture 并在工单 33 REPORT 的 golden 差异小节留记录");
+                "Spec coverage baseline drifted (fixture=" + fixturePath
+                        + "). Verify the spec/implementation change is intentional before updating the baseline.");
 
-        assertTrue(gaps.isEmpty(), "contract/spec gate 失败（node=" + loader
-                + "，owner=Managed Surface/Probe owner；完整逐项输出见 "
-                + REPORT_DIR + "/spec-coverage-" + loader + ".json）:\n" + String.join("\n", gaps));
+        assertTrue(gaps.isEmpty(), "Contract/spec gate failed (node=" + node + ", loader=" + loader
+                + ", mc=" + mcVersion + ", owner=Managed Surface/Probe owner; full report: "
+                + REPORT_DIR + "/spec-coverage-" + node + ".json):\n" + String.join("\n", gaps));
     }
 
     // ---- Per-item report output ----
 
-    private static void emitReport(String node, String loader, String mcPredicate,
+    private static void emitReport(String node, String loader, String mcVersion, String mcPredicate,
                                    Map<String, String> rows, List<String> gaps) throws IOException {
         Path dir = Path.of(REPORT_DIR);
         Files.createDirectories(dir);
@@ -134,6 +129,7 @@ class PlatformSpecContractGateTest {
         json.append("  \"owner\": \"Managed Surface/Probe owner; build convention owner (wiring)\",\n");
         json.append("  \"node\": \"").append(node).append("\",\n");
         json.append("  \"loader\": \"").append(loader).append("\",\n");
+        json.append("  \"mcVersion\": \"").append(mcVersion).append("\",\n");
         json.append("  \"minecraftDependency\": \"").append(mcPredicate).append("\",\n");
         json.append("  \"rows\": [\n");
         int i = 0;
@@ -152,14 +148,17 @@ class PlatformSpecContractGateTest {
         return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 
-    // ---- Node facts (packaged metadata, not hardcoded) ----
+    // ---- Node facts (injected properties + packaged metadata, not hardcoded) ----
 
-    /**
-     * Node identity (Gradle injects -Dnekojs.node=<node>): reports are written per node, so different
-     * MC nodes of the same loader do not overwrite each other.
-     */
+    /// Node identity (Gradle injects `-Dnekojs.node=<node>`): reports are written per node so
+    /// different MC nodes of the same loader do not overwrite each other.
     private static String nodeId() {
         return System.getProperty("nekojs.node");
+    }
+
+    /// Node Minecraft version (Gradle injects `-Dnekojs.mc=<mcVersion>` from `deps.minecraft`).
+    private static String mcVersion() {
+        return System.getProperty("nekojs.mc");
     }
 
     private static String loaderId() {
@@ -168,8 +167,8 @@ class PlatformSpecContractGateTest {
         return "unknown";
     }
 
-    /** The {@code minecraft} dependency predicate in the node's packaging metadata: the real
-     * declaration of the MC range the node supports. */
+    /// The `minecraft` dependency predicate in the node's packaging metadata: the real declaration
+    /// of the MC range the node supports.
     private static String minecraftPredicate() {
         String fabric = readResource("/fabric.mod.json");
         if (fabric != null) {
@@ -226,11 +225,9 @@ class PlatformSpecContractGateTest {
 
     private static final Map<String, List<String>> PACKAGE_CACHE = new java.util.HashMap<>();
 
-    /**
-     * Lists the members of a package by scanning the test runtime classpath directly, which covers
-     * both jar and directory forms. It does not rely on ClassLoader directory enumeration, because
-     * the :common artifact may be a jar.
-     */
+    /// Lists the members of a package by scanning the test runtime classpath directly, which covers
+    /// both jar and directory forms. It does not rely on `ClassLoader` directory enumeration,
+    /// because the `:common` artifact may be a jar.
     private static List<String> classNamesInPackage(String packagePath) throws Exception {
         List<String> cached = PACKAGE_CACHE.get(packagePath);
         if (cached != null) return cached;
@@ -264,13 +261,13 @@ class PlatformSpecContractGateTest {
             }
         }
         names.sort(String::compareTo);
-        assertTrue(!names.isEmpty(), "找不到 " + packagePath
-                + " 的编译产物——节点 test classpath 不完整（gate 不能静默通过）");
+        assertTrue(!names.isEmpty(), "Could not locate compiled outputs for " + packagePath
+                + " — test classpath is incomplete");
         PACKAGE_CACHE.put(packagePath, names);
         return names;
     }
 
-    /** Platform implementation side: the interfaces under {@code api.inject.*} that directly extend the spec. */
+    /// Platform implementation side: the interfaces under `api.inject.*` that directly extend the spec.
     private static Class<?> implementor(Class<?> spec) throws Exception {
         for (String simple : classNamesInPackage(IMPL_PACKAGE)) {
             Class<?> type = loadQuiet(IMPL_PACKAGE + "." + simple);
@@ -282,8 +279,8 @@ class PlatformSpecContractGateTest {
         return null;
     }
 
-    /** Covered means the implementation side <b>declares</b> a method with the same signature itself,
-     * rather than inheriting the spec's sentinel default. */
+    /// Covered means the implementation side **declares** a method with the same signature itself,
+    /// rather than inheriting the spec's sentinel default.
     private static boolean declares(Class<?> impl, Method specMethod) {
         for (Method candidate : impl.getDeclaredMethods()) {
             if (!candidate.getName().equals(specMethod.getName())) continue;
@@ -302,28 +299,12 @@ class PlatformSpecContractGateTest {
         return false;
     }
 
-    private static PlatformAvailability.Scope scopeOf(Class<?> spec) {
-        PlatformAvailability availability = spec.getAnnotation(PlatformAvailability.class);
-        return availability == null ? PlatformAvailability.Scope.ALL : availability.value();
-    }
-
-    /** Scope semantics, matching SpecCoverageProcessor.isRequiredOn, except that the platform axis uses
-     * the node's real loader. */
-    private static boolean requiredOn(PlatformAvailability.Scope scope, String loader) {
-        return switch (scope) {
-            case ALL -> true;
-            case NF_ONLY, NF26_ONLY -> "neoforge".equals(loader);
-            case CR_ONLY -> "cleanroom".equals(loader);
-        };
-    }
-
     // ---- Read-only baselines ----
 
     private static String readFixture(String path) throws IOException {
         try (InputStream stream = PlatformSpecContractGateTest.class.getResourceAsStream(path)) {
-            assertNotNull(stream, "缺少只读基线 " + path
-                    + "；先把 build/nekojs-gates/spec-coverage-<node>.json 的 rows 落盘为基线"
-                    + "（由 Managed Surface/Probe owner 审阅），不要用放宽断言代替");
+            assertNotNull(stream, "Missing read-only baseline " + path
+                    + "; record the reviewed rows from build/nekojs-gates/spec-coverage-<node>.json instead of loosening assertions");
             return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }
     }

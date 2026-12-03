@@ -5,31 +5,28 @@ import com.tkisor.nekojs.api.spec.PlatformAvailability;
 
 import org.jetbrains.annotations.Nullable;
 
-/**
- * Cross-platform extension specification for MutableComponent. NF_ONLY: CR 1.12.2 has no matching
- * extension for its ITextComponent yet.
- *
- * <p>Every NF platform's {@code MutableComponentExtension} must {@code extends MutableComponentSpec}.
- *
- * <p><b>Covered methods:</b> color, style (bold/italic/underlined/strikethrough/obfuscated),
- * insertion, hasStyle and font. They have the same signatures on NF26 and NF1.21.1. Font takes a
- * String on both because the JS side already passes a String, and the platform impl resolves it to
- * {@code FontDescription.Resource} or {@code ResourceLocation} internally.
- *
- * <p><b>Not</b> in this spec (their parameters use MC types that differ by version; they stay
- * host-side conveniences and are unavailable from JS):
- * <ul>
- *   <li>{@code color(@Nullable TextColor)}: TextColor is an MC type
- *   <li>{@code click(@Nullable ClickEvent)} / {@code hover(@Nullable HoverEvent)}: these events
- *       are MC types
- *   <li>{@code clickSuggestCommand/clickCopy/clickOpenUrl/clickOpenFile/clickChangePage}:
- *       same parameter signatures, but the bodies diverge because ClickEvent is constructed
- *       differently on each MC version; kept as host-side conveniences
- *   <li>{@code hoverText/hoverItem/hoverEntity}: same reason, HoverEvent construction differs
- * </ul>
- */
+/// Cross-platform extension specification for `MutableComponent`.
+///
+/// Required on NeoForge and Fabric (`loaders = {"neoforge", "fabric"}`); not required on Cleanroom
+/// 1.12.2, which has no matching extension for `ITextComponent`.
+///
+/// Every NeoForge and Fabric `MutableComponentExtension` must `extends MutableComponentSpec`.
+///
+/// **Covered methods:** color, style (`bold`/`italic`/`underlined`/`strikethrough`/`obfuscated`),
+/// `insertion`, `hasStyle`, and `font`. They share the same signatures across NeoForge and Fabric.
+/// `font` takes a `String` everywhere because the JS side passes a `String`, and each platform
+/// resolves it to `FontDescription.Resource` or `ResourceLocation` internally.
+///
+/// **Not** in this spec (their parameters use MC types that differ by version; they stay host-side
+/// conveniences and are unavailable from JS):
+/// - `color(@Nullable TextColor)`: `TextColor` is an MC type
+/// - `click(@Nullable ClickEvent)` / `hover(@Nullable HoverEvent)`: these events are MC types
+/// - `clickSuggestCommand`/`clickCopy`/`clickOpenUrl`/`clickOpenFile`/`clickChangePage`: same
+///   parameter signatures, but the bodies diverge because `ClickEvent` is constructed differently
+///   on each MC version; kept as host-side conveniences
+/// - `hoverText`/`hoverItem`/`hoverEntity`: same reason, `HoverEvent` construction differs
 @RemapByPrefix("neko$")
-@PlatformAvailability(PlatformAvailability.Scope.NF_ONLY)
+@PlatformAvailability(loaders = {"neoforge", "fabric"})
 public interface MutableComponentSpec {
 
     default boolean neko$hasStyle() {

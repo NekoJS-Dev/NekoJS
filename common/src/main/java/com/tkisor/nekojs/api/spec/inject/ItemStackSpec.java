@@ -3,25 +3,22 @@ package com.tkisor.nekojs.api.spec.inject;
 import com.tkisor.nekojs.api.annotation.RemapByPrefix;
 import com.tkisor.nekojs.api.spec.PlatformAvailability;
 
-/**
- * Cross-platform extension interface for ItemStack, limited to the core subset.
- *
- * <p>It holds only methods CR can also implement and that have no native collision. Each
- * platform's {@code ItemStackExtension} must {@code extends ItemStackSpec}.
- *
- * <p><b>Excluded to avoid collisions:</b> these methods are not in the spec because their native
- * no-arg counterparts collide:
- * <ul>
- *   <li>{@code copy()} / {@code getItem()} — both platforms have a no-arg method of the same name
- *       with the same behavior, so JS uses the native one
- *   <li>{@code setCount(int)} — both platforms have it; chained extension uses the platform-unique
- *       name {@code setCountAndReturn}
- *   <li>{@code enchant(...)} / {@code isEnchanted()} — vanilla already has an entry point of the
- *       same name; enchanting by id and the NekoJS glow semantics use platform-unique names
- * </ul>
- */
+/// Cross-platform extension interface for `ItemStack`, limited to the core subset required on every
+/// loader and Minecraft version.
+///
+/// It holds only methods Cleanroom can also implement and that have no native collision. Each
+/// platform's `ItemStackExtension` must `extends ItemStackSpec`.
+///
+/// **Excluded to avoid collisions:** these methods are not in the spec because their native
+/// no-arg counterparts collide:
+/// - `copy()` / `getItem()` — platforms already have a no-arg method of the same name with the
+///   same behavior, so JS uses the native one.
+/// - `setCount(int)` — platforms already have it; chained extension uses the platform-unique name
+///   `setCountAndReturn`.
+/// - `enchant(...)` / `isEnchanted()` — vanilla already has an entry point of the same name;
+///   enchanting by id and the NekoJS glow semantics use platform-unique names.
 @RemapByPrefix("neko$")
-@PlatformAvailability(PlatformAvailability.Scope.ALL)
+@PlatformAvailability
 public interface ItemStackSpec {
 
     /** Returns the ItemStack-owned persistent data wrapper; this data is local to the stack. */

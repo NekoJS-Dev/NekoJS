@@ -3,31 +3,27 @@ package com.tkisor.nekojs.api.spec.inject;
 import com.tkisor.nekojs.api.annotation.RemapByPrefix;
 import com.tkisor.nekojs.api.spec.PlatformAvailability;
 
-/**
- * Cross-platform extension interface for LivingEntity.
- *
- * <p>Each platform's {@code LivingEntityExtension} must {@code extends LivingEntitySpec} and
- * provide a platform-specific {@code default} implementation of every {@code neko$} method. The
- * {@code default} bodies in this interface throw {@link UnsupportedOperationException}, so a method
- * a platform extension fails to override reports a clear error at runtime.
- *
- * <p><b>Excluded to avoid collisions:</b> these methods are <b>not</b> in this spec because they
- * collide with a no-arg method of the same name on the native {@code LivingEntity} /
- * {@code EntityLivingBase} of both platforms, and Graal cannot dispatch them:
- * <ul>
- *   <li>{@code getHealth()} / {@code setHealth(float)} / {@code getMaxHealth()} / {@code heal(float)}
- *       — both platforms have a native method of the same name with the same behavior, so JS uses
- *       the native one.
- *   <li>{@code getMainHandItem()} — NF has a native no-arg method of the same name (CR does not
- *       collide, but cross-platform consistency requires excluding it).
- * </ul>
- *
- * <p><b>Parameter and return types:</b> equipment getters return {@code Object} (the platform's
- * native ItemStack), and potion effects are addressed by string id. The spec names no concrete MC
- * type, which keeps {@code common} free of Minecraft classes.
- */
+/// Cross-platform extension interface for `LivingEntity`, required on every loader and Minecraft
+/// version.
+///
+/// Each platform's `LivingEntityExtension` must `extends LivingEntitySpec` and provide a
+/// platform-specific `default` implementation of every `neko$` method. The `default` bodies in this
+/// interface throw [UnsupportedOperationException], so a method a platform extension fails to
+/// override reports a clear error at runtime.
+///
+/// **Excluded to avoid collisions:** these methods are **not** in this spec because they collide
+/// with a no-arg method of the same name on the native `LivingEntity` / `EntityLivingBase`, and
+/// Graal cannot dispatch them:
+/// - `getHealth()` / `setHealth(float)` / `getMaxHealth()` / `heal(float)` — platforms have a
+///   native method of the same name with the same behavior, so JS uses the native one.
+/// - `getMainHandItem()` — modern Minecraft has a native no-arg method of the same name (Cleanroom
+///   does not collide, but cross-platform consistency requires excluding it).
+///
+/// **Parameter and return types:** equipment getters return `Object` (the platform's native
+/// `ItemStack`), and potion effects are addressed by string id. The spec names no concrete MC type,
+/// which keeps `common` free of Minecraft classes.
 @RemapByPrefix("neko$")
-@PlatformAvailability(PlatformAvailability.Scope.ALL)
+@PlatformAvailability
 public interface LivingEntitySpec {
 
     /** Deals damage to this entity from a generic damage source. */

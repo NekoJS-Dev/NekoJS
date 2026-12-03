@@ -23,22 +23,18 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Drives {@link SpecCoverageProcessor} through the system java compiler
- * ({@link ToolProvider#getSystemJavaCompiler()}) on small in-memory sources.
- *
- * <p>The inner compilation declares its own source copy of the
- * {@code @PlatformAvailability} annotation (same FQCN) and keeps common-api
- * <b>off</b> the inner {@code -classpath}, so scope-enforcement tests only see
- * the specs under test — otherwise the 11 real specs from common-api would be
- * discovered on the classpath and enforced as uncovered. The processor itself
- * is loaded from a {@code -processorpath} that contains the processor classes
- * plus common-api (which provides the real annotation class the processor
- * links against).
- */
+/// Drives [SpecCoverageProcessor] through the system java compiler
+/// ([ToolProvider#getSystemJavaCompiler()]) on small in-memory sources.
+///
+/// The inner compilation declares its own source copy of the `@PlatformAvailability` annotation
+/// (same FQCN) and keeps `:common` **off** the inner `-classpath`, so scope-enforcement tests only
+/// see the specs under test — otherwise the real specs from `:common` would be discovered on the
+/// classpath and enforced as uncovered. The processor itself is loaded from a `-processorpath`
+/// containing the processor classes plus `:common` (which supplies the real annotation and
+/// `PlatformAvailabilityMatcher` classes the processor links against).
 class SpecCoverageProcessorTest {
 
-    /** Same FQCN as the real annotation; prepended to every inner compilation. */
+    /// Same FQCN as the real annotation; prepended to every inner compilation.
     private static final String PLATFORM_AVAILABILITY = """
             package com.tkisor.nekojs.api.spec;
 
@@ -50,9 +46,11 @@ class SpecCoverageProcessorTest {
             @Retention(RetentionPolicy.RUNTIME)
             @Target({ElementType.TYPE, ElementType.METHOD})
             public @interface PlatformAvailability {
-                Scope value() default Scope.ALL;
+                String[] loaders() default {};
 
-                enum Scope { ALL, NF_ONLY, NF26_ONLY, CR_ONLY }
+                String minMc() default "";
+
+                String maxMc() default "";
             }
             """;
 
@@ -61,7 +59,7 @@ class SpecCoverageProcessorTest {
 
             import com.tkisor.nekojs.api.spec.PlatformAvailability;
 
-            @PlatformAvailability(PlatformAvailability.Scope.ALL)
+            @PlatformAvailability
             public interface AllSpec {
                 default boolean neko$ping() { throw new UnsupportedOperationException(); }
 
@@ -69,29 +67,73 @@ class SpecCoverageProcessorTest {
             }
             """;
 
-    private static final String NF_ONLY_SPEC = """
+    private static final String NEOFORGE_ONLY_SPEC = """
             package demo;
 
             import com.tkisor.nekojs.api.spec.PlatformAvailability;
 
-            @PlatformAvailability(PlatformAvailability.Scope.NF_ONLY)
-            public interface NfOnlySpec {
+            @PlatformAvailability(loaders = {"neoforge"})
+            public interface NeoForgeOnlySpec {
                 default String neko$name() { throw new UnsupportedOperationException(); }
             }
             """;
 
-    private static final String NF26_ONLY_SPEC = """
+    private static final String MODERN_LOADERS_SPEC = """
             package demo;
 
             import com.tkisor.nekojs.api.spec.PlatformAvailability;
 
-            @PlatformAvailability(PlatformAvailability.Scope.NF26_ONLY)
-            public interface Nf26OnlySpec {
+            @PlatformAvailability(loaders = {"neoforge", "fabric"})
+            public interface ModernLoadersSpec {
                 default String neko$name() { throw new UnsupportedOperationException(); }
             }
             """;
 
-    /** Covers neko$ping but not neko$pong(int). */
+    private static final String MIN_MC_261_SPEC = """
+            package demo;
+
+            import com.tkisor.nekojs.api.spec.PlatformAvailability;
+
+            @PlatformAvailability(minMc = "26.1")
+            public interface MinMc261Spec {
+                default String neko$name() { throw new UnsupportedOperationException(); }
+            }
+            """;
+
+    private static final String MAX_MC_1211_SPEC = """
+            package demo;
+
+            import com.tkisor.nekojs.api.spec.PlatformAvailability;
+
+            @PlatformAvailability(maxMc = "1.21.1")
+            public interface MaxMc1211Spec {
+                default String neko$name() { throw new UnsupportedOperationException(); }
+            }
+            """;
+
+    private static final String NEOFORGE_261_SPEC = """
+            package demo;
+
+            import com.tkisor.nekojs.api.spec.PlatformAvailability;
+
+            @PlatformAvailability(loaders = {"neoforge"}, minMc = "26.1")
+            public interface NeoForge261Spec {
+                default String neko$name() { throw new UnsupportedOperationException(); }
+            }
+            """;
+
+    private static final String INVALID_BOUNDS_SPEC = """
+            package demo;
+
+            import com.tkisor.nekojs.api.spec.PlatformAvailability;
+
+            @PlatformAvailability(minMc = "26.2", maxMc = "26.1")
+            public interface InvalidBoundsSpec {
+                default String neko$name() { throw new UnsupportedOperationException(); }
+            }
+            """;
+
+    /// Covers `neko$ping` but not `neko$pong(int)`.
     private static final String PARTIAL_IMPL = """
             package demo;
 
@@ -113,10 +155,19 @@ class SpecCoverageProcessorTest {
             }
             """;
 
-    private static final String NF_ONLY_IMPL = """
+    private static final String NEOFORGE_ONLY_IMPL = """
             package demo;
 
-            public interface NfOnlyImpl extends NfOnlySpec {
+            public interface NeoForgeOnlyImpl extends NeoForgeOnlySpec {
+                @Override
+                default String neko$name() { return "demo"; }
+            }
+            """;
+
+    private static final String MODERN_LOADERS_IMPL = """
+            package demo;
+
+            public interface ModernLoadersImpl extends ModernLoadersSpec {
                 @Override
                 default String neko$name() { return "demo"; }
             }
@@ -138,7 +189,7 @@ class SpecCoverageProcessorTest {
                 source("demo.AllSpec", ALL_SPEC),
                 source("demo.PartialImpl", PARTIAL_IMPL));
         assertFalse(result.success());
-        assertTrue(result.errors().stream().anyMatch(e -> e.contains("未覆盖") && e.contains("neko$pong")),
+        assertTrue(result.errors().stream().anyMatch(e -> e.contains("does not override") && e.contains("neko$pong")),
                 () -> "expected coverage error for neko$pong, got: " + result.errors());
     }
 
@@ -151,94 +202,202 @@ class SpecCoverageProcessorTest {
         assertEquals(List.of(), result.errors());
     }
 
-    // ==================== Platform scope enforcement (-Anekojs.platform) ====================
+    // ==================== Dimension-based scope enforcement ====================
 
     @Test
-    void requiredSpecCoveredWithOptionCompiles() throws Exception {
-        CompileResult result = compile(List.of("-Anekojs.platform=nf26"),
-                source("demo.NfOnlySpec", NF_ONLY_SPEC),
-                source("demo.NfOnlyImpl", NF_ONLY_IMPL));
-        assertTrue(result.success(), () -> String.join("; ", result.errors()));
+    void defaultAvailabilityRequiredOnAnyFutureLoader() throws Exception {
+        CompileResult result = compile(List.of("-Anekojs.loader=quilt", "-Anekojs.mc=27.0"),
+                source("demo.AllSpec", ALL_SPEC));
+        assertFalse(result.success());
+        assertTrue(result.errors().stream().anyMatch(e ->
+                        e.contains("AllSpec") && e.contains("@PlatformAvailability(all)")
+                                && e.contains("[loader=quilt, mc=27.0]")),
+                () -> "expected scope error for future loader quilt, got: " + result.errors());
     }
 
     @Test
-    void nfOnlySpecNotRequiredOnCleanroom() throws Exception {
-        CompileResult result = compile(List.of("-Anekojs.platform=cr"),
-                source("demo.NfOnlySpec", NF_ONLY_SPEC));
+    void defaultAvailabilityPassesWhenCovered() throws Exception {
+        CompileResult result = compile(List.of("-Anekojs.loader=fabric", "-Anekojs.mc=26.2"),
+                source("demo.AllSpec", ALL_SPEC),
+                source("demo.FullImpl", FULL_IMPL));
         assertTrue(result.success(), () -> String.join("; ", result.errors()));
         assertEquals(List.of(), result.errors());
     }
 
     @Test
-    void nfOnlySpecRequiredOnNeoForge() throws Exception {
+    void neoforgeOnlySpecRequiredOnNeoForgeAndSkippedElsewhere() throws Exception {
+        CompileResult missingOnNeo = compile(List.of("-Anekojs.loader=neoforge", "-Anekojs.mc=26.1.2"),
+                source("demo.NeoForgeOnlySpec", NEOFORGE_ONLY_SPEC));
+        assertFalse(missingOnNeo.success());
+        assertTrue(missingOnNeo.errors().stream().anyMatch(e ->
+                        e.contains("NeoForgeOnlySpec") && e.contains("loaders=neoforge")
+                                && e.contains("[loader=neoforge, mc=26.1.2]")),
+                () -> "expected neoforge scope error, got: " + missingOnNeo.errors());
+
+        CompileResult coveredOnNeo = compile(List.of("-Anekojs.loader=neoforge", "-Anekojs.mc=26.1.2"),
+                source("demo.NeoForgeOnlySpec", NEOFORGE_ONLY_SPEC),
+                source("demo.NeoForgeOnlyImpl", NEOFORGE_ONLY_IMPL));
+        assertTrue(coveredOnNeo.success(), () -> String.join("; ", coveredOnNeo.errors()));
+
+        CompileResult skippedOnFabric = compile(List.of("-Anekojs.loader=fabric", "-Anekojs.mc=26.1.2"),
+                source("demo.NeoForgeOnlySpec", NEOFORGE_ONLY_SPEC));
+        assertTrue(skippedOnFabric.success(), () -> String.join("; ", skippedOnFabric.errors()));
+
+        CompileResult skippedOnCleanroom = compile(List.of("-Anekojs.loader=cleanroom", "-Anekojs.mc=1.12.2"),
+                source("demo.NeoForgeOnlySpec", NEOFORGE_ONLY_SPEC));
+        assertTrue(skippedOnCleanroom.success(), () -> String.join("; ", skippedOnCleanroom.errors()));
+    }
+
+    @Test
+    void multiLoaderSpecRequiredOnBothNeoForgeAndFabricAndSkippedOnCleanroom() throws Exception {
+        CompileResult missingOnNeo = compile(List.of("-Anekojs.loader=neoforge", "-Anekojs.mc=1.21.1"),
+                source("demo.ModernLoadersSpec", MODERN_LOADERS_SPEC));
+        assertFalse(missingOnNeo.success());
+        assertTrue(missingOnNeo.errors().stream().anyMatch(e ->
+                        e.contains("ModernLoadersSpec") && e.contains("loaders=fabric,neoforge")),
+                () -> "expected neoforge scope error, got: " + missingOnNeo.errors());
+
+        CompileResult missingOnFabric = compile(List.of("-Anekojs.loader=fabric", "-Anekojs.mc=26.1.2"),
+                source("demo.ModernLoadersSpec", MODERN_LOADERS_SPEC));
+        assertFalse(missingOnFabric.success());
+        assertTrue(missingOnFabric.errors().stream().anyMatch(e ->
+                        e.contains("ModernLoadersSpec") && e.contains("loaders=fabric,neoforge")
+                                && e.contains("[loader=fabric, mc=26.1.2]")),
+                () -> "expected fabric scope error, got: " + missingOnFabric.errors());
+
+        CompileResult coveredOnFabric = compile(List.of("-Anekojs.loader=fabric", "-Anekojs.mc=26.1.2"),
+                source("demo.ModernLoadersSpec", MODERN_LOADERS_SPEC),
+                source("demo.ModernLoadersImpl", MODERN_LOADERS_IMPL));
+        assertTrue(coveredOnFabric.success(), () -> String.join("; ", coveredOnFabric.errors()));
+
+        CompileResult skippedOnCleanroom = compile(List.of("-Anekojs.loader=cleanroom", "-Anekojs.mc=1.12.2"),
+                source("demo.ModernLoadersSpec", MODERN_LOADERS_SPEC));
+        assertTrue(skippedOnCleanroom.success(), () -> String.join("; ", skippedOnCleanroom.errors()));
+    }
+
+    @Test
+    void minMcEnforcedOnMatchingAndFutureVersionsOnly() throws Exception {
+        for (String matchingMc : List.of("26.1.2", "26.2", "27.0")) {
+            CompileResult result = compile(List.of("-Anekojs.loader=fabric", "-Anekojs.mc=" + matchingMc),
+                    source("demo.MinMc261Spec", MIN_MC_261_SPEC));
+            assertFalse(result.success(), "expected failure on mc=" + matchingMc);
+            assertTrue(result.errors().stream().anyMatch(e ->
+                            e.contains("MinMc261Spec") && e.contains("minMc=26.1")),
+                    () -> "expected minMc scope error on " + matchingMc + ", got: " + result.errors());
+        }
+
+        CompileResult skippedOn1211 = compile(List.of("-Anekojs.loader=neoforge", "-Anekojs.mc=1.21.1"),
+                source("demo.MinMc261Spec", MIN_MC_261_SPEC));
+        assertTrue(skippedOn1211.success(), () -> String.join("; ", skippedOn1211.errors()));
+    }
+
+    @Test
+    void maxMcEnforcedOnOlderAndExactVersionsOnly() throws Exception {
+        CompileResult requiredOn1211 = compile(List.of("-Anekojs.loader=neoforge", "-Anekojs.mc=1.21.1"),
+                source("demo.MaxMc1211Spec", MAX_MC_1211_SPEC));
+        assertFalse(requiredOn1211.success());
+        assertTrue(requiredOn1211.errors().stream().anyMatch(e ->
+                        e.contains("MaxMc1211Spec") && e.contains("maxMc=1.21.1")),
+                () -> "expected maxMc scope error on 1.21.1, got: " + requiredOn1211.errors());
+
+        CompileResult skippedOn2612 = compile(List.of("-Anekojs.loader=neoforge", "-Anekojs.mc=26.1.2"),
+                source("demo.MaxMc1211Spec", MAX_MC_1211_SPEC));
+        assertTrue(skippedOn2612.success(), () -> String.join("; ", skippedOn2612.errors()));
+    }
+
+    @Test
+    void combinedLoaderAndMinMcRequiresBothDimensionsToMatch() throws Exception {
+        CompileResult match = compile(List.of("-Anekojs.loader=neoforge", "-Anekojs.mc=26.1.2"),
+                source("demo.NeoForge261Spec", NEOFORGE_261_SPEC));
+        assertFalse(match.success());
+        assertTrue(match.errors().stream().anyMatch(e ->
+                        e.contains("NeoForge261Spec") && e.contains("loaders=neoforge;minMc=26.1")),
+                () -> "expected combined scope error, got: " + match.errors());
+
+        CompileResult wrongLoader = compile(List.of("-Anekojs.loader=fabric", "-Anekojs.mc=26.1.2"),
+                source("demo.NeoForge261Spec", NEOFORGE_261_SPEC));
+        assertTrue(wrongLoader.success(), () -> String.join("; ", wrongLoader.errors()));
+
+        CompileResult wrongMc = compile(List.of("-Anekojs.loader=neoforge", "-Anekojs.mc=1.21.1"),
+                source("demo.NeoForge261Spec", NEOFORGE_261_SPEC));
+        assertTrue(wrongMc.success(), () -> String.join("; ", wrongMc.errors()));
+    }
+
+    // ==================== Option and declaration validation ====================
+
+    @Test
+    void legacyPlatformOptionRejectedWithMigrationError() throws Exception {
         CompileResult result = compile(List.of("-Anekojs.platform=nf26"),
-                source("demo.NfOnlySpec", NF_ONLY_SPEC));
-        assertFalse(result.success());
-        assertTrue(result.errors().stream().anyMatch(e ->
-                        e.contains("NfOnlySpec") && e.contains("NF_ONLY") && e.contains("[nf26]")),
-                () -> "expected scope enforcement error, got: " + result.errors());
-    }
-
-    @Test
-    void nf26OnlySpecRequiredOnNf26() throws Exception {
-        CompileResult result = compile(List.of("-Anekojs.platform=nf26"),
-                source("demo.Nf26OnlySpec", NF26_ONLY_SPEC));
-        assertFalse(result.success());
-        assertTrue(result.errors().stream().anyMatch(e ->
-                        e.contains("Nf26OnlySpec") && e.contains("NF26_ONLY") && e.contains("[nf26]")),
-                () -> "expected scope enforcement error, got: " + result.errors());
-    }
-
-    @Test
-    void nf26OnlySpecNotRequiredOnNf121() throws Exception {
-        CompileResult result = compile(List.of("-Anekojs.platform=nf121"),
-                source("demo.Nf26OnlySpec", NF26_ONLY_SPEC));
-        assertTrue(result.success(), () -> String.join("; ", result.errors()));
-    }
-
-    @Test
-    void legacyNfPlatformValueIsRejectedWithMigrationHint() throws Exception {
-        CompileResult result = compile(List.of("-Anekojs.platform=nf"),
                 source("demo.Plain", PLAIN));
         assertFalse(result.success());
-        assertTrue(result.errors().stream().anyMatch(e -> e.contains("已废弃")),
-                () -> "expected legacy-value migration error, got: " + result.errors());
+        assertTrue(result.errors().stream().anyMatch(e ->
+                        e.contains("-Anekojs.platform") && e.contains("-Anekojs.loader") && e.contains("-Anekojs.mc")),
+                () -> "expected migration error for legacy option, got: " + result.errors());
     }
 
     @Test
-    void allScopeRequiredOnCleanroomToo() throws Exception {
-        CompileResult result = compile(List.of("-Anekojs.platform=cr"),
-                source("demo.AllSpec", ALL_SPEC));
+    void blankLoaderOptionRejected() throws Exception {
+        CompileResult result = compile(List.of("-Anekojs.loader="),
+                source("demo.Plain", PLAIN));
+        assertFalse(result.success());
+        assertTrue(result.errors().stream().anyMatch(e -> e.contains("-Anekojs.loader")),
+                () -> "expected blank loader error, got: " + result.errors());
+    }
+
+    @Test
+    void mcOptionWithoutLoaderOptionRejected() throws Exception {
+        CompileResult result = compile(List.of("-Anekojs.mc=26.1.2"),
+                source("demo.Plain", PLAIN));
         assertFalse(result.success());
         assertTrue(result.errors().stream().anyMatch(e ->
-                        e.contains("AllSpec") && e.contains("ALL") && e.contains("[cr]")),
-                () -> "expected scope enforcement error, got: " + result.errors());
+                        e.contains("-Anekojs.mc") && e.contains("-Anekojs.loader")),
+                () -> "expected missing loader error, got: " + result.errors());
     }
 
     @Test
-    void withoutOptionScopeIsNotEnforced() throws Exception {
+    void invalidMcOptionRejected() throws Exception {
+        CompileResult result = compile(List.of("-Anekojs.loader=neoforge", "-Anekojs.mc=not-a-version"),
+                source("demo.Plain", PLAIN));
+        assertFalse(result.success());
+        assertTrue(result.errors().stream().anyMatch(e -> e.contains("Invalid -Anekojs.mc")),
+                () -> "expected invalid mc option error, got: " + result.errors());
+    }
+
+    @Test
+    void versionBoundedSpecWithoutMcOptionFailsWithClearError() throws Exception {
+        CompileResult result = compile(List.of("-Anekojs.loader=neoforge"),
+                source("demo.MinMc261Spec", MIN_MC_261_SPEC));
+        assertFalse(result.success());
+        assertTrue(result.errors().stream().anyMatch(e ->
+                        e.contains("MinMc261Spec") && e.contains("-Anekojs.mc")),
+                () -> "expected missing -Anekojs.mc error for version-bounded spec, got: " + result.errors());
+    }
+
+    @Test
+    void invalidSpecVersionRangeReportsCompileError() throws Exception {
+        CompileResult result = compile(List.of("-Anekojs.loader=neoforge", "-Anekojs.mc=26.1.2"),
+                source("demo.InvalidBoundsSpec", INVALID_BOUNDS_SPEC));
+        assertFalse(result.success());
+        assertTrue(result.errors().stream().anyMatch(e ->
+                        e.contains("InvalidBoundsSpec") && e.contains("greater than maxMc")),
+                () -> "expected invalid spec range error, got: " + result.errors());
+    }
+
+    @Test
+    void withoutOptionsScopeIsNotEnforced() throws Exception {
         CompileResult result = compile(List.of(),
-                source("demo.NfOnlySpec", NF_ONLY_SPEC));
+                source("demo.NeoForgeOnlySpec", NEOFORGE_ONLY_SPEC));
         assertTrue(result.success(), () -> String.join("; ", result.errors()));
-    }
-
-    @Test
-    void invalidPlatformOptionValueFails() throws Exception {
-        CompileResult result = compile(List.of("-Anekojs.platform=fabric"),
-                source("demo.Plain", PLAIN));
-        assertFalse(result.success());
-        assertTrue(result.errors().stream().anyMatch(e -> e.contains("非法")),
-                () -> "expected invalid-option error, got: " + result.errors());
     }
 
     // ==================== Graceful fallback when there are no specs ====================
 
     @Test
     void noSpecsWithOptionWarnsAndSkips() throws Exception {
-        CompileResult result = compile(List.of("-Anekojs.platform=nf26"),
+        CompileResult result = compile(List.of("-Anekojs.loader=neoforge", "-Anekojs.mc=26.1.2"),
                 source("demo.Plain", PLAIN));
         assertTrue(result.success(), () -> String.join("; ", result.errors()));
-        assertTrue(result.warnings().stream().anyMatch(w -> w.contains("跳过范围校验")),
+        assertTrue(result.warnings().stream().anyMatch(w -> w.contains("skipping scope check")),
                 () -> "expected skip warning, got: " + result.warnings());
     }
 
@@ -254,12 +413,10 @@ class SpecCoverageProcessorTest {
 
     private record CompileResult(boolean success, List<String> errors, List<String> warnings) {}
 
-    /**
-     * Compiles the given sources with the processor enabled ({@code -proc:only}).
-     * Sources only depend on java.lang plus the source-defined annotation, so the
-     * inner classpath is deliberately minimal (test classes only) to keep ambient
-     * classpath entries (e.g. common-api's real specs) out of scope discovery.
-     */
+    /// Compiles the given sources with the processor enabled (`-proc:only`).
+    /// Sources only depend on `java.lang` plus the source-defined annotation, so the inner
+    /// classpath is deliberately minimal (test classes only) to keep ambient classpath entries
+    /// (such as `:common`'s real specs) out of scope discovery.
     private static CompileResult compile(List<String> extraOptions, JavaFileObject... units) throws Exception {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         assertNotNull(compiler, "system java compiler unavailable — run tests on a JDK, not a JRE");
@@ -295,14 +452,14 @@ class SpecCoverageProcessorTest {
         };
     }
 
-    /** Processor classes + common-api (the real annotation class the processor links against). */
+    /// Processor classes + `:common` (the real annotation and matcher classes the processor links against).
     private static String processorPath() throws URISyntaxException {
         return classpathEntryOf(SpecCoverageProcessor.class)
                 + File.pathSeparator
                 + classpathEntryOf(com.tkisor.nekojs.api.spec.PlatformAvailability.class);
     }
 
-    /** Resolves a runtime code-source location without relying on java.class.path (pathing jars). */
+    /// Resolves a runtime code-source location without relying on `java.class.path` (pathing jars).
     private static String classpathEntryOf(Class<?> type) throws URISyntaxException {
         return new File(type.getProtectionDomain().getCodeSource().getLocation().toURI()).getAbsolutePath();
     }

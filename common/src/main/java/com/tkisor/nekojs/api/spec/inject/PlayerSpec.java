@@ -4,40 +4,35 @@ import com.tkisor.nekojs.api.annotation.RemapByPrefix;
 import com.tkisor.nekojs.api.spec.PlatformAvailability;
 import com.tkisor.nekojs.api.stage.StageHandle;
 
-/**
- * Cross-platform extension specification for Player.
- *
- * <p>Each platform's {@code PlayerExtension} must {@code extends PlayerSpec} and override each
- * {@code neko$} method with its own {@code default} implementation. The {@code default} bodies in
- * this interface throw {@link UnsupportedOperationException}, so an extension that misses a method
- * fails at runtime, and {@code SpecCoverageProcessor} reports it at compile time.
- *
- * <p><b>Semantics that must not change:</b>
- * <ul>
- *   <li>{@link #neko$addXpLevels(int)} adds levels, not experience points.
- *       NF implements {@code giveExperienceLevels}, CR implements {@code addExperienceLevel}.
- *   <li>{@link #neko$addXpPoints(int)} adds experience points, not levels.
- *       NF implements {@code giveExperiencePoints}, CR implements {@code addExperience}.
- * </ul>
- * There is no combined {@code neko$addXp(int)} because the name means different things on the two
- * platforms (NF = Levels, CR = Points).
- *
- * <p><b>Excluded methods:</b> the following are <b>not</b> in this spec because their zero-argument
- * names collide with native {@code Player} methods; Graal cannot dispatch such a call and throws
- * "Multiple applicable overloads":
- * <ul>
- *   <li>{@code isCreative()}: both platforms already have a native zero-argument
- *       {@code isCreative()} with the same behavior, so JS calls that directly.
- *   <li>{@code sendMessage(Object)}: CR has a native {@code sendMessage(ITextComponent)},
- *       which collides at zero arguments.
- * </ul>
- *
- * <p><b>Parameter types:</b> {@code give(Object)} takes the platform-native ItemStack and Graal
- * converts it on the JS side. The spec names no MC types to stay within the common-api
- * constraints.
- */
+/// Cross-platform extension specification for `Player`, required on every loader and Minecraft
+/// version.
+///
+/// Each platform's `PlayerExtension` must `extends PlayerSpec` and override each `neko$` method
+/// with its own `default` implementation. The `default` bodies in this interface throw
+/// [UnsupportedOperationException], so an extension that misses a method fails at runtime, and
+/// `SpecCoverageProcessor` reports it at compile time.
+///
+/// **Semantics that must not change:**
+/// - [#neko$addXpLevels(int)] adds levels, not experience points. NeoForge/Fabric implement
+///   `giveExperienceLevels`, Cleanroom implements `addExperienceLevel`.
+/// - [#neko$addXpPoints(int)] adds experience points, not levels. NeoForge/Fabric implement
+///   `giveExperiencePoints`, Cleanroom implements `addExperience`.
+///
+/// There is no combined `neko$addXp(int)` because the name means different things across versions
+/// (modern = Levels, Cleanroom = Points).
+///
+/// **Excluded methods:** the following are **not** in this spec because their zero-argument names
+/// collide with native `Player` methods; Graal cannot dispatch such a call and throws "Multiple
+/// applicable overloads":
+/// - `isCreative()`: platforms already have a native zero-argument `isCreative()` with the same
+///   behavior, so JS calls that directly.
+/// - `sendMessage(Object)`: Cleanroom has a native `sendMessage(ITextComponent)`, which collides at
+///   zero arguments.
+///
+/// **Parameter types:** `give(Object)` takes the platform-native `ItemStack` and Graal converts it
+/// on the JS side. The spec names no MC types to stay within the `common` constraints.
 @RemapByPrefix("neko$")
-@PlatformAvailability(PlatformAvailability.Scope.ALL)
+@PlatformAvailability
 public interface PlayerSpec {
 
     /** Returns whether this player is a server operator. */

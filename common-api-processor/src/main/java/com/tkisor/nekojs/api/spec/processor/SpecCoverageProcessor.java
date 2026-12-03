@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.api.spec.processor;
 
 import com.tkisor.nekojs.api.spec.PlatformAvailability;
+import com.tkisor.nekojs.api.spec.PlatformAvailabilityMatcher;
 
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Messager;
@@ -29,56 +30,66 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/**
- * Compile-time processor that checks that each platform Extension interface really covers every
- * {@code neko$} method of the Spec interfaces it extends.
- *
- * <p>How it works: it scans every interface declared in the compilation unit. For each interface
- * that directly or indirectly extends a Spec interface (an interface annotated with
- * {@code @PlatformAvailability}), it checks whether each {@code neko$} method of the Spec is
- * <b>declared by that interface itself</b> rather than inherited from the sentinel default.
- *
- * <p>Missing coverage becomes a compile ERROR (a red line in the IDE).
- *
- * <p><b>Platform scope enforcement (optional)</b>: when the compiler receives
- * {@code -Anekojs.platform=<nf26|nf121|cr>}, the processor also checks the
- * {@link PlatformAvailability.Scope} semantics: if the scope requires the current platform to
- * implement a spec but no non-Spec interface in this compilation <b>directly extends</b> that spec,
- * it reports a compile ERROR. Without the option it only checks method coverage; when no spec
- * interface exists at all, the processor skips silently.
- */
+/// Compile-time processor that checks that each platform Extension interface covers every
+/// `neko$` method of the Spec interfaces it extends.
+///
+/// How it works: it scans every interface declared in the compilation unit. For each interface
+/// that directly or indirectly extends a Spec interface (an interface annotated with
+/// `@PlatformAvailability`), it checks whether each `neko$` method of the Spec is
+/// **declared by that interface itself** rather than inherited from the sentinel default.
+///
+/// Missing coverage becomes a compile ERROR.
+///
+/// **Platform scope enforcement (optional)**: when the compiler receives
+/// `-Anekojs.loader=<loader>` (and optionally `-Anekojs.mc=<mcVersion>`), the processor evaluates
+/// each spec's [PlatformAvailability] dimensions (`loaders`, `minMc`, `maxMc`) through
+/// [PlatformAvailabilityMatcher]. If the spec applies to the target loader and Minecraft version
+/// but no non-Spec interface in this compilation **directly extends** that spec, it reports a
+/// compile ERROR. Without `-Anekojs.loader` it only checks method coverage; when no spec interface
+/// exists at all, it skips silently (or warns when target options were passed).
 @SupportedAnnotationTypes("*")
-@SupportedOptions(SpecCoverageProcessor.PLATFORM_OPTION)
+@SupportedOptions({
+    SpecCoverageProcessor.LOADER_OPTION,
+    SpecCoverageProcessor.MC_OPTION,
+    SpecCoverageProcessor.LEGACY_PLATFORM_OPTION
+})
 public class SpecCoverageProcessor extends AbstractProcessor {
 
-    /** Compile option name for the target platform (nf26 / nf121 / cr). */
-    static final String PLATFORM_OPTION = "nekojs.platform";
+    /// Compile option name for the target loader ID (for example `neoforge`, `fabric`, `cleanroom`).
+    static final String LOADER_OPTION = "nekojs.loader";
 
-    /** Packages that hold the spec interfaces; they are scanned to enumerate every spec, including
-    the ones that exist only on the classpath. */
+    /// Compile option name for the target Minecraft version (for example `1.21.1`, `26.1.2`, `26.2`).
+    static final String MC_OPTION = "nekojs.mc";
+
+    /// Legacy compile option recognized solely to emit a fail-fast migration error.
+    static final String LEGACY_PLATFORM_OPTION = "nekojs.platform";
+
+    /// Packages that hold the spec interfaces; they are scanned to enumerate every spec, including
+    /// the ones that exist only on the classpath.
     private static final String[] SPEC_PACKAGES = {
         "com.tkisor.nekojs.api.spec",
         "com.tkisor.nekojs.api.spec.inject"
     };
 
-    /** Platform scope checks only care about the nekojs interface hierarchy; other packages such as
-    net.minecraft.* can never be part of a spec chain. */
+    /// Platform scope checks only care about the nekojs interface hierarchy; other packages such as
+    /// `net.minecraft.*` can never be part of a spec chain.
     private static final String NEKOJS_PACKAGE_PREFIX = "com.tkisor.nekojs.";
 
     private Types types;
     private Elements elements;
     private Messager messager;
 
-    /** Parsed target platform ("nf26" / "nf121" / "cr"); null means the option was absent or its
-    value was invalid (an invalid value is already reported as an error). */
-    private String platform;
-    /** Ensures -Anekojs.platform is parsed and validated once, in the first round. */
-    private boolean platformOptionResolved;
-    /** Ensures classpath spec packages are scanned once. */
+    /// Normalized target loader ID; `null` means scope checking is disabled or option validation failed.
+    private String targetLoader;
+    /// Trimmed target Minecraft version; `null` if `-Anekojs.mc` was omitted.
+    private String targetMc;
+    /// Ensures target options are parsed and validated once, in the first round.
+    private boolean targetOptionsResolved;
+    /// Ensures classpath spec packages are scanned once.
     private boolean packageSpecsCollected;
-    /** Specs accumulated across all rounds, keyed by qualified name. */
+    /// Specs accumulated across all rounds, keyed by qualified name.
     private final Map<String, TypeElement> allSpecs = new LinkedHashMap<>();
-    /** Qualified names of specs directly extended by non-Spec interfaces across all rounds. */
+    /// Qualified names of specs directly extended by non-Spec interfaces across all rounds.
     private final Set<String> coveredSpecs = new HashSet<>();
 
     @Override
@@ -89,8 +100,8 @@ public class SpecCoverageProcessor extends AbstractProcessor {
         this.messager = env.getMessager();
     }
 
-    /** Does not pin a version: follows the latest SourceVersion of the running compiler, so new JDKs
-    do not report outdated warnings. */
+    /// Follows the latest `SourceVersion` of the running compiler so newer JDKs do not report
+    /// outdated source-version warnings.
     @Override
     public SourceVersion getSupportedSourceVersion() {
         return SourceVersion.latestSupported();
@@ -98,19 +109,19 @@ public class SpecCoverageProcessor extends AbstractProcessor {
 
     @Override
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
-        if (!platformOptionResolved) {
-            platformOptionResolved = true;
-            resolvePlatformOption();
+        if (!targetOptionsResolved) {
+            targetOptionsResolved = true;
+            resolveTargetOptions();
         }
 
         if (round.processingOver()) {
-            if (platform != null) {
+            if (targetLoader != null) {
                 finalizePlatformScope();
             }
             return false;
         }
 
-        if (platform != null) {
+        if (targetLoader != null) {
             collectPlatformScopeRound(round);
         }
 
@@ -120,36 +131,54 @@ public class SpecCoverageProcessor extends AbstractProcessor {
         return false;
     }
 
-    /**
-     * Parses the -Anekojs.platform option; an invalid or missing-value option is reported as an
-     * ERROR (fail fast, so a typo cannot silently disable the check).
-     */
-    private void resolvePlatformOption() {
+    /// Parses `-Anekojs.loader` and `-Anekojs.mc`; invalid or legacy options emit a fail-fast
+    /// compile ERROR so a misconfiguration cannot silently disable enforcement.
+    private void resolveTargetOptions() {
         Map<String, String> options = processingEnv.getOptions();
-        if (!options.containsKey(PLATFORM_OPTION)) return; // Platform scope checking is not enabled.
-        String raw = options.get(PLATFORM_OPTION);
-        if (raw == null) {
+        if (options.containsKey(LEGACY_PLATFORM_OPTION)) {
             messager.printMessage(Diagnostic.Kind.ERROR,
-                "-A" + PLATFORM_OPTION + " 缺少平台值：只支持 nf26（NeoForge 26.x）/ nf121（1.21.1）/ cr（Cleanroom）");
+                "-A" + LEGACY_PLATFORM_OPTION + " was replaced by -A" + LOADER_OPTION
+                + "=<loader> and -A" + MC_OPTION + "=<mcVersion> (for example -A"
+                + LOADER_OPTION + "=neoforge -A" + MC_OPTION + "=26.1.2)");
             return;
         }
-        String value = raw.trim().toLowerCase(Locale.ROOT);
-        if ("nf26".equals(value) || "nf121".equals(value) || "cr".equals(value)) {
-            platform = value;
-        } else if ("nf".equals(value)) {
-            // "nf" cannot tell 26.x from 1.21.1, so fail fast and force the caller to name the platform.
-            messager.printMessage(Diagnostic.Kind.ERROR,
-                "-A" + PLATFORM_OPTION + "=nf 已废弃：请按平台传 nf26（NeoForge 26.x）/ nf121（1.21.1）/ cr（Cleanroom）");
-        } else {
-            messager.printMessage(Diagnostic.Kind.ERROR,
-                "-A" + PLATFORM_OPTION + "='" + raw + "' 非法：只支持 nf26（NeoForge 26.x）/ nf121（1.21.1）/ cr（Cleanroom）");
+
+        boolean hasLoader = options.containsKey(LOADER_OPTION);
+        boolean hasMc = options.containsKey(MC_OPTION);
+        if (!hasLoader && !hasMc) {
+            return; // Platform scope checking is not enabled.
         }
+        if (!hasLoader) {
+            messager.printMessage(Diagnostic.Kind.ERROR,
+                "-A" + MC_OPTION + " requires -A" + LOADER_OPTION + "=<loader>");
+            return;
+        }
+
+        String rawLoader = options.get(LOADER_OPTION);
+        if (rawLoader == null || rawLoader.isBlank()) {
+            messager.printMessage(Diagnostic.Kind.ERROR,
+                "-A" + LOADER_OPTION + " requires a non-blank loader name");
+            return;
+        }
+
+        String normalizedMc = null;
+        if (hasMc) {
+            String rawMc = options.get(MC_OPTION);
+            if (rawMc == null || rawMc.isBlank() || !PlatformAvailabilityMatcher.isValidVersion(rawMc)) {
+                messager.printMessage(Diagnostic.Kind.ERROR,
+                    "Invalid -A" + MC_OPTION + "='" + rawMc
+                    + "': expected a dot-separated numeric Minecraft version (for example 1.21.1, 26.1.2, or 26.2)");
+                return;
+            }
+            normalizedMc = rawMc.trim();
+        }
+
+        targetLoader = rawLoader.trim().toLowerCase(Locale.ROOT);
+        targetMc = normalizedMc;
     }
 
-    /**
-     * Collects spec interfaces and direct non-Spec implementations from the current round so
-     * types generated in Round 2+ are included before final scope verification.
-     */
+    /// Collects spec interfaces and direct non-Spec implementations from the current round so
+    /// types generated in Round 2+ are included before final scope verification.
     private void collectPlatformScopeRound(RoundEnvironment round) {
         if (!packageSpecsCollected) {
             packageSpecsCollected = true;
@@ -170,31 +199,87 @@ public class SpecCoverageProcessor extends AbstractProcessor {
         }
     }
 
-    /**
-     * Enforces platform scope once all processing rounds have completed: enumerates every spec
-     * interface and uses its scope to decide which ones this platform must implement.
-     */
+    /// Enforces platform availability once all processing rounds have completed: enumerates every
+    /// spec interface and evaluates its [PlatformAvailability] against the target loader and
+    /// Minecraft version.
     private void finalizePlatformScope() {
         if (allSpecs.isEmpty()) {
             messager.printMessage(Diagnostic.Kind.WARNING,
-                "已启用平台范围校验（-A" + PLATFORM_OPTION + "=" + platform
-                + "），但未发现任何 @PlatformAvailability spec 接口，跳过范围校验");
+                "Platform scope check enabled ([" + targetDescription()
+                + "]), but no @PlatformAvailability spec interfaces were found; skipping scope check");
             return;
         }
 
         for (TypeElement spec : allSpecs.values()) {
-            PlatformAvailability.Scope scope = scopeOf(spec);
-            if (!isRequiredOn(scope)) continue;
-            if (coveredSpecs.contains(spec.getQualifiedName().toString())) continue;
+            PlatformAvailability availability = spec.getAnnotation(PlatformAvailability.class);
+            if (!validateSpecAvailability(spec, availability)) {
+                continue;
+            }
+            if (PlatformAvailabilityMatcher.hasVersionBounds(availability) && targetMc == null) {
+                messager.printMessage(Diagnostic.Kind.ERROR,
+                    spec.getQualifiedName() + " declares version-bounded @PlatformAvailability("
+                    + PlatformAvailabilityMatcher.describe(availability)
+                    + "), which requires -A" + MC_OPTION + "=<mcVersion> to evaluate against target ["
+                    + targetDescription() + "]",
+                    spec);
+                continue;
+            }
+            if (!PlatformAvailabilityMatcher.matches(availability, targetLoader, targetMc)) {
+                continue;
+            }
+            if (coveredSpecs.contains(spec.getQualifiedName().toString())) {
+                continue;
+            }
             messager.printMessage(Diagnostic.Kind.ERROR,
-                spec.getQualifiedName() + " 声明 scope=" + scope
-                + "，要求平台 [" + platform + "] 实现，但本次编译没有任何非 Spec 接口直接 extends 它",
+                spec.getQualifiedName() + " declares @PlatformAvailability("
+                + PlatformAvailabilityMatcher.describe(availability)
+                + "), which requires target [" + targetDescription()
+                + "] to implement it, but no non-Spec interface in this compilation directly extends it",
                 spec);
         }
     }
 
-    /** Enumerates every spec interface in the spec packages, including the ones that exist only on the
-    classpath or in the common-api jar. */
+    /// Validates `minMc` / `maxMc` declared on a spec interface and emits a compile ERROR on the
+    /// spec element instead of failing the compiler with an unchecked exception.
+    private boolean validateSpecAvailability(TypeElement spec, PlatformAvailability availability) {
+        String minMc = availability.minMc();
+        String maxMc = availability.maxMc();
+        boolean hasMin = minMc != null && !minMc.isBlank();
+        boolean hasMax = maxMc != null && !maxMc.isBlank();
+        boolean valid = true;
+
+        if (hasMin && !PlatformAvailabilityMatcher.isValidVersion(minMc)) {
+            messager.printMessage(Diagnostic.Kind.ERROR,
+                spec.getQualifiedName() + " declares invalid @PlatformAvailability minMc='" + minMc
+                + "': expected a dot-separated numeric Minecraft version",
+                spec);
+            valid = false;
+        }
+        if (hasMax && !PlatformAvailabilityMatcher.isValidVersion(maxMc)) {
+            messager.printMessage(Diagnostic.Kind.ERROR,
+                spec.getQualifiedName() + " declares invalid @PlatformAvailability maxMc='" + maxMc
+                + "': expected a dot-separated numeric Minecraft version",
+                spec);
+            valid = false;
+        }
+        if (valid && hasMin && hasMax && PlatformAvailabilityMatcher.compareVersions(minMc, maxMc) > 0) {
+            messager.printMessage(Diagnostic.Kind.ERROR,
+                spec.getQualifiedName() + " declares invalid @PlatformAvailability range: minMc='"
+                + minMc.trim() + "' is greater than maxMc='" + maxMc.trim() + "'",
+                spec);
+            valid = false;
+        }
+        return valid;
+    }
+
+    private String targetDescription() {
+        return targetMc != null
+            ? "loader=" + targetLoader + ", mc=" + targetMc
+            : "loader=" + targetLoader;
+    }
+
+    /// Enumerates every spec interface in the spec packages, including the ones that exist only on
+    /// the classpath or in the common jar.
     private void collectSpecsFromPackages(Map<String, TypeElement> specs) {
         for (String packageName : SPEC_PACKAGES) {
             PackageElement pkg = elements.getPackageElement(packageName);
@@ -209,8 +294,8 @@ public class SpecCoverageProcessor extends AbstractProcessor {
         }
     }
 
-    /** Fallback: finds more specs in the parent-interface closure of the compilation unit interfaces.
-    It only descends into nekojs packages, so Minecraft types are never expanded. */
+    /// Fallback: finds more specs in the parent-interface closure of the compilation unit
+    /// interfaces. It only descends into nekojs packages, so Minecraft types are never expanded.
     private void collectSpecsFromRoots(RoundEnvironment round, Map<String, TypeElement> specs) {
         Set<String> visited = new HashSet<>();
         for (Element root : round.getRootElements()) {
@@ -232,7 +317,7 @@ public class SpecCoverageProcessor extends AbstractProcessor {
         }
     }
 
-    /** Visits an interface element and recursively visits any nested interfaces inside a type. */
+    /// Visits an interface element and recursively visits any nested interfaces inside a type.
     private void visitInterfaces(Element element, Consumer<TypeElement> visitor) {
         if (!(element instanceof TypeElement type)) return;
         if (type.getKind().isInterface()) {
@@ -245,23 +330,8 @@ public class SpecCoverageProcessor extends AbstractProcessor {
         }
     }
 
-    /** Reads the scope of a spec (all collected specs carry {@code @PlatformAvailability}). */
-    private PlatformAvailability.Scope scopeOf(TypeElement spec) {
-        return spec.getAnnotation(PlatformAvailability.class).value();
-    }
-
-    /** Scope meaning: ALL = every platform; NF_ONLY = nf only; CR_ONLY = cr only. */
-    private boolean isRequiredOn(PlatformAvailability.Scope scope) {
-        return scope == PlatformAvailability.Scope.ALL
-            || (scope == PlatformAvailability.Scope.NF_ONLY && ("nf26".equals(platform) || "nf121".equals(platform)))
-            || (scope == PlatformAvailability.Scope.NF26_ONLY && "nf26".equals(platform))
-            || (scope == PlatformAvailability.Scope.CR_ONLY && "cr".equals(platform));
-    }
-
-    /**
-     * Checks whether a non-Spec interface directly or indirectly extends any Spec interface; if it
-     * does, verifies that it covers every {@code neko$} method of those Specs.
-     */
+    /// Checks whether a non-Spec interface directly or indirectly extends any Spec interface; if it
+    /// does, verifies that it covers every `neko$` method of those Specs.
     private void checkSpecCoverage(TypeElement implInterface) {
         if (isSpec(implInterface)) return;
 
@@ -282,16 +352,16 @@ public class SpecCoverageProcessor extends AbstractProcessor {
                 // Recursive check: did implInterface declare it, or did one of its non-Spec parent interfaces?
                 if (!isCovered(implInterface, implInterface, specMethod, new HashSet<>())) {
                     messager.printMessage(Diagnostic.Kind.ERROR,
-                        implInterface.getQualifiedName() + " 未覆盖 " +
+                        implInterface.getQualifiedName() + " does not override " +
                         specInterface.getQualifiedName() + "." + name +
-                        " —— Spec 方法必须被平台实现覆盖（不能继承哨兵 default）",
+                        " — Spec methods must be overridden by the platform implementation (cannot inherit the sentinel default)",
                         implInterface);
                 }
             }
         }
     }
 
-    /** Collects all Spec interfaces in the transitive superinterface hierarchy of {@code iface}. */
+    /// Collects all Spec interfaces in the transitive superinterface hierarchy of `iface`.
     private void collectAncestorSpecs(TypeElement iface, Map<String, TypeElement> specs, Set<String> visited) {
         for (TypeMirror superType : iface.getInterfaces()) {
             Element superElem = types.asElement(superType);
@@ -304,14 +374,12 @@ public class SpecCoverageProcessor extends AbstractProcessor {
         }
     }
 
-    /**
-     * Recursively checks whether implInterface or its chain of non-Spec parent interfaces declares a
-     * method with the same name and signature as specMethod.
-     *
-     * <p>The key rule: a default method of the Spec interface itself (the sentinel) does not count
-     * as coverage. Only a non-static, non-private method with the same name and signature declared
-     * by a <b>non-Spec</b> interface counts.
-     */
+    /// Recursively checks whether `implInterface` or its chain of non-Spec parent interfaces
+    /// declares a method with the same name and signature as `specMethod`.
+    ///
+    /// A sentinel default on the Spec interface itself does not count as coverage. Only a
+    /// non-static, non-private method with the same name and signature declared by a **non-Spec**
+    /// interface counts.
     private boolean isCovered(TypeElement rootImpl, TypeElement iface, ExecutableElement specMethod, Set<String> visited) {
         if (!visited.add(iface.getQualifiedName().toString())) {
             return false;
@@ -345,10 +413,8 @@ public class SpecCoverageProcessor extends AbstractProcessor {
         return false;
     }
 
-    /**
-     * A sentinel default on the Spec interface does not count as coverage; checks its non-Spec
-     * parent interfaces recursively.
-     */
+    /// A sentinel default on the Spec interface does not count as coverage; checks its non-Spec
+    /// parent interfaces recursively.
     private boolean checkNonSpecParents(TypeElement rootImpl, TypeElement specIface, ExecutableElement specMethod, Set<String> visited) {
         for (TypeMirror parentType : specIface.getInterfaces()) {
             Element parentElem = types.asElement(parentType);
@@ -361,18 +427,13 @@ public class SpecCoverageProcessor extends AbstractProcessor {
         return false;
     }
 
-    /**
-     * Tells whether an interface is a Spec interface, that is, one annotated with
-     * @PlatformAvailability.
-     */
+    /// Returns whether an interface is a Spec interface (annotated with `@PlatformAvailability`).
     private boolean isSpec(TypeElement iface) {
         return iface.getAnnotation(PlatformAvailability.class) != null;
     }
 
-    /**
-     * Matches signatures in the context of {@code rootImpl}, supporting generic substitution and
-     * raw/erased overrides via {@link Types#isSubsignature}.
-     */
+    /// Matches signatures in the context of `rootImpl`, supporting generic substitution and
+    /// raw/erased overrides via [Types#isSubsignature].
     private boolean sameSignature(TypeElement rootImpl, ExecutableElement a, ExecutableElement b) {
         ExecutableType typeA = resolveExecutableType(rootImpl, a);
         ExecutableType typeB = resolveExecutableType(rootImpl, b);
