@@ -1,159 +1,87 @@
-# NekoJS coding conventions
+# NekoJS coding guide
 
-Read this before modifying code, together with [AGENTS.md](../../AGENTS.md). The entry file defines scope, language, and architecture constraints; this document gives implementation and verification details.
+Project-specific conventions, runtime invariants, error codes, and verification commands. See [AGENTS.md](../../AGENTS.md) for repo layout and top-level boundaries.
 
-## Scope and collaboration
+## Key terms
 
-- Identify the requested behavior, affected consumers, and acceptance criteria. Trace the relevant entry points, callers, state owners, and tests far enough to understand the change; a local fix does not require a repository-wide audit.
-- Keep each change focused on one goal. Necessary related edits belong together, including affected node implementations and declarations; unrelated cleanup belongs in a separate task.
-- Before parallel work, identify the person responsible for each change and its affected files. Use separate branches/worktrees for independent implementation and agree who edits overlapping files; isolation alone does not resolve semantic conflicts.
-- Preserve unrelated working changes. Inspect and understand a conflicting edit before integrating it; do not reset or overwrite another contributor's work to obtain a clean diff.
-- When a module, dependency direction, public contract, or lifecycle owner changes, explain the reason and affected consumers in the change description. Routine implementation choices need no separate design document.
+Only the terms people commonly mix up:
 
-## Design and code style
+- **Plugin Hook vs. Script Event**: a **Plugin Hook** is a Java method on `NekoJSPlugin` (wrapping an Extension Point or lifecycle callback); a **Script Event** is a JS callback registered on an Event Group (`ServerEvents.xxx(event => {})`).
+- **Extension Point vs. Contributor**: an **Extension Point** collects one kind of plugin contribution (e.g. bindings, events, recipe schemas); a **Contributor** is the interface a plugin implements to supply items to that point.
+- **`global` vs. `shared` vs. `globalThis`**: `global` is in-memory state shared across scripts of one `ScriptType` (`STARTUP`, `SERVER`, `CLIENT`, `TEST`); `shared` is in-memory state shared across `ScriptType`s in one runtime. Neither is JS `globalThis`, and neither is persisted to saves or synced over the network.
 
-- Look for a suitable existing implementation or pattern first. Then consider the standard library and already-installed dependencies. A new helper should remove actual repetition or own a coherent rule; place it with the behavior it serves.
-- Fix the cause at the narrowest shared owner. Check all callers of a changed contract and all affected platform implementations; avoid patching only the reported path when sibling paths share the defect.
-- Add an interface, factory, strategy, wrapper, or configuration option only for a current consumer, real variation, or useful test seam. Keep lifecycle and ordering complexity inside the responsible module instead of making every caller repeat it.
-- Keep public surface area and visibility as small as the actual consumers require. Test through observable behavior; widening a production interface only to inspect private state needs a better design.
-- Use the vocabulary in [CONTEXT.md](../../CONTEXT.md). Name types and operations for their domain purpose; avoid a growing generic `Manager`, `Helper`, or `Utils` container for unrelated responsibilities.
-- Follow the configured formatter and nearby style where they respect current rules. Prefer explicit control flow and names that explain state; avoid clever expression chains and broad reformatting. Split by responsibility, not an arbitrary line-count target.
-- Use precise types in host internals. Keep dynamic values and conversions at script/platform interoperability boundaries; validate assumptions there rather than spreading unchecked casts and nullable fallbacks through callers.
-- New dependencies need a concrete capability the current stack cannot reasonably supply. Record platform/JDK compatibility, packaging or relocation impact, license, and size where relevant. Keep dependency and build changes within the task.
-- On tick, render, callback, and reload paths, avoid adding blocking I/O, unbounded work, or unnecessary allocation. Performance changes should have a reproducible measurement; introduce caching only with a clear owner, invalidation rule, and demonstrated need.
+## Script API
 
-## Script API conventions
+Keep existing public names and overloads backwards-compatible unless a breaking migration is planned (document migrations in the wiki, not in runtime error messages).
 
-Use these conventions when designing or changing script-facing APIs, declarations, examples, and scripts. Keep existing public names and overloads unless the requested change includes their migration.
+- **Event groups** (example: [ServerEvents.java](../../src/main/java/com/tkisor/nekojs/bindings/event/ServerEvents.java); Java plugin publication, `@ScriptOutput`, and compiler/preflight hooks: [plugins.md](plugins.md)):
+  - Scripts subscribe via `EventGroupName.eventName(event => {})` (lower camel case), with required selectors before the callback. Put event-specific data/actions on `event` and general helpers on a Binding.
+  - Define groups in Java with `EventGroup.of(...)`, declare all events before freezing, and register the group once in `registerEvents` (or `registerClientEvents` for client).
+  - Plain `group.server(...)` / `client(...)` / `startup(...)` declarations publish to `versioned` by default; `stable` requires a portable declared payload or `.view(...)` converter.
+- **Bindings** (example: [NekoJSCorePlugin.java](../../src/main/java/com/tkisor/nekojs/core/NekoJSCorePlugin.java)):
+  - Register in `registerBinding(BindingRegistry)`. Third-party Binding modules use `nekojs/plugins/<owner>/api/stable` or `nekojs/plugins/<owner>/api/version` (separate from event virtual modules).
+  - For dynamic proxies, pass the exposed interface via `Binding.of(name, value, valueType)` so generated declarations match runtime access.
+- **Builders**: put identifying arguments first and the configuration callback last (`event.create(id, build => { build.displayName = "Example"; })`). Keep the event object and builder separate, and don't require a trailing `.build()` unless an existing API already does.
+- **Bean properties**: expose JavaBean accessors as properties (`getXxx()` -> `obj.xxx`, `setXxx(v)` -> `obj.xxx = v`) matching actual read/write support, keeping parameterized methods as methods. Verify property access on the actual script-visible wrapper or proxy—a Java getter/setter name alone doesn't guarantee exposure.
 
-### Events
+## Runtime, threads, and state
 
-- Expose events as `EventGroupName.eventName(event => {})`, such as `ServerEvents.tickPre(event => {})`. The group is the namespace, the member selects the event, and `event` is the callback's event object. Keep event names in lower camel case and use the existing domain group.
-- Create a group with `EventGroup.of("ServerEvents")`. Plain `server`/`client`/`startup` factories, including keyed overloads, publish versioned by default. A final configuration callback publishes only selected targets and must not be empty; `add(name, scriptType, bus)` without one stays private. `stable()` and `versioned()` return the same Scope with `.view(Class, Function)` and `.scriptTypes(...)`; use `stable().view(...)`, not the removed `stable(Class, Function)`. Register the completed group once through `registry.register(ServerEvents.GROUP)` in `registerEvents`; use `registerClientEvents` for client registration. See the [publication contract and examples](../../common/src/main/resources/nekojs/authoring/handbook/api-modules.md#plugin-publication) for independent stable sources, shared views and exact scope.
-- Import Java plugin/native Event Groups from custom engine virtual modules: `nekojs:event/stable` or `nekojs:event/versioned`; append the optional owner suffix for plugin events, as in `nekojs:event/versioned/myaddon`. These are exactly the `stable` and `versioned` categories, and old event routes have no aliases. Choose versioned for existing native payload semantics; stable requires a portable declared view or converter. Event groups are absent from Binding aggregate modules and automatic globals. Ordinary global Bindings, official Binding module IDs and script-created dynamic groups keep their behavior. Third-party Binding routes remain separate: `nekojs/plugins/<owner>/api/stable` or `nekojs/plugins/<owner>/api/version`.
-- Finish the group's event definitions before registration and freezing. Preserve each event's Script Type and any required selector/filter arguments; put those arguments before the callback. Treat the group as a subscription namespace, not an object scripts can mutate to define new events.
-- Keep the callback's data and event-specific operations on the event object. General helpers belong on a Binding when they do not depend on an event.
+Keep these invariants when touching engine lifecycle, reload, threading, or persistence:
 
-Reference: [ServerEvents.java](../../src/main/java/com/tkisor/nekojs/bindings/event/ServerEvents.java).
+- **Root vs. plugin ownership**: [NekoRuntimeRoot](../../common/src/main/java/com/tkisor/nekojs/core/lifecycle/NekoRuntimeRoot.java) owns root-level resources. [NekoPluginRuntime](../../common/src/main/java/com/tkisor/nekojs/core/plugin/NekoPluginRuntime.java) survives ordinary script reloads and is not re-bootstrapped on reload.
+- **Generation cleanup**: every per-generation GraalJS `Context`, listener, timer, and handle must belong to [ResourceTracker](../../common/src/main/java/com/tkisor/nekojs/core/lifecycle/ResourceTracker.java) with an explicit cleanup path. Closing an old generation must not tear down root-owned plugin resources.
+- **Safe reload handoff**: build and validate the `candidate` generation before swapping it to `active` on the owning thread. Keep live callbacks, timers, bindings, and registry mutations on `active` until the swap. On failure, dispose the candidate and keep `active` running with no duplicate callbacks.
+- **Thread confinement**: GraalJS `Context` and guest objects are single-threaded—concurrent collections do not make them thread-safe. Marshal cross-thread calls to the owning thread and serialize `evaluate`, `reload`, and `close` per `ScriptType`, with `close` taking priority.
+- **User-file safety**: on error, preserve existing user files (configs, saves, pdata, packs, workspace files) instead of overwriting them or silently falling back to empty defaults. Persistent migrations must back up first and replace atomically.
+- **Shared state**: [GlobalStateStores](../../common/src/main/java/com/tkisor/nekojs/core/state/GlobalStateStores.java) tracks top-level keys only for `global` and `shared` during reload—nested object mutations, world/file side effects, and cross-process sync are neither rolled back nor synchronized.
 
-### Bindings
+## Adding a plugin collection point
 
-- Expose named helpers through the existing Binding registration path, so scripts call the published entry directly, for example `Item.of("minecraft:stone")`. Follow the binding's actual Script Type availability and member signatures.
-- Register bindings in `registerBinding(BindingRegistry registry)`. Use a class binding for static members and an instance binding for instance methods. For proxies with dynamic members, supply the exposed type through `Binding.of(name, value, valueType)` so declarations and member validation describe the same interface as runtime access.
-- Reuse the existing `Item` helper/target delegation pattern when extending that surface; access through a Binding does not imply that the underlying Java class has gained methods.
+Keep direct callback hooks separate from collection points. Adding a collection point requires updating four places together:
 
-Reference: [NekoJSCorePlugin.java](../../src/main/java/com/tkisor/nekojs/core/NekoJSCorePlugin.java).
+1. Its `Extension Point` definition.
+2. The default hook on [NekoJSPlugin](../../common/src/main/java/com/tkisor/nekojs/api/NekoJSPlugin.java).
+3. Registration in [NekoBuiltinPointsPlugin](../../common/src/main/java/com/tkisor/nekojs/core/plugin/NekoBuiltinPointsPlugin.java).
+4. Pairing coverage in [PluginHookPairingTest](../../common/src/test/java/com/tkisor/nekojs/core/plugin/PluginHookPairingTest.java).
 
-### Builder callbacks
+## Comments and Java doc syntax
 
-- For APIs that create a configurable definition, use `event.create(arg1, ..., build => { ... })`: identifying or required arguments first, configuration callback last. Name the callback parameter `build` in examples.
-- Expose configuration operations on the builder. A callback should not need an extra `build()` or registration call unless the existing API explicitly requires one. Support fluent chaining only where the methods actually return the builder.
-- Keep the event object and builder distinct, including in generated types. The event coordinates creation; the builder configures that definition.
+Write all new or modified Java/Gradle/script code comments, `///` doc comments, `TODO`s, and test assertion messages in **English**—do not mimic Chinese from surrounding legacy comments or let a Chinese prompt bleed into source files (only untouched legacy comments, localization files, and exact test fixtures stay in Chinese).
 
-Shape only: `definitionId`, `property`, and `value` below are placeholders for the API being documented, not additional promised members.
+For Java documentation comments, use `///` Markdown syntax (JEP 467) instead of `/** ... */` across **every** module—including Java 21 modules like `common/` and `common-api-processor/` (`javac` 21 accepts `///` as line comments, and `///` avoids `/* ... */` block-comment conflicts inside Stonecutter `//? if` guards; example: [Binding.java](../../common/src/main/java/com/tkisor/nekojs/api/data/Binding.java)):
 
-```js
-event.create(definitionId, build => {
-    build.property = value;
-});
-```
+- Use standard Markdown (`` `code` ``, fenced ` ``` ` blocks, lists, and `[Type#member]` / `[param]` references) instead of HTML tags (`<p>`, `<ul>`) or `{@code}` / `{@link}`.
+- `@param`, `@return`, and `@throws` tags still work inside `///` when needed; leave untouched `/** ... */` comments as-is unless already editing them.
 
-### Bean properties
+## Logging, i18n, and diagnostic codes
 
-- Prefer property access for exposed JavaBean accessors: `getXxx()` reads as `event.xxx`, and `setXxx(value)` writes as `event.xxx = value`. The same convention applies to builders and bindings that expose Bean properties.
-- A getter alone does not make a property writable; a setter alone does not make it readable. Preserve the accessor's validation and side effects. Keep parameterized operations as methods rather than treating every `get...` or `set...` name as a property.
-- When implementing or changing such an API, verify property access on the actual script-visible wrapper/proxy and keep declarations consistent with its readable/writable members. Java accessor names alone do not prove that every wrapper exposes Bean properties.
+Prefer i18n whenever the target surface supports localization (`Component.translatable` / `TextValue.translatable` backed by `assets/nekojs/lang/{en_us,zh_cn}.json` for player chat, command feedback, and in-game UI); otherwise write messages in **English** (developer logs, Java exceptions, CLI output, and standalone compile-time/annotation-processor diagnostics)—never hardcode Chinese text in Java code.
 
-### Public changes
+Use the module's logger (no `System.out` or `printStackTrace`). Problem logs should state what failed, the outcome, and locating context (file/line, `ScriptType`, generation, phase, owner), attaching the cause once at the reporting layer.
 
-- Favor convenient script authoring. Within an explicitly authorized migration, a major refactor may make a single breaking Script API change with a wiki migration table; Plugin API changes may also break during active development. Keep unrelated public behavior compatible.
-- Keep error messages focused on the failure. Put migration instructions in the migration documentation rather than embedding them in routine runtime errors.
+Every developer-facing runtime problem log or exception needs a stable `[NEKO-nnnn]` code (routine progress logs and localized player UI/chat messages have no code):
 
-## Errors and input boundaries
-
-- Validate external script, plugin, network, file, and configuration input at the appropriate boundary, following the existing trust model. Keep permission, path, and trust checks intact when refactoring.
-- Catch an error where the contract can recover, translate it, or report failure. Preserve its cause and useful operation context. A fallback must be an intentional, observable part of the contract.
-- Registration, persistence, and reload failures must remain failures. Do not turn them into success, empty collections, or `null` merely to keep execution going; a data-read failure must not trigger overwriting the original with empty defaults.
-- Preserve cancellation and interruption behavior through the existing lifecycle path. Cleanup must also run on partial initialization and failure without masking the original error.
-
-## Resources, threads, and state
-
-Apply these constraints when changing runtime behavior. Check the affected implementation and tests before claiming that it satisfies them.
-
-- Every Context, listener, timer, thread, file handle, and other owned resource needs an identifiable owner, release point, and failure cleanup path. Separate root-owned resources from generation-owned resources; closing a generation must not release shared Plugin Runtime products.
-- Prepare and validate candidate resources before the single owner-thread commit point. Production callbacks, timers, bindings, and live registry mutation stay with active until that handoff. Candidate failure releases its resources and preserves active; avoid old/new double callbacks.
-- Route cross-thread runtime requests through the owning thread. Preserve serialization of evaluate/reload/close for each ScriptType and close priority; a concurrent collection does not make guest objects or Context access thread-safe.
-- Ordinary reload does not bootstrap Plugin Runtime again. Watchdog termination of active records failure and awaits explicit recovery; it must not create an unrequested second active runtime.
-- `global` is shared within one ScriptType, with cross-type sharing through the explicit shared-state entry. Preserve the root/generation lifetime distinction and the separate meaning of the language object `globalThis`; read the current contract/declarations for the published entry name.
-- Candidate state writes cover managed top-level key operations, with conflict detection and joint publication of private/shared write sets. Preserve the stated limits: nested object mutation, arbitrary Java/world/file effects, and cross-process network behavior are not guaranteed by this mechanism.
-
-## Logging
-
-The language rule and literal-data exceptions are in [AGENTS.md](../../AGENTS.md#language).
-
-- State what happened to which operation or object, then the useful outcome or known cause. For a failure, say whether work was rejected, skipped, retried, or retained when that result is known. Use short, direct sentences; omit generic failure announcements, progress narration, and implementation history.
-- Include enough context to locate and diagnose the event. Select identifiers such as source location, ScriptType, generation, phase, or owner/domain when they distinguish this failure; keep fields required by the runtime contract. Reuse context already supplied by the diagnostic envelope or logger instead of repeating it in prose. Never invent a cause or claim recovery that the code has not established.
-- Use the module's existing logging API and parameterized formatting. Production diagnostics belong in that logger, not temporary console output or `printStackTrace`.
-- Use DEBUG/TRACE for detailed diagnostics, INFO for meaningful normal lifecycle events, WARN for unexpected recoverable conditions, and ERROR for failed operations that need attention. Routine per-tick, per-frame, or per-item output stays at DEBUG/TRACE.
-- Gate expensive diagnostic computation on the enabled log level; parameter placeholders alone do not defer argument evaluation. Keep repeated diagnostics bounded using an existing mechanism when available.
-- Keep the message readable and attach the exception/cause when needed for diagnosis. Record a propagated failure at its handling/reporting layer; preserve causes when wrapping and avoid repeated stack traces along the call chain. Concise wording must not discard evidence needed to investigate the failure.
-- Include raw input or third-party text only when it adds necessary diagnostic evidence. Preserve the exact fragment needed for that purpose, subject to redaction and output limits; retaining a cause does not require dumping its entire payload. Never log credentials, tokens, or other secrets.
-
-For example, when a failed reload has actually retained the old generation, a useful summary is `[NEKO-1008] Failed to reload SERVER scripts at server_scripts/main.js:42; generation 12 remains active.` Attach the cause at the reporting boundary. Keep extra phase/owner context in the existing diagnostic fields rather than expanding the message into a report.
-
-### Diagnostic codes
-
-A log or exception message that reports a problem carries a stable `NEKO-` code. The code is the lookup key: do not change it when the wording changes, and do not reuse it for a different failure. The same failure uses the same code at every call site, including node copies. Assigned codes are listed in `wiki/error-reference_us.md` with the corresponding Chinese reference in `wiki/error-reference_cn.md`; update both pages in the same change. Review the diff against the page. There is no separate code-number check.
-
-- Prefix the message with `[NEKO-nnnn]`. When the body is not already the short English summary (the existing Chinese messages), append ` — ` and that summary. Put the summary before a trailing runtime value: `[NEKO-4006] 未知方块实体类型 — unknown block entity type: minecraft:chest`. A message that is already that English sentence does not get a second paraphrase.
-- Take the next free number in the area: `1xxx` script loading and reload, `2xxx` sandbox and resource limits, `3xxx` script sync limits, `4xxx` registration and bindings, `5xxx` recipes and data, `6xxx` client UI visual and resource contract, `7xxx` client JSX UI lifecycle and diagnostics, `8xxx` UI inspector.
-- Routine progress messages get the English summary and no code.
-- Do not put a code on player chat or on in-game error-panel labels. Those stay in the existing language files.
-- Leave the Chinese body of an existing coded message in place. Do not translate those messages as a drive-by. New developer-facing log and exception text still follows the English language rule, and a new problem report still gets a code.
-
-## Comments and documentation
-
-- Start with what the class or method does. For straightforward behavior, one short sentence describing the purpose or result is enough. Use concrete verbs and the actual domain names.
-- For complex behavior, explain the mechanism a maintainer needs to understand: the main stages or dispatch rule, relevant ordering/state changes, and the constraints that make it correct. Include inputs, results, side effects, failure behavior, or a small example when they resolve a real ambiguity; do not mechanically fill every category.
-- Put each explanation where it helps: class Javadoc for the role and caller-visible behavior, method Javadoc for that operation's contract, and a local comment beside a non-obvious implementation constraint. For example, explain the active-context requirement beside deferred value conversion, without reproducing the entire investigation in class Javadoc. Avoid repeating the same explanation at all three levels.
-- Write plain English as a maintainer explaining the code to a colleague. Keep short comments free of stock section labels, emphatic markup, and line-by-line narration. Important thread affinity, ownership, lifetime, error, and compatibility constraints still belong in the contract; brevity is not a reason to omit them.
-- Keep comments focused on current behavior and the reason for a necessary constraint. Omit abandoned approaches, platform-history digressions, investigation timelines, and long error transcripts; include that background in the change description only when it helps review. Existing or quoted prose may be rewritten for clarity; the literal-data exception does not protect its wording.
-- Verify comments against the implementation when editing them. Describe current behavior, distinguish proposed behavior explicitly, and update or remove comments invalidated by the change.
-- A workaround must state why it is needed and what would allow its removal. Keep TODOs concrete enough for another maintainer to act on.
-- Keep API examples, migration notes, and relevant wiki pages consistent with an intentional public change. Update or remove guidance that describes behavior the project no longer supports.
-
-## Compatibility, data, and generated artifacts
-
-- Classify changes to the Script API, Plugin API, persistent formats/paths/keys, and network identifiers separately. Preserve contracts outside the authorized migration scope; accepted breaking changes need the corresponding migration material and consumer checks.
-- A new collection channel needs its Point, corresponding default Plugin Hook on `NekoJSPlugin`, entry in `NekoBuiltinPointsPlugin`, and pairing in `PluginHookPairingTest`. Direct callback hooks do not require a Point; keep their dispatch separate from collection channels.
-- Persistent migrations need the established backup/atomic replacement and recovery path, including failure validation. Ordinary reload must not overwrite or delete config, world, pdata, pack, trust-store, or user-edited workspace/declaration data.
-- Change the canonical contract or generator first, then regenerate affected derived artifacts through the existing workflow and inspect their diff. Keep hand-authored declarations distinct from generated ones; do not patch generated output to conceal a source defect.
-- Existing node splits carry real platform differences. When shared behavior changes, inspect the corresponding implementations for every affected supported node; a single-node success is not evidence for the others.
-- Remove temporary migration paths when their migration and validation requirements have been met. Avoid speculative compatibility shims and duplicate runtime or state owners.
+- **Stability**: never renumber a code when rewording or reuse it for a different failure. Use the same code for the same failure across all call sites and nodes.
+- **Areas** (pick the next free code in the wiki table): `1xxx` script loading/reload · `2xxx` log limits & data fallbacks · `3xxx` script sync · `4xxx` registration/bindings · `5xxx` recipes/data · `6xxx` client JSX UI visual/resources · `7xxx` client JSX UI runtime/lifecycle · `8xxx` UI inspector.
+- **Message language**: write new or rewritten messages in English (`[NEKO-10xx] Failed to reload SERVER scripts at server_scripts/main.js:42; generation 12 remains active.`). Leave untouched legacy Chinese messages intact, and keep any message asserted verbatim by existing tests unchanged.
+- **Wiki sync**: update both [wiki/error-reference_us.md](../../wiki/error-reference_us.md) and [wiki/error-reference_cn.md](../../wiki/error-reference_cn.md) in the same change.
 
 ## Verification
 
-Select the applicable checks below. The current commands, toolchains, node matrix, and CI setup live in [ci-build.yml](../../.github/workflows/ci-build.yml) and [package.json](../../package.json); read those when running the affected checks rather than copying release configuration into this document. On Windows use `gradlew.bat` (or `./gradlew.bat` in PowerShell).
+Full CI commands and the active node matrix live in [ci-build.yml](../../.github/workflows/ci-build.yml) and [package.json](../../package.json). On Windows, use `gradlew.bat` (or `./gradlew.bat` in PowerShell). CI gate CLI:
 
-| Change | Relevant existing checks |
+```bash
+python3 tools/nekojs-ci-gates.py <all|subsets|processor|declaration|nodes|selftest>
+python3 tools/nekojs-ci-gates.py source-roots --node <node>
+```
+
+| Change area | Commands / checks |
 |---|---|
-| Common engine, ownership, or dependency isolation | `:common:check`; include `guardLint` for boundary, import, guard, or version-source changes. `:common:test` alone omits isolation checks. |
-| Annotation processor | `:common-api-processor:test`, plus affected contract/consumer checks. |
-| Version facade, guards, or source-root/build changes | `guardLint`, affected node `build` tasks, and the applicable `tools/nekojs-ci-gates.py` checks with the setup used in CI. A platform-wide change covers the full supported matrix. |
-| NBT codec | The `nbtSmokeTest` tasks for the NeoForge nodes listed in CI; do not assume Fabric exposes the same task. |
-| Plugin API or collection channels | `PluginHookPairingTest` and relevant plugin-consumer tests within `:common:check`. |
-| Script API, managed declarations, or Probe | `ApiManifestGoldenTest` and relevant surface tests; `npm run test:probe-types` after the documented dependency setup when TypeScript declarations are affected. Type checking alone does not prove runtime behavior. |
-| Runtime reload, state, persistence, or threading | Relevant regression checks for success, failure retention, cleanup, isolation, and ordering; add platform/GameTest evidence when the behavior crosses into Minecraft. |
-| Loader startup, Mixin, GUI/chat, or game behavior | Affected runtime smoke and `runGameTestServer` tasks where applicable, plus [Minecraft MCP evidence](minecraft-mcp.md) when a live client is needed. Follow CI's required-test success assertion; process startup alone is not a pass. |
-| Prose documentation only | Check changed links/anchors, accuracy, consistency, and `git diff --check`. No game build is needed for prose alone; executable examples need the checks appropriate to their changes. |
-
-- For non-trivial new behavior or a bug fix, add or update the smallest runnable check that distinguishes correct behavior from the failure. Reuse the existing test framework; exercise observable behavior, including the relevant failure or lifecycle boundary, rather than mirroring private implementation.
-- Start with focused checks, then run affected integration and required CI gates. Respect the task's explicit acceptance requirements. Local results do not imply that other platforms, JDKs, CI jobs, or release acceptance have passed.
-- Run ordinary tests without updating goldens. A deliberate contract change must explain and review each relevant golden/snapshot difference before accepting it. Never relax isolation rules, delete a failing regression, or add a broad exclusion merely to make checks pass.
-- If a failure prevents further verification, report its evidence and separate it from checks not run. Resolve newly introduced failures; do not claim a pre-existing failure without evidence.
-- Before delivery, inspect the complete diff against these rules and report the four items required by [AGENTS.md](../../AGENTS.md#verification-and-delivery). Include enough command and result details to reproduce verification.
-
-## Maintaining these rules
-
-- Add a rule for a concrete recurring mistake or project invariant. State its scope, meaningful exceptions, and how it is checked. Write the rule directly and keep detailed guidance in one place.
-- Use existing formatters, compilers, tests, and CI gates for deterministic checks. Review judgment-dependent rules in the diff. A language checker must distinguish comments/log templates from localized text and exact-input fixtures before it can block changes.
+| Common engine, ownership, or isolation | `./gradlew :common:check` (runs isolation checks that `:common:test` skips); add `guardLint` for boundary/import/guard changes. |
+| Annotation processor | `./gradlew :common-api-processor:test` plus affected node builds. |
+| Version facades, guards, or source roots | `./gradlew guardLint`, affected `:<node>:build`, and `python3 tools/nekojs-ci-gates.py <subsets\|nodes\|all>` + `source-roots --node <node>`. |
+| NBT codec | `./gradlew :1.21.1:nbtSmokeTest :26.1.2:nbtSmokeTest :26.2.0:nbtSmokeTest` (NeoForge nodes only). |
+| Plugin API or collection channels | `PluginHookPairingTest` and relevant plugin tests under `:common:check`. |
+| Script API, declarations, or Probe | `ApiManifestGoldenTest`, relevant surface tests, and `npm run test:probe-types` (after `:common:check`); add `npm run test:probe-recipe-filter` (after `:1.21.1:nativeRecipeProbeTest`) or `npm run test:probe-native-jsx` when touching those surfaces. For intentional golden updates, run `./gradlew :common:regenerateGoldens`, review the diff, and rerun `:common:check`. |
+| Runtime reload, state, persistence, or threading | Targeted lifecycle/state/reload tests under `:common:check`; add `:26.1.2:runGameTestServer` when crossing into Minecraft. |
+| Loader startup, Mixin, GUI/chat, or game behavior | Affected `:<node>:build`, Fabric `:<node>:runServer` smoke, and `./gradlew :26.1.2:runGameTestServer` (check `All <N> required tests passed` in `versions/26.1.2/run/logs/`). |

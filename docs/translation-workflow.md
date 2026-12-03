@@ -1,52 +1,45 @@
 # Translation workflow
 
-Use this workflow when adding a Wiki topic or synchronizing a language pair. Read [translation-guide.md](translation-guide.md) first. The page mapping and reading order come from [wiki-pages.json](wiki-pages.json).
+Use this workflow when adding a Wiki topic or syncing a language pair. Read [translation-guide.md](translation-guide.md) first for formatting, audience, and terminology rules; topic order lives in [wiki-pages.json](wiki-pages.json).
 
-## 1. Find the canonical pair
-
-Run:
+## 1. Check status
 
 ```bash
 node scripts/wiki-docs.mjs check
 ```
 
-`MISSING`, `ORPHANED`, language-link, structure or anchor problems require correction. `STALE OR UNSTAMPED` means the Chinese body differs from its reviewed digest or has no digest; a translation-digest failure means the English file changed after stamping.
+Fix `MISSING`, `ORPHANED`, link, structure, or anchor errors. `STALE OR UNSTAMPED` means the Chinese body changed since the last stamp (or was never stamped); a translation-digest failure means the English file changed after stamping.
 
-Read `wiki/<topic>_cn.md` and `wiki/<topic>_us.md`, not a legacy migration page. Read the full affected source and its changes before writing. Keep a routine update limited to the changed sections and necessary cross-links.
+Always read and edit the canonical pair (`wiki/<topic>_cn.md` and `wiki/<topic>_us.md`), not legacy Chinese-named or `wiki/en_us/` redirect stubs. For routine updates, read the full source and diff first, then update only the changed sections and affected cross-links.
 
-## 2. Translate
+## 2. Translate or update
 
-Preserve heading hierarchy, table and example order. Translate prose naturally and keep identifiers and executable behavior unchanged. Use current-language topic links, with the language switch linking to the same topic in the other language. Keep shared `#wiki-section-N` references.
+Follow [translation-guide.md](translation-guide.md) for structure, links, terminology, and Python example rules.
 
-For a new topic, add its bilingual titles and section to the manifest once, then create both canonical files. The manifest array sets the reading order. New entries use lowercase kebab-case IDs; `_cn` and `_us` are the selected filename suffixes.
+- **New topic**: add its kebab-case ID, section, and bilingual titles to `wiki-pages.json`, then create both `wiki/<topic>_cn.md` and `wiki/<topic>_us.md`.
+- **Uncertain behavior**: check the implementation and tests rather than guessing. If the Chinese source itself is wrong, fix both languages together; if ambiguous, translate literally and leave a `TRANSLATION-NOTE` comment.
 
-When behavior is uncertain, check implementation and tests and report the uncertainty. Resolve a confirmed source error in both languages together. A complete translation is not a substitute for verifying the product behavior it describes.
-
-## 3. Generate navigation and anchors
+## 3. Sync navigation and anchors
 
 ```bash
 node scripts/wiki-docs.mjs sync
 node scripts/wiki-docs.mjs check --structure-only --strict
 ```
 
-Sync derives the shared Home/sidebar, per-page language header, matched positional anchors and previous/next links. It does not translate text or certify a translation. After inserting or removing headings, review cross-page section references as well as running sync.
-
-Completion criterion: both files exist, structure matches, language links and local targets resolve, and generated navigation matches the manifest.
+`sync` regenerates `wiki/Home.md`, `wiki/_Sidebar.md`, per-page language headers, positional `#wiki-section-N` anchors, and prev/next links. Whenever headings are added or removed, review cross-page section links too.
 
 ## 4. Review and stamp
 
-Compare meaning, platform limitations, commands, configuration and example behavior. In Python examples verify that the special `from nekojs import *` or unaliased named import and `/nekojs probe python` steps remain explicit.
-
-After reviewing the selected pair:
+Compare meaning, platform limits, commands, config keys, and examples between both languages, then stamp the reviewed topic:
 
 ```bash
-node scripts/wiki-docs.mjs stamp python-scripts
+node scripts/wiki-docs.mjs stamp <topic>
 node scripts/wiki-docs.mjs check --strict
 ```
 
-Stamp records source and translation body digests. It must follow translation review; using it solely to clear a drift report defeats the check. Use `stamp --all` only after reviewing the entire bilingual set. Report maintainer acceptance separately; draft review by an assistant is not a human sign-off.
+Only run `stamp` after reviewing the translation—never stamp just to clear a drift warning. Use `stamp --all` only after reviewing the full set.
 
-## 5. Deliver and publish
+## 5. Verify
 
 ```bash
 git diff --check
@@ -54,10 +47,8 @@ node --test scripts/wiki-docs.test.mjs
 node scripts/wiki-docs.mjs check --strict
 ```
 
-Review the final diff for language, scope and identifiers. Preserve unrelated working changes. Avoid creating branches or commits unless the maintainer asks for them.
-
-Publishing to GitHub Wiki is a separate action. Verify current-topic language switching, shared sidebar, heading anchors and migration links at the actual published URL. Local file/anchor checks do not prove remote rendering or publishing success.
+Preserve unrelated working changes and do not commit or push unless asked. GitHub Wiki publishing is a separate step; after publishing, spot-check language links, sidebar, and anchors on the live Wiki.
 
 ## Legacy pages
 
-Existing Chinese filenames and the `en_us` entries contain migration links. Update the canonical pair, not these entry stubs. Remove a compatibility entry only when the maintainer explicitly approves its removal. The fixed GitHub Wiki `Home.md` and `_Sidebar.md` remain shared infrastructure, not extra content translations.
+Old Chinese filenames and `wiki/en_us/` stubs exist only as migration redirects. Do not edit them as content sources, and remove them only when explicitly approved. `wiki/Home.md` and `wiki/_Sidebar.md` are shared generated files.

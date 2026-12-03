@@ -19,15 +19,16 @@ class AuthoringScriptExamplesTest {
     Path gameDir;
 
     @Test
-    void everyShippedSourceHasInstallationEvidenceAndAnIdenticalCookbookBlock() throws Exception {
+    void everyShippedSourceHasInstallationEvidenceAndMatchingInlineSnippets() throws Exception {
         AuthoringBundle bundle = AuthoringBundle.load();
         JsonObject metadata = AuthoringJson.parse(bundle.read("examples/metadata.json"));
         Set<String> ids = new HashSet<>();
         Set<String> documentedSources = new HashSet<>();
         String guide = bundle.read("handbook/scripting-examples.md");
-        Set<String> blocks = new HashSet<>();
-        var matcher = Pattern.compile("```(?:javascript|js|cjs|tsx)\n(.*?)```", Pattern.DOTALL).matcher(guide);
-        while (matcher.find()) blocks.add(matcher.group(1).strip());
+        var inlineBySource = new java.util.HashMap<String, String>();
+        var matcher = Pattern.compile("### \\[examples/([^\\]]+)]\\(\\.\\./examples/\\1\\)\\s+```(?:javascript|js|cjs|tsx)\n(.*?)```", Pattern.DOTALL).matcher(guide);
+        while (matcher.find()) inlineBySource.put(matcher.group(1), matcher.group(2).strip());
+        assertFalse(inlineBySource.isEmpty(), "cookbook should retain inline snippets for core examples");
         for (var value : metadata.getAsJsonArray("examples")) {
             JsonObject example = value.getAsJsonObject();
             assertTrue(ids.add(example.get("id").getAsString()), "duplicate scenario ID");
@@ -43,9 +44,11 @@ class AuthoringScriptExamplesTest {
                 assertFalse(destination.contains(".."));
                 assertTrue(destination.startsWith("nekojs/"));
                 assertTrue(documentedSources.add(source), "duplicate source " + source);
-                String payload = bundle.read("examples/" + source);
-                assertTrue(blocks.contains(payload.strip()), "cookbook drift: " + source);
+                assertTrue(guide.contains("](../examples/" + source + ")"), "missing source link: " + source);
                 assertTrue(guide.contains(destination), "missing destination: " + destination);
+                if (inlineBySource.containsKey(source)) {
+                    assertEquals(bundle.read("examples/" + source).strip(), inlineBySource.get(source), "cookbook drift: " + source);
+                }
             }
         }
         Set<String> shippedSources = new HashSet<>();

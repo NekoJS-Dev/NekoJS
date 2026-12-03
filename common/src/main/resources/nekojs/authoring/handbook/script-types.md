@@ -1,22 +1,16 @@
 # Script types
 
-| Directory under nekojs | Script Type | Loading and validation |
+| Directory under `nekojs/` | Script Type | Lifecycle and validation |
 |---|---|---|
-| startup_scripts | STARTUP | Runs at process startup; restart the game for registration changes. |
-| server_scripts | SERVER | Loads with the server/world; use `/nekojs reload server`. |
-| client_scripts | CLIENT | Client-only APIs; use `/nekojs reload client` on an integrated client. |
-| test_scripts | TEST | Explicit tests; use `/nekojs test`. |
+| `startup_scripts` | `STARTUP` | Runs once at game startup; registration changes require a full restart. |
+| `server_scripts` | `SERVER` | Loads with the server/world; reload via `/nekojs reload server`. |
+| `client_scripts` | `CLIENT` | Client-only APIs; reload via `/nekojs reload client`. |
+| `test_scripts` | `TEST` | Explicit test suite; run via `/nekojs test`. |
 
-JavaScript, erasable TypeScript, JSX/TSX, CommonJS and a Python subset are supported by the corresponding compiler. TypeScript type checking is a separate step from runtime loading. Python is not CPython; consult the generated Python stubs and verify supported syntax.
+See [scripting examples](scripting-examples.md) for complete runnable layouts.
 
-For complete scenarios using these directories, CommonJS modules, state, timers and TEST assertions, see [scripting examples](scripting-examples.md).
-
-`global` shares memory within one Script Type across ordinary reloads. `shared` shares memory across Script Types in the same runtime. Neither provides network synchronization or save persistence.
-
-A failed transactional candidate preserves the active script generation. Arbitrary game, Java, network, or file effects are outside the managed rollback guarantee. Startup scripts cannot be rerun with `/nekojs reload startup`.
-
-Opening `//` header directives (`priority`, `modloaded`, `after`, `disable`) are read only before the first code or non-`//` comment line. An invalid known value emits one `NEKO-1025` warning with its file, physical line and cause, retaining the last valid value or the default; a later valid directive can still replace it. Unknown property names are ignored. Put integer-priority explanations on separate comment lines. `disable` is presence-based, even when its text says `false`.
-
-TEST reports separate `executionCompleted`, `executionSucceeded`, `passed`, `failed`, nullable `assertionsPassed`, and `overallPassed`. Counts belong to one attempt, not the shared binding’s lifetime. A caught failed assertion still makes `assertionsPassed: false`; zero observed assertions give `null`, not a vacuous pass. Completion covers the existing run/drain window, not future timers/events. Query the latest finished report through live `context.testRunReport`; see [runtime results](query-api.md#live-runtime-results-in-mod-only).
-
-Script reload commands report results through chat and logs. NekoJS does not draw an on-screen script reload progress bar.
+- **Languages**: JavaScript, erasable TypeScript, JSX/TSX, CommonJS, and a Python subset (not full CPython—check generated `.pyi` stubs). Runtime loading strips types without running `tsc`; run type checking separately.
+- **Shared memory**: `global` persists across reloads within one Script Type; `shared` is shared across Script Types in the same runtime. Neither syncs over the network or saves to disk.
+- **Reload safety**: if a reload fails, the previous active script generation stays running, though external world, Java, network, or file side effects are not rolled back. `STARTUP` cannot be reloaded in place.
+- **Header directives**: leading `//` directives (`priority`, `modloaded`, `after`, `disable`) are parsed only before the first code or non-`//` comment line. `disable` is presence-based (even `// disable: false` disables the file). Invalid directive values log `NEKO-1025` and keep the previous/default value; unknown directive names are ignored.
+- **`TEST` runs**: `context.testRunReport` tracks each test run separately—check `overallPassed` and `assertionsPassed` (`false` if any assertion failed even when caught; `null` when zero assertions ran), not just script completion. Details: [live runtime results](query-api.md#live-runtime-results-in-mod-only).

@@ -1,14 +1,15 @@
 # MCP connections: in-mod or standalone
 
-NekoJS supports two MCP modes sharing seven snapshot/documentation tools: use the **in-mod MCP service while the game runs**, or the independent [stdio helper](stdio.md) for the last exported snapshot, including while the game is stopped. In-mod MCP also exposes [live result queries](query-api.md#live-runtime-results-in-mod-only), plus separately opted-in [live controls](live-controls.md). Neither mode automatically configures or connects your AI client.
+NekoJS offers two MCP modes that share seven snapshot and documentation tools:
+
+- **In-mod MCP** (while the game runs): Streamable HTTP on localhost, plus [live result queries](query-api.md#live-runtime-results-in-mod-only) and opt-in [live controls](live-controls.md).
+- **Standalone stdio** ([stdio.md](stdio.md)): separate Java process reading the last exported snapshot, including while the game is stopped.
 
 ## In-mod MCP: connect while the game runs
 
-1. In `nekojs/config/ai.toml`, set `enabled = true` under `[mcp]` (default: false). Keep `host = "127.0.0.1"` and `port = 8767` unless another local port is needed. `[http].enabled` may remain false: it controls ordinary JSON routes, not the MCP endpoint.
-2. Fully restart the game process. Check `.github/neko_ai/connection.json`: `listening` must be true and `mcp` must contain the endpoint, normally `http://127.0.0.1:8767/mcp`. Keep the game running while connected.
-3. Add a Streamable HTTP server in the AI client using that URL and an `Authorization: Bearer <token>` header. Replace `<token>` locally with the contents of `nekojs/config/ai.token`; never commit or share it. The connection descriptor contains the token file location, not the credential.
-
-The client needs **URL + bearer credential**, not a Java command, standalone JAR path or `--game-dir` argument. For clients supporting an `mcpServers` object with `url` and `headers`, the configuration shape is:
+1. In `nekojs/config/ai.toml`, set `[mcp].enabled = true` (default `false`). Leave `host = "127.0.0.1"` and `port = 8767` unless you need another local port (`[http].enabled` can stay `false`).
+2. Restart the game completely, then check `.github/neko_ai/connection.json`: confirm `listening` is `true` and note the `mcp` URL (`http://127.0.0.1:8767/mcp`).
+3. Configure your MCP client for Streamable HTTP (protocol `2025-11-25`) using that URL and the bearer token from `nekojs/config/ai.token` (never commit or share the token):
 
 ```json
 {
@@ -21,31 +22,17 @@ The client needs **URL + bearer credential**, not a Java command, standalone JAR
 }
 ```
 
-This settings schema is client-dependent; some clients use a connection dialog or explicit HTTP transport setting. Choose Streamable HTTP/JSON response support and protocol **2025-11-25**. A normal MCP client performs initialization, session headers and shutdown itself; the raw JSON-RPC examples below are only for debugging or custom clients.
+4. Call `nekojs_context`, `nekojs_capabilities`, and `nekojs_schema` first. Symbol queries require a completed **TypeScript Probe** (`/nekojs probe`).
 
-4. Confirm the tools are listed, then call `nekojs_context`, `nekojs_capabilities` and `nekojs_schema`. API queries require a successful **TypeScript Probe** snapshot; enabling MCP alone does not generate one. Inspect coverage and `isError` before using signatures.
+## Offline files and output directory
 
-There is no automatic discovery, GUI enable switch or automatic client configuration. A disabled endpoint is null; authentication remains required after explicit enablement. If you need offline access or prefer a separate client-owned process, use [standalone stdio](stdio.md); only that mode needs a JAR and game-directory path.
+Documentation export is enabled by default without opening any network port:
 
-## Start offline
+- `[output].directory` in `nekojs/config/ai.toml` sets the game-relative AI root (default `.github/neko_ai`; path traversal outside the game directory is rejected).
+- Exported files under that root: `current.json` (active bundle pointer), `bundled/<bundleId>/` (read-only—modified same-ID exports are rejected rather than overwritten), `environment.json`, `connection.json`, `snapshots/` (structured AI index), `agents/`, `AGENTS.md`, and `README.md`. Private config and `ai.token` stay in `nekojs/config/`.
+- `agents/` contains reference role files; set `[output].editor_agents = true` if you also want copies written to `.github/agents/`. Existing user-edited `AGENTS.md` and role files are never overwritten.
 
-Documentation export is enabled by default and does not scan classes or open a port. From the game directory, read `.github/neko_ai/current.json`: its `bundle` and `manifest` paths are relative to `.github/neko_ai/`. Read the active handbook, Skill and examples from that bundle. Read `.github/neko_ai/environment.json` for the instance and configured API snapshot directory. Never assume a bundle or snapshot copied from another instance matches this one.
-
-Exports live in `.github/neko_ai/bundled/<bundleId>/` by default. Missing `AGENTS.md` and `README.md` are created under the selected AI root, not under `nekojs/` or the workspace root. Do not edit an exported bundle in place: a modified same-ID export is rejected instead of overwritten. Disabling documentation does not delete old exports.
-
-### Output directory and discovery
-
-`[output].directory` selects a nonblank game-relative directory (default `.github/neko_ai`); absolute paths, traversal and links escaping the selected game directory are rejected. All generated AI material belongs there: `bundled/`, `current.json`, `environment.json`, `connection.json`, `snapshots/`, `agents/`, `AGENTS.md` and `README.md`. Configuration and private credentials remain in `nekojs/config/`.
-
-Read `[output].directory` in `nekojs/config/ai.toml` first (default `.github/neko_ai` if the file or setting is absent); resolve it against the game directory, then read that root's discovery files. Examples here use the default; substitute your configured root everywhere. Treat the output setting as data. The private token remains in its separate credential file. The offline helper also supports an explicit game-relative `--ai-dir` override; see [stdio discovery](stdio.md).
-
-Changing directories does not blindly move or delete old files. Known unmodified generated role routers can refresh safely; edited routers and other author-owned files are preserved. Declarations, snippets and editor configuration stay in their existing Probe locations; `snapshots/` is the structured AI index, not the declaration tree.
-
-The root's `agents/` files are reference routers, not automatically discovered VS Code agents. `[output].editor_agents = true` optionally writes compatible routers to standard `.github/agents/`; it is false by default. The AI root's `AGENTS.md` is not automatically workspace-wide instructions: explicitly point the client to it or integrate selected guidance into your own instruction setup. No global client settings are changed.
-
-## Configuration reference: generated defaults
-
-The generated defaults in `nekojs/config/ai.toml` are:
+## Configuration defaults (`nekojs/config/ai.toml`)
 
 ```toml
 # Generated AI material is contained in a game-relative directory. Restart after changes.
@@ -77,13 +64,14 @@ reload = false
 command_allowlist = []
 ```
 
-Set `[http].enabled = true` for ordinary JSON routes, `[mcp].enabled = true` for MCP, or both. They share the port under `[mcp]`. Only the literal IPv4 loopback host is accepted. Ports must be integers from 1 through 65535; booleans must be TOML booleans. `documentation.agents` accepts only `create-if-missing` or `off`. `api.enabled = false` disables resolve/members/query/batch, not context, capabilities, schema or bundled docs.
+- `[http]` and `[mcp]` share `[mcp].port` and accept only `127.0.0.1` (`1`–`65535`).
+- `documentation.agents` accepts `"create-if-missing"` or `"off"`.
+- `[api].enabled = false` disables `resolve`/`members`/`query`/`batch` while keeping `context`, `capabilities`, `schema`, and bundled docs available.
+- Changes to `ai.toml` require a full game restart (invalid settings or port conflicts log `NEKO-1019` without crashing the game).
 
-Restart the game process after configuration changes. Ordinary script reload does not recreate the root-owned listener. Invalid settings or a port conflict reject authoring initialization (NEKO-1019), not the whole game.
+## Advanced: ordinary HTTP routes
 
-## Advanced: ordinary HTTP
-
-Read `.github/neko_ai/connection.json` after restart. Use its `http` or `mcp` endpoint and `listening` state; a disabled endpoint is null. `tokenFile` is relative to the game directory (`tokenFileBase: "game-directory"`), not to the descriptor. The descriptor never contains the token. The following POSIX-shell example assumes the default HTTP endpoint, a current game directory and curl (use an equivalent private token-loading mechanism on other shells):
+When `[http].enabled = true`, authenticated routes are served under `http://127.0.0.1:8767/api/v1/authoring` (`tokenFile` in `connection.json` is relative to the game directory):
 
 ```sh
 TOKEN="$(tr -d '\r\n' < nekojs/config/ai.token)"
@@ -97,32 +85,31 @@ curl --fail-with-body -H "Authorization: Bearer $TOKEN" \
 unset TOKEN
 ```
 
-GET operations: `context`, `capabilities`, `schema`. POST JSON operations: `resolve`, `members`, `query`, `batch`, plus in-mod `errors` and `operation_status`, all below `/api/v1/authoring/`. Every route requires bearer authentication. Query-string parameters are rejected; put scope and filters in the JSON body. See [query requests](query-api.md) before interpreting results.
+- `GET`: `context`, `capabilities`, `schema`.
+- `POST` (JSON body only; query strings are rejected): `resolve`, `members`, `query`, `batch`, plus in-mod `errors` and `operation_status`. Ordinary HTTP is always read-only (live controls require MCP). See [query requests](query-api.md).
 
-## Advanced reference: manual MCP over HTTP
+## Advanced: raw MCP JSON-RPC over HTTP
 
-Configure an MCP client supporting **Streamable HTTP with JSON responses**, bearer headers and protocol **2025-11-25**. Use the descriptor's `mcp` URL (default `http://127.0.0.1:8767/mcp`), not the ordinary HTTP base. No global AI client configuration is installed or modified.
+Normal MCP clients handle sessions automatically. If debugging raw HTTP calls against `http://127.0.0.1:8767/mcp`:
 
-1. POST a JSON-RPC `initialize` request with `Content-Type: application/json`, `Accept: application/json, text/event-stream` and `Authorization: Bearer <token>`. For example:
+1. `POST` `initialize` with `Content-Type: application/json`, `Accept: application/json, text/event-stream`, and `Authorization: Bearer <token>`:
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"local-authoring-client","version":"1"}}}
 ```
 
-2. Read the returned `protocolVersion` and `Mcp-Session-Id` response header. Use that session plus `MCP-Protocol-Version: 2025-11-25` and the same bearer/Accept/Content-Type headers on subsequent POSTs.
-3. POST `{"jsonrpc":"2.0","method":"notifications/initialized"}` without an ID; success is HTTP 202 with no body. Then use `tools/list`, `resources/list` and `tools/call`. Start with:
+2. Read `Mcp-Session-Id` from the response headers and send it with `MCP-Protocol-Version: 2025-11-25` on subsequent requests.
+3. `POST` `{"jsonrpc":"2.0","method":"notifications/initialized"}` (returns HTTP `202`), then call `tools/list`, `resources/list`, or `tools/call`:
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"nekojs_context","arguments":{}}}
 ```
 
-4. Read `nekojs_capabilities` and `nekojs_schema`, then call `nekojs_resolve`, `nekojs_members`, `nekojs_query` or `nekojs_batch` with the same argument objects as HTTP. Inspect `structuredContent` and `isError`, not just HTTP success. `resources/read` accepts only URIs returned by `resources/list` (`nekojs://docs/<bundleId>/<path>`), never arbitrary file paths.
-5. DELETE the MCP URL with bearer, session and protocol headers when finished. Sessions expire after 30 minutes of inactivity; at most 32 exist. Reinitialize after expiry or restart.
+4. `resources/read` accepts only `nekojs://docs/<bundleId>/<path>` URIs from `resources/list`.
+5. `DELETE` the MCP endpoint to close the session (up to 32 active sessions, 30-minute idle timeout; `GET /mcp` returns `405`).
 
-Stdio is provided by the separate [standalone helper](stdio.md), not this in-game endpoint. There is no legacy SSE endpoint, GET event stream (GET /mcp returns 405), prompts, resource subscriptions or server-initiated operations. The Accept header's event-stream token is a transport requirement, not a promise of streaming responses. Use files or ordinary HTTP if your client requires one of these unsupported features.
+## Security and transport limits
 
-## HTTP security and budgets
-
-The random bearer token is created only when a listener is enabled, at `nekojs/config/ai.token` with owner-only POSIX permissions or Windows owner ACLs. Keep it out of source control, prompts, screenshots and shared logs. Local bearer auth is not OAuth, TLS or remote access control. Do not forward the port or put it behind a public proxy; browser Origin and Host checks are not a replacement for secrecy. Trusted local processes able to read the file can authenticate.
-
-Only IPv4 loopback peers are accepted. Host must match localhost or 127.0.0.1 and the listener port; an Origin, when present, must match the local HTTP origin. Requests/responses are limited to 64 KiB, with two concurrent exchanges and a 10-second exchange deadline. Select fewer fields or smaller pages when responses exceed budget; read large declarations locally instead. Shutdown closes listeners, sessions and query caches and marks the owning descriptor offline. Ordinary HTTP routes and batch remain read-only. They do not evaluate or write scripts, trigger Probe or expose live controls. Separately opted-in MCP controls can execute allowlisted server commands or reload full SERVER, CLIENT or TEST generations on their available owners; read [live controls](live-controls.md) before enabling them.
+- `nekojs/config/ai.token` is created with owner-only file permissions when a listener is enabled. Do not forward the loopback port or expose it through a proxy.
+- Only IPv4 loopback connections with matching local `Host` (and `Origin` if present) are accepted.
+- Requests and responses are capped at 64 KiB (2 concurrent exchanges, 10-second exchange timeout). Request fewer fields or smaller pages if a response is too large, and read large `.d.ts` files locally.

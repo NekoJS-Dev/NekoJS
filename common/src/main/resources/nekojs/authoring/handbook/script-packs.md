@@ -1,9 +1,6 @@
 # Script packs
 
-A versioned script pack owns its manifest, entries, Script Types and module context. Inspect its actual manifest before editing; the flat `nekojs/*_scripts` directories are not a substitute for a pack-local entry layout.
-
-Each pack has an independent context. `global` and `shared` follow the runtime's explicit contracts; imports and file paths must resolve from the pack's allowed sources. Do not assume one pack's top-level JavaScript variables are visible in another.
-
-Signed and downloaded server-cache packs are immutable authoring inputs. Make changes in the maintained source pack, validate it, and follow its normal packaging/signing process. Editor metadata is part of signed content when included before signing.
-
-Use the existing `/nekojs packs` commands to inspect the installed layout. Read the installed command help for exact subcommands before proposing an operation; API declaration queries do not describe the command tree.
+- **Manifest-driven layout**: a versioned script pack defines its own entry paths, Script Types, and module root in its manifest—read the manifest before editing instead of assuming flat `nekojs/*_scripts` folders.
+- **Pack isolation**: each pack runs in its own module context. Top-level variables are not shared across packs, and relative imports resolve only within the pack's allowed sources.
+- **Never edit signed or synced caches**: signed packs and downloaded `server-cache` packs are read-only outputs. Edit the source pack and rebuild/re-sign it through its normal workflow.
+- **Inspecting packs**: use `/nekojs packs` in-game (check `/help` or command suggestions for subcommands, since `.d.ts` declarations only cover script APIs, not chat commands).

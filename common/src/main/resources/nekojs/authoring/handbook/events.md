@@ -1,26 +1,39 @@
 # Events
 
-Import a Java plugin or built-in Event Group before subscribing. NeoForge and Fabric publish the same built-in portable event signatures through `"nekojs:event/stable"`. Stable Event Objects expose portable entity roles. Use a string ID when subscribing to an event that takes a selector. `"nekojs:event/versioned"` exposes each loader's native or wrapper events and dispatch keys. NeoForge also exports `NativeEvents` from `"nekojs/api/version"` in STARTUP scripts. For example, `import { ServerEvents } from "nekojs:event/stable"` selects the portable view, then `ServerEvents.tickPost(event => { ... })` subscribes; plugin event paths append their owner. See [API modules](api-modules.md). These groups are subscription namespaces rather than globals or Binding aggregate exports, and each callback receives an Event Object.
+Java plugin and built-in Event Groups are **not** globals—import them before subscribing (see [API modules](api-modules.md)):
 
-Script-created dynamic groups remain global; import their `ScriptEvents` registrar from `nekojs:event/versioned`.
+- **`nekojs:event/stable`**: portable events and entity views shared across NeoForge and Fabric (`import { ServerEvents } from "nekojs:event/stable"`).
+- **`nekojs:event/versioned`**: loader-native or wrapper events (`import { ServerEvents } from "nekojs:event/versioned"`).
+- **Plugin Event Groups**: append `/<owner>` (for example `nekojs:event/versioned/myaddon`).
+- **Dynamic script events**: script-created groups stay global, while their `ScriptEvents` registrar is imported from `nekojs:event/versioned`.
+- **NeoForge native bus (`STARTUP`)**: `NativeEvents` is exported from `nekojs/api/version`.
 
-Use `StartupEvents.registry(selector, callback)` from the versioned module to register content in a STARTUP script. Each callback handles one registry. See [Registry builders](registry-builders.md) for selectors and creation methods.
+## Subscription rules
 
-Before subscribing, resolve the group and event in the current Script Type. Read the final declaration for callback parameters, selectors and event payloads. A same-name event from another mod or scripting engine is not evidence of availability.
+- **Syntax**: `EventGroup.eventName(event => { ... })`, or `EventGroup.eventName(selector, event => { ... })` when the event requires a string target/registry ID (such as `StartupEvents.registry("item", ...)`—see [Registry builders](registry-builders.md)).
+- **Check instance declarations**: verify the event and payload fields in the current Script Type's `.d.ts` or snapshot. Same-named versioned events can expose different native members across loaders—for example, versioned `PlayerEvents.loggedIn` exposes `event.entity` on NeoForge and `event.player` on Fabric (or use `nekojs:event/stable` where `event.player` is uniform).
+- **Cancellation**: on cancellable NekoJS events, `return true` from the callback to cancel. Do not call `event.cancel()` unless the specific native payload explicitly declares it.
+- See [scripting examples](scripting-examples.md) for runnable login, recipe, and timer handlers.
 
-Player lifecycle payload names differ by loader: NeoForge's native `PlayerEvents.loggedIn` event exposes `event.entity`; the neutral Fabric payload exposes `event.player`. The shipped login example uses the NeoForge default and documents the single-property Fabric adaptation. Read the actual payload declaration rather than assuming matching event names imply matching members.
+## Stable player and entity roles (`nekojs:event/stable`)
 
-Cancellation is specific to the event. For NekoJS cancelable listener contracts, returning `true` cancels; do not invent `event.cancel()`. A cancellable metadata flag does not imply that every event object has that method.
+Common role properties on `stable` event payloads (`null` when absent):
 
-For a player-login handler, recipe-event observation, or a generation-owned timer, follow the file paths, triggers and expected results in [scripting examples](scripting-examples.md).
+- **`PlayerEvents`**: `event.player` (plus `event.originalPlayer` on clone/respawn when distinct, and `event.target` on `entityInteract`). Client player/key events expose `event.player` when a local player exists.
+- **`EntityEvents`**: `event.entity` (damage events also expose `sourceEntity` and `directSourceEntity`).
+- **Block & item events**: `event.actor` (entity item interactions also expose `event.target`).
+- **Other events**: command execution exposes `sourceEntity`; explosions expose `directSourceEntity` and `indirectSourceEntity`; per-player datapack sync exposes `player`; stage events identify players by UUID.
 
-## Stable player and entity roles
+Portable view hierarchy (`StableEntity` -> `StableLivingEntity` -> `StablePlayer` -> `StableServerPlayer`):
 
-`PlayerEvents` exposes `event.player`. A clone or respawn can also expose `event.originalPlayer` if the loader supplies a distinct previous instance. `PlayerEvents.entityInteract` exposes the interacted entity as `event.target`. Client player events and the interaction key event expose `event.player` when the client has a player.
+| Type | Narrowing method | Properties |
+|---|---|---|
+| `StableEntity` | — | `name`, `uuid`, `typeId`, `dimension`, `x`, `y`, `z`, `alive`, `clientSide` |
+| `StableLivingEntity` | `asLivingEntity()` | + `health`, `maxHealth` |
+| `StablePlayer` | `asPlayer()` | + `creative`, `spectator`, `stages` |
+| `StableServerPlayer` | `asServerPlayer()` | + `latency` (ms) |
 
-`EntityEvents` exposes `event.entity`. Damage-related payloads also expose `sourceEntity` and `directSourceEntity` when their native damage source names those entities. Block and item payloads expose `actor`. An item interaction with an entity also exposes `target`. Command execution exposes `sourceEntity`, explosions expose `directSourceEntity` and `indirectSourceEntity`, and a per-player datapack sync exposes `player`. A role is `null` when the event has no native entity for it. Stage change notifications describe stored stage state and identify a player by UUID when applicable.
-
-The portable hierarchy is `StableEntity` → `StableLivingEntity` → `StablePlayer` → `StableServerPlayer`, from general to specific. All entities have `name`, `uuid`, `typeId`, `dimension`, `x`, `y`, `z`, `alive` and `clientSide`. Living entities add `health` and `maxHealth`. Players add `creative`, `spectator` and `stages`. A server player adds `latency` in milliseconds. Use `asLivingEntity()`, `asPlayer()` or `asServerPlayer()` to narrow a role. These methods return `null` if the entity has a different type.
+Narrowing methods return `null` when the entity is not of that subtype:
 
 ```ts
 import { PlayerEvents } from "nekojs:event/stable";
@@ -34,4 +47,4 @@ PlayerEvents.chat(event => {
 });
 ```
 
-Scalar event properties such as `event.playerUuid` and `event.x` retain their captured values. Entity properties read live state during the synchronous callback. Copy the values you need before returning if you plan to use them later. For explicit native interoperation, see [Native entity conversion](api-modules.md#native-entity-conversion).
+Scalar fields on `event` (like `event.playerUuid` or `event.x`) keep their captured snapshot values, whereas entity view properties read live state during the synchronous callback—copy any values you need before returning. For unwrapping native entities, see [Native entity conversion](api-modules.md#native-entity-conversion).

@@ -45,14 +45,53 @@ public final class AgentTemplateGenerator {
     private static String template(String file, String pointer) {
         return switch (file) {
             case "nekojs-explore.agent.md" -> role("Explore (NekoJS)",
+                    "Look up exact NekoJS declarations and API signatures for a scripting question.", pointer,
+                    "Find the requested Binding, Event Group, or class in this instance's declarations, check the relevant overloads and parameters, "
+                            + "and report exact signatures and file paths. Flag anything you could not verify instead of guessing. Do not edit scripts.");
+            case "nekojs-planner.agent.md" -> role("Plan (NekoJS)",
+                    "Plan a small NekoJS script change before writing code.", pointer,
+                    "Determine the right Script Type, target script path, required APIs, and closest runnable example, "
+                            + "then outline the expected behavior and how to verify it. Do not edit files unless asked.");
+            case "nekojs-survey.agent.md" -> role("Survey (NekoJS)",
+                    "Check API support and verification steps for a NekoJS script task.", pointer,
+                    "Compare the task against the active handbook and this instance's declarations. "
+                            + "Separate confirmed APIs, unverified gaps, and what still needs an in-game check. Never claim unrun checks passed.");
+            default -> throw new IllegalArgumentException("Unknown generated agent role.");
+        };
+    }
+
+    private static String role(String name, String description, String pointer, String task) {
+        return """
+                ---
+                name: %s
+                description: %s
+                target: vscode
+                tools: ['search', 'read']
+                ---
+                <!-- nekojs-generated-role: 3 -->
+
+                %s
+
+                Read the [current documentation pointer](<%s>) to locate the active bundle, then open
+                `handbook/index.md` and `handbook/scripting-examples.md`. Follow that bundle's handbook
+                and read only the declaration files needed for the task (see `handbook/query-api.md` if
+                using the API snapshot). If `current.json` is missing, ask the user to start the game
+                once to export the bundle—never guess APIs from KubeJS or another instance.
+                """.formatted(name, description, task, pointer);
+    }
+
+    // Exact v2 payload retained solely so write(...) can recognize and upgrade unmodified v2 files.
+    private static String templateV2(String file, String pointer) {
+        return switch (file) {
+            case "nekojs-explore.agent.md" -> roleV2("Explore (NekoJS)",
                     "Find exact declarations and evidence for a NekoJS scripting question.", pointer,
                     "Resolve the requested Binding, Event Group or class, then inspect only relevant overloads and parameters. "
                             + "Report exact signatures, source locations, snapshot coverage and unresolved uncertainty. Do not edit scripts.");
-            case "nekojs-planner.agent.md" -> role("Plan (NekoJS)",
+            case "nekojs-planner.agent.md" -> roleV2("Plan (NekoJS)",
                     "Plan a bounded NekoJS script change before implementation.", pointer,
                     "Identify the Script Type, platform prerequisites, exact APIs and the smallest applicable scripting example. "
                             + "Plan the install location, trigger, expected result, cleanup and validation. Do not implement unless the user requests it.");
-            case "nekojs-survey.agent.md" -> role("Survey (NekoJS)",
+            case "nekojs-survey.agent.md" -> roleV2("Survey (NekoJS)",
                     "Summarize evidence and validation gaps for a NekoJS script task.", pointer,
                     "Compare the task with the current handbook and instance declarations. "
                             + "Separate supported behavior, incomplete index coverage, isolated checks and live-game acceptance. Do not claim unrun tests passed.");
@@ -60,7 +99,7 @@ public final class AgentTemplateGenerator {
         };
     }
 
-    private static String role(String name, String description, String pointer, String task) {
+    private static String roleV2(String name, String description, String pointer, String task) {
         return """
                 ---
                 name: %s
@@ -96,7 +135,8 @@ public final class AgentTemplateGenerator {
         var link = java.util.regex.Pattern.compile(
                 java.util.regex.Pattern.quote("Read the [current documentation pointer](<")
                         + "([^<>\r\n]+)" + java.util.regex.Pattern.quote(">)")).matcher(existing);
-        if (link.find() && template(name, link.group(1)).equals(existing)) {
+        if (link.find() && (template(name, link.group(1)).equals(existing)
+                || templateV2(name, link.group(1)).equals(existing))) {
             write(directory, name, text, hash, false);
         }
     }

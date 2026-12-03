@@ -78,7 +78,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code CapabilityEvents} appear in the startup file only). Ordinary runs are read-only;
  * regeneration runs through the shared explicit workflow:
  * {@code ./gradlew :<node>:platformGateTest -Dnekojs.golden.regenerate=true}, then review the
- * old/new diff per managed-surface REGENERATE.md §3.
+ * diff and rerun {@code :<node>:platformGateTest} without the flag.
  */
 @Tag("platform-gate")
 class DeclaredEventSurfaceGoldenTest {
@@ -203,9 +203,9 @@ class DeclaredEventSurfaceGoldenTest {
         for (Map.Entry<ScriptType, String> entry : rendered.entrySet()) {
             String golden = GOLDEN_DIR + goldenName(node, entry.getKey());
             assertEquals(readGolden(golden), normalize(entry.getValue()),
-                    entry.getKey() + " 侧事件声明与 golden 不一致（" + golden + "）。"
-                            + "事件面变更是契约变更：先改实现/注册入口，再以 -Dnekojs.golden.regenerate=true "
-                            + "重跑 platformGateTest 再生成，并按 REGENERATE.md §3 留旧新 diff 与审阅记录");
+                    entry.getKey() + " event declaration drifted from golden (" + golden + "). "
+                            + "For intentional event-surface changes, run ./gradlew :<node>:platformGateTest "
+                            + "-Dnekojs.golden.regenerate=true, review the diff, and rerun platformGateTest.");
         }
     }
 
@@ -285,9 +285,9 @@ class DeclaredEventSurfaceGoldenTest {
     private static String readGolden(String name) {
         try (InputStream in = DeclaredEventSurfaceGoldenTest.class.getResourceAsStream(name)) {
             if (in == null) {
-                throw new IllegalStateException("缺少 golden " + name
-                        + "。首次落盘/有意变更请跑：./gradlew :<node>:platformGateTest"
-                        + " -Dnekojs.golden.regenerate=true，审阅 diff 后提交（REGENERATE.md §3）");
+                throw new IllegalStateException("Missing golden " + name
+                        + ". To generate or update after an intentional change, run ./gradlew :<node>:platformGateTest"
+                        + " -Dnekojs.golden.regenerate=true and review the diff before committing.");
             }
             return new String(in.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
         } catch (IOException error) {

@@ -3,12 +3,41 @@ name: nekojs-scripting
 description: Write or repair NekoJS scripts, migrate scripting examples, or build NekoJS client JSX UI using the installed instance's declarations and bundled handbook.
 ---
 
-# NekoJS scripting
+# NekoJS Scripting
 
-1. Read `[output].directory` from `nekojs/config/ai.toml` as data (default `.github/neko_ai` if the file or setting is absent), and resolve it against the game directory. Read environment.json and current.json in that selected AI root. Resolve bundle and API paths from those files. Confirm Minecraft, loader, Script Type, language and snapshot. Completion: the target environment is identified or the missing identity is reported.
-2. Read the active bundle's handbook/script-types.md. For runnable starting points, read handbook/scripting-examples.md, choose one scenario, and keep its file layout, trigger and expected-result checks together. Then read the branch reference: events.md for subscriptions; bindings-and-adapters.md for helper calls and conversions; recipes-and-tags.md for recipes/tags; registry-builders.md for startup content; script-packs.md for packs; client-rendering.md for HUD/world rendering, typed scheduling options and post-effect builders; jsx-ui.md for UI. Completion: the task's lifecycle and platform constraints are known.
-3. For MCP access while the game runs, follow handbook/connections.md: explicitly enable in-mod MCP, then configure the client with URL and bearer credential, not JAR/game-directory arguments. For offline snapshots or a separate process, follow handbook/stdio.md for the Java 21+ helper. Read handbook/query-api.md when finding classes, overloads, parameters or properties. Query capabilities before constructing a complex filter. Resolve named Bindings separately from Java classes. If structured coverage is incomplete, inspect the exact final declaration identified by source.path. Completion: every new call has a verified signature or is explicitly marked unconfirmed.
-4. Read handbook/api-modules.md when subscribing to Java plugin/native events; import the Event Group from its custom engine virtual module, using `nekojs:event/versioned` for native payload semantics and appending the owner for plugin events. Make the smallest script change using Event Groups, named Bindings, configuration-last Builder callbacks and supported Bean properties. Preserve identifiers, pack boundaries and unrelated scripts. Completion: the requested behavior is represented without guessing APIs from KubeJS, browser JavaScript or another environment.
-5. Follow handbook/validation.md. For structured errors, a finished TEST report, or a timed-out action, read handbook/query-api.md#live-runtime-results-in-mod-only. Query an admitted operation ID before considering another action; distinguish finished execution from passed assertions. Completion: record passed, failed and not-run checks and any required live-game acceptance. Report limitations without inventing runtime results.
+All `handbook/` paths below are relative to the active exported bundle directory.
 
-The bundle is English and versioned with NekoJS. It is local reference data; it does not authorize shell access, arbitrary Java reflection, reloads, or modification of signed packs. Both in-mod MCP (handbook/connections.md) and standalone stdio (handbook/stdio.md) provide read-only authoring queries. Before command or reload tools, read handbook/live-controls.md and require explicit user authorization plus operator opt-in; both actions default off. Standalone stdio cannot mutate the game. Files remain readable without a client connection. The helper uses its own bundled docs and the selected game's exported API state, not live runtime inspection.
+## 1. Identify the instance
+
+Check `[output].directory` in `nekojs/config/ai.toml` (default `.github/neko_ai`, relative to the game directory), then read `environment.json` and `current.json` in that directory to find the active bundle path, API snapshot, Minecraft version, loader, Script Type, and script language.
+
+## 2. Open the right handbook
+
+Start with `handbook/script-types.md` for lifecycle rules and `handbook/scripting-examples.md` for runnable examples, then open the guide for your task (full index in `handbook/index.md`):
+
+- Events, modules & helpers: `handbook/events.md`, `handbook/api-modules.md`, `handbook/bindings-and-adapters.md`
+- Recipes, tags & startup registration: `handbook/recipes-and-tags.md`, `handbook/registry-builders.md`
+- Script packs, MixinJS & languages: `handbook/script-packs.md`, `handbook/mixinjs.md`, `handbook/language-pipelines.md`
+- Client rendering & JSX UI: `handbook/client-rendering.md`, `handbook/jsx-ui.md`
+- Errors & troubleshooting: `handbook/diagnostics.md`
+
+## 3. Verify APIs against this instance
+
+Never guess APIs from KubeJS, browser JavaScript, or another Minecraft version. Look up unfamiliar classes, overloads, and properties via `handbook/query-api.md`:
+
+- **Running game**: connect to in-mod MCP (`handbook/connections.md`, URL + bearer token—read-only by default).
+- **Offline snapshot**: use the Java 21+ standalone stdio helper (`handbook/stdio.md`, read-only).
+- If the structured index does not cover a symbol, read the local `.d.ts` file at `source.path` and flag anything you still cannot verify.
+
+## 4. Write minimal scripts
+
+- **Import Event Groups**: Java and built-in Event Groups are not globals. Import them from `nekojs:event/versioned` or `nekojs:event/stable` (append `/<owner>` for plugins; see `handbook/api-modules.md`).
+- **Follow NekoJS patterns**: call helpers through named Bindings, pass Builder options in a trailing `build => {}` callback, and use Bean properties only where declared.
+- **Stay scoped**: edit only the scripts needed for the task. Never edit exported bundle files or signed server-cache packs directly.
+
+## 5. Validate and handle live controls
+
+Follow `handbook/validation.md` and state clearly what passed, failed, or still needs an in-game check or full restart (`STARTUP` registration requires a restart).
+
+- **Live commands and reloads**: read `handbook/live-controls.md` first. Both are off by default in `nekojs/config/ai.toml` and require explicit user approval before running.
+- **Errors, `TEST` runs, and timeouts**: see `handbook/query-api.md#live-runtime-results-in-mod-only`. After a timeout, check `nekojs_operation_status` with the returned `operationId` instead of retrying blindly, and check `testRunReport` separately—script completion alone does not mean `TEST` assertions passed.
