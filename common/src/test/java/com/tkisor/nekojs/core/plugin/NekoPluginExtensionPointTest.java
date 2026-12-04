@@ -7,6 +7,7 @@ import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
 import com.tkisor.nekojs.api.event.ModuleEventGroup;
+import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 import com.tkisor.nekojs.api.surface.LegacyGlobalReservation;
 import com.tkisor.nekojs.core.module.NodeModuleRegister;
 import com.tkisor.nekojs.platform.IPlatform;
@@ -65,23 +66,19 @@ class NekoPluginExtensionPointTest {
 
         @Override
         public void registerPluginExtensionPoints(NekoPluginExtensionRegistry registry) {
-            NekoPluginExtensionPoint<NekoJSPlugin, List<String>, List<String>> first =
-                    NekoPluginExtensionPoint.<NekoJSPlugin, List<String>, List<String>>builder(
-                            "test:first",
-                            NekoJSPlugin.class)
-                            .merge(MergePolicy.append())
+            NekoExtensionPoint<List<String>> first =
+                    NekoExtensionPoint.builder("test:first")
                             .initializer(context -> new ArrayList<String>())
                             .collector((plugin, acc) -> acc.add("first:" + plugin.getClass().getSimpleName()))
-                            .finish(acc -> List.copyOf(acc))
+                            .finisher(acc -> List.copyOf(acc))
                             .build();
             firstHandle = registry.register(first);
-            registry.register(NekoPluginExtensionPoint
-                    .<NekoJSPlugin, SecondAccumulator, List<String>>builder("test:second", NekoJSPlugin.class)
-                    .merge(MergePolicy.append())
+            registry.register(NekoExtensionPoint
+                    .builder("test:second")
                     .initializer(context -> new SecondAccumulator(context))
                     .collector((plugin, acc) -> acc.record("second:" + plugin.getClass().getSimpleName()
                             + ":firstProduct=" + acc.context().result("test:first", List.class)))
-                    .finish(acc -> List.copyOf(acc.records))
+                    .finisher(acc -> List.copyOf(acc.records))
                     .build());
         }
     }
@@ -152,6 +149,109 @@ class NekoPluginExtensionPointTest {
         assertThrows(IllegalStateException.class,
                 () -> runtime.extensionProduct("test:first", String.class),
                 "product type mismatch must fail fast");
+    }
+
+    /** Point built without a finisher: the accumulator is published as the product. */
+    private static final class NoFinisherProvider implements NekoPluginExtensionProvider {
+        NekoPluginExtensionHandle<List<String>> handle;
+        List<String> accumulator;
+
+        @Override
+        public void registerPluginExtensionPoints(NekoPluginExtensionRegistry registry) {
+            handle = registry.register(NekoExtensionPoint
+                    .builder("test:no_finisher")
+                    .initializer(context -> {
+                        accumulator = new ArrayList<>();
+                        return accumulator;
+                    })
+                    .collector((plugin, acc) -> acc.add(plugin.getClass().getSimpleName()))
+                    .build());
+        }
+    }
+
+    @Test
+    void omittedFinisherPublishesTheAccumulatorItself() {
+        NoFinisherProvider provider = new NoFinisherProvider();
+
+        NekoPluginRuntime runtime = NekoPluginBootstrap.bootstrap(
+                List.of(provider, new PlainPluginA()), new ScriptPropertyRegistry.Impl());
+
+        assertSame(provider.accumulator, provider.handle.result(),
+                "an omitted finisher must publish the accumulator instance, not a copy of it");
+        assertEquals(List.of("NoFinisherProvider", "PlainPluginA"), provider.handle.result(),
+                "the published accumulator must hold every collected contribution");
+        assertSame(provider.accumulator, runtime.extensionProduct("test:no_finisher", List.class),
+                "the result container must expose the same accumulator instance");
+    }
+
+    /** Plain plugins with distinct types, used to observe which ones a narrowed point collects. */
+    private static final class TypedPlugin implements NekoJSPlugin {
+    }
+
+    private static final class OtherPlugin implements NekoJSPlugin {
+    }
+
+    /** Same point built through the two-arg builder and through requirePluginType(...). */
+    private static final class NarrowedPointProvider implements NekoPluginExtensionProvider {
+        @Override
+        public void registerPluginExtensionPoints(NekoPluginExtensionRegistry registry) {
+            registry.register(NekoExtensionPoint
+                    .builder("test:narrowed_builder", TypedPlugin.class)
+                    .initializer(context -> new ArrayList<String>())
+                    .collector((plugin, acc) -> acc.add(plugin.getClass().getSimpleName()))
+                    .finisher(List::copyOf)
+                    .build());
+            registry.register(NekoExtensionPoint
+                    .builder("test:narrowed_chain")
+                    .requirePluginType(TypedPlugin.class)
+                    .initializer(context -> new ArrayList<String>())
+                    .collector((plugin, acc) -> acc.add(plugin.getClass().getSimpleName()))
+                    .finisher(List::copyOf)
+                    .build());
+        }
+    }
+
+    @Test
+    void twoArgBuilderCollectsOnlyTheGivenPluginType() {
+        NekoPluginRuntime runtime = NekoPluginBootstrap.bootstrap(
+                List.of(new NarrowedPointProvider(), new TypedPlugin(), new OtherPlugin()),
+                new ScriptPropertyRegistry.Impl());
+
+        assertEquals(List.of("TypedPlugin"), runtime.extensionProduct("test:narrowed_builder", List.class),
+                "builder(id, pluginType) must collect only plugins of that type");
+        assertEquals(runtime.extensionProduct("test:narrowed_builder", List.class),
+                runtime.extensionProduct("test:narrowed_chain", List.class),
+                "builder(id, pluginType) must behave like builder(id).requirePluginType(...)");
+    }
+
+    /** A point implementation that did not come from the builder: registration must reject it. */
+    private static final class ForeignPointProvider implements NekoPluginExtensionProvider {
+        @Override
+        public void registerPluginExtensionPoints(NekoPluginExtensionRegistry registry) {
+            registry.register(new NekoExtensionPoint<Object>() {
+                @Override
+                public String id() {
+                    return "test:foreign";
+                }
+
+                @Override
+                public Set<String> dependencies() {
+                    return Set.of();
+                }
+
+                @Override
+                public Set<String> optionalDependencies() {
+                    return Set.of();
+                }
+            });
+        }
+    }
+
+    @Test
+    void registrationRejectsPointsNotBuiltByTheBuilder() {
+        assertThrows(IllegalArgumentException.class,
+                () -> NekoPluginBootstrap.bootstrap(
+                        List.of(new ForeignPointProvider()), new ScriptPropertyRegistry.Impl()));
     }
 
     /** Two consecutive bootstraps (a full reload): no leaked state, no NPE. */
