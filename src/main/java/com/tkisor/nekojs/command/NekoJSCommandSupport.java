@@ -72,11 +72,25 @@ public final class NekoJSCommandSupport {
             Supplier<NekoRuntimeRoot> rootProvider,
             Consumer<Runnable> clientExecutor,
             Function<ItemStack, Fluid> containedFluid) {
+        register(dispatcher, permissionCheck, rootProvider, clientExecutor, containedFluid, server -> {});
+    }
+
+    /// Registers the `/nekojs` command tree onto the given Brigadier dispatcher with an optional
+    /// follow-up hook run after a committed `/nekojs reload server` when script pack activation
+    /// did not already trigger a full server resource reload.
+    public static void register(
+            CommandDispatcher<CommandSourceStack> dispatcher,
+            Predicate<CommandSourceStack> permissionCheck,
+            Supplier<NekoRuntimeRoot> rootProvider,
+            Consumer<Runnable> clientExecutor,
+            Function<ItemStack, Fluid> containedFluid,
+            Consumer<MinecraftServer> postServerReload) {
+        Objects.requireNonNull(postServerReload, "postServerReload");
         dispatcher.register(InformationCommands.addTo(
                 Commands.literal("nekojs")
                         .requires(permissionCheck)
                         .executes(context -> sendRootUsage(context.getSource(), dispatcher))
-                        .then(reloadCommand(rootProvider, clientExecutor))
+                        .then(reloadCommand(rootProvider, clientExecutor, postServerReload))
                         .then(Commands.literal("test")
                                 .executes(context -> runTests(context.getSource(), rootProvider.get())))
                         .then(Commands.literal("error")
@@ -373,19 +387,24 @@ public final class NekoJSCommandSupport {
     // ------------------------------------------------------------------
 
     private static LiteralArgumentBuilder<CommandSourceStack> reloadCommand(
-            Supplier<NekoRuntimeRoot> rootProvider, Consumer<Runnable> clientExecutor) {
+            Supplier<NekoRuntimeRoot> rootProvider,
+            Consumer<Runnable> clientExecutor,
+            Consumer<MinecraftServer> postServerReload) {
         LiteralArgumentBuilder<CommandSourceStack> reload = Commands.literal("reload")
-                .executes(context -> reloadType(context.getSource(), ScriptType.SERVER, rootProvider.get(), clientExecutor));
+                .executes(context -> reloadType(context.getSource(), ScriptType.SERVER, rootProvider.get(),
+                        clientExecutor, postServerReload));
         for (ScriptType type : ScriptType.all()) {
-            addReloadType(reload, type, rootProvider, clientExecutor);
+            addReloadType(reload, type, rootProvider, clientExecutor, postServerReload);
         }
         return reload;
     }
 
     private static void addReloadType(LiteralArgumentBuilder<CommandSourceStack> reload, ScriptType type,
-                                      Supplier<NekoRuntimeRoot> rootProvider, Consumer<Runnable> clientExecutor) {
+                                      Supplier<NekoRuntimeRoot> rootProvider, Consumer<Runnable> clientExecutor,
+                                      Consumer<MinecraftServer> postServerReload) {
         reload.then(Commands.literal(type.name)
-                .executes(context -> reloadType(context.getSource(), type, rootProvider.get(), clientExecutor))
+                .executes(context -> reloadType(context.getSource(), type, rootProvider.get(),
+                        clientExecutor, postServerReload))
                 .then(Commands.argument("file", StringArgumentType.greedyString())
                         .suggests((context, builder) -> suggestReloadFiles(type, builder))
                         .executes(context -> reloadFile(context.getSource(), type,
@@ -406,7 +425,8 @@ public final class NekoJSCommandSupport {
     }
 
     private static int reloadType(CommandSourceStack source, ScriptType type, NekoRuntimeRoot root,
-                                  Consumer<Runnable> clientExecutor) {
+                                  Consumer<Runnable> clientExecutor,
+                                  Consumer<MinecraftServer> postServerReload) {
         if (!canReloadHere(source, type)) {
             return 0;
         }
@@ -431,9 +451,14 @@ public final class NekoJSCommandSupport {
                     // SERVER domain plans are committed with the generation before platform follow-up.
                     MinecraftServer server = source.getServer();
                     var packs = ScriptPackRegistry.get().enabledPacks();
+                    boolean dataPacksReloaded = false;
                     if (ScriptPackDataManager.hasDataPacks(packs)
                             && ScriptPackDataManager.activateForServer(server, packs)) {
                         ScriptPackDataManager.reloadServerResources(server);
+                        dataPacksReloaded = true;
+                    }
+                    if (!dataPacksReloaded) {
+                        postServerReload.accept(server);
                     }
                 } catch (Exception postReloadFailure) {
                     return reportPostReloadFailure(source, root, reloadResult,

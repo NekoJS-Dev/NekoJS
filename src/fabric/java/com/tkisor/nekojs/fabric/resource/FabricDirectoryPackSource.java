@@ -18,6 +18,8 @@ import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.repository.Pack;
 import net.minecraft.server.packs.repository.RepositorySource;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -25,10 +27,17 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 
-/** Repository-owned directory discovery; enumerating a save never activates its script session. */
+/// Repository-owned directory discovery; enumerating a save never activates its script session.
+///
+/// This class runs on both dedicated servers and clients, so it must never statically reference
+/// client-only Minecraft classes. Client-only resource generation hooks are installed through
+/// [#setClientOpenFullHook(Runnable)] by the client entrypoint.
 public final class FabricDirectoryPackSource implements RepositorySource {
     // Fabric's native mod pack already owns "nekojs"; directory content must have its own id.
     public static final String PACK_ID = "nekojs:directory";
+    private static final Runnable NOOP = () -> {};
+    private static volatile Runnable clientOpenFullHook = NOOP;
+
     private final PackType type;
     private final Path world;
 
@@ -37,8 +46,16 @@ public final class FabricDirectoryPackSource implements RepositorySource {
         this.world = world;
     }
 
+    /// Installs the client-only callback invoked by `openFull` for `PackType.CLIENT_RESOURCES`
+    /// right after item assets are prepared and before resources are enumerated. Passing `null`
+    /// resets the hook to a no-op.
+    public static void setClientOpenFullHook(Runnable hook) {
+        clientOpenFullHook = hook == null ? NOOP : hook;
+    }
+
     @Override
     public void loadPacks(Consumer<Pack> output) {
+        ensureGeneratedDirectory(NekoJSPaths.get().root(), type);
         List<Path> roots = roots();
         Pack pack = Pack.readMetaAndCreate(
                 new PackLocationInfo(PACK_ID, Component.literal("NekoJS"),
@@ -49,12 +66,28 @@ public final class FabricDirectoryPackSource implements RepositorySource {
                     }
 
                     @Override public PackResources openFull(PackLocationInfo location, Pack.Metadata metadata) {
-                        // Native registration must succeed before any generated item assets are published.
-                        if (type == PackType.CLIENT_RESOURCES) prepareItemAssets();
+                        ensureGeneratedDirectory(NekoJSPaths.get().root(), type);
+                        if (type == PackType.CLIENT_RESOURCES) {
+                            // Native registration must succeed before any generated item assets are published.
+                            prepareItemAssets();
+                            clientOpenFullHook.run();
+                        }
                         return openPrimary(location);
                     }
                 }, type, new PackSelectionConfig(true, Pack.Position.TOP, false));
         if (pack != null) output.accept(pack);
+    }
+
+    /// Ensures the generated pack directory (`data` or `assets`) exists under the base NekoJS root
+    /// so files published into it are immediately visible in the same reload.
+    static Path ensureGeneratedDirectory(Path baseRoot, PackType type) {
+        Path generatedDir = baseRoot.resolve(type.getDirectory());
+        try {
+            Files.createDirectories(generatedDir);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to create NekoJS generated pack directory: " + generatedDir, e);
+        }
+        return generatedDir;
     }
 
     private List<Path> roots() {

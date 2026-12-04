@@ -27,6 +27,8 @@
 
 - [GT-05] Stonecutter 0.9.7 builds 5 nodes (NeoForge 1.21.1/26.1.2/26.2.0 and Fabric 26.1.2/26.2.0) from one tree, with src/fabric raw and versions/<node> taking override precedence. -> 架构约束：Use IPlatform and ServiceLoader compat facades (McPlatformCompat/McClientCompat/McVersionCompat) or node overrides instead of inline version guards; never load McClientCompat on a dedicated server.
   - 来源：settings.gradle.kts#L28-L45 · 日期：2026-11-30
+- [GT-13] Closed as NeoForge-only: Fabric API 0.155.2+26.1.2 and 0.159.0+26.2 provide no native fluid registration/FluidType API (only Transfer FluidVariantAttributes and client FluidRenderingRegistry over vanilla FlowingFluid). Per user architectural decision, Fabric will not emulate FluidBuilder. -> 架构约束：Keep FluidBuilder NeoForge-only unless Fabric introduces a native fluid registration API; do not fabricate a custom vanilla FlowingFluid wrapper on Fabric.
+  - 来源：待办项 OI-10 · 日期：2026-12-03
 
 ## 作用域 · events_gameplay_recipes
 

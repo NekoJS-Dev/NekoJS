@@ -3,6 +3,7 @@ package com.tkisor.nekojs.fabric;
 import com.mojang.brigadier.CommandDispatcher;
 import com.tkisor.nekojs.command.NekoJSCommandSupport;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
+import com.tkisor.nekojs.fabric.event.FabricServerEventBindings;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage;
@@ -31,7 +32,8 @@ public final class FabricNekoJSCommands {
                 source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()),
                 rootProvider,
                 task -> FabricClientReloadExecutor.execute(task),
-                FabricNekoJSCommands::containedFluid
+                FabricNekoJSCommands::containedFluid,
+                FabricServerEventBindings::refreshGeneratedData
         );
     }
 

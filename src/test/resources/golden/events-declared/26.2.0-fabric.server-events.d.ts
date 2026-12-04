@@ -1,11 +1,13 @@
 import { $StableBlockEvent, $StableCommandExecuteEvent, $StableEntityEvent } from "java:com/tkisor/nekojs/api/event";
 import { $VillagerTradeDeclarationEvent, $VillagerTradeReloadEvent } from "java:com/tkisor/nekojs/api/villager";
+import { $DataGeneratorJS } from "java:com/tkisor/nekojs/wrapper";
 import { $BlockBrokenEventJS, $BlockEntityTickEventJS, $BlockFarmlandTrampleEventJS, $BlockFluidPlacedEventJS, $BlockLeftClickEventJS, $BlockNeighborNotifyEventJS, $BlockPlacedEventJS, $BlockPortalSpawnEventJS, $BlockRandomTickEventJS, $BlockRightClickEventJS } from "java:com/tkisor/nekojs/wrapper/event/block";
 import { $EntityJoinLevelEventJS, $EntityLeaveLevelEventJS, $EntityTickEventJS, $LivingDamageEventJS, $LivingDeathEventJS, $LivingDropsEventJS, $MobFinalizeSpawnEventJS } from "java:com/tkisor/nekojs/wrapper/event/entity";
 import { $ItemDroppedEventJS, $ItemEntityPickupEventJS, $ItemRightClickEventJS, $ItemUseFinishedEventJS, $PlayerEntityInteractEventJS as $NekoImport$PlayerEntityInteractEventJS } from "java:com/tkisor/nekojs/wrapper/event/item";
 import { $LevelEventJS, $LevelExplosionEventJS, $LevelSavedEventJS } from "java:com/tkisor/nekojs/wrapper/event/level";
 import { $InventoryChangedEventJS, $PlayerAdvancementEventJS, $PlayerChangedDimensionEventJS, $PlayerCloneEventJS, $PlayerContainerEventJS, $PlayerCraftedEventJS, $PlayerDestroyItemEventJS, $PlayerEntityInteractEventJS as $NekoImport$PlayerEntityInteractEventJS1, $PlayerLifecycleEventJS, $PlayerRespawnEventJS, $PlayerTickEventJS, $ServerChatEventJS } from "java:com/tkisor/nekojs/wrapper/event/player";
 import { $BlockModificationEventJS, $CommandRegistryEventJS, $DatapackSyncEventJS, $ItemModificationEventJS, $LootTableLoadEventJS, $RecipeEventJS, $ServerLifecycleEventJS, $ServerTickEventJS, $TagEventJS, $TagUpdatedEventJS } from "java:com/tkisor/nekojs/wrapper/event/server";
+import { $String } from "java:java/lang";
 import { $Identifier } from "java:net/minecraft/resources";
 import { $EntityType } from "java:net/minecraft/world/entity";
 import { $Item } from "java:net/minecraft/world/item";
@@ -156,6 +158,8 @@ declare global {
         function lootTableLoad(handler: ((event: $LootTableLoadEventJS) => void)): void;
         function recipes(handler: ((event: $RecipeEventJS) => void)): void;
         function afterRecipes(handler: ((event: $RecipeEventJS) => void)): void;
+        function generateData(handler: ((event: $DataGeneratorJS) => void)): void;
+        function generateData(extra: string, handler: ((event: $DataGeneratorJS) => void)): void;
         function tags(handler: ((event: $TagEventJS) => void)): void;
         function tags(extra: $Identifier, handler: ((event: $TagEventJS) => void)): void;
         function tradeDeclaration(handler: ((event: $VillagerTradeDeclarationEvent) => void)): void;

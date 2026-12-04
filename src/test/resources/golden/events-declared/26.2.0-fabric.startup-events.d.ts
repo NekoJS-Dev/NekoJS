@@ -3,6 +3,7 @@ import { $VillagerTradeDeclarationEvent, $VillagerTradeReloadEvent } from "java:
 import { $KeyBindEvents$KeyBindEventJS } from "java:com/tkisor/nekojs/bindings/event/client";
 import { $PostEffectEventJS } from "java:com/tkisor/nekojs/client/posteffect";
 import { $HudRenderContextJS, $WorldRenderContextJS } from "java:com/tkisor/nekojs/client/render";
+import { $DataGeneratorJS, $LangGeneratorJS } from "java:com/tkisor/nekojs/wrapper";
 import { $PainterJS, $ScreenRenderEventJS } from "java:com/tkisor/nekojs/wrapper/client";
 import { $BlockBrokenEventJS, $BlockEntityTickEventJS, $BlockFarmlandTrampleEventJS, $BlockFluidPlacedEventJS, $BlockLeftClickEventJS, $BlockNeighborNotifyEventJS, $BlockPlacedEventJS, $BlockPortalSpawnEventJS, $BlockRandomTickEventJS, $BlockRightClickEventJS } from "java:com/tkisor/nekojs/wrapper/event/block";
 import { $ClientCommandRegistryEventJS, $ClientPlayerNetworkEventJS, $ClientTickEventJS } from "java:com/tkisor/nekojs/wrapper/event/client";
@@ -70,6 +71,10 @@ declare global {
         function tick(handler: ((event: $ClientTickEventJS) => void)): void;
         function hud(handler: ((event: $PainterJS) => void)): void;
         function screenRender(handler: ((event: $ScreenRenderEventJS) => void)): void;
+        function generateAssets(handler: ((event: $DataGeneratorJS) => void)): void;
+        function generateAssets(extra: string, handler: ((event: $DataGeneratorJS) => void)): void;
+        function lang(handler: ((event: $LangGeneratorJS) => void)): void;
+        function lang(extra: string, handler: ((event: $LangGeneratorJS) => void)): void;
         function postEffects(handler: ((event: $PostEffectEventJS) => void)): void;
         function hudRender(
             id: string,
@@ -230,6 +235,8 @@ declare global {
         function lootTableLoad(handler: ((event: $LootTableLoadEventJS) => void)): void;
         function recipes(handler: ((event: $RecipeEventJS) => void)): void;
         function afterRecipes(handler: ((event: $RecipeEventJS) => void)): void;
+        function generateData(handler: ((event: $DataGeneratorJS) => void)): void;
+        function generateData(extra: string, handler: ((event: $DataGeneratorJS) => void)): void;
         function tags(handler: ((event: $TagEventJS) => void)): void;
         function tags(extra: $Identifier, handler: ((event: $TagEventJS) => void)): void;
         function tradeDeclaration(handler: ((event: $VillagerTradeDeclarationEvent) => void)): void;

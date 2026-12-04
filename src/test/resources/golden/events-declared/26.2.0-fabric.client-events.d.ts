@@ -2,6 +2,7 @@ import { $StableClientEvent, $StableClientInputEvent, $StablePlayerEvent } from 
 import { $KeyBindEvents$KeyBindEventJS } from "java:com/tkisor/nekojs/bindings/event/client";
 import { $PostEffectEventJS } from "java:com/tkisor/nekojs/client/posteffect";
 import { $HudRenderContextJS, $WorldRenderContextJS } from "java:com/tkisor/nekojs/client/render";
+import { $DataGeneratorJS, $LangGeneratorJS } from "java:com/tkisor/nekojs/wrapper";
 import { $PainterJS, $ScreenRenderEventJS } from "java:com/tkisor/nekojs/wrapper/client";
 import { $ClientCommandRegistryEventJS, $ClientPlayerNetworkEventJS, $ClientTickEventJS } from "java:com/tkisor/nekojs/wrapper/event/client";
 import { $ItemTooltipEventJS } from "java:com/tkisor/nekojs/wrapper/event/item";
@@ -22,6 +23,10 @@ declare global {
         function tick(handler: ((event: $ClientTickEventJS) => void)): void;
         function hud(handler: ((event: $PainterJS) => void)): void;
         function screenRender(handler: ((event: $ScreenRenderEventJS) => void)): void;
+        function generateAssets(handler: ((event: $DataGeneratorJS) => void)): void;
+        function generateAssets(extra: string, handler: ((event: $DataGeneratorJS) => void)): void;
+        function lang(handler: ((event: $LangGeneratorJS) => void)): void;
+        function lang(extra: string, handler: ((event: $LangGeneratorJS) => void)): void;
         function postEffects(handler: ((event: $PostEffectEventJS) => void)): void;
         function hudRender(
             id: string,

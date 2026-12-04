@@ -11,8 +11,6 @@
   - 作用域：plugin_runtime · 调研 · 代理处理 · 登记：2026-11-30
 - [OI-09] In-game live client smoke test of unified JSX Error Dashboard, ClientUI.region, and Tag/BlockModification reloads on 1.21.1 NeoForge and 26.1.2/26.2.0 Fabric
   - 作用域：client_ui_rendering · 真机实测 · 用户处理 · 登记：2026-12-02
-- [OI-10] Fabric FluidBuilder API design & parity: NeoForge FluidBuilder couples to FluidType/BaseFlowingFluid; decide Fabric FlowingFluid + FluidVariantAttributes + FluidRenderingRegistry mapping and shared golden impact.
-  - 作用域：platform_version_tree · 待决策 · 用户处理 · 登记：2026-12-02
 - [OI-12] Fabric release JAR packaging: decide when to promote nekojs-fabric-* from CI-only artifacts into public release workflows (GitHub Release / CurseForge / Modrinth).
   - 作用域：platform_version_tree · 待决策 · 用户处理 · 登记：2026-12-02
 
@@ -33,6 +31,9 @@
 - [OI-07] Additional Fabric parity gaps from Track C: Fabric lacks TagEventJS/TagLoaderMixin, PostEffect implementation, binary NBT I/O codec (NBT_BINARY_IO capability), and several NeoForge type adapters (sized ingredient/fluid, JsonObject, Fireworks).
   - 作用域：platform_version_tree · 解决：2026-12-02
   - 结论：Closed all portable Fabric parity items from Track C: TagEventJS/TagLoaderMixin and MinecraftNbtBinaryCodec (NBT_BINARY_IO) landed in 05b2aeda; JsonObjectAdapter, Fireworks.CODEC, and Registries.class auto-adapters plus PostEffect + ShaderManagerMixin + GameRenderer.setPostEffect AW landed in Fabric Wave 1. Remaining 4 adapters (SizedIngredient, FluidStack, FluidIngredient, SizedFluidIngredient) are NeoForge-only types.
+- [OI-10] Fabric FluidBuilder API design & parity: NeoForge FluidBuilder couples to FluidType/BaseFlowingFluid; decide Fabric FlowingFluid + FluidVariantAttributes + FluidRenderingRegistry mapping and shared golden impact.
+  - 作用域：platform_version_tree · 解决：2026-12-03
+  - 结论：Closed as NeoForge-only: Fabric API 0.155.2+26.1.2 and 0.159.0+26.2 provide no native fluid registration/FluidType API (only Transfer FluidVariantAttributes and client FluidRenderingRegistry over vanilla FlowingFluid). Per user architectural decision, Fabric will not emulate FluidBuilder.
 - [OI-11] Fabric MixinWorkspace auto-prep & DynamicRegistry hot-sync: enable automatic MixinPreparation/MixinBootstrapGuard on Fabric (handling stale auto-jars in mods/) and port DynamicRegistry 2PC configuration/play sync transport with fabric-registry-sync-v0 verification.
   - 作用域：sync_persistence_mixin · 解决：2026-12-03
   - 结论：Completed Fabric MixinWorkspace automatic startup preparation (26.1.2/26.2.0-fabric: managed fabric.mod.json omits depends, MixinBootstrapGuard checks MixinLibrarySelection, FabricPlatform filters unselected NekoJS-Mixin-Managed jars, verified across all 5 nodes) and retired/removed DynamicRegistry per user decision.

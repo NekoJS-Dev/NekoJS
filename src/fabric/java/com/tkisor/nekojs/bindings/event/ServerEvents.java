@@ -20,12 +20,13 @@ import com.tkisor.nekojs.api.recipe.StableRecipeEvent;
 import com.tkisor.nekojs.core.villager.VillagerTradeDeclarationEventJS;
 import com.tkisor.nekojs.core.villager.VillagerTradeReloadEventJS;
 import com.tkisor.nekojs.stage.StableRecipeEventProjection;
+import com.tkisor.nekojs.wrapper.DataGeneratorJS;
 import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
 import com.tkisor.nekojs.wrapper.event.server.TagEventJS;
 import net.minecraft.resources.Identifier;
 
-/** Recipe script events (SERVER side): the bus names match {@code ServerEvents} on NeoForge, so
- * scripts look the same on both loaders. */
+/// Server script events (SERVER side): bus names match `ServerEvents` on NeoForge so scripts look
+/// the same on both loaders.
 public interface ServerEvents {
     static boolean hasStableLootTableLoadListeners() {
         return com.tkisor.nekojs.fabric.event.FabricServerEventBindings.LOOT_TABLE_LOAD.hasStableModuleListeners(ScriptType.SERVER);
@@ -46,12 +47,31 @@ public interface ServerEvents {
         }
     };
 
+    /// Data generation stage key: scripts dispatch on it with
+    /// `ServerEvents.generateData('after_mods', ...)`.
+    DispatchKey<DataGeneratorJS, String> STAGE_KEY = new DispatchKey<>() {
+        @Override
+        public Class<String> keyType() {
+            return String.class;
+        }
+
+        @Override
+        public String eventToKey(DataGeneratorJS event) {
+            return event.getStage();
+        }
+    };
+
     EventBusJS<RecipeEventJS, Void> RECIPES = GROUP.server("recipes", RecipeEventJS.class, api -> {
         api.versioned();
         api.stable().view(StableRecipeEvent.class, StableRecipeEventProjection::new)
                 .scriptTypes(ScriptType.SERVER);
     });
     EventBusJS<RecipeEventJS, Void> AFTER_RECIPES = GROUP.server("afterRecipes", RecipeEventJS.class, api -> api.versioned());
+
+    /// Data generation event: scripts write datapack JSON (loot tables, advancements, worldgen, and so on).
+    @Doc("Data generation event for writing virtual datapack JSON (loot tables, advancements, worldgen, etc.). Dispatches by stage.")
+    EventBusJS<DataGeneratorJS, String> GENERATE_DATA =
+            GROUP.server("generateData", DataGeneratorJS.class, STAGE_KEY, api -> api.versioned());
 
     /// Fired during reload to add or remove registry tag entries; dispatches by registry id.
     @Doc("Fired during reload to modify registry tags; dispatches by registry id (e.g. 'minecraft:item').")

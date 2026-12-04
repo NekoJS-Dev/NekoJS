@@ -10,12 +10,17 @@ import com.tkisor.nekojs.api.event.StablePlayerEvent;
 import com.tkisor.nekojs.api.event.StableServerLifecycleEvent;
 import com.tkisor.nekojs.api.event.StableServerTickEvent;
 import com.tkisor.nekojs.api.event.StableTagsUpdatedEvent;
+import com.tkisor.nekojs.bindings.event.ServerEvents;
 import com.tkisor.nekojs.bindings.event.ServerLevelEventThread;
 import com.tkisor.nekojs.bindings.event.ServerLootReloadExecutor;
+import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.plugin.PluginGenerationHooks;
 import com.tkisor.nekojs.core.stage.gate.StageCandidatePlan;
 import com.tkisor.nekojs.fabric.FabricPDataSync;
 import com.tkisor.nekojs.fabric.FabricPlayNetwork;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
 import com.tkisor.nekojs.stage.StageDomainOwner;
+import com.tkisor.nekojs.wrapper.DataGenerationBatch;
 import com.tkisor.nekojs.wrapper.entity.StableEntities;
 import com.tkisor.nekojs.wrapper.event.player.PlayerCloneEventJS;
 import com.tkisor.nekojs.wrapper.event.player.PlayerLifecycleEventJS;
@@ -41,8 +46,13 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.entity.player.Player;
 
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Objects;
 import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicReference;
 
 
 /**
@@ -280,6 +290,10 @@ public final class FabricServerEventBindings {
 
     /** Waits for the player to post loggedIn at the end of the next tick (see timing notes in {@link #register}). */
     private static final Queue<ServerPlayer> PENDING_LOGINS = new ConcurrentLinkedQueue<>();
+
+    /// Depth counter suppressing duplicate `generateData` dispatch in `START_DATA_PACK_RELOAD`
+    /// while [#refreshGeneratedData] triggers a server datapack reload for just-published files.
+    private static final ThreadLocal<Integer> SUPPRESS_RELOAD_GENERATE_DATA_DEPTH = ThreadLocal.withInitial(() -> 0);
 
     private static java.util.function.Supplier<com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot> runtimeRoot = () -> null;
 
@@ -559,6 +573,14 @@ public final class FabricServerEventBindings {
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             // WorldLoader binds initial recipe resources before the runtime WORLD scripts activate.
             // Replay with the installed registries and player list before announcing script startup.
+            // Initial SERVER scripts loaded in SERVER_STARTING; publish generated datapack files
+            // now and reload server resources once if any file was published.
+            try {
+                refreshGeneratedData(server);
+            } catch (Exception e) {
+                ScriptTypeEnv.logger(ScriptType.SERVER)
+                        .error("Failed to refresh initial generated server data: ", e);
+            }
             STARTED.post(new ServerLifecycleEventJS(server));
         });
         bridge.bind(STOPPING,
@@ -615,6 +637,11 @@ public final class FabricServerEventBindings {
             if (PENDING_LOGINS.remove(handler.player)) return;
             LOGGED_OUT.post(new PlayerLifecycleEventJS(handler.player));
         });
+        // Server data generation: runs at MinecraftServer.reloadResources HEAD, before packs are
+        // opened and enumerated by MultiPackResourceManager, so published files are visible in
+        // the same reload.
+        ServerLifecycleEvents.START_DATA_PACK_RELOAD.register((server, resourceManager) ->
+                onStartDataPackReload());
         // Datapack synchronization: player=null = all players after reload.
         ServerLifecycleEvents.SYNC_DATA_PACK_CONTENTS.register((player, joined) -> {
             MinecraftServer server = currentServer;
@@ -646,5 +673,96 @@ public final class FabricServerEventBindings {
                 CHAT.postWithStableModuleCancellation(new ServerChatEventJS(sender, message.signedContent()), ScriptType.SERVER);
             }
         });
+    }
+
+    /// Handles `ServerLifecycleEvents.START_DATA_PACK_RELOAD`, skipping duplicate generation when
+    /// the reload was triggered programmatically right after [#refreshGeneratedData] already published.
+    public static DataGenerationBatch.PublishResult onStartDataPackReload() {
+        return onStartDataPackReload(NekoJSPaths.get().data());
+    }
+
+    /// Handles `ServerLifecycleEvents.START_DATA_PACK_RELOAD` for an explicit data root.
+    public static DataGenerationBatch.PublishResult onStartDataPackReload(Path dataRoot) {
+        if (SUPPRESS_RELOAD_GENERATE_DATA_DEPTH.get() > 0) {
+            return null;
+        }
+        return postGenerateData(dataRoot);
+    }
+
+    /// Runs `generateData` after initial SERVER startup or `/nekojs reload server` when no
+    /// datapack reload was already triggered. If any file is published, reloads the server's
+    /// selected datapacks once while suppressing duplicate `START_DATA_PACK_RELOAD` generation.
+    public static DataGenerationBatch.PublishResult refreshGeneratedData(MinecraftServer server) {
+        Objects.requireNonNull(server, "server");
+        AtomicReference<CompletableFuture<Void>> reloadFuture = new AtomicReference<>();
+        DataGenerationBatch.PublishResult result = refreshGeneratedData(NekoJSPaths.get().data(), () -> {
+            List<String> selectedIds = List.copyOf(server.getPackRepository().getSelectedIds());
+            reloadFuture.set(server.reloadResources(selectedIds));
+        });
+        CompletableFuture<Void> future = reloadFuture.get();
+        if (future != null) {
+            if (server.isSameThread()) {
+                server.managedBlock(future::isDone);
+            }
+            future.join();
+        }
+        return result;
+    }
+
+    /// Runs `generateData` into `dataRoot` and invokes `triggerDataPackReload` (with duplicate
+    /// `START_DATA_PACK_RELOAD` generation suppressed) only when at least one file was published.
+    public static DataGenerationBatch.PublishResult refreshGeneratedData(Path dataRoot, Runnable triggerDataPackReload) {
+        Objects.requireNonNull(dataRoot, "dataRoot");
+        Objects.requireNonNull(triggerDataPackReload, "triggerDataPackReload");
+        DataGenerationBatch.PublishResult result = postGenerateData(dataRoot);
+        if (result == null || result.published().isEmpty()) {
+            return result;
+        }
+        int previous = SUPPRESS_RELOAD_GENERATE_DATA_DEPTH.get();
+        SUPPRESS_RELOAD_GENERATE_DATA_DEPTH.set(previous + 1);
+        try {
+            triggerDataPackReload.run();
+        } finally {
+            if (previous == 0) {
+                SUPPRESS_RELOAD_GENERATE_DATA_DEPTH.remove();
+            } else {
+                SUPPRESS_RELOAD_GENERATE_DATA_DEPTH.set(previous);
+            }
+        }
+        return result;
+    }
+
+    /// Runs plugin `generateData` hooks and `ServerEvents.generateData('after_mods', ...)` through
+    /// the shared atomic [DataGenerationBatch] pipeline into `NekoJSPaths.get().data()`.
+    public static DataGenerationBatch.PublishResult postGenerateData() {
+        return postGenerateData(NekoJSPaths.get().data());
+    }
+
+    /// Runs plugin `generateData` hooks and `ServerEvents.generateData('after_mods', ...)` into
+    /// the given data root through [PluginGenerationHooks#runGenerateData].
+    public static DataGenerationBatch.PublishResult postGenerateData(Path dataRoot) {
+        try {
+            DataGenerationBatch.PublishResult result = PluginGenerationHooks.runGenerateData(
+                    dataRoot,
+                    "after_mods",
+                    generator -> ServerEvents.GENERATE_DATA.post(generator, "after_mods"));
+            int skippedCount = result.skippedUserFiles().size();
+            ScriptTypeEnv.logger(ScriptType.SERVER).info(
+                    "generateData stage 'after_mods' published {} file(s); skipped {} user-owned file(s)",
+                    result.published().size(), skippedCount);
+            if (skippedCount > 0) {
+                Object skippedSummary = skippedCount > 10
+                        ? result.skippedUserFiles().subList(0, 10) + " +" + (skippedCount - 10) + " more"
+                        : result.skippedUserFiles();
+                ScriptTypeEnv.logger(ScriptType.SERVER).warn(
+                        "generateData stage 'after_mods' skipped user-owned files (never overwritten): {}",
+                        skippedSummary);
+            }
+            return result;
+        } catch (Exception e) {
+            ScriptTypeEnv.logger(ScriptType.SERVER)
+                    .error("generateData batch failed; nothing was published and the previous active data is retained: ", e);
+            return null;
+        }
     }
 }

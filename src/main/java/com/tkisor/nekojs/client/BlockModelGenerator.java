@@ -1,5 +1,3 @@
-// Fabric has no equivalent implementation yet; this whole-file guard goes away once the port is done
-//? if neoforge {
 //? if >=26 {
 package com.tkisor.nekojs.client;
 
@@ -119,5 +117,4 @@ public final class BlockModelGenerator {
         }
     }
 }
-//?}
 //?}

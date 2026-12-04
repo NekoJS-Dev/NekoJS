@@ -12,9 +12,10 @@ import net.minecraft.client.Minecraft;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** Refreshes native client resources after accepted remote bundles and local connection changes. */
+/// Refreshes native client resources after accepted remote bundles and local connection changes.
 public final class FabricClientPackResources {
     private FabricClientPackResources() {}
 
@@ -24,8 +25,17 @@ public final class FabricClientPackResources {
                 .filter(pack -> pack.scope() != ScriptPackScope.WORLD || local).toList();
     }
 
-    /** Returns a request hook; native reloads start on a later client tick, outside sync's latch. */
+    /// Returns a request hook; native reloads start on a later client tick, outside sync's latch.
     public static Runnable register(Supplier<NekoRuntimeRoot> rootSupplier) {
+        return register(rootSupplier, Runnable::run);
+    }
+
+    /// Returns a request hook that wraps each programmatic `Minecraft#reloadResourcePacks()` call
+    /// with `reloadPackWrapper` so callers that already reloaded `CLIENT` scripts avoid a redundant
+    /// script reload while still regenerating assets and language files.
+    public static Runnable register(Supplier<NekoRuntimeRoot> rootSupplier,
+                                    Consumer<Runnable> reloadPackWrapper) {
+        Consumer<Runnable> wrapper = reloadPackWrapper == null ? Runnable::run : reloadPackWrapper;
         var requested = new AtomicBoolean();
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             if (!handler.getConnection().isMemoryConnection()
@@ -55,10 +65,10 @@ public final class FabricClientPackResources {
                 reloading = true;
                 // Completion may run on a worker. Publish all adapter state on the client thread.
                 try {
-                    client.reloadResourcePacks().whenComplete((ignored, failure) -> client.execute(() -> {
+                    wrapper.accept(() -> client.reloadResourcePacks().whenComplete((ignored, failure) -> client.execute(() -> {
                         reloading = false;
                         if (failure != null) reportReloadFailure(failure);
-                    }));
+                    })));
                 } catch (RuntimeException failure) {
                     reloading = false;
                     reportReloadFailure(failure);

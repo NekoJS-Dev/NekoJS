@@ -6,6 +6,8 @@ import com.tkisor.nekojs.client.posteffect.PostEffectDomainOwner;
 import com.tkisor.nekojs.client.render.ClientRenderDomainOwner;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
 import com.tkisor.nekojs.fabric.client.FabricClientRenderEvents;
+import com.tkisor.nekojs.fabric.client.FabricClientResourceReload;
+import com.tkisor.nekojs.fabric.resource.FabricDirectoryPackSource;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import com.tkisor.nekojs.client.renderer.NekoEntityRenderers;
@@ -16,16 +18,15 @@ import net.minecraft.client.renderer.entity.EntityRenderers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Fabric client entry: loads CLIENT scripts and wires the client event bridge (currently only
- * tick).
- *
- * <p>This mirrors {@code NekoJSClient} on NeoForge. There, CLIENT scripts load and the client
- * bus is wired inside a mod event (client setup, before resources are ready). Here the fabric
- * bridge registers in {@code ClientModInitializer} and script loading hangs off
- * {@code CLIENT_STARTED} (after the initial resource reload). See
- * {@link FabricClientEventBindings} for the timing difference.
- */
+/// Fabric client entry: wires client event bridges, registers client domain collectors, and hooks
+/// `CLIENT` script loading and asset/language generation into client startup and F3+T reloads.
+///
+/// On Fabric, `MixinClientRegistration#nekojs$loadBeforeOptions` loads `CLIENT` scripts before
+/// initial `Options` construction and before `PackRepository.openAllSelected()` invokes
+/// `FabricDirectoryPackSource.openFull`. That guarantees initial `ClientEvents.generateAssets` and
+/// `ClientEvents.lang` listeners are already registered before the first client resource reload,
+/// and subsequent F3+T reloads re-run `CLIENT` scripts and regeneration through the same `openFull`
+/// hook without any additional Mixin.
 public final class NekoJSFabricClient implements ClientModInitializer {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("NekoJS-Fabric");
@@ -48,8 +49,11 @@ public final class NekoJSFabricClient implements ClientModInitializer {
                         .executes(context -> BrowseCommand.open())));
         LOGGER.info("NekoJS fabric client entrypoint reached.");
         registerScriptEntityRenderers();
+        var clientResourceReload = new FabricClientResourceReload(NekoJSFabricMod::runtimeRootOrNull);
+        FabricDirectoryPackSource.setClientOpenFullHook(clientResourceReload::onOpenFull);
         Runnable refreshPackResources = com.tkisor.nekojs.fabric.resource.FabricClientPackResources.register(
-                NekoJSFabricMod::runtimeRootOrNull);
+                NekoJSFabricMod::runtimeRootOrNull,
+                clientResourceReload::runWithoutScriptReload);
         FabricPackSync.registerClient(refreshPackResources);
         FabricPlayNetwork.registerClient();
         FabricPDataSync.registerClient();
@@ -63,13 +67,13 @@ public final class NekoJSFabricClient implements ClientModInitializer {
         FabricClientRenderEvents.register();
         FabricClientEventBindings.register(() -> {
             // The root comes from the loader entry's package-private accessor, because the loader
-            // instantiates the fabric entrypoint reflectively and cannot inject it. If assembly is
-            // not finished, skip as before.
+            // instantiates the fabric entrypoint reflectively and cannot inject it.
             var root = NekoJSFabricMod.runtimeRootOrNull();
             if (root == null) {
                 throw new IllegalStateException("[NEKO-1017] Fabric CLIENT runtime root is not assembled");
             }
             loadClientScriptsAndApplyInitialDomains(root);
+            clientResourceReload.markInitialScriptsLoaded();
         });
         LOGGER.info("NekoJS Fabric client bindings registered.");
     }

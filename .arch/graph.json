@@ -1,5 +1,5 @@
 {
-  "step": 188,
+  "step": 194,
   "topology": "star",
   "nodes": [
     {
@@ -504,12 +504,12 @@
             "buildSrc/src/main/kotlin/nekojs.fabric-node.gradle.kts",
             "versions/26.2.0-fabric/gradle.properties"
           ],
-          "last_tag": "node-fabric_nodes-s181",
+          "last_tag": "node-fabric_nodes-s191",
           "role": "spoke",
           "impl": "built",
           "verify": {
             "level": "unit",
-            "date": "2026-12-03"
+            "date": "2026-12-04"
           }
         },
         {
@@ -826,12 +826,12 @@
             "common/src/main/java/com/tkisor/nekojs/wrapper/AssetGeneratorJS.java",
             "src/fabric/java/com/tkisor/nekojs/fabric/resource/FabricDirectoryPackSource.java"
           ],
-          "last_tag": "",
+          "last_tag": "node-datagen_and_packs-s193",
           "role": "exit",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "unit",
+            "date": "2026-12-04"
           }
         },
         {

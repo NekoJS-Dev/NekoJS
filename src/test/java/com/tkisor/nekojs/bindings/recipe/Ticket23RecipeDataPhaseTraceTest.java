@@ -13,32 +13,27 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Traces the recipe data phase order and the single pipeline (pure file reads, runs on every node).
- *
- * <p>Pins three platform wiring facts that a bare JVM cannot exercise against a real
- * {@code RecipeManager}:
- * <ol>
- *   <li>In both {@code RecipeManagerMixin} twins (the 26.x shared tree and the 1.21.1 node tree),
- *       {@code afterRecipes} (script event and plugin lifecycle hook) fires only AFTER the fully parsed
- *       recipe batch is committed through the existing lifecycle, a single reference swap of the recipe
- *       map; {@code recipes} fires before it.</li>
- *   <li>Both {@code ServerEventListener} twins run plugin {@code generateData} and script
- *       {@code ServerEvents.generateData} through the one shared batch path
- *       ({@code PluginGenerationHooks.runGenerateData}). No listener builds a {@code DataGeneratorJS}
- *       against the active root or fires the plugin hook itself. Relative order inside the reload
- *       listener: {@code lootTables} is posted first, then the generateData batch.</li>
- *   <li>The recipe viewer events ({@code RecipeViewerEvents}) are registered only by the JEI-gated
- *       plugin ({@code clientOnly + requiredMods="jei"}), so a node or environment without JEI never
- *       exposes a viewer event that would silently never fire. The JEI plugin is the only poster of the
- *       viewer buses, and it sits behind a NeoForge whole-file guard, so fabric compiles none of
- *       it.</li>
- * </ol>
- *
- * <p>Also pins the fabric gaps explicitly rather than as silent no-ops: the fabric
- * {@code ServerEvents} twin declares no {@code generateData} bus, and the fabric raw root has no
- * recipe-viewer wiring.
- */
+/// Traces the recipe data phase order and the single pipeline (pure file reads, runs on every node).
+///
+/// Pins three platform wiring facts that a bare JVM cannot exercise against a real `RecipeManager`:
+/// 1. In both `RecipeManagerMixin` twins (the 26.x shared tree and the 1.21.1 node tree),
+///    `afterRecipes` (script event and plugin lifecycle hook) fires only AFTER the fully parsed
+///    recipe batch is committed through the existing lifecycle, a single reference swap of the recipe
+///    map; `recipes` fires before it.
+/// 2. Both `ServerEventListener` twins run plugin `generateData` and script
+///    `ServerEvents.generateData` through the one shared batch path
+///    (`PluginGenerationHooks.runGenerateData`). No listener builds a `DataGeneratorJS` against the
+///    active root or fires the plugin hook itself. Relative order inside the reload listener:
+///    `lootTables` is posted first, then the `generateData` batch.
+/// 3. The recipe viewer events (`RecipeViewerEvents`) are registered only by the JEI-gated plugin
+///    (`clientOnly + requiredMods="jei"`), so a node or environment without JEI never exposes a
+///    viewer event that would silently never fire. The JEI plugin is the only poster of the viewer
+///    buses, and it sits behind a NeoForge whole-file guard, so fabric compiles none of it.
+///
+/// Also pins the fabric wiring explicitly: fabric `ServerEvents` declares the `generateData` bus
+/// matching NeoForge and `FabricServerEventBindings` hooks `ServerLifecycleEvents.START_DATA_PACK_RELOAD`
+/// to run it through the same single shared batch pipeline, while the fabric raw root keeps no
+/// recipe-viewer wiring (explicitly unavailable rather than a silent no-op).
 class Ticket23RecipeDataPhaseTraceTest {
 
     private static Path repoRoot() {
@@ -215,15 +210,17 @@ class Ticket23RecipeDataPhaseTraceTest {
         return files;
     }
 
-    // ------------------------------- fabric capability gaps are explicit, not silent
+    // ------------------------------- fabric generateData wiring & viewer gap
 
     @Test
-    void fabricNodesHaveNoGenerateDataBusAndNoViewerWiring() {
+    void fabricNodesWireGenerateDataThroughSingleBatchAndKeepNoViewerWiring() {
         String fabricServerEvents = code("src/fabric/java/com/tkisor/nekojs/bindings/event/ServerEvents.java");
-        assertEquals(0, count(fabricServerEvents, "generateData"),
-                "fabric declares no generateData bus: ServerEvents.generateData is an explicit "
-                        + "unknown member there, never a silently swallowing no-op");
+        assertEquals(1, count(fabricServerEvents, "GROUP.server(\"generateData\""),
+                "fabric ServerEvents must declare the generateData bus matching NeoForge");
         String fabricBindings = code("src/fabric/java/com/tkisor/nekojs/fabric/event/FabricServerEventBindings.java");
+        assertSinglePipeline(fabricBindings);
+        assertTrue(fabricBindings.contains("ServerLifecycleEvents.START_DATA_PACK_RELOAD"),
+                "fabric generateData must hook Fabric API ServerLifecycleEvents.START_DATA_PACK_RELOAD");
         assertEquals(0, count(fabricBindings, "RecipeViewer"),
                 "fabric has no recipe-viewer wiring (capability recorded as unavailable in the ticket 23 report)");
     }

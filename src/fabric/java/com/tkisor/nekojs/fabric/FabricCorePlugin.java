@@ -228,7 +228,7 @@ public final class FabricCorePlugin implements NekoJSPlugin, EventsPoint.Contrib
 
     @Override
     public void registerClientEvents(EventGroupRegistry registry) {
-        // Client tick event (CLIENT scripts are loaded by NekoJSFabricClient on CLIENT_STARTED)
+        // Client events (CLIENT scripts are loaded by NekoJSFabricClient before initial Options and resource reload)
         registry.register(com.tkisor.nekojs.fabric.event.FabricClientEventBindings.CLIENT_EVENTS);
         // Script key bindings (register/pressed/released/tick; twin KeyBindEvents, polled by
         // NekoJSFabricClient)

@@ -31,29 +31,27 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Source trace for the assets and lang surfaces: records, per node, what actually exists so the
- * platform differences are documented facts instead of silent gaps.
- *
- * <ul>
- *   <li><b>event surface</b>: the five-node golden rows are read back (ordinary tests only read the
- *       golden, never update it). Every NeoForge node carries
- *       {@code ClientEvents.generateAssets} and {@code ClientEvents.lang}; both fabric nodes carry
- *       neither, which is documented as unavailable rather than silently matched;</li>
- *   <li><b>typed {@code Assets} binding</b>: the only production registration line sits inside a
- *       {@code >=26} guard in the NeoForge-only core plugin, so 1.21.1 evaluates it away. The
- *       binding is absent on 1.21.1 while both events remain (asserted at runtime by this fixture's
- *       26.x leg and its 1.21.1 companion), and no fabric source tree registers the binding or
- *       bridges either event;</li>
- *   <li><b>runtime pins on the executing node</b>: this 26.x-shared fixture asserts the binding and
- *       both buses resolve through the production paths; its 1.21.1 node-local companion
- *       ({@code versions/1.21.1/src/test/.../Ticket29AssetsAbsentOn1211Test}) asserts the binding
- *       is absent there while both buses stay.</li>
- * </ul>
- *
- * <p>This fixture records the existing differences; it does not widen or narrow any platform
- * surface (fabric parity for assets and lang keeps its own owners).
- */
+/// Source trace for the assets and lang surfaces: records, per node, what actually exists so the
+/// platform differences are documented facts instead of silent gaps.
+///
+/// - **event surface**: the five-node golden rows are read back (ordinary tests only read the
+///   golden, never update it). Every baseline node—both NeoForge and Fabric—carries
+///   `ClientEvents.generateAssets` and `ClientEvents.lang` (Fabric bridges both in
+///   `FabricClientEventBindings` and wires them into the `openFull` reload lifecycle);
+/// - **typed `Assets` binding**: the only production registration line sits inside a `>=26` guard
+///   in the NeoForge-only core plugin, so 1.21.1 evaluates it away and no fabric source tree
+///   registers it. The binding stays NeoForge `>=26`-only (absent on 1.21.1 and Fabric) while
+///   `ClientEvents.generateAssets` and `ClientEvents.lang` are exposed across all five nodes
+///   (asserted at runtime by this fixture's 26.x leg and its 1.21.1 companion, and by source trace
+///   on Fabric);
+/// - **runtime pins on the executing node**: this 26.x-shared fixture asserts the binding and both
+///   buses resolve through the production paths; its 1.21.1 node-local companion
+///   (`versions/1.21.1/src/test/.../Ticket29AssetsAbsentOn1211Test`) asserts the binding is absent
+///   there while both buses stay.
+///
+/// This fixture records the existing cross-node surface without widening or narrowing any platform
+/// contract (`ClientEvents.generateAssets` and `ClientEvents.lang` are present across all five
+/// baseline nodes, while the typed `Assets` binding remains NeoForge `>=26`-only).
 class Ticket29AssetsLangCapabilityTraceTest {
 
     // ---- repo root location (node test CWD = versions/<node>; walk up to the controller script) ----
@@ -176,18 +174,10 @@ class Ticket29AssetsLangCapabilityTraceTest {
             }
             clientEventsNodes.add(node);
             List<String> names = Arrays.asList(buses.split(","));
-            if (node.endsWith("-fabric")) {
-                assertFalse(names.contains("generateAssets"),
-                        "Fabric " + node + " explicitly has no generateAssets event (documented unavailable,"
-                                + " no silent parity)");
-                assertFalse(names.contains("lang"),
-                        "Fabric " + node + " explicitly has no lang event (documented unavailable, no silent parity)");
-            } else {
-                assertEquals(1, names.stream().filter("generateAssets"::equals).count(),
-                        "ClientEvents.generateAssets must be declared exactly once for " + node);
-                assertEquals(1, names.stream().filter("lang"::equals).count(),
-                        "ClientEvents.lang must be declared exactly once for " + node);
-            }
+            assertEquals(1, names.stream().filter("generateAssets"::equals).count(),
+                    "ClientEvents.generateAssets must be declared exactly once for " + node);
+            assertEquals(1, names.stream().filter("lang"::equals).count(),
+                    "ClientEvents.lang must be declared exactly once for " + node);
         }
         assertEquals(Set.of("1.21.1", "26.1.2", "26.2.0", "26.1.2-fabric", "26.2.0-fabric"),
                 clientEventsNodes,
@@ -246,10 +236,10 @@ class Ticket29AssetsLangCapabilityTraceTest {
                 "lang is declared in the NeoForge-only ClientEvents group, active guards: " + langStack);
     }
 
-    // ---- 3. fabric trees: no Assets binding, no assets/lang event bridge ----
+    // ---- 3. fabric trees: no Assets binding, both assets/lang event bridges wired ----
 
     @Test
-    void fabricTreesRegisterNoAssetsBindingAndBridgeNeitherAssetsNorLang() throws IOException {
+    void fabricTreesRegisterNoAssetsBindingAndBridgeBothAssetsAndLang() throws IOException {
         Path root = repoRoot();
         int assetRegistrations = 0;
         try (Stream<Path> walk = walkAll(root, List.of(
@@ -273,10 +263,10 @@ class Ticket29AssetsLangCapabilityTraceTest {
         while (buses.find()) {
             busNames.add(buses.group(1));
         }
-        assertFalse(busNames.contains("generateAssets"),
-                "Fabric must not expose asset generation without its reload lifecycle");
-        assertFalse(busNames.contains("lang"),
-                "Fabric must not expose language generation without its reload lifecycle");
+        assertTrue(busNames.contains("generateAssets"),
+                "Fabric must expose ClientEvents.generateAssets wired to the openFull reload lifecycle");
+        assertTrue(busNames.contains("lang"),
+                "Fabric must expose ClientEvents.lang wired to the openFull reload lifecycle");
     }
 
     private static Stream<Path> walkAll(Path root, List<Path> dirs) throws IOException {

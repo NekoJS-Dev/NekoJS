@@ -147,6 +147,18 @@
       "date": "2026-11-30",
       "supersedes": [],
       "detail": ""
+    },
+    {
+      "id": "GT-13",
+      "scope": [
+        "platform_version_tree"
+      ],
+      "text": "Closed as NeoForge-only: Fabric API 0.155.2+26.1.2 and 0.159.0+26.2 provide no native fluid registration/FluidType API (only Transfer FluidVariantAttributes and client FluidRenderingRegistry over vanilla FlowingFluid). Per user architectural decision, Fabric will not emulate FluidBuilder.",
+      "constraint": "Keep FluidBuilder NeoForge-only unless Fabric introduces a native fluid registration API; do not fabricate a custom vanilla FlowingFluid wrapper on Fabric.",
+      "source": "待办项 OI-10",
+      "date": "2026-12-03",
+      "supersedes": [],
+      "detail": ""
     }
   ],
   "graveyard": [
@@ -311,10 +323,10 @@
       "kind": "decision",
       "owner": "user",
       "blocking": false,
-      "status": "open",
-      "resolution": "",
+      "status": "resolved",
+      "resolution": "Closed as NeoForge-only: Fabric API 0.155.2+26.1.2 and 0.159.0+26.2 provide no native fluid registration/FluidType API (only Transfer FluidVariantAttributes and client FluidRenderingRegistry over vanilla FlowingFluid). Per user architectural decision, Fabric will not emulate FluidBuilder.",
       "created": "2026-12-02",
-      "resolved_at": ""
+      "resolved_at": "2026-12-03"
     },
     {
       "id": "OI-11",

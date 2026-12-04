@@ -3,6 +3,7 @@ package com.tkisor.nekojs.fabric.event;
 import com.mojang.brigadier.CommandDispatcher;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.annotation.Doc;
+import com.tkisor.nekojs.api.event.DispatchKey;
 import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.StableClientEvent;
@@ -13,6 +14,8 @@ import com.tkisor.nekojs.client.ClientEventThread;
 import com.tkisor.nekojs.client.posteffect.PostEffectEventJS;
 import com.tkisor.nekojs.client.render.RenderRegistrationBusJS;
 import com.tkisor.nekojs.stage.StageGateEnforcer;
+import com.tkisor.nekojs.wrapper.DataGeneratorJS;
+import com.tkisor.nekojs.wrapper.LangGeneratorJS;
 import com.tkisor.nekojs.wrapper.client.PainterJS;
 import com.tkisor.nekojs.wrapper.client.ScreenRenderEventJS;
 import com.tkisor.nekojs.wrapper.event.client.ClientCommandRegistryEventJS;
@@ -42,16 +45,17 @@ import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
 
-/**
- * Fabric client event bridge: tick events, Painter HUD/screen events, network/command/input/player
- * client events, setup stages, item tooltips, and the client script hook.
- *
- * <p>The HUD event uses Fabric's identified HUD layer API and the screen event uses
- * {@code ScreenEvents.afterExtract}; both run on the client render thread and pass the native
- * {@code GuiGraphicsExtractor} through the shared Painter wrapper.
- *
- * <p>Fabric loads CLIENT scripts at {@code CLIENT_STARTED}, after the initial resource reload.
- */
+/// Fabric client event bridge: tick events, Painter HUD/screen events, asset/lang generation,
+/// network/command/input/player client events, setup stages, item tooltips, and the client script
+/// bootstrap hook.
+///
+/// The HUD event uses Fabric's identified HUD layer API and the screen event uses
+/// `ScreenEvents.afterExtract`; both run on the client render thread and pass the native
+/// `GuiGraphicsExtractor` through the shared Painter wrapper.
+///
+/// Fabric loads `CLIENT` scripts before initial `Options` construction (via
+/// `MixinClientRegistration#beforeInitialOptions`), which runs before the initial client
+/// `PackRepository.openAllSelected()` and `ReloadableResourceManager.createReload(...)`.
 public final class FabricClientEventBindings {
 
     /** Shares the group name with bindings/event/client/ClientEvents (Fabric subset). */
@@ -84,6 +88,43 @@ public final class FabricClientEventBindings {
     /** Per-screen Painter payload, backed by Fabric ScreenEvents.afterExtract. */
     public static final EventBusJS<ScreenRenderEventJS, Void> SCREEN_RENDER =
             CLIENT_EVENTS.client("screenRender", ScreenRenderEventJS.class, api -> api.versioned());
+
+    /// Asset generation stage key: scripts dispatch on it with
+    /// `ClientEvents.generateAssets('after_mods', ...)`.
+    public static final DispatchKey<DataGeneratorJS, String> ASSET_STAGE_KEY = new DispatchKey<>() {
+        @Override
+        public Class<String> keyType() {
+            return String.class;
+        }
+
+        @Override
+        public String eventToKey(DataGeneratorJS event) {
+            return event.getStage();
+        }
+    };
+
+    /// Language code dispatch key: scripts dispatch on it with `ClientEvents.lang('en_us', ...)`.
+    public static final DispatchKey<LangGeneratorJS, String> LANG_KEY = new DispatchKey<>() {
+        @Override
+        public Class<String> keyType() {
+            return String.class;
+        }
+
+        @Override
+        public String eventToKey(LangGeneratorJS event) {
+            return event.getLang();
+        }
+    };
+
+    /// Asset generation event: scripts write resource pack JSON (models, blockstates, and so on).
+    @Doc("Asset generation event for writing virtual resource pack JSON (models, blockstates, etc.). Dispatches by stage.")
+    public static final EventBusJS<DataGeneratorJS, String> GENERATE_ASSETS =
+            CLIENT_EVENTS.client("generateAssets", DataGeneratorJS.class, ASSET_STAGE_KEY, api -> api.versioned());
+
+    /// Language generation event: scripts collect translation entries per language code (`en_us` and so on).
+    @Doc("Language generation event for adding translation entries per locale (e.g. 'en_us').")
+    public static final EventBusJS<LangGeneratorJS, String> LANG =
+            CLIENT_EVENTS.client("lang", LangGeneratorJS.class, LANG_KEY, api -> api.versioned());
 
     /// Post-processing declaration event: scripts declare post-processing chains (`register` /
     /// `unregister`) to be installed on client reload. Runtime changes use the `PostEffects`
@@ -198,10 +239,10 @@ public final class FabricClientEventBindings {
         }
     }
 
-    /**
-     * @param loadClientScripts loads the CLIENT scripts; runs once the client resources are ready,
-     *                          at {@code CLIENT_STARTED}
-     */
+    /// Registers client event bridges and installs the initial `CLIENT` script load callback
+    /// invoked before initial `Options` construction and initial resource loading.
+    ///
+    /// @param loadClientScripts loads `CLIENT` scripts before initial `Options` and resource reload
     public static void register(Runnable loadClientScripts) {
         initialClientLoad = loadClientScripts;
         FabricEventBusBridge bridge = FabricEventBusBridge.create();
