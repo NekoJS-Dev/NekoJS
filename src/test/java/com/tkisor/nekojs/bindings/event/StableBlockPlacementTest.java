@@ -16,6 +16,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateHolder;
 import net.minecraft.world.level.dimension.DimensionType;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import sun.misc.Unsafe;
 
@@ -30,6 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /// Verifies that [StableBlockPlacement] accepts non-vanilla namespaces for standard [BlockItem]
 /// placements while continuing to skip custom [BlockItem] subclasses and missing registry ids.
+// Native vanilla bootstrap must not share the ordinary suite's partial bootstrap JVM.
+@Tag("platform-gate")
 class StableBlockPlacementTest {
 
     @Test
