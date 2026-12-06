@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.command;
 
+import com.tkisor.nekojs.bindings.event.NeoForgeCommandRegistration;
 import com.tkisor.nekojs.client.ClientReloadExecutor;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
@@ -16,7 +17,8 @@ public final class NekoJSCommands {
                 source -> source.hasPermission(2),
                 () -> root,
                 task -> ClientReloadExecutor.execute(task),
-                NeoForgeInformationCommands::containedFluid
+                NeoForgeInformationCommands::containedFluid,
+                NeoForgeCommandRegistration::postInstalled
         );
     }
 }

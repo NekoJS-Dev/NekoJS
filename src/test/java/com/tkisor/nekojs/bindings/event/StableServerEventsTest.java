@@ -1,21 +1,37 @@
 package com.tkisor.nekojs.bindings.event;
 
+import com.google.gson.JsonObject;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.data.BindingExposure;
+import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
 import com.tkisor.nekojs.api.event.ModuleEventGroup;
+import com.tkisor.nekojs.api.event.StableCommandRegistrationEvent;
 import com.tkisor.nekojs.api.event.StableServerTickEvent;
+import com.tkisor.nekojs.api.recipe.RecipeJsonValue;
 import com.tkisor.nekojs.api.recipe.StableRecipeEvent;
 import com.tkisor.nekojs.core.api.ModuleEventGroupProxy;
+import com.tkisor.nekojs.core.stage.gate.InlineRecipeStageRegistry;
 import com.tkisor.nekojs.script.ScriptContextRegistry;
+import com.tkisor.nekojs.stage.StableRecipeEventProjection;
+import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
 import graal.graalvm.polyglot.Context;
+import net.minecraft.SharedConstants;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.dedicated.DedicatedServer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -134,6 +150,192 @@ class StableServerEventsTest {
         assertFalse(pre.hasListeners());
         assertFalse(post.hasListeners());
         assertFalse(starting.hasListeners());
+    }
+
+    @Test
+    void stableRecipeProjectionSupportsShapedCustomReplaceModifyAndRemove() throws Exception {
+        try (var metadata = com.tkisor.nekojs.testfixture.IsolatedNativeLoaderMetadata.open()) {
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
+        }
+        var registries = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+//? if >=26 {
+        var defaultComponents = net.minecraft.core.component.DataComponentMap.builder()
+                .set(net.minecraft.core.component.DataComponents.MAX_STACK_SIZE, 64)
+                .build();
+        BuiltInRegistries.ITEM.listElements().forEach(holder -> {
+            if (!holder.areComponentsBound()) {
+                holder.bindComponents(defaultComponents);
+            }
+        });
+//?}
+        var rawEvent = new RecipeEventJS(new HashMap<>(), registries);
+        StableRecipeEvent stable = new StableRecipeEventProjection(rawEvent);
+
+        stable.shaped("4x minecraft:stick", List.of("P", "P"), Map.of("P", "minecraft:oak_planks"))
+                .group("wood_sticks")
+                .id("nekojs:test_sticks");
+        stable.smelting("minecraft:glass", "minecraft:sand", 0.25f, 150)
+                .id("nekojs:test_glass");
+        JsonObject customJson = new JsonObject();
+        customJson.addProperty("custom_flag", true);
+        stable.custom("nekojs:test_machine", new RecipeJsonValue(customJson))
+                .id("nekojs:test_custom");
+
+        assertEquals(3, stable.count());
+        assertTrue(stable.exists("nekojs:test_sticks"));
+        assertTrue(stable.ids().containsAll(Set.of("nekojs:test_sticks", "nekojs:test_glass", "nekojs:test_custom")));
+        assertTrue(stable.getJson("nekojs:test_sticks").contains("\"group\":\"wood_sticks\""));
+        assertTrue(stable.dump().contains("nekojs:test_custom"));
+
+        int replaced = stable.replaceInput(
+                Map.of("id", "nekojs:test_sticks"),
+                "minecraft:oak_planks",
+                "minecraft:spruce_planks");
+        assertEquals(1, replaced);
+        assertTrue(stable.getJson("nekojs:test_sticks").contains("spruce_planks"));
+
+        List<String> visited = new ArrayList<>();
+        int modified = stable.modify(Map.of("id", "nekojs:test_sticks"), entry -> {
+            visited.add(entry.id() + "|" + entry.type() + "|" + entry.group());
+            entry.group("spruce_sticks");
+        });
+        assertEquals(1, modified);
+        assertEquals(List.of("nekojs:test_sticks|minecraft:crafting_shaped|wood_sticks"), visited);
+        assertTrue(stable.getJson("nekojs:test_sticks").contains("\"group\":\"spruce_sticks\""));
+
+        int removedByFilter = stable.remove(Map.of("id", "nekojs:test_glass"));
+        assertEquals(1, removedByFilter);
+        assertFalse(stable.exists("nekojs:test_glass"));
+
+        int removedByIdFilter = stable.remove("nekojs:test_sticks");
+        assertEquals(1, removedByIdFilter);
+        assertFalse(stable.exists("nekojs:test_sticks"));
+        assertEquals(1, stable.count());
+    }
+
+    @Test
+    void stableRecipeProjectionHandlesWildcardsEmptyReplacementAndEntryStageCleanup() throws Exception {
+        try (var metadata = com.tkisor.nekojs.testfixture.IsolatedNativeLoaderMetadata.open()) {
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
+        }
+        var registries = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+//? if >=26 {
+        var defaultComponents = net.minecraft.core.component.DataComponentMap.builder()
+                .set(net.minecraft.core.component.DataComponents.MAX_STACK_SIZE, 64)
+                .build();
+        BuiltInRegistries.ITEM.listElements().forEach(holder -> {
+            if (!holder.areComponentsBound()) {
+                holder.bindComponents(defaultComponents);
+            }
+        });
+//?}
+        var rawEvent = new RecipeEventJS(new HashMap<>(), registries);
+        StableRecipeEvent stable = new StableRecipeEventProjection(rawEvent);
+
+        stable.shaped("4x minecraft:stick", List.of("P", "P"), Map.of("P", "minecraft:oak_planks"))
+                .stage("early_age")
+                .id("nekojs:test_staged_sticks");
+        stable.smelting("minecraft:glass", "minecraft:sand", 0.25f, 150)
+                .id("nekojs:test_glass_keep");
+
+        var stagedId = NekoId.resource("nekojs", "test_staged_sticks");
+        assertNotNull(InlineRecipeStageRegistry.current().get(stagedId),
+                "Inline stage gate must be registered for staged recipe");
+
+        assertEquals(0, stable.remove(Map.of("not", Map.of("id", "*"))),
+                "remove({not: {id: '*'}}) must match nothing");
+        assertEquals(2, stable.count());
+
+        String beforeReplace = stable.getJson("nekojs:test_staged_sticks");
+        assertThrows(IllegalArgumentException.class,
+                () -> stable.replaceInput(
+                        Map.of("id", "nekojs:test_staged_sticks"),
+                        "minecraft:oak_planks",
+                        "@missing_mod_nekojs_test"),
+                "replaceInput must fail fast when replacement resolves to an empty ingredient");
+        assertEquals(beforeReplace, stable.getJson("nekojs:test_staged_sticks"),
+                "Failed replaceInput must not mutate matching recipe JSON");
+
+        int visited = stable.forEach(Map.of("id", "nekojs:test_staged_sticks"), entry -> entry.remove());
+        assertEquals(1, visited);
+        assertFalse(stable.exists("nekojs:test_staged_sticks"));
+        assertNull(InlineRecipeStageRegistry.current().get(stagedId),
+                "StableRecipeEntry.remove() must also remove the recipe's inline stage gate");
+
+        assertEquals(1, stable.remove("*"), "remove('*') must match all remaining recipes");
+        assertEquals(0, stable.count());
+    }
+
+    @Test
+    void stableCommandBridgeInstallsLiveDispatcherCommandsWithOptionalGreedyArgs() throws Exception {
+        try (var metadata = com.tkisor.nekojs.testfixture.IsolatedNativeLoaderMetadata.open()) {
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
+        }
+        CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
+        var event = new StableCommandRegistrationEvent("ALL", StableCommandBridge.serverRegistrar(dispatcher));
+
+        List<String> captured = new ArrayList<>();
+        event.register("neko_echo", ctx -> {
+            captured.add(ctx.args());
+            return ctx.args().isEmpty() ? 1 : 2;
+        });
+
+        CommandSourceStack source = allocateCommandSource(0);
+        assertEquals(1, dispatcher.execute("neko_echo", source));
+        assertEquals(2, dispatcher.execute("neko_echo hello world", source));
+        assertEquals(List.of("", "hello world"), captured);
+    }
+
+    @Test
+    void stableCommandBridgeEnforcesPermissionUpgradeAndDeactivatesStaleSlotsOnReset() throws Exception {
+        try (var metadata = com.tkisor.nekojs.testfixture.IsolatedNativeLoaderMetadata.open()) {
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
+        }
+        CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
+        var event = new StableCommandRegistrationEvent("ALL", StableCommandBridge.serverRegistrar(dispatcher));
+        CommandSourceStack perm0 = allocateCommandSource(0);
+        CommandSourceStack perm4 = allocateCommandSource(4);
+
+        event.register("neko_guarded", 0, ctx -> 10);
+        assertEquals(10, dispatcher.execute("neko_guarded", perm0));
+
+        // Escalate the same command on the same dispatcher from perm 0 to perm 4.
+        event.register("neko_guarded", 4, ctx -> 40);
+        assertThrows(CommandSyntaxException.class, () -> dispatcher.execute("neko_guarded", perm0),
+                "Low-permission source must be rejected immediately after permission upgrade");
+        assertEquals(40, dispatcher.execute("neko_guarded", perm4));
+
+        // Start a new registration round: only re-register neko_keep, leaving neko_guarded stale.
+        event.register("neko_keep", 0, ctx -> 7);
+        StableCommandBridge.deactivateDispatcher(dispatcher);
+        event.register("neko_keep", 0, ctx -> 8);
+
+        assertEquals(8, dispatcher.execute("neko_keep", perm0));
+        assertThrows(CommandSyntaxException.class, () -> dispatcher.execute("neko_guarded", perm4),
+                "Unregistered command from previous round must be deactivated after reset");
+    }
+
+    private static CommandSourceStack allocateCommandSource(int permissionLevel) throws Exception {
+        var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        unsafeField.setAccessible(true);
+        CommandSourceStack source = (CommandSourceStack) ((sun.misc.Unsafe) unsafeField.get(null))
+                .allocateInstance(CommandSourceStack.class);
+//? if >=26 {
+        var permField = CommandSourceStack.class.getDeclaredField("permissions");
+        permField.setAccessible(true);
+        permField.set(source, permissionLevel >= 4
+                ? net.minecraft.server.permissions.PermissionSet.ALL_PERMISSIONS
+                : net.minecraft.server.permissions.PermissionSet.NO_PERMISSIONS);
+//?} else {
+        /*var permField = CommandSourceStack.class.getDeclaredField("permissionLevel");
+        permField.setAccessible(true);
+        permField.setInt(source, permissionLevel);
+*///?}
+        return source;
     }
 
     private static MinecraftServer nativeServer(int tick) throws Exception {

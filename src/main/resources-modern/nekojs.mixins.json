@@ -65,8 +65,6 @@
     "stage.MixinMiningEnchantmentPredicateStageGate"
   ],
   "client": [
-    "client.NeoForgeClientCommandLoginMixin",
-    "client.NeoForgeClientCommandLoginMixin$Registration",
     "ShaderManagerMixin"
   ],
   "injectors": {

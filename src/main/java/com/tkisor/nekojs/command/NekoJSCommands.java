@@ -2,6 +2,7 @@
 //? if >=26 {
 package com.tkisor.nekojs.command;
 
+import com.tkisor.nekojs.bindings.event.NeoForgeCommandRegistration;
 import com.tkisor.nekojs.client.ClientReloadExecutor;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
 import net.minecraft.commands.Commands;
@@ -19,7 +20,8 @@ public final class NekoJSCommands {
                 source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()),
                 () -> root,
                 task -> ClientReloadExecutor.execute(task),
-                NeoForgeInformationCommands::containedFluid
+                NeoForgeInformationCommands::containedFluid,
+                NeoForgeCommandRegistration::postInstalled
         );
     }
 }

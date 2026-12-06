@@ -1,5 +1,3 @@
-// TODO(fabric): deferred to the LoaderBridge fabric port
-//? if neoforge {
 package com.tkisor.nekojs.wrapper.event.server;
 
 import com.google.gson.JsonObject;
@@ -126,8 +124,24 @@ class LootTableEventJSJsonSurfaceTest {
                 "the raw block id is not itself a table id");
     }
 
+    @Test
+    void clearPendingClearsPreviousSetAndRemoveDeclarations() {
+        String createdId = "nekojs:" + fresh("created");
+        String removedId = "nekojs:" + fresh("removed");
+
+        LootTableEventJS.clearPending();
+        LootTableEventJS event = new LootTableEventJS();
+        event.create(createdId, "{\"type\":\"minecraft:chest\",\"pools\":[]}");
+        event.remove(removedId);
+        assertTrue(LootTableEventJS.hasPending());
+        assertTrue(event.getIds().contains(createdId));
+
+        LootTableEventJS.clearPending();
+        assertFalse(LootTableEventJS.hasPending(), "clearPending must clear both pending sets and removals");
+        assertNullJson(new LootTableEventJS(), createdId);
+    }
+
     private static void assertNullJson(LootTableEventJS event, String id) {
         assertTrue(event.getJson(id) == null, "no pending JSON expected for " + id);
     }
 }
-//?}

@@ -293,10 +293,13 @@ public final class FabricStableEventProjections {
         return e == null ? playerItem(null, null) : playerItem(e.getPlayer(), e.getItemStack());
     }
 
-    /** Projects a server command registration wrapper event into a {@link StableCommandRegistrationEvent}. */
+    /// Projects a server command registration wrapper event into a [StableCommandRegistrationEvent].
     public static StableCommandRegistrationEvent commandRegister(CommandRegistryEventJS e) {
         return new StableCommandRegistrationEvent(
-                e == null || e.getCommandSelection() == null ? "" : e.getCommandSelection());
+                e == null || e.getCommandSelection() == null ? "" : e.getCommandSelection(),
+                e == null || e.getDispatcher() == null
+                        ? null
+                        : com.tkisor.nekojs.bindings.event.StableCommandBridge.serverRegistrar(e.getDispatcher()));
     }
 
     /** Projects Brigadier parse results and optional raw command text into a {@link StableCommandExecuteEvent}. */

@@ -28,6 +28,7 @@ import com.tkisor.nekojs.wrapper.event.player.PlayerRespawnEventJS;
 import com.tkisor.nekojs.wrapper.event.player.PlayerTickEventJS;
 import com.tkisor.nekojs.wrapper.event.player.ServerChatEventJS;
 import com.tkisor.nekojs.wrapper.event.server.DatapackSyncEventJS;
+import com.tkisor.nekojs.wrapper.event.server.LootTableEventJS;
 import com.tkisor.nekojs.wrapper.event.server.LootTableLoadEventJS;
 import com.tkisor.nekojs.wrapper.event.server.ServerLifecycleEventJS;
 import com.tkisor.nekojs.wrapper.event.server.ServerTickEventJS;
@@ -258,10 +259,10 @@ public final class FabricServerEventBindings {
                         .scriptTypes(ScriptType.SERVER);
             });
 
-    /** Chat: neutral payload (player, username, message string; contract-compatible members). */
+    /// Chat: neutral payload (player, username, message string; contract-compatible members).
     public static final EventBusJS<ServerChatEventJS, Void> CHAT =
             PLAYER_EVENTS.add("chat", ScriptType.SERVER, EventBusJS.of(ServerChatEventJS.class, true), api -> {
-                api.versioned().notificationOnly().when(event -> !(event instanceof StableChatDispatch));
+                api.versioned().when(event -> !(event instanceof StableChatDispatch));
                 api.stable()
                         .when(event -> event instanceof StableChatDispatch)
                         .view(StablePlayerChatEvent.class, FabricStableEventProjections::playerChat)
@@ -659,6 +660,9 @@ public final class FabricServerEventBindings {
             }
             if (TAGS_UPDATED.hasListeners()) TAGS_UPDATED.post(new TagUpdatedEventJS(registries, client));
         });
+        // Loot table JSON replacement/removal declared via ServerEvents.lootTables.
+        LootTableEvents.REPLACE.register((key, original, source, registries) ->
+                LootTableEventJS.applyPendingReplacement(key.identifier(), original, registries));
         // Loot table load: per-table MODIFY (builder pattern).
         LootTableEvents.MODIFY.register((key, tableBuilder, source, registries) -> {
             if (!LOOT_TABLE_LOAD.hasListeners()) return;
@@ -668,10 +672,11 @@ public final class FabricServerEventBindings {
                 ((LootTableCancellation) tableBuilder).nekojs$omitLootTable();
             }
         });
-        net.fabricmc.fabric.api.message.v1.ServerMessageEvents.CHAT_MESSAGE.register((message, sender, params) -> {
-            if (CHAT.hasListeners()) {
-                CHAT.postWithStableModuleCancellation(new ServerChatEventJS(sender, message.signedContent()), ScriptType.SERVER);
+        net.fabricmc.fabric.api.message.v1.ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message, sender, params) -> {
+            if (!CHAT.hasListeners()) {
+                return true;
             }
+            return !CHAT.post(new ServerChatEventJS(sender, message.signedContent()));
         });
     }
 
@@ -686,12 +691,14 @@ public final class FabricServerEventBindings {
         if (SUPPRESS_RELOAD_GENERATE_DATA_DEPTH.get() > 0) {
             return null;
         }
+        postLootTables();
         return postGenerateData(dataRoot);
     }
 
-    /// Runs `generateData` after initial SERVER startup or `/nekojs reload server` when no
-    /// datapack reload was already triggered. If any file is published, reloads the server's
-    /// selected datapacks once while suppressing duplicate `START_DATA_PACK_RELOAD` generation.
+    /// Runs `lootTables` and `generateData` after initial SERVER startup or `/nekojs reload server`
+    /// when no datapack reload was already triggered. If any file is published or loot-table scripts
+    /// are active, reloads the server's selected datapacks once while suppressing duplicate
+    /// `START_DATA_PACK_RELOAD` dispatch.
     public static DataGenerationBatch.PublishResult refreshGeneratedData(MinecraftServer server) {
         Objects.requireNonNull(server, "server");
         AtomicReference<CompletableFuture<Void>> reloadFuture = new AtomicReference<>();
@@ -705,17 +712,21 @@ public final class FabricServerEventBindings {
                 server.managedBlock(future::isDone);
             }
             future.join();
+        } else {
+            FabricCommandEventBindings.postInstalledRegistration(server);
         }
         return result;
     }
 
-    /// Runs `generateData` into `dataRoot` and invokes `triggerDataPackReload` (with duplicate
-    /// `START_DATA_PACK_RELOAD` generation suppressed) only when at least one file was published.
+    /// Runs `lootTables` and `generateData` into `dataRoot` and invokes `triggerDataPackReload`
+    /// (with duplicate `START_DATA_PACK_RELOAD` dispatch suppressed) when at least one file was
+    /// published or a `ServerEvents.lootTables` listener is registered.
     public static DataGenerationBatch.PublishResult refreshGeneratedData(Path dataRoot, Runnable triggerDataPackReload) {
         Objects.requireNonNull(dataRoot, "dataRoot");
         Objects.requireNonNull(triggerDataPackReload, "triggerDataPackReload");
+        boolean hasLootTableListeners = postLootTables();
         DataGenerationBatch.PublishResult result = postGenerateData(dataRoot);
-        if (result == null || result.published().isEmpty()) {
+        if ((result == null || result.published().isEmpty()) && !hasLootTableListeners) {
             return result;
         }
         int previous = SUPPRESS_RELOAD_GENERATE_DATA_DEPTH.get();
@@ -730,6 +741,18 @@ public final class FabricServerEventBindings {
             }
         }
         return result;
+    }
+
+    /// Dispatches `ServerEvents.lootTables` ahead of loot table loading and returns whether any
+    /// listener ran or previous pending loot table edits were cleared.
+    public static boolean postLootTables() {
+        boolean hadPending = LootTableEventJS.hasPending();
+        LootTableEventJS.clearPending();
+        if (!ServerEvents.LOOT_TABLES.hasListeners()) {
+            return hadPending;
+        }
+        ServerEvents.LOOT_TABLES.post(new LootTableEventJS());
+        return true;
     }
 
     /// Runs plugin `generateData` hooks and `ServerEvents.generateData('after_mods', ...)` through

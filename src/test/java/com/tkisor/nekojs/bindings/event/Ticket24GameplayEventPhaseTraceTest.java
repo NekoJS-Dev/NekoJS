@@ -253,6 +253,19 @@ class Ticket24GameplayEventPhaseTraceTest {
                         && code(FABRIC + "/fabric/mixin/ServerLevelMixin.java")
                                 .contains("FabricEntityEventBindings.postVersionedJoinLevel("),
                 "Fabric's versioned join uses its notification route");
+        String serverLevelMixin = code(FABRIC + "/fabric/mixin/ServerLevelMixin.java");
+        assertTrue(serverLevelMixin.contains("@Inject(method = \"addPlayer\", at = @At(\"TAIL\")")
+                        && serverLevelMixin.contains("FabricEntityEventBindings.postVersionedJoinLevel(player, (ServerLevel) (Object) this)"),
+                "Fabric ServerLevelMixin must post versioned joinLevel at addPlayer TAIL");
+
+        String fabricServerEvents = code(FABRIC + "/bindings/event/ServerEvents.java");
+        assertTrue(fabricServerEvents.contains("GROUP.server(\"lootTables\", LootTableEventJS.class"),
+                "Fabric ServerEvents must declare the lootTables bus");
+        String fabricServerBindings = code(FABRIC + "/fabric/event/FabricServerEventBindings.java");
+        assertTrue(fabricServerBindings.contains("LootTableEvents.REPLACE.register(")
+                        && fabricServerBindings.contains("LootTableEventJS.applyPendingReplacement(")
+                        && fabricServerBindings.contains("ServerEvents.LOOT_TABLES.post(new LootTableEventJS())"),
+                "FabricServerEventBindings must dispatch ServerEvents.lootTables and apply replacements via LootTableEvents.REPLACE");
 
         assertTrue(Files.isRegularFile(repoRoot().resolve(FABRIC + "/fabric/mixin/MixinLivingEntityDeathDrops.java")),
                 "the fabric death-drops mixin exists (drops family source trace)");

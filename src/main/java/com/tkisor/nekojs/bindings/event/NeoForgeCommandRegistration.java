@@ -30,11 +30,12 @@ public final class NeoForgeCommandRegistration {
     }
 
     public static void postInstalled(MinecraftServer server) {
-        if (!server.isSameThread()) return;
+        if (server == null || !server.isSameThread()) return;
         var dispatcher = server.getCommands().getDispatcher();
+        StableCommandBridge.deactivateDispatcher(dispatcher);
         Registration registration;
         synchronized (PENDING) {
-            registration = PENDING.remove(dispatcher);
+            registration = PENDING.get(dispatcher);
         }
         if (registration != null && CommandEvents.REGISTER.hasStableModuleListeners(ScriptType.SERVER)) {
             CommandEvents.REGISTER.postStableModuleNotification(

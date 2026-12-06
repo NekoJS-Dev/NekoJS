@@ -193,4 +193,22 @@ class RuntimeCommandLifecycleSourceTraceTest {
         assertFalse(client.contains("ClientCommands.literal(\"nekojs\")"),
                 "client-only commands must not claim the server command root");
     }
+
+    @Test
+    void legacyAndModernServerListenersPostInstalledCommandsOnStartup() {
+        Path root = repoRoot();
+        for (String relative : List.of(
+                "src/main/java/com/tkisor/nekojs/listener/ServerEventListener.java",
+                "versions/1.21.1/src/main/java/com/tkisor/nekojs/listener/ServerEventListener.java")) {
+            String source = read(root.resolve(relative));
+            int aboutToStart = source.indexOf("onServerAboutToStart(ServerAboutToStartEvent");
+            assertTrue(aboutToStart >= 0, relative + " must define onServerAboutToStart");
+            int nextMethod = source.indexOf("onServerStopping(", aboutToStart);
+            String body = source.substring(aboutToStart, nextMethod);
+            int activatePacks = body.indexOf("activateWorldPacks(server)");
+            int postInstalled = body.indexOf("NeoForgeCommandRegistration.postInstalled(server)");
+            assertTrue(activatePacks >= 0 && postInstalled > activatePacks,
+                    relative + " must invoke NeoForgeCommandRegistration.postInstalled(server) during onServerAboutToStart");
+        }
+    }
 }

@@ -29,8 +29,26 @@ public final class StableBlockPlacement {
     private StableBlockPlacement() {}
 
     public static boolean shouldCancel(BlockItem item, BlockPlaceContext context, BlockState state) {
+        return shouldCancel(
+                item,
+                context,
+                state,
+                BuiltInRegistries.ITEM.getKey(item),
+                BuiltInRegistries.BLOCK.getKey(state.getBlock()),
+                BlockEvents::hasStablePlacementListeners,
+                BlockEvents::postStablePlacement);
+    }
+
+    static boolean shouldCancel(
+            BlockItem item,
+            BlockPlaceContext context,
+            BlockState state,
+            Object itemId,
+            Object blockId,
+            java.util.function.BooleanSupplier hasListeners,
+            java.util.function.Predicate<Attempt> poster) {
         Level level = context.getLevel();
-        if (level.isClientSide() || level.isDebug() || !BlockEvents.hasStablePlacementListeners()) return false;
+        if (level.isClientSide() || level.isDebug() || !hasListeners.getAsBoolean()) return false;
 
         Class<?> itemType = item.getClass();
         Class<?> blockType = state.getBlock().getClass();
@@ -50,12 +68,9 @@ public final class StableBlockPlacement {
         }
         if (secondary != null && !level.isInWorldBounds(secondary)) return false;
 
-        var itemId = BuiltInRegistries.ITEM.getKey(item);
-        var blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
-        if (itemId == null || !itemId.getNamespace().equals("minecraft")
-                || blockId == null || !blockId.getNamespace().equals("minecraft")) return false;
+        if (itemId == null || blockId == null) return false;
 
-        return BlockEvents.postStablePlacement(new Attempt(level, pos.immutable(), secondary, state,
+        return poster.test(new Attempt(level, pos.immutable(), secondary, state,
                 context.getClickedFace(), actor));
     }
 

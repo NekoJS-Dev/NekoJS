@@ -99,6 +99,7 @@ public class ServerEventListener {
         StageDomainOwner stageDomainOwner = stageDomain();
         if (stageDomainOwner != null) stageDomainOwner.bindServer(server);
         activateWorldPacks(server);
+        com.tkisor.nekojs.bindings.event.NeoForgeCommandRegistration.postInstalled(server);
         mountScriptPackData(server);
         // Active item and block listeners collect the initial generation plan; the domain owner
         // preflights the full batch before restoring baselines and applying changes. Transactional

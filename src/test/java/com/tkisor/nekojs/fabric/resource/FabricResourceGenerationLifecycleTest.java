@@ -84,10 +84,90 @@ class FabricResourceGenerationLifecycleTest {
 
         assertTrue(registry.view().get("nekojs:ServerEvents").viewBuses().containsKey("generateData"),
                 "Fabric ServerEvents group must expose generateData");
+        assertTrue(registry.view().get("nekojs:ServerEvents").viewBuses().containsKey("lootTables"),
+                "Fabric ServerEvents group must expose lootTables");
         assertTrue(registry.view().get("nekojs:ClientEvents").viewBuses().containsKey("generateAssets"),
                 "Fabric ClientEvents group must expose generateAssets");
         assertTrue(registry.view().get("nekojs:ClientEvents").viewBuses().containsKey("lang"),
                 "Fabric ClientEvents group must expose lang");
+    }
+
+    @Test
+    void lootTablesListenerRunsBeforeGenerateDataAndTriggersReloadOnce() throws Exception {
+        Path dataRoot = NekoJSPaths.get().root().resolve("fabric_loot_tables_refresh_test_data");
+        deleteIfExists(dataRoot);
+        List<String> order = new ArrayList<>();
+        AtomicInteger reloads = new AtomicInteger();
+
+        var lootToken = ServerEvents.LOOT_TABLES.bus().listen(event -> {
+            order.add("lootTables");
+            event.setJson("nekojs:fabric_test_table", "{\"type\":\"minecraft:chest\",\"pools\":[]}");
+        });
+        @SuppressWarnings("unchecked")
+        DispatchEventBus<DataGeneratorJS, String> genBus =
+                (DispatchEventBus<DataGeneratorJS, String>) ServerEvents.GENERATE_DATA.bus();
+        var genToken = genBus.listen("after_mods", gen -> order.add("generateData"));
+        try {
+            FabricServerEventBindings.refreshGeneratedData(dataRoot, () -> {
+                reloads.incrementAndGet();
+                FabricServerEventBindings.onStartDataPackReload(dataRoot);
+            });
+            assertEquals(List.of("lootTables", "generateData"), order,
+                    "lootTables must run before generateData without double-firing on nested reload");
+            assertEquals(1, reloads.get(),
+                    "Active lootTables listener must trigger a datapack reload so REPLACE applies edits");
+        } finally {
+            ServerEvents.LOOT_TABLES.bus().unregister(lootToken);
+            genBus.unregister(genToken);
+            com.tkisor.nekojs.wrapper.event.server.LootTableEventJS.clearPending();
+            deleteIfExists(dataRoot);
+        }
+    }
+
+    @Test
+    void lootTablesClearsPreviousPendingBatchAcrossReloadsAndInjectsCreatedTables() {
+        var firstId = Identifier.parse("nekojs:fabric_created_round_1");
+        var secondId = Identifier.parse("nekojs:fabric_created_round_2");
+        var removedId = Identifier.parse("minecraft:chests/simple_dungeon");
+
+        var round1Token = ServerEvents.LOOT_TABLES.bus().listen(event -> {
+            event.create(firstId.toString(), "{\"type\":\"minecraft:chest\",\"pools\":[]}");
+            event.remove(removedId.toString());
+        });
+        try {
+            assertTrue(FabricServerEventBindings.postLootTables());
+            Map<Identifier, net.minecraft.world.level.storage.loot.LootTable> elements = new java.util.HashMap<>();
+            int injected = com.tkisor.nekojs.wrapper.event.server.LootTableEventJS.injectPendingCreatedTables(
+                    elements, com.mojang.serialization.JsonOps.INSTANCE);
+            assertEquals(1, injected, "create() must inject missing loot table into scanned map");
+            assertTrue(elements.containsKey(firstId), "Created loot table must be present in reloaded table map");
+        } finally {
+            ServerEvents.LOOT_TABLES.bus().unregister(round1Token);
+        }
+
+        var round2Token = ServerEvents.LOOT_TABLES.bus().listen(event ->
+                event.create(secondId.toString(), "{\"type\":\"minecraft:chest\",\"pools\":[]}"));
+        try {
+            assertTrue(FabricServerEventBindings.postLootTables());
+            var probe = new com.tkisor.nekojs.wrapper.event.server.LootTableEventJS();
+            assertEquals(null, probe.getJson(firstId.toString()),
+                    "Previous reload's pending setJson/create must be cleared before the next LOOT_TABLES dispatch");
+            assertNotNull(probe.getJson(secondId.toString()),
+                    "Current reload's created table must be pending");
+            assertEquals(null,
+                    com.tkisor.nekojs.wrapper.event.server.LootTableEventJS.applyPendingReplacement(
+                            removedId, net.minecraft.world.level.storage.loot.LootTable.EMPTY, null),
+                    "Previous reload's pending remove must be cleared before the next LOOT_TABLES dispatch");
+        } finally {
+            ServerEvents.LOOT_TABLES.bus().unregister(round2Token);
+        }
+
+        // Removing all listeners must clear the remaining pending batch once and then settle to no-op.
+        assertTrue(FabricServerEventBindings.postLootTables(),
+                "Clearing leftover pending state after removing listeners must still request one reload");
+        assertFalse(com.tkisor.nekojs.wrapper.event.server.LootTableEventJS.hasPending());
+        assertFalse(FabricServerEventBindings.postLootTables(),
+                "Subsequent reload with no listeners and no pending state must return false");
     }
 
     @Test

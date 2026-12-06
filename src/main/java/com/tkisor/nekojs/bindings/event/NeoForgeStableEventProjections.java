@@ -245,7 +245,10 @@ public final class NeoForgeStableEventProjections {
 
     public static StableCommandRegistrationEvent commandRegister(RegisterCommandsEvent event) {
         return new StableCommandRegistrationEvent(
-                event.getCommandSelection() == null ? "" : event.getCommandSelection().name());
+                event == null || event.getCommandSelection() == null ? "" : event.getCommandSelection().name(),
+                event == null || event.getDispatcher() == null
+                        ? null
+                        : StableCommandBridge.serverRegistrar(event.getDispatcher()));
     }
 
     public static StableCommandExecuteEvent commandExecute(CommandEvent event) {

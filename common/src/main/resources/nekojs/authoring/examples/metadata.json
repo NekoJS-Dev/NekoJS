@@ -96,7 +96,6 @@
       "verification": "isolated-contract",
       "requires": [
         "nekojs:event/versioned",
-        "NeoForge tag-reload path",
         "ServerEvents.tags",
         "minecraft:item",
         "TagEventJS.add",
@@ -108,7 +107,7 @@
           "destination": "nekojs/server_scripts/authoring-examples/item-tags.js"
         }
       ],
-      "trigger": "NeoForge: /nekojs reload server, then vanilla /reload.",
+      "trigger": "/nekojs reload server, then vanilla /reload.",
       "expected": "Item tag nekojs_example:stones contains minecraft:stone and excludes minecraft:granite.",
       "assertion": "Targets minecraft:item and queues add stone, add granite, and remove granite.",
       "cleanup": "Remove the file, reload SERVER, and run /reload."
@@ -121,7 +120,6 @@
       "verification": "isolated-contract",
       "requires": [
         "nekojs:event/versioned",
-        "NeoForge tag-reload path",
         "ServerEvents.tags",
         "minecraft:block",
         "TagEventJS.add"
@@ -132,7 +130,7 @@
           "destination": "nekojs/server_scripts/authoring-examples/block-tags.js"
         }
       ],
-      "trigger": "NeoForge: /nekojs reload server, then vanilla /reload.",
+      "trigger": "/nekojs reload server, then vanilla /reload.",
       "expected": "Block tag nekojs_example:stones contains minecraft:stone independently of the item tag.",
       "assertion": "Targets minecraft:block and queues minecraft:stone.",
       "cleanup": "Remove the file, reload SERVER, and run /reload."

@@ -10,7 +10,7 @@ Before testing examples that modify recipes, tags, or `STARTUP` registries, use 
 |---|---|---|---|
 | [Login welcome](#welcome-a-player-after-login) | `server/player-login.js` | `nekojs/server_scripts/authoring-examples/player-login.js` | `/nekojs reload server`, then reconnect |
 | [Recipes](#replace-and-add-recipes) | `server/recipes.js` | `nekojs/server_scripts/authoring-examples/recipes.js` | `/nekojs reload server` |
-| [Item & block tags](#item-and-block-tags-separate-registries) | `server/item-tags.js`, `server/block-tags.js` | `nekojs/server_scripts/authoring-examples/{item,block}-tags.js` | NeoForge: `/nekojs reload server`, then `/reload` |
+| [Item & block tags](#item-and-block-tags-separate-registries) | `server/item-tags.js`, `server/block-tags.js` | `nekojs/server_scripts/authoring-examples/{item,block}-tags.js` | `/nekojs reload server`, then `/reload` |
 | [Registry builders](#register-an-item-and-a-block-at-process-startup) | `startup/registry.js` | `nekojs/startup_scripts/authoring-examples/registry.js` | Full game/server restart |
 | [Item components](#construct-detached-stacks-with-components) | `server/item-components.js` | `nekojs/server_scripts/authoring-examples/item-components.js` | `/nekojs reload server` |
 | [State and timer](#share-primitive-configuration-and-schedule-work) | `startup/shared-config.js` + `server/state-and-timer.js` | `nekojs/startup_scripts/...` + `nekojs/server_scripts/...` | Restart once, then `/nekojs reload server` |
@@ -63,14 +63,14 @@ ServerEvents.recipes(event => {
 
 ## Item and block tags: separate registries
 
-Requires the NeoForge tag-reload pipeline (`ServerEvents.tags` is not yet wired on Fabric).
+Available on both NeoForge and Fabric via `ServerEvents.tags`; follow `/nekojs reload server` with vanilla `/reload` so tag loading picks up the edits.
 
 ### [examples/server/item-tags.js](../examples/server/item-tags.js)
 
 ```js
 import { ServerEvents } from "nekojs:event/versioned";
 
-// Requires the NeoForge tag-reload path; follow server script reload with /reload.
+// Follow server script reload with vanilla /reload to apply tag changes.
 ServerEvents.tags("minecraft:item", event => {
     event.add("nekojs_example:stones", "minecraft:stone");
     event.add("nekojs_example:stones", "minecraft:granite");
@@ -83,7 +83,7 @@ ServerEvents.tags("minecraft:item", event => {
 ```js
 import { ServerEvents } from "nekojs:event/versioned";
 
-// This block tag is separate from the item tag with the same name. NeoForge tag-reload path required.
+// This block tag is separate from the item tag with the same name; follow reload with /reload.
 ServerEvents.tags("minecraft:block", event => {
     event.add("nekojs_example:stones", "minecraft:stone");
 });

@@ -67,8 +67,6 @@
     "stage.MixinMiningEnchantmentPredicateStageGate"
   ],
   "client": [
-    "client.NeoForgeClientCommandLoginMixin",
-    "client.NeoForgeClientCommandLoginMixin$Registration",
     "PostEffectResourceReloadMixin",
     "client.StageNotificationFontMixin"
   ],

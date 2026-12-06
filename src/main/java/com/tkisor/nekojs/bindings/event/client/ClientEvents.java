@@ -157,13 +157,13 @@ public interface ClientEvents {
                         .scriptTypes(ScriptType.CLIENT);
             });
 
-    /** Fired to register client-side commands. */
+    /// Fired to register client-side commands.
     @Doc("Fired to register client-side commands.")
     EventBusJS<RegisterClientCommandsEvent, Void> COMMAND_REGISTRY =
             GROUP.client("commandRegistry", RegisterClientCommandsEvent.class, api -> {
-                api.versioned().when(NeoForgeClientCommandRouting::isVersioned);
+                api.versioned();
                 api.stable()
-                        .when(NeoForgeClientCommandRouting::isStable)
+                        .when(event -> ClientEventThread.isCurrent())
                         .view(StableCommandRegistrationEvent.class, NeoForgeClientStableEventProjections::clientCommandRegistry)
                         .scriptTypes(ScriptType.CLIENT);
             });
@@ -323,7 +323,7 @@ public interface ClientEvents {
             .bind(LOGGED_IN)
             .bind(LOGGED_OUT)
             .bind(CLONED)
-            .bind(COMMAND_REGISTRY)
+            .bind(COMMAND_REGISTRY, NeoForgeClientStableEventProjections::prepareClientCommandRegistry)
             .bindTransformed(HUD, event -> new PainterJS(event.getGuiGraphics(), event.getPartialTick().getGameTimeDeltaPartialTick(false)), RenderGuiEvent.Post.class)
             .bindTransformed(SCREEN_RENDER, event -> new ScreenRenderEventJS(
                     new PainterJS(event.getGuiGraphics(), event.getPartialTick()),

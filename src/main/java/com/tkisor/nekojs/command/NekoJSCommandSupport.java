@@ -12,6 +12,7 @@ import com.tkisor.nekojs.api.catalog.NekoScriptCatalog;
 import com.tkisor.nekojs.api.catalog.NekoScriptCatalogSnapshot;
 import com.tkisor.nekojs.api.plugin.NekoRuntimeAccess;
 import com.tkisor.nekojs.api.recipe.IRecipeManagerExtension;
+import com.tkisor.nekojs.bindings.event.StableCommandBridge;
 import com.tkisor.nekojs.core.ScriptLocator;
 import com.tkisor.nekojs.core.error.NekoErrorUIHelper;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
@@ -264,6 +265,9 @@ public final class NekoJSCommandSupport {
         if (type == ScriptType.CLIENT) {
             clientExecutor.accept(() -> {
                 var result = root.reloadPack(type, selector);
+                if (result.success()) {
+                    StableCommandBridge.deactivateClient();
+                }
                 source.getServer().execute(() -> reportPackReload(source, result));
             });
             return 1;
@@ -271,6 +275,9 @@ public final class NekoJSCommandSupport {
         IRecipeManagerExtension.ReplayObservation replay = type == ScriptType.SERVER
                 ? observeRecipeReplay(source) : () -> false;
         var result = root.reloadPack(type, selector);
+        if (result.success() && type == ScriptType.SERVER) {
+            StableCommandBridge.deactivateServer();
+        }
         int outcome = reportPackReload(source, result);
         if (result.success() && type == ScriptType.SERVER && !result.affected().isEmpty() && !replay.succeeded()) {
             source.sendFailure(Component.translatable("nekojs.command.packs.post_reload_failed", "Recipe replay did not complete."));
@@ -446,6 +453,7 @@ public final class NekoJSCommandSupport {
             NekoRuntimeRoot.ReloadResult reloadResult = root.reload(type);
             boolean recipeBroadcast = false;
             if (type == ScriptType.SERVER && reloadResult.success()) {
+                StableCommandBridge.deactivateServer();
                 try {
                     recipeBroadcast = replay.succeeded();
                     // SERVER domain plans are committed with the generation before platform follow-up.
@@ -529,6 +537,9 @@ public final class NekoJSCommandSupport {
                 NekoRuntimeRoot.ReloadResult result = filePath == null
                         ? root.reload(type)
                         : root.reloadFile(type, Path.of(filePath));
+                if (result.success()) {
+                    StableCommandBridge.deactivateClient();
+                }
                 source.getServer().execute(() -> reportReloadResult(source, root, result));
             } catch (NekoReloadException e) {
                 NekoJS.LOGGER.error("Reloading {} scripts failed", type.name, e);
@@ -587,7 +598,11 @@ public final class NekoJSCommandSupport {
         }
         source.sendSystemMessage(Component.literal("Reloading NekoJS " + type.name + " script " + filePath + "..."));
         try {
-            return reportReloadResult(source, root, root.reloadFile(type, Path.of(filePath)));
+            NekoRuntimeRoot.ReloadResult result = root.reloadFile(type, Path.of(filePath));
+            if (result.success() && type == ScriptType.SERVER) {
+                StableCommandBridge.deactivateServer();
+            }
+            return reportReloadResult(source, root, result);
         } catch (NekoReloadException e) {
             NekoJS.LOGGER.error("Reloading {} script file {} failed", type.name, filePath, e);
             source.sendFailure(Component.literal(RuntimeCommandResultFormatter.reloadFailure(

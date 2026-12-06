@@ -7,6 +7,8 @@ import com.tkisor.nekojs.api.event.StableClientInputEvent;
 import com.tkisor.nekojs.api.event.StableCommandRegistrationEvent;
 import com.tkisor.nekojs.api.event.StablePlayerEvent;
 import com.tkisor.nekojs.bindings.event.NeoForgeStableEventProjections;
+import com.tkisor.nekojs.bindings.event.StableCommandBridge;
+import com.tkisor.nekojs.client.ClientEventThread;
 import com.tkisor.nekojs.wrapper.entity.StableEntities;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Player;
@@ -57,8 +59,22 @@ public final class NeoForgeClientStableEventProjections {
         return clientPlayer(event.getNewPlayer(), event.getOldPlayer());
     }
 
+    static boolean prepareClientCommandRegistry(RegisterClientCommandsEvent event) {
+        if (ClientEventThread.isCurrent()) {
+            StableCommandBridge.deactivateClient();
+            if (event != null && event.getDispatcher() != null) {
+                StableCommandBridge.deactivateDispatcher(event.getDispatcher());
+            }
+        }
+        return true;
+    }
+
     public static StableCommandRegistrationEvent clientCommandRegistry(RegisterClientCommandsEvent event) {
-        return new StableCommandRegistrationEvent("CLIENT");
+        return new StableCommandRegistrationEvent(
+                "CLIENT",
+                event == null || event.getDispatcher() == null
+                        ? null
+                        : StableCommandBridge.clientRegistrar(event.getDispatcher()));
     }
 
     public static StableClientInputEvent clientInteractionKey(InputEvent.InteractionKeyMappingTriggered event) {

@@ -294,14 +294,17 @@ public final class FabricClientEventBindings {
     }
 
     public static void postClientCommandTree(ClientPacketListener listener) {
+        var dispatcher = ClientCommands.getActiveDispatcher();
+        com.tkisor.nekojs.bindings.event.StableCommandBridge.deactivateClient();
+        if (dispatcher == null) {
+            return;
+        }
+        com.tkisor.nekojs.bindings.event.StableCommandBridge.deactivateDispatcher(dispatcher);
         if (!COMMAND_REGISTRY.hasStableModuleListeners(ScriptType.CLIENT)) {
             return;
         }
-        var dispatcher = ClientCommands.getActiveDispatcher();
-        if (dispatcher != null) {
-            var context = CommandBuildContext.simple(listener.registryAccess(), listener.enabledFeatures());
-            COMMAND_REGISTRY.postStableModuleNotification(new ClientCommandTreeEvent(dispatcher, context), ScriptType.CLIENT);
-        }
+        var context = CommandBuildContext.simple(listener.registryAccess(), listener.enabledFeatures());
+        COMMAND_REGISTRY.postStableModuleNotification(new ClientCommandTreeEvent(dispatcher, context), ScriptType.CLIENT);
     }
 
     private static final class ClientPlayerTransitionEvent extends ClientPlayerNetworkEventJS {

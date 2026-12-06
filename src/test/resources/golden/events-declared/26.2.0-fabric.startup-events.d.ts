@@ -12,7 +12,7 @@ import { $ItemDroppedEventJS, $ItemEntityPickupEventJS, $ItemRightClickEventJS, 
 import { $LevelEventJS, $LevelExplosionEventJS, $LevelSavedEventJS } from "java:com/tkisor/nekojs/wrapper/event/level";
 import { $InventoryChangedEventJS, $PlayerAdvancementEventJS, $PlayerChangedDimensionEventJS, $PlayerCloneEventJS, $PlayerContainerEventJS, $PlayerCraftedEventJS, $PlayerDestroyItemEventJS, $PlayerEntityInteractEventJS as $NekoImport$PlayerEntityInteractEventJS1, $PlayerLifecycleEventJS, $PlayerRespawnEventJS, $PlayerTickEventJS, $ServerChatEventJS } from "java:com/tkisor/nekojs/wrapper/event/player";
 import { $CapabilityRegistryEventJS } from "java:com/tkisor/nekojs/wrapper/event/registry";
-import { $BlockModificationEventJS, $CommandRegistryEventJS, $DatapackSyncEventJS, $ItemModificationEventJS, $LootTableLoadEventJS, $RecipeEventJS, $ServerLifecycleEventJS, $ServerTickEventJS, $TagEventJS, $TagUpdatedEventJS } from "java:com/tkisor/nekojs/wrapper/event/server";
+import { $BlockModificationEventJS, $CommandRegistryEventJS, $DatapackSyncEventJS, $ItemModificationEventJS, $LootTableEventJS, $LootTableLoadEventJS, $RecipeEventJS, $ServerLifecycleEventJS, $ServerTickEventJS, $TagEventJS, $TagUpdatedEventJS } from "java:com/tkisor/nekojs/wrapper/event/server";
 import { $RecipeViewerCategoryListJS, $RecipeViewerEntryListJS, $RecipeViewerInformationJS, $RecipeViewerRecipeListJS } from "java:com/tkisor/nekojs/wrapper/viewer";
 import { $String } from "java:java/lang";
 import { $GuiGraphicsExtractor } from "java:net/minecraft/client/gui";
@@ -237,6 +237,7 @@ declare global {
         function afterRecipes(handler: ((event: $RecipeEventJS) => void)): void;
         function generateData(handler: ((event: $DataGeneratorJS) => void)): void;
         function generateData(extra: string, handler: ((event: $DataGeneratorJS) => void)): void;
+        function lootTables(handler: ((event: $LootTableEventJS) => void)): void;
         function tags(handler: ((event: $TagEventJS) => void)): void;
         function tags(extra: $Identifier, handler: ((event: $TagEventJS) => void)): void;
         function tradeDeclaration(handler: ((event: $VillagerTradeDeclarationEvent) => void)): void;

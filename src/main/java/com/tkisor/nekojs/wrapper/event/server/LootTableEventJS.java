@@ -1,11 +1,11 @@
-//? if neoforge {
 package com.tkisor.nekojs.wrapper.event.server;
 
 import com.tkisor.nekojs.NekoJS;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.JsonOps;
-//? if <26 {
+//? if neoforge && <26 {
 /*import net.minecraft.server.MinecraftServer;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 *///?}
@@ -17,7 +17,9 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.storage.loot.LootTable;
+//? if neoforge {
 import net.neoforged.neoforge.event.LootTableLoadEvent;
+//?}
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -201,16 +203,46 @@ public class LootTableEventJS {
         PENDING_SET.remove(location);
     }
 
-    /**
-     * NeoForge event handler that applies pending edits and records loaded tables as each
-     * non-empty loot table is parsed during reload, before any gameplay code consumes it.
-     */
-    public static void onLootTableLoad(LootTableLoadEvent event) {
-        Identifier id = event.getName();
-        HolderLookup.Provider registries = registryProvider(event);
+    /// Returns whether any pending loot table replacements or removals are currently queued.
+    public static boolean hasPending() {
+        return !PENDING_SET.isEmpty() || !PENDING_REMOVE.isEmpty();
+    }
+
+    /// Clears pending loot table replacements and removals before a new reload batch is dispatched.
+    public static void clearPending() {
+        PENDING_SET.clear();
+        PENDING_REMOVE.clear();
+    }
+
+    /// Injects newly declared loot tables from `PENDING_SET` that do not exist in the scanned
+    /// datapack map, and prunes stale entries from the cached loaded-table snapshot.
+    public static int injectPendingCreatedTables(
+            Map<Identifier, LootTable> elements,
+            DynamicOps<JsonElement> ops) {
+        int injected = 0;
+        if (!PENDING_SET.isEmpty() && ops != null) {
+            for (Map.Entry<Identifier, JsonObject> entry : PENDING_SET.entrySet()) {
+                Identifier id = entry.getKey();
+                if (elements.containsKey(id)) {
+                    continue;
+                }
+                LootTable created = parse(entry.getValue(), ops);
+                elements.put(id, created);
+                LOADED_TABLES.put(id, created);
+                injected++;
+            }
+        }
+        LOADED_TABLES.keySet().retainAll(elements.keySet());
+        return injected;
+    }
+
+    /// Applies pending script replacement or removal for a loot table during reload.
+    /// Returns the replacement table, `LootTable.EMPTY` when removed, or `null` to keep `original`.
+    public static LootTable applyPendingReplacement(Identifier id, LootTable original, HolderLookup.Provider registries) {
         REGISTRIES = registries;
+        LootTable replacement = null;
         if (PENDING_REMOVE.contains(id)) {
-            event.setTable(LootTable.EMPTY);
+            replacement = LootTable.EMPTY;
         } else {
             JsonObject json = PENDING_SET.get(id);
             if (json != null) {
@@ -219,11 +251,27 @@ public class LootTableEventJS {
                             "[NEKO-2301] Loot table JSON replacement unavailable for {}: registry context is unavailable on this node; keeping the previous table",
                             id);
                 } else {
-                    event.setTable(parse(json, registries));
+                    replacement = parse(json, registries.createSerializationContext(JsonOps.INSTANCE));
                 }
             }
         }
-        LOADED_TABLES.put(id, event.getTable());
+        LootTable baseline = original != null ? original : replacement;
+        if (baseline != null) {
+            LOADED_TABLES.put(id, baseline);
+        }
+        return replacement;
+    }
+
+//? if neoforge {
+    /// NeoForge event handler that applies pending edits and records loaded tables as each
+    /// non-empty loot table is parsed during reload, before any gameplay code consumes it.
+    public static void onLootTableLoad(LootTableLoadEvent event) {
+        Identifier id = event.getName();
+        HolderLookup.Provider registries = registryProvider(event);
+        LootTable replacement = applyPendingReplacement(id, event.getTable(), registries);
+        if (replacement != null) {
+            event.setTable(replacement);
+        }
     }
 
     private static HolderLookup.Provider registryProvider(LootTableLoadEvent event) {
@@ -235,10 +283,11 @@ public class LootTableEventJS {
         return server.reloadableRegistries().lookup() instanceof HolderLookup.Provider provider ? provider : null;
 *///?}
     }
+//?}
 
-    private static LootTable parse(JsonObject json, HolderLookup.Provider registries) {
+    private static LootTable parse(JsonObject json, DynamicOps<JsonElement> ops) {
         return LootTable.DIRECT_CODEC
-                .parse(registries.createSerializationContext(JsonOps.INSTANCE), json)
+                .parse(ops, json)
                 .getOrThrow();
     }
 
@@ -253,4 +302,3 @@ public class LootTableEventJS {
         return id.contains(":") ? Identifier.parse(id) : Identifier.fromNamespaceAndPath("nekojs", id);
     }
 }
-//?}

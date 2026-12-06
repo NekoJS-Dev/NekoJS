@@ -46,18 +46,25 @@ public final class FabricCommandEventBindings {
     }
 
     public static void postInstalledRegistration(MinecraftServer server) {
-        if (!server.isSameThread()) return;
+        if (server == null || !server.isSameThread()) return;
         var dispatcher = server.getCommands().getDispatcher();
+        com.tkisor.nekojs.bindings.event.StableCommandBridge.deactivateDispatcher(dispatcher);
         Registration registration;
         synchronized (pendingRegistrations) {
-            registration = pendingRegistrations.remove(dispatcher);
+            registration = pendingRegistrations.get(dispatcher);
         }
         if (registration != null && CommandEvents.REGISTER.hasListeners()) {
             if (registration.beforeServer()) {
+                synchronized (pendingRegistrations) {
+                    pendingRegistrations.put(
+                            dispatcher, new Registration(registration.registries(), registration.environment(), false));
+                }
                 CommandEvents.REGISTER.post(new CommandRegistryEventJS(dispatcher, registration.registries(), registration.environment()));
             }
-            CommandEvents.REGISTER.postStableModuleNotification(
-                    new InstalledRegistration(dispatcher, registration.registries(), registration.environment()), ScriptType.SERVER);
+            if (CommandEvents.REGISTER.hasStableModuleListeners(ScriptType.SERVER)) {
+                CommandEvents.REGISTER.postStableModuleNotification(
+                        new InstalledRegistration(dispatcher, registration.registries(), registration.environment()), ScriptType.SERVER);
+            }
         }
     }
 

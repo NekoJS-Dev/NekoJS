@@ -21,6 +21,7 @@ import com.tkisor.nekojs.core.villager.VillagerTradeDeclarationEventJS;
 import com.tkisor.nekojs.core.villager.VillagerTradeReloadEventJS;
 import com.tkisor.nekojs.stage.StableRecipeEventProjection;
 import com.tkisor.nekojs.wrapper.DataGeneratorJS;
+import com.tkisor.nekojs.wrapper.event.server.LootTableEventJS;
 import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
 import com.tkisor.nekojs.wrapper.event.server.TagEventJS;
 import net.minecraft.resources.Identifier;
@@ -72,6 +73,11 @@ public interface ServerEvents {
     @Doc("Data generation event for writing virtual datapack JSON (loot tables, advancements, worldgen, etc.). Dispatches by stage.")
     EventBusJS<DataGeneratorJS, String> GENERATE_DATA =
             GROUP.server("generateData", DataGeneratorJS.class, STAGE_KEY, api -> api.versioned());
+
+    /// Fired during server data reload to create, modify, or remove loot tables at the JSON level.
+    @Doc("Fired during reload to create, modify, or remove loot tables at the JSON level.")
+    EventBusJS<LootTableEventJS, Void> LOOT_TABLES =
+            GROUP.server("lootTables", LootTableEventJS.class, api -> api.versioned());
 
     /// Fired during reload to add or remove registry tag entries; dispatches by registry id.
     @Doc("Fired during reload to modify registry tags; dispatches by registry id (e.g. 'minecraft:item').")

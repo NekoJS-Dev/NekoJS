@@ -30,6 +30,11 @@ abstract class ServerLevelMixin {
         }
     }
 
+    @Inject(method = "addPlayer", at = @At("TAIL"), require = 1, allow = 1)
+    private void nekojs$afterPlayerJoinLevel(ServerPlayer player, CallbackInfo ci) {
+        FabricEntityEventBindings.postVersionedJoinLevel(player, (ServerLevel) (Object) this);
+    }
+
     @Inject(method = "addEntity", at = @At("TAIL"), require = 1, allow = 1)
     private void nekojs$afterEntityJoin(Entity entity, CallbackInfoReturnable<Boolean> ci) {
         if (ci.getReturnValueZ()) {

@@ -47,12 +47,10 @@ public final class CommonStableEvents {
         }
     }
 
-    /**
-     * Complete immutable list of all 80 canonical {@code nekojs:event/stable} event specifications
-     * across the 8 built-in event groups.
-     */
+    /// Complete immutable list of all 88 canonical `nekojs:event/stable` event specifications
+    /// across the 9 built-in event groups.
     public static final List<Spec> ALL = List.of(
-            // ServerEvents (10 SERVER events)
+            // ServerEvents (11 SERVER events)
             server("ServerEvents", "tickPre", StableServerTickEvent.class, null, false, false),
             server("ServerEvents", "tickPost", StableServerTickEvent.class, null, false, false),
             server("ServerEvents", "aboutToStart", StableServerLifecycleEvent.class, null, false, false),
@@ -64,6 +62,8 @@ public final class CommonStableEvents {
             server("ServerEvents", "tagsUpdated", StableTagsUpdatedEvent.class, null, false, false),
             server("ServerEvents", "lootTableLoad", StableLootTableLoadEvent.class, null, true, false),
             server("ServerEvents", "recipes", com.tkisor.nekojs.api.recipe.StableRecipeEvent.class, null, false, false),
+
+            // StageEvents (7 events: 5 SERVER + 2 CLIENT)
 
             server("StageEvents", "customize", com.tkisor.nekojs.api.stage.StageCustomizeEvent.class, null, false, false),
             server("StageEvents", "gates", com.tkisor.nekojs.api.stage.StableStageGatesEvent.class, null, false, false),
@@ -201,13 +201,11 @@ public final class CommonStableEvents {
         return Collections.unmodifiableMap(immutable);
     }
 
-    /**
-     * Validates all {@code nekojs}-owned {@link BindingExposure.Category#STABLE} module event groups
-     * against the canonical 8-group, 80-event contract.
-     *
-     * @param moduleGroups published module event groups to inspect
-     * @return immutable list of human-readable contract violation messages (empty when 100% compliant)
-     */
+    /// Validates all `nekojs`-owned [BindingExposure.Category#STABLE] module event groups
+    /// against the canonical 9-group, 88-event contract.
+    ///
+    /// @param moduleGroups published module event groups to inspect
+    /// @return immutable list of human-readable contract violation messages (empty when 100% compliant)
     public static List<String> validate(Collection<ModuleEventGroup> moduleGroups) {
         Objects.requireNonNull(moduleGroups, "moduleGroups");
         List<String> violations = new ArrayList<>();

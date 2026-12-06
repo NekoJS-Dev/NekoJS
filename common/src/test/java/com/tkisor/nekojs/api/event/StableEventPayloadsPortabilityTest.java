@@ -2,6 +2,9 @@ package com.tkisor.nekojs.api.event;
 
 import com.tkisor.nekojs.api.entity.StableEntity;
 import com.tkisor.nekojs.api.entity.StablePlayer;
+import com.tkisor.nekojs.api.recipe.StableRecipeBuilder;
+import com.tkisor.nekojs.api.recipe.StableRecipeEntry;
+import com.tkisor.nekojs.api.recipe.StableRecipeEvent;
 import com.tkisor.nekojs.core.api.BindingValueProxy;
 import com.tkisor.nekojs.core.api.ModulePublicTypes;
 import com.tkisor.nekojs.core.lifecycle.ScriptLifecycleGate;
@@ -9,8 +12,10 @@ import graal.graalvm.polyglot.Context;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.ToIntFunction;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -436,5 +441,65 @@ class StableEventPayloadsPortabilityTest {
         assertThrows(RuntimeException.class,
                 () -> context.eval("js", "'use strict'; e." + property + " = " + jsReplacementLiteral));
         assertEquals(before.toString(), context.eval("js", "e." + property).toString());
+    }
+
+    @Test
+    void stableCommandAndRecipeSupportTypesPassPortabilityValidation() {
+        for (Class<?> cls : List.of(
+                StableCommandContext.class,
+                StableCommandRegistrar.class,
+                StableRecipeEvent.class,
+                StableRecipeBuilder.class,
+                StableRecipeEntry.class)) {
+            assertDoesNotThrow(() -> ModulePublicTypes.validateStable(cls, false),
+                    () -> "Expected portable instance surface for " + cls.getName());
+            assertDoesNotThrow(() -> ModulePublicTypes.validateStable(cls, true),
+                    () -> "Expected portable static surface for " + cls.getName());
+        }
+    }
+
+    @Test
+    void stableCommandRegistrationEventPreservesEqualityFailsFastAndDelegates() {
+        record Recorded(String name, int permissionLevel, ToIntFunction<StableCommandContext> handler) {}
+        List<Recorded> calls = new ArrayList<>();
+        var detached = new StableCommandRegistrationEvent("ALL");
+        var live = new StableCommandRegistrationEvent("ALL",
+                (name, perm, handler) -> calls.add(new Recorded(name, perm, handler)));
+
+        assertEquals(detached, live);
+        assertEquals(live, detached);
+        assertEquals(detached.hashCode(), live.hashCode());
+        assertEquals(detached.toString(), live.toString());
+
+        assertThrows(IllegalArgumentException.class, () -> live.register(null, ctx -> 1));
+        assertThrows(IllegalArgumentException.class, () -> live.register("   ", ctx -> 1));
+        assertThrows(IllegalArgumentException.class, () -> live.register("ping", -1, ctx -> 1));
+        assertThrows(IllegalArgumentException.class, () -> live.register("ping", 0, null));
+        assertThrows(IllegalStateException.class, () -> detached.register("ping", ctx -> 1));
+
+        live.register(" ping ", ctx -> 1);
+        live.register("op_ping", 2, ctx -> 2);
+        assertEquals(2, calls.size());
+        assertEquals("ping", calls.get(0).name());
+        assertEquals(0, calls.get(0).permissionLevel());
+        assertEquals("op_ping", calls.get(1).name());
+        assertEquals(2, calls.get(1).permissionLevel());
+
+        try (var context = Context.newBuilder("js").allowAllAccess(true).build()) {
+            context.enter();
+            try {
+                bind(context, live, StableCommandRegistrationEvent.class);
+                context.eval("js", "e.register('hello', ctx => 7); e.register('admin', 3, ctx => 9);");
+                assertEquals(4, calls.size());
+                assertEquals("hello", calls.get(2).name());
+                assertEquals(0, calls.get(2).permissionLevel());
+                assertEquals(7, calls.get(2).handler().applyAsInt(null));
+                assertEquals("admin", calls.get(3).name());
+                assertEquals(3, calls.get(3).permissionLevel());
+                assertEquals(9, calls.get(3).handler().applyAsInt(null));
+            } finally {
+                context.leave();
+            }
+        }
     }
 }
