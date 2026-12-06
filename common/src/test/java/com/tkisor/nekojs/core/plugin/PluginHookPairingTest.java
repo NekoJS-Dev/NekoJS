@@ -1,7 +1,10 @@
 package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
+import com.tkisor.nekojs.api.plugin.NekoExtensionHandle;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
+import com.tkisor.nekojs.api.plugin.NekoExtensionPointTestAccess;
+import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import org.junit.jupiter.api.Test;
 
@@ -90,16 +93,16 @@ class PluginHookPairingTest {
                 .map(NekoExtensionPoint::id)
                 .collect(Collectors.toSet());
         assertEquals(CHANNELS.stream().map(Channel::pointId).collect(Collectors.toSet()), ids,
-                "内置清单注册的扩展点必须与配对表一致：三件套（Point 文件 + 基接口钩子 + 清单一行）缺一不可");
+                "Built-in manifest registrations must match the pairing table exactly");
     }
 
     @Test
     void everyCollectedPointTargetsEveryPlugin() {
         for (NekoExtensionPoint<?> point : captureBuiltinRegistrations()) {
             assertTrue(CHANNELS.stream().anyMatch(c -> c.pointId().equals(point.id())),
-                    "未登记配对表的内置点: " + point.id());
-            assertSame(NekoJSPlugin.class, engine(point).pluginType(),
-                    point.id() + " 的 pluginType 必须为 NekoJSPlugin.class（收集面 = 所有插件，覆写即参与）");
+                    "Unlisted built-in point in pairing table: " + point.id());
+            assertSame(NekoJSPlugin.class, NekoExtensionPointTestAccess.pluginType(point),
+                    point.id() + " must target NekoJSPlugin.class so every plugin participates");
         }
     }
 
@@ -152,27 +155,25 @@ class PluginHookPairingTest {
                 .collect(Collectors.toMap(NekoExtensionPoint::id, Function.identity()));
         for (Channel channel : CHANNELS) {
             NekoExtensionPoint<?> point = byId.get(channel.pointId());
-            String lambdaClass = engine(point).collector().getClass().getName();
+            String lambdaClass = NekoExtensionPointTestAccess.collector(point).getClass().getName();
             assertTrue(lambdaClass.contains("$Lambda"),
-                    channel.pointId() + " 的 collector 应为 lambda/方法引用，实际: " + lambdaClass);
+                    channel.pointId() + " collector must be a lambda or method reference, got: " + lambdaClass);
             String enclosing = lambdaClass.substring(0, lambdaClass.indexOf("$Lambda"));
             enclosing = enclosing.replaceAll("\\$+$", "");
             assertTrue(enclosing.endsWith("." + channel.pointClass()),
-                    channel.pointId() + " 的 collector 应定义在 " + channel.pointClass()
-                            + " 内，实际定义类: " + enclosing);
+                    channel.pointId() + " collector must be declared in " + channel.pointClass()
+                            + ", actual defining class: " + enclosing);
         }
     }
 
-    /**
-     * Captures every built-in point registered by the {@link NekoBuiltinPointsPlugin} list. The
-     * handle slot returns null because nothing consumes it during collection.
-     */
+    /// Captures every built-in point registered by the [NekoBuiltinPointsPlugin] list. The
+    /// handle slot returns null because nothing consumes it during collection.
     private static List<NekoExtensionPoint<?>> captureBuiltinRegistrations() {
         List<NekoExtensionPoint<?>> captured = new ArrayList<>();
         // The SAM method declares generic type parameters, which a lambda cannot implement, so use an anonymous class
-        NekoPluginExtensionRegistry registry = new NekoPluginExtensionRegistry() {
+        NekoExtensionRegistry registry = new NekoExtensionRegistry() {
             @Override
-            public <R> NekoPluginExtensionHandle<R> register(NekoExtensionPoint<R> extensionPoint) {
+            public <R> NekoExtensionHandle<R> register(NekoExtensionPoint<R> extensionPoint) {
                 captured.add(extensionPoint);
                 return null;
             }
@@ -180,11 +181,6 @@ class PluginHookPairingTest {
         new NekoBuiltinPointsPlugin(new ScriptPropertyRegistry.Impl(), false)
                 .registerPluginExtensionPoints(registry);
         return captured;
-    }
-
-    /// Engine view of a registered point, for the fields the public contract does not expose.
-    private static NekoExtensionPointImpl<?, ?, ?> engine(NekoExtensionPoint<?> point) {
-        return (NekoExtensionPointImpl<?, ?, ?>) point;
     }
 
     private static Method declaredHook(String name) {

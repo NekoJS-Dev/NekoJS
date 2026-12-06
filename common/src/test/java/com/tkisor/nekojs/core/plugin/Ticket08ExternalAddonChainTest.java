@@ -8,7 +8,10 @@ import com.tkisor.nekojs.api.data.BindingExposure;
 import com.tkisor.nekojs.api.data.BindingRegistry;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.ModuleEventGroup;
+import com.tkisor.nekojs.api.plugin.NekoExtensionHandle;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
+import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
+import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
 import com.tkisor.nekojs.api.plugin.OwnedPlugin;
 import com.tkisor.nekojs.api.plugin.PluginIdentity;
 import com.tkisor.nekojs.core.NekoCoreContext;
@@ -153,7 +156,7 @@ class Ticket08ExternalAddonChainTest {
             assertEquals(List.of("primary", "secondary"),
                     ExternalAddonFixture.call(greetings, "greetings"),
                     "custom point collects every greeter plugin in priority order");
-            // the initializer read the FINISHED nekojs:bindings product (declared via dependsOn(...)):
+            // the initializer read the FINISHED nekojs:bindings product (declared via dependsOn):
             // SERVER bindings = ExampleAddon (addon hook) + ChainRecorder (hook form)
             // + ChainContributor (explicit Contributor form)
             assertEquals(3, ExternalAddonFixture.call(greetings, "serverBindingCount"),
@@ -253,9 +256,9 @@ class Ticket08ExternalAddonChainTest {
 
     @Test
     void handleRejectsReadsBeforeFinishAndSkippedPointsStayUnpublished() {
-        AtomicReference<NekoPluginExtensionHandle<Object>> captured = new AtomicReference<>();
-        NekoPluginExtensionProvider provider = registry -> {
-            // enabled=false → the point is skipped → its handle never finishes
+        AtomicReference<NekoExtensionHandle<Object>> captured = new AtomicReference<>();
+        NekoExtensionProvider provider = registry -> {
+            // enabled=false -> the point is skipped -> its handle never finishes
             captured.set(registry.register(NekoExtensionPoint.builder("t08:skipped")
                     .enabledWhen(context -> false)
                     .initializer(context -> new Object())
@@ -264,7 +267,7 @@ class Ticket08ExternalAddonChainTest {
                     .build()));
         };
         NekoPluginBootstrap.bootstrap(List.of(provider), new ScriptPropertyRegistry.Impl());
-        NekoPluginExtensionHandle<Object> handle = captured.get();
+        NekoExtensionHandle<Object> handle = captured.get();
         assertFalse(handle.isFinished());
         IllegalStateException ex = assertThrows(IllegalStateException.class, handle::result);
         assertTrue(ex.getMessage().contains("t08:skipped"), "error names the point: " + ex.getMessage());
@@ -451,7 +454,7 @@ class Ticket08ExternalAddonChainTest {
 
     @Test
     void lateRegistrationAfterFreezeNamesTheAddon() throws Exception {
-        AtomicReference<NekoPluginExtensionRegistry> captured = new AtomicReference<>();
+        AtomicReference<NekoExtensionRegistry> captured = new AtomicReference<>();
         NekoPluginRuntime.bootstrapOwned(
                 List.of(owned("owner://t08/late", provider(captured::set))),
                 new ScriptPropertyRegistry.Impl(),
@@ -520,12 +523,12 @@ class Ticket08ExternalAddonChainTest {
         return impl;
     }
 
-    private static NekoPluginExtensionProvider provider(
-            java.util.function.Consumer<NekoPluginExtensionRegistry> body) {
+    private static NekoExtensionProvider provider(
+            java.util.function.Consumer<NekoExtensionRegistry> body) {
         return body::accept;
     }
 
-    private static void registerPoint(NekoPluginExtensionRegistry registry, String id, String... dependsOn) {
+    private static void registerPoint(NekoExtensionRegistry registry, String id, String... dependsOn) {
         registry.register(NekoExtensionPoint.builder(id)
                 .dependsOn(dependsOn)
                 .initializer(context -> new ArrayList<String>())

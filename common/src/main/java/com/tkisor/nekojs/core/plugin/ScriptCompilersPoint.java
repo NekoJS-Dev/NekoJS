@@ -25,7 +25,7 @@ public final class ScriptCompilersPoint {
         }
     }
 
-    /** The extension point definition, registered from the {@link NekoBuiltinPointsPlugin} list. */
+    /// The extension point definition, registered from the [NekoBuiltinPointsPlugin] list.
     public static final NekoExtensionPoint<ScriptCompilerRegistry> POINT =
             NekoExtensionPoint.builder(ID)
                     .initializer(context -> ScriptCompilerRegistry.createRuntimeRegistry())

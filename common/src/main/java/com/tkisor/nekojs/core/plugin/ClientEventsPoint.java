@@ -41,38 +41,38 @@ public final class ClientEventsPoint {
         }
     }
 
-    /** The extension point definition, registered by the {@link NekoBuiltinPointsPlugin} manifest. */
+    /// The extension point definition, registered by the [NekoBuiltinPointsPlugin] manifest.
     public static final NekoExtensionPoint<Map<String, EventGroup>> POINT =
             point(plugin -> PluginOwnerIds.resolve(null, plugin));
 
     static NekoExtensionPoint<Map<String, EventGroup>> point(
             java.util.function.Function<NekoJSPlugin, String> ownerResolver) {
         return NekoExtensionPoint.builder(ID)
-                    .clientOnly()
-                    .dependsOn(EventsPoint.POINT)
-                    .initializer(context -> {
-                        EventGroupRegistry.Impl merged = new EventGroupRegistry.Impl();
-                        Map<String, EventGroup> earlier = context.result(EventsPoint.POINT);
-                        if (earlier != null) {
-                            if (earlier instanceof EventsPoint.Snapshot snapshot) {
-                                merged.inherit(new EventGroupRegistry() {
-                                    public void register(EventGroup group) { throw new UnsupportedOperationException(); }
-                                    public Map<String, EventGroup> view() { return earlier; }
-                                    public java.util.List<com.tkisor.nekojs.api.event.ModuleEventGroup> moduleGroups() { return snapshot.modules(); }
-                                    public java.util.List<EventGroup> sources() { return snapshot.sources(); }
-                                });
-                            } else {
-                                earlier.values().forEach(merged::register);
-                            }
+                .clientOnly()
+                .dependsOn(EventsPoint.POINT)
+                .initializer(context -> {
+                    EventGroupRegistry.Impl merged = new EventGroupRegistry.Impl();
+                    Map<String, EventGroup> earlier = context.result(EventsPoint.POINT);
+                    if (earlier != null) {
+                        if (earlier instanceof EventsPoint.Snapshot snapshot) {
+                            merged.inherit(new EventGroupRegistry() {
+                                public void register(EventGroup group) { throw new UnsupportedOperationException(); }
+                                public Map<String, EventGroup> view() { return earlier; }
+                                public java.util.List<com.tkisor.nekojs.api.event.ModuleEventGroup> moduleGroups() { return snapshot.modules(); }
+                                public java.util.List<EventGroup> sources() { return snapshot.sources(); }
+                            });
+                        } else {
+                            earlier.values().forEach(merged::register);
                         }
-                        return merged;
-                    })
-                    .collector((plugin, accumulator) -> {
-                        String owner = PluginOwnerIds.resolve(
-                                ownerResolver != null ? ownerResolver.apply(plugin) : null, plugin);
-                        plugin.registerClientEvents(((EventGroupRegistry.Impl) accumulator).scopedTo(owner));
-                    })
-                    .finisher(EventsPoint::freezeEventGroups)
-                    .build();
+                    }
+                    return merged;
+                })
+                .collector((plugin, accumulator) -> {
+                    String owner = PluginOwnerIds.resolve(
+                            ownerResolver != null ? ownerResolver.apply(plugin) : null, plugin);
+                    plugin.registerClientEvents(accumulator.scopedTo(owner));
+                })
+                .finisher(EventsPoint::freezeEventGroups)
+                .build();
     }
 }

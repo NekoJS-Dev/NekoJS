@@ -97,9 +97,17 @@ public final class RegistryTypesPoint {
             Map<ResourceKey<? extends Registry<?>>, String> defaults,
             Map<ResourceKey<? extends Registry<?>>, Map<String, Class<? extends RegistryObjectBuilder<?>>>> builderClasses) {
         RegistryTypes {
-            byRegistry = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(byRegistry));
+            byRegistry = deepCopy(byRegistry);
             defaults = Map.copyOf(defaults);
-            builderClasses = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(builderClasses));
+            builderClasses = deepCopy(builderClasses);
+        }
+
+        private static <K, IK, IV> Map<K, Map<IK, IV>> deepCopy(Map<K, Map<IK, IV>> source) {
+            Map<K, Map<IK, IV>> copy = new LinkedHashMap<>();
+            for (var entry : source.entrySet()) {
+                copy.put(entry.getKey(), Map.copyOf(entry.getValue()));
+            }
+            return java.util.Collections.unmodifiableMap(copy);
         }
 
         /** Returns the named type factory of a registry, or null when it has none. */
@@ -131,9 +139,9 @@ public final class RegistryTypesPoint {
         }
     }
 
-    /** The extension point definition, registered by NekoRegistryPointsPlugin. */
+    /// The extension point definition, registered by NekoRegistryPointsPlugin.
     public static final NekoExtensionPoint<RegistryTypes> POINT =
-            NekoExtensionPoint.builder(ID).requirePluginType(Contributor.class)
+            NekoExtensionPoint.builder(ID, Contributor.class)
                     .dependsOn(RegistryInfosPoint.POINT)
                     .initializer(context -> {
                         // Data dependency: the registry_infos output is already in place, as the dependsOn order guarantees.

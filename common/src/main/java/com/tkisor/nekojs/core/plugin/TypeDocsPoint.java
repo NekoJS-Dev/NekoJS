@@ -8,6 +8,7 @@ import com.tkisor.nekojs.api.catalog.BeanMethodProjectionCatalogEntry;
 import com.tkisor.nekojs.api.catalog.RegistryBuilderSurfaceEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
+import com.tkisor.nekojs.api.plugin.Sealable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -126,12 +127,9 @@ public final class TypeDocsPoint {
         }
     }
 
-    /** The extension point definition, registered from the {@link NekoBuiltinPointsPlugin} list. */
+    /// The extension point definition, registered from the [NekoBuiltinPointsPlugin] list.
     public static final NekoExtensionPoint<TypeDocsSnapshot> POINT =
             NekoExtensionPoint.builder(ID)
-                    .initializer(context -> new Bucket())
-                    .collector(NekoJSPlugin::registerTypeDocs)
-                    .finisher(Bucket::snapshot)
                     // Optional ordering dependency. The version-tree plugin (NekoRegistryPointsPlugin) reads the
                     // registry_types output in registerTypeDocs to derive typed Builder entries, and that
                     // point is defined in the version tree, so common cannot reference its type here and
@@ -140,5 +138,8 @@ public final class TypeDocsPoint {
                     // first because it is built in and registered earlier, and registry_types then throws
                     // "has not finished yet".
                     .dependsOnOptional("nekojs:registry_types")
+                    .initializer(context -> new Bucket())
+                    .collector(NekoJSPlugin::registerTypeDocs)
+                    .finisher(Bucket::snapshot)
                     .build();
 }

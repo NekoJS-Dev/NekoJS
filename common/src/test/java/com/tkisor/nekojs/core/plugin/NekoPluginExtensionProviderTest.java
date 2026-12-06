@@ -2,6 +2,8 @@ package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
+import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
+import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
 import com.tkisor.nekojs.probe.ProbeBackendRegistry;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
@@ -18,24 +20,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Smoke test for {@link NekoPluginExtensionProvider}: the mechanism that lets a third-party
- * plugin register a custom extension point really works.
- *
- * <ul>
- *   <li>During bootstrap, the custom point registered by the provider collects every plugin in
- *       list order, including the one that defines it;</li>
- *   <li>When custom ids repeat or collide with a built-in {@code nekojs:*} id, bootstrap fails
- *       fast with {@link IllegalArgumentException};</li>
- *   <li>After the collectExtensions window closes (freeze), the registry throws
- *       {@link IllegalStateException} on further registration.</li>
- * </ul>
- *
- * <p>The harness matches {@code NekoProbeBuiltinPluginTest}: @BeforeAll initializes the test
- * Platform. The probe_backends finisher calls {@code ProbeBackendRegistry.setInstance} (a global
- * singleton that a reload replaces), so @BeforeEach clears {@code ProbeBackendRegistry.INSTANCE}
- * by reflection to let each test bootstrap on its own.
- */
+/// Smoke test for [NekoExtensionProvider]: verifies that third-party plugins can register custom
+/// extension points that run alongside built-in points.
+///
+/// - During bootstrap, the custom point registered by the provider collects every plugin in list
+///   order, including the one that defines it.
+/// - Duplicate custom ids or collisions with built-in `nekojs:*` ids fail fast with
+///   [IllegalArgumentException].
+/// - After the registration window freezes, the registry rejects late registration with
+///   [IllegalStateException].
 class NekoPluginExtensionProviderTest {
 
     @BeforeAll
@@ -63,8 +56,8 @@ class NekoPluginExtensionProviderTest {
 
     @Test
     void duplicateCustomIdFailsBootstrap() {
-        NekoPluginExtensionProvider first = registry -> registry.register(point("test:duplicate"));
-        NekoPluginExtensionProvider second = registry -> registry.register(point("test:duplicate"));
+        NekoExtensionProvider first = registry -> registry.register(point("test:duplicate"));
+        NekoExtensionProvider second = registry -> registry.register(point("test:duplicate"));
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> NekoPluginBootstrap.bootstrap(List.of(first, second), new ScriptPropertyRegistry.Impl()));
@@ -74,7 +67,7 @@ class NekoPluginExtensionProviderTest {
 
     @Test
     void customIdCollidingWithBuiltInIdFailsBootstrap() {
-        NekoPluginExtensionProvider intruder = registry -> registry.register(point("nekojs:bindings"));
+        NekoExtensionProvider intruder = registry -> registry.register(point("nekojs:bindings"));
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> NekoPluginBootstrap.bootstrap(List.of(intruder), new ScriptPropertyRegistry.Impl()));
@@ -84,14 +77,34 @@ class NekoPluginExtensionProviderTest {
 
     @Test
     void registryIsFrozenAfterBootstrapAndRejectsLateRegistration() {
-        AtomicReference<NekoPluginExtensionRegistry> captured = new AtomicReference<>();
-        NekoPluginExtensionProvider provider = captured::set;
+        AtomicReference<NekoExtensionRegistry> captured = new AtomicReference<>();
+        NekoExtensionProvider provider = captured::set;
 
         NekoPluginBootstrap.bootstrap(List.of(provider), new ScriptPropertyRegistry.Impl());
 
-        NekoPluginExtensionRegistry registry = captured.get();
+        NekoExtensionRegistry registry = captured.get();
         assertThrows(IllegalStateException.class, () -> registry.register(point("test:late")),
                 "registration window closes once collectExtensions freezes the registry");
+    }
+
+    @Test
+    void providerViewClosesImmediatelyWhenCallbackReturnsBeforeFreeze() {
+        AtomicReference<NekoExtensionRegistry> escapedView = new AtomicReference<>();
+        NekoExtensionProvider first = escapedView::set;
+        NekoExtensionProvider second = registry -> {
+            IllegalStateException ex = assertThrows(IllegalStateException.class,
+                    () -> escapedView.get().register(point("test:escaped")),
+                    "escaped view must be rejected as soon as the first provider callback returns");
+            assertTrue(ex.getMessage().contains("test:escaped"),
+                    "error message must name the rejected point, got: " + ex.getMessage());
+            registry.register(point("test:second-ok"));
+        };
+
+        NekoPluginRuntime runtime = NekoPluginBootstrap.bootstrap(
+                List.of(first, second), new ScriptPropertyRegistry.Impl());
+
+        assertTrue(runtime.extensionProducts().containsKey("test:second-ok"),
+                "the second provider's own view must still be open before freeze");
     }
 
     private static NekoExtensionPoint<?> point(String id) {
@@ -103,13 +116,11 @@ class NekoPluginExtensionProviderTest {
                 .build();
     }
 
-    /**
-     * Implements NekoJSPlugin and NekoPluginExtensionProvider: registers "test:custom" and records
-     * the collected plugin class names.
-     */
-    private static final class RecordingProviderPlugin implements NekoPluginExtensionProvider {
+    /// Implements NekoJSPlugin and NekoExtensionProvider: registers "test:custom" and records
+    /// the collected plugin class names.
+    private static final class RecordingProviderPlugin implements NekoExtensionProvider {
         final List<String> collected = new ArrayList<>();
-        public void registerPluginExtensionPoints(NekoPluginExtensionRegistry registry) {
+        public void registerPluginExtensionPoints(NekoExtensionRegistry registry) {
             registry.register(NekoExtensionPoint.builder("test:custom")
                     .initializer(context -> context)
                     .collector((plugin, context) -> collected.add(plugin.getClass().getSimpleName()))

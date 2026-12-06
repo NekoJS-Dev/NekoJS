@@ -7,7 +7,12 @@ import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
 import com.tkisor.nekojs.api.event.ModuleEventGroup;
+import com.tkisor.nekojs.api.plugin.NekoExtensionContext;
+import com.tkisor.nekojs.api.plugin.NekoExtensionHandle;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
+import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
+import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
+import com.tkisor.nekojs.api.plugin.Sealable;
 import com.tkisor.nekojs.api.surface.LegacyGlobalReservation;
 import com.tkisor.nekojs.core.module.NodeModuleRegister;
 import com.tkisor.nekojs.platform.IPlatform;
@@ -37,22 +42,17 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Engine semantics of the self-contained extension point shape (initializer / collector /
- * finisher / handle) and of point-first execution order:
- *
- * <ul>
- *   <li>Point-first order is observable: a point registered later sees an earlier point's product
- *       inside collect (while the second point collects any plugin, the first point has already
- *       finished and published);</li>
- *   <li>A finisher product can be retrieved through the registered handle
- *       {@link NekoPluginExtensionHandle} and through the result container
- *       ({@code NekoPluginRuntime.extensionProduct});</li>
- *   <li>Two consecutive bootstraps (a full reload) share no state and throw no NPE: each
- *       bootstrap rebuilds the accumulators, registrations from the first round do not appear in
- *       the second round's products, and the probe singleton is replaced instead of failing.</li>
- * </ul>
- */
+/// Engine semantics of the self-contained extension point shape (`initializer` / `collector` /
+/// `finisher` / handle), immutable staged builder contracts, and point-first execution order:
+///
+/// - Point-first order is observable: a point registered later sees an earlier point's product
+///   inside collect.
+/// - A finisher product can be retrieved through the registered [NekoExtensionHandle] and through
+///   the result container (`NekoPluginRuntime.extensionProduct`).
+/// - Two consecutive bootstraps (a full reload) share no state and throw no NPE.
+/// - Immutable staged builder instances can be safely branched without cross-contamination, fail
+///   fast on invalid inputs, filter by plugin subtype, and support direct `isEnabled`/`collect`
+///   execution with [Sealable#seal()] invoked after `finisher`.
 class NekoPluginExtensionPointTest {
 
     @BeforeAll
@@ -60,22 +60,21 @@ class NekoPluginExtensionPointTest {
         TestPlatformInit.ensureInitialized();
     }
 
-    /** A later point reads an earlier point's product in collect: the second point records what it sees. */
-    private static final class SequencingProvider implements NekoPluginExtensionProvider {
-        NekoPluginExtensionHandle<List<String>> firstHandle;
+    /// A later point reads an earlier point's product in collect: the second point records what it sees.
+    private static final class SequencingProvider implements NekoExtensionProvider {
+        NekoExtensionHandle<List<String>> firstHandle;
 
         @Override
-        public void registerPluginExtensionPoints(NekoPluginExtensionRegistry registry) {
+        public void registerPluginExtensionPoints(NekoExtensionRegistry registry) {
             NekoExtensionPoint<List<String>> first =
                     NekoExtensionPoint.builder("test:first")
                             .initializer(context -> new ArrayList<String>())
                             .collector((plugin, acc) -> acc.add("first:" + plugin.getClass().getSimpleName()))
-                            .finisher(acc -> List.copyOf(acc))
+                            .finisher(List::copyOf)
                             .build();
             firstHandle = registry.register(first);
-            registry.register(NekoExtensionPoint
-                    .builder("test:second")
-                    .initializer(context -> new SecondAccumulator(context))
+            registry.register(NekoExtensionPoint.builder("test:second")
+                    .initializer(SecondAccumulator::new)
                     .collector((plugin, acc) -> acc.record("second:" + plugin.getClass().getSimpleName()
                             + ":firstProduct=" + acc.context().result("test:first", List.class)))
                     .finisher(acc -> List.copyOf(acc.records))
@@ -83,16 +82,16 @@ class NekoPluginExtensionPointTest {
         }
     }
 
-    /** Accumulator of the second point: holds the bootstrap context and queries earlier products in collect. */
+    /// Accumulator of the second point: holds the bootstrap context and queries earlier products in collect.
     private static final class SecondAccumulator {
-        private final NekoPluginExtensionContext context;
+        private final NekoExtensionContext context;
         private final List<String> records = new ArrayList<>();
 
-        SecondAccumulator(NekoPluginExtensionContext context) {
+        SecondAccumulator(NekoExtensionContext context) {
             this.context = context;
         }
 
-        NekoPluginExtensionContext context() {
+        NekoExtensionContext context() {
             return context;
         }
 
@@ -149,109 +148,6 @@ class NekoPluginExtensionPointTest {
         assertThrows(IllegalStateException.class,
                 () -> runtime.extensionProduct("test:first", String.class),
                 "product type mismatch must fail fast");
-    }
-
-    /** Point built without a finisher: the accumulator is published as the product. */
-    private static final class NoFinisherProvider implements NekoPluginExtensionProvider {
-        NekoPluginExtensionHandle<List<String>> handle;
-        List<String> accumulator;
-
-        @Override
-        public void registerPluginExtensionPoints(NekoPluginExtensionRegistry registry) {
-            handle = registry.register(NekoExtensionPoint
-                    .builder("test:no_finisher")
-                    .initializer(context -> {
-                        accumulator = new ArrayList<>();
-                        return accumulator;
-                    })
-                    .collector((plugin, acc) -> acc.add(plugin.getClass().getSimpleName()))
-                    .build());
-        }
-    }
-
-    @Test
-    void omittedFinisherPublishesTheAccumulatorItself() {
-        NoFinisherProvider provider = new NoFinisherProvider();
-
-        NekoPluginRuntime runtime = NekoPluginBootstrap.bootstrap(
-                List.of(provider, new PlainPluginA()), new ScriptPropertyRegistry.Impl());
-
-        assertSame(provider.accumulator, provider.handle.result(),
-                "an omitted finisher must publish the accumulator instance, not a copy of it");
-        assertEquals(List.of("NoFinisherProvider", "PlainPluginA"), provider.handle.result(),
-                "the published accumulator must hold every collected contribution");
-        assertSame(provider.accumulator, runtime.extensionProduct("test:no_finisher", List.class),
-                "the result container must expose the same accumulator instance");
-    }
-
-    /** Plain plugins with distinct types, used to observe which ones a narrowed point collects. */
-    private static final class TypedPlugin implements NekoJSPlugin {
-    }
-
-    private static final class OtherPlugin implements NekoJSPlugin {
-    }
-
-    /** Same point built through the two-arg builder and through requirePluginType(...). */
-    private static final class NarrowedPointProvider implements NekoPluginExtensionProvider {
-        @Override
-        public void registerPluginExtensionPoints(NekoPluginExtensionRegistry registry) {
-            registry.register(NekoExtensionPoint
-                    .builder("test:narrowed_builder", TypedPlugin.class)
-                    .initializer(context -> new ArrayList<String>())
-                    .collector((plugin, acc) -> acc.add(plugin.getClass().getSimpleName()))
-                    .finisher(List::copyOf)
-                    .build());
-            registry.register(NekoExtensionPoint
-                    .builder("test:narrowed_chain")
-                    .requirePluginType(TypedPlugin.class)
-                    .initializer(context -> new ArrayList<String>())
-                    .collector((plugin, acc) -> acc.add(plugin.getClass().getSimpleName()))
-                    .finisher(List::copyOf)
-                    .build());
-        }
-    }
-
-    @Test
-    void twoArgBuilderCollectsOnlyTheGivenPluginType() {
-        NekoPluginRuntime runtime = NekoPluginBootstrap.bootstrap(
-                List.of(new NarrowedPointProvider(), new TypedPlugin(), new OtherPlugin()),
-                new ScriptPropertyRegistry.Impl());
-
-        assertEquals(List.of("TypedPlugin"), runtime.extensionProduct("test:narrowed_builder", List.class),
-                "builder(id, pluginType) must collect only plugins of that type");
-        assertEquals(runtime.extensionProduct("test:narrowed_builder", List.class),
-                runtime.extensionProduct("test:narrowed_chain", List.class),
-                "builder(id, pluginType) must behave like builder(id).requirePluginType(...)");
-    }
-
-    /** A point implementation that did not come from the builder: registration must reject it. */
-    private static final class ForeignPointProvider implements NekoPluginExtensionProvider {
-        @Override
-        public void registerPluginExtensionPoints(NekoPluginExtensionRegistry registry) {
-            registry.register(new NekoExtensionPoint<Object>() {
-                @Override
-                public String id() {
-                    return "test:foreign";
-                }
-
-                @Override
-                public Set<String> dependencies() {
-                    return Set.of();
-                }
-
-                @Override
-                public Set<String> optionalDependencies() {
-                    return Set.of();
-                }
-            });
-        }
-    }
-
-    @Test
-    void registrationRejectsPointsNotBuiltByTheBuilder() {
-        assertThrows(IllegalArgumentException.class,
-                () -> NekoPluginBootstrap.bootstrap(
-                        List.of(new ForeignPointProvider()), new ScriptPropertyRegistry.Impl()));
     }
 
     /** Two consecutive bootstraps (a full reload): no leaked state, no NPE. */
@@ -465,5 +361,251 @@ class NekoPluginExtensionPointTest {
         assertEquals("legacy.com.example.myplugin.inner",
                 PluginOwnerIds.resolve("legacy:com.example.MyPlugin$Inner", sample));
         assertEquals("nekojs", PluginOwnerIds.resolve(":::$$$---...", sample));
+    }
+
+    private interface TaggedPlugin extends NekoJSPlugin {
+        String tag();
+    }
+
+    private static final class TaggedPluginA implements TaggedPlugin {
+        @Override
+        public String tag() {
+            return "alpha";
+        }
+    }
+
+    private static final class RecordingSealable implements Sealable {
+        final List<String> items = new ArrayList<>();
+        boolean sealedDuringFinisher;
+        boolean sealed;
+
+        void add(String value) {
+            if (sealed) {
+                throw new IllegalStateException("accumulator is sealed");
+            }
+            items.add(value);
+        }
+
+        @Override
+        public void seal() {
+            sealed = true;
+        }
+    }
+
+    private static NekoExtensionContext stubContext(boolean client) {
+        return new NekoExtensionContext() {
+            @Override
+            public boolean client() {
+                return client;
+            }
+
+            @Override
+            public <R> R result(NekoExtensionPoint<R> point) {
+                return null;
+            }
+
+            @Override
+            public <R> R result(String pointId, Class<R> type) {
+                return null;
+            }
+
+            @Override
+            public <R> R resultOrThrow(NekoExtensionPoint<R> point) {
+                throw new IllegalStateException("missing " + point.id());
+            }
+
+            @Override
+            public <R> R resultOrThrow(String pointId, Class<R> type) {
+                throw new IllegalStateException("missing " + pointId);
+            }
+        };
+    }
+
+    @Test
+    void stagedBuilderBranchesAreImmutableAndIsolated() {
+        NekoExtensionPoint.Builder<NekoJSPlugin> baseBuilder = NekoExtensionPoint.builder("test:branch")
+                .dependsOn("dep:shared");
+
+        NekoExtensionPoint<List<String>> branchA = baseBuilder
+                .dependsOn("dep:a")
+                .dependsOnOptional("opt:a")
+                .clientOnly()
+                .initializer(ctx -> new ArrayList<String>())
+                .collector((plugin, acc) -> acc.add("a:" + plugin.getClass().getSimpleName()))
+                .finisher(List::copyOf)
+                .build();
+
+        NekoExtensionPoint<Integer> branchB = baseBuilder
+                .dependsOn("dep:b")
+                .dependsOnOptional("opt:b")
+                .initializer(ctx -> new StringBuilder())
+                .collector((plugin, acc) -> acc.append(plugin.getClass().getSimpleName()))
+                .finisher(StringBuilder::length)
+                .build();
+
+        assertEquals(Set.of("dep:shared", "dep:a"), branchA.dependencies());
+        assertEquals(Set.of("opt:a"), branchA.optionalDependencies());
+        assertFalse(branchA.isEnabled(stubContext(false)));
+        assertTrue(branchA.isEnabled(stubContext(true)));
+
+        assertEquals(Set.of("dep:shared", "dep:b"), branchB.dependencies());
+        assertEquals(Set.of("opt:b"), branchB.optionalDependencies());
+        assertTrue(branchB.isEnabled(stubContext(false)));
+
+        NekoExtensionPoint.CollectorStage<NekoJSPlugin, List<String>> collectorStage = baseBuilder
+                .initializer(ctx -> new ArrayList<>());
+        NekoExtensionPoint<List<String>> fromCollectorA = collectorStage
+                .collector((plugin, acc) -> acc.add("c1"))
+                .finisher(List::copyOf)
+                .build();
+        NekoExtensionPoint<List<String>> fromCollectorB = collectorStage
+                .collector((plugin, acc) -> acc.add("c2"))
+                .finisher(List::copyOf)
+                .build();
+
+        NekoExtensionPoint.FinisherStage<List<String>> finisherStage = collectorStage
+                .collector((plugin, acc) -> acc.add(plugin.getClass().getSimpleName()));
+        NekoExtensionPoint<List<String>> asList = finisherStage.finisher(List::copyOf).build();
+        NekoExtensionPoint<Integer> asCount = finisherStage.finisher(List::size).build();
+
+        NekoExtensionContext ctx = stubContext(true);
+        List<NekoJSPlugin> plugins = List.of(new PlainPluginA(), new PlainPluginB());
+
+        assertEquals(List.of("a:PlainPluginA", "a:PlainPluginB"), branchA.collect(plugins, ctx));
+        assertEquals("PlainPluginAPlainPluginB".length(), branchB.collect(plugins, ctx));
+        assertEquals(List.of("c1", "c1"), fromCollectorA.collect(plugins, ctx));
+        assertEquals(List.of("c2", "c2"), fromCollectorB.collect(plugins, ctx));
+        assertEquals(List.of("PlainPluginA", "PlainPluginB"), asList.collect(plugins, ctx));
+        assertEquals(2, asCount.collect(plugins, ctx));
+    }
+
+    @Test
+    void stagedBuilderFailsFastOnNullOrBlankArguments() {
+        assertThrows(IllegalArgumentException.class, () -> NekoExtensionPoint.builder(null));
+        assertThrows(IllegalArgumentException.class, () -> NekoExtensionPoint.builder("   "));
+        assertThrows(IllegalArgumentException.class, () -> NekoExtensionPoint.builder("", NekoJSPlugin.class));
+        assertThrows(NullPointerException.class, () -> NekoExtensionPoint.builder("test:id", null));
+
+        NekoExtensionPoint.Builder<NekoJSPlugin> builder = NekoExtensionPoint.builder("test:valid");
+        assertThrows(NullPointerException.class, () -> builder.enabledWhen(null));
+        assertThrows(NullPointerException.class, () -> builder.dependsOn((NekoExtensionPoint<?>[]) null));
+        assertThrows(NullPointerException.class, () -> builder.dependsOn(new NekoExtensionPoint<?>[]{null}));
+        assertThrows(NullPointerException.class, () -> builder.dependsOn((String[]) null));
+        assertThrows(IllegalArgumentException.class, () -> builder.dependsOn((String) null));
+        assertThrows(IllegalArgumentException.class, () -> builder.dependsOn("  "));
+        assertThrows(NullPointerException.class, () -> builder.dependsOnOptional((NekoExtensionPoint<?>[]) null));
+        assertThrows(NullPointerException.class, () -> builder.dependsOnOptional(new NekoExtensionPoint<?>[]{null}));
+        assertThrows(NullPointerException.class, () -> builder.dependsOnOptional((String[]) null));
+        assertThrows(IllegalArgumentException.class, () -> builder.dependsOnOptional((String) null));
+        assertThrows(IllegalArgumentException.class, () -> builder.dependsOnOptional(""));
+        assertThrows(NullPointerException.class, () -> builder.initializer(null));
+
+        NekoExtensionPoint.CollectorStage<NekoJSPlugin, List<String>> collectorStage =
+                builder.initializer(ctx -> new ArrayList<>());
+        assertThrows(NullPointerException.class, () -> collectorStage.collector(null));
+
+        NekoExtensionPoint.FinisherStage<List<String>> finisherStage =
+                collectorStage.collector((plugin, acc) -> { });
+        assertThrows(NullPointerException.class, () -> finisherStage.finisher(null));
+
+        NekoExtensionPoint<List<String>> point = finisherStage.finisher(List::copyOf).build();
+        assertThrows(NullPointerException.class, () -> point.isEnabled(null));
+        assertThrows(NullPointerException.class, () -> point.collect(null, stubContext(false)));
+        assertThrows(NullPointerException.class, () -> point.collect(List.of(), null));
+    }
+
+    @Test
+    void twoArgBuilderFiltersPluginsBySubtypeInBootstrapAndDirectCollect() {
+        NekoExtensionPoint<List<String>> point = NekoExtensionPoint.builder("test:tagged", TaggedPlugin.class)
+                .initializer(ctx -> new ArrayList<String>())
+                .collector((plugin, acc) -> acc.add(plugin.tag()))
+                .finisher(List::copyOf)
+                .build();
+
+        assertEquals(List.of("alpha"),
+                point.collect(List.of(new PlainPluginA(), new TaggedPluginA(), new PlainPluginB()), stubContext(false)));
+
+        NekoExtensionProvider provider = registry -> registry.register(point);
+        NekoPluginRuntime runtime = NekoPluginBootstrap.bootstrap(
+                List.of(provider, new PlainPluginA(), new TaggedPluginA()),
+                new ScriptPropertyRegistry.Impl());
+        assertEquals(List.of("alpha"), runtime.extensionProduct("test:tagged", List.class));
+    }
+
+    @Test
+    void directCollectEvaluatesEnabledAndSealsAccumulatorAfterFinisher() {
+        List<RecordingSealable> captured = new ArrayList<>();
+        NekoExtensionPoint<List<String>> point = NekoExtensionPoint.builder("test:sealable", TaggedPlugin.class)
+                .clientOnly()
+                .initializer(ctx -> {
+                    RecordingSealable acc = new RecordingSealable();
+                    captured.add(acc);
+                    return acc;
+                })
+                .collector((plugin, acc) -> acc.add(plugin.tag()))
+                .finisher(acc -> {
+                    acc.sealedDuringFinisher = acc.sealed;
+                    return List.copyOf(acc.items);
+                })
+                .build();
+
+        assertEquals("NekoExtensionPoint[test:sealable]", point.toString());
+        assertFalse(point.isEnabled(stubContext(false)));
+        assertTrue(point.isEnabled(stubContext(true)));
+
+        List<String> product = point.collect(List.of(new TaggedPluginA(), new PlainPluginA()), stubContext(true));
+        assertEquals(List.of("alpha"), product);
+        assertEquals(1, captured.size());
+        RecordingSealable acc = captured.get(0);
+        assertFalse(acc.sealedDuringFinisher, "seal() must run after finisher returns");
+        assertTrue(acc.sealed, "Sealable accumulator must be sealed once collect finishes");
+        assertThrows(IllegalStateException.class, () -> acc.add("late"));
+    }
+
+    @Test
+    void contextResultMethodsFailFastOnNullTypeEvenWhenPointIsMissing() {
+        NekoExtensionProvider provider = registry -> registry.register(
+                NekoExtensionPoint.builder("test:null-type-check")
+                        .initializer(ctx -> {
+                            assertThrows(NullPointerException.class,
+                                    () -> ctx.result("test:missing", null),
+                                    "result(id, null) must fail fast with NPE even when point is missing");
+                            assertThrows(NullPointerException.class,
+                                    () -> ctx.resultOrThrow("test:missing", null),
+                                    "resultOrThrow(id, null) must fail fast with NPE even when point is missing");
+                            assertThrows(NullPointerException.class,
+                                    () -> ctx.result((NekoExtensionPoint<?>) null),
+                                    "result((NekoExtensionPoint) null) must fail fast with NPE");
+                            assertThrows(NullPointerException.class,
+                                    () -> ctx.resultOrThrow((NekoExtensionPoint<?>) null),
+                                    "resultOrThrow((NekoExtensionPoint) null) must fail fast with NPE");
+                            return "checked";
+                        })
+                        .collector((plugin, acc) -> { })
+                        .finisher(acc -> acc)
+                        .build());
+
+        NekoPluginRuntime runtime = NekoPluginBootstrap.bootstrap(
+                List.of(provider), new ScriptPropertyRegistry.Impl());
+        assertEquals("checked", runtime.extensionProduct("test:null-type-check", String.class));
+    }
+
+    @Test
+    void collectAcceptsNullOwnerLabelsWithoutNpe() {
+        NekoExtensionProvider customProvider = registry -> registry.register(
+                NekoExtensionPoint.builder("test:null-owner-labels")
+                        .initializer(ctx -> new ArrayList<String>())
+                        .collector((plugin, acc) -> acc.add(plugin.getClass().getSimpleName()))
+                        .finisher(List::copyOf)
+                        .build());
+
+        var products = assertDoesNotThrow(
+                () -> NekoPluginBootstrap.collect(
+                        List.of(new UnownedModuleSurfacePlugin(), customProvider),
+                        null,
+                        new ScriptPropertyRegistry.Impl()),
+                "collect must accept null ownerLabels without throwing NullPointerException");
+        assertTrue(products.containsKey("test:null-owner-labels"),
+                "custom point product must be collected when ownerLabels is null");
     }
 }

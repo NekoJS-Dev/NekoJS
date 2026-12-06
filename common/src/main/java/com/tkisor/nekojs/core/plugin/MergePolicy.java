@@ -2,16 +2,14 @@ package com.tkisor.nekojs.core.plugin;
 
 import org.slf4j.Logger;
 
-/**
- * Merge policy for extension points, with four tiers: {@code append} (list-style collection
- * with no conflicts), {@code firstWin} (the first contribution for a key wins, plus a warning),
- * {@code overrideWarn} (the new value replaces the old one, plus a warning) and
- * {@code failFast} (a duplicate key throws immediately).
- *
- * <p>A keyed accumulator owns its tier and calls {@link #resolveDuplicate} when a second
- * contribution arrives for the same key; the tier decides whether the old or the new value wins.
- * A list-style accumulator never calls it.
- */
+/// Merge policy utility for keyed extension-point accumulators, with four tiers:
+/// `append` (list-style collection with no conflicts), `firstWin` (the first contribution for a
+/// key wins, plus a warning), `overrideWarn` (the new value replaces the old one, plus a warning),
+/// and `failFast` (a duplicate key throws immediately).
+///
+/// A keyed accumulator owns its policy tier and calls [#resolveDuplicate] when a second
+/// contribution arrives for the same key; the policy decides whether the old or the new value wins.
+/// A list-style accumulator never calls it.
 public final class MergePolicy {
 
     /** Identifies one of the four tiers. */

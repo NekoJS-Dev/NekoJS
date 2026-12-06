@@ -29,7 +29,7 @@ public final class ScriptPropertiesPoint {
         }
     }
 
-    /** The extension point definition, built when the {@link NekoBuiltinPointsPlugin} list is registered. */
+    /// The extension point definition, built when the [NekoBuiltinPointsPlugin] list is registered.
     public static NekoExtensionPoint<ScriptPropertyRegistry> point(
             ScriptPropertyRegistry scriptProperties) {
         return NekoExtensionPoint.builder(ID)

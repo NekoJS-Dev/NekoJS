@@ -3,11 +3,11 @@ package com.tkisor.nekojs.wrapper.registry.gen;
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
+import com.tkisor.nekojs.api.plugin.NekoExtensionHandle;
+import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
+import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
 import com.tkisor.nekojs.core.plugin.EventsPoint;
 import com.tkisor.nekojs.core.plugin.TypeDocsPoint;
-import com.tkisor.nekojs.core.plugin.NekoPluginExtensionHandle;
-import com.tkisor.nekojs.core.plugin.NekoPluginExtensionProvider;
-import com.tkisor.nekojs.core.plugin.NekoPluginExtensionRegistry;
 
 import net.minecraft.core.registries.Registries;
 
@@ -25,14 +25,14 @@ import net.minecraft.core.registries.Registries;
  */
 @RegisterNekoJSPlugin
 public final class NekoRegistryPointsPlugin
-        implements NekoJSPlugin, NekoPluginExtensionProvider,
+        implements NekoJSPlugin, NekoExtensionProvider,
         EventsPoint.Contributor, RegistryInfosPoint.Contributor, RegistryTypesPoint.Contributor, TypeDocsPoint.Contributor {
 
-    private static NekoPluginExtensionHandle<RegistryInfosPoint.RegistryInfos> infosHandle;
-    private static NekoPluginExtensionHandle<RegistryTypesPoint.RegistryTypes> typesHandle;
+    private static NekoExtensionHandle<RegistryInfosPoint.RegistryInfos> infosHandle;
+    private static NekoExtensionHandle<RegistryTypesPoint.RegistryTypes> typesHandle;
 
     @Override
-    public void registerPluginExtensionPoints(NekoPluginExtensionRegistry registry) {
+    public void registerPluginExtensionPoints(NekoExtensionRegistry registry) {
         infosHandle = registry.register(RegistryInfosPoint.POINT);
         typesHandle = registry.register(RegistryTypesPoint.POINT);
     }
@@ -111,7 +111,7 @@ public final class NekoRegistryPointsPlugin
         return requireResult(typesHandle, RegistryTypesPoint.ID);
     }
 
-    private static <R> R requireResult(NekoPluginExtensionHandle<R> handle, String pointId) {
+    private static <R> R requireResult(NekoExtensionHandle<R> handle, String pointId) {
         if (handle == null || !handle.isFinished()) {
             throw new IllegalStateException("extension point '" + pointId + "' has not finished yet (bootstrap incomplete)");
         }

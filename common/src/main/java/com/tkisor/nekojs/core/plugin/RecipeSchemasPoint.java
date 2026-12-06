@@ -2,6 +2,7 @@ package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
+import com.tkisor.nekojs.api.plugin.Sealable;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -74,7 +75,7 @@ public final class RecipeSchemasPoint {
         }
     }
 
-    /** The extension point definition, registered from the {@link NekoBuiltinPointsPlugin} list. */
+    /// The extension point definition, registered from the [NekoBuiltinPointsPlugin] list.
     public static final NekoExtensionPoint<Map<String, Map<String, RecipeTypeDefinition>>> POINT =
             NekoExtensionPoint.builder(ID)
                     .initializer(context -> new Bucket())

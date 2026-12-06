@@ -327,9 +327,12 @@ The built-in hand-written declarations live in `NekoCommonManualDeclarations` an
 <a id="wiki-section-17"></a>
 ## Custom extension points
 
-If your plugin should let **other plugins** register things with it (for example, you provide a machine framework and other mods register machines), define your own extension point. It uses the same mechanism as NekoJS's built-in hooks.
+If your plugin should let **other plugins** register things with it (for example, you provide a machine framework and other mods register machines), define your own extension point. It uses the same mechanism as NekoJS's built-in hooks. All six extension-point SPI types (`NekoExtensionPoint`, `NekoExtensionContext`, `NekoExtensionHandle`, `NekoExtensionProvider`, `NekoExtensionRegistry`, and `Sealable`) live in `com.tkisor.nekojs.api.plugin`, with no dependency on `com.tkisor.nekojs.core.plugin`.
 
 ```java
+import com.tkisor.nekojs.api.NekoJSPlugin;
+import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
+
 public final class MachinesPoint {
     public static final String ID = "myaddon:machines";
 
@@ -339,8 +342,7 @@ public final class MachinesPoint {
     }
 
     public static final NekoExtensionPoint<List<Machine>> POINT =
-            NekoExtensionPoint.builder(ID)
-                    .requirePluginType(Contributor.class)
+            NekoExtensionPoint.builder(ID, Contributor.class)
                     .initializer(ctx -> new MachineCollector())
                     .collector(Contributor::registerMachines)
                     .finisher(MachineCollector::snapshot)
@@ -348,15 +350,20 @@ public final class MachinesPoint {
 }
 ```
 
-The plugin that defines the point also implements `NekoPluginExtensionProvider` and registers it in `registerPluginExtensionPoints`:
+The plugin that defines the point also implements `NekoExtensionProvider` and registers it in `registerPluginExtensionPoints`:
 
 ```java
+import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
+import com.tkisor.nekojs.api.plugin.NekoExtensionHandle;
+import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
+import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
+
 @RegisterNekoJSPlugin
-public class MyAddonPlugin implements NekoPluginExtensionProvider {
-    private static NekoPluginExtensionHandle<List<Machine>> machines;
+public class MyAddonPlugin implements NekoExtensionProvider {
+    private static NekoExtensionHandle<List<Machine>> machines;
 
     @Override
-    public void registerPluginExtensionPoints(NekoPluginExtensionRegistry registry) {
+    public void registerPluginExtensionPoints(NekoExtensionRegistry registry) {
         machines = registry.register(MachinesPoint.POINT);
     }
 
@@ -368,15 +375,16 @@ public class MyAddonPlugin implements NekoPluginExtensionProvider {
 
 Rules:
 
-- `initializer` and `collector` are required; `build()` fails with a `NullPointerException` naming the missing one. `finisher` is optional: when it is omitted, the collected accumulator itself is published as the product.
-- `builder(id)` collects from every plugin. Chain `requirePluginType(...)` before `collector(...)` to narrow it; the collector then receives your type. `builder(id, YourContributor.class)` does both in one call.
-- The ID must be globally unique, including against the built-in `nekojs:*` IDs; a duplicate throws `IllegalArgumentException`. An empty or blank ID is rejected too. Use `<your modid>:<name>`.
-- Extension points can only be registered inside `registerPluginExtensionPoints`; registering later throws `IllegalStateException`.
-- If you need another point's result, declare it with `dependsOn(...)`; use `dependsOnOptional(...)` when the target may be absent in some environment. Both accept point instances or plain IDs.
-- Conflict handling is the accumulator's own business: a keyed accumulator decides inside its `register` method whether a duplicate wins, warns, or throws. There is no per-point policy switch.
+- `NekoExtensionPoint.builder(id)` collects from every `NekoJSPlugin`; `NekoExtensionPoint.builder(id, Contributor.class)` narrows collection to plugins matching that subtype.
+- Optional configuration methods are chained on the immutable builder before `initializer(...)`: `dependsOn(...)` and `dependsOnOptional(...)` (both accept `NekoExtensionPoint<?>` instances or ID strings), `clientOnly()`, and `enabledWhen(Predicate<NekoExtensionContext>)`.
+- The three-stage collection pipeline is enforced in order at compile time: `.initializer(...)` → `.collector(...)` → `.finisher(...)` → `.build()`. All three stages are required—always provide an explicit `finisher` (pass `Function.identity()` to publish the accumulator as-is).
+- Conflict handling belongs to the accumulator itself: a keyed accumulator decides in its own registration method whether a duplicate wins, warns, or throws; there is no per-point merge policy switch. If the accumulator implements `Sealable`, `seal()` runs immediately after the finisher returns.
+- The ID must be globally unique (including against the 15 built-in `nekojs:*` IDs) and non-blank; a duplicate throws `IllegalArgumentException`. Use `<your modid>:<name>`.
+- Extension points can only be registered inside `registerPluginExtensionPoints`; registering after freeze throws `IllegalStateException`.
+- To read an earlier point's finished product inside `initializer(ctx)`, declare `dependsOn(...)` (or `dependsOnOptional(...)` when the target may be absent) and call `ctx.result(...)` or `ctx.resultOrThrow(...)`. Out-of-order reads fail fast with `IllegalStateException`.
 - `MachineCollector` and `Machine` are your own types, not NekoJS API.
 
-Each built-in hook corresponds to an `XxxPoint` in the `com.tkisor.nekojs.core.plugin` package. Overriding the `NekoJSPlugin` hook and implementing the matching `XxxPoint.Contributor` interface have exactly the same effect.
+Each built-in hook corresponds to an `XxxPoint` in the `com.tkisor.nekojs.core.plugin` package (all 15 built-in points are registered by `NekoBuiltinPointsPlugin`). Overriding the `NekoJSPlugin` hook and implementing the matching `XxxPoint.Contributor` interface have exactly the same effect.
 
 <a id="wiki-section-18"></a>
 ## Cross-platform plugins
@@ -428,7 +436,7 @@ The built-in features are spread over several plugins that make good references:
 
 - `common/.../core/plugin/NekoCommonBuiltinPlugin.java`: platform-neutral bindings, compilers, script properties and type docs.
 - `src/main/java/.../core/NekoJSCorePlugin.java`: Minecraft-facing bindings, adapters and events.
-- `NekoBuiltinPointsPlugin`: registers all built-in extension points.
+- `NekoBuiltinPointsPlugin`: registers all 15 built-in extension points.
 - Fabric also has `FabricCorePlugin`.
 
 Next steps:

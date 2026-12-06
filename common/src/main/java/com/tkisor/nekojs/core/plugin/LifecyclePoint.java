@@ -3,6 +3,7 @@ package com.tkisor.nekojs.core.plugin;
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
+import com.tkisor.nekojs.api.plugin.Sealable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -112,7 +113,7 @@ public final class LifecyclePoint {
         }
     }
 
-    /** Extension point definition, registered by the {@link NekoBuiltinPointsPlugin} manifest. */
+    /// Extension point definition, registered by the [NekoBuiltinPointsPlugin] manifest.
     public static final NekoExtensionPoint<LifecycleHooks> POINT =
             NekoExtensionPoint.builder(ID)
                     .initializer(context -> new Bucket())

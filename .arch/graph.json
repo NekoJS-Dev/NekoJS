@@ -1,5 +1,5 @@
 {
-  "step": 194,
+  "step": 199,
   "topology": "star",
   "nodes": [
     {
@@ -182,17 +182,19 @@
           "status": "solid",
           "type": "core",
           "stage": "",
-          "spec": "Registers the 15 built-in points in NekoBuiltinPointsPlugin plus third-party NekoPluginExtensionProviders, runs Kahn topological sorting on hard and optional point dependencies, collects from Contributors and paired NekoJSPlugin hooks, and seals each point product.",
+          "spec": "Registers the 15 built-in points in NekoBuiltinPointsPlugin plus third-party NekoExtensionProviders via the immutable staged NekoExtensionPoint SPI in api.plugin (zero core imports), runs Kahn topological sorting on hard and optional point dependencies, collects via NekoExtensionPoint#collect, and seals Sealable accumulators.",
           "file_path": [
             "common/src/main/java/com/tkisor/nekojs/core/plugin/NekoPluginBootstrap.java",
             "common/src/main/java/com/tkisor/nekojs/core/plugin/NekoBuiltinPointsPlugin.java",
-            "common/src/main/java/com/tkisor/nekojs/api/NekoJSPlugin.java"
+            "common/src/main/java/com/tkisor/nekojs/api/NekoJSPlugin.java",
+            "common/src/main/java/com/tkisor/nekojs/api/plugin/NekoExtensionPoint.java",
+            "common/src/main/java/com/tkisor/nekojs/api/plugin/NekoExtensionProvider.java"
           ],
-          "last_tag": "",
+          "last_tag": "node-extension_point_bootstrap-s195",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "unit",
+            "date": "2026-12-06"
           }
         },
         {
@@ -201,17 +203,17 @@
           "status": "solid",
           "type": "storage",
           "stage": "",
-          "spec": "Freezes all collected bindings, adapters, compilers, event groups, recipe schemas, probe backends, and handles into a read-only runtime snapshot reused across every script generation reload.",
+          "spec": "Freezes all collected bindings, adapters, compilers, event groups, recipe schemas, probe backends, and NekoExtensionHandle products into a read-only runtime snapshot reused across every script generation reload.",
           "file_path": [
             "common/src/main/java/com/tkisor/nekojs/core/plugin/NekoPluginRuntime.java",
-            "common/src/main/java/com/tkisor/nekojs/core/plugin/NekoPluginExtensionHandle.java"
+            "common/src/main/java/com/tkisor/nekojs/api/plugin/NekoExtensionHandle.java"
           ],
-          "last_tag": "",
+          "last_tag": "node-immutable_plugin_runtime-s196",
           "role": "exit",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "unit",
+            "date": "2026-12-06"
           }
         },
         {

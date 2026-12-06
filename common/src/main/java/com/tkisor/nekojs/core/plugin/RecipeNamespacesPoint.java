@@ -2,6 +2,7 @@ package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
+import com.tkisor.nekojs.api.plugin.Sealable;
 import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
 
 import java.util.Collections;
@@ -61,7 +62,7 @@ public final class RecipeNamespacesPoint {
         }
     }
 
-    /** The extension point definition, registered from the {@link NekoBuiltinPointsPlugin} list. */
+    /// The extension point definition, registered from the [NekoBuiltinPointsPlugin] list.
     public static final NekoExtensionPoint<Map<String, RecipeNamespaceEntry>> POINT =
             NekoExtensionPoint.builder(ID)
                     .initializer(context -> new Bucket())

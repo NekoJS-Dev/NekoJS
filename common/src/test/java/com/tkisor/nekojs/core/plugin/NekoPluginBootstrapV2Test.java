@@ -1,7 +1,10 @@
 package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
+import com.tkisor.nekojs.api.plugin.NekoExtensionHandle;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
+import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
+import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.BeforeAll;
@@ -36,10 +39,10 @@ class NekoPluginBootstrapV2Test {
         TestPlatformInit.ensureInitialized();
     }
 
-    /** The dependent registers first and the dependency registers later: dependsOn must fix the order. */
+    /// The dependent registers first and the dependency registers later: dependsOn must fix the order.
     @Test
     void topoSortReordersRegisteredDependency() {
-        NekoPluginExtensionProvider provider = registry -> {
+        NekoExtensionProvider provider = registry -> {
             NekoExtensionPoint<List<String>> dependency =
                     NekoExtensionPoint.builder("test:dep")
                             .initializer(ctx -> new ArrayList<String>())
@@ -69,7 +72,7 @@ class NekoPluginBootstrapV2Test {
 
     @Test
     void dependencyCycleFailsFastWithPath() {
-        NekoPluginExtensionProvider provider = registry -> {
+        NekoExtensionProvider provider = registry -> {
             registry.register(NekoExtensionPoint.builder("test:a")
                     .dependsOn("test:b")
                     .initializer(ctx -> new ArrayList<String>())
@@ -86,14 +89,14 @@ class NekoPluginBootstrapV2Test {
 
         IllegalStateException error = assertThrows(IllegalStateException.class,
                 () -> NekoPluginBootstrap.bootstrap(List.of(provider), new ScriptPropertyRegistry.Impl()));
-        assertTrue(error.getMessage().contains("cycle"), "报错应说明成环: " + error.getMessage());
+        assertTrue(error.getMessage().contains("cycle"), "Expected cycle error message: " + error.getMessage());
         assertTrue(error.getMessage().contains("test:a") && error.getMessage().contains("test:b"),
-                "报错应包含环路径: " + error.getMessage());
+                "Expected cycle path in error message: " + error.getMessage());
     }
 
     @Test
     void unknownDependencyIdFailsAtFreeze() {
-        NekoPluginExtensionProvider provider = registry -> registry.register(
+        NekoExtensionProvider provider = registry -> registry.register(
                 NekoExtensionPoint.builder("test:typo")
                         .dependsOn("test:does-not-exist")
                         .initializer(ctx -> new ArrayList<String>())
@@ -103,13 +106,14 @@ class NekoPluginBootstrapV2Test {
 
         IllegalStateException error = assertThrows(IllegalStateException.class,
                 () -> NekoPluginBootstrap.bootstrap(List.of(provider), new ScriptPropertyRegistry.Impl()));
-        assertTrue(error.getMessage().contains("unregistered"), "报错应指向未注册 id: " + error.getMessage());
+        assertTrue(error.getMessage().contains("unregistered"),
+                "Expected unregistered id in error message: " + error.getMessage());
     }
 
-    /** Reads a registered but unfinished point with no dependsOn: the read throws at once and points at the fix. */
+    /// Reads a registered but unfinished point with no dependsOn: the read throws at once and points at the fix.
     @Test
     void undeclaredDataDependencyThrowsAtReadSite() {
-        NekoPluginExtensionProvider provider = registry -> {
+        NekoExtensionProvider provider = registry -> {
             registry.register(NekoExtensionPoint.builder("test:reader")
                     // Intentionally no dependsOn: reader registers and runs first, then reads the registered but unfinished late
                     .initializer(ctx -> {
@@ -129,14 +133,14 @@ class NekoPluginBootstrapV2Test {
         IllegalStateException error = assertThrows(IllegalStateException.class,
                 () -> NekoPluginBootstrap.bootstrap(List.of(provider), new ScriptPropertyRegistry.Impl()));
         assertTrue(error.getMessage().contains("declare dependsOn") || error.getMessage().contains("has not finished"),
-                "报错应附 dependsOn 修复指引: " + error.getMessage());
+                "Expected dependsOn hint in error message: " + error.getMessage());
     }
 
-    /** result() returns null for an unregistered point (optional tier); resultOrThrow() throws (required tier). */
+    /// result() returns null for an unregistered point (optional tier); resultOrThrow() throws (required tier).
     @Test
     void accessTiersDifferOnUnregisteredPoint() {
         List<String> observed = new ArrayList<>();
-        NekoPluginExtensionProvider provider = registry -> registry.register(
+        NekoExtensionProvider provider = registry -> registry.register(
                 NekoExtensionPoint.builder("test:probe")
                         .initializer(ctx -> {
                             observed.add("optional=" + ctx.result("test:missing", List.class));
@@ -155,15 +159,13 @@ class NekoPluginBootstrapV2Test {
         assertEquals(List.of("optional=null", "required=threw"), observed);
     }
 
-    // ---- Optional ordering dependencies (dependsOnOptionalId): read another point's product that may be absent ----
+    // ---- Optional ordering dependencies (dependsOnOptional): read another point's product that may be absent ----
 
-    /**
-     * The optional dependency is absent: no edge and no early failure, and the point still runs
-     * (the common-only bootstrap shape).
-     */
+    /// The optional dependency is absent: no edge and no early failure, and the point still runs
+    /// (the common-only bootstrap shape).
     @Test
     void optionalDependencyAbsentDoesNotFailFreeze() {
-        NekoPluginExtensionProvider provider = registry -> registry.register(
+        NekoExtensionProvider provider = registry -> registry.register(
                 NekoExtensionPoint.builder("test:reader")
                         .dependsOnOptional("test:absent")
                         .initializer(ctx -> new ArrayList<String>())
@@ -176,13 +178,11 @@ class NekoPluginBootstrapV2Test {
         assertEquals(List.of("ran"), runtime.extensionProduct("test:reader", List.class));
     }
 
-    /**
-     * The optional dependency is present: the edge is added and orders execution, so a dependent
-     * registered first is reordered after it.
-     */
+    /// The optional dependency is present: the edge is added and orders execution, so a dependent
+    /// registered first is reordered after it.
     @Test
     void optionalDependencyPresentOrdersExecution() {
-        NekoPluginExtensionProvider provider = registry -> {
+        NekoExtensionProvider provider = registry -> {
             registry.register(NekoExtensionPoint.builder("test:reader")
                     .dependsOnOptional("test:late")
                     .initializer(ctx -> {
@@ -247,11 +247,11 @@ class NekoPluginBootstrapV2Test {
      * plugin builds its own dependency-free doc point of the same shape as the negative control.
      */
     static final class LateReadPlugin
-            implements NekoJSPlugin, NekoPluginExtensionProvider, TypeDocsPoint.Contributor {
+            implements NekoJSPlugin, NekoExtensionProvider, TypeDocsPoint.Contributor {
 
         private final String docPointId;
         private final List<String> observed = new ArrayList<>();
-        private NekoPluginExtensionHandle<?> typesHandle;
+        private NekoExtensionHandle<?> typesHandle;
 
         LateReadPlugin(String docPointId) {
             this.docPointId = docPointId;
@@ -262,7 +262,7 @@ class NekoPluginBootstrapV2Test {
         }
 
         @Override
-        public void registerPluginExtensionPoints(NekoPluginExtensionRegistry registry) {
+        public void registerPluginExtensionPoints(NekoExtensionRegistry registry) {
             if (!TypeDocsPoint.ID.equals(docPointId)) {
                 registry.register(NekoExtensionPoint.builder(docPointId)
                         .initializer(ctx -> new ArrayList<String>())

@@ -7,12 +7,12 @@ import com.tkisor.nekojs.api.data.BindingRegistry;
 import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
+import com.tkisor.nekojs.api.plugin.NekoExtensionContext;
+import com.tkisor.nekojs.api.plugin.NekoExtensionHandle;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
-import com.tkisor.nekojs.core.plugin.NekoPluginExtensionContext;
-import com.tkisor.nekojs.core.plugin.NekoPluginExtensionHandle;
-import com.tkisor.nekojs.core.plugin.NekoPluginExtensionProvider;
-import com.tkisor.nekojs.core.plugin.NekoPluginExtensionRegistry;
-import com.tkisor.nekojs.core.plugin.Sealable;
+import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
+import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
+import com.tkisor.nekojs.api.plugin.Sealable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -35,7 +35,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * </ul>
  */
 @RegisterNekoJSPlugin(priority = 1200)
-public final class ExampleAddonPlugin implements NekoPluginExtensionProvider, GreetingContributor {
+public final class ExampleAddonPlugin implements NekoExtensionProvider, GreetingContributor {
 
     /** Extension point id owned by this fixture addon (namespaced by its mod id). */
     public static final String POINT_ID = "exampleaddon:greetings";
@@ -52,8 +52,8 @@ public final class ExampleAddonPlugin implements NekoPluginExtensionProvider, Gr
         api.stable().scriptTypes(ScriptType.SERVER);
     });
 
-    /** Handle of {@link #POINT_ID}, captured at registration (readable after finish). */
-    public static final AtomicReference<NekoPluginExtensionHandle<Greetings>> GREETINGS_HANDLE =
+    /// Handle of [#POINT_ID], captured at registration (readable after finish).
+    public static final AtomicReference<NekoExtensionHandle<Greetings>> GREETINGS_HANDLE =
             new AtomicReference<>();
 
     /** Accumulator handed to the last collection round. */
@@ -93,10 +93,10 @@ public final class ExampleAddonPlugin implements NekoPluginExtensionProvider, Gr
     }
 
     @Override
-    public void registerPluginExtensionPoints(NekoPluginExtensionRegistry registry) {
+    public void registerPluginExtensionPoints(NekoExtensionRegistry registry) {
         ExampleAddonSurface.get().noteRegistration();
         GREETINGS_HANDLE.set(registry.register(
-                NekoExtensionPoint.builder(POINT_ID).requirePluginType(GreetingContributor.class)
+                NekoExtensionPoint.builder(POINT_ID, GreetingContributor.class)
                         // timing dependency on the built-in bindings point: greetings must finish
                         // after nekojs:bindings so its initializer may read the frozen binding map
                         .dependsOn("nekojs:bindings")
@@ -109,8 +109,8 @@ public final class ExampleAddonPlugin implements NekoPluginExtensionProvider, Gr
                         .build()));
     }
 
-    private static GreetingAccumulator newAccumulator(NekoPluginExtensionContext context) {
-        // data dependency on the frozen nekojs:bindings product (ordering declared via dependsOn(...))
+    private static GreetingAccumulator newAccumulator(NekoExtensionContext context) {
+        // data dependency on the frozen nekojs:bindings product (ordering declared via dependsOn)
         Map<ScriptType, Map<String, Binding>> bindings = context.result("nekojs:bindings", mapType());
         int serverBindings = bindings == null ? 0
                 : bindings.getOrDefault(ScriptType.SERVER, Map.of()).size();

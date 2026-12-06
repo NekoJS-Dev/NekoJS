@@ -7,7 +7,11 @@ import com.tkisor.nekojs.api.contract.VerifiedApiContract;
 import com.tkisor.nekojs.api.contract.VerifiedContractSet;
 import com.tkisor.nekojs.api.data.Binding;
 import com.tkisor.nekojs.api.data.BindingRegistry;
+import com.tkisor.nekojs.api.plugin.NekoExtensionContext;
+import com.tkisor.nekojs.api.plugin.NekoExtensionHandle;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
+import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
+import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
 import com.tkisor.nekojs.api.plugin.OwnedPlugin;
 import com.tkisor.nekojs.api.surface.ApiContributionRegistry;
 import com.tkisor.nekojs.api.surface.ApiRuntimeProvider;
@@ -29,17 +33,13 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/**
- * Plugin bootstrap engine: extension point registration → point-priority collection → produces {@link NekoPluginRuntime}.
- *
- * <p><b>Point-priority execution order:</b> sequentially executes for each extension point:
- * {@code initializer builds accumulator → iterates plugin collectors → finisher produces results → publish → next point}.
- * Extension points are completed sequentially by registration order (built-in {@code nekojs:*} first, custom later); later registered points can
- * reference artifacts of earlier registered points in {@code initializer} / {@code collector} ({@link NekoPluginExtensionContext#result}),
- * which is the engine semantics of dependencies between extension points. Artifacts are simultaneously published to three locations: bootstrap context (for reference by later points),
- * registration handle {@link NekoPluginExtensionHandle} (for retrieval by registrant), and the result container
- * ({@code Map<pointId, artifact>}, finally handed to {@link NekoPluginRuntime}).
- */
+/// Plugin bootstrap engine: extension point registration -> topological collection -> produces [NekoPluginRuntime].
+///
+/// **Point-first execution order:** sequentially executes each enabled extension point in topological
+/// order: `initializer builds accumulator -> iterates plugin collectors -> finisher produces result ->
+/// seal -> publish -> next point`. Later points can read earlier points' products via
+/// [NekoExtensionContext#result]. Products are published to the bootstrap context, the returned
+/// [NekoExtensionHandle], and the result container handed to [NekoPluginRuntime].
 public final class NekoPluginBootstrap {
 
     private NekoPluginBootstrap() {
@@ -112,78 +112,65 @@ public final class NekoPluginBootstrap {
                 : ScriptTypePredicate.exact(ScriptType.CLIENT).negate();
     }
 
-    /**
-     * Registers and collects all extension points in topological order, returning a result container of {@code pointId → artifact}.
-     *
-     * <p>Full rebuild per bootstrap: extension point list (including built-in points) and accumulators are created new this round,
-     * neither extension point instances nor accumulators carry cross-round state—consecutive bootstrap rounds (full reload) do not interfere.
-     *
-     * <p>Execution order (ADR-0002): performs Kahn topological sort on all {@code dependsOn} edges during freeze
-     * (registration order used for same-level tie-breaking; built-in precedence is guaranteed by the graph root); fail-fast on cycles, printing the full path,
-     * and fail early on freeze if dependency IDs are unregistered. Points with false environment predicates are skipped and registered,
-     * allowing {@link NekoPluginExtensionContext} to distinguish between "skipped" and "incomplete".
-     *
-     * @param ownerLabels plugin → addon label (owner id or class name) used to attribute
-     *                   extension-registry failures to the causing addon; null-safe
-     *                   (a missing label falls back to the plugin class name)
-     */
+    /// Registers and collects all extension points in topological order, returning a result container of `pointId -> artifact`.
+    ///
+    /// Full rebuild per bootstrap: extension point list (including built-in points) and accumulators are created new this round,
+    /// neither extension point instances nor accumulators carry cross-round state -- consecutive bootstrap rounds (full reload) do not interfere.
+    ///
+    /// Execution order (ADR-0002): performs Kahn topological sort on all `dependsOn` and present `dependsOnOptional` edges during freeze
+    /// (registration order used for same-level tie-breaking; built-in precedence is guaranteed by the graph root); fail-fast on cycles, printing the full path,
+    /// and fail early on freeze if required dependency IDs are unregistered. Points with false environment predicates are skipped and recorded,
+    /// allowing [NekoExtensionContext] to distinguish between "skipped" and "incomplete".
+    ///
+    /// @param ownerLabels plugin -> addon label (owner id or class name) used to attribute
+    ///                    extension-registry failures to the causing addon; null-safe
+    ///                    (a missing label falls back to the plugin class name)
     static Map<String, Object> collect(List<NekoJSPlugin> plugins,
                                         java.util.function.Function<NekoJSPlugin, String> ownerLabels,
                                         ScriptPropertyRegistry scriptProperties) {
         BootstrapContext context = new BootstrapContext(Platform.isClient());
         ExtensionRegistry registry = new ExtensionRegistry();
         // Register built-in extension points first through the same provider path so the root graph does not depend on plugin priority.
-        new NekoBuiltinPointsPlugin(scriptProperties, context.client(), plugin ->
-                plugin instanceof NekoCommonBuiltinPlugin ? "nekojs" : ownerLabels.apply(plugin))
-                .registerPluginExtensionPoints(registry.scopedTo("nekojs:builtin-points"));
+        ExtensionRegistry.ScopedRegistry builtinView = registry.scopedTo("nekojs:builtin-points");
+        try {
+            new NekoBuiltinPointsPlugin(scriptProperties, context.client(), plugin ->
+                    plugin instanceof NekoCommonBuiltinPlugin ? "nekojs"
+                            : (ownerLabels != null ? ownerLabels.apply(plugin) : null))
+                    .registerPluginExtensionPoints(builtinView);
+        } finally {
+            builtinView.close();
+        }
         for (NekoJSPlugin plugin : plugins) {
-            if (plugin instanceof NekoPluginExtensionProvider provider) {
+            if (plugin instanceof NekoExtensionProvider provider) {
                 String label = ownerLabels != null ? ownerLabels.apply(plugin) : null;
                 if (label == null) {
                     label = plugin.getClass().getName();
                 }
-                provider.registerPluginExtensionPoints(registry.scopedTo(label));
+                ExtensionRegistry.ScopedRegistry scoped = registry.scopedTo(label);
+                try {
+                    provider.registerPluginExtensionPoints(scoped);
+                } finally {
+                    scoped.close();
+                }
             }
         }
-        var extensionPoints = registry.freeze();
+        List<NekoExtensionPoint<?>> extensionPoints = registry.freeze();
         context.registeredIds(extensionPoints.stream()
                 .map(NekoExtensionPoint::id)
                 .collect(Collectors.toList()));
 
         Map<String, Object> products = new LinkedHashMap<>();
-        for (var extensionPoint : extensionPoints) {
-            if (!extensionPoint.enabled().test(context)) {
+        for (NekoExtensionPoint<?> extensionPoint : extensionPoints) {
+            if (!extensionPoint.isEnabled(context)) {
                 context.markSkipped(extensionPoint.id());
                 continue;
             }
-            Object product = collectPoint(extensionPoint, plugins, context);
+            Object product = extensionPoint.collect(plugins, context);
             context.publish(extensionPoint.id(), product);
             products.put(extensionPoint.id(), product);
             registry.publishProduct(extensionPoint.id(), product);
         }
         return Collections.unmodifiableMap(products);
-    }
-
-    /// Collection for a single point: init accumulator → run the plugin collectors in order → finisher
-    /// produces the product → seal. The wildcard engine view is refined to `P`/`A` here, the only
-    /// place that needs them.
-    private static <P extends NekoJSPlugin, A> Object collectPoint(
-            NekoExtensionPointImpl<P, A, ?> extensionPoint,
-            List<NekoJSPlugin> plugins,
-            NekoPluginExtensionContext context) {
-        A accumulator = extensionPoint.initializer().apply(context);
-        Class<P> pluginType = extensionPoint.pluginType();
-        for (NekoJSPlugin plugin : plugins) {
-            if (pluginType.isInstance(plugin)) {
-                extensionPoint.collector().accept(pluginType.cast(plugin), accumulator);
-            }
-        }
-        Object product = extensionPoint.finisher().apply(accumulator);
-        // ADR-0001: Accumulator sealed after finish (buckets implementing Sealable henceforth reject collection)
-        if (accumulator instanceof Sealable sealable) {
-            sealable.seal();
-        }
-        return product;
     }
 
     static List<LegacyGlobalReservation> buildLegacyReservations(Map<String, Object> products) {
@@ -230,65 +217,105 @@ public final class NekoPluginBootstrap {
         return (T) value;
     }
 
-    /** Registration registry for a single bootstrap: registration window closes after freeze (synchronized with collection phase). */
+    /// Bootstrap-owned handle implementation backed by volatile publication fields.
+    private static final class HandleImpl<R> implements NekoExtensionHandle<R> {
+        private final String pointId;
+        private volatile boolean finished;
+        private volatile R product;
+
+        HandleImpl(String pointId) {
+            this.pointId = pointId;
+        }
+
+        @Override
+        public String pointId() {
+            return pointId;
+        }
+
+        @Override
+        public boolean isFinished() {
+            return finished;
+        }
+
+        @Override
+        public R result() {
+            if (!finished) {
+                throw new IllegalStateException(
+                        "Plugin extension point '" + pointId + "' has not finished yet (bootstrap incomplete or point skipped)");
+            }
+            return product;
+        }
+
+        void publish(R product) {
+            this.product = product;
+            this.finished = true;
+        }
+    }
+
+    /// Registration registry for a single bootstrap: registration window closes after freeze.
     private static final class ExtensionRegistry {
-        private final Map<String, NekoExtensionPointImpl<?, ?, ?>> extensionPoints = new LinkedHashMap<>();
-        private final Map<String, NekoPluginExtensionHandle<Object>> handles = new LinkedHashMap<>();
-        /** Extension point id to the label of the addon that registered it, so failure output can name
-         * the addon. */
+        private final Map<String, NekoExtensionPoint<?>> extensionPoints = new LinkedHashMap<>();
+        private final Map<String, HandleImpl<Object>> handles = new LinkedHashMap<>();
+        /// Extension point id to the label of the addon that registered it, so failure output can name the addon.
         private final Map<String, String> registrants = new LinkedHashMap<>();
         private boolean frozen;
 
-        /**
-         * Registration view handed to a single provider: registrations and rule
-         * violations through this view carry that addon's label — including a provider
-         * that escapes with the view and registers after freeze.
-         */
-        NekoPluginExtensionRegistry scopedTo(String ownerLabel) {
-            return new NekoPluginExtensionRegistry() {
-                @Override
-                public <R> NekoPluginExtensionHandle<R> register(NekoExtensionPoint<R> extensionPoint) {
-                    if (frozen) {
-                        throw new IllegalStateException("Plugin extension registry is frozen after bootstrap"
-                                + " collection; late registration of '" + extensionPoint.id()
-                                + "' by plugin '" + ownerLabel + "' is rejected"
-                                + " (the registration window closes at freeze)");
-                    }
-                    return ExtensionRegistry.this.register(extensionPoint, ownerLabel);
-                }
-            };
+        /// Registration view handed to a single provider: registrations and rule violations
+        /// through this view carry that addon's label, and the view closes as soon as the
+        /// provider callback returns or throws.
+        ScopedRegistry scopedTo(String ownerLabel) {
+            return new ScopedRegistry(ownerLabel);
         }
 
-        <R> NekoPluginExtensionHandle<R> register(NekoExtensionPoint<R> extensionPoint, String ownerLabel) {
+        private final class ScopedRegistry implements NekoExtensionRegistry {
+            private final String ownerLabel;
+            private boolean open = true;
+
+            private ScopedRegistry(String ownerLabel) {
+                this.ownerLabel = ownerLabel;
+            }
+
+            void close() {
+                this.open = false;
+            }
+
+            @Override
+            public <R> NekoExtensionHandle<R> register(NekoExtensionPoint<R> extensionPoint) {
+                Objects.requireNonNull(extensionPoint, "extensionPoint");
+                if (!open || frozen) {
+                    throw new IllegalStateException("Plugin extension registration window for plugin '" + ownerLabel
+                            + "' is closed; late registration of '" + extensionPoint.id()
+                            + "' is rejected (the registration window is only open during registerPluginExtensionPoints)");
+                }
+                return ExtensionRegistry.this.register(extensionPoint, ownerLabel);
+            }
+        }
+
+        <R> NekoExtensionHandle<R> register(NekoExtensionPoint<R> extensionPoint, String ownerLabel) {
             Objects.requireNonNull(extensionPoint, "extensionPoint");
             if (frozen) {
                 throw new IllegalStateException("Plugin extension registry is frozen after bootstrap"
                         + " collection; registration of '" + extensionPoint.id() + "' is rejected");
-            }
-            if (!(extensionPoint instanceof NekoExtensionPointImpl<?, ?, ?> impl)) {
-                throw new IllegalArgumentException("Plugin extension point '" + extensionPoint.id()
-                        + "' (registered by plugin '" + ownerLabel + "') was not built through"
-                        + " NekoExtensionPoint.builder(...); the engine cannot reach its collection callbacks");
             }
             if (extensionPoints.containsKey(extensionPoint.id())) {
                 throw new IllegalArgumentException("Plugin extension point '" + extensionPoint.id()
                         + "' is already registered by plugin '" + registrants.get(extensionPoint.id())
                         + "'; duplicate registration by plugin '" + ownerLabel + "' is rejected");
             }
-            extensionPoints.put(extensionPoint.id(), impl);
+            extensionPoints.put(extensionPoint.id(), extensionPoint);
             registrants.put(extensionPoint.id(), ownerLabel);
-            NekoPluginExtensionHandle<R> handle = new NekoPluginExtensionHandle<>(extensionPoint.id());
+            HandleImpl<R> handle = new HandleImpl<>(extensionPoint.id());
             @SuppressWarnings("unchecked")
-            NekoPluginExtensionHandle<Object> erased = (NekoPluginExtensionHandle<Object>) handle;
+            HandleImpl<Object> erased = (HandleImpl<Object>) handle;
             handles.put(extensionPoint.id(), erased);
             return handle;
         }
 
-        List<NekoExtensionPointImpl<?, ?, ?>> freeze() {
+        List<NekoExtensionPoint<?>> freeze() {
             frozen = true;
-            // ADR-0002 ①: Fail early on unregistered dependency IDs (typos exposed before collection starts). Optional dependencies
-            // (dependsOnOptional) do not trigger fail-early: a bootstrap missing the other side (e.g., common tests without version tree
-            // plugins) does not build the edge and does not error, see NekoExtensionPoint#optionalDependencies
+            // ADR-0002 (1): Fail early on unregistered required dependency IDs (typos exposed before collection starts).
+            // Optional dependencies (dependsOnOptional) do not trigger fail-early: a bootstrap missing the target
+            // (e.g., common tests without version tree plugins) creates no edge and does not error.
             for (NekoExtensionPoint<?> point : extensionPoints.values()) {
                 for (String depId : point.dependencies()) {
                     if (!extensionPoints.containsKey(depId)) {
@@ -319,7 +346,7 @@ public final class NekoPluginBootstrap {
                     }
                 }
             }
-            List<NekoExtensionPointImpl<?, ?, ?>> order = new ArrayList<>();
+            List<NekoExtensionPoint<?>> order = new ArrayList<>();
             java.util.Deque<String> ready = new java.util.ArrayDeque<>();
             for (String id : extensionPoints.keySet()) {
                 if (inDegree.get(id) == 0) {
@@ -349,7 +376,7 @@ public final class NekoPluginBootstrap {
         }
 
         void publishProduct(String pointId, Object product) {
-            NekoPluginExtensionHandle<Object> handle = handles.get(pointId);
+            HandleImpl<Object> handle = handles.get(pointId);
             if (handle == null) {
                 throw new IllegalStateException("No handle for extension point '" + pointId + "'");
             }
@@ -357,8 +384,9 @@ public final class NekoPluginBootstrap {
         }
     }
 
-    /** Collection context for a single bootstrap: environment flags + registry + skipped registration + artifact table gradually enriched point-by-point. */
-    private static final class BootstrapContext implements NekoPluginExtensionContext {
+    /// Collection context for a single bootstrap: environment flags, registered/skipped tracking,
+    /// and the finished product table populated point-by-point.
+    private static final class BootstrapContext implements NekoExtensionContext {
         private final boolean client;
         private final Map<String, Object> products = new LinkedHashMap<>();
         private final java.util.Set<String> registeredIds = new java.util.LinkedHashSet<>();
@@ -369,12 +397,12 @@ public final class NekoPluginBootstrap {
             this.client = client;
         }
 
-        /** Registers all extension point IDs for the round after freeze (to distinguish between "unregistered" and "incomplete"). */
+        /// Records all registered extension point IDs after freeze (to distinguish "unregistered" from "incomplete").
         void registeredIds(java.util.Collection<String> ids) {
             registeredIds.addAll(ids);
         }
 
-        /** Points with false environment predicates registered as skipped. */
+        /// Marks a point whose environment predicate returned false as skipped.
         void markSkipped(String pointId) {
             skippedIds.add(pointId);
         }
@@ -387,11 +415,13 @@ public final class NekoPluginBootstrap {
         @Override
         @SuppressWarnings("unchecked")
         public <R> R result(NekoExtensionPoint<R> point) {
+            Objects.requireNonNull(point, "point");
             return (R) lookup(point.id());
         }
 
         @Override
         public <R> R result(String pointId, Class<R> type) {
+            Objects.requireNonNull(type, "type");
             Object product = lookup(pointId);
             if (product == null) {
                 return null;
@@ -402,16 +432,18 @@ public final class NekoPluginBootstrap {
         @Override
         @SuppressWarnings("unchecked")
         public <R> R resultOrThrow(NekoExtensionPoint<R> point) {
+            Objects.requireNonNull(point, "point");
             return (R) require(point.id());
         }
 
         @Override
         public <R> R resultOrThrow(String pointId, Class<R> type) {
+            Objects.requireNonNull(type, "type");
             return checkType(pointId, require(pointId), type);
         }
 
-        /** Optional dependency: returns null when the point is unregistered or skipped, and throws an
-         * ordering-violation error when it is registered but has not finished. */
+        /// Optional dependency: returns null when the point is unregistered or skipped, and throws an
+        /// ordering-violation error when it is registered but has not finished.
         private Object lookup(String pointId) {
             if (finishedIds.contains(pointId)) {
                 return products.get(pointId);
@@ -424,7 +456,7 @@ public final class NekoPluginBootstrap {
                     + pointId + "') so the bootstrap topological order runs it first.");
         }
 
-        /** Required dependency: any kind of absence throws an error that states the reason. */
+        /// Required dependency: any kind of absence throws an error that states the reason.
         private Object require(String pointId) {
             if (finishedIds.contains(pointId)) {
                 return products.get(pointId);

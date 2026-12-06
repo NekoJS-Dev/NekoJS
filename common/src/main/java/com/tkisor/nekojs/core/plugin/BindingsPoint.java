@@ -62,8 +62,8 @@ public final class BindingsPoint {
         }
     }
 
-    /** The extension point definition, built when the {@link NekoBuiltinPointsPlugin} manifest
-     * registers it. */
+    /// The extension point definition, built when the [NekoBuiltinPointsPlugin] manifest
+    /// registers it.
     public static NekoExtensionPoint<Map<ScriptType, Map<String, Binding>>> point(
             boolean client) {
         return point(client, plugin -> PluginOwnerIds.resolve(null, plugin));

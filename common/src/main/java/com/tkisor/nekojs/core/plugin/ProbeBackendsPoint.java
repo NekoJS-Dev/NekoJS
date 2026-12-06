@@ -38,7 +38,7 @@ public final class ProbeBackendsPoint {
         void registerProbeBackends(ProbeBackendRegistry registry);
     }
 
-    /** The extension point definition, registered from the {@link NekoBuiltinPointsPlugin} list. */
+    /// The extension point definition, registered from the [NekoBuiltinPointsPlugin] list.
     public static final NekoExtensionPoint<ProbeBackendRegistry> POINT =
             NekoExtensionPoint.builder(ID)
                     .initializer(context -> new ProbeBackendRegistry())

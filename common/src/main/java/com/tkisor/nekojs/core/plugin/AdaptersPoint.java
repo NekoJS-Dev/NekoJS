@@ -33,7 +33,7 @@ public final class AdaptersPoint {
         }
     }
 
-    /** The extension point definition, registered by the {@link NekoBuiltinPointsPlugin} manifest. */
+    /// The extension point definition, registered by the [NekoBuiltinPointsPlugin] manifest.
     public static final NekoExtensionPoint<List<JSTypeAdapter<?>>> POINT =
             NekoExtensionPoint.builder(ID)
                     .initializer(context -> new JSTypeAdapterRegistry.Impl())

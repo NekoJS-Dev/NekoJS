@@ -72,20 +72,20 @@ public final class EventsPoint {
         return groups;
     }
 
-    /** Extension point definition, registered by the {@link NekoBuiltinPointsPlugin} manifest. */
+    /// Extension point definition, registered by the [NekoBuiltinPointsPlugin] manifest.
     public static final NekoExtensionPoint<Map<String, EventGroup>> POINT =
             point(plugin -> PluginOwnerIds.resolve(null, plugin));
 
     static NekoExtensionPoint<Map<String, EventGroup>> point(
             java.util.function.Function<NekoJSPlugin, String> ownerResolver) {
         return NekoExtensionPoint.builder(ID)
-                    .initializer(context -> new EventGroupRegistry.Impl())
-                    .collector((plugin, accumulator) -> {
-                        String owner = PluginOwnerIds.resolve(
-                                ownerResolver != null ? ownerResolver.apply(plugin) : null, plugin);
-                        plugin.registerEvents(((EventGroupRegistry.Impl) accumulator).scopedTo(owner));
-                    })
-                    .finisher(EventsPoint::freezeEventGroups)
-                    .build();
+                .initializer(context -> new EventGroupRegistry.Impl())
+                .collector((plugin, accumulator) -> {
+                    String owner = PluginOwnerIds.resolve(
+                            ownerResolver != null ? ownerResolver.apply(plugin) : null, plugin);
+                    plugin.registerEvents(accumulator.scopedTo(owner));
+                })
+                .finisher(EventsPoint::freezeEventGroups)
+                .build();
     }
 }

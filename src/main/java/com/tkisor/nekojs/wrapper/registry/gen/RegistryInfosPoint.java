@@ -107,9 +107,9 @@ public final class RegistryInfosPoint {
         return new RegistryInfos(map, collector.startupRegistries);
     }
 
-    /** The extension point definition; NekoRegistryPointsPlugin registers it. */
+    /// The extension point definition; NekoRegistryPointsPlugin registers it.
     public static final NekoExtensionPoint<RegistryInfos> POINT =
-            NekoExtensionPoint.builder(ID).requirePluginType(Contributor.class)
+            NekoExtensionPoint.builder(ID, Contributor.class)
                     .initializer(context -> new RegistryInfosCollector())
                     .collector(Contributor::registerRegistryInfos)
                     .finisher(RegistryInfosPoint::scan)

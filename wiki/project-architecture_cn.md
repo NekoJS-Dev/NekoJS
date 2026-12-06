@@ -115,11 +115,11 @@ Fabric 没有全类路径注解扫描。新增一个没有平台守卫的内置�
 <a id="wiki-section-7"></a>
 ### 引导过程
 
-`NekoPluginBootstrap` 以扩展点为单位工作。对每个点：建累积器，依次让每个插件贡献，执行 finisher 得到产物并冻结，然后进入下一个点。
+`NekoPluginBootstrap` 以扩展点为单位工作。对每个扩展点，先调用 `NekoExtensionPoint` 的 `isEnabled(context)` 判断当前环境是否启用，再调用 `collect(plugins, context)` 执行完整生命周期：建累积器，依次让匹配的插件贡献，执行 finisher 得到产物；若累积器实现了 `Sealable`，在 finisher 返回后立即调用 `seal()` 封口，随后发布产物并进入下一个点。`NekoExtensionPoint` 对外仅暴露 `id()`、`dependencies()`、`optionalDependencies()` 及语义执行方法 `isEnabled(context)` / `collect(plugins, context)`，内部回调保持私有封装。
 
-- **内置点先注册**。`NekoBuiltinPointsPlugin` 是全部内置扩展点的总清单，由 bootstrap 直接构造并最先执行，不受插件 priority 影响。新增内置扩展点 = 一个自包含的 `XxxPoint` 文件 + 这份清单里的一行。
-- **点之间可以有依赖**。后面的点可以读取前面点的产物。bootstrap 冻结时按依赖做拓扑排序，有环或依赖了未注册的点会立刻报错。
-- **第三方可以定义自己的扩展点**。实现 `NekoPluginExtensionProvider`，在 `registerPluginExtensionPoints` 里注册 `NekoExtensionPoint`，返回的 handle 在引导完成后取产物。写法见 [插件开发](plugin-development_cn)。
+- **注册顺序与收集顺序分离**。`NekoBuiltinPointsPlugin` 由 bootstrap 直接构造，先注册全部 15 个内置扩展点（不受插件 priority 影响），随后再注册各第三方 provider 的扩展点；而**实际收集执行顺序**完全由 `dependsOn` 和已注册的 `dependsOnOptional` 拓扑决定（例如平台侧 `nekojs:registry_types` 会先于内置 `nekojs:type_docs` 完成），注册顺序只作为同层级的稳定平局打破规则。新增内置扩展点 = 一个自包含的 `XxxPoint` 文件 + 这份清单里的一行。
+- **点之间可以有依赖**。后面的点可以在 `initializer` 中通过 `NekoExtensionContext`（`result(...)` / `resultOrThrow(...)`）读取前面点的产物。bootstrap 冻结时按 `dependsOn` 和已注册的 `dependsOnOptional` 做拓扑排序，有环、依赖了未注册的必需点或未声明依赖却越序读取，都会立刻报错。
+- **第三方可以定义自己的扩展点**。全部 6 个扩展点 SPI（`NekoExtensionPoint`、`NekoExtensionContext`、`NekoExtensionHandle`、`NekoExtensionProvider`、`NekoExtensionRegistry`、`Sealable`）都位于 `com.tkisor.nekojs.api.plugin`，不依赖 `core.plugin`。实现 `NekoExtensionProvider`，在 `registerPluginExtensionPoints(NekoExtensionRegistry)` 里注册 `NekoExtensionPoint<R>`，返回的 `NekoExtensionHandle<R>` 在引导完成后取产物。写法见 [插件开发](plugin-development_cn)。
 
 所有产物汇总到 `NekoPluginRuntime`。它在进程里只引导一次，之后只读。普通 reload 只切换脚本代，不会重新引导插件运行时，所以插件的产物（绑定、适配器、事件组、编译器等）在 reload 之间保持不变。
 

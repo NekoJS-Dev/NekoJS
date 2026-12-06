@@ -22,47 +22,50 @@ import com.tkisor.nekojs.wrapper.LangGeneratorJS;
 
 import java.util.Set;
 
-/**
- * NekoJS plugin interface—the sole entry point for authors (dual-form model, ADR-0010).
- *
- * <p>The source of truth for each channel is a self-contained extension point ({@code XxxPoint} in the {@code core.plugin} package:
- * initializer / collector / finisher / dependsOn are all within the point file). Methods in this interface are
- * facade projections of these points—overriding base interface hooks (recommended, simplest) and implementing {@code XxxPoint.Contributor}
- * (explicit form) are collected by the same point, with equivalent effects. Pairing invariants are guaranteed by
- * {@code PluginHookPairingTest}: <b>Methods added to this interface must be paired with a Point or included in the exemption list</b>,
- * to prevent interface bloating without a source of truth. See the "Plugin Development Channel Index" wiki for quick lookups.
- *
- * <p>The platform automatically discovers classes that {@code implements NekoJSPlugin} via {@code @RegisterNekoJSPlugin}.
- * Load priority is controlled by {@code @RegisterNekoJSPlugin(priority=...)} (higher values load first); the built-in
- * CorePlugin uses {@link #CORE_PRIORITY} to ensure infrastructure (adapters/bindings) is ready first.
- * <b>Relative order of plugins with the same priority depends on discovery/scanning order and is unstable across platforms—do not rely on order among plugins of the same priority</b>
- * (use explicit replace/override semantics of registries for deterministic overrides, e.g.,
- * {@code ScriptCompilerRegistry.replaceLanguage}).
- *
- * <p>Hooks are divided into two categories:
- * <ul>
- *   <li><b>Registration side (collection-based)</b>—contributions are collected into the corresponding channel registry during bootstrap; conflicts with the same name are resolved by the point's
- *       collection rules (e.g., event groups merge disjoint event names and reject duplicate events).</li>
- *   <li><b>Callback side (direct-call)</b>—triggered directly by the platform when an event occurs (similar to {@code registerApiSurface},
- *       not a collection-based extension point); overrides take effect immediately without registration.</li>
- * </ul>
- *
- * <p>Relationship with script-side capabilities (can be used together; plugin priority may be higher or lower depending on the extension point):
- * <ul>
- *   <li>Global bindings / input aliases → {@link #registerBinding} / {@link #registerAdapters};</li>
- *   <li>Recipe namespaces ({@code event.recipes.<ns>.<type>(...)}) → {@link #registerRecipeNamespaces}
- *       (Java handler) / {@link #registerRecipeSchemas} (schema definition) / script-side
- *       {@code event.registerSchema} (runtime registration, highest priority);</li>
- *   <li>Probe type declarations → {@link #registerProbeBackends} / {@link #registerTypeDocs} /
- *       {@link #registerNodeTypeDocs}。</li>
- * </ul>
- */
+/// NekoJS plugin interface -- the sole entry point for authors (dual-form model, ADR-0010).
+///
+/// The source of truth for each built-in channel is a self-contained
+/// [com.tkisor.nekojs.api.plugin.NekoExtensionPoint] (`XxxPoint` in `com.tkisor.nekojs.core.plugin`:
+/// `initializer` / `collector` / `finisher` / `dependsOn` are all defined within the point file).
+/// Custom extension points can be registered by implementing
+/// [com.tkisor.nekojs.api.plugin.NekoExtensionProvider]. Methods in this interface are facade
+/// projections of the built-in points -- overriding base interface hooks (recommended, simplest)
+/// and implementing `XxxPoint.Contributor` (explicit form) are collected by the same point with
+/// equivalent effects. Pairing invariants are enforced by `PluginHookPairingTest`: methods added
+/// to this interface must be paired with a Point or included in the exemption list, preventing
+/// interface bloat without a source of truth.
+///
+/// Plugin discovery is loader-specific: NeoForge discovers `@RegisterNekoJSPlugin` classes via
+/// FML annotation scanning, whereas Fabric loads its built-in plugin list and discovers
+/// third-party plugins through the `nekojs` entrypoint in `fabric.mod.json`. Load priority is
+/// controlled by `@RegisterNekoJSPlugin(priority=...)` (higher values load first, default `1000`);
+/// the built-in CorePlugin uses [#CORE_PRIORITY] so core infrastructure (adapters/bindings) is
+/// ready first. Plugins with the same priority are ordered deterministically by implementation
+/// class FQN and then owner ID (both lexicographically); prefer explicit replace/override APIs
+/// (e.g. `ScriptCompilerRegistry.replaceLanguage`) rather than relying on tie-break order.
+///
+/// Hooks are divided into two categories:
+/// - **Registration side (collection-based):** contributions are collected into the corresponding
+///   channel accumulator during bootstrap; same-name conflicts are resolved by that channel's
+///   accumulator rules (e.g., event groups merge disjoint event names and reject duplicate events).
+/// - **Callback side (direct-call):** triggered directly by the platform when an event occurs
+///   (similar to `registerApiSurface`, not a collection-based extension point); overrides take
+///   effect immediately without registration.
+///
+/// Relationship with script-side capabilities (can be used together; plugin priority may be higher
+/// or lower depending on the extension point):
+/// - Global bindings / input aliases -> [#registerBinding] / [#registerAdapters];
+/// - Recipe namespaces (`event.recipes.<ns>.<type>(...)`) -> [#registerRecipeNamespaces] (Java
+///   handler) / [#registerRecipeSchemas] (schema definition) / script-side `event.registerSchema`
+///   (runtime registration, highest priority);
+/// - Probe type declarations -> [#registerProbeBackends] / [#registerTypeDocs] /
+///   [#registerNodeTypeDocs].
 public interface NekoJSPlugin {
-    /** Core builtin plugin priority — guarantees earliest load (adapters/bindings register first). */
+    /// Core builtin plugin priority -- guarantees earliest load (adapters/bindings register first).
     int CORE_PRIORITY = Integer.MAX_VALUE;
 
     // =====================================================================================
-    // Registration side (collection-based hooks): collected during bootstrap; conflicts are resolved by the accumulator each channel's Point builds.
+    // Registration side (collection-based hooks): collected during bootstrap; conflicts are resolved by each channel's accumulator.
     // =====================================================================================
 
     // ---- Event Groups ----

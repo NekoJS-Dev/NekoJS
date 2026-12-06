@@ -32,7 +32,7 @@ public final class NodeTypeDocsPoint {
         }
     }
 
-    /** Extension point definition, registered by the {@link NekoBuiltinPointsPlugin} manifest. */
+    /// Extension point definition, registered by the [NekoBuiltinPointsPlugin] manifest.
     public static final NekoExtensionPoint<TypeDocsPoint.TypeDocsSnapshot> POINT =
             NekoExtensionPoint.builder(ID)
                     .initializer(context -> new TypeDocsPoint.Bucket())

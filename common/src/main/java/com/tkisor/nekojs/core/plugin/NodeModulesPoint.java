@@ -2,6 +2,7 @@ package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
+import com.tkisor.nekojs.api.plugin.Sealable;
 import com.tkisor.nekojs.core.module.NodeModuleRegister;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -78,8 +79,8 @@ public final class NodeModulesPoint {
         }
     }
 
-    /** Extension point definition, registered by the {@link NekoBuiltinPointsPlugin} manifest
-     * through the same provider path that third-party plugins use. */
+    /// Extension point definition, registered by the [NekoBuiltinPointsPlugin] manifest
+    /// through the same provider path that third-party plugins use.
     public static final NekoExtensionPoint<Map<String, String>> POINT =
             NekoExtensionPoint.builder(ID)
                     .initializer(context -> new Bucket())
