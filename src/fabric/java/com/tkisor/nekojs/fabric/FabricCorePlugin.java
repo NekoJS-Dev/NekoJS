@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.fabric;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
+import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
 import com.tkisor.nekojs.api.data.JSTypeAdapterRegistry;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
 import com.tkisor.nekojs.api.stage.StageEvents;
@@ -52,6 +53,7 @@ import java.util.List;
  * <p>Adapters map dispatch string keys and script inputs onto registry and stage types; without
  * the matching adapter, dispatch or conversion reports an unsupported target type.
  */
+@RegisterNekoJSPlugin(priority = NekoJSPlugin.CORE_PRIORITY)
 public final class FabricCorePlugin implements NekoJSPlugin, EventsPoint.Contributor,
         com.tkisor.nekojs.core.plugin.ClientEventsPoint.Contributor,
         com.tkisor.nekojs.core.plugin.BindingsPoint.Contributor, AdaptersPoint.Contributor {

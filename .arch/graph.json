@@ -1,5 +1,5 @@
 {
-  "step": 199,
+  "step": 202,
   "topology": "star",
   "nodes": [
     {
@@ -172,8 +172,8 @@
           "role": "entry",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "unit",
+            "date": "2026-12-06"
           }
         },
         {
@@ -375,8 +375,8 @@
           "last_tag": "",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "unit",
+            "date": "2026-12-06"
           }
         },
         {
@@ -396,7 +396,7 @@
           "impl": "built",
           "verify": {
             "level": "unit",
-            "date": "2026-12-02"
+            "date": "2026-12-06"
           }
         }
       ],

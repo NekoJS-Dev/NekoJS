@@ -22,6 +22,8 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -225,6 +227,33 @@ class NekoJSBasePluginManagerTest {
                 NekoJSBasePluginManager.getPlugins().stream().map(p -> (Class<?>) p.getClass()).toList());
     }
 
+    @Test
+    void registerPluginPreservesInstanceAndDeduplicatesByIdentity() {
+        ParameterizedInstancePlugin instance = new ParameterizedInstancePlugin("entrypoint-state");
+        ParameterizedInstancePlugin second = new ParameterizedInstancePlugin("duplicate");
+
+        NekoJSBasePluginManager.registerPlugin("fabric-addon", instance);
+        NekoJSBasePluginManager.registerPlugin("fabric-addon", second);
+
+        List<NekoJSPlugin> plugins = NekoJSBasePluginManager.getPlugins();
+        assertEquals(1, plugins.size(), "duplicate (owner, class) registration must be skipped");
+        assertSame(instance, plugins.getFirst(), "registerPlugin must keep the exact provided instance");
+        assertEquals("fabric-addon", NekoJSBasePluginManager.getOwnedPlugins().getFirst().identity().ownerId());
+    }
+
+    @Test
+    void registerPluginAppliesMetadataFiltersAndRejectsNull() {
+        assertThrows(NullPointerException.class,
+                () -> NekoJSBasePluginManager.registerPlugin("fabric-addon", null),
+                "null plugin instance must fail fast");
+
+        NekoJSBasePluginManager.registerPlugin("fabric-addon", new ClientOnlyInstancePlugin());
+        NekoJSBasePluginManager.registerPlugin("fabric-addon", new MissingModInstancePlugin());
+
+        assertTrue(NekoJSBasePluginManager.getPlugins().isEmpty(),
+                "clientOnly and missing requiredMods plugins must be filtered out");
+    }
+
     /** A CopyOnWriteArrayList that blocks in stream(): it copies the snapshot
      *  before blocking, which makes the stale-view race reproducible. */
     private static final class BlockingEntries extends CopyOnWriteArrayList<Object> {
@@ -286,4 +315,20 @@ class NekoJSBasePluginManagerTest {
 
     @RegisterNekoJSPlugin
     public static class SamePriorityC implements NekoJSPlugin {}
+
+    /// Plugin with no default constructor: reflective instantiation would fail, proving registerPlugin keeps it.
+    @RegisterNekoJSPlugin(priority = 1200)
+    public static final class ParameterizedInstancePlugin implements NekoJSPlugin {
+        final String marker;
+
+        ParameterizedInstancePlugin(String marker) {
+            this.marker = marker;
+        }
+    }
+
+    @RegisterNekoJSPlugin(clientOnly = true)
+    public static final class ClientOnlyInstancePlugin implements NekoJSPlugin {}
+
+    @RegisterNekoJSPlugin(requiredMods = "missing_mod_for_test")
+    public static final class MissingModInstancePlugin implements NekoJSPlugin {}
 }

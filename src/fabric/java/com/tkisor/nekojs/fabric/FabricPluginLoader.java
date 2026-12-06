@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.fabric;
 
+import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.client.posteffect.NekoPostEffectPlugin;
 import com.tkisor.nekojs.core.NekoJSBasePluginManager;
@@ -53,8 +54,17 @@ public final class FabricPluginLoader {
             NekoJSBasePluginManager.registerClass("nekojs", plugin);
         }
         for (var container : FabricLoader.getInstance().getEntrypointContainers("nekojs", NekoJSPlugin.class)) {
-            NekoJSBasePluginManager.registerClass(container.getProvider().getMetadata().getId(),
-                    container.getEntrypoint().getClass());
+            String modId = container.getProvider().getMetadata().getId();
+            try {
+                NekoJSPlugin plugin = container.getEntrypoint();
+                if (plugin == null) {
+                    NekoJS.LOGGER.error("NekoJS plugin entrypoint for mod '{}' returned null", modId);
+                    continue;
+                }
+                NekoJSBasePluginManager.registerPlugin(modId, plugin);
+            } catch (RuntimeException | LinkageError e) {
+                NekoJS.LOGGER.error("Failed to load NekoJS plugin entrypoint for mod '{}'", modId, e);
+            }
         }
     }
 }

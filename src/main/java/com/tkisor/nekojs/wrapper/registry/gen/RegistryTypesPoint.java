@@ -52,6 +52,17 @@ public final class RegistryTypesPoint {
         /** Maps a registry and type name to the builder class, used to derive declarations and contracts;
          * a type registered without a class gets no derived declaration. */
         final Map<ResourceKey<? extends Registry<?>>, Map<String, Class<? extends RegistryObjectBuilder<?>>>> builderClasses = new LinkedHashMap<>();
+        private String currentContributor = "plugin";
+
+        void withContributor(String contributor, Runnable action) {
+            String previous = this.currentContributor;
+            this.currentContributor = contributor != null && !contributor.isBlank() ? contributor : "plugin";
+            try {
+                action.run();
+            } finally {
+                this.currentContributor = previous;
+            }
+        }
 
         /** Registers one named type; a later registration for the same (registry, name) overrides the
          * earlier one and logs a warning (overrideWarn). */
@@ -72,7 +83,7 @@ public final class RegistryTypesPoint {
             java.util.Objects.requireNonNull(factory);
             var factories = byRegistry.computeIfAbsent(registry, k -> new LinkedHashMap<>());
             if (factories.containsKey(name) && !POLICY.resolveDuplicate(ID + "(" + registry.identifier() + ")",
-                    "plugin", name, LOGGER)) {
+                    currentContributor, name, LOGGER)) {
                 return;
             }
             factories.put(name, factory);
@@ -148,7 +159,8 @@ public final class RegistryTypesPoint {
                         context.result(RegistryInfosPoint.POINT);
                         return new RegistryTypesCollector();
                     })
-                    .collector(Contributor::registerRegistryTypes)
+                    .collector((plugin, collector) -> collector.withContributor(
+                            plugin.getClass().getName(), () -> plugin.registerRegistryTypes(collector)))
                     .finisher(collector -> new RegistryTypes(collector.byRegistry, collector.defaults, collector.builderClasses))
                     .build();
 }

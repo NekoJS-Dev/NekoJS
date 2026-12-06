@@ -25,6 +25,7 @@ import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -75,7 +76,7 @@ public final class NekoPluginBootstrap {
         // registration, duplicate ids, freeze-window violations and dependency errors
         // name the plugin that caused them. Owned bootstrap uses the owner identity,
         // the plain overload falls back to the plugin class name.
-        Map<NekoJSPlugin, String> ownerLabels = new LinkedHashMap<>();
+        Map<NekoJSPlugin, String> ownerLabels = new IdentityHashMap<>();
         for (OwnedPlugin owned : ownedPlugins) {
             ownerLabels.putIfAbsent(owned.plugin(), owned.identity().ownerId());
         }
@@ -363,16 +364,85 @@ public final class NekoPluginBootstrap {
                 }
             }
             if (order.size() != extensionPoints.size()) {
-                List<String> cycle = new ArrayList<>();
+                Set<String> remaining = new LinkedHashSet<>();
                 for (String id : extensionPoints.keySet()) {
                     if (inDegree.get(id) > 0) {
-                        cycle.add(id + " (by '" + registrants.get(id) + "')");
+                        remaining.add(id);
                     }
                 }
+                List<String> cycle = findCycle(remaining);
+                List<String> formatted = cycle.stream()
+                        .map(id -> id + " (by '" + registrants.get(id) + "')")
+                        .toList();
                 throw new IllegalStateException("Plugin extension point dependency cycle fail-fast: "
-                        + String.join(" -> ", cycle) + " -> " + cycle.get(0));
+                        + String.join(" -> ", formatted));
             }
             return List.copyOf(order);
+        }
+
+        private List<String> findCycle(Set<String> remaining) {
+            // 3-color DFS on dependency edges restricted to nodes left with inDegree > 0.
+            // State: absent/0 = unvisited, 1 = on active path, 2 = fully explored.
+            Map<String, Integer> state = new LinkedHashMap<>();
+            List<String> path = new ArrayList<>();
+            for (String start : remaining) {
+                if (state.getOrDefault(start, 0) == 0) {
+                    List<String> cycle = dfsCycle(start, remaining, state, path);
+                    if (cycle != null) {
+                        return cycle;
+                    }
+                }
+            }
+            throw new IllegalStateException("Topological sort incomplete without a detected cycle");
+        }
+
+        private List<String> dfsCycle(
+                String node,
+                Set<String> remaining,
+                Map<String, Integer> state,
+                List<String> path) {
+            state.put(node, 1);
+            path.add(node);
+            NekoExtensionPoint<?> point = extensionPoints.get(node);
+            for (String dep : point.dependencies()) {
+                List<String> cycle = visitCycleEdge(dep, remaining, state, path);
+                if (cycle != null) {
+                    return cycle;
+                }
+            }
+            for (String dep : point.optionalDependencies()) {
+                List<String> cycle = visitCycleEdge(dep, remaining, state, path);
+                if (cycle != null) {
+                    return cycle;
+                }
+            }
+            path.remove(path.size() - 1);
+            state.put(node, 2);
+            return null;
+        }
+
+        private List<String> visitCycleEdge(
+                String target,
+                Set<String> remaining,
+                Map<String, Integer> state,
+                List<String> path) {
+            if (!remaining.contains(target)) {
+                return null;
+            }
+            int targetState = state.getOrDefault(target, 0);
+            if (targetState == 1) {
+                int startIdx = path.indexOf(target);
+                List<String> cycle = new ArrayList<>(path.size() - startIdx + 1);
+                for (int i = startIdx; i < path.size(); i++) {
+                    cycle.add(path.get(i));
+                }
+                cycle.add(target);
+                return cycle;
+            }
+            if (targetState == 0) {
+                return dfsCycle(target, remaining, state, path);
+            }
+            return null;
         }
 
         void publishProduct(String pointId, Object product) {

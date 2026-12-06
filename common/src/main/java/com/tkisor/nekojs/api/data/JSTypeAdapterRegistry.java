@@ -1,13 +1,17 @@
 package com.tkisor.nekojs.api.data;
 
 import com.tkisor.nekojs.api.JSTypeAdapter;
+import com.tkisor.nekojs.api.plugin.Sealable;
 import graal.graalvm.polyglot.Value;
 
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -76,23 +80,53 @@ public interface JSTypeAdapterRegistry {
 
     Collection<JSTypeAdapter<?>> view();
 
-    final class Impl implements JSTypeAdapterRegistry {
+    final class Impl implements JSTypeAdapterRegistry, Sealable {
         private final List<JSTypeAdapter<?>> adapters = new ArrayList<>();
+        private boolean frozen;
 
         @Override
-        public <T> void register(JSTypeAdapter<T> adapter) {
+        public synchronized <T> void register(JSTypeAdapter<T> adapter) {
+            checkNotFrozen();
             adapters.add(Objects.requireNonNull(adapter, "adapter"));
         }
 
         @Override
-        public <T> void register(JsTypeAdapter<T> adapter) {
+        public synchronized <T> void register(JsTypeAdapter<T> adapter) {
+            checkNotFrozen();
             adapters.add(Objects.requireNonNull(
                 new com.tkisor.nekojs.core.bridge.NewAdapterBridge<>(adapter), "adapter"));
         }
 
+        /// Freezes this registry, rejecting further registrations and eagerly validating all
+        /// registered [AliasJSTypeAdapter] entries for missing source adapters and alias cycles.
+        public synchronized void freeze() {
+            if (frozen) {
+                return;
+            }
+            frozen = true;
+            List<JSTypeAdapter<?>> snapshot = List.copyOf(adapters);
+            Set<AliasJSTypeAdapter<?, ?>> validated = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (JSTypeAdapter<?> adapter : snapshot) {
+                if (adapter instanceof AliasJSTypeAdapter<?, ?> alias) {
+                    alias.freezeResolve(this, snapshot, new LinkedHashSet<>(), validated);
+                }
+            }
+        }
+
         @Override
-        public Collection<JSTypeAdapter<?>> view() {
-            return Collections.unmodifiableList(adapters);
+        public void seal() {
+            freeze();
+        }
+
+        @Override
+        public synchronized Collection<JSTypeAdapter<?>> view() {
+            return List.copyOf(adapters);
+        }
+
+        private void checkNotFrozen() {
+            if (frozen) {
+                throw new IllegalStateException("JSTypeAdapterRegistry is frozen; late adapter registration is rejected");
+            }
         }
     }
 }

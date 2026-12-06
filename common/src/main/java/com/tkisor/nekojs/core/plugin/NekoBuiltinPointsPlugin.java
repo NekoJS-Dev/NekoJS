@@ -41,11 +41,11 @@ public final class NekoBuiltinPointsPlugin implements NekoJSPlugin, NekoExtensio
         registry.register(AdaptersPoint.POINT);
         registry.register(TypeDocsPoint.POINT);
         registry.register(NodeTypeDocsPoint.POINT);
-        registry.register(NodeModulesPoint.POINT);
+        registry.register(NodeModulesPoint.point(owners));
         registry.register(EventsPoint.point(owners));
         registry.register(ClientEventsPoint.point(owners));
-        registry.register(RecipeNamespacesPoint.POINT);
-        registry.register(RecipeSchemasPoint.POINT);
+        registry.register(RecipeNamespacesPoint.point(owners));
+        registry.register(RecipeSchemasPoint.point(owners));
         registry.register(RecipeLifecyclePoint.POINT);
         registry.register(LifecyclePoint.POINT);
         registry.register(ProbeBackendsPoint.POINT);

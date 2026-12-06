@@ -21,7 +21,9 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -111,6 +113,44 @@ class NekoPluginBootstrapHookDeliveryTest {
                 "runtime 快照必须能直接取回插件注册的 schema（recipeSchemaOverrides() 访问器）");
         assertSame(SMOKE_SCHEMA, RecipeTypeDefinitionStorage.current().get("smoke", "machine"),
                 "插件注册的 schema 必须经 publishRecipeSchemaOverrides 发布到 RecipeTypeDefinitionStorage");
+    }
+
+    @Test
+    void registerRecipeSchemasRejectsMismatchedOuterKeyAndSchemaKey() {
+        NekoJSPlugin badNamespace = new NekoJSPlugin() {
+            @Override
+            public void registerRecipeSchemas(RecipeSchemaRegister registry) {
+                registry.register("other", "machine", SMOKE_SCHEMA);
+            }
+        };
+        IllegalArgumentException nsError = assertThrows(IllegalArgumentException.class,
+                () -> NekoPluginBootstrap.bootstrap(List.of(badNamespace), new ScriptPropertyRegistry.Impl()),
+                "mismatched namespace between register key and schema definition must fail fast");
+        assertTrue(nsError.getMessage().contains("other:machine") && nsError.getMessage().contains("smoke:machine"),
+                "error message should report both registered key and schema key: " + nsError.getMessage());
+
+        NekoJSPlugin badType = new NekoJSPlugin() {
+            @Override
+            public void registerRecipeSchemas(RecipeSchemaRegister registry) {
+                registry.register("smoke", "other_type", SMOKE_SCHEMA);
+            }
+        };
+        IllegalArgumentException typeError = assertThrows(IllegalArgumentException.class,
+                () -> NekoPluginBootstrap.bootstrap(List.of(badType), new ScriptPropertyRegistry.Impl()),
+                "mismatched type between register key and schema definition must fail fast");
+        assertTrue(typeError.getMessage().contains("smoke:other_type") && typeError.getMessage().contains("smoke:machine"),
+                "error message should report both registered key and schema key: " + typeError.getMessage());
+    }
+
+    @Test
+    void emptyRecipeSchemaBootstrapClearsPreviousPluginOverridesLayer() {
+        NekoPluginBootstrap.bootstrap(List.of(new RecordingPlugin()), new ScriptPropertyRegistry.Impl());
+        assertSame(SMOKE_SCHEMA, RecipeTypeDefinitionStorage.current().get("smoke", "machine"),
+                "first bootstrap must publish plugin schema override");
+
+        NekoPluginBootstrap.bootstrap(List.of(), new ScriptPropertyRegistry.Impl());
+        assertNull(RecipeTypeDefinitionStorage.current().get("smoke", "machine"),
+                "subsequent bootstrap with no plugin recipe schemas must clear stale plugin overrides");
     }
 
     @Test

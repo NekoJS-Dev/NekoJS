@@ -1,19 +1,25 @@
 package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
+import com.tkisor.nekojs.api.contract.VerifiedContractSet;
 import com.tkisor.nekojs.api.plugin.NekoExtensionHandle;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
 import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
+import com.tkisor.nekojs.api.plugin.OwnedPlugin;
+import com.tkisor.nekojs.api.plugin.PluginIdentity;
+import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -92,6 +98,66 @@ class NekoPluginBootstrapV2Test {
         assertTrue(error.getMessage().contains("cycle"), "Expected cycle error message: " + error.getMessage());
         assertTrue(error.getMessage().contains("test:a") && error.getMessage().contains("test:b"),
                 "Expected cycle path in error message: " + error.getMessage());
+    }
+
+    @Test
+    void dependencyCyclePathExcludesDownstreamNonCycleNodes() {
+        NekoExtensionProvider provider = registry -> {
+            // Register downstream C before the A <-> B cycle so DFS encounters C first.
+            registry.register(NekoExtensionPoint.builder("test:c")
+                    .dependsOn("test:b")
+                    .initializer(ctx -> new ArrayList<String>())
+                    .collector((plugin, acc) -> { })
+                    .finisher(List::copyOf)
+                    .build());
+            registry.register(NekoExtensionPoint.builder("test:a")
+                    .dependsOn("test:b")
+                    .initializer(ctx -> new ArrayList<String>())
+                    .collector((plugin, acc) -> { })
+                    .finisher(List::copyOf)
+                    .build());
+            registry.register(NekoExtensionPoint.builder("test:b")
+                    .dependsOn("test:a")
+                    .initializer(ctx -> new ArrayList<String>())
+                    .collector((plugin, acc) -> { })
+                    .finisher(List::copyOf)
+                    .build());
+        };
+
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> NekoPluginBootstrap.bootstrap(List.of(provider), new ScriptPropertyRegistry.Impl()));
+        assertTrue(error.getMessage().contains("cycle"), "Expected cycle error message: " + error.getMessage());
+        assertTrue(error.getMessage().contains("test:a") && error.getMessage().contains("test:b"),
+                "Expected cycle members A and B in error message: " + error.getMessage());
+        assertFalse(error.getMessage().contains("test:c"),
+                "Downstream non-cycle node C must not appear in cycle path: " + error.getMessage());
+    }
+
+    @Test
+    void mergePolicyConflictReportsRealContributorInsteadOfPlaceholder() {
+        NekoJSPlugin first = new ConflictingNamespacePluginA();
+        NekoJSPlugin second = new ConflictingNamespacePluginB();
+
+        IllegalArgumentException plainError = assertThrows(IllegalArgumentException.class,
+                () -> NekoPluginBootstrap.bootstrap(List.of(first, second), new ScriptPropertyRegistry.Impl()));
+        assertTrue(plainError.getMessage().contains(ConflictingNamespacePluginB.class.getName()),
+                "Expected conflicting plugin class name in error message: " + plainError.getMessage());
+        assertFalse(plainError.getMessage().contains("from 'plugin'"),
+                "Conflict error must not report hardcoded 'plugin' placeholder: " + plainError.getMessage());
+
+        OwnedPlugin ownedFirst = new OwnedPlugin(
+                new PluginIdentity("addon-alpha", first.getClass().getName(), URI.create("test://alpha")), first);
+        OwnedPlugin ownedSecond = new OwnedPlugin(
+                new PluginIdentity("addon-beta", second.getClass().getName(), URI.create("test://beta")), second);
+        IllegalArgumentException ownedError = assertThrows(IllegalArgumentException.class,
+                () -> NekoPluginBootstrap.bootstrapOwned(
+                        List.of(ownedFirst, ownedSecond),
+                        new ScriptPropertyRegistry.Impl(),
+                        VerifiedContractSet.of()));
+        assertTrue(ownedError.getMessage().contains("addon-beta"),
+                "Expected conflicting owner id in error message: " + ownedError.getMessage());
+        assertFalse(ownedError.getMessage().contains("from 'plugin'"),
+                "Owned conflict error must not report hardcoded 'plugin' placeholder: " + ownedError.getMessage());
     }
 
     @Test
@@ -290,6 +356,20 @@ class NekoPluginBootstrapV2Test {
                         "extension point 'nekojs:registry_types' has not finished yet (bootstrap incomplete)");
             }
             observed.add("saw=" + typesHandle.result());
+        }
+    }
+
+    private static final class ConflictingNamespacePluginA implements NekoJSPlugin {
+        @Override
+        public void registerRecipeNamespaces(RecipeNamespaceRegister registry) {
+            registry.register(new RecipeNamespaceEntry("dup_ns", e -> new Object(), Object.class));
+        }
+    }
+
+    private static final class ConflictingNamespacePluginB implements NekoJSPlugin {
+        @Override
+        public void registerRecipeNamespaces(RecipeNamespaceRegister registry) {
+            registry.register(new RecipeNamespaceEntry("dup_ns", e -> new Object(), Object.class));
         }
     }
 }

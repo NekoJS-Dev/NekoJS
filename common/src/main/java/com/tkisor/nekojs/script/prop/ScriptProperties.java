@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.script.prop;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -39,17 +40,21 @@ public final class ScriptProperties {
             .values()
             .stream()
             .mapMulti((prop, down) -> {
-                var got = internal[prop.ordinal];
-                if (got != null) {
-                    down.accept(Map.entry(prop, got));
+                var index = registry.ordinalOf(prop);
+                if (index >= 0 && index < internal.length) {
+                    var got = internal[index];
+                    if (got != null) {
+                        down.accept(Map.entry(prop, got));
+                    }
                 }
             });
     }
 
     private int checkedIndex(ScriptProperty<?> property) {
-        var index = property.ordinal;
+        Objects.requireNonNull(property, "property");
+        var index = registry.ordinalOf(property);
         if (index < 0 || index >= internal.length) {
-            throw new IllegalArgumentException("property not registered");
+            throw new IllegalArgumentException("property not registered: " + property.name);
         }
         return index;
     }

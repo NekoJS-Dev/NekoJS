@@ -14,15 +14,12 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/**
- * Built-in extension point {@code nekojs:type_docs}. The merge policy is
- * {@link MergePolicy#append}: it collects a list of documentation entries, so no keys can
- * conflict.
- *
- * <p>The {@link Bucket} accumulator and the {@link TypeDocsSnapshot} output are also used by the
- * twin point {@code nekojs:node_type_docs} ({@link NodeTypeDocsPoint}). Both points share the
- * {@link TypeDocsRegister} registration interface and differ only in which plugins they collect.
- */
+/// Built-in extension point `nekojs:type_docs`. Collects lists of documentation and declaration
+/// entries without keyed conflicts.
+///
+/// The [Bucket] accumulator and the [TypeDocsSnapshot] output are also used by the twin point
+/// `nekojs:node_type_docs` ([NodeTypeDocsPoint]). Both points share the [TypeDocsRegister]
+/// registration interface and differ only in which plugins they collect.
 public final class TypeDocsPoint {
 
     /** Extension point id. */

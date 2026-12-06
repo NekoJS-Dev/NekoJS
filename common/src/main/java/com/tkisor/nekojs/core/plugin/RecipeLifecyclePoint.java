@@ -10,10 +10,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-/**
- * Built-in extension point {@code nekojs:recipe_lifecycle}. The merge policy is
- * {@link MergePolicy#append}: it collects hook lists, so no keys can conflict.
- */
+/// Built-in extension point `nekojs:recipe_lifecycle`. Collects recipe lifecycle hook lists
+/// without keyed conflicts.
 public final class RecipeLifecyclePoint {
 
     /** Extension point id. */

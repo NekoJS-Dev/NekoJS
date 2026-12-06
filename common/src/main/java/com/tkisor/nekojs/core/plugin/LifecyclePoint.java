@@ -10,10 +10,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-/**
- * Built-in extension point {@code nekojs:lifecycle}, self-contained in this file. Merge policy
- * is {@link MergePolicy#append}: five lifecycle hook lists, so no key ever conflicts.
- */
+/// Built-in extension point `nekojs:lifecycle`, self-contained in this file. Collects five
+/// lifecycle hook lists without keyed conflicts.
 public final class LifecyclePoint {
 
     /** Extension point id; tests and diagnostics depend on this value. */

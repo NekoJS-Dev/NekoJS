@@ -10,9 +10,9 @@ import com.tkisor.nekojs.platform.Platform;
 import java.lang.reflect.Modifier;
 import java.net.URI;
 import java.security.ProtectionDomain;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -49,10 +49,10 @@ public final class NekoJSBasePluginManager {
         registerClass(identity, clazz);
     }
 
-    /**
-     * Registers a plugin class under an owner identity that has already been validated.
-     */
+    /// Registers a plugin class under an owner identity that has already been validated.
     public static synchronized void registerClass(PluginIdentity identity, Class<?> clazz) {
+        Objects.requireNonNull(identity, "identity");
+        Objects.requireNonNull(clazz, "clazz");
         if (!NekoJSPlugin.class.isAssignableFrom(clazz)) {
             NekoJS.LOGGER.error("Plugin {} does not implement NekoJSPlugin", clazz.getName());
             return;
@@ -62,48 +62,97 @@ public final class NekoJSBasePluginManager {
             NekoJS.LOGGER.error("Plugin {} is not a concrete class", clazz.getName());
             return;
         }
+        if (!shouldRegister(identity, clazz)) {
+            return;
+        }
 
+        NekoJSPlugin plugin;
+        try {
+            plugin = (NekoJSPlugin) clazz.getDeclaredConstructor().newInstance();
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            NekoJS.LOGGER.error("Failed to instantiate plugin {}", clazz.getName(), e);
+            return;
+        }
+        if (isAlreadyRegistered(identity, clazz)) {
+            NekoJS.LOGGER.debug("Skip duplicate plugin registration: {} (owner {})", clazz.getName(), identity.ownerId());
+            return;
+        }
+        appendEntry(identity, plugin, priorityOf(clazz));
+    }
+
+    /// Registers a discovered class using the loader-provided mod identity.
+    public static synchronized void registerClass(String ownerId, Class<?> clazz) {
+        Objects.requireNonNull(clazz, "clazz");
+        registerClass(new PluginIdentity(ownerId, clazz.getName(), codeSourceUri(clazz)), clazz);
+    }
+
+    /// Registers an already-instantiated plugin using the loader-provided mod identity,
+    /// preserving the exact instance without reflective re-instantiation.
+    public static synchronized void registerPlugin(String ownerId, NekoJSPlugin plugin) {
+        Objects.requireNonNull(plugin, "plugin");
+        Class<?> clazz = plugin.getClass();
+        registerPlugin(new PluginIdentity(ownerId, clazz.getName(), codeSourceUri(clazz)), plugin);
+    }
+
+    /// Registers an already-instantiated plugin under a validated owner identity,
+    /// applying the same deduplication and `@RegisterNekoJSPlugin` metadata filters as [#registerClass].
+    public static synchronized void registerPlugin(PluginIdentity identity, NekoJSPlugin plugin) {
+        Objects.requireNonNull(identity, "identity");
+        Objects.requireNonNull(plugin, "plugin");
+        Class<?> clazz = plugin.getClass();
+        if (!shouldRegister(identity, clazz)) {
+            return;
+        }
+        appendEntry(identity, plugin, priorityOf(clazz));
+    }
+
+    private static boolean isAlreadyRegistered(PluginIdentity identity, Class<?> clazz) {
+        for (PluginEntry entry : ENTRIES) {
+            if (entry.plugin().getClass() == clazz && entry.identity().equals(identity)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean shouldRegister(PluginIdentity identity, Class<?> clazz) {
         // The same (identity, class) pair is registered only once: the dev classpath can list
         // the same jar twice (common/common-api may each appear twice and getResources reports
         // them twice), and NeoForge's ModList scan data can likewise return several
         // AnnotationData for one class. Registering the same class under a different identity
         // (a different owner) stays allowed.
-        for (PluginEntry entry : ENTRIES) {
-            if (entry.plugin().getClass() == clazz && entry.identity().equals(identity)) {
-                NekoJS.LOGGER.debug("Skip duplicate plugin registration: {} (owner {})", clazz.getName(), identity.ownerId());
-                return;
-            }
+        if (isAlreadyRegistered(identity, clazz)) {
+            NekoJS.LOGGER.debug("Skip duplicate plugin registration: {} (owner {})", clazz.getName(), identity.ownerId());
+            return false;
         }
 
         RegisterNekoJSPlugin anno = clazz.getAnnotation(RegisterNekoJSPlugin.class);
         if (anno != null) {
             if (anno.clientOnly() && !Platform.isClient()) {
                 NekoJS.LOGGER.debug("Skip client-only plugin {} on dedicated server", clazz.getName());
-                return;
+                return false;
             }
             for (String required : anno.requiredMods()) {
                 if (!Platform.isLoaded(required)) {
                     NekoJS.LOGGER.debug("Skip plugin {} (missing required mod {})", clazz.getName(), required);
-                    return;
+                    return false;
                 }
             }
         }
-
-        try {
-            NekoJSPlugin plugin = (NekoJSPlugin) clazz.getDeclaredConstructor().newInstance();
-            int priority = anno != null ? anno.priority() : 1000;
-            ENTRIES.add(new PluginEntry(identity, plugin, priority));
-            sortedView = null;
-            ownedView = null;
-            NekoJS.LOGGER.debug("Registered plugin: {} (priority {}, owner {})", clazz.getName(), priority, identity.ownerId());
-        } catch (Throwable t) {
-            NekoJS.LOGGER.error("Failed to instantiate plugin {}", clazz.getName(), t);
-        }
+        return true;
     }
 
-    /** Registers a discovered class using the loader-provided mod identity. */
-    public static synchronized void registerClass(String ownerId, Class<?> clazz) {
-        registerClass(new PluginIdentity(ownerId, clazz.getName(), codeSourceUri(clazz)), clazz);
+    private static int priorityOf(Class<?> clazz) {
+        RegisterNekoJSPlugin anno = clazz.getAnnotation(RegisterNekoJSPlugin.class);
+        return anno != null ? anno.priority() : 1000;
+    }
+
+    private static void appendEntry(PluginIdentity identity, NekoJSPlugin plugin, int priority) {
+        ENTRIES.add(new PluginEntry(identity, plugin, priority));
+        sortedView = null;
+        ownedView = null;
+        NekoJS.LOGGER.debug("Registered plugin: {} (priority {}, owner {})",
+                plugin.getClass().getName(), priority, identity.ownerId());
     }
 
     private static PluginIdentity createLegacyIdentity(Class<?> clazz) {

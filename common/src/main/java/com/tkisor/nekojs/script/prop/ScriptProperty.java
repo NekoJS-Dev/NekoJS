@@ -60,8 +60,6 @@ public final class ScriptProperty<T> {
     public final T defaultValue;
     public final Function<String, @Nullable T> reader;
 
-    int ordinal;
-
     public ScriptProperty(String name, T defaultValue, Function<String, @Nullable T> reader) {
         this.name = name;
         this.defaultValue = defaultValue;

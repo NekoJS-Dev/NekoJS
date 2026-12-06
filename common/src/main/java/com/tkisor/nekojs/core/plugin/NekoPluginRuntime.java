@@ -98,7 +98,10 @@ public final class NekoPluginRuntime implements IPluginRuntime {
     }
 
     private void publishRecipeSchemaOverrides() {
-        if (recipeSchemaOverrides.isEmpty()) return;
+        if (recipeSchemaOverrides.isEmpty()) {
+            RecipeTypeDefinitionStorage.setPluginOverrides(RecipeTypeDefinitionRegistry.EMPTY);
+            return;
+        }
         RecipeTypeDefinitionRegistry.Builder builder = RecipeTypeDefinitionRegistry.builder();
         for (var nsEntry : recipeSchemaOverrides.entrySet()) {
             for (var typeEntry : nsEntry.getValue().entrySet()) {

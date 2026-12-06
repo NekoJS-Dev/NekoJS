@@ -7,28 +7,24 @@ import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 
 import java.util.List;
 
-/**
- * The built-in {@code nekojs:adapters} extension point; a self-contained Point file (ADR-0001).
- * The merge policy is {@link MergePolicy#append}, which collects a list of adapters. The
- * accumulator is {@link JSTypeAdapterRegistry.Impl} (registry form).
- */
+/// The built-in `nekojs:adapters` extension point; a self-contained Point file (ADR-0001).
+/// Collects a list of type adapters using [JSTypeAdapterRegistry.Impl] as its accumulator,
+/// freezing and validating alias chains when the point finishes.
 public final class AdaptersPoint {
 
-    /** The extension point id; part of the observable contract. */
+    /// The extension point id; part of the observable contract.
     public static final String ID = "nekojs:adapters";
 
     private AdaptersPoint() {
     }
 
-    /** Explicit declaration form, collected the same way as overriding the matching NekoJSPlugin
-     * hook: the plugin is collected by the {@code nekojs:adapters} extension point. */
+    /// Explicit declaration form, collected the same way as overriding the matching NekoJSPlugin
+    /// hook: the plugin is collected by the `nekojs:adapters` extension point.
     public interface Contributor extends NekoJSPlugin {
 
-        /**
-         * Registers JS↔Java type adapters, so parameters such as {@code string → ItemStack} convert
-         * automatically. The adapters also drive generation of the probe input aliases
-         * ({@code $ItemStack_}).
-         */
+        /// Registers JS-to-Java type adapters, so parameters such as `string -> ItemStack` convert
+        /// automatically. The adapters also drive generation of the probe input aliases
+        /// (`$ItemStack_`).
         default void registerAdapters(JSTypeAdapterRegistry registry) {
         }
     }
@@ -38,6 +34,9 @@ public final class AdaptersPoint {
             NekoExtensionPoint.builder(ID)
                     .initializer(context -> new JSTypeAdapterRegistry.Impl())
                     .collector(NekoJSPlugin::registerAdapters)
-                    .finisher(registry -> List.copyOf(registry.view()))
+                    .finisher(registry -> {
+                        registry.freeze();
+                        return List.copyOf(registry.view());
+                    })
                     .build();
 }

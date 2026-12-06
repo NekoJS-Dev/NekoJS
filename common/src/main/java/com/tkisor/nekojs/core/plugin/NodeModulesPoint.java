@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 
 /**
  * Built-in extension point {@code nekojs:node_modules}, self-contained in this file: the
@@ -57,12 +58,21 @@ public final class NodeModulesPoint {
 
         @Override
         public void register(String moduleId, String source) {
+            register("plugin", moduleId, source);
+        }
+
+        NodeModuleRegister scopedTo(String contributor) {
+            String label = Objects.requireNonNull(contributor, "contributor");
+            return (moduleId, source) -> register(label, moduleId, source);
+        }
+
+        private void register(String contributor, String moduleId, String source) {
             if (sealed) {
                 throw new IllegalStateException("扩展点 " + ID + " 已 finish，累积器密封，不可再收集");
             }
             Objects.requireNonNull(moduleId, "moduleId");
             Objects.requireNonNull(source, "source");
-            if (modules.containsKey(moduleId) && !POLICY.resolveDuplicate(ID, "plugin", moduleId, LOGGER)) {
+            if (modules.containsKey(moduleId) && !POLICY.resolveDuplicate(ID, contributor, moduleId, LOGGER)) {
                 return;
             }
             modules.put(moduleId, source);
@@ -82,9 +92,18 @@ public final class NodeModulesPoint {
     /// Extension point definition, registered by the [NekoBuiltinPointsPlugin] manifest
     /// through the same provider path that third-party plugins use.
     public static final NekoExtensionPoint<Map<String, String>> POINT =
-            NekoExtensionPoint.builder(ID)
-                    .initializer(context -> new Bucket())
-                    .collector(NekoJSPlugin::registerNodeModules)
-                    .finisher(Bucket::snapshot)
-                    .build();
+            point(plugin -> plugin.getClass().getName());
+
+    static NekoExtensionPoint<Map<String, String>> point(Function<NekoJSPlugin, String> ownerResolver) {
+        return NekoExtensionPoint.builder(ID)
+                .initializer(context -> new Bucket())
+                .collector((plugin, bucket) -> {
+                    String resolved = ownerResolver != null ? ownerResolver.apply(plugin) : null;
+                    String contributor = resolved != null && !resolved.isBlank()
+                            ? resolved : plugin.getClass().getName();
+                    plugin.registerNodeModules(bucket.scopedTo(contributor));
+                })
+                .finisher(Bucket::snapshot)
+                .build();
+    }
 }

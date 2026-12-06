@@ -5,11 +5,13 @@ import com.tkisor.nekojs.api.JSTypeAdapter;
 
 import graal.graalvm.polyglot.Value;
 
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.function.Function;
 
 /**
@@ -44,7 +46,7 @@ public final class AliasJSTypeAdapter<F, T> implements JSTypeAdapter<T> {
     private final Function<F, T> converter;
     private final ConversionPrecedence precedenceOverride;
     private final JSTypeAdapterRegistry registry;
-    private JSTypeAdapter<F> resolved;
+    private volatile JSTypeAdapter<F> resolved;
 
     public AliasJSTypeAdapter(Class<T> target, Class<F> from, Function<F, T> converter,
                               ConversionPrecedence precedenceOverride, JSTypeAdapterRegistry registry) {
@@ -68,20 +70,17 @@ public final class AliasJSTypeAdapter<F, T> implements JSTypeAdapter<T> {
         // Registration (building hostAccess) can happen before the source adapter is visible; when it
         // cannot be resolved, fall back to LOWEST
         if (precedenceOverride != null) return precedenceOverride;
-        JSTypeAdapter<F> source = peekResolved();
-        return source != null ? source.getPrecedence() : ConversionPrecedence.LOWEST;
+        return withPeekedSource(JSTypeAdapter::getPrecedence, ConversionPrecedence.LOWEST);
     }
 
     @Override
     public List<AdapterInputShape> inputShapes() {
-        JSTypeAdapter<F> source = peekResolved();
-        return source != null ? source.inputShapes() : List.of();
+        return withPeekedSource(JSTypeAdapter::inputShapes, List.of());
     }
 
     @Override
     public Optional<String> syntaxDoc() {
-        JSTypeAdapter<F> source = peekResolved();
-        return source != null ? source.syntaxDoc() : Optional.empty();
+        return withPeekedSource(JSTypeAdapter::syntaxDoc, Optional.empty());
     }
 
     @Override
@@ -110,33 +109,90 @@ public final class AliasJSTypeAdapter<F, T> implements JSTypeAdapter<T> {
         }
     }
 
-    /**
-     * Resolves read-only: does not cache the result and returns null when the source cannot be
-     * resolved. Used by best-effort reads such as probe and precedence queries.
-     */
+    /// Eagerly validates and caches the alias chain during registry freeze, failing fast on
+    /// cross-registry alias reuse, missing source adapters, or cycles of any length.
+    void freezeResolve(
+            JSTypeAdapterRegistry ownerRegistry,
+            List<JSTypeAdapter<?>> snapshot,
+            Set<Class<?>> visiting,
+            Set<AliasJSTypeAdapter<?, ?>> validated) {
+        if (this.registry != ownerRegistry) {
+            throw new IllegalStateException("alias adapter for " + target.getName()
+                    + " belongs to a different JSTypeAdapterRegistry and cannot be frozen by another registry");
+        }
+        if (validated.contains(this)) {
+            return;
+        }
+        if (!visiting.add(target)) {
+            throw new IllegalStateException("alias cycle detected: " + formatCycle(visiting, target));
+        }
+        try {
+            JSTypeAdapter<F> source = findIn(snapshot);
+            if (source instanceof AliasJSTypeAdapter<?, ?> sourceAlias) {
+                sourceAlias.freezeResolve(ownerRegistry, snapshot, visiting, validated);
+            }
+            this.resolved = source;
+            validated.add(this);
+        } finally {
+            visiting.remove(target);
+        }
+    }
+
+    private <R> R withPeekedSource(Function<JSTypeAdapter<F>, R> reader, R fallback) {
+        Set<AliasJSTypeAdapter<?, ?>> active = ACTIVE.get();
+        if (!active.add(this)) {
+            return fallback;
+        }
+        try {
+            JSTypeAdapter<F> source = peekResolved();
+            return source != null ? reader.apply(source) : fallback;
+        } finally {
+            active.remove(this);
+        }
+    }
+
+    /// Resolves read-only: does not cache the result and returns null when the source cannot be
+    /// resolved. Used by best-effort reads such as probe and precedence queries.
     private JSTypeAdapter<F> peekResolved() {
         try {
-            return resolved != null ? resolved : find();
+            JSTypeAdapter<F> cached = resolved;
+            return cached != null ? cached : findIn(registry.view());
         } catch (IllegalStateException unresolvable) {
             return null;
         }
     }
 
     private JSTypeAdapter<F> resolve() {
-        if (resolved != null) return resolved;
-        JSTypeAdapter<F> source = find();
+        JSTypeAdapter<F> cached = resolved;
+        if (cached != null) return cached;
+        JSTypeAdapter<F> source = findIn(registry.view());
         resolved = source;
         return source;
     }
 
     @SuppressWarnings("unchecked")
-    private JSTypeAdapter<F> find() {
-        for (JSTypeAdapter<?> candidate : registry.view()) {
+    private JSTypeAdapter<F> findIn(Collection<JSTypeAdapter<?>> candidates) {
+        for (JSTypeAdapter<?> candidate : candidates) {
             if (candidate.getTargetClass() == from) {
                 return (JSTypeAdapter<F>) candidate;
             }
         }
         throw new IllegalStateException("no adapter registered for alias source " + from.getName()
                 + " (target " + target.getName() + ")");
+    }
+
+    private static String formatCycle(Set<Class<?>> visiting, Class<?> repeated) {
+        StringJoiner joiner = new StringJoiner(" -> ");
+        boolean inCycle = false;
+        for (Class<?> node : visiting) {
+            if (node == repeated) {
+                inCycle = true;
+            }
+            if (inCycle) {
+                joiner.add(node.getName());
+            }
+        }
+        joiner.add(repeated.getName());
+        return joiner.toString();
     }
 }
