@@ -51,6 +51,10 @@ def remapTaskName = enable_shadow.toBoolean() ? "remapShadowJar" : "remapJar"
 // (which also lists it in the ContainedDeps manifest). Filtering it out of the
 // transitive common runtime here prevents it from being extracted a second time
 // by the `from { embeddedCommonRuntime }` block — the same pattern NeoForge uses.
+// NOTE: 上面括号里的 “also lists it in the ContainedDeps manifest” 已不再成立。
+// jar 任务现在把 `contain` 依赖的 class 直接解包进 uber jar，不再保留嵌套 .jar 条目，
+// 因此清单里必须不声明 ContainedDeps —— 声明了但 jar 内无对应条目会让
+// LibraryManager.extractPacked 在 FMLLaunchHandler.setupHome 阶段直接抛异常。
 def embeddedCommonRuntime = files({
     project(':common').configurations.runtimeClasspath.resolvedConfiguration.resolvedArtifacts
             .findAll { artifact ->
@@ -240,10 +244,20 @@ jar {
             def attribute_map = [:]
             attribute_map['ModType'] = "CRL"
             attribute_map['MixinConfigs'] = "${mod_id}.default.mixin.json,${mod_id}.mod.mixin.json"
-            if (configurations.contain.size() > 0) {
-                attribute_map['ContainedDeps'] = configurations.contain.collect { it.name }.join(' ')
-                attribute_map['NonModDeps'] = true
-            }
+            // Required: the `contain` deps are unpacked into this jar and some of them
+            // (Graal/Truffle, night-config) ship META-INF/versions/* multi-release
+            // classes. Without this attribute Truffle aborts with
+            //   InternalError: Truffle could not be initialized because Multi-Release
+            //   classes are not configured correctly ...
+            attribute_map['Multi-Release'] = true
+            // NOTE: contain deps are unzipped into this jar above (see the
+            // `from { configurations.contain... }` block), so there are NO bundled
+            // .jar entries left to extract. Declaring ContainedDeps here made
+            // Cleanroom/Forge's LibraryManager throw
+            //   IllegalStateException: Invalid contained dep, Missing from jar: <name>.jar
+            // during FMLLaunchHandler.setupHome and abort startup.
+            // Only declare ContainedDeps if you actually ship the .jar entries
+            // (e.g. under META-INF/libraries/) instead of unpacking them.
             if (use_access_transformer.toBoolean()) {
                 attribute_map['FMLAT'] = access_transformer_locations
             }
