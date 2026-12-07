@@ -70,7 +70,7 @@ stonecutter parameters {
 }
 
 // ---- Guard & boundary lint gate --------------------------------------------------
-// Ten rules covering guard hazards, module isolation, and platform/facade boundaries:
+// Eleven rules covering guard hazards, module isolation, and platform/facade boundaries:
 //   1. Paired guards (`//? if` count == closing `//?}` count) across `src/` and `versions/*/src/`.
 //   2. No guard inside a Java text block (`"""`).
 //   3. No guard branch opening directly onto a standalone `/*` or `/**` block/doc comment.
@@ -88,6 +88,8 @@ stonecutter parameters {
 //      `net.minecraftforge.*` is forbidden everywhere.
 //  10. Facade discipline: direct `FMLEnvironment` references (import or inline FQN) are forbidden
 //      outside `com/tkisor/nekojs/platform/compat/`; use `McPlatformCompat.get().isClientDist()`.
+//  11. API boundary isolation: production `api/**` main sources across `common/`, `src/`, `src/fabric/`,
+//      and `versions/*/src/main/` must not reference `com.tkisor.nekojs.core.*`.
 val guardLint = tasks.register("guardLint") {
     group = "verification"
     description = "Lints Stonecutter guards, loader/facade boundaries, and common module isolation."
@@ -96,9 +98,21 @@ val guardLint = tasks.register("guardLint") {
     // Scan only per-node override sources under versions/<node>/src/, excluding versions/<node>/build/.
     val versionSources = fileTree("versions") { include("*/src/**/*.java") }
     val apiSources = fileTree("common/src/main/java/com/tkisor/nekojs/api") { include("**/*.java") }
+    val sharedApiSources = fileTree("src/main/java/com/tkisor/nekojs/api") { include("**/*.java") }
+    val fabricApiSources = fileTree("src/fabric/java/com/tkisor/nekojs/api") { include("**/*.java") }
+    val versionApiSources = fileTree("versions") { include("*/src/main/java/com/tkisor/nekojs/api/**/*.java") }
     val commonSources = fileTree("common/src/main/java") { include("**/*.java") }
     val nodeProperties = fileTree("versions") { include("*/gradle.properties") }
-    inputs.files(sharedSources, versionSources, apiSources, commonSources, nodeProperties)
+    inputs.files(
+        sharedSources,
+        versionSources,
+        apiSources,
+        sharedApiSources,
+        fabricApiSources,
+        versionApiSources,
+        commonSources,
+        nodeProperties,
+    )
 
     val densityLimit = 20
     val runLimit = 8
@@ -107,6 +121,7 @@ val guardLint = tasks.register("guardLint") {
     // Matches both import declarations and inline fully-qualified loader references (e.g. FQN calls).
     val loaderPackageRef = Regex("""\b(net\.neoforged|net\.fabricmc|net\.minecraftforge)\.(?:[A-Za-z_]|\*)""")
     val fmlEnvironmentRef = Regex("""\bFMLEnvironment\b""")
+    val corePackageRef = Regex("""\bcom\.tkisor\.nekojs\.core\.""")
     // Keep this exact declaration shape: CommonIsolationPrefixAgreementTest parses the prefix group
     // from `val mcLoaderImport = Regex(...)` to enforce parity with checkCommonIsolation and
     // ModulePipelineIsolationTest.
@@ -371,6 +386,20 @@ val guardLint = tasks.register("guardLint") {
                 val t = line.trim()
                 if (mcLoaderImport.matches(t)) {
                     problems += "${rel(f)}: violates L2 boundary (zero MC/loader imports in common, ADR-0007): $t"
+                }
+            }
+        }
+
+        // Rule 11: production api/** main sources must never reference com.tkisor.nekojs.core.*.
+        val allApiMainSources = (apiSources.files + sharedApiSources.files + fabricApiSources.files + versionApiSources.files)
+            .sortedBy { rel(it) }
+        allApiMainSources.forEach { f ->
+            val lines = f.readLines()
+            val codeLines = extractLintCodeLines(lines)
+            val path = rel(f)
+            codeLines.forEachIndexed { index, code ->
+                if (corePackageRef.containsMatchIn(code)) {
+                    problems += "$path:${index + 1}: violates Rule 11 (production api/** must not reference com.tkisor.nekojs.core.*): ${lines[index].trim()}"
                 }
             }
         }

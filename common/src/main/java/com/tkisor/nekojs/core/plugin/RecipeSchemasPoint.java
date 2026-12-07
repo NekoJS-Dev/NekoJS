@@ -3,6 +3,7 @@ package com.tkisor.nekojs.core.plugin;
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 import com.tkisor.nekojs.api.plugin.Sealable;
+import com.tkisor.nekojs.api.recipe.RecipeSchemaRegister;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

@@ -840,6 +840,25 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         return proxy;
     }
 
+    /// Moves an inline recipe stage gate when a builder rekeys its recipe ID.
+    @HideFromJS
+    public void rekeyInlineStage(ResourceLocation oldId, ResourceLocation newId) {
+        if (oldId != null && newId != null) {
+            InlineRecipeStageRegistry.current().rekey(
+                    NekoId.resource(oldId.getNamespace(), oldId.getPath()),
+                    NekoId.resource(newId.getNamespace(), newId.getPath()));
+        }
+    }
+
+    /// Assigns an inline recipe stage gate to a recipe ID.
+    @HideFromJS
+    public void assignInlineStage(ResourceLocation recipeId, String stage, StageScope scope) {
+        InlineRecipeStageRegistry.current().put(
+                NekoId.resource(recipeId.getNamespace(), recipeId.getPath()),
+                stage,
+                scope);
+    }
+
     public RecipeJsonBuilder builder(String type) {
         int colon = type != null ? type.indexOf(':') : -1;
         String prefix = colon >= 0 && colon + 1 < type.length() ? type.substring(colon + 1) : "custom";

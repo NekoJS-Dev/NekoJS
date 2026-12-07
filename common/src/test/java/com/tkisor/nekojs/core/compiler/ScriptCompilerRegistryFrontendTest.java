@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.compiler;
 
 import com.tkisor.nekojs.api.compiler.FrontendSemantics;
+import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
 import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
 import org.junit.jupiter.api.Test;

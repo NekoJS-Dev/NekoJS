@@ -48,15 +48,14 @@ Use `@ScriptOutput("TypeScript expression")` on Java methods or getters when ref
 
 ### Language frontends (`registerScriptCompilers`)
 
-Call `registry.registerFrontend(id, implementationRevision, implementation, semantics)` once with a `NekoLanguagePlugin` or `NekoScriptLanguage` wrapper (named registration also makes it an automatic candidate; legacy `register` / `registerLanguage` / `replaceLanguage` stay unnamed):
+Call `registrar.registerFrontend(id, implementationRevision, languageId, extensions, compiler, semantics)` on `ScriptCompilerRegistrar` with an `IScriptCompiler` (named registration also makes it an automatic candidate; legacy `register` / `registerLanguage` / `replaceLanguage` stay unnamed):
 
 ```java
 var semantics = new FrontendSemantics(
         FrontendSemantics.JAVASCRIPT_SOURCE,
         FrontendSemantics.JAVASCRIPT_OUTPUT,
         Set.of());
-registry.registerFrontend("example:js", "1",
-        new NekoScriptLanguage("javascript", Set.of(".js"), compiler), semantics);
+registrar.registerFrontend("example:js", "1", "javascript", Set.of(".js"), compiler, semantics);
 ```
 
 - Use a unique lowercase `namespace:path` ID and bump `implementationRevision` when pipeline-visible behavior changes (`NEKO-1026` on invalid registration, `NEKO-1027` on unknown ID or unsupported extension).

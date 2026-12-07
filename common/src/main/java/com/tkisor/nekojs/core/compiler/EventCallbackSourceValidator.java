@@ -7,6 +7,7 @@ import com.tkisor.nekojs.api.event.ManagedCallbackSchemaRegistry;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.api.event.ScriptErrorReporter;
 import com.tkisor.nekojs.api.surface.ApiTypeRef;
+import com.tkisor.nekojs.core.fs.ScriptPathProvider;
 import com.tkisor.nekojs.core.module.esm.NekoEsmDiagnostic;
 import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
 import com.tkisor.nekojs.core.module.esm.NekoEsmSpan;
@@ -562,7 +563,7 @@ public final class EventCallbackSourceValidator {
     private static void report(TypeContext context, int offset, String msg) {
         try {
             int[] lc = lc(context.source, offset);
-            ScriptType type = ScriptBindingSchema.inferType(context.file);
+            ScriptType type = context.file == null ? null : ScriptPathProvider.typeOf(context.file.normalize());
             NekoEsmLinkException error = new NekoEsmLinkException(new NekoEsmDiagnostic(
                     context.file, new NekoEsmSpan(offset, offset), lc[0], lc[1], msg));
             if (context.schemaView == null) {

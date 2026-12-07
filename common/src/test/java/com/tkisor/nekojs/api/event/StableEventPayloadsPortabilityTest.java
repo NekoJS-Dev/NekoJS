@@ -6,7 +6,7 @@ import com.tkisor.nekojs.api.recipe.StableRecipeBuilder;
 import com.tkisor.nekojs.api.recipe.StableRecipeEntry;
 import com.tkisor.nekojs.api.recipe.StableRecipeEvent;
 import com.tkisor.nekojs.core.api.BindingValueProxy;
-import com.tkisor.nekojs.core.api.ModulePublicTypes;
+import com.tkisor.nekojs.api.data.ModulePublicTypes;
 import com.tkisor.nekojs.core.lifecycle.ScriptLifecycleGate;
 import graal.graalvm.polyglot.Context;
 import org.junit.jupiter.api.Test;

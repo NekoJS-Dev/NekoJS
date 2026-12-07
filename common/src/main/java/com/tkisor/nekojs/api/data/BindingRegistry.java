@@ -71,7 +71,7 @@ public interface BindingRegistry {
                 throw new IllegalArgumentException("[NEKO-4057] API module registration requires a resolved mod owner");
             }
             if (category == BindingExposure.Category.STABLE) {
-                com.tkisor.nekojs.core.api.ModulePublicTypes.validateStable(binding.valueType(), binding.value() instanceof Class<?>);
+                ModulePublicTypes.validateStable(binding.valueType(), binding.value() instanceof Class<?>);
             }
             ModuleBinding entry = new ModuleBinding(owner, category, scriptType, binding);
             String key = entry.moduleId() + ":" + binding.name();

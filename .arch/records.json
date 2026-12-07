@@ -171,6 +171,18 @@
       "date": "2026-12-07",
       "supersedes": [],
       "detail": ""
+    },
+    {
+      "id": "GT-15",
+      "scope": [
+        "plugin_runtime"
+      ],
+      "text": "All production sources under com.tkisor.nekojs.api.** (common, shared src, fabric, and versions/*/src/main) have zero non-comment references to com.tkisor.nekojs.core.*, enforced permanently by guardLint Rule 11 and PluginHookPairingTest FQN checks.",
+      "constraint": "Never import or FQN-reference com.tkisor.nekojs.core.* from any com.tkisor.nekojs.api.** main source; plugin hooks on NekoJSPlugin must expose pure api.* contracts such as ScriptCompilerRegistrar.",
+      "source": "stonecutter.gradle.kts#guardLint-Rule-11",
+      "date": "2026-12-07",
+      "supersedes": [],
+      "detail": ""
     }
   ],
   "graveyard": [

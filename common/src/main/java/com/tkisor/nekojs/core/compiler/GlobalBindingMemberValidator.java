@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.JavaMemberIndex;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.api.event.ScriptErrorReporter;
+import com.tkisor.nekojs.core.fs.ScriptPathProvider;
 import com.tkisor.nekojs.core.module.esm.NekoEsmDiagnostic;
 import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
 import com.tkisor.nekojs.core.module.esm.NekoEsmSpan;
@@ -390,7 +391,7 @@ public final class GlobalBindingMemberValidator {
         if (!reported.add(dedupKey)) return;
         try {
             int[] lc = lc(source, offset);
-            ScriptType type = ScriptBindingSchema.inferType(file);
+            ScriptType type = file == null ? null : ScriptPathProvider.typeOf(file.normalize());
             NekoEsmLinkException error = new NekoEsmLinkException(new NekoEsmDiagnostic(
                     file, new NekoEsmSpan(offset, offset + length), lc[0], lc[1], msg));
             if (view == null) {

@@ -3,7 +3,7 @@
 package com.tkisor.nekojs.js.type_adapter;
 
 import com.mojang.serialization.Lifecycle;
-import com.tkisor.nekojs.api.NeoForgeCatalogPlatformProvider;
+import com.tkisor.nekojs.core.NeoForgeCatalogPlatformProvider;
 import com.tkisor.nekojs.api.catalog.RegistryTypeCatalogEntry;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.resources.Identifier;

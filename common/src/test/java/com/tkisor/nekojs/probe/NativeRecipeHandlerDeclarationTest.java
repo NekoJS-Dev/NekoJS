@@ -11,6 +11,7 @@ import com.tkisor.nekojs.api.catalog.RecipeSchemaTypeEntry;
 import com.tkisor.nekojs.api.data.ConversionPrecedence;
 import com.tkisor.nekojs.api.surface.ApiSymbolId;
 import com.tkisor.nekojs.api.surface.ApiTypeRef;
+import com.tkisor.nekojs.core.reflect.RecipeHandlerCatalogReflector;
 import com.tkisor.nekojs.probe.backend.typescript.AdapterAliasGenerator;
 import com.tkisor.nekojs.probe.backend.typescript.FunctionalInterfaceAliasGenerator;
 import com.tkisor.nekojs.probe.backend.typescript.RecipeEventDeclarationGenerator;
@@ -61,7 +62,7 @@ public class NativeRecipeHandlerDeclarationTest {
         return new Fixture(aliases, adapters);
     }
     static RecipeNamespaceCatalogEntry namespace() {
-        return RecipeNamespaceCatalogEntry.withHandlerMethods("nativefixture", Handler.class,
+        return RecipeHandlerCatalogReflector.withHandlerMethods("nativefixture", Handler.class,
                 List.of("crafting_shaped", "unrelated", "history", "indexed", "boxed"), true, List.of());
     }
     static String render(RecipeNamespaceCatalogEntry namespace, TypeAliasRegistry aliases) {
@@ -145,7 +146,7 @@ public class NativeRecipeHandlerDeclarationTest {
     public static final class UnboundedInheritedHandler extends UnboundedGenericParentHandler<Integer> {}
 
     @Test void nativeGenericMethodsEraseUnboundVariablesToTheirRealNumericBounds() {
-        var namespace = RecipeNamespaceCatalogEntry.withHandlerMethods("genericfixture", GenericMethodHandler.class, List.of(), true, List.of());
+        var namespace = RecipeHandlerCatalogReflector.withHandlerMethods("genericfixture", GenericMethodHandler.class, List.of(), true, List.of());
         var methods = namespace.handlerMethods().stream().collect(java.util.stream.Collectors.toMap(RecipeHandlerMethodEntry::methodName, value -> value));
         ApiTypeRef number = ApiTypeRef.primitive("int");
         assertEquals(number, methods.get("pick").params().getFirst().typeRef());
@@ -159,7 +160,7 @@ public class NativeRecipeHandlerDeclarationTest {
     }
 
     @Test void recursiveBoundsAndRawGenericUsesKeepFiniteDeclaredArity() {
-        var namespace = RecipeNamespaceCatalogEntry.withHandlerMethods("genericfixture", GenericMethodHandler.class, List.of(), true, List.of());
+        var namespace = RecipeHandlerCatalogReflector.withHandlerMethods("genericfixture", GenericMethodHandler.class, List.of(), true, List.of());
         var methods = namespace.handlerMethods().stream().collect(java.util.stream.Collectors.toMap(RecipeHandlerMethodEntry::methodName, value -> value));
         ApiTypeRef any = ApiTypeRef.primitive("any");
         ApiTypeRef comparable = nominal(Comparable.class, any);
@@ -177,7 +178,7 @@ public class NativeRecipeHandlerDeclarationTest {
     }
 
     @Test void inheritedGenericHandlerMethodsRetainTheirJvmBoundInsteadOfDanglingOwnerVariables() {
-        var namespace = RecipeNamespaceCatalogEntry.withHandlerMethods("inheritedfixture", InheritedGenericHandler.class, List.of(), true, List.of());
+        var namespace = RecipeHandlerCatalogReflector.withHandlerMethods("inheritedfixture", InheritedGenericHandler.class, List.of(), true, List.of());
         var methods = namespace.handlerMethods().stream().collect(java.util.stream.Collectors.toMap(RecipeHandlerMethodEntry::methodName, value -> value));
         ApiTypeRef number = ApiTypeRef.primitive("int");
         assertEquals(Set.of("inherited", "inherited_list"), methods.keySet());
@@ -186,7 +187,7 @@ public class NativeRecipeHandlerDeclarationTest {
         assertEquals(nominal(List.class, number), methods.get("inherited_list").params().getFirst().typeRef());
         assertEquals(nominal(List.class, number), methods.get("inherited_list").returnType());
         assertNoUnboundVariables(namespace);
-        var unbounded = RecipeNamespaceCatalogEntry.withHandlerMethods("unboundedfixture", UnboundedInheritedHandler.class, List.of(), true, List.of());
+        var unbounded = RecipeHandlerCatalogReflector.withHandlerMethods("unboundedfixture", UnboundedInheritedHandler.class, List.of(), true, List.of());
         var inherited = unbounded.handlerMethods().getFirst();
         // The reflective Method belongs to the generic parent; the current runtime does not reify Integer from its subclass.
         assertEquals(ApiTypeRef.primitive("object"), inherited.params().getFirst().typeRef());

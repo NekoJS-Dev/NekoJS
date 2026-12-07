@@ -1,7 +1,6 @@
 package com.tkisor.nekojs.api.event;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.core.fs.ScriptPathProvider;
 import com.tkisor.nekojs.api.surface.ApiSurfaceSnapshot;
 import com.tkisor.nekojs.api.surface.ApiSymbolId;
 import java.nio.file.Path;
@@ -105,19 +104,6 @@ public final class ScriptBindingSchema {
     public static Consumer<Diagnostic> diagnosticReporter(Object diagnosticContext) {
         return diagnostic -> ScriptErrorReporter.recordCallbackError(
                 diagnosticContext, diagnostic.type(), diagnostic.callbackKind(), diagnostic.throwable());
-    }
-
-    /**
-     * Derives the {@link ScriptType} from a script file path. A flat layout is decided by the type root
-     * prefix. Pack layouts (GLOBAL {@code <root>/packs/<id>/...}, WORLD
-     * {@code <world>/nekojs_packs/<id>/...}, SERVER_CACHE {@code .../server_packs/...}) sit below no type
-     * root, so the type comes from the {@code <type>_scripts} segment in the path, the same convention
-     * used by {@code DefaultErrorTracker.extractScriptDisplayPath}. Without this, a pack script gets an
-     * empty preflight schema and both member and event callback checks are skipped for it.
-     */
-    public static ScriptType inferType(Path path) {
-        if (path == null) return null;
-        return ScriptPathProvider.typeOf(path.normalize());
     }
 
     public static Map<String, BindingMembers> schemaForPath(Path path, View view) {

@@ -22,7 +22,7 @@ import com.tkisor.nekojs.api.surface.EnvironmentKey;
 import com.tkisor.nekojs.bindings.static_access.NativeEventsJS;
 import com.tkisor.nekojs.core.NekoJSCorePlugin;
 import com.tkisor.nekojs.core.api.CoreManagedApiBootstrap;
-import com.tkisor.nekojs.core.plugin.TypeDocsRegister;
+import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;

@@ -1,10 +1,22 @@
 package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
+import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
+import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
+import com.tkisor.nekojs.api.data.BindingRegistry;
+import com.tkisor.nekojs.api.data.JSTypeAdapterRegistry;
+import com.tkisor.nekojs.api.event.EventGroupRegistry;
 import com.tkisor.nekojs.api.plugin.NekoExtensionHandle;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPointTestAccess;
 import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
+import com.tkisor.nekojs.api.plugin.NodeModuleRegister;
+import com.tkisor.nekojs.api.plugin.PluginLifecycleRegister;
+import com.tkisor.nekojs.api.preflight.ScriptPreflightRegistry;
+import com.tkisor.nekojs.api.recipe.RecipeLifecycleRegister;
+import com.tkisor.nekojs.api.recipe.RecipeNamespaceRegister;
+import com.tkisor.nekojs.api.recipe.RecipeSchemaRegister;
+import com.tkisor.nekojs.probe.ProbeBackendRegistry;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import org.junit.jupiter.api.Test;
 
@@ -51,30 +63,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /// identity cannot serve as the key.
 class PluginHookPairingTest {
 
-    /**
-     * Pairing table with one row per collecting built-in point: extension point id, facade hook,
-     * signature and defining class. Adding a channel means adding a row here, and the signature is
-     * kept in sync with the hook declaration.
-     */
+    /// Pairing table with one row per collecting built-in point: extension point id, facade hook,
+    /// signature (fully qualified parameter type names), and defining class. Adding a channel
+    /// means adding a row here, and the signature is kept in sync with the hook declaration.
     private record Channel(String pointId, String hook, String pointClass, List<String> paramTypes) {
     }
 
     private static final List<Channel> CHANNELS = List.of(
-            new Channel(EventsPoint.ID, "registerEvents", "EventsPoint", List.of("EventGroupRegistry")),
-            new Channel(ClientEventsPoint.ID, "registerClientEvents", "ClientEventsPoint", List.of("EventGroupRegistry")),
-            new Channel(BindingsPoint.ID, "registerBinding", "BindingsPoint", List.of("BindingRegistry")),
-            new Channel(AdaptersPoint.ID, "registerAdapters", "AdaptersPoint", List.of("JSTypeAdapterRegistry")),
-            new Channel(TypeDocsPoint.ID, "registerTypeDocs", "TypeDocsPoint", List.of("TypeDocsRegister")),
-            new Channel(NodeTypeDocsPoint.ID, "registerNodeTypeDocs", "NodeTypeDocsPoint", List.of("TypeDocsRegister")),
-            new Channel(NodeModulesPoint.ID, "registerNodeModules", "NodeModulesPoint", List.of("NodeModuleRegister")),
-            new Channel(ScriptCompilersPoint.ID, "registerScriptCompilers", "ScriptCompilersPoint", List.of("ScriptCompilerRegistry")),
-            new Channel(ScriptPreflightsPoint.ID, "registerScriptPreflights", "ScriptPreflightsPoint", List.of("ScriptPreflightRegistry")),
-            new Channel(ScriptPropertiesPoint.ID, "registerScriptProperty", "ScriptPropertiesPoint", List.of("ScriptPropertyRegistry")),
-            new Channel(RecipeNamespacesPoint.ID, "registerRecipeNamespaces", "RecipeNamespacesPoint", List.of("RecipeNamespaceRegister")),
-            new Channel(RecipeSchemasPoint.ID, "registerRecipeSchemas", "RecipeSchemasPoint", List.of("RecipeSchemaRegister")),
-            new Channel(RecipeLifecyclePoint.ID, "registerRecipeLifecycleHooks", "RecipeLifecyclePoint", List.of("RecipeLifecycleRegister")),
-            new Channel(LifecyclePoint.ID, "registerLifecycleHooks", "LifecyclePoint", List.of("PluginLifecycleRegister")),
-            new Channel(ProbeBackendsPoint.ID, "registerProbeBackends", "ProbeBackendsPoint", List.of("ProbeBackendRegistry")));
+            new Channel(EventsPoint.ID, "registerEvents", "EventsPoint", List.of(EventGroupRegistry.class.getName())),
+            new Channel(ClientEventsPoint.ID, "registerClientEvents", "ClientEventsPoint", List.of(EventGroupRegistry.class.getName())),
+            new Channel(BindingsPoint.ID, "registerBinding", "BindingsPoint", List.of(BindingRegistry.class.getName())),
+            new Channel(AdaptersPoint.ID, "registerAdapters", "AdaptersPoint", List.of(JSTypeAdapterRegistry.class.getName())),
+            new Channel(TypeDocsPoint.ID, "registerTypeDocs", "TypeDocsPoint", List.of(TypeDocsRegister.class.getName())),
+            new Channel(NodeTypeDocsPoint.ID, "registerNodeTypeDocs", "NodeTypeDocsPoint", List.of(TypeDocsRegister.class.getName())),
+            new Channel(NodeModulesPoint.ID, "registerNodeModules", "NodeModulesPoint", List.of(NodeModuleRegister.class.getName())),
+            new Channel(ScriptCompilersPoint.ID, "registerScriptCompilers", "ScriptCompilersPoint", List.of(ScriptCompilerRegistrar.class.getName())),
+            new Channel(ScriptPreflightsPoint.ID, "registerScriptPreflights", "ScriptPreflightsPoint", List.of(ScriptPreflightRegistry.class.getName())),
+            new Channel(ScriptPropertiesPoint.ID, "registerScriptProperty", "ScriptPropertiesPoint", List.of(ScriptPropertyRegistry.class.getName())),
+            new Channel(RecipeNamespacesPoint.ID, "registerRecipeNamespaces", "RecipeNamespacesPoint", List.of(RecipeNamespaceRegister.class.getName())),
+            new Channel(RecipeSchemasPoint.ID, "registerRecipeSchemas", "RecipeSchemasPoint", List.of(RecipeSchemaRegister.class.getName())),
+            new Channel(RecipeLifecyclePoint.ID, "registerRecipeLifecycleHooks", "RecipeLifecyclePoint", List.of(RecipeLifecycleRegister.class.getName())),
+            new Channel(LifecyclePoint.ID, "registerLifecycleHooks", "LifecyclePoint", List.of(PluginLifecycleRegister.class.getName())),
+            new Channel(ProbeBackendsPoint.ID, "registerProbeBackends", "ProbeBackendsPoint", List.of(ProbeBackendRegistry.class.getName())));
 
     @Test
     void builtinListMatchesPairingTable() {
@@ -100,7 +110,7 @@ class PluginHookPairingTest {
         for (Channel channel : CHANNELS) {
             Method hook = declaredHook(channel.hook());
             assertFalse(Modifier.isAbstract(hook.getModifiers()),
-                    channel.hook() + " 必须是 default 方法（未覆写的插件被收集时按默认体参与，不能是 abstract）");
+                    channel.hook() + " must be a default method so non-overriding plugins participate as a no-op");
         }
     }
 
@@ -110,11 +120,25 @@ class PluginHookPairingTest {
                 Channel::hook, Channel::paramTypes, (a, b) -> a));
         expected.forEach((hookName, expectedParams) -> {
             List<String> actualParams = Arrays.stream(declaredHook(hookName).getParameterTypes())
-                    .map(Class::getSimpleName)
+                    .map(Class::getName)
                     .toList();
             assertEquals(expectedParams, actualParams,
                     "Author-facing signature drifted (" + hookName + "): update this frozen table after review");
         });
+    }
+
+    @Test
+    void baseInterfaceExposesNoCorePackageTypes() {
+        for (Method method : NekoJSPlugin.class.getDeclaredMethods()) {
+            String returnType = method.getReturnType().getName();
+            assertFalse(returnType.startsWith("com.tkisor.nekojs.core."),
+                    "NekoJSPlugin." + method.getName() + " must not expose core return type: " + returnType);
+            for (Class<?> paramType : method.getParameterTypes()) {
+                String paramName = paramType.getName();
+                assertFalse(paramName.startsWith("com.tkisor.nekojs.core."),
+                        "NekoJSPlugin." + method.getName() + " must not expose core parameter type: " + paramName);
+            }
+        }
     }
 
     @Test
@@ -127,14 +151,12 @@ class PluginHookPairingTest {
                 "Base interface declares a register* method without a paired Point");
     }
 
-    /**
-     * A collector must be defined in its own Point file. A lambda or method reference carries the
-     * defining class FQCN in its runtime class name (on HotSpot it looks like
-     * {@code <defining class>$$Lambda/0x…}, the stable hidden class form since JDK 9), so
-     * stripping the {@code $Lambda} suffix gives the defining class. A collector pasted across
-     * files (the EventsPoint collector pasted into ClientEventsPoint, say) lands in another
-     * defining class and fails the check.
-     */
+    /// A collector must be defined in its own Point file. A lambda or method reference carries the
+    /// defining class FQCN in its runtime class name (on HotSpot it looks like
+    /// `<defining class>$$Lambda/0x...`, the stable hidden class form since JDK 9), so stripping
+    /// the `$Lambda` suffix gives the defining class. A collector pasted across files (such as
+    /// `EventsPoint`'s collector pasted into `ClientEventsPoint`) lands in another defining class
+    /// and fails the check.
     @Test
     void collectorsAreDeclaredInTheirOwnPointFiles() {
         Map<String, NekoExtensionPoint<?>> byId = captureBuiltinRegistrations().stream()
@@ -173,7 +195,7 @@ class PluginHookPairingTest {
         return Arrays.stream(NekoJSPlugin.class.getDeclaredMethods())
                 .filter(m -> m.getName().equals(name))
                 .findFirst()
-                .orElseThrow(() -> new AssertionError("钩子 " + name + " 未声明在 NekoJSPlugin 上"));
+                .orElseThrow(() -> new AssertionError("Hook " + name + " is not declared on NekoJSPlugin"));
     }
 
     private static Set<String> declaredMethodNames() {

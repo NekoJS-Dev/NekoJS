@@ -19,6 +19,8 @@
   - 来源：common/src/main/java/com/tkisor/nekojs/api/surface/ApiContributionRegistry.java · 日期：2026-11-30
 - [GT-14] Removed unused third-party registerApiSurface hook, dead api/capability/* provider resolver (keeping CapabilityStatus), dead api/module/*, dead api/contract/* (extracting live ContractEvent), empty FrozenApiRegistry.moduleExports, and LegacySurfaceAdapter; fixed JsApiSurfaceResolver to filter ApiContribution.scriptTypes per EnvironmentKey and prune orphaned global members. -> 架构约束：Managed API Surface is core-only (CoreManagedApiBootstrap -> JsApiSurfaceResolver -> FrozenApiRegistry -> ScriptEnvironmentFactory/Probe); third-party plugins publish modules via BindingRegistry/EventGroup (ApiModuleInstaller) and custom Java channels via NekoExtensionPoint.
   - 来源：待办项 OI-08 · 日期：2026-12-07
+- [GT-15] All production sources under com.tkisor.nekojs.api.** (common, shared src, fabric, and versions/*/src/main) have zero non-comment references to com.tkisor.nekojs.core.*, enforced permanently by guardLint Rule 11 and PluginHookPairingTest FQN checks. -> 架构约束：Never import or FQN-reference com.tkisor.nekojs.core.* from any com.tkisor.nekojs.api.** main source; plugin hooks on NekoJSPlugin must expose pure api.* contracts such as ScriptCompilerRegistrar.
+  - 来源：stonecutter.gradle.kts#guardLint-Rule-11 · 日期：2026-12-07
 
 ## 作用域 · script_engine_sandbox
 

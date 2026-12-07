@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.core.compiler;
 
 import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
-import com.tkisor.nekojs.core.plugin.TypeDocsRegister;
+import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
 
 import java.io.IOException;
 import java.io.InputStream;

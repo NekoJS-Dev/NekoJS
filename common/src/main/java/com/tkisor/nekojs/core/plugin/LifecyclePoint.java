@@ -3,6 +3,7 @@ package com.tkisor.nekojs.core.plugin;
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
+import com.tkisor.nekojs.api.plugin.PluginLifecycleRegister;
 import com.tkisor.nekojs.api.plugin.Sealable;
 
 import java.util.ArrayList;
@@ -20,22 +21,14 @@ public final class LifecyclePoint {
     private LifecyclePoint() {
     }
 
-    /** Explicit declaration form: the plugin is collected by the {@code nekojs:lifecycle} extension
-     * point, the same as overriding the matching NekoJSPlugin hook. */
+    /// Explicit declaration form: the plugin is collected by the `nekojs:lifecycle` extension
+    /// point, with the same effect as overriding the matching [NekoJSPlugin] hook.
     public interface Contributor extends NekoJSPlugin {
 
-        /**
-         * Registers the plugin's lifecycle hooks. The default implementation registers
-         * {@code init} / {@code initStartup} / {@code afterInit} and
-         * {@code beforeScriptsLoaded} / {@code afterScriptsLoaded} (the NekoJSPlugin convenience
-         * hooks), so a plugin only overrides the convenience method it needs.
-         */
+        /// Registers additional lifecycle hooks. The five convenience callbacks (`init`,
+        /// `initStartup`, `afterInit`, `beforeScriptsLoaded`, `afterScriptsLoaded`) are always
+        /// registered by `LifecyclePoint` before this method runs.
         default void registerLifecycleHooks(PluginLifecycleRegister registry) {
-            registry.onInit(this::init);
-            registry.onInitStartup(this::initStartup);
-            registry.onAfterInit(this::afterInit);
-            registry.onBeforeScriptsLoaded(this::beforeScriptsLoaded);
-            registry.onAfterScriptsLoaded(this::afterScriptsLoaded);
         }
     }
 
@@ -115,7 +108,14 @@ public final class LifecyclePoint {
     public static final NekoExtensionPoint<LifecycleHooks> POINT =
             NekoExtensionPoint.builder(ID)
                     .initializer(context -> new Bucket())
-                    .collector(NekoJSPlugin::registerLifecycleHooks)
+                    .collector((plugin, bucket) -> {
+                        bucket.onInit(plugin::init);
+                        bucket.onInitStartup(plugin::initStartup);
+                        bucket.onAfterInit(plugin::afterInit);
+                        bucket.onBeforeScriptsLoaded(plugin::beforeScriptsLoaded);
+                        bucket.onAfterScriptsLoaded(plugin::afterScriptsLoaded);
+                        plugin.registerLifecycleHooks(bucket);
+                    })
                     .finisher(Bucket::snapshot)
                     .build();
 }

@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.fs;
 
 import com.google.gson.Gson;
+import com.tkisor.nekojs.api.workspace.JSConfigModel;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;

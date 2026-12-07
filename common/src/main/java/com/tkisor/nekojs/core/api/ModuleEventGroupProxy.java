@@ -3,6 +3,7 @@ package com.tkisor.nekojs.core.api;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.data.BindingExposure;
 import com.tkisor.nekojs.api.event.DispatchEventBus;
+import com.tkisor.nekojs.api.event.EventSubscriptionArguments;
 import com.tkisor.nekojs.api.event.ModuleEventGroup;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Value;

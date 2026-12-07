@@ -1,11 +1,15 @@
 package com.tkisor.nekojs.api.event;
 
 import com.tkisor.nekojs.api.ScriptType;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class EventSchemaRegistry {
+    private static final Logger LOGGER = LoggerFactory.getLogger("nekojs.event-schema");
     private static final Map<String, Map<String, Class<?>>> SCHEMA = new ConcurrentHashMap<>();
 
     private EventSchemaRegistry() {}
@@ -20,12 +24,9 @@ public final class EventSchemaRegistry {
                 events.put(eventName, Object.class);
                 // The fallback must be visible: with Object.class, member checks for this event's callbacks
                 // stop silently, and nothing explains why preflight accepted a misspelled member.
-                com.tkisor.nekojs.core.error.Diagnostics.report(
-                        "event-schema",
-                        com.tkisor.nekojs.core.error.Diagnostics.Severity.WARN,
-                        "事件组 " + group.name() + " 的事件 " + eventName
-                                + " 无法解析事件类型，已降级为 Object（该事件的回调成员校验将被跳过）",
-                        t);
+                LOGGER.warn(
+                        "Failed to resolve event type for {}.{}; falling back to Object (callback member checks will be skipped)",
+                        group.name(), eventName, t);
             }
         });
         // A group with the same name can be registered more than once (EventGroupRegistry.Impl.register

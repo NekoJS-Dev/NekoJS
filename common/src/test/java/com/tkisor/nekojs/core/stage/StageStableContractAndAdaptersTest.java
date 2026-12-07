@@ -34,7 +34,7 @@ import com.tkisor.nekojs.api.stage.gate.RegionGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.RegionShape;
 import com.tkisor.nekojs.api.stage.gate.StageGateDeclaration;
 import com.tkisor.nekojs.api.stage.gate.StageGateKind;
-import com.tkisor.nekojs.core.api.ModulePublicTypes;
+import com.tkisor.nekojs.api.data.ModulePublicTypes;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Value;
 import graal.graalvm.polyglot.proxy.ProxyObject;

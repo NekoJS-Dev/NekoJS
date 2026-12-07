@@ -4,7 +4,7 @@ import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
 import com.tkisor.nekojs.api.catalog.BeanAliasExclusionCatalogEntry;
 import com.tkisor.nekojs.api.catalog.BeanMethodProjectionCatalogEntry;
 import com.tkisor.nekojs.core.plugin.TypeDocsPoint;
-import com.tkisor.nekojs.core.plugin.TypeDocsRegister;
+import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.core.SectionPos;
 

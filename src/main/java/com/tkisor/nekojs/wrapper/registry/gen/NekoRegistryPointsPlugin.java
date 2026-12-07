@@ -43,7 +43,7 @@ public final class NekoRegistryPointsPlugin
     }
 
     @Override
-    public void registerTypeDocs(com.tkisor.nekojs.core.plugin.TypeDocsRegister registry) {
+    public void registerTypeDocs(com.tkisor.nekojs.api.catalog.TypeDocsRegister registry) {
         // Runtime factories and builder contracts also supply the event payload and both declaration backends.
         RegistryBuilderSurfaces.register(registry, registryInfos(), registryTypes());
     }

@@ -9,7 +9,7 @@ import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.module.NekoModuleResolver;
-import com.tkisor.nekojs.core.module.NodeModuleRegister;
+import com.tkisor.nekojs.api.plugin.NodeModuleRegister;
 import com.tkisor.nekojs.core.plugin.NekoPluginRuntime;
 import com.tkisor.nekojs.core.plugin.NodeModulesPoint;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;

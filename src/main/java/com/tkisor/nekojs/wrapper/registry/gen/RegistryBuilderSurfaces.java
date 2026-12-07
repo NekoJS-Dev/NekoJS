@@ -2,7 +2,7 @@ package com.tkisor.nekojs.wrapper.registry.gen;
 //~ mc_legacy_api
 
 import com.tkisor.nekojs.api.catalog.RegistryBuilderSurfaceEntry;
-import com.tkisor.nekojs.core.plugin.TypeDocsRegister;
+import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;

@@ -1,11 +1,13 @@
-package com.tkisor.nekojs.core.api;
+package com.tkisor.nekojs.api.event;
 
 import com.tkisor.nekojs.eventbus.CommonPriority;
 import graal.graalvm.polyglot.Value;
+import org.jetbrains.annotations.ApiStatus;
 
 import java.util.Locale;
 
-/** Selects the same priority, dispatch key and callback for source buses and module views. */
+/// Parses the priority, dispatch key, and callback arguments shared by source buses and module views.
+@ApiStatus.Internal
 public record EventSubscriptionArguments(byte priority, Value listener, Value key, int listenerIndex) {
     public static EventSubscriptionArguments parse(Value[] args, boolean dispatchable) {
         if (args.length == 0) {
@@ -28,7 +30,7 @@ public record EventSubscriptionArguments(byte priority, Value listener, Value ke
         return new EventSubscriptionArguments(priority, listener, keyed ? args[offset] : null, listenerIndex);
     }
 
-    /** A priority-named dispatch key stays a key unless key and listener arguments both follow it. */
+    /// A priority-named dispatch key stays a key unless key and listener arguments both follow it.
     public static int priorityArgOffset(Value[] args, boolean dispatchable) {
         if (args.length == 0 || parsePriority(args[0]) == null) return 0;
         return !dispatchable || args.length >= 3 ? 1 : 0;

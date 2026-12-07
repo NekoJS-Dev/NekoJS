@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 import com.tkisor.nekojs.api.plugin.Sealable;
 import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
+import com.tkisor.nekojs.api.recipe.RecipeLifecycleRegister;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,18 +21,14 @@ public final class RecipeLifecyclePoint {
     private RecipeLifecyclePoint() {
     }
 
-    /** Explicit declaration form: the plugin is collected by the {@code nekojs:recipe_lifecycle} extension point, the
-     * same result as overriding the matching NekoJSPlugin hook directly. */
+    /// Explicit declaration form: the plugin is collected by the `nekojs:recipe_lifecycle`
+    /// extension point, with the same effect as overriding the matching [NekoJSPlugin] hook directly.
     public interface Contributor extends NekoJSPlugin {
 
-        /**
-         * Registers recipe lifecycle hooks. The default implementation registers
-         * {@code beforeRecipeLoading} and {@code afterRecipes}, the convenience hooks on NekoJSPlugin;
-         * a plugin overrides those two methods when it needs different behavior.
-         */
+        /// Registers additional recipe lifecycle hooks. The convenience callbacks
+        /// `beforeRecipeLoading` and `afterRecipes` are always registered by `RecipeLifecyclePoint`
+        /// before this method runs.
         default void registerRecipeLifecycleHooks(RecipeLifecycleRegister registry) {
-            registry.beforeRecipeLoading(this::beforeRecipeLoading);
-            registry.afterRecipes(this::afterRecipes);
         }
     }
 
@@ -83,7 +80,11 @@ public final class RecipeLifecyclePoint {
     public static final NekoExtensionPoint<RecipeLifecycleHooks> POINT =
             NekoExtensionPoint.builder(ID)
                     .initializer(context -> new Bucket())
-                    .collector(NekoJSPlugin::registerRecipeLifecycleHooks)
+                    .collector((plugin, bucket) -> {
+                        bucket.beforeRecipeLoading(plugin::beforeRecipeLoading);
+                        bucket.afterRecipes(plugin::afterRecipes);
+                        plugin.registerRecipeLifecycleHooks(bucket);
+                    })
                     .finisher(Bucket::snapshot)
                     .build();
 }

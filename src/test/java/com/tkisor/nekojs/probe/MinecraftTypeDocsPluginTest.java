@@ -6,7 +6,7 @@ import com.tkisor.nekojs.api.catalog.BeanMethodProjectionCatalogEntry;
 import net.minecraft.core.SectionPos;
 import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
-import com.tkisor.nekojs.core.plugin.TypeDocsRegister;
+import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
 import net.minecraft.world.entity.Entity;
 import org.junit.jupiter.api.Test;
 

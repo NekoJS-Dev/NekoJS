@@ -2,7 +2,7 @@ package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
-import com.tkisor.nekojs.core.compiler.IScriptCompiler;
+import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.NekoTypeScriptLanguagePlugin;
 import com.tkisor.nekojs.core.compiler.NekoJavaScriptLanguagePlugin;

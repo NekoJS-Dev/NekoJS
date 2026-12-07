@@ -2,7 +2,7 @@ package com.tkisor.nekojs.core.module;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.tkisor.nekojs.core.compiler.IScriptCompiler;
+import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.NekoJsxLanguagePlugin;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;

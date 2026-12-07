@@ -92,8 +92,11 @@ NekoJS/
 public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompilersPoint.Contributor {
 
     @Override
-    public void registerScriptCompilers(ScriptCompilerRegistry registry) {
-        registry.registerLanguage("python", Set.of(".py"), new PythonToJsCompiler());
+    public void registerScriptCompilers(ScriptCompilerRegistrar registrar) {
+        registrar.registerFrontend("nekojs:python", "1", "python", Set.of(".py"),
+                new PythonToJsCompiler(),
+                new FrontendSemantics(new FrontendSemantics.Input(FrontendSemantics.SOURCE_TEXT, "nekojs:python"),
+                        FrontendSemantics.JAVASCRIPT_OUTPUT, Set.of(FrontendSemantics.PYTHON_AUTHORING)));
     }
 }
 ```

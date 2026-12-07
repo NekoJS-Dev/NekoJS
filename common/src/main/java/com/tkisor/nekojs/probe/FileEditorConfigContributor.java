@@ -6,7 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.core.fs.ClassFilter;
-import com.tkisor.nekojs.core.fs.JSConfigModel;
+import com.tkisor.nekojs.api.workspace.JSConfigModel;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.probe.events.Snippet;
 

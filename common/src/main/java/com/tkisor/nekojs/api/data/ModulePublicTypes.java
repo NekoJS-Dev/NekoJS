@@ -1,13 +1,16 @@
-package com.tkisor.nekojs.core.api;
+package com.tkisor.nekojs.api.data;
 
 import com.tkisor.nekojs.api.JavaMemberIndex;
 import com.tkisor.nekojs.api.annotation.ScriptNativeBridge;
+import org.jetbrains.annotations.ApiStatus;
+
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.util.HashSet;
 import java.util.Set;
 
-/** Conservative native-leak check for ordinary stable registrations, independent of managed contracts. */
+/// Conservative native-leak check for ordinary stable registrations, independent of managed contracts.
+@ApiStatus.Internal
 public final class ModulePublicTypes {
     private ModulePublicTypes() {}
 

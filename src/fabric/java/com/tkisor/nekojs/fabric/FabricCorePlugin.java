@@ -173,7 +173,7 @@ public final class FabricCorePlugin implements NekoJSPlugin, EventsPoint.Contrib
     }
 
     @Override
-    public void registerRecipeNamespaces(com.tkisor.nekojs.core.plugin.RecipeNamespaceRegister registry) {
+    public void registerRecipeNamespaces(com.tkisor.nekojs.api.recipe.RecipeNamespaceRegister registry) {
         // minecraft namespace recipe types (shaped/shapeless/smelting and related handlers)
         registry.register(new com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry("minecraft",
                 e -> new com.tkisor.nekojs.bindings.recipe.MinecraftRecipeHandler(

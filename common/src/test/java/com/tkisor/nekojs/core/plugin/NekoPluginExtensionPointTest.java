@@ -14,7 +14,7 @@ import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
 import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
 import com.tkisor.nekojs.api.plugin.Sealable;
 import com.tkisor.nekojs.api.surface.LegacyGlobalReservation;
-import com.tkisor.nekojs.core.module.NodeModuleRegister;
+import com.tkisor.nekojs.api.plugin.NodeModuleRegister;
 import com.tkisor.nekojs.platform.IPlatform;
 import com.tkisor.nekojs.platform.Platform;
 import com.tkisor.nekojs.probe.ProbeBackendRegistry;

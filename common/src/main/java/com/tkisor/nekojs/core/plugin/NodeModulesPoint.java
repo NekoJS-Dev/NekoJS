@@ -1,9 +1,10 @@
 package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
+import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
+import com.tkisor.nekojs.api.plugin.NodeModuleRegister;
 import com.tkisor.nekojs.api.plugin.Sealable;
-import com.tkisor.nekojs.core.module.NodeModuleRegister;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,14 +38,12 @@ public final class NodeModulesPoint {
      * extension point, the same as overriding the matching NekoJSPlugin hook. */
     public interface Contributor extends NekoJSPlugin {
 
-        /**
-         * Registers custom JS modules in CommonJS style; scripts load them with
-         * {@code require('moduleId')}.
-         *
-         * <p>Completion declarations are separate: register {@code declare module 'moduleId' {...}}
-         * through {@link com.tkisor.nekojs.core.plugin.TypeDocsRegister#registerManualDeclaration}
-         * on the type_docs point, and the probe writes it to {@code @manual/index.d.ts}.
-         */
+        /// Registers custom JS modules in CommonJS style; scripts load them with
+        /// `require('moduleId')`.
+        ///
+        /// Completion declarations are separate: register `declare module 'moduleId' {...}`
+        /// through [TypeDocsRegister#registerManualDeclaration] on the `type_docs` point, and Probe
+        /// writes it to `@manual/index.d.ts`.
         void registerNodeModules(NodeModuleRegister registry);
     }
 

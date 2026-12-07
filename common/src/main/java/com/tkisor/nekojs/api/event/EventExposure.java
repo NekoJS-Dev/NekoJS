@@ -2,7 +2,7 @@ package com.tkisor.nekojs.api.event;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.data.BindingExposure;
-import com.tkisor.nekojs.core.api.ModulePublicTypes;
+import com.tkisor.nekojs.api.data.ModulePublicTypes;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.util.LinkedHashSet;

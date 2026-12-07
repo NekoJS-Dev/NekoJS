@@ -1,13 +1,15 @@
-package com.tkisor.nekojs.core.bridge;
+package com.tkisor.nekojs.api.data;
 
 import com.tkisor.nekojs.api.AdapterInputShape;
 import com.tkisor.nekojs.api.JSTypeAdapter;
-import com.tkisor.nekojs.api.data.*;
 import graal.graalvm.polyglot.Value;
+import org.jetbrains.annotations.ApiStatus;
 
 import java.util.List;
 import java.util.Objects;
 
+/// Internal bridge adapting a Graal-free [JsTypeAdapter] to the legacy [JSTypeAdapter] SPI.
+@ApiStatus.Internal
 public final class NewAdapterBridge<T> implements JSTypeAdapter<T> {
     private final JsTypeAdapter<T> delegate;
 

@@ -9,14 +9,14 @@ import com.tkisor.nekojs.api.*;
 import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
 import com.tkisor.nekojs.core.plugin.NekoCommonManualDeclarations;
 import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
-import com.tkisor.nekojs.core.plugin.TypeDocsRegister;
+import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
 import com.tkisor.nekojs.api.data.BindingRegistry;
 import com.tkisor.nekojs.api.data.JSTypeAdapterRegistry;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
 import com.tkisor.nekojs.api.event.ScriptEvents;
 import com.tkisor.nekojs.probe.events.ProbeEvents;
 import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
-import com.tkisor.nekojs.core.plugin.RecipeNamespaceRegister;
+import com.tkisor.nekojs.api.recipe.RecipeNamespaceRegister;
 import com.tkisor.nekojs.bindings.event.*;
 import com.tkisor.nekojs.bindings.event.client.ClientEvents;
 //? if >=26 {

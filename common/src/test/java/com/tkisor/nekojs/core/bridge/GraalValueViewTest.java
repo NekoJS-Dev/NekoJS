@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.core.bridge;
 
+import com.tkisor.nekojs.api.data.GraalValueView;
 import com.tkisor.nekojs.api.data.JsValueView;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Value;

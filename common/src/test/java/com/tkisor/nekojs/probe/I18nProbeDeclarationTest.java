@@ -23,7 +23,7 @@ class I18nProbeDeclarationTest {
         TestPlatformInit.ensureInitialized();
         Path output = Path.of("build/probe-ts-i18n");
         var docs = new java.util.ArrayList<com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry>();
-        new com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin().registerTypeDocs(new com.tkisor.nekojs.core.plugin.TypeDocsRegister() {
+        new com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin().registerTypeDocs(new com.tkisor.nekojs.api.catalog.TypeDocsRegister() {
             public void register(com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry entry) { docs.add(entry); }
             public void registerManualDeclaration(com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry entry) { fail("Unexpected manual declaration"); }
         });

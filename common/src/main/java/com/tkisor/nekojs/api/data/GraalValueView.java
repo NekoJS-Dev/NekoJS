@@ -1,11 +1,13 @@
-package com.tkisor.nekojs.core.bridge;
+package com.tkisor.nekojs.api.data;
 
-import com.tkisor.nekojs.api.data.JsValueView;
 import graal.graalvm.polyglot.Value;
+import org.jetbrains.annotations.ApiStatus;
 
 import java.util.ArrayList;
 import java.util.Collection;
 
+/// Internal Graal [Value]-backed implementation of [JsValueView].
+@ApiStatus.Internal
 public final class GraalValueView implements JsValueView {
     private final Value delegate;
 
@@ -44,11 +46,9 @@ public final class GraalValueView implements JsValueView {
         return delegate.isBoolean();
     }
 
-    /**
-     * Delegates to the GraalVM polyglot runtime's {@link Value#isHostObject()},
-     * which is the most reliable indicator of whether this value represents a
-     * host-language (Java) object.
-     */
+    /// Delegates to the GraalVM polyglot runtime's [Value#isHostObject()],
+    /// which is the most reliable indicator of whether this value represents a
+    /// host-language (Java) object.
     @Override
     public boolean isHostObject() {
         return delegate.isHostObject();

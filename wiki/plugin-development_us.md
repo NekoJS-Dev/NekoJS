@@ -142,7 +142,7 @@ See [Event extensions](event-extensions_us) for how to write them.
 |---|---|
 | `registerRecipeNamespaces(RecipeNamespaceRegister)` | Register the Java implementation behind `event.recipes.<namespace>.<method>(...)` |
 | `registerRecipeSchemas(RecipeSchemaRegister)` | Register or correct the field definitions of a recipe type |
-| `registerRecipeLifecycleHooks(RecipeLifecycleRegister)` | Register callbacks around recipe loading; the default wires up `beforeRecipeLoading` and `afterRecipes` |
+| `registerRecipeLifecycleHooks(RecipeLifecycleRegister)` | Register additional callbacks around recipe loading; `beforeRecipeLoading` and `afterRecipes` are always collected automatically by `RecipeLifecyclePoint` |
 
 Recipe schema priority, highest first: `event.registerSchema` in scripts > data-driven > plugins > automatic scanning.
 
@@ -151,12 +151,12 @@ Recipe schema priority, highest first: `event.registerSchema` in scripts > data-
 
 | Hook | Purpose |
 |---|---|
-| `registerScriptCompilers(ScriptCompilerRegistry)` | Register a new script language or file extension |
+| `registerScriptCompilers(ScriptCompilerRegistrar)` | Register a new script language or file extension |
 | `registerScriptProperty(ScriptPropertyRegistry)` | Register a new script property (`// key: value`); see [Script properties](script-properties_us) |
 | `registerProbeBackends(ProbeBackendRegistry)` | Register a new declaration generator; see [Probe type generation](probe-type-generation_us) |
-| `modifyWorkspaceConfig(JSConfigModel, String)` | Edit each script folder's `jsconfig.json` before it is written |
+| `modifyWorkspaceConfig(JSConfigModel, String)` | Edit each script folder's `jsconfig.json` before writing when the file is missing (existing files are preserved) |
 
-To register a frontend with a stable identity, call `registry.registerFrontend(id, implementationRevision, implementation, semantics)` from `registerScriptCompilers`. Pass a `NekoLanguagePlugin` or a `NekoScriptLanguage` wrapping an `IScriptCompiler`. Choose a unique lowercase namespaced ID and a nonempty implementation revision, and describe the source, output and additional capabilities with `FrontendSemantics`. The call registers one named and automatic candidate; do not additionally call a legacy registration method for it. Existing unnamed registrations remain automatic only. `replaceLanguage` can change automatic lookup without removing an explicitly registered name. See the installed authoring handbook's Script language pipelines guide for an example and built-in IDs.
+To register a frontend with a stable identity, call `registrar.registerFrontend(id, implementationRevision, languageId, extensions, compiler, semantics)` on `ScriptCompilerRegistrar` with an `IScriptCompiler` (all under `com.tkisor.nekojs.api.compiler`). Choose a unique lowercase namespaced ID and a nonempty implementation revision, and describe the source, output and additional capabilities with `FrontendSemantics`. The call registers one named and automatic candidate; do not additionally call a legacy registration method for it. Existing unnamed registrations remain automatic only. `replaceLanguage` can change automatic lookup without removing an explicitly registered name. See the installed authoring handbook's Script language pipelines guide for an example and built-in IDs.
 
 To contribute a check independently, override `registerScriptPreflights(ScriptPreflightRegistry)` and register a `ScriptPreflight`. Its immutable `Descriptor` specifies a unique check ID, revision, supported representations and dialects per `SOURCE` or `OUTPUT` stage, supported scopes, and required capabilities. The runtime-root worker can be called concurrently by Script Type owners: keep only thread-safe, pure analysis data and do not retain requests or schema state. Return findings normally; exceptions are provider failures. Registering a check does not schedule it.
 
@@ -173,7 +173,7 @@ To contribute a check independently, override `registerScriptPreflights(ScriptPr
 | `beforeRecipeLoading(RecipeLifecycleContext)` | Before recipes load; you can edit the raw recipe JSON |
 | `afterRecipes(RecipeLifecycleContext)` | After all recipes have loaded |
 
-If you override `registerLifecycleHooks` or `registerRecipeLifecycleHooks` without calling the default implementation, the matching convenience callbacks are no longer called.
+`LifecyclePoint` and `RecipeLifecyclePoint` always register the convenience callbacks automatically before invoking `registerLifecycleHooks` or `registerRecipeLifecycleHooks`. Overriding either registration hook without calling `super` does not disconnect the convenience callbacks, and calling `super` does not register them twice.
 
 <a id="wiki-section-12"></a>
 ### Data and resource generation

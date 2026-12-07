@@ -49,7 +49,7 @@ class NativeJsxProbeDeclarationTest {
         Path output = Path.of("build/probe-ts-native-jsx");
         var binding = BindingCatalogEntry.of("ClientUI", ScriptType.CLIENT, ClientUiJS.class, false);
         var manual = new java.util.ArrayList<ManualDeclarationCatalogEntry>();
-        var registry = new com.tkisor.nekojs.core.plugin.TypeDocsRegister() {
+        var registry = new com.tkisor.nekojs.api.catalog.TypeDocsRegister() {
             public void register(TypeDocCatalogEntry entry) {}
             public void registerManualDeclaration(ManualDeclarationCatalogEntry entry) { manual.add(entry); }
         };

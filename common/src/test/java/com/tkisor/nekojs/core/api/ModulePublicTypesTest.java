@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.annotation.ScriptNativeBridge;
 import com.tkisor.nekojs.api.data.Binding;
 import com.tkisor.nekojs.api.data.BindingRegistry.BindingRegistryImpl;
+import com.tkisor.nekojs.api.data.ModulePublicTypes;
 import net.minecraft.nekojstest.NativeToken;
 import org.junit.jupiter.api.Test;
 import java.util.List;

@@ -2,10 +2,14 @@ package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.plugin.NodeModuleRegister;
+import com.tkisor.nekojs.api.plugin.PluginLifecycleRegister;
+import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
+import com.tkisor.nekojs.api.recipe.RecipeLifecycleRegister;
+import com.tkisor.nekojs.api.recipe.RecipeSchemaRegister;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinition;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionRegistry;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionStorage;
-import com.tkisor.nekojs.core.module.NodeModuleRegister;
 import com.tkisor.nekojs.probe.ProbeBackendRegistry;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
@@ -26,26 +30,19 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Smoke tests for how bootstrap delivers extension points: {@code registerNodeModules},
- * {@code registerRecipeSchemas} and the lifecycle convenience hooks ({@code init},
- * {@code initStartup}, {@code afterInit}, {@code beforeScriptsLoaded},
- * {@code afterScriptsLoaded}).
- *
- * <p>The test drives a recording plugin through {@link NekoPluginBootstrap#bootstrap}, using the
- * same harness as {@code NekoCommonBuiltinPluginTest}, and checks that:
- * <ul>
- *   <li>modules registered by {@code registerNodeModules} appear in
- *       {@link NekoPluginRuntime#nodeModules()};</li>
- *   <li>schemas registered by {@code registerRecipeSchemas} are published to
- *       {@link RecipeTypeDefinitionStorage} by {@code publishRecipeSchemaOverrides} when the
- *       runtime is built (the test also checks the snapshot through the
- *       runtime.recipeSchemaOverrides() accessor);</li>
- *   <li>the default {@code registerLifecycleHooks} collects the five convenience methods as
- *       method references into the runtime. Bootstrap does not fire them early; each
- *       {@code fireXxx} call fires them in order and isolates exceptions.</li>
- * </ul>
- */
+/// Smoke tests for how bootstrap delivers extension points: `registerNodeModules`,
+/// `registerRecipeSchemas`, and the lifecycle convenience hooks (`init`, `initStartup`,
+/// `afterInit`, `beforeScriptsLoaded`, `afterScriptsLoaded`, `beforeRecipeLoading`,
+/// `afterRecipes`).
+///
+/// The test drives recording plugins through [NekoPluginBootstrap#bootstrap] and checks that:
+/// - modules registered by `registerNodeModules` appear in [NekoPluginRuntime#nodeModules()];
+/// - schemas registered by `registerRecipeSchemas` are published to
+///   [RecipeTypeDefinitionStorage] by `publishRecipeSchemaOverrides` when the runtime is built;
+/// - [LifecyclePoint] and [RecipeLifecyclePoint] always collect the convenience callbacks before
+///   calling `registerLifecycleHooks` / `registerRecipeLifecycleHooks`, so overriding those
+///   registration hooks without calling `super` never disconnects convenience callbacks and
+///   calling `super` never registers them twice.
 class NekoPluginBootstrapHookDeliveryTest {
 
     /** Schema for the smoke tests: namespace=smoke, type=machine. The test checks that the same
@@ -179,7 +176,88 @@ class NekoPluginBootstrapHookDeliveryTest {
                 "afterInit",
                 "beforeScriptsLoaded:server",
                 "afterScriptsLoaded:client"), plugin.calls,
-                "五个生命周期 fire 入口必须按序调用 registerLifecycleHooks 默认实现收集的便捷方法");
+                "All five lifecycle fire entrypoints must invoke the convenience callbacks collected by LifecyclePoint in order");
+    }
+
+    @Test
+    void overridingRegisterLifecycleHooksWithoutOrWithSuperKeepsConvenienceHooksOnce() {
+        List<String> withoutSuperCalls = new ArrayList<>();
+        NekoJSPlugin withoutSuper = new NekoJSPlugin() {
+            @Override
+            public void registerLifecycleHooks(PluginLifecycleRegister registry) {
+                registry.onInit(() -> withoutSuperCalls.add("extra-init"));
+            }
+
+            @Override
+            public void registerRecipeLifecycleHooks(RecipeLifecycleRegister registry) {
+                registry.beforeRecipeLoading(ctx -> withoutSuperCalls.add("extra-beforeRecipeLoading"));
+            }
+
+            @Override
+            public void init() {
+                withoutSuperCalls.add("convenience-init");
+            }
+
+            @Override
+            public void beforeRecipeLoading(RecipeLifecycleContext context) {
+                withoutSuperCalls.add("convenience-beforeRecipeLoading");
+            }
+        };
+
+        List<String> withSuperCalls = new ArrayList<>();
+        NekoJSPlugin withSuper = new NekoJSPlugin() {
+            @Override
+            public void registerLifecycleHooks(PluginLifecycleRegister registry) {
+                NekoJSPlugin.super.registerLifecycleHooks(registry);
+                registry.onInit(() -> withSuperCalls.add("extra-init"));
+            }
+
+            @Override
+            public void registerRecipeLifecycleHooks(RecipeLifecycleRegister registry) {
+                NekoJSPlugin.super.registerRecipeLifecycleHooks(registry);
+                registry.afterRecipes(ctx -> withSuperCalls.add("extra-afterRecipes"));
+            }
+
+            @Override
+            public void init() {
+                withSuperCalls.add("convenience-init");
+            }
+
+            @Override
+            public void afterRecipes(RecipeLifecycleContext context) {
+                withSuperCalls.add("convenience-afterRecipes");
+            }
+        };
+
+        NekoPluginRuntime runtime = NekoPluginBootstrap.bootstrap(
+                List.of(withoutSuper, withSuper), new ScriptPropertyRegistry.Impl());
+        RecipeLifecycleContext dummyContext = new RecipeLifecycleContext() {
+            @Override public java.util.Set<String> ids() { return java.util.Set.of(); }
+            @Override public int count() { return 0; }
+            @Override public boolean exists(String id) { return false; }
+            @Override public String getJson(String id) { return null; }
+            @Override public void setJson(String id, String json) {}
+            @Override public void removeById(String id) {}
+            @Override public String dump() { return ""; }
+            @Override public void print() {}
+        };
+
+        runtime.fireInit();
+        runtime.beforeRecipeLoading(dummyContext);
+        runtime.afterRecipes(dummyContext);
+
+        assertEquals(List.of(
+                "convenience-init",
+                "extra-init",
+                "convenience-beforeRecipeLoading",
+                "extra-beforeRecipeLoading"), withoutSuperCalls,
+                "Overriding registerLifecycleHooks/registerRecipeLifecycleHooks without calling super must still invoke convenience callbacks once");
+        assertEquals(List.of(
+                "convenience-init",
+                "extra-init",
+                "convenience-afterRecipes",
+                "extra-afterRecipes"), withSuperCalls,
+                "Calling super in registerLifecycleHooks/registerRecipeLifecycleHooks must not register convenience callbacks twice");
     }
 
     @Test

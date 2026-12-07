@@ -12,7 +12,7 @@ import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
 import com.tkisor.nekojs.api.event.ModuleEventGroup;
 import com.tkisor.nekojs.core.NekoJSCorePlugin;
-import com.tkisor.nekojs.core.api.ModulePublicTypes;
+import com.tkisor.nekojs.api.data.ModulePublicTypes;
 import com.tkisor.nekojs.platform.IModInfo;
 import com.tkisor.nekojs.platform.IPlatform;
 import com.tkisor.nekojs.platform.Platform;

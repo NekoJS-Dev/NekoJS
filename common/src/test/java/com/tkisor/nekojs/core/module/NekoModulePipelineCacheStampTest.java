@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.core.compiler.IScriptCompiler;
+import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;

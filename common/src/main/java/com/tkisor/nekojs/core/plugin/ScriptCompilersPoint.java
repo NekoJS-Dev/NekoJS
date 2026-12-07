@@ -1,27 +1,28 @@
 package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
+import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 
-/**
- * Built-in extension point {@code nekojs:script_compilers}. The accumulator is the
- * {@link ScriptCompilerRegistry} itself, and the merge policy is append.
- */
+/// Built-in extension point `nekojs:script_compilers`. The accumulator is the
+/// [ScriptCompilerRegistry] itself, exposed to plugins through [ScriptCompilerRegistrar], and the
+/// merge policy is append.
 public final class ScriptCompilersPoint {
 
-    /** Extension point id. */
+    /// Extension point id.
     public static final String ID = "nekojs:script_compilers";
 
     private ScriptCompilersPoint() {
     }
 
-    /** Explicit declaration form: the plugin is collected by the {@code nekojs:script_compilers} extension point, the
-     * same result as overriding the matching NekoJSPlugin hook directly. */
+    /// Explicit declaration form: the plugin is collected by the `nekojs:script_compilers`
+    /// extension point, with the same result as overriding the matching [NekoJSPlugin] hook directly.
     public interface Contributor extends NekoJSPlugin {
 
-        /** Registers a script compiler for a language. The compiler runs when scripts load and when they hot reload. */
-        default void registerScriptCompilers(ScriptCompilerRegistry registry) {
+        /// Registers a script compiler for a language. The compiler runs when scripts load and when
+        /// they hot reload.
+        default void registerScriptCompilers(ScriptCompilerRegistrar registry) {
         }
     }
 

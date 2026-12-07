@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 import com.tkisor.nekojs.api.plugin.Sealable;
 import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
+import com.tkisor.nekojs.api.recipe.RecipeNamespaceRegister;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -50,12 +51,7 @@ public final class RecipeNamespacesPoint {
 
         RecipeNamespaceRegister scopedTo(String contributor) {
             String label = Objects.requireNonNull(contributor, "contributor");
-            return new RecipeNamespaceRegister() {
-                @Override
-                public <C> void register(RecipeNamespaceEntry entry) {
-                    Bucket.this.register(label, entry);
-                }
-            };
+            return entry -> Bucket.this.register(label, entry);
         }
 
         private void register(String contributor, RecipeNamespaceEntry entry) {

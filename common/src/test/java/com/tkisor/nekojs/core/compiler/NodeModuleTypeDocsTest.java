@@ -2,7 +2,7 @@ package com.tkisor.nekojs.core.compiler;
 
 import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
-import com.tkisor.nekojs.core.plugin.TypeDocsRegister;
+import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;

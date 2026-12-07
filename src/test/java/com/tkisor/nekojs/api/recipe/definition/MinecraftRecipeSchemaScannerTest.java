@@ -14,6 +14,7 @@ import com.tkisor.nekojs.api.catalog.RecipeSchemaTypeEntry;
 import com.tkisor.nekojs.api.recipe.RecipeJsonBuilder;
 import com.tkisor.nekojs.bindings.recipe.MinecraftRecipeHandler;
 import com.tkisor.nekojs.core.NekoSharedHostAccess;
+import com.tkisor.nekojs.core.reflect.RecipeHandlerCatalogReflector;
 import com.tkisor.nekojs.js.type_adapter.ItemStackAdapter;
 import com.tkisor.nekojs.js.type_adapter.IngredientAdapter;
 import com.tkisor.nekojs.probe.backend.typescript.AdapterAliasGenerator;
@@ -139,7 +140,7 @@ class MinecraftRecipeSchemaScannerTest {
         var discovered = RecipeSchemaAutoDiscovery.discover(MinecraftRecipeSchemaScanner::scan);
         var schemas = discovered.types("minecraft").stream().sorted()
                 .map(type -> RecipeSchemaTypeEntry.from(discovered.get("minecraft", type))).toList();
-        var namespace = RecipeNamespaceCatalogEntry.withHandlerMethods("minecraft", MinecraftRecipeHandler.class,
+        var namespace = RecipeHandlerCatalogReflector.withHandlerMethods("minecraft", MinecraftRecipeHandler.class,
                 schemas.stream().map(RecipeSchemaTypeEntry::type).toList(), true, List.of()).withSchemaTypes(schemas);
         List<JSTypeAdapter<?>> adapters = List.of(new ItemStackAdapter(), new IngredientAdapter());
         var catalog = adapters.stream().map(adapter -> new AdapterCatalogEntry(adapter.getTargetClass(),

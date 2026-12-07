@@ -1,18 +1,19 @@
 package com.tkisor.nekojs.api.plugin;
 
-/**
- * Static accessor for the current {@link IPluginRuntime}.
- * Set during bootstrap by the platform; read by api-layer consumers
- * that previously depended on {@code core.plugin.NekoPluginRuntime} directly.
- * A full reload re-bootstraps and replaces the previous runtime.
- */
+import java.util.Objects;
+
+/// Static accessor for the current [IPluginRuntime].
+///
+/// Installed once per process during plugin runtime bootstrap and read by API-layer consumers
+/// that must not depend on `core.plugin.NekoPluginRuntime` directly. Routine script reloads reuse
+/// this runtime rather than re-bootstrapping plugins.
 public final class NekoRuntimeAccess {
     private static volatile IPluginRuntime runtime;
 
     private NekoRuntimeAccess() {}
 
     public static void set(IPluginRuntime rt) {
-        runtime = java.util.Objects.requireNonNull(rt, "rt");
+        runtime = Objects.requireNonNull(rt, "rt");
     }
 
     public static IPluginRuntime get() {

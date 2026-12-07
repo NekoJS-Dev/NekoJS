@@ -142,7 +142,7 @@ priority 相同时，按插件类的完整类名排序。这个顺序是稳定�
 |---|---|
 | `registerRecipeNamespaces(RecipeNamespaceRegister)` | 注册 `event.recipes.<namespace>.<method>(...)` 的 Java 实现 |
 | `registerRecipeSchemas(RecipeSchemaRegister)` | 注册或修正配方类型的字段定义 |
-| `registerRecipeLifecycleHooks(RecipeLifecycleRegister)` | 注册配方加载前后的回调；默认实现会接上 `beforeRecipeLoading` 和 `afterRecipes` |
+| `registerRecipeLifecycleHooks(RecipeLifecycleRegister)` | 注册额外的配方加载前后回调；`beforeRecipeLoading` 和 `afterRecipes` 由 `RecipeLifecyclePoint` 自动收集 |
 
 配方 schema 的优先级从高到低：脚本里的 `event.registerSchema` > 数据驱动 > 插件 > 自动扫描。
 
@@ -151,12 +151,12 @@ priority 相同时，按插件类的完整类名排序。这个顺序是稳定�
 
 | 钩子 | 作用 |
 |---|---|
-| `registerScriptCompilers(ScriptCompilerRegistry)` | 注册新的脚本语言或文件扩展名 |
+| `registerScriptCompilers(ScriptCompilerRegistrar)` | 注册新的脚本语言或文件扩展名 |
 | `registerScriptProperty(ScriptPropertyRegistry)` | 注册新的脚本属性（`// key: value`），见 [脚本属性](script-properties_cn) |
 | `registerProbeBackends(ProbeBackendRegistry)` | 注册新的补全声明生成器，见 [Probe 类型生成](probe-type-generation_cn) |
-| `modifyWorkspaceConfig(JSConfigModel, String)` | 在写出各脚本目录的 `jsconfig.json` 前修改它 |
+| `modifyWorkspaceConfig(JSConfigModel, String)` | 在写出各脚本目录缺失的 `jsconfig.json` 前修改它（已有文件保留不覆盖） |
 
-如需给前端提供稳定身份，在 `registerScriptCompilers` 钩子中调用 `registry.registerFrontend(id, implementationRevision, implementation, semantics)`。实现可以是 `NekoLanguagePlugin`，也可以是封装 `IScriptCompiler` 的 `NekoScriptLanguage`。使用唯一的小写命名空间 ID 和非空的实现修订，并通过 `FrontendSemantics` 声明源、产物和额外能力。这一次注册同时加入具名和自动候选，不必再用旧接口注册同一实现。已有未具名实现仍只参与自动选择；`replaceLanguage` 可以更换自动候选，但不会删除已注册的具名候选。示例和内置 ID 见已安装的编写手册中 Script language pipelines 一章。
+如需给前端提供稳定身份，在 `registerScriptCompilers(ScriptCompilerRegistrar)` 钩子中调用 `registrar.registerFrontend(id, implementationRevision, languageId, extensions, compiler, semantics)`，传入 `IScriptCompiler`（全部位于 `com.tkisor.nekojs.api.compiler`）。使用唯一的小写命名空间 ID 和非空的实现修订，并通过 `FrontendSemantics` 声明源、产物和额外能力。这一次注册同时加入具名和自动候选，不必再用旧接口注册同一实现。已有未具名实现仍只参与自动选择；`replaceLanguage` 可以更换自动候选，但不会删除已注册的具名候选。示例和内置 ID 见已安装的编写手册中 Script language pipelines 一章。
 
 如需独立提供检查，在 `registerScriptPreflights(ScriptPreflightRegistry)` 中注册 `ScriptPreflight`。不可变的 `Descriptor` 声明唯一检查 ID、修订、`SOURCE` 或 `OUTPUT` 各阶段支持的表示和方言、支持的范围以及所需能力。运行时根拥有的 worker 可能由不同脚本类型的所有者线程并发调用；只保留线程安全的纯分析数据，不要保留请求或其 schema。普通发现通过返回值报告；抛出的异常属于提供者故障。注册本身不会调度检查。
 
@@ -173,7 +173,7 @@ priority 相同时，按插件类的完整类名排序。这个顺序是稳定�
 | `beforeRecipeLoading(RecipeLifecycleContext)` | 配方加载前，可以修改原始配方 JSON |
 | `afterRecipes(RecipeLifecycleContext)` | 配方全部加载完成后 |
 
-如果覆写了 `registerLifecycleHooks` 或 `registerRecipeLifecycleHooks` 却没有调用默认实现，对应的便捷回调就不会再被调用。
+`LifecyclePoint` 和 `RecipeLifecyclePoint` 始终会先自动登记对应的便捷回调，再调用 `registerLifecycleHooks` / `registerRecipeLifecycleHooks`。因此覆写这两个注册钩子时即使不调用 `super`，便捷回调依然正常触发；调用了 `super` 也不会重复触发。
 
 <a id="wiki-section-12"></a>
 ### 数据和资源生成

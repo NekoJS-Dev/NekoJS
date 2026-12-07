@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.core.compiler.python;
 
-import com.tkisor.nekojs.core.compiler.IScriptCompiler;
-import com.tkisor.nekojs.core.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.api.compiler.IScriptCompiler;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.core.compiler.python.ast.PythonNode;
 
 import java.nio.file.Path;

@@ -2,7 +2,10 @@ package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
+import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
 import com.tkisor.nekojs.api.compiler.FrontendSemantics;
+import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
+import com.tkisor.nekojs.api.data.BindingRegistry;
 import com.tkisor.nekojs.api.preflight.ScriptPreflightRegistry;
 import com.tkisor.nekojs.bindings.static_access.ClientDataJS;
 import com.tkisor.nekojs.bindings.static_access.OnceJS;
@@ -12,8 +15,6 @@ import com.tkisor.nekojs.core.compiler.NekoTypeScriptLanguagePlugin;
 import com.tkisor.nekojs.core.compiler.NodeModuleTypeDocs;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.preflight.BuiltinJavaScriptPreflight;
-import com.tkisor.nekojs.core.plugin.TypeDocsRegister;
-import com.tkisor.nekojs.api.data.BindingRegistry;
 import com.tkisor.nekojs.script.prop.ScriptProperty;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 
@@ -54,7 +55,12 @@ public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, com.tkisor.n
     }
 
     @Override
-    public void registerScriptCompilers(ScriptCompilerRegistry registry) {
+    public void registerScriptCompilers(ScriptCompilerRegistrar registrar) {
+        if (!(registrar instanceof ScriptCompilerRegistry registry)) {
+            throw new IllegalStateException(
+                    "Built-in AST frontends require ScriptCompilerRegistry, got: "
+                            + (registrar == null ? "null" : registrar.getClass().getName()));
+        }
         registry.registerFrontend("nekojs:typescript", "1", NekoTypeScriptLanguagePlugin.INSTANCE,
                 typedFrontend("nekojs:typescript"));
         registry.registerFrontend("nekojs:jsx", "1", NekoJsxLanguagePlugin.INSTANCE, typedFrontend("nekojs:jsx"));

@@ -93,8 +93,7 @@ public interface JSTypeAdapterRegistry {
         @Override
         public synchronized <T> void register(JsTypeAdapter<T> adapter) {
             checkNotFrozen();
-            adapters.add(Objects.requireNonNull(
-                new com.tkisor.nekojs.core.bridge.NewAdapterBridge<>(adapter), "adapter"));
+            adapters.add(Objects.requireNonNull(new NewAdapterBridge<>(adapter), "adapter"));
         }
 
         /// Freezes this registry, rejecting further registrations and eagerly validating all

@@ -484,7 +484,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
     }
 
     private Object executeFiltered(Value[] args, @Nullable Predicate<Object> filter, boolean stableModule) {
-        var subscription = com.tkisor.nekojs.core.api.EventSubscriptionArguments.parse(args, canDispatch());
+        var subscription = EventSubscriptionArguments.parse(args, canDispatch());
         Value listener = subscription.listener();
         ScriptType type = ScriptContextRegistry.scriptTypeOf(listener.getContext());
         String scriptId = ScriptContextRegistry.currentScriptIdOf(listener.getContext());
@@ -508,7 +508,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
      * {@code "HIGH"} instead of misreading {@code "HIGH"} as a priority.
      */
     static int priorityArgOffset(Value[] args, boolean dispatchable) {
-        return com.tkisor.nekojs.core.api.EventSubscriptionArguments.priorityArgOffset(args, dispatchable);
+        return EventSubscriptionArguments.priorityArgOffset(args, dispatchable);
     }
 
     /**

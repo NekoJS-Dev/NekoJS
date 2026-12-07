@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 
 public enum NekoJsxLexer implements NekoLexer {
     INSTANCE;

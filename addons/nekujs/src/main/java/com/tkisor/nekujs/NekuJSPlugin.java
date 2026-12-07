@@ -1,7 +1,7 @@
 package com.tkisor.nekujs;
 
 import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
-import com.tkisor.nekojs.core.plugin.RecipeSchemaRegister;
+import com.tkisor.nekojs.api.recipe.RecipeSchemaRegister;
 
 
 /** Publishes legacy plugin contributions through the existing NekoJS collection and lifecycle hooks. */

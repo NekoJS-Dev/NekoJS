@@ -9,6 +9,7 @@ import com.tkisor.nekojs.api.catalog.RecipeNamespaceCatalogEntry;
 import com.tkisor.nekojs.api.data.ConversionPrecedence;
 import com.tkisor.nekojs.api.surface.ApiSymbolId;
 import com.tkisor.nekojs.api.surface.ApiTypeRef;
+import com.tkisor.nekojs.core.reflect.RecipeHandlerCatalogReflector;
 import com.tkisor.nekojs.probe.backend.typescript.AdapterAliasGenerator;
 import com.tkisor.nekojs.probe.backend.typescript.FunctionalInterfaceAliasGenerator;
 import com.tkisor.nekojs.probe.backend.typescript.RecipeEventDeclarationGenerator;
@@ -109,7 +110,7 @@ public class GlobalTypeSimplificationTypeScriptTest {
                 """);
         types.append(new TypeScriptClassRenderer(scoped).render(new TypeReflector().reflect(Api.class))).append("}\n");
         Files.writeString(directory.resolve("types.d.ts"), types);
-        var namespace = RecipeNamespaceCatalogEntry.withHandlerMethods("unrelated", Handler.class, List.of("assemble"), true, List.of());
+        var namespace = RecipeHandlerCatalogReflector.withHandlerMethods("unrelated", Handler.class, List.of("assemble"), true, List.of());
         Files.writeString(directory.resolve("recipes.d.ts"), new RecipeEventDeclarationGenerator(aliases).generate(List.of(namespace), ScriptType.SERVER));
         Files.writeString(directory.resolve("exercise.ts"), """
                 import type { $List, $Collection, $Set, $Map } from "java:java/util";

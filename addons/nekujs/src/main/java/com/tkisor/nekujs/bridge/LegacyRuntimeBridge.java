@@ -73,7 +73,7 @@ public final class LegacyRuntimeBridge {
     }
 
     /** Compiles owned source graphs before publishing profiles into NekoJS's canonical schema layer. */
-    public void registerRecipeSchemas(com.tkisor.nekojs.core.plugin.RecipeSchemaRegister sink) {
+    public void registerRecipeSchemas(com.tkisor.nekojs.api.recipe.RecipeSchemaRegister sink) {
         if (recipeSchemas == null) {
             var registries = new dev.latvian.mods.kubejs.util.RegistryAccessContainer(
                     net.minecraft.core.RegistryAccess.fromRegistryOfRegistries(net.minecraft.core.registries.BuiltInRegistries.REGISTRY));

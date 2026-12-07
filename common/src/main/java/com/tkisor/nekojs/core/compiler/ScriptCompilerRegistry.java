@@ -1,6 +1,8 @@
 package com.tkisor.nekojs.core.compiler;
 
 import com.tkisor.nekojs.api.compiler.FrontendSemantics;
+import com.tkisor.nekojs.api.compiler.IScriptCompiler;
+import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -12,8 +14,8 @@ import java.util.LinkedHashMap;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Registry mapping file extensions and language IDs to {@link NekoLanguagePlugin} and legacy {@link IScriptCompiler} frontends. */
-public final class ScriptCompilerRegistry {
+/// Registry mapping file extensions and language IDs to [NekoLanguagePlugin] and [IScriptCompiler] frontends.
+public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
     private static final List<String> NATIVE_EXTENSIONS_IN_ORDER = List.of(".js", ".mjs", ".cjs");
     private static final Set<String> NATIVE_EXTENSIONS = Set.copyOf(NATIVE_EXTENSIONS_IN_ORDER);
 
@@ -97,7 +99,22 @@ public final class ScriptCompilerRegistry {
         append(candidate);
     }
 
-    /** Registers a complete language plugin with its own language ID and extensions. */
+    /// Registers a named compiler frontend in both the selectable catalog and automatic lookup.
+    @Override
+    public synchronized void registerFrontend(String id, String implementationRevision, String languageId,
+                                              Set<String> extensions, IScriptCompiler compiler,
+                                              FrontendSemantics semantics) {
+        if (frozen) {
+            throw new IllegalStateException("[NEKO-1026] Frontend registration rejected after freeze: " + id);
+        }
+        if (languageId == null || languageId.isBlank() || extensions == null || compiler == null) {
+            throw new IllegalArgumentException(
+                    "[NEKO-1026] Frontend registration requires an implementation, revision and semantics: " + id);
+        }
+        registerFrontend(id, implementationRevision, new NekoScriptLanguage(languageId, extensions, compiler), semantics);
+    }
+
+    /// Registers a complete language plugin with its own language ID and extensions.
     public void registerFrontend(String id, String implementationRevision,
                                  NekoLanguagePlugin plugin, FrontendSemantics semantics) {
         NekoScriptLanguage language = plugin == null ? null : new NekoScriptLanguage(plugin.id(), plugin.extensions(), plugin);

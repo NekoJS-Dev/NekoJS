@@ -1,6 +1,8 @@
 //? if neoforge {
-package com.tkisor.nekojs.api;
+package com.tkisor.nekojs.core;
 
+import com.tkisor.nekojs.api.JSTypeAdapter;
+import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.catalog.HostExtensionSource;
 import com.tkisor.nekojs.api.catalog.NekoCatalogPlatformProvider;
 import com.tkisor.nekojs.api.catalog.RecipeNamespaceCatalogEntry;
@@ -8,31 +10,25 @@ import com.tkisor.nekojs.api.catalog.RegistryTypeCatalogEntry;
 import com.tkisor.nekojs.api.catalog.SnippetCatalogEntry;
 import com.tkisor.nekojs.api.catalog.TypeOutputLayout;
 import com.tkisor.nekojs.api.inject.*;
-import com.tkisor.nekojs.js.type_adapter.RegistryTypeCatalogs;
 import com.tkisor.nekojs.api.recipe.NekoRecipeNamespaces;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.reflect.RecipeHandlerCatalogReflector;
+import com.tkisor.nekojs.js.type_adapter.RegistryTypeCatalogs;
 import com.tkisor.nekojs.platform.Platform;
-import com.tkisor.nekojs.api.ScriptType;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.core.Registry;
-import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.alchemy.Potion;
-import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.material.Fluid;
-import net.neoforged.neoforge.common.Tags;
-import net.neoforged.neoforge.registries.NeoForgeRegistries;
+
 import java.util.Collection;
 import java.util.List;
 
+/// Probe and workspace catalog source for NeoForge nodes.
 public class NeoForgeCatalogPlatformProvider implements NekoCatalogPlatformProvider {
     @Override
     public Collection<RecipeNamespaceCatalogEntry> recipeNamespaces() {
@@ -47,7 +43,8 @@ public class NeoForgeCatalogPlatformProvider implements NekoCatalogPlatformProvi
                 "event.recipes.minecraft.smelting(Ingredient.of('minecraft:iron_ore'), ItemJS.of('minecraft:iron_ingot'))",
                 "event.builder('minecraft:crafting_shapeless').property('ingredients', [Ingredient.of('minecraft:stone')]).output('result', ItemJS.of('minecraft:stone_button'))"
         ) : List.of("event.recipes." + namespace + ".<recipeType>({ type: '" + namespace + ":<recipeType>' })");
-        return RecipeNamespaceCatalogEntry.withHandlerMethods(namespace, handlerClass, List.copyOf(NekoRecipeNamespaces.getRecipeTypes(handlerClass)), true, examples);
+        return RecipeHandlerCatalogReflector.withHandlerMethods(namespace, handlerClass,
+                List.copyOf(NekoRecipeNamespaces.getRecipeTypes(handlerClass)), true, examples);
     }
 
     @Override
@@ -77,13 +74,9 @@ public class NeoForgeCatalogPlatformProvider implements NekoCatalogPlatformProvi
                 NeoForgeCatalogPlatformProvider::tagIds);
     }
 
-    /**
-     * The tag ids currently bound to this registry, without the {@code #} prefix. The probe runs
-     * while the server is running, when datapack tags are already bound; sorting keeps the output
-     * deterministic. 26.x only has {@code getTags()} (1.21.1's {@code getTagNames()} was removed),
-     * and the stream is empty when tags are not loaded, in which case the probe falls back to
-     * {@code string}.
-     */
+    /// Returns the tag IDs currently bound to this registry without the `#` prefix.
+    /// 26.x uses `getTags()` (1.21.1's `getTagNames()` was removed); returns an empty list when
+    /// tags are not yet loaded so Probe falls back to `string`.
     private static <T> List<String> tagIds(net.minecraft.core.Registry<T> registry) {
 //? if >=26 {
         return registry.getTags()
@@ -96,15 +89,7 @@ public class NeoForgeCatalogPlatformProvider implements NekoCatalogPlatformProvi
                 .toList();
     }
 
-    /**
-     * Loaded mod ids: one of the completion sources for namespace filters such as {@code "@create"}.
-     *
-     * <p>It reads the loader's mod list, which covers mods that are installed but register nothing
-     * in a given registry. The probe then unions it with the namespaces of registry entry ids, which
-     * covers namespaces that belong to no mod, such as scripts using
-     * {@code event.create('mymod:x')} or datapacks. Sorting and de-duplication are handled centrally
-     * by {@code NekoScriptCatalog.modIds()}.
-     */
+    /// Returns loaded mod IDs as one completion source for namespace filters such as `"@create"`.
     @Override
     public Collection<String> modIds() {
         return Platform.getMods().keySet();

@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
+import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
 import com.tkisor.nekojs.api.ScriptType;
 
 import java.util.List;
@@ -15,7 +16,7 @@ import java.util.LinkedHashMap;
 public final class NekoCommonManualDeclarations {
     private NekoCommonManualDeclarations() {}
 
-    public static void register(com.tkisor.nekojs.core.plugin.TypeDocsRegister registry) {
+    public static void register(TypeDocsRegister registry) {
         register(registry, Map.of());
     }
 

@@ -65,7 +65,7 @@ class NekoSandboxFactoryResourceTest {
 
     private static final class BrokenNodeModulePlugin implements NekoJSPlugin, NodeModulesPoint.Contributor {
         @Override
-        public void registerNodeModules(com.tkisor.nekojs.core.module.NodeModuleRegister registry) {
+        public void registerNodeModules(com.tkisor.nekojs.api.plugin.NodeModuleRegister registry) {
             registry.register("broken:installer", "throw new Error('forced sandbox build failure');");
         }
     }

@@ -6,7 +6,7 @@ import com.tkisor.nekojs.api.catalog.NekoCatalogPlatformProvider;
 import com.tkisor.nekojs.api.catalog.NekoScriptCatalog;
 import com.tkisor.nekojs.api.catalog.TypeOutputLayout;
 import com.tkisor.nekojs.core.NekoJSBasePluginManager;
-import com.tkisor.nekojs.core.fs.JSConfigModel;
+import com.tkisor.nekojs.api.workspace.JSConfigModel;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
 import com.tkisor.nekojs.core.pack.sync.PackHasher;

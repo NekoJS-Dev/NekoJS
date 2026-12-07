@@ -3,7 +3,7 @@ package com.tkisor.nekojs.script;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.fs.ClassFilter;
-import com.tkisor.nekojs.core.fs.JSConfigModel;
+import com.tkisor.nekojs.api.workspace.JSConfigModel;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;

@@ -3,15 +3,14 @@ package com.tkisor.nekojs.core.lifecycle;
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.compiler.FrontendSemantics;
+import com.tkisor.nekojs.api.compiler.IScriptCompiler;
+import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
 import com.tkisor.nekojs.api.data.BindingRegistry;
 import com.tkisor.nekojs.api.plugin.OwnedPlugin;
 import com.tkisor.nekojs.api.plugin.PluginIdentity;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight;
 import com.tkisor.nekojs.api.preflight.ScriptPreflightRegistry;
 import com.tkisor.nekojs.core.ScriptEventBridge;
-import com.tkisor.nekojs.core.compiler.IScriptCompiler;
-import com.tkisor.nekojs.core.compiler.NekoScriptLanguage;
-import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.EngineConfigException;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
@@ -288,12 +287,12 @@ class NekoRuntimePipelineLifecycleTest {
         }
 
         @Override
-        public void registerScriptCompilers(ScriptCompilerRegistry registry) {
+        public void registerScriptCompilers(ScriptCompilerRegistrar registry) {
             registerFrontend(registry, ORIGINAL_FRONTEND, "original");
             registerFrontend(registry, UPDATED_FRONTEND, "updated");
         }
 
-        private static void registerFrontend(ScriptCompilerRegistry registry, String id, String marker) {
+        private static void registerFrontend(ScriptCompilerRegistrar registry, String id, String marker) {
             IScriptCompiler compiler = new IScriptCompiler() {
                 @Override public boolean canCompile(String extension) { return EXTENSION.equals(extension); }
                 @Override public String compile(Path file, String source) {
@@ -301,7 +300,7 @@ class NekoRuntimePipelineLifecycleTest {
                             + " recordPipeline(globalThis.pipelineMarker);";
                 }
             };
-            registry.registerFrontend(id, "1", new NekoScriptLanguage("lifecycle-fixture", Set.of(EXTENSION), compiler),
+            registry.registerFrontend(id, "1", "lifecycle-fixture", Set.of(EXTENSION), compiler,
                     new FrontendSemantics(FrontendSemantics.JAVASCRIPT_SOURCE, FrontendSemantics.JAVASCRIPT_OUTPUT, Set.of()));
         }
 

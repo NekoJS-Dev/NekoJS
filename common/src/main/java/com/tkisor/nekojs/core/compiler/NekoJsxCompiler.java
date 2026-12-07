@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 
 import java.nio.file.Path;
 import java.util.ArrayList;

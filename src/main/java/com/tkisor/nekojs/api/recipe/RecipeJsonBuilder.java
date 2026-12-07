@@ -6,9 +6,7 @@ import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
-import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.api.stage.StageScope;
-import com.tkisor.nekojs.core.stage.gate.InlineRecipeStageRegistry;
 import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
@@ -94,11 +92,7 @@ public class RecipeJsonBuilder implements RecipeBuilder {
 //? if >=26 {
         IngredientActionRegistry.rekey(oldId, this.currentId);
 //?}
-        if (oldId != null && this.currentId != null) {
-            InlineRecipeStageRegistry.current().rekey(
-                    NekoId.resource(oldId.getNamespace(), oldId.getPath()),
-                    NekoId.resource(this.currentId.getNamespace(), this.currentId.getPath()));
-        }
+        event.rekeyInlineStage(oldId, this.currentId);
         event.getFinalJsons().put(this.currentId, this.json);
         event.setRecipeContext(this.currentId, this.context);
 
@@ -305,8 +299,7 @@ public class RecipeJsonBuilder implements RecipeBuilder {
         if (this.currentId == null) {
             throw new IllegalStateException("[NEKO-4070] Cannot assign recipe stage before a recipe ID is bound");
         }
-        NekoId nekoId = NekoId.resource(this.currentId.getNamespace(), this.currentId.getPath());
-        InlineRecipeStageRegistry.current().put(nekoId, stage.trim(), parsedScope);
+        event.assignInlineStage(this.currentId, stage.trim(), parsedScope);
         return this;
     }
 

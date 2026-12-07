@@ -24,6 +24,7 @@ import com.tkisor.nekojs.api.inject.MutableComponentExtension;
 import com.tkisor.nekojs.api.inject.PlayerExtension;
 import com.tkisor.nekojs.api.recipe.NekoRecipeNamespaces;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.reflect.RecipeHandlerCatalogReflector;
 import com.tkisor.nekojs.platform.Platform;
 import com.tkisor.nekojs.js.type_adapter.RegistryTypeCatalogs;
 import net.minecraft.network.chat.MutableComponent;
@@ -57,7 +58,7 @@ public class FabricCatalogPlatformProvider implements NekoCatalogPlatformProvide
                 "event.recipes.minecraft.smelting(Ingredient.of('minecraft:iron_ore'), ItemJS.of('minecraft:iron_ingot'))",
                 "event.builder('minecraft:crafting_shapeless').property('ingredients', [Ingredient.of('minecraft:stone')]).output('result', ItemJS.of('minecraft:stone_button'))"
         ) : List.of("event.recipes." + namespace + ".<recipeType>({ type: '" + namespace + ":<recipeType>' })");
-        return RecipeNamespaceCatalogEntry.withHandlerMethods(namespace, handlerClass, List.copyOf(NekoRecipeNamespaces.getRecipeTypes(handlerClass)), true, examples);
+        return RecipeHandlerCatalogReflector.withHandlerMethods(namespace, handlerClass, List.copyOf(NekoRecipeNamespaces.getRecipeTypes(handlerClass)), true, examples);
     }
 
     @Override

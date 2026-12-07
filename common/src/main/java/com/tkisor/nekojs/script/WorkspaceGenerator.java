@@ -7,7 +7,7 @@ import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.catalog.NekoScriptCatalog;
 import com.tkisor.nekojs.api.catalog.NekoSnippetJson;
 import com.tkisor.nekojs.core.fs.ClassFilter;
-import com.tkisor.nekojs.core.fs.JSConfigModel;
+import com.tkisor.nekojs.api.workspace.JSConfigModel;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.core.NekoJSBasePluginManager;

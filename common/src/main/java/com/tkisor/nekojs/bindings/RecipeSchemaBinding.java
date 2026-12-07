@@ -1,11 +1,11 @@
 package com.tkisor.nekojs.bindings;
 
-import com.tkisor.nekojs.api.catalog.RecipeNamespaceCatalogEntry;
 import com.tkisor.nekojs.api.recipe.RecipeJsonTypeCatalog;
 import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionRegistry;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionStorage;
 import com.tkisor.nekojs.api.plugin.NekoRuntimeAccess;
+import com.tkisor.nekojs.core.reflect.RecipeHandlerCatalogReflector;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -100,7 +100,7 @@ public class RecipeSchemaBinding {
     private static void collectHandlerMethods(String namespace, String type, List<Map<String, Object>> handlerFields, List<List<String>> constructorOpts) {
         RecipeNamespaceEntry entry = NekoRuntimeAccess.get().recipeNamespaces().get(namespace);
         if (entry == null) return;
-        var handlerMethods = RecipeNamespaceCatalogEntry.collectHandlerMethods(entry.handlerClass());
+        var handlerMethods = RecipeHandlerCatalogReflector.collectHandlerMethods(entry.handlerClass());
         for (var hm : handlerMethods) {
             if (!hm.methodName().equals(type)) continue;
             List<String> params = new ArrayList<>();
