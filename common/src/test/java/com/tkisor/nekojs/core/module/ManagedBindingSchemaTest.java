@@ -1,11 +1,6 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.contract.ApiContractIdentity;
-import com.tkisor.nekojs.api.contract.ApiContractKind;
-import com.tkisor.nekojs.api.contract.NormativeApiContract;
-import com.tkisor.nekojs.api.contract.VerifiedApiContract;
-import com.tkisor.nekojs.api.contract.VerifiedContractSet;
 import com.tkisor.nekojs.api.event.ManagedCallbackSchemaRegistry;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.api.surface.ApiParameter;
@@ -178,9 +173,6 @@ class ManagedBindingSchemaTest {
 
         ApiSurfaceSnapshot snapshot = new ApiSurfaceSnapshot(
                 List.of(globalSymbol, memberSymbol),
-                Set.of(),
-                List.of(),
-                List.of(),
                 serverEnv());
 
         ScriptBindingSchema.BindingMembers members = ScriptBindingSchema.fromSurface(snapshot, STABLE_ID);
@@ -201,9 +193,6 @@ class ManagedBindingSchemaTest {
 
         ApiSurfaceSnapshot snapshot = new ApiSurfaceSnapshot(
                 List.of(globalSymbol, memberSymbol, helperSymbol),
-                Set.of(),
-                List.of(),
-                List.of(),
                 serverEnv());
 
         ScriptBindingSchema.BindingMembers members = ScriptBindingSchema.fromSurface(snapshot, STABLE_ID);
@@ -246,9 +235,6 @@ class ManagedBindingSchemaTest {
 
         ApiSurfaceSnapshot snapshot = new ApiSurfaceSnapshot(
                 List.of(globalSymbol, eventSymbol, payloadSymbol, payloadMessageSymbol, payloadInternalSymbol),
-                Set.of(),
-                List.of(),
-                List.of(),
                 serverEnv());
 
         Map<ScriptType, ApiSurfaceSnapshot> snapshots = Map.of(ScriptType.SERVER, snapshot);

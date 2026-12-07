@@ -46,7 +46,7 @@ class ApiModuleProbeDeclarationTest {
                         StablePlayerChatEvent.class, null, true, false));
         var snapshot = new NekoScriptCatalogSnapshot(List.of(ScriptType.SERVER), List.of(), List.of(tick.event(), chat.event(),
                 EventCatalogEntry.ofScriptEvent("CustomEvents", "changed", ScriptType.SERVER)), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of(), List.of(),
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of(),
                 List.of(), List.of(), List.of(binding, pluginBinding), List.of(event, tick, chat));
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("com.tkisor.nekojs.api"), List.of(), List.of(), List.of(), 1, "SMART"));
@@ -63,8 +63,6 @@ class ApiModuleProbeDeclarationTest {
                 .anyMatch(facet -> facet.equals("payload.read:player:" + StablePlayer.class.getName())));
         assertTrue(baseline.exports().containsKey("SERVER:nekojs/plugins/events/api/stable:ID"));
         assertFalse(baseline.exports().containsKey("SERVER:nekojs:event/stable:ID"));
-        assertTrue(LegacySurfaceAdapter.convert(snapshot).stream().anyMatch(symbol ->
-                symbol.id().value().equals("module:nekojs/plugins/events/api/stable:ID")));
         assertTrue(baseline.exports().get("SERVER:nekojs/api/stable:ID").facets().stream()
                 .anyMatch(facet -> facet.startsWith("call:resource(")));
         String server = files.get("@side-only/server/bindings/api-modules.d.ts");
@@ -75,8 +73,6 @@ class ApiModuleProbeDeclarationTest {
         String globals = files.getOrDefault("@side-only/server/events/index.d.ts", "");
         assertFalse(globals.contains("ServerEvents"), globals);
         assertTrue(globals.contains("CustomEvents"), globals);
-        assertFalse(LegacySurfaceAdapter.convert(snapshot).stream().anyMatch(symbol ->
-                symbol.id().kind().equals("event") && symbol.id().qualifiedName().startsWith("ServerEvents.")));
         assertFalse(files.getOrDefault("@side-only/client/bindings/api-modules.d.ts", "").contains("export const ID:"));
         for (var file : files.entrySet()) {
             Path target = output.resolve(file.getKey());

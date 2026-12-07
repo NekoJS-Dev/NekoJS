@@ -82,7 +82,7 @@ class PostEffectDeclarationParityTest {
                 List.of(event),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(),
-                new TypeOutputLayout(Path.of("types"), Path.of("snippets")), Map.of(), List.of(),
+                new TypeOutputLayout(Path.of("types"), Path.of("snippets")), Map.of(),
                 List.of(), List.of(), List.of(),
                 List.of(new com.tkisor.nekojs.api.catalog.ModuleEventCatalogEntry(
                         "nekojs:event/versioned", "nekojs",

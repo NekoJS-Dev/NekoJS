@@ -140,7 +140,7 @@ class BeanAliasExclusionTest {
                                         List<TypeDecl> ir, Path directory) {
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), null, Map.of(), List.of(), exclusions);
+                List.of(), null, Map.of(), exclusions);
         var paths = NekoJSPaths.fromGameDir(directory);
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(), List.of(), List.of(), List.of(), 5, "FULL"));

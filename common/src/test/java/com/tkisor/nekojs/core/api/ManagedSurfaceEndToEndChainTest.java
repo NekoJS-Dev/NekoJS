@@ -1,15 +1,8 @@
 package com.tkisor.nekojs.core.api;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.core.api.ApiSurfaceTestSupport;
-import com.tkisor.nekojs.api.contract.VerifiedApiContract;
-import com.tkisor.nekojs.api.surface.ApiEnvironmentSnapshot;
 import com.tkisor.nekojs.api.surface.ApiManifest;
-import com.tkisor.nekojs.api.surface.ApiRuntimeVersions;
-import com.tkisor.nekojs.api.surface.EnvironmentKey;
-import com.tkisor.nekojs.api.surface.LoaderVersion;
-import com.tkisor.nekojs.api.surface.RuntimeDist;
-import com.tkisor.nekojs.api.surface.ScriptTypeId;
+import com.tkisor.nekojs.api.surface.ApiSymbol;
 import com.tkisor.nekojs.core.NekoSharedHostAccess;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.fs.ClassFilter;
@@ -81,9 +74,9 @@ class ManagedSurfaceEndToEndChainTest {
     @Test
     @Tag("nbt-smoke")
     void scriptCallTraversesContractManifestDeclarationChain() {
-        // ---- Step 1: NormativeApiContract reflection, the single normative source ----
-        VerifiedApiContract contract = CoreManagedApiBootstrap.buildContract(CODE_SOURCE);
-        Set<String> contractIds = contract.contract().symbols().stream()
+        // ---- Step 1: Core API reflection, the single normative source ----
+        List<ApiSymbol> coreSymbols = CoreManagedApiBootstrap.buildContractSymbols();
+        Set<String> contractIds = coreSymbols.stream()
                 .map(s -> s.id().value()).collect(Collectors.toSet());
         assertTrue(contractIds.contains("global:ID"), "contract must promise global:ID");
         assertTrue(contractIds.contains("member:ID.of"), "contract must promise member:ID.of");
@@ -100,7 +93,7 @@ class ManagedSurfaceEndToEndChainTest {
         CoreManagedApiBootstrap.CoreManagedApi core = CoreManagedApiBootstrap.load(
                 new FixturePlatform(gameDir), CODE_SOURCE);
         FrozenApiRegistry registry = JsApiSurfaceResolver.resolve(
-                ApiSurfaceTestSupport.serverEnvironment(), core.contracts(), List.of(core.contributions()), List.of());
+                ApiSurfaceTestSupport.serverEnvironment(), core.symbols(), core.contributions(), List.of());
         ApiManifest manifest = ApiManifestGenerator.generate(
                 ApiRuntimeVersionReader.read(), "test", "1.21.1",
                 registry.environmentSnapshot().surfaceSnapshot());

@@ -1,17 +1,9 @@
 package com.tkisor.nekojs.api.surface;
 
-import com.tkisor.nekojs.api.capability.CapabilityDefinition;
-import com.tkisor.nekojs.api.capability.CapabilityImplementationMode;
-import com.tkisor.nekojs.api.capability.ProviderPolicy;
-import com.tkisor.nekojs.api.contract.ApiContractIdentity;
-import com.tkisor.nekojs.api.contract.ApiContractKind;
-import com.tkisor.nekojs.api.module.*;
 import com.tkisor.nekojs.api.plugin.PluginIdentity;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.net.URI;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -62,133 +54,9 @@ class ApiDescriptorModelTest {
     }
 
     @Test
-    void loaderVersionRangeExact() {
-        LoaderVersion v = LoaderVersion.parse("26.1.2.36-beta");
-        LoaderVersionRange range = LoaderVersionRange.exact(v);
-        assertTrue(range.matches(v));
-        assertFalse(range.matches(LoaderVersion.parse("26.1.2.37-beta")));
-    }
-
-    @Test
-    void loaderVersionRangeMinMax() {
-        LoaderVersionRange range = LoaderVersionRange.range(
-                LoaderVersion.parse("26.1.0.0"),
-                LoaderVersion.parse("26.3.0.0"));
-        assertTrue(range.matches(LoaderVersion.parse("26.2.0.7-beta")));
-        assertFalse(range.matches(LoaderVersion.parse("26.3.0.0")));
-        assertFalse(range.matches(LoaderVersion.parse("26.0.9.9")));
-    }
-
-    @Test
-    void environmentScopeMatchesKey() {
-        EnvironmentScope scope = new EnvironmentScope(
-                null,
-                RuntimeDist.DEDICATED_SERVER,
-                Set.of(),
-                Set.of("neoforge"),
-                LoaderVersionRange.range(
-                        LoaderVersion.parse("26.0.0"),
-                        LoaderVersion.parse("27.0.0")),
-                null
-        );
-        EnvironmentKey key = new EnvironmentKey(
-                null,
-                RuntimeDist.DEDICATED_SERVER,
-                "neoforge",
-                "26.2.0.7-beta",
-                LoaderVersion.parse("26.2.0.7-beta"),
-                "1.21.1",
-                Map.of()
-        );
-        assertTrue(scope.matches(key));
-    }
-
-    @Test
-    void environmentScopeRejectsMismatchedDist() {
-        EnvironmentScope scope = new EnvironmentScope(
-                null,
-                RuntimeDist.CLIENT,
-                Set.of(),
-                Set.of("neoforge"),
-                null,
-                null
-        );
-        EnvironmentKey key = new EnvironmentKey(
-                null,
-                RuntimeDist.DEDICATED_SERVER,
-                "neoforge",
-                "26.2.0.7-beta",
-                LoaderVersion.parse("26.2.0.7-beta"),
-                "1.21.1",
-                Map.of()
-        );
-        assertFalse(scope.matches(key));
-    }
-
-    @Test
-    void moduleDescriptorTierDiscrimination() {
-        ApiContractIdentity contract = new ApiContractIdentity(
-                "nekojs", ApiContractKind.PORTABLE, "nekojs:api", ApiVersion.parse("0.0.0"));
-
-        // FEATURE must have contractVersion
-        assertDoesNotThrow(() -> new ApiModuleDescriptor(
-                "test-feature", ApiTier.FEATURE, ApiVersion.parse("0.0.0"), 0, contract, List.of()));
-
-        // VERSION must have positive moduleRevision
-        assertDoesNotThrow(() -> new ApiModuleDescriptor(
-                "test-version", ApiTier.VERSION, null, 1, null, List.of()));
-
-        // VERSION with zero revision is invalid
-        assertThrows(IllegalArgumentException.class, () -> new ApiModuleDescriptor(
-                "test-version-bad", ApiTier.VERSION, null, 0, null, List.of()));
-    }
-
-    @Test
-    void moduleDescriptorFeatureRequiresContractVersion() {
-        assertThrows(IllegalArgumentException.class, () -> new ApiModuleDescriptor(
-                "test-feature", ApiTier.FEATURE, null, 0, null, List.of()));
-    }
-
-    @Test
-    void inactiveReasonHasFiveValues() {
-        assertEquals(5, InactiveReason.values().length);
-        assertNotNull(InactiveReason.SCOPE_MISMATCH);
-        assertNotNull(InactiveReason.CAPABILITY_UNAVAILABLE);
-        assertNotNull(InactiveReason.MISSING_MODULE_DEPENDENCY);
-        assertNotNull(InactiveReason.DEPENDENCY_INACTIVE);
-        assertNotNull(InactiveReason.MODULE_VERSION_MISMATCH);
-    }
-
-    @Test
-    void capabilityDefinitionCreation() {
-        CapabilityDefinition def = new CapabilityDefinition(
-                "js-engine",
-                ApiVersion.parse("1.0.0"),
-                CapabilityImplementationMode.SINGLE,
-                ProviderPolicy.CORE_ONLY,
-                Set.of(),
-                null,
-                Set.of(),
-                Set.of("graaljs"));
-        assertEquals("js-engine", def.name());
-        assertEquals(CapabilityImplementationMode.SINGLE, def.mode());
-        assertEquals(Set.of("graaljs"), def.providerHints());
-    }
-
-    @Test
-    void contractKindHasFiveValues() {
-        assertEquals(5, ApiContractKind.values().length);
-        assertNotNull(ApiContractKind.PORTABLE);
-        assertNotNull(ApiContractKind.FEATURE);
-        assertNotNull(ApiContractKind.PLATFORM);
-        assertNotNull(ApiContractKind.ADDON);
-        assertNotNull(ApiContractKind.SPI);
-    }
-
-    @Test
     void pluginIdentityEquality() {
-        PluginIdentity id1 = new PluginIdentity("nekojs", "core", java.net.URI.create("test:///core.jar"));
-        PluginIdentity id2 = new PluginIdentity("nekojs", "core", java.net.URI.create("test:///core.jar"));
+        PluginIdentity id1 = new PluginIdentity("nekojs", "core", URI.create("test:///core.jar"));
+        PluginIdentity id2 = new PluginIdentity("nekojs", "core", URI.create("test:///core.jar"));
         assertEquals(id1, id2);
         assertEquals(id1.hashCode(), id2.hashCode());
     }

@@ -149,7 +149,7 @@ class TypeScriptProbeBackendEditorConfigTest {
     private static NekoScriptCatalogSnapshot emptySnapshot() {
         return new NekoScriptCatalogSnapshot(
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, java.util.Map.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, java.util.Map.of());
     }
 
     /** Recording contributor: captures every merge call and never touches disk. */

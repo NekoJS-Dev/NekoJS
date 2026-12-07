@@ -122,7 +122,7 @@ class TypeScriptAuthoringIndexTest {
                 BindingCatalogEntry.of("Static", ScriptType.CLIENT, Surface.class, true));
         var snapshot = new NekoScriptCatalogSnapshot(List.of(ScriptType.CLIENT, ScriptType.SERVER), bindings,
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(Surface.class.getPackageName()), List.of(), List.of(), List.of(), 1, "SMART"));
         var context = new ProbeContext.Of(snapshot, List.of(Surface.class), config, NekoJSPaths.fromGameDir(game),

@@ -28,10 +28,9 @@ class CoreManagedApiBootstrapTest {
         CoreManagedApiBootstrap.CoreManagedApi core = CoreManagedApiBootstrap.load(
                 new EmptyPlatform(), URI.create("test:///core.jar"));
 
-        assertEquals(ApiVersion.parse("0.12.0"),
-                core.contracts().requirePortable("nekojs-core").identity().version());
+        assertEquals(ApiVersion.parse("0.12.0"), ApiRuntimeVersionReader.read().apiVersion());
         assertEquals("nekojs-core", core.contributions().owner().ownerId());
-        assertEquals(111, core.contributions().symbolContributions().size());
+        assertEquals(109, core.contributions().symbolContributions().size());
         assertEquals(7, core.globalImplementations().size());
         assertNotNull(core.globalImplementations().get(CoreManagedApiBootstrap.ID_GLOBAL));
         assertNotNull(core.globalImplementations().get(CoreManagedApiBootstrap.PLATFORM_GLOBAL));
@@ -50,22 +49,22 @@ class CoreManagedApiBootstrapTest {
                 "ID", ApiSymbolId.parse("global:legacy-ID"));
 
         assertThrows(ApiResolutionException.class, () -> JsApiSurfaceResolver.resolve(
-                ApiSurfaceTestSupport.serverEnvironment(), core.contracts(), List.of(core.contributions()), List.of(legacyId)));
+                ApiSurfaceTestSupport.serverEnvironment(), core.symbols(), core.contributions(), List.of(legacyId)));
 
         LegacyGlobalReservation legacyText = new LegacyGlobalReservation(
                 "Text", ApiSymbolId.parse("global:legacy-Text"));
         assertThrows(ApiResolutionException.class, () -> JsApiSurfaceResolver.resolve(
-                ApiSurfaceTestSupport.serverEnvironment(), core.contracts(), List.of(core.contributions()), List.of(legacyText)));
+                ApiSurfaceTestSupport.serverEnvironment(), core.symbols(), core.contributions(), List.of(legacyText)));
 
         LegacyGlobalReservation legacyJsonIo = new LegacyGlobalReservation(
                 "JsonIO", ApiSymbolId.parse("global:legacy-JsonIO"));
         assertThrows(ApiResolutionException.class, () -> JsApiSurfaceResolver.resolve(
-                ApiSurfaceTestSupport.serverEnvironment(), core.contracts(), List.of(core.contributions()), List.of(legacyJsonIo)));
+                ApiSurfaceTestSupport.serverEnvironment(), core.symbols(), core.contributions(), List.of(legacyJsonIo)));
 
         LegacyGlobalReservation legacyNbt = new LegacyGlobalReservation(
                 "NBT", ApiSymbolId.parse("global:legacy-NBT"));
         assertThrows(ApiResolutionException.class, () -> JsApiSurfaceResolver.resolve(
-                ApiSurfaceTestSupport.serverEnvironment(), core.contracts(), List.of(core.contributions()), List.of(legacyNbt)));
+                ApiSurfaceTestSupport.serverEnvironment(), core.symbols(), core.contributions(), List.of(legacyNbt)));
     }
 
 

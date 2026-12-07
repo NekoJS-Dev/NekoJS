@@ -177,7 +177,7 @@ class ProbeStreamCaptureReturnTest {
         TestPlatformInit.ensureInitialized();
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), authored, List.of(), List.of(), List.of(),
-                null, Map.of(), List.of(), List.of());
+                null, Map.of(), List.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(ProbeStreamCaptureReturnTest.class.getPackageName()), List.of(), List.of("java.time"), List.of(), 1, "SMART"));
         List<Class<?>> classes = new java.util.ArrayList<>(List.of(Parent.class, NarrowParent.class, Implementation.class,

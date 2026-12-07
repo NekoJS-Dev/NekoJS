@@ -1,59 +1,33 @@
 package com.tkisor.nekojs.core.api;
 
-import com.tkisor.nekojs.api.contract.ApiContractIdentity;
-import com.tkisor.nekojs.api.contract.ApiContractKind;
-import com.tkisor.nekojs.api.contract.VerifiedApiContract;
-import com.tkisor.nekojs.api.contract.VerifiedContractSet;
 import com.tkisor.nekojs.api.surface.ApiSymbol;
-import com.tkisor.nekojs.api.surface.ApiSymbolId;
 import com.tkisor.nekojs.api.surface.ApiTypeRef;
 import org.junit.jupiter.api.Test;
 
-import java.net.URI;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Checks the contract symbols that {@link CoreManagedApiBootstrap#buildContract(URI)}
- * produces by reflection.
- *
- * <p>Assertions cover the key symbols of every domain, name consistency (contract names
- * vs class-name overrides), and that type references resolve.
- */
+/// Checks the core API symbols that [CoreManagedApiBootstrap#buildContractSymbols()] produces by
+/// reflection.
 class CoreContractReflectionTest {
 
-    private static final URI TEST_CODE_SOURCE = URI.create("file:///test-nekojs.jar");
-
-    private static VerifiedApiContract buildContract() {
-        return CoreManagedApiBootstrap.buildContract(TEST_CODE_SOURCE);
+    private static List<ApiSymbol> buildSymbols() {
+        return CoreManagedApiBootstrap.buildContractSymbols();
     }
 
     private static Set<String> symbolIds() {
-        return buildContract().contract().symbols().stream()
+        return buildSymbols().stream()
                 .map(s -> s.id().value())
                 .collect(Collectors.toSet());
     }
 
     @Test
-    void contractIdentityIsPortableCore() {
-        VerifiedApiContract contract = buildContract();
-        ApiContractIdentity id = contract.identity();
-        assertEquals("nekojs-core", id.owner());
-        assertEquals(ApiContractKind.PORTABLE, id.kind());
-        assertEquals("portable-core", id.contractId());
+    void runtimeApiVersionIsPresent() {
         // version comes from api-runtime.properties, not a hardcoded value
-        assertNotNull(id.version());
-    }
-
-    @Test
-    void contractHasNoEventsOrModules() {
-        var contract = buildContract().contract();
-        // events are reflected at runtime by EventContractReflector; the contract does not carry them
-        assertTrue(contract.events().isEmpty(), "events should be empty in static contract");
-        assertTrue(contract.modules().isEmpty(), "PORTABLE contract has no modules");
+        assertNotNull(ApiRuntimeVersionReader.read().apiVersion());
     }
 
     @Test
@@ -180,22 +154,13 @@ class CoreContractReflectionTest {
 
     @Test
     void symbolCountReasonable() {
-        // The original JSON lists 110 symbols; reflection must produce at least 110. Extra symbols are
-        // fine, for example the label, marks and ended members that PerfTimerValue adds.
-        int count = buildContract().contract().symbols().size();
-        assertTrue(count >= 110, "reflected symbol count should be >= 110 (original JSON), got " + count);
-    }
-
-    @Test
-    void contractSetWrapsIntoVerifiedContractSet() {
-        VerifiedApiContract contract = buildContract();
-        VerifiedContractSet set = VerifiedContractSet.of(contract);
-        assertEquals(1, set.all().size());
-        assertSame(contract, set.all().getFirst());
+        // The original baseline listed 110 symbols; reflection must produce at least 110.
+        int count = buildSymbols().size();
+        assertTrue(count >= 110, "reflected symbol count should be >= 110, got " + count);
     }
 
     private ApiSymbol findSymbol(String id) {
-        return buildContract().contract().symbols().stream()
+        return buildSymbols().stream()
                 .filter(s -> s.id().value().equals(id))
                 .findFirst()
                 .orElse(null);

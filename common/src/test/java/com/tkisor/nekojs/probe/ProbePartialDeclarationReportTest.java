@@ -147,7 +147,7 @@ class ProbePartialDeclarationReportTest {
     private static ProbeContext context(Path directory, String language, List<Class<?>> roots, List<TypeDecl> ir,
                                         List<ClassDeclarationCatalogEntry> replacements) {
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), replacements, List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), replacements, List.of(), List.of(), List.of(), null, Map.of());
         NekoJSPaths paths = NekoJSPaths.fromGameDir(directory);
         return new ProbeContext.Of(snapshot, roots, ProbeConfig.defaultConfig(), paths, language,
                 directory.resolve(".neko_probe").resolve(language), ir);

@@ -1,7 +1,6 @@
 package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
-import com.tkisor.nekojs.api.contract.VerifiedContractSet;
 import com.tkisor.nekojs.api.plugin.NekoExtensionHandle;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
@@ -152,8 +151,7 @@ class NekoPluginBootstrapV2Test {
         IllegalArgumentException ownedError = assertThrows(IllegalArgumentException.class,
                 () -> NekoPluginBootstrap.bootstrapOwned(
                         List.of(ownedFirst, ownedSecond),
-                        new ScriptPropertyRegistry.Impl(),
-                        VerifiedContractSet.of()));
+                        new ScriptPropertyRegistry.Impl()));
         assertTrue(ownedError.getMessage().contains("addon-beta"),
                 "Expected conflicting owner id in error message: " + ownedError.getMessage());
         assertFalse(ownedError.getMessage().contains("from 'plugin'"),

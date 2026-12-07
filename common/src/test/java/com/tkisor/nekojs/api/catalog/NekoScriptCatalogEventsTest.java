@@ -136,7 +136,6 @@ class NekoScriptCatalogEventsTest {
                 snapshot.moduleEvents().stream().map(ModuleEventCatalogEntry::moduleId).collect(java.util.stream.Collectors.toSet()));
         assertTrue(snapshot.moduleEvents().stream().allMatch(entry -> entry.event().name().equals("changed")));
         assertTrue(snapshot.bindings().isEmpty());
-        assertTrue(snapshot.legacySurface().stream().noneMatch(symbol -> symbol.id().kind().equals("event")));
         var addonEntry = snapshot.moduleEvents().stream().filter(entry -> entry.owner().equals("addon")).findFirst().orElseThrow();
         assertEquals(Integer.class, addonEntry.event().eventType());
     }

@@ -2,14 +2,13 @@ package com.tkisor.nekojs.api.surface;
 
 import java.util.Objects;
 
+/// Frozen snapshot pairing an [EnvironmentKey] with its resolved [ApiSurfaceSnapshot].
 public record ApiEnvironmentSnapshot(
         EnvironmentKey environmentKey,
-        ApiSurfaceSnapshot surfaceSnapshot,
-        ApiContractHashes contractHashes
+        ApiSurfaceSnapshot surfaceSnapshot
 ) {
     public ApiEnvironmentSnapshot {
         Objects.requireNonNull(environmentKey, "environmentKey");
         Objects.requireNonNull(surfaceSnapshot, "surfaceSnapshot");
-        Objects.requireNonNull(contractHashes, "contractHashes");
     }
 }

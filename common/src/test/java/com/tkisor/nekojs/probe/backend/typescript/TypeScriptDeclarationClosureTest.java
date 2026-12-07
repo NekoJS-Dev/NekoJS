@@ -98,7 +98,7 @@ class TypeScriptDeclarationClosureTest {
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(com.tkisor.nekojs.api.catalog.EventCatalogEntry.of(
                 "ClosureEvents", "visit", ScriptType.SERVER, Root.class, DispatchKey.class, false, true)),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("unrelated.primary"), List.of(), List.of(), List.of(), 1, "SMART"));
         assertTrue(ProbeCoordinator.collectClasses(snapshot, config).isEmpty());
@@ -141,7 +141,7 @@ class TypeScriptDeclarationClosureTest {
                 "ExternalEvents", "visit", ScriptType.SERVER, othermod.events.EventTypes.Payload.class,
                 othermod.events.EventTypes.Key.class, false, true)),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), null, Map.of());
         for (boolean excluded : List.of(false, true)) {
             var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                     List.of("unrelated.primary"), List.of(),
@@ -203,7 +203,7 @@ class TypeScriptDeclarationClosureTest {
                 com.tkisor.nekojs.api.catalog.EventCatalogEntry.of("ExternalEvents", "custom", ScriptType.SERVER,
                         null, othermod.events.EventTypes.Key.class, false, true)),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("unrelated.primary"), List.of(), List.of(othermod.events.EventTypes.Key.class.getName()),
                 List.of(), 1, "SMART"));
@@ -285,7 +285,7 @@ class TypeScriptDeclarationClosureTest {
         var snapshot = new NekoScriptCatalogSnapshot(List.of(),
                 List.of(BindingCatalogEntry.of("Root", ScriptType.SERVER, Root.class, false)),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), replacements,
-                List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(Root.class.getPackageName()), List.of(), excludes, List.of(), 1, "SMART"));
         var paths = NekoJSPaths.fromGameDir(temp);

@@ -268,7 +268,7 @@ class ProbeScriptTypeViewTest {
         return new NekoScriptCatalogSnapshot(List.of(ScriptType.SERVER),
                 List.of(BindingCatalogEntry.of("VillagerTrades", ScriptType.SERVER, host, false)),
                 events, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), null, Map.of());
     }
 
     /** Signature fixture: native direct descriptors and explicitly public containers, without another owner. */

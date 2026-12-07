@@ -6,7 +6,6 @@ import com.tkisor.nekojs.api.data.JSTypeAdapterRegistry;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
 import com.tkisor.nekojs.api.preflight.ScriptPreflightRegistry;
 import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
-import com.tkisor.nekojs.api.surface.ApiContributionRegistry;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.fs.JSConfigModel;
 import com.tkisor.nekojs.core.module.NodeModuleRegister;
@@ -49,7 +48,7 @@ import java.util.Set;
 ///   channel accumulator during bootstrap; same-name conflicts are resolved by that channel's
 ///   accumulator rules (e.g., event groups merge disjoint event names and reject duplicate events).
 /// - **Callback side (direct-call):** triggered directly by the platform when an event occurs
-///   (similar to `registerApiSurface`, not a collection-based extension point); overrides take
+///   (not a collection-based extension point); overrides take
 ///   effect immediately without registration.
 ///
 /// Relationship with script-side capabilities (can be used together; plugin priority may be higher
@@ -145,10 +144,6 @@ public interface NekoJSPlugin {
      * can be used to specify which backends to run.
      */
     default void registerProbeBackends(ProbeBackendRegistry registry) {
-    }
-
-    /** Registers API surface contributions (surface metadata for script-visible Java types/symbols; direct-call, not a collection-based extension point). */
-    default void registerApiSurface(ApiContributionRegistry registry) {
     }
 
     // ---- Recipes ----

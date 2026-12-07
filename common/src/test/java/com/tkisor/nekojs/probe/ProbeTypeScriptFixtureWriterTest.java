@@ -52,10 +52,6 @@ class ProbeTypeScriptFixtureWriterTest {
                 Map.of());
     }
 
-    private static ApiContractHashes emptyContractHashes() {
-        return new ApiContractHashes("0.0.0", "sha256:" + "0".repeat(64), Map.of());
-    }
-
     @Test
     void generatedDeclarationMatchesGolden() throws IOException {
         // Build fixture surface with overloaded globals and callback payload
@@ -88,12 +84,9 @@ class ProbeTypeScriptFixtureWriterTest {
 
         ApiSurfaceSnapshot surface = new ApiSurfaceSnapshot(
                 List.of(overloaded, withCallback, stable),
-                Set.of(),
-                List.of(),
-                List.of(),
                 serverEnv());
 
-        ApiEnvironmentSnapshot env = new ApiEnvironmentSnapshot(serverEnv(), surface, emptyContractHashes());
+        ApiEnvironmentSnapshot env = new ApiEnvironmentSnapshot(serverEnv(), surface);
         Map<ScriptType, ApiEnvironmentSnapshot> managedApis = Map.of(ScriptType.SERVER, env);
 
         String actual = generator.generate(managedApis, ScriptType.SERVER);

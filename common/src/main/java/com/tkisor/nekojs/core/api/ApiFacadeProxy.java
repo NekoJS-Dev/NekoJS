@@ -30,7 +30,6 @@ public final class ApiFacadeProxy implements ProxyObject, ProxyIterable {
     private final Set<String> memberNames;
     private final Map<String, ApiSymbol> memberSymbols;
     private final ApiValueMarshaller marshaller;
-    private final boolean nativeReturn;
     private final ApiGuestErrorFactory guestErrorFactory;
 
     /**
@@ -49,7 +48,6 @@ public final class ApiFacadeProxy implements ProxyObject, ProxyIterable {
             Set<String> memberNames,
             Map<String, ApiSymbol> memberSymbols,
             ApiValueMarshaller marshaller,
-            boolean nativeReturn,
             ApiGuestErrorFactory guestErrorFactory) {
         this.runtimeView = Objects.requireNonNull(runtimeView, "runtimeView");
         this.typeId = Objects.requireNonNull(typeId, "typeId");
@@ -57,12 +55,11 @@ public final class ApiFacadeProxy implements ProxyObject, ProxyIterable {
         this.memberNames = Set.copyOf(memberNames);
         this.memberSymbols = Map.copyOf(memberSymbols);
         this.marshaller = Objects.requireNonNull(marshaller, "marshaller");
-        this.nativeReturn = nativeReturn;
         this.guestErrorFactory = guestErrorFactory;
     }
 
     public static ApiFacadeProxy global(ApiRuntimeView runtimeView, ApiSymbolId typeId, Object implementation) {
-        return of(runtimeView, typeId, implementation, false, null);
+        return of(runtimeView, typeId, implementation, null);
     }
 
     public static ApiFacadeProxy global(
@@ -70,22 +67,17 @@ public final class ApiFacadeProxy implements ProxyObject, ProxyIterable {
             ApiSymbolId typeId,
             Object implementation,
             ApiGuestErrorFactory guestErrorFactory) {
-        return of(runtimeView, typeId, implementation, false, Objects.requireNonNull(guestErrorFactory, "guestErrorFactory"));
+        return of(runtimeView, typeId, implementation, Objects.requireNonNull(guestErrorFactory, "guestErrorFactory"));
     }
 
     public static ApiFacadeProxy value(ApiRuntimeView runtimeView, ApiSymbolId typeId, Object implementation) {
-        return of(runtimeView, typeId, implementation, false, null);
-    }
-
-    public static ApiFacadeProxy withNativeReturn(ApiRuntimeView runtimeView, ApiSymbolId typeId, Object implementation) {
-        return of(runtimeView, typeId, implementation, true, null);
+        return of(runtimeView, typeId, implementation, null);
     }
 
     private static ApiFacadeProxy of(
             ApiRuntimeView runtimeView,
             ApiSymbolId typeId,
             Object implementation,
-            boolean nativeReturn,
             ApiGuestErrorFactory guestErrorFactory) {
         Objects.requireNonNull(runtimeView, "runtimeView");
         Objects.requireNonNull(typeId, "typeId");
@@ -100,7 +92,7 @@ public final class ApiFacadeProxy implements ProxyObject, ProxyIterable {
         ApiValueMarshaller marshaller = new ApiValueMarshaller(runtimeView, guestErrorFactory);
 
         return new ApiFacadeProxy(
-                runtimeView, typeId, implementation, memberNames, memberSymbols, marshaller, nativeReturn,
+                runtimeView, typeId, implementation, memberNames, memberSymbols, marshaller,
                 guestErrorFactory);
     }
 
@@ -180,7 +172,7 @@ public final class ApiFacadeProxy implements ProxyObject, ProxyIterable {
                 String memberId = symbol.id().value();
                 List<Object> marshalledArgs = marshaller.marshalArguments(signature, rawArgs, memberId);
                 Object rawReturn = runtimeView.invoke(symbol.id(), signatureKey, implementation, marshalledArgs);
-                return marshaller.marshalReturn(rawReturn, signature.returnType(), nativeReturn, memberId);
+                return marshaller.marshalReturn(rawReturn, signature.returnType(), false, memberId);
             } catch (ApiInvocationException e) {
                 ApiRuntimeException normalized = normalize(e, symbol.id());
                 if (guestErrorFactory != null) {
@@ -205,7 +197,7 @@ public final class ApiFacadeProxy implements ProxyObject, ProxyIterable {
             ApiSymbolId typeId,
             Object implementation,
             ApiGuestErrorFactory guestErrorFactory) {
-        return of(runtimeView, typeId, implementation, false, guestErrorFactory);
+        return of(runtimeView, typeId, implementation, guestErrorFactory);
     }
 
     private ApiRuntimeException normalize(ApiInvocationException error, ApiSymbolId memberId) {

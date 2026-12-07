@@ -31,7 +31,7 @@ class ProbeGlobalCollectionAliasImportsTest {
     @Test void ordinaryBackendModulesImportTheCanonicalCollectionAliasesTheyActuallyUse(@TempDir Path temp) {
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, Map.of(), List.of());
+                null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(Api.class.getName()), List.of(), List.of(), List.of(), 1, "SMART"));
         var context = new ProbeContext.Of(snapshot, List.of(Api.class), config, NekoJSPaths.fromGameDir(temp),

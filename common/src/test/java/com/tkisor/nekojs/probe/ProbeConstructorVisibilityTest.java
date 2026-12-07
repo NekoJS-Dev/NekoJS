@@ -62,7 +62,7 @@ class ProbeConstructorVisibilityTest {
         var snapshot = new NekoScriptCatalogSnapshot(List.of(),
                 List.of(BindingCatalogEntry.of("LifecycleEvent", ScriptType.SERVER, LifecycleEvent.class, false)),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("com.tkisor.nekojs", "java.lang"), List.of(), List.of(), List.of(), 1, "SMART"));
 

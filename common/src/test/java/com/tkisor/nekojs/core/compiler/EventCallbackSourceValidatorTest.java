@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.core.compiler;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.contract.NormativeApiContract;
+import com.tkisor.nekojs.api.event.ContractEvent;
 import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.EventSchemaRegistry;
@@ -113,16 +113,16 @@ class EventCallbackSourceValidatorTest {
         }
     }
 
-    /** Builds ContractEvent values for the contract tests. */
-    private static NormativeApiContract.ContractEvent contractEvent(String group, String name, String... fields) {
-        List<NormativeApiContract.ContractEventField> payload = new ArrayList<>();
+    /// Builds [ContractEvent] values for the contract tests.
+    private static ContractEvent contractEvent(String group, String name, String... fields) {
+        List<ContractEvent.ContractEventField> payload = new ArrayList<>();
         for (String field : fields) {
-            payload.add(new NormativeApiContract.ContractEventField(
-                    field, NormativeApiContract.FieldKind.NATIVE, null, null));
+            payload.add(new ContractEvent.ContractEventField(
+                    field, ContractEvent.FieldKind.NATIVE, null, null));
         }
-        return new NormativeApiContract.ContractEvent(
-                group, name, NormativeApiContract.EventTier.SERVER,
-                NormativeApiContract.Dispatch.PLAIN, null, null, payload, null);
+        return new ContractEvent(
+                group, name, ContractEvent.EventTier.SERVER,
+                ContractEvent.Dispatch.PLAIN, null, null, payload, null);
     }
 
     private final List<String> reported = new ArrayList<>();

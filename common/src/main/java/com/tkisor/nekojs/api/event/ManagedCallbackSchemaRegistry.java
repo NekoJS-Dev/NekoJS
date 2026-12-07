@@ -1,7 +1,6 @@
 package com.tkisor.nekojs.api.event;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.contract.NormativeApiContract;
 import com.tkisor.nekojs.api.surface.ApiParameter;
 import com.tkisor.nekojs.api.surface.ApiSignature;
 import com.tkisor.nekojs.api.surface.ApiSurfaceSnapshot;
@@ -67,21 +66,12 @@ public final class ManagedCallbackSchemaRegistry {
         SCHEMA = next;
     }
 
-    /**
-     * Injects events reflected at runtime (derived from {@code EventGroup} by {@code EventContractReflector})
-     * into the callback schema.
-     *
-     * <p>Keys map by {@code (group, eventName)}, which is what {@link EventCallbackSourceValidator}
-     * queries. The keys that the existing {@link #install(Map)} extracts from contract symbols are
-     * {@code (globalName, payloadTypeName)}, so they never match an event query and never hit an event
-     * callback. The member set holds the contract payload field names; for both PORTABLE and NATIVE
-     * these are the property names scripts can access.
-     *
-     * <p>Contract fields are a cross-platform promise: a contract field is still accepted when a
-     * platform event class lacks that member through a reflection gap. That is what makes the contract
-     * authoritative.
-     */
-    public static void installContractEvents(List<NormativeApiContract.ContractEvent> events) {
+    /// Injects events reflected at runtime (derived from [EventGroup] by `EventContractReflector`)
+    /// into the callback schema.
+    ///
+    /// Keys map by `(group, eventName)`, which is what `EventCallbackSourceValidator` queries.
+    /// The member set holds the contract payload field names visible on the script side.
+    public static void installContractEvents(List<ContractEvent> events) {
         if (events == null || events.isEmpty()) return;
         for (var event : events) {
             Map<String, CallbackSchema> group =

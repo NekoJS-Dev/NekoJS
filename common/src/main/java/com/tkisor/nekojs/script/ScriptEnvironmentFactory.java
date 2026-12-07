@@ -265,17 +265,13 @@ public final class ScriptEnvironmentFactory {
         ApiSurfaceSnapshot surface = snapshot.surfaceSnapshot();
         if (surface == null) return;
 
-        Map<String, com.tkisor.nekojs.api.surface.ApiSymbol> globals = new HashMap<>();
-        surface.symbols().forEach(s -> {
-            if (s.id().kind().equals("global")) {
-                globals.put(s.id().qualifiedName(), s);
-            }
-        });
+        Map<String, com.tkisor.nekojs.api.surface.ApiSymbol> globals =
+                view.symbolsByJsName(com.tkisor.nekojs.api.surface.ScriptTypeId.fromScriptType(scriptType));
 
         for (var entry : globals.entrySet()) {
             String name = entry.getKey();
             if (bindingSchema.containsKey(name)) continue;
-            ApiSymbolId globalId = new ApiSymbolId("global", name);
+            ApiSymbolId globalId = entry.getValue().id();
             Object impl = findImplementation(globalId);
             ApiFacadeProxy proxy = ApiFacadeProxy.global(view, globalId, impl, guestErrorFactory);
             bindings.putMember(name, proxy);

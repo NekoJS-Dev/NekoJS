@@ -87,7 +87,7 @@ class ProbeDeclarationCollectionTest {
                                                       List<ClassDeclarationCatalogEntry> declarations) {
         return new NekoScriptCatalogSnapshot(List.of(), bindings, List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), declarations, List.of(), List.of(),
-                List.of(), null, Map.of(), List.of());
+                List.of(), null, Map.of());
     }
 
     public static class Base<T> {}

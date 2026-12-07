@@ -83,7 +83,7 @@ class TypeScriptOwnerGenericTest {
             var snapshot = new NekoScriptCatalogSnapshot(List.of(),
                     List.of(BindingCatalogEntry.of("Root", ScriptType.SERVER, root, false)), List.of(), List.of(),
                     List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                    null, Map.of(), List.of());
+                    null, Map.of());
             var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                     List.of(getClass().getPackageName()), List.of(), List.of(), List.of(), 1, "SMART"));
             assertTrue(ProbeCoordinator.collectClasses(snapshot, config).contains(Bound.class));
@@ -108,7 +108,7 @@ class TypeScriptOwnerGenericTest {
                 Owner.Boundary.class, Owner.Boundary.Child.class, Shadow.class, Shadow.Member.class, Shadow.Member.Leaf.class);
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, Map.of(), List.of());
+                null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(getClass().getPackageName()), List.of(), List.of(), List.of(), 1, "SMART"));
         var context = new ProbeContext.Of(com.tkisor.nekojs.probe.ProbeEventFixtures.publishVersioned(snapshot), types, config, NekoJSPaths.fromGameDir(output),
@@ -187,7 +187,7 @@ class TypeScriptOwnerGenericTest {
                 ConversionPrecedence.HIGH, Optional.empty());
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(adapter),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, Map.of(), List.of());
+                null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(getClass().getPackageName()), List.of(), List.of(), List.of(), 1, "SMART"));
         var context = new ProbeContext.Of(snapshot, types, config, NekoJSPaths.fromGameDir(output),
@@ -233,7 +233,7 @@ class TypeScriptOwnerGenericTest {
                         "OwnerOutput", ManualDeclarationCatalogEntry.TypeReference.host(Owner.Inner.class)));
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(event), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(manual), List.of(), List.of(), List.of(), List.of(),
-                null, Map.of(), List.of());
+                null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("unrelated.primary"), List.of(), List.of(), List.of(), 1, "SMART"));
         var context = new ProbeContext.Of(com.tkisor.nekojs.probe.ProbeEventFixtures.publishVersioned(snapshot),

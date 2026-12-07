@@ -93,6 +93,6 @@ class ProbeWildcardCollectionTest {
         return new NekoScriptCatalogSnapshot(List.of(),
                 List.of(BindingCatalogEntry.of("Root", ScriptType.SERVER, root, false)),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), null, Map.of());
     }
 }

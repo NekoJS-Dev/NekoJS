@@ -169,35 +169,6 @@ class ApiSurfaceModelTest {
     }
 
     @Test
-    void apiVersionRangeExact() {
-        ApiVersionRange range = ApiVersionRange.exact(ApiVersion.parse("1.0.0"));
-        assertTrue(range.matches(ApiVersion.parse("1.0.0")));
-        assertFalse(range.matches(ApiVersion.parse("1.0.1")));
-    }
-
-    @Test
-    void apiVersionRangeMinMax() {
-        ApiVersionRange range = ApiVersionRange.range(
-                ApiVersion.parse("1.0.0"), ApiVersion.parse("2.0.0"));
-        assertTrue(range.matches(ApiVersion.parse("1.5.0")));
-        assertFalse(range.matches(ApiVersion.parse("2.0.0")));
-        assertFalse(range.matches(ApiVersion.parse("0.9.0")));
-    }
-
-    @Test
-    void apiTierHasExpectedValues() {
-        assertEquals(9, ApiTier.values().length);
-        assertNotNull(ApiTier.GLOBAL);
-        assertNotNull(ApiTier.MEMBER);
-        assertNotNull(ApiTier.MODULE_MEMBER);
-        assertNotNull(ApiTier.FEATURE);
-        assertNotNull(ApiTier.PLATFORM);
-        assertNotNull(ApiTier.ADDON);
-        assertNotNull(ApiTier.VERSION);
-        assertNotNull(ApiTier.UNSAFE_NATIVE);
-    }
-
-    @Test
     void apiSymbolRejectsNullId() {
         assertThrows(NullPointerException.class, () ->
                 new ApiSymbol(null, List.of()));

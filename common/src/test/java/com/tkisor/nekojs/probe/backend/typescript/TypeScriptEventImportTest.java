@@ -140,7 +140,7 @@ class TypeScriptEventImportTest {
                                         List<RegistryBuilderSurfaceEntry> builders) {
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), events, adapters,
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), builders, List.of(), List.of(),
-                null, Map.of(), List.of());
+                null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("unrelated.primary"), List.of(), List.of(), List.of(), 1, "SMART"));
         return new ProbeContext.Of(com.tkisor.nekojs.probe.ProbeEventFixtures.publishVersioned(snapshot), List.of(), config, NekoJSPaths.fromGameDir(output),

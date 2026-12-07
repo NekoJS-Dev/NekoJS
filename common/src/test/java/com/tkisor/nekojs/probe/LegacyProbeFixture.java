@@ -116,8 +116,6 @@ final class LegacyProbeFixture {
                 // Mod list: othermod registers nothing, yet it still belongs in the namespace union
                 List.of("othermod", "testcraft"),
                 new TypeOutputLayout(Path.of("probe-types"), Path.of("snippets")),
-                java.util.Map.of(),
-                java.util.List.of()
-        ));
+                java.util.Map.of()));
     }
 }

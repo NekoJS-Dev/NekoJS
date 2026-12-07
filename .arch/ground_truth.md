@@ -17,6 +17,8 @@
   - 来源：common/src/main/java/com/tkisor/nekojs/core/plugin/NekoBuiltinPointsPlugin.java · 日期：2026-11-30
 - [GT-09] Managed API contributions via registerApiSurface must match the owning plugin's verified contract and identity; NekoScriptCatalog is a read-only observation snapshot, not the normative contract. -> 架构约束：Validate symbol/type closure and legacy-global collisions in JsApiSurfaceResolver before freezing per-environment registries; never treat catalog snapshots as mutable runtime truth.
   - 来源：common/src/main/java/com/tkisor/nekojs/api/surface/ApiContributionRegistry.java · 日期：2026-11-30
+- [GT-14] Removed unused third-party registerApiSurface hook, dead api/capability/* provider resolver (keeping CapabilityStatus), dead api/module/*, dead api/contract/* (extracting live ContractEvent), empty FrozenApiRegistry.moduleExports, and LegacySurfaceAdapter; fixed JsApiSurfaceResolver to filter ApiContribution.scriptTypes per EnvironmentKey and prune orphaned global members. -> 架构约束：Managed API Surface is core-only (CoreManagedApiBootstrap -> JsApiSurfaceResolver -> FrozenApiRegistry -> ScriptEnvironmentFactory/Probe); third-party plugins publish modules via BindingRegistry/EventGroup (ApiModuleInstaller) and custom Java channels via NekoExtensionPoint.
+  - 来源：待办项 OI-08 · 日期：2026-12-07
 
 ## 作用域 · script_engine_sandbox
 

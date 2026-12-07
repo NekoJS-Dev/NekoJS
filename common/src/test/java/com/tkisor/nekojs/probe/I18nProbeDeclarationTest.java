@@ -29,7 +29,7 @@ class I18nProbeDeclarationTest {
         });
         var binding = BindingCatalogEntry.of("I18n", ScriptType.CLIENT, I18nFacade.class, false).withDoc(docs.getFirst());
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(binding), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("com.tkisor.nekojs.api.facade"), List.of(), List.of(), List.of(), 1, "SMART"));
         var context = new ProbeContext.Of(snapshot, List.of(I18nFacade.class), config, NekoJSPaths.fromGameDir(output),

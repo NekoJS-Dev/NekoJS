@@ -4,7 +4,6 @@ package com.tkisor.nekojs.bindings.event;
 
 import com.tkisor.nekojs.api.JSTypeAdapter;
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.catalog.LegacySurfaceAdapter;
 import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
 import com.tkisor.nekojs.api.catalog.NekoScriptCatalog;
 import com.tkisor.nekojs.api.catalog.NekoScriptCatalogSnapshot;
@@ -18,11 +17,11 @@ import com.tkisor.nekojs.api.plugin.IPluginRuntime;
 import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
 import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
 import com.tkisor.nekojs.api.surface.ApiRuntimeView;
-import com.tkisor.nekojs.api.surface.ApiSymbol;
 import com.tkisor.nekojs.api.surface.ApiSymbolId;
 import com.tkisor.nekojs.api.surface.EnvironmentKey;
 import com.tkisor.nekojs.bindings.static_access.NativeEventsJS;
 import com.tkisor.nekojs.core.NekoJSCorePlugin;
+import com.tkisor.nekojs.core.api.CoreManagedApiBootstrap;
 import com.tkisor.nekojs.core.plugin.TypeDocsRegister;
 import org.junit.jupiter.api.Test;
 
@@ -47,10 +46,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *       {@code close()}, which unregisters the previous round's native listeners) and exported
  *       under {@code nekojs/api/version} ({@link BindingExposure.Category#VERSION}); the
  *       SERVER/CLIENT binding sets and {@link BindingExposure.Category#STABLE} do not have it;</li>
- *   <li>catalog: the binding enters the {@code legacySurface} observation surface (the
- *       {@code global:} kind plus a placeholder signature, the legacy shadow semantics), it does
- *       not appear in the events catalog (it is not an event group), and it does not enter
- *       managedApis (the managed stable surface has no such symbol);</li>
+ *   <li>catalog: the binding stays in the STARTUP binding catalog, does not appear in the events
+ *       catalog (it is not an event group), and never enters the portable-core managed surface;</li>
  *   <li>declaration source: the
  *       {@code TypeDocCatalogEntry.binding(STARTUP, "NativeEvents", ...)} entry from
  *       {@code NekoJSCorePlugin.registerTypeDocs}.</li>
@@ -99,29 +96,23 @@ class NativeEventsLegacyTierCharacterizationTest {
     }
 
     @Test
-    void catalogExposureStaysLegacyObservationAndNeverEntersManagedStable() {
-        // Catalog collection: the STARTUP binding enters the legacy observation surface.
-        // LegacySurfaceAdapter is the legacy projection step of NekoScriptCatalog.snapshot.
-        // snapshot() itself needs a running FML loader and cannot run in a unit test, so the test
-        // drives the same adapter directly.
+    void catalogExposureStaysBindingOnlyAndNeverEntersManagedStable() {
+        RuntimeWithNativeEvents runtime = new RuntimeWithNativeEvents();
         NekoScriptCatalogSnapshot minimal = new NekoScriptCatalogSnapshot(
                 List.of(ScriptType.STARTUP),
-                NekoScriptCatalog.bindings(new RuntimeWithNativeEvents(), ScriptType.STARTUP),
-                NekoScriptCatalog.events(new RuntimeWithNativeEvents()),
+                NekoScriptCatalog.bindings(runtime, ScriptType.STARTUP),
+                NekoScriptCatalog.events(runtime),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), null, Map.of(), List.of());
-        List<ApiSymbol> legacySurface = LegacySurfaceAdapter.convert(minimal);
+                List.of(), List.of(), List.of(), null, Map.of());
 
-        assertTrue(legacySurface.stream()
-                        .map(ApiSymbol::id)
-                        .anyMatch(id -> id.equals(ApiSymbolId.parse("global:NativeEvents"))),
-                "NativeEvents is observable in the legacy surface (global: observation kind)");
+        assertTrue(minimal.bindings().stream()
+                        .anyMatch(entry -> "NativeEvents".equals(entry.name()) && entry.scriptType() == ScriptType.STARTUP),
+                "NativeEvents is observable in the STARTUP binding catalog");
         assertEquals(0, minimal.events().size(),
                 "NativeEvents is not an event group: the events catalog has no NativeEvents entries");
-        // The managed stable surface is built only from apiRuntime contributions (the chain
-        // CoreManagedApiBootstrap -> ApiContributionRegistry -> JsApiSurfaceResolver).
-        // NativeEventsJS is a raw binding and registers no ApiContribution, so the catalog
-        // collection step cannot silently upgrade it to managed stable.
+        assertTrue(CoreManagedApiBootstrap.buildContractSymbols().stream()
+                        .noneMatch(symbol -> "global:NativeEvents".equals(symbol.id().value())),
+                "NativeEvents must never enter the portable-core managed surface");
     }
 
     @Test
@@ -151,8 +142,7 @@ class NativeEventsLegacyTierCharacterizationTest {
                 "the doc carries the usage example (probe/completion source)");
     }
 
-    /** A minimal runtime carrying only the NativeEvents STARTUP binding; it is the projection
-     * input for observing legacySurface. */
+    /// Minimal runtime carrying only the `NativeEvents` STARTUP binding.
     private static final class RuntimeWithNativeEvents implements IPluginRuntime {
         @Override
         public Map<String, Binding> bindings(ScriptType type) {

@@ -17,7 +17,7 @@ public final class ProbeEventFixtures {
         return new NekoScriptCatalogSnapshot(snapshot.scriptTypes(), snapshot.bindings(), snapshot.events(),
                 snapshot.adapters(), snapshot.recipeNamespaces(), snapshot.hostExtensions(), snapshot.snippets(),
                 snapshot.typeDocs(), snapshot.manualDeclarations(), snapshot.classDeclarations(), snapshot.registryBuilderSurfaces(),
-                snapshot.registryTypes(), snapshot.modIds(), snapshot.outputLayout(), snapshot.managedApis(), snapshot.legacySurface(),
+                snapshot.registryTypes(), snapshot.modIds(), snapshot.outputLayout(), snapshot.managedApis(),
                 snapshot.beanAliasExclusions(), snapshot.beanMethodProjections(), snapshot.moduleBindings(), publications);
     }
 }

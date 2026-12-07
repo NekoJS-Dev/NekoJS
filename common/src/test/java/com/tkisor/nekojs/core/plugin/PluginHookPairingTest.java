@@ -24,36 +24,31 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Pairing rules for the two-part model: {@link NekoJSPlugin} projects the built-in Points, and a
- * Point file is the single source of truth. This test guards the pairing protocol mechanically. A
- * new collecting channel needs four changes together (the Point file, the default hook on the base
- * interface, one line in the built-in list, and one row in the pairing table here); missing one
- * turns the test red. That keeps the base interface from growing back into a fat interface with
- * no source of truth.
- *
- * <p>Five rules:
- * <ol>
- *   <li>The collecting point ids registered by the built-in list
- *       ({@link NekoBuiltinPointsPlugin}) match the pairing table exactly;</li>
- *   <li>Every collecting point reports {@code NekoJSPlugin.class} from {@code pluginType()}, so it
- *       collects from all plugins; overriding takes part, an empty default is a no-op, and an
- *       explicit implements Contributor is equivalent to overriding the base interface;</li>
- *   <li>Every paired hook is declared on the base interface and is default (not abstract: without
- *       an override, the default body takes part);</li>
- *   <li>The base interface's {@code register*} methods equal the paired hooks plus the direct-call
- *       exception ({@code registerApiSurface}); a new {@code register*} method without a pairing
- *       turns the test red;</li>
- *   <li>Each point defines its collector in its own Point file (the lambda's runtime class carries
- *       the defining class name, which catches a collector pasted into another Point file).</li>
- * </ol>
- *
- * <p>Direct-call hooks of the callback families ({@code init}, {@code attachXxxData},
- * {@code generateXxx}, {@code modifyWorkspaceConfig}, {@code beforeRecipeLoading},
- * {@code afterRecipes}) do not start with {@code register} and stay outside this check. The
- * pairing table is keyed by extension point id: bindings and script_properties are closure
- * factories with no static POINT constant, so their instance identity cannot serve as the key.
- */
+/// Pairing rules for the two-part model: [NekoJSPlugin] projects the built-in Points, and a
+/// Point file is the single source of truth. This test guards the pairing protocol mechanically. A
+/// new collecting channel needs four changes together (the Point file, the default hook on the base
+/// interface, one line in the built-in list, and one row in the pairing table here); missing one
+/// turns the test red. That keeps the base interface from growing back into a fat interface with
+/// no source of truth.
+///
+/// Five rules:
+/// 1. The collecting point ids registered by the built-in list ([NekoBuiltinPointsPlugin]) match
+///    the pairing table exactly;
+/// 2. Every collecting point reports `NekoJSPlugin.class` from `pluginType()`, so it collects from
+///    all plugins; overriding takes part, an empty default is a no-op, and an explicit implements
+///    Contributor is equivalent to overriding the base interface;
+/// 3. Every paired hook is declared on the base interface and is default (not abstract: without an
+///    override, the default body takes part);
+/// 4. The base interface's `register*` methods equal the paired hooks exactly; a new `register*`
+///    method without a pairing turns the test red;
+/// 5. Each point defines its collector in its own Point file (the lambda's runtime class carries
+///    the defining class name, which catches a collector pasted into another Point file).
+///
+/// Direct-call hooks of the callback families (`init`, `attachXxxData`, `generateXxx`,
+/// `modifyWorkspaceConfig`, `beforeRecipeLoading`, `afterRecipes`) do not start with `register`
+/// and stay outside this check. The pairing table is keyed by extension point id: bindings and
+/// script_properties are closure factories with no static POINT constant, so their instance
+/// identity cannot serve as the key.
 class PluginHookPairingTest {
 
     /**
@@ -80,12 +75,6 @@ class PluginHookPairingTest {
             new Channel(RecipeLifecyclePoint.ID, "registerRecipeLifecycleHooks", "RecipeLifecyclePoint", List.of("RecipeLifecycleRegister")),
             new Channel(LifecyclePoint.ID, "registerLifecycleHooks", "LifecyclePoint", List.of("PluginLifecycleRegister")),
             new Channel(ProbeBackendsPoint.ID, "registerProbeBackends", "ProbeBackendsPoint", List.of("ProbeBackendRegistry")));
-
-    /**
-     * The only non-collecting {@code register} hook on the base interface; bootstrap calls it
-     * directly (see NekoPluginBootstrap).
-     */
-    private static final String DIRECT_CALLED_REGISTER_HOOK = "registerApiSurface";
 
     @Test
     void builtinListMatchesPairingTable() {
@@ -119,13 +108,12 @@ class PluginHookPairingTest {
     void facadeHookSignaturesAreFrozen() {
         Map<String, List<String>> expected = CHANNELS.stream().collect(Collectors.toMap(
                 Channel::hook, Channel::paramTypes, (a, b) -> a));
-        expected.put(DIRECT_CALLED_REGISTER_HOOK, List.of("ApiContributionRegistry"));
         expected.forEach((hookName, expectedParams) -> {
             List<String> actualParams = Arrays.stream(declaredHook(hookName).getParameterTypes())
                     .map(Class::getSimpleName)
                     .toList();
             assertEquals(expectedParams, actualParams,
-                    "作者面签名漂移（" + hookName + "）：变更必须走破坏性变更评审并同步本冻结表");
+                    "Author-facing signature drifted (" + hookName + "): update this frozen table after review");
         });
     }
 
@@ -135,10 +123,8 @@ class PluginHookPairingTest {
                 .filter(name -> name.startsWith("register"))
                 .collect(Collectors.toSet());
         Set<String> expected = new HashSet<>(CHANNELS.stream().map(Channel::hook).toList());
-        expected.add(DIRECT_CALLED_REGISTER_HOOK);
         assertEquals(expected, registerHooks,
-                "基接口出现无 Point 配对的 register* 方法：加收集型通道必须三件套同改并在本测试配对表登记，"
-                        + "直调型钩子须先在此显式登记豁免");
+                "Base interface declares a register* method without a paired Point");
     }
 
     /**

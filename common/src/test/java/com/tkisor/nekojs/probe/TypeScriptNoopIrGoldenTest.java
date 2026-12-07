@@ -325,7 +325,7 @@ class TypeScriptNoopIrGoldenTest {
     private static NekoScriptCatalogSnapshot emptySnapshot() {
         return new NekoScriptCatalogSnapshot(
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of());
     }
 
     /** Mirrors {@link ProbeOutputCompatibilityTest#readTree}: keys are paths relative to the root with

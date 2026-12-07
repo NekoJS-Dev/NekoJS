@@ -223,13 +223,13 @@ class ClassDeclarationTypeScriptBackendTest {
         return new NekoScriptCatalogSnapshot(
                 List.of(), List.of(), List.of(), adapters, List.of(), List.of(), List.of(),
                 List.of(), List.of(), declarations, List.of(), List.of(), List.of(),
-                null, Map.of(), List.of());
+                null, Map.of());
     }
 
     private static NekoScriptCatalogSnapshot legacyEmptySnapshot() {
         return new NekoScriptCatalogSnapshot(
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of());
     }
 
     private static int occurrences(String value, String needle) {

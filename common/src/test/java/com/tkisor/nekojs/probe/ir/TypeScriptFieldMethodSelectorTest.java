@@ -173,7 +173,7 @@ class TypeScriptFieldMethodSelectorTest {
         Path output = Path.of("build/probe-ts-field-method-selectors", name);
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, Map.of(), List.of());
+                null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(TypeScriptFieldMethodSelectorTest.class.getPackageName()),
                 List.of(), List.of(), List.of(), 1, "SMART"));

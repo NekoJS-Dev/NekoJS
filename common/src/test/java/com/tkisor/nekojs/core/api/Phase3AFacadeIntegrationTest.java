@@ -39,7 +39,7 @@ class Phase3AFacadeIntegrationTest {
                 new FixturePlatform(gameDir), URI.create("test:///phase3a.jar"));
 
         FrozenApiRegistry registry = JsApiSurfaceResolver.resolve(
-                serverEnvironment(), core.contracts(), List.of(core.contributions()), List.of());
+                serverEnvironment(), core.symbols(), core.contributions(), List.of());
 
         try (Context context = Context.newBuilder("js")
                 .allowHostAccess(HostAccess.NONE)

@@ -85,7 +85,7 @@ class ProbeConstableValueProjectionTest {
     void generatedConsumerRetainsScalarValuesAndHostDescriptions(@TempDir Path temp) throws Exception {
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, Map.of(), List.of(), List.of());
+                null, Map.of(), List.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(getClass().getPackageName()), List.of(), List.of(), List.of(), 1, "SMART"));
         var context = new ProbeContext.Of(snapshot,
@@ -178,7 +178,7 @@ class ProbeConstableValueProjectionTest {
                 List.of(new AdapterCatalogEntry(ConstantDesc.class, List.of(AdapterInputShape.bool()),
                         ConversionPrecedence.LOWEST, Optional.empty())),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, Map.of(), List.of(), List.of());
+                null, Map.of(), List.of());
         var adaptedContext = new ProbeContext.Of(adaptedSnapshot, context.collectedClasses(), config,
                 context.paths(), "typescript", context.languageDir());
         writeConsumer(adaptedContext, output.resolve("adapted"), """

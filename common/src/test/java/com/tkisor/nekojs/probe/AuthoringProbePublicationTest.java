@@ -78,7 +78,7 @@ class AuthoringProbePublicationTest {
                 List.of(ScriptType.SERVER), bindings, List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                 new TypeOutputLayout(Path.of("probe-types"), Path.of("snippets")),
-                java.util.Map.of(), List.of());
+                java.util.Map.of());
         var config = ProbeConfig.defaultConfig();
         var context = new ProbeContext.Of(catalog, List.of(helper, LegacyProbeFixture.SampleContext.class), config,
                 NekoJSPaths.fromGameDir(directory), "typescript", directory.resolve("typescript"), null);

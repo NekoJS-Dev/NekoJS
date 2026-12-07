@@ -1,10 +1,5 @@
 package com.tkisor.nekojs.core.api;
 
-import com.tkisor.nekojs.api.contract.ApiContractIdentity;
-import com.tkisor.nekojs.api.contract.ApiContractKind;
-import com.tkisor.nekojs.api.contract.NormativeApiContract;
-import com.tkisor.nekojs.api.contract.VerifiedApiContract;
-import com.tkisor.nekojs.api.contract.VerifiedContractSet;
 import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.api.data.TextValue;
 import com.tkisor.nekojs.api.data.JsonValue;
@@ -24,12 +19,8 @@ import com.tkisor.nekojs.api.plugin.PluginIdentity;
 import com.tkisor.nekojs.api.registry.RegistryQueryService;
 import com.tkisor.nekojs.api.surface.ApiCallHandler;
 import com.tkisor.nekojs.api.surface.ApiContribution;
-import com.tkisor.nekojs.api.surface.ApiContributionRegistry;
-import com.tkisor.nekojs.api.surface.ApiSignature;
 import com.tkisor.nekojs.api.surface.ApiSymbol;
 import com.tkisor.nekojs.api.surface.ApiSymbolId;
-import com.tkisor.nekojs.api.surface.ApiTier;
-import com.tkisor.nekojs.api.surface.ApiVersion;
 import com.tkisor.nekojs.api.surface.ScriptTypeId;
 import com.tkisor.nekojs.core.api.facade.DefaultIdFacade;
 import com.tkisor.nekojs.core.api.facade.DefaultPlatformFacade;
@@ -42,10 +33,6 @@ import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.platform.IPlatform;
 
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -92,13 +79,11 @@ public final class CoreManagedApiBootstrap {
         Objects.requireNonNull(platform, "platform");
         Objects.requireNonNull(codeSource, "codeSource");
 
-        VerifiedApiContract contract = buildContract(codeSource);
-        VerifiedContractSet contracts = VerifiedContractSet.of(contract);
-        Map<ApiSymbolId, ApiSymbol> symbols = contract.contract().symbols().stream()
+        List<ApiSymbol> coreSymbols = buildContractSymbols();
+        Map<ApiSymbolId, ApiSymbol> symbols = coreSymbols.stream()
                 .collect(Collectors.toMap(ApiSymbol::id, symbol -> symbol, (left, right) -> left, LinkedHashMap::new));
         ApiContributionRegistry contributions = ApiContributionRegistry.ownedBy(
-                new PluginIdentity("nekojs-core", CoreManagedApiBootstrap.class.getName(), codeSource),
-                contracts);
+                new PluginIdentity("nekojs-core", CoreManagedApiBootstrap.class.getName(), codeSource));
 
         DefaultIdFacade id = new DefaultIdFacade();
         DefaultPlatformFacade platformFacade = new DefaultPlatformFacade(platform);
@@ -308,7 +293,7 @@ public final class CoreManagedApiBootstrap {
                 ((PerfTimerValue) receiver).elapsedMillis());
 
         return new CoreManagedApi(
-                contracts,
+                coreSymbols,
                 contributions,
                 Map.of(
                         ID_GLOBAL, id,
@@ -320,31 +305,16 @@ public final class CoreManagedApiBootstrap {
                         PERFORMANCE_GLOBAL, performance));
     }
 
-    /**
-     * Builds the portable-core contract programmatically. The Java facades and data type interfaces
-     * are the only source of truth; no JSON contract file is read.
-     *
-     * <p>Every symbol is reflected, none is written by hand:
-     * <ul>
-     *   <li>The 7 facade interfaces, via {@link ContractReflector#extractSymbols} (which also emits
-     *       the receiver form of each member)
-     *   <li>Methods on the data types themselves, via {@link ContractReflector#reflectDataType}
-     *       (RegistryView/NbtEntry/ModInfo/PerfTimer/TextValue.isEmpty)
-     *   <li>Event registration classes, via {@link ContractReflector#reflectEventRegistrationSymbols}
-     *       (ScriptEventRegistrationEvent on the common side)
-     * </ul>
-     * The version is read from api-runtime.properties, the only source of truth. The integrity and
-     * compatibility hashes are computed over the canonical form of
-     * {@link NormativeApiContract#toString()}.
-     *
-     * @param codeSource codeSource URI of the caller, used to attribute the VerifiedApiContract
-     */
-    public static VerifiedApiContract buildContract(URI codeSource) {
-        Objects.requireNonNull(codeSource, "codeSource");
-        ApiVersion apiVersion = ApiRuntimeVersionReader.read().apiVersion();
-        ApiContractIdentity identity = new ApiContractIdentity(
-                "nekojs-core", ApiContractKind.PORTABLE, "portable-core", apiVersion);
-
+    /// Reflects the portable core API symbols from the Java facades, data types, and common event
+    /// registration classes. These Java types are the single source of truth for the core surface:
+    ///
+    /// - The 7 facade interfaces via [ContractReflector#extractSymbols] (emitting global, member,
+    ///   and receiver forms);
+    /// - Own methods on data types via [ContractReflector#reflectDataType]
+    ///   (`TextValue`, `RegistryView`, `NbtEntry`, `ModInfo`, `PerfTimer`);
+    /// - Common-side event registration classes via [ContractReflector#reflectEventRegistrationSymbols]
+    ///   (`ScriptEventRegistrationEvent`).
+    public static List<ApiSymbol> buildContractSymbols() {
         List<ApiSymbol> symbols = new java.util.ArrayList<>();
         // The 7 facades: each yields the global, member and receiver symbols
         symbols.addAll(ContractReflector.extractSymbols("ID", IdFacade.class));
@@ -363,34 +333,7 @@ public final class CoreManagedApiBootstrap {
         symbols.addAll(ContractReflector.reflectDataType("PerfTimer", PerfTimerValue.class));
         // Event registration classes on the common side (every Graal Value/ScriptType maps to object)
         symbols.addAll(ContractReflector.reflectEventRegistrationSymbols());
-
-        String docs = "NekoJS portable core API contract. Symbols reflected from Java facades "
-                + "(ID/Platform/Text/JsonIO/NBT/Registry/Performance) and data types "
-                + "(TextValue/NekoId/JsonValue/NbtValue/NbtEntry/RegistryView/ModInfo/PerfTimer). "
-                + "Events derived at runtime via EventContractReflector.";
-
-        NormativeApiContract contract = new NormativeApiContract(
-                2, toContractIdentity(identity), docs, symbols,
-                List.of(), List.of());
-
-        String integrity = sha256Hex(contract.toString().getBytes(StandardCharsets.UTF_8));
-        return VerifiedApiContract.create(identity, contract, codeSource,
-                "nekojs/api-contract/synthesized", integrity, integrity);
-    }
-
-    private static NormativeApiContract.ContractIdentity toContractIdentity(ApiContractIdentity id) {
-        return new NormativeApiContract.ContractIdentity(
-                id.owner(), id.kind(), id.contractId(), id.version());
-    }
-
-    private static String sha256Hex(byte[] data) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] hash = md.digest(data);
-            return "sha256:" + HexFormat.of().formatHex(hash);
-        } catch (NoSuchAlgorithmException e) {
-            throw new RuntimeException("SHA-256 not available", e);
-        }
+        return List.copyOf(symbols);
     }
 
     @SuppressWarnings("unchecked")
@@ -409,7 +352,7 @@ public final class CoreManagedApiBootstrap {
         return fallback;
     }
 
-    /** Resolves a join separator: accepts a TextValue or a String, which is wrapped as a Literal. */
+    /// Resolves a join separator: accepts a [TextValue] or a [String], which is wrapped as a literal.
     private static TextValue toTextValue(Object value) {
         if (value instanceof TextValue text) return text;
         if (value instanceof String string) return TextValue.literal(string);
@@ -424,24 +367,16 @@ public final class CoreManagedApiBootstrap {
         ApiSymbolId symbolId = ApiSymbolId.parse(rawId);
         ApiSymbol symbol = Objects.requireNonNull(symbols.get(symbolId), "Missing contract symbol " + rawId);
         Set<ScriptTypeId> scriptTypes = Set.of(ScriptTypeId.values());
-        for (ApiSignature signature : symbol.signatures()) {
-            ApiCallHandler handler = (context, receiver, arguments) -> implementation.apply(receiver, arguments);
-            registry.registerSymbol(ApiContribution.symbol(
-                    symbolId,
-                    ApiTier.GLOBAL,
-                    symbolId.qualifiedName(),
-                    scriptTypes,
-                    List.of(signature),
-                    handler));
-        }
+        ApiCallHandler handler = (context, receiver, arguments) -> implementation.apply(receiver, arguments);
+        registry.registerSymbol(ApiContribution.symbol(symbolId, scriptTypes, symbol.signatures(), handler));
     }
 
     public record CoreManagedApi(
-            VerifiedContractSet contracts,
+            List<ApiSymbol> symbols,
             ApiContributionRegistry contributions,
             Map<ApiSymbolId, Object> globalImplementations) {
         public CoreManagedApi {
-            Objects.requireNonNull(contracts, "contracts");
+            symbols = List.copyOf(symbols == null ? List.of() : symbols);
             Objects.requireNonNull(contributions, "contributions");
             globalImplementations = Map.copyOf(globalImplementations);
         }

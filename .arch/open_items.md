@@ -7,8 +7,6 @@
   - 作用域：probe_authoring_gates · 待决策 · 用户处理 · 登记：2026-11-30
 - [OI-05] Stale docs/comments & CI wiring checks: settings.gradle.kts still mentions zero Graal imports in api.*, NekoPluginExtensionProvider Javadoc says 14 points (manifest has 15), CommonStableEvents Javadoc says 80 events/8 groups (actual 88/9), and root CI omits addons/nekujs.
   - 作用域：probe_authoring_gates · 调研 · 代理处理 · 登记：2026-11-30
-- [OI-08] Managed surface & capability resolver caveats: JsApiSurfaceResolver does not read ApiContribution.scriptTypes and initializes empty moduleExports; CapabilityResolver ignores provider priority and rejects MULTIPLE eligible providers.
-  - 作用域：plugin_runtime · 调研 · 代理处理 · 登记：2026-11-30
 - [OI-09] In-game live client smoke test of unified JSX Error Dashboard, ClientUI.region, and Tag/BlockModification reloads on 1.21.1 NeoForge and 26.1.2/26.2.0 Fabric
   - 作用域：client_ui_rendering · 真机实测 · 用户处理 · 登记：2026-12-02
 - [OI-12] Fabric release JAR packaging: decide when to promote nekojs-fabric-* from CI-only artifacts into public release workflows (GitHub Release / CurseForge / Modrinth).
@@ -31,6 +29,9 @@
 - [OI-07] Additional Fabric parity gaps from Track C: Fabric lacks TagEventJS/TagLoaderMixin, PostEffect implementation, binary NBT I/O codec (NBT_BINARY_IO capability), and several NeoForge type adapters (sized ingredient/fluid, JsonObject, Fireworks).
   - 作用域：platform_version_tree · 解决：2026-12-02
   - 结论：Closed all portable Fabric parity items from Track C: TagEventJS/TagLoaderMixin and MinecraftNbtBinaryCodec (NBT_BINARY_IO) landed in 05b2aeda; JsonObjectAdapter, Fireworks.CODEC, and Registries.class auto-adapters plus PostEffect + ShaderManagerMixin + GameRenderer.setPostEffect AW landed in Fabric Wave 1. Remaining 4 adapters (SizedIngredient, FluidStack, FluidIngredient, SizedFluidIngredient) are NeoForge-only types.
+- [OI-08] Managed surface & capability resolver caveats: JsApiSurfaceResolver does not read ApiContribution.scriptTypes and initializes empty moduleExports; CapabilityResolver ignores provider priority and rejects MULTIPLE eligible providers.
+  - 作用域：plugin_runtime · 解决：2026-12-07
+  - 结论：Removed unused third-party registerApiSurface hook, dead api/capability/* provider resolver (keeping CapabilityStatus), dead api/module/*, dead api/contract/* (extracting live ContractEvent), empty FrozenApiRegistry.moduleExports, and LegacySurfaceAdapter; fixed JsApiSurfaceResolver to filter ApiContribution.scriptTypes per EnvironmentKey and prune orphaned global members.
 - [OI-10] Fabric FluidBuilder API design & parity: NeoForge FluidBuilder couples to FluidType/BaseFlowingFluid; decide Fabric FlowingFluid + FluidVariantAttributes + FluidRenderingRegistry mapping and shared golden impact.
   - 作用域：platform_version_tree · 解决：2026-12-03
   - 结论：Closed as NeoForge-only: Fabric API 0.155.2+26.1.2 and 0.159.0+26.2 provide no native fluid registration/FluidType API (only Transfer FluidVariantAttributes and client FluidRenderingRegistry over vanilla FlowingFluid). Per user architectural decision, Fabric will not emulate FluidBuilder.

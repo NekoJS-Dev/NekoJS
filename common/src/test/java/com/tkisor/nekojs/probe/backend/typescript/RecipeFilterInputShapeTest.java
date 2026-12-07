@@ -42,7 +42,7 @@ class RecipeFilterInputShapeTest {
         assertTrue(generator.hostImports().contains(MatchContext.class.getName()));
 
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(target, contextAdapter),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of());
         var config = new ProbeConfig(true, ".probe", new ProbeConfig.ScanConfig(List.of(), List.of(), List.of(), List.of(), 1, "SMART"));
         var paths = NekoJSPaths.fromGameDir(temp);
         Files.createDirectories(paths.root());

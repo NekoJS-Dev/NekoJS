@@ -155,7 +155,7 @@ class BeanMethodProjectionTest {
         TestPlatformInit.ensureInitialized();
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), authored, List.of(), List.of(),
-                List.of(), null, Map.of(), List.of(), List.of(), rules);
+                List.of(), null, Map.of(), List.of(), rules);
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(), List.of(), List.of(), List.of(), 5, "FULL"));
         var classes = new java.util.ArrayList<Class<?>>(TYPES);

@@ -1,7 +1,6 @@
 package com.tkisor.nekojs.core.api;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.contract.VerifiedApiContract;
 import com.tkisor.nekojs.api.surface.ApiEnvironmentSnapshot;
 import com.tkisor.nekojs.api.surface.ApiParameter;
 import com.tkisor.nekojs.api.surface.ApiSignature;
@@ -63,8 +62,8 @@ class ManagedDeclarationCoverageGateTest {
         CoreManagedApiBootstrap.CoreManagedApi core =
                 CoreManagedApiBootstrap.load(new EmptyPlatform(), TEST_CODE_SOURCE);
         FrozenApiRegistry registry = JsApiSurfaceResolver.resolve(
-                ApiSurfaceTestSupport.serverEnvironment(), core.contracts(),
-                List.of(core.contributions()), List.of());
+                ApiSurfaceTestSupport.serverEnvironment(), core.symbols(),
+                core.contributions(), List.of());
         ApiEnvironmentSnapshot environment = registry.environmentSnapshot();
         List<ApiSymbol> symbols = environment.surfaceSnapshot().symbols();
 
@@ -199,8 +198,8 @@ class ManagedDeclarationCoverageGateTest {
         CoreManagedApiBootstrap.CoreManagedApi core =
                 CoreManagedApiBootstrap.load(new EmptyPlatform(), TEST_CODE_SOURCE);
         FrozenApiRegistry registry = JsApiSurfaceResolver.resolve(
-                ApiSurfaceTestSupport.serverEnvironment(), core.contracts(),
-                List.of(core.contributions()), List.of());
+                ApiSurfaceTestSupport.serverEnvironment(), core.symbols(),
+                core.contributions(), List.of());
 
         List<String> gaps = typeKindGaps(registry.environmentSnapshot().surfaceSnapshot().symbols());
 

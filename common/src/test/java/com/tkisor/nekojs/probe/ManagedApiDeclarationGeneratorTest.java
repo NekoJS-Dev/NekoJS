@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -33,10 +32,6 @@ class ManagedApiDeclarationGeneratorTest {
                 Map.of());
     }
 
-    private static ApiContractHashes emptyContractHashes() {
-        return new ApiContractHashes("0.0.0", "sha256:" + "0".repeat(64), Map.of());
-    }
-
     @Test
     void generatesGlobalFromSurfaceWithoutNativeTypes() {
         ApiSymbol stable = new ApiSymbol(
@@ -45,14 +40,8 @@ class ManagedApiDeclarationGeneratorTest {
                         List.of(new ApiParameter("input", ApiTypeRef.primitive("string"), false, false)),
                         ApiTypeRef.primitive("string"))));
 
-        ApiSurfaceSnapshot surface = new ApiSurfaceSnapshot(
-                List.of(stable),
-                Set.of(),
-                List.of(),
-                List.of(),
-                serverEnv());
-
-        ApiEnvironmentSnapshot env = new ApiEnvironmentSnapshot(serverEnv(), surface, emptyContractHashes());
+        ApiSurfaceSnapshot surface = new ApiSurfaceSnapshot(List.of(stable), serverEnv());
+        ApiEnvironmentSnapshot env = new ApiEnvironmentSnapshot(serverEnv(), surface);
         Map<ScriptType, ApiEnvironmentSnapshot> managedApis = Map.of(ScriptType.SERVER, env);
 
         String output = generator.generate(managedApis, ScriptType.SERVER);
@@ -71,14 +60,8 @@ class ManagedApiDeclarationGeneratorTest {
                 ApiSymbolId.parse("global:Beta"),
                 List.of(ApiSignature.function(List.of(), ApiTypeRef.voidType())));
 
-        ApiSurfaceSnapshot surface = new ApiSurfaceSnapshot(
-                List.of(beta, alpha),
-                Set.of(),
-                List.of(),
-                List.of(),
-                serverEnv());
-
-        ApiEnvironmentSnapshot env = new ApiEnvironmentSnapshot(serverEnv(), surface, emptyContractHashes());
+        ApiSurfaceSnapshot surface = new ApiSurfaceSnapshot(List.of(beta, alpha), serverEnv());
+        ApiEnvironmentSnapshot env = new ApiEnvironmentSnapshot(serverEnv(), surface);
         Map<ScriptType, ApiEnvironmentSnapshot> managedApis = Map.of(ScriptType.SERVER, env);
 
         String output = generator.generate(managedApis, ScriptType.SERVER);
@@ -107,10 +90,10 @@ class ManagedApiDeclarationGeneratorTest {
                                 List.of(ApiSignature.function(
                                         List.of(new ApiParameter("values", textArgument, false, true)),
                                         textValue)))),
-                Set.of(), List.of(), List.of(), serverEnv());
+                serverEnv());
 
         String output = generator.generate(
-                Map.of(ScriptType.SERVER, new ApiEnvironmentSnapshot(serverEnv(), surface, emptyContractHashes())),
+                Map.of(ScriptType.SERVER, new ApiEnvironmentSnapshot(serverEnv(), surface)),
                 ScriptType.SERVER);
 
         assertTrue(output.contains("interface $Text"), output);
@@ -129,11 +112,10 @@ class ManagedApiDeclarationGeneratorTest {
                 List.of(ApiSignature.function(
                         List.of(new ApiParameter("value", ApiTypeRef.primitive("json"), false, false)),
                         ApiTypeRef.primitive("string"))));
-        ApiSurfaceSnapshot surface = new ApiSurfaceSnapshot(
-                List.of(jsonIo, stringify), Set.of(), List.of(), List.of(), serverEnv());
+        ApiSurfaceSnapshot surface = new ApiSurfaceSnapshot(List.of(jsonIo, stringify), serverEnv());
 
         String output = generator.generate(
-                Map.of(ScriptType.SERVER, new ApiEnvironmentSnapshot(serverEnv(), surface, emptyContractHashes())),
+                Map.of(ScriptType.SERVER, new ApiEnvironmentSnapshot(serverEnv(), surface)),
                 ScriptType.SERVER);
 
         assertTrue(output.contains("type JsonInput = null | boolean | number | string | $JsonValue"), output);
@@ -150,11 +132,10 @@ class ManagedApiDeclarationGeneratorTest {
                 List.of(ApiSignature.function(
                         List.of(new ApiParameter("value", ApiTypeRef.primitive("nbt"), false, false)),
                         ApiTypeRef.symbol(ApiSymbolId.parse("type:NbtValue")))));
-        ApiSurfaceSnapshot surface = new ApiSurfaceSnapshot(
-                List.of(nbt, of), Set.of(), List.of(), List.of(), serverEnv());
+        ApiSurfaceSnapshot surface = new ApiSurfaceSnapshot(List.of(nbt, of), serverEnv());
 
         String output = generator.generate(
-                Map.of(ScriptType.SERVER, new ApiEnvironmentSnapshot(serverEnv(), surface, emptyContractHashes())),
+                Map.of(ScriptType.SERVER, new ApiEnvironmentSnapshot(serverEnv(), surface)),
                 ScriptType.SERVER);
 
         assertTrue(output.contains("type NbtInput = string | number | $NbtValue"), output);
@@ -170,14 +151,8 @@ class ManagedApiDeclarationGeneratorTest {
                 ApiSymbolId.parse("global:MyAPI"),
                 List.of(ApiSignature.function(List.of(), ApiTypeRef.voidType())));
 
-        ApiSurfaceSnapshot surface = new ApiSurfaceSnapshot(
-                List.of(event, global),
-                Set.of(),
-                List.of(),
-                List.of(),
-                serverEnv());
-
-        ApiEnvironmentSnapshot env = new ApiEnvironmentSnapshot(serverEnv(), surface, emptyContractHashes());
+        ApiSurfaceSnapshot surface = new ApiSurfaceSnapshot(List.of(event, global), serverEnv());
+        ApiEnvironmentSnapshot env = new ApiEnvironmentSnapshot(serverEnv(), surface);
         Map<ScriptType, ApiEnvironmentSnapshot> managedApis = Map.of(ScriptType.SERVER, env);
 
         String output = generator.generate(managedApis, ScriptType.SERVER);
@@ -205,14 +180,8 @@ class ManagedApiDeclarationGeneratorTest {
                                 List.of(new ApiParameter("x", ApiTypeRef.primitive("int"), false, false)),
                                 ApiTypeRef.voidType())));
 
-        ApiSurfaceSnapshot surface = new ApiSurfaceSnapshot(
-                List.of(overloaded),
-                Set.of(),
-                List.of(),
-                List.of(),
-                serverEnv());
-
-        ApiEnvironmentSnapshot env = new ApiEnvironmentSnapshot(serverEnv(), surface, emptyContractHashes());
+        ApiSurfaceSnapshot surface = new ApiSurfaceSnapshot(List.of(overloaded), serverEnv());
+        ApiEnvironmentSnapshot env = new ApiEnvironmentSnapshot(serverEnv(), surface);
         Map<ScriptType, ApiEnvironmentSnapshot> managedApis = Map.of(ScriptType.SERVER, env);
 
         String output = generator.generate(managedApis, ScriptType.SERVER);

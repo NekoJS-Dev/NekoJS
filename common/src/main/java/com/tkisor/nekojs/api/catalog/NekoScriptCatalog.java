@@ -13,7 +13,6 @@ import com.tkisor.nekojs.api.event.ScriptEventDefinition;
 import com.tkisor.nekojs.api.event.ScriptEventRegistry;
 import com.tkisor.nekojs.api.surface.ApiEnvironmentSnapshot;
 import com.tkisor.nekojs.api.surface.ApiRuntimeView;
-import com.tkisor.nekojs.api.surface.ApiSymbol;
 import com.tkisor.nekojs.api.surface.EnvironmentKey;
 
 import java.util.ArrayList;
@@ -33,120 +32,56 @@ public final class NekoScriptCatalog {
         platformProvider = provider == null ? NekoCatalogPlatformProvider.EMPTY : provider;
     }
 
-    /** Builds a {@link NekoScriptCatalogSnapshot} from the given plugin runtime. */
+    /// Builds a [NekoScriptCatalogSnapshot] from the given plugin runtime.
     public static NekoScriptCatalogSnapshot snapshot(IPluginRuntime runtime) {
-        List<BindingCatalogEntry> allBindings = bindings(runtime);
-        List<EventCatalogEntry> allEvents = events(runtime);
+        List<ScriptType> scriptTypes = ScriptType.all();
         List<JSTypeAdapter<?>> publishedAdapters = runtime.adapters();
-        List<AdapterCatalogEntry> allAdapters = adapters(publishedAdapters);
-        List<RegistryTypeCatalogEntry> registryTypes = List.copyOf(platformProvider.registryTypes(publishedAdapters));
-        List<HostExtensionCatalogEntry> allHostExtensions = hostExtensions();
-
-        NekoScriptCatalogSnapshot temp = new NekoScriptCatalogSnapshot(
-                ScriptType.all(),
-                allBindings,
-                allEvents,
-                allAdapters,
-                recipeNamespaces(),
-                allHostExtensions,
-                List.copyOf(platformProvider.snippets()),
-                runtime.typeDocs(),
-                runtime.manualDeclarations(),
-                runtime.classDeclarations(),
-                runtime.registryBuilderSurfaces(),
-                registryTypes,
-                modIds(),
-                platformProvider.outputLayout(),
-                Map.of(),
-                List.of(),
-                runtime.beanAliasExclusions(),
-                runtime.beanMethodProjections(),
-                moduleBindings(runtime, ScriptType.all()),
-                moduleEvents(runtime, ScriptType.all())
-        );
-
-        Map<ScriptType, ApiEnvironmentSnapshot> managedApis = buildManagedApis(runtime, ScriptType.all());
-        List<ApiSymbol> legacySurface = LegacySurfaceAdapter.convert(temp);
-
         return new NekoScriptCatalogSnapshot(
-                ScriptType.all(),
-                allBindings,
-                allEvents,
-                allAdapters,
+                scriptTypes,
+                bindings(runtime),
+                events(runtime),
+                adapters(publishedAdapters),
                 recipeNamespaces(),
-                allHostExtensions,
+                hostExtensions(),
                 List.copyOf(platformProvider.snippets()),
                 runtime.typeDocs(),
                 runtime.manualDeclarations(),
                 runtime.classDeclarations(),
                 runtime.registryBuilderSurfaces(),
-                registryTypes,
+                List.copyOf(platformProvider.registryTypes(publishedAdapters)),
                 modIds(),
                 platformProvider.outputLayout(),
-                managedApis,
-                legacySurface,
+                buildManagedApis(runtime, scriptTypes),
                 runtime.beanAliasExclusions(),
                 runtime.beanMethodProjections(),
-                moduleBindings(runtime, ScriptType.all()),
-                moduleEvents(runtime, ScriptType.all())
+                moduleBindings(runtime, scriptTypes),
+                moduleEvents(runtime, scriptTypes)
         );
     }
 
     public static NekoScriptCatalogSnapshot snapshot(IPluginRuntime runtime, ScriptType scriptType) {
-        List<BindingCatalogEntry> typeBindings = bindings(runtime, scriptType);
-        List<EventCatalogEntry> typeEvents = events(runtime, scriptType);
-        List<HostExtensionCatalogEntry> typeHostExtensions = hostExtensions(scriptType);
+        List<ScriptType> scriptTypes = List.of(scriptType);
         List<JSTypeAdapter<?>> publishedAdapters = runtime.adapters();
-        List<AdapterCatalogEntry> typeAdapters = adapters(publishedAdapters);
-        List<RegistryTypeCatalogEntry> registryTypes = List.copyOf(platformProvider.registryTypes(publishedAdapters));
-
-        NekoScriptCatalogSnapshot temp = new NekoScriptCatalogSnapshot(
-                List.of(scriptType),
-                typeBindings,
-                typeEvents,
-                typeAdapters,
-                recipeNamespaces(),
-                typeHostExtensions,
-                snippets(scriptType),
-                runtime.typeDocs().stream().filter(entry -> entry.scriptType().test(scriptType)).toList(),
-                runtime.manualDeclarations().stream().filter(entry -> entry.scriptType().test(scriptType)).toList(),
-                runtime.classDeclarations(),
-                runtime.registryBuilderSurfaces(),
-                registryTypes,
-                modIds(),
-                platformProvider.outputLayout(),
-                Map.of(),
-                List.of(),
-                runtime.beanAliasExclusions(),
-                runtime.beanMethodProjections(),
-                moduleBindings(runtime, List.of(scriptType)),
-                moduleEvents(runtime, List.of(scriptType))
-        );
-
-        Map<ScriptType, ApiEnvironmentSnapshot> managedApis = buildManagedApis(runtime, List.of(scriptType));
-        List<ApiSymbol> legacySurface = LegacySurfaceAdapter.convert(temp);
-
         return new NekoScriptCatalogSnapshot(
-                List.of(scriptType),
-                typeBindings,
-                typeEvents,
-                typeAdapters,
+                scriptTypes,
+                bindings(runtime, scriptType),
+                events(runtime, scriptType),
+                adapters(publishedAdapters),
                 recipeNamespaces(),
-                typeHostExtensions,
+                hostExtensions(scriptType),
                 snippets(scriptType),
                 runtime.typeDocs().stream().filter(entry -> entry.scriptType().test(scriptType)).toList(),
                 runtime.manualDeclarations().stream().filter(entry -> entry.scriptType().test(scriptType)).toList(),
                 runtime.classDeclarations(),
                 runtime.registryBuilderSurfaces(),
-                registryTypes,
+                List.copyOf(platformProvider.registryTypes(publishedAdapters)),
                 modIds(),
                 platformProvider.outputLayout(),
-                managedApis,
-                legacySurface,
+                buildManagedApis(runtime, scriptTypes),
                 runtime.beanAliasExclusions(),
                 runtime.beanMethodProjections(),
-                moduleBindings(runtime, List.of(scriptType)),
-                moduleEvents(runtime, List.of(scriptType))
+                moduleBindings(runtime, scriptTypes),
+                moduleEvents(runtime, scriptTypes)
         );
     }
 

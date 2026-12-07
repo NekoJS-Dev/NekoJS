@@ -63,7 +63,7 @@ class TypeScriptInheritedBeanTest {
         Path output = Path.of("build/probe-ts-inherited-bean/plain");
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, Map.of(), List.of(), List.of());
+                null, Map.of(), List.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(getClass().getPackageName()), List.of(), List.of(), List.of(), 1, "SMART"));
         var context = new ProbeContext.Of(snapshot, types, config, NekoJSPaths.fromGameDir(output),

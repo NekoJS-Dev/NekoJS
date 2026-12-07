@@ -1,12 +1,6 @@
 package com.tkisor.nekojs.core.api;
 
-import com.tkisor.nekojs.api.contract.ApiContractIdentity;
-import com.tkisor.nekojs.core.api.ApiSurfaceTestSupport;
-import com.tkisor.nekojs.api.contract.ApiContractKind;
-import com.tkisor.nekojs.api.contract.NormativeApiContract;
-import com.tkisor.nekojs.api.contract.VerifiedApiContract;
 import com.tkisor.nekojs.api.data.NbtEntry;
-import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.api.data.PerfTimerValue;
 import com.tkisor.nekojs.api.data.TextValue;
 import com.tkisor.nekojs.api.facade.IdFacade;
@@ -18,14 +12,11 @@ import com.tkisor.nekojs.api.facade.PlatformFacade;
 import com.tkisor.nekojs.api.facade.RegistryFacade;
 import com.tkisor.nekojs.api.facade.RegistryView;
 import com.tkisor.nekojs.api.facade.TextFacade;
+import com.tkisor.nekojs.api.surface.ApiContribution;
 import com.tkisor.nekojs.api.surface.ApiManifest;
 import com.tkisor.nekojs.api.surface.ApiRuntimeVersions;
 import com.tkisor.nekojs.api.surface.ApiSymbol;
 import com.tkisor.nekojs.api.surface.ApiSymbolId;
-import com.tkisor.nekojs.api.surface.EnvironmentKey;
-import com.tkisor.nekojs.api.surface.LoaderVersion;
-import com.tkisor.nekojs.api.surface.RuntimeDist;
-import com.tkisor.nekojs.api.surface.ScriptTypeId;
 import com.tkisor.nekojs.platform.IModInfo;
 import com.tkisor.nekojs.platform.IPlatform;
 import org.junit.jupiter.api.Test;
@@ -37,36 +28,19 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Top-level caller test: the facades, data types and event registration classes are the
- * <b>only</b> reflection input of {@link NormativeApiContract} (through
- * {@link CoreManagedApiBootstrap}).
- *
- * <p>The test only goes through {@code CoreManagedApiBootstrap.load} /
- * {@code buildContract} → {@code JsApiSurfaceResolver} → {@code ApiManifestGenerator} and never
- * inspects reflector internals. The core technique is <b>double bookkeeping</b>: the test
- * replays exactly the same reflection call sequence as {@code buildContract} and asserts that the
- * contract symbol list equals it element by element. Any symbol that reaches the contract while
- * bypassing reflection (a hand-written symbol, a second JSON file, an implicit supplement list)
- * turns the test red.
- */
+/// Verifies that the core facades, data types, and common event registration classes are the sole
+/// reflection input for [CoreManagedApiBootstrap#buildContractSymbols()], frozen surface resolution,
+/// and [ApiManifestGenerator].
 class NormativeApiContractOwnerTest {
 
     private static final URI TEST_CODE_SOURCE = URI.create("file:///test-nekojs-owner.jar");
 
-    /**
-     * Normative input list maintained by the test, matching the reflection sequence of
-     * {@code CoreManagedApiBootstrap.buildContract} one to one. It is the independent copy used by
-     * the assertion "contract input set equals reflection set": if either side falls out of sync
-     * (a facade, data type or event registration class is added or removed), the test fails
-     * immediately, which forces the change through review of this file.
-     */
     private static List<ApiSymbol> reflectExpectedInputs() {
         List<ApiSymbol> symbols = new ArrayList<>();
         symbols.addAll(ContractReflector.extractSymbols("ID", IdFacade.class));
@@ -87,39 +61,21 @@ class NormativeApiContractOwnerTest {
 
     @Test
     void contractSymbolsEqualExactReflectionInputUnion() {
-        NormativeApiContract contract = CoreManagedApiBootstrap.buildContract(TEST_CODE_SOURCE).contract();
+        List<ApiSymbol> actual = CoreManagedApiBootstrap.buildContractSymbols();
         List<ApiSymbol> expected = reflectExpectedInputs();
 
-        assertIterableEquals(expected, contract.symbols(),
-                "NormativeApiContract symbols must be exactly the reflected facade/data-type/event "
-                        + "inputs, in order; a mismatch means a second (non-reflective) input leaked "
-                        + "into the contract owner");
+        assertIterableEquals(expected, actual,
+                "Core API symbols must match the reflected facade/data-type/event inputs in order");
     }
 
     @Test
-    void contractIdentityIsTheBootstrapOwnedPortableCore() {
-        VerifiedApiContract contract = CoreManagedApiBootstrap.buildContract(TEST_CODE_SOURCE);
-        ApiContractIdentity identity = contract.identity();
-        assertEquals("nekojs-core", identity.owner());
-        assertEquals(ApiContractKind.PORTABLE, identity.kind());
-        assertEquals("portable-core", identity.contractId());
-        assertEquals("nekojs/api-contract/synthesized", contract.resourceName(),
-                "contract must be synthesized from reflection, not loaded from a hand-written JSON");
-        assertEquals(contract.integritySha256(), contract.compatibilitySha256(),
-                "synthesized contract pins integrity and compatibility to the same reflected content hash");
-    }
-
-    @Test
-    void highestCallerLoadCarriesTheSameReflectedContract() {
+    void highestCallerLoadCarriesTheSameReflectedSymbols() {
         CoreManagedApiBootstrap.CoreManagedApi core = CoreManagedApiBootstrap.load(
                 new EmptyPlatform(), TEST_CODE_SOURCE);
-        VerifiedApiContract viaLoad = core.contracts().requirePortable("nekojs-core");
-        VerifiedApiContract direct = CoreManagedApiBootstrap.buildContract(TEST_CODE_SOURCE);
+        List<ApiSymbol> direct = CoreManagedApiBootstrap.buildContractSymbols();
 
-        assertEquals(direct.identity(), viaLoad.identity());
-        assertEquals(direct.contract().symbols(), viaLoad.contract().symbols(),
-                "load() must not add, drop or rewrite contract symbols relative to buildContract()");
-        assertEquals(direct.integritySha256(), viaLoad.integritySha256());
+        assertEquals(direct, core.symbols(),
+                "load() must not add, drop, or rewrite symbols relative to buildContractSymbols()");
     }
 
     @Test
@@ -127,16 +83,14 @@ class NormativeApiContractOwnerTest {
         CoreManagedApiBootstrap.CoreManagedApi core = CoreManagedApiBootstrap.load(
                 new EmptyPlatform(), TEST_CODE_SOURCE);
         FrozenApiRegistry registry = JsApiSurfaceResolver.resolve(
-                ApiSurfaceTestSupport.serverEnvironment(), core.contracts(), List.of(core.contributions()), List.of());
+                ApiSurfaceTestSupport.serverEnvironment(), core.symbols(), core.contributions(), List.of());
 
-        Set<String> contractIds = core.contracts().requirePortable("nekojs-core")
-                .contract().symbols().stream().map(s -> s.id().value()).collect(java.util.stream.Collectors.toSet());
+        Set<String> contractIds = core.symbols().stream().map(s -> s.id().value()).collect(Collectors.toSet());
         Set<String> surfaceIds = registry.environmentSnapshot().surfaceSnapshot().symbols()
-                .stream().map(s -> s.id().value()).collect(java.util.stream.Collectors.toSet());
+                .stream().map(s -> s.id().value()).collect(Collectors.toSet());
 
         assertEquals(contractIds, surfaceIds,
-                "frozen surface (the input of manifest/Probe/TS declaration) must contain exactly "
-                        + "the contract symbols: derivation input == reflection output");
+                "frozen surface must contain exactly the reflected core symbols");
     }
 
     @Test
@@ -144,40 +98,35 @@ class NormativeApiContractOwnerTest {
         CoreManagedApiBootstrap.CoreManagedApi core = CoreManagedApiBootstrap.load(
                 new EmptyPlatform(), TEST_CODE_SOURCE);
         FrozenApiRegistry registry = JsApiSurfaceResolver.resolve(
-                ApiSurfaceTestSupport.serverEnvironment(), core.contracts(), List.of(core.contributions()), List.of());
+                ApiSurfaceTestSupport.serverEnvironment(), core.symbols(), core.contributions(), List.of());
 
         ApiRuntimeVersions versions = ApiRuntimeVersionReader.read();
         ApiManifest manifest = ApiManifestGenerator.generate(
                 versions, "test", "0.0.0", registry.environmentSnapshot().surfaceSnapshot());
 
-        Set<String> contractIds = core.contracts().requirePortable("nekojs-core")
-                .contract().symbols().stream().map(s -> s.id().value()).collect(java.util.stream.Collectors.toSet());
+        Set<String> contractIds = core.symbols().stream().map(s -> s.id().value()).collect(Collectors.toSet());
         List<String> manifestIds = manifest.symbols().stream().map(ApiManifest.ManifestSymbol::id).toList();
 
         assertEquals(contractIds, new HashSet<>(manifestIds),
-                "manifest must cover exactly the contract symbols");
+                "manifest must cover exactly the core symbols");
         assertEquals(manifestIds.size(), new HashSet<>(manifestIds).size(),
                 "manifest symbols must not duplicate");
     }
 
     @Test
-    void everyRegisteredContributionReferencesAContractSymbol() {
+    void everyRegisteredContributionReferencesACoreSymbol() {
         CoreManagedApiBootstrap.CoreManagedApi core = CoreManagedApiBootstrap.load(
                 new EmptyPlatform(), TEST_CODE_SOURCE);
-        Set<String> contractIds = core.contracts().requirePortable("nekojs-core")
-                .contract().symbols().stream().map(s -> s.id().value()).collect(java.util.stream.Collectors.toSet());
+        Set<String> contractIds = core.symbols().stream().map(s -> s.id().value()).collect(Collectors.toSet());
 
-        List<com.tkisor.nekojs.api.surface.ApiContribution> contributions =
-                core.contributions().symbolContributions();
+        List<ApiContribution> contributions = core.contributions().symbolContributions();
         assertTrue(contributions.size() >= 100, "bootstrap should register the core surface");
-        for (com.tkisor.nekojs.api.surface.ApiContribution contribution : contributions) {
+        for (ApiContribution contribution : contributions) {
             ApiSymbolId id = contribution.symbolId();
             assertTrue(contractIds.contains(id.value()),
-                    "contribution references symbol outside the normative contract: " + id.value());
+                    "contribution references symbol outside core symbols: " + id.value());
         }
     }
-
-    /** Minimal test environment, identical to the one in {@code CoreManagedApiBootstrapTest}. */
 
     private static final class EmptyPlatform implements IPlatform {
         @Override public boolean isClient() { return false; }

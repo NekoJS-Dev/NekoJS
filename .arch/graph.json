@@ -1,5 +1,5 @@
 {
-  "step": 205,
+  "step": 208,
   "topology": "star",
   "nodes": [
     {
@@ -222,18 +222,18 @@
           "status": "solid",
           "type": "core",
           "stage": "",
-          "spec": "Direct-call registerApiSurface hook backed by CoreManagedApiBootstrap (ID, Platform, Text, JsonIO, NBT, Registry, Performance) and JsApiSurfaceResolver, validating owner contracts and freezing per-environment facades; NekoScriptCatalog projects managed and legacy observation snapshots.",
+          "spec": "Core-only Managed API Surface built by CoreManagedApiBootstrap (ID, Platform, Text, JsonIO, NBT, Registry, Performance) and JsApiSurfaceResolver, filtering ApiContribution.scriptTypes per EnvironmentKey, pruning orphaned global members, validating legacy global collisions, and freezing per-environment facades; NekoScriptCatalog builds single-pass snapshots for Probe without LegacySurfaceAdapter.",
           "file_path": [
-            "common/src/main/java/com/tkisor/nekojs/api/surface/ApiContributionRegistry.java",
+            "common/src/main/java/com/tkisor/nekojs/core/api/ApiContributionRegistry.java",
             "common/src/main/java/com/tkisor/nekojs/core/api/CoreManagedApiBootstrap.java",
             "common/src/main/java/com/tkisor/nekojs/core/api/JsApiSurfaceResolver.java",
             "common/src/main/java/com/tkisor/nekojs/api/catalog/NekoScriptCatalog.java"
           ],
-          "last_tag": "",
+          "last_tag": "node-managed_api_surface-s206",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "unit",
+            "date": "2026-12-07"
           }
         }
       ],

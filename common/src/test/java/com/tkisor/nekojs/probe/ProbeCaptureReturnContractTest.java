@@ -114,7 +114,7 @@ class ProbeCaptureReturnContractTest {
     void backendKeepsNarrowReturnAndInheritedCaptureContract(@TempDir Path temp) throws Exception {
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, Map.of(), List.of(), List.of());
+                null, Map.of(), List.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(getClass().getPackageName()), List.of(), List.of("java.time"), List.of(), 1, "SMART"));
         var context = new ProbeContext.Of(snapshot, List.of(Base.class, Child.class, Parent.class,

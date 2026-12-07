@@ -186,6 +186,6 @@ class ProbeWildcardOptionalCaptureTest {
                 List.of(BindingCatalogEntry.of("ConstableLike", ScriptType.SERVER, ConstableLike.class, false),
                         BindingCatalogEntry.of("BooleanLike", ScriptType.SERVER, BooleanLike.class, false)),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), null, Map.of());
     }
 }

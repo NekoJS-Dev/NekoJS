@@ -127,7 +127,7 @@ class PythonInterfaceBeanTest {
     private String render(TypeDecl declaration) {
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), null, Map.of(), List.of());
+                List.of(), null, Map.of());
         var context = new ProbeContext.Of(snapshot, List.of(declaration.sourceClass), ProbeConfig.defaultConfig(),
                 NekoJSPaths.fromGameDir(directory), "python", directory.resolve("python"), List.of(declaration));
         String module = new PythonProbeBackend().render(context)

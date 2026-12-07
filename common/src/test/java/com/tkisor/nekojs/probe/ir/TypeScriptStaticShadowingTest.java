@@ -190,7 +190,7 @@ class TypeScriptStaticShadowingTest {
         Path output = Path.of("build/probe-ts-static-shadowing", scenario);
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null,
-                Map.of(), List.of());
+                Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(getClass().getPackageName()), List.of(), List.of(), List.of(), 1, "SMART"));
         // Parent edits are supplied in IR even when the bounded primary roots contain only children.

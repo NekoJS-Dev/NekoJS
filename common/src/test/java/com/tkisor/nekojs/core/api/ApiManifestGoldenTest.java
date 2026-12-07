@@ -1,20 +1,18 @@
 package com.tkisor.nekojs.core.api;
 
-import com.tkisor.nekojs.api.contract.VerifiedApiContract;
 import com.tkisor.nekojs.api.surface.ApiManifest;
 import com.tkisor.nekojs.api.surface.ApiRuntimeVersions;
 import com.tkisor.nekojs.api.surface.ApiSurfaceSnapshot;
+import com.tkisor.nekojs.api.surface.ApiSymbol;
 import com.tkisor.nekojs.api.surface.EnvironmentKey;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -34,7 +32,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ApiManifestGoldenTest {
 
-    private static final URI TEST_CODE_SOURCE = URI.create("file:///test-nekojs.jar");
     private static final Path GOLDEN_PATH = Path.of("src/test/resources/nekojs/golden/api-manifest-core.json");
 
     @Test
@@ -129,18 +126,14 @@ class ApiManifestGoldenTest {
 
     private static ApiManifest withSymbols(ApiManifest base, List<ApiManifest.ManifestSymbol> symbols) {
         return new ApiManifest(base.catalogSchemaVersion(), base.apiVersion(), base.spiVersion(),
-                base.runtimeContractVersion(), base.nekojsVersion(), base.platform(),
-                base.capabilities(), base.modules(), symbols);
+                base.runtimeContractVersion(), base.nekojsVersion(), base.platform(), symbols);
     }
 
     private static ApiManifest buildManifest() {
-        VerifiedApiContract contract = CoreManagedApiBootstrap.buildContract(TEST_CODE_SOURCE);
+        List<ApiSymbol> symbols = CoreManagedApiBootstrap.buildContractSymbols();
         ApiRuntimeVersions versions = ApiRuntimeVersionReader.read();
         ApiSurfaceSnapshot surface = new ApiSurfaceSnapshot(
-                contract.contract().symbols(),
-                Set.of(),
-                List.of(),
-                List.of(),
+                symbols,
                 new EnvironmentKey(null, null, null, null, null, null, Map.of()));
         return ApiManifestGenerator.generate(versions, "test", "0.0.0", surface);
     }

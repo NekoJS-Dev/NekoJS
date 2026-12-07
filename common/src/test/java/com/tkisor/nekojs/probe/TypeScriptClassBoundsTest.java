@@ -81,7 +81,7 @@ class TypeScriptClassBoundsTest {
                         ConversionPrecedence.LOWEST, Optional.empty()));
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), adapters,
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, Map.of(), List.of(), List.of());
+                null, Map.of(), List.of());
         var reflected = new TypeReflector().reflect(Bounded.class);
         if (mode.equals("aliases")) {
             reflected.renameTo = "RenamedBounded";

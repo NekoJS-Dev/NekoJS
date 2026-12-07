@@ -203,14 +203,14 @@ class RecipeCompatibilityDeclarationTest {
                 List.of(), List.of(), List.of(RecipeSchemaTypeEntry.from(definition)));
         var snapshot = new NekoScriptCatalogSnapshot(List.of(ScriptType.SERVER), List.of(), List.of(), List.of(),
                 List.of(namespace), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), null, Map.of(), List.of());
+                List.of(), null, Map.of());
         ProbeConfig config = ProbeConfig.defaultConfig();
         assertFalse(config.isExcluded(RecipeShapeHost.class.getName()));
         var collected = ProbeClassCollector.collect(snapshot, config);
         assertTrue(collected.contains(RecipeShapeHost.class), collected::toString);
         var empty = new NekoScriptCatalogSnapshot(List.of(ScriptType.SERVER), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), null, Map.of(), List.of());
+                List.of(), null, Map.of());
         assertFalse(ProbeClassCollector.collect(empty, config).contains(RecipeShapeHost.class));
     }
 
@@ -224,7 +224,7 @@ class RecipeCompatibilityDeclarationTest {
                 List.of(), List.of(), List.of(RecipeSchemaTypeEntry.from(definition)));
         var snapshot = new NekoScriptCatalogSnapshot(List.of(ScriptType.SERVER), List.of(), List.of(), List.of(),
                 List.of(namespace), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), null, Map.of(), List.of());
+                List.of(), null, Map.of());
         var collected = ProbeClassCollector.collect(snapshot, ProbeConfig.defaultConfig());
         assertTrue(collected.contains(RecipeShapeHost.class), collected::toString);
         assertTrue(collected.contains(RecipeShapeResult.class), collected::toString);

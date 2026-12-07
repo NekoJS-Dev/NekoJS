@@ -63,7 +63,7 @@ class ProbeUnavailableTypeTest {
                 "export class $ProbeLinkageFixture$AuthoredEnum { authored(): string; }");
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(replacement),
-                List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), null, Map.of());
         Thread thread = Thread.currentThread();
         ClassLoader previous = thread.getContextClassLoader();
         try {
@@ -215,7 +215,7 @@ class ProbeUnavailableTypeTest {
                 List.of(), List.of(BindingCatalogEntry.of("Host", ScriptType.SERVER, host, false)),
                 List.of(EventCatalogEntry.of("FixtureEvents", "host", ScriptType.SERVER, host, null, false, false)),
                 List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of());
     }
 
     private static boolean containsStatus(Path path) {

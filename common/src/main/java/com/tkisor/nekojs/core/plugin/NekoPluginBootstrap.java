@@ -3,8 +3,6 @@ package com.tkisor.nekojs.core.plugin;
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.ScriptTypePredicate;
-import com.tkisor.nekojs.api.contract.VerifiedApiContract;
-import com.tkisor.nekojs.api.contract.VerifiedContractSet;
 import com.tkisor.nekojs.api.data.Binding;
 import com.tkisor.nekojs.api.data.BindingRegistry;
 import com.tkisor.nekojs.api.plugin.NekoExtensionContext;
@@ -13,11 +11,12 @@ import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
 import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
 import com.tkisor.nekojs.api.plugin.OwnedPlugin;
-import com.tkisor.nekojs.api.surface.ApiContributionRegistry;
 import com.tkisor.nekojs.api.surface.ApiRuntimeProvider;
+import com.tkisor.nekojs.api.surface.ApiSymbol;
 import com.tkisor.nekojs.api.surface.ApiSymbolId;
 import com.tkisor.nekojs.api.surface.EnvironmentKey;
 import com.tkisor.nekojs.api.surface.LegacyGlobalReservation;
+import com.tkisor.nekojs.core.api.ApiContributionRegistry;
 import com.tkisor.nekojs.core.api.FrozenApiRegistrySet;
 import com.tkisor.nekojs.platform.Platform;
 import com.tkisor.nekojs.script.ScriptTypedValue;
@@ -53,20 +52,19 @@ public final class NekoPluginBootstrap {
 
     public static NekoPluginRuntime bootstrapOwned(
             List<OwnedPlugin> ownedPlugins,
-            ScriptPropertyRegistry scriptProperties,
-            VerifiedContractSet contracts) {
-        return bootstrapOwned(ownedPlugins, scriptProperties, contracts, List.of(), Map.of());
+            ScriptPropertyRegistry scriptProperties) {
+        return bootstrapOwned(ownedPlugins, scriptProperties, List.of(), ApiContributionRegistry.empty(), Map.of());
     }
 
     static NekoPluginRuntime bootstrapOwned(
             List<OwnedPlugin> ownedPlugins,
             ScriptPropertyRegistry scriptProperties,
-            VerifiedContractSet contracts,
-            List<ApiContributionRegistry> builtInContributions,
+            List<ApiSymbol> coreSymbols,
+            ApiContributionRegistry coreContributions,
             Map<ApiSymbolId, Object> managedApiImplementations) {
         Objects.requireNonNull(ownedPlugins, "ownedPlugins");
-        Objects.requireNonNull(contracts, "contracts");
-        Objects.requireNonNull(builtInContributions, "builtInContributions");
+        Objects.requireNonNull(coreSymbols, "coreSymbols");
+        Objects.requireNonNull(coreContributions, "coreContributions");
         Objects.requireNonNull(managedApiImplementations, "managedApiImplementations");
 
         List<NekoJSPlugin> plugins = ownedPlugins.stream()
@@ -82,27 +80,11 @@ public final class NekoPluginBootstrap {
         }
 
         Map<String, Object> products = collect(plugins, ownerLabels::get, scriptProperties);
-
-        List<ApiContributionRegistry> managedContributions = new ArrayList<>(builtInContributions);
-        for (OwnedPlugin owned : ownedPlugins) {
-            List<VerifiedApiContract> ownerContracts = contracts.forOwner(owned.identity().ownerId());
-            if (ownerContracts.isEmpty()) {
-                continue;
-            }
-            VerifiedContractSet ownerContractSet = VerifiedContractSet.of(
-                    ownerContracts.toArray(VerifiedApiContract[]::new));
-            ApiContributionRegistry registry = ApiContributionRegistry.ownedBy(
-                    owned.identity(), ownerContractSet);
-            owned.plugin().registerApiSurface(registry);
-            managedContributions.add(registry);
-        }
-
         List<LegacyGlobalReservation> legacyReservations = buildLegacyReservations(products);
-
         List<EnvironmentKey> environmentKeys = buildEnvironmentKeys();
 
         ApiRuntimeProvider apiRuntimeProvider = new FrozenApiRegistrySet(
-                contracts, managedContributions, legacyReservations, environmentKeys);
+                coreSymbols, coreContributions, legacyReservations, environmentKeys);
 
         return new NekoPluginRuntime(products, apiRuntimeProvider, managedApiImplementations);
     }

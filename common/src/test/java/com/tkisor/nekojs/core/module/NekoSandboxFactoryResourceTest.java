@@ -18,7 +18,6 @@ import com.tkisor.nekojs.core.plugin.NekoPluginRuntime;
 import com.tkisor.nekojs.api.plugin.OwnedPlugin;
 import com.tkisor.nekojs.api.plugin.PluginIdentity;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
-import com.tkisor.nekojs.testfixture.CoreContractPreviews;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.Test;
 import java.util.List;
@@ -41,7 +40,7 @@ class NekoSandboxFactoryResourceTest {
         NekoModulePipelineCache session = owner.openSession();
         DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
         NekoPluginRuntime.bootstrapOwned(List.of(owned(new BrokenNodeModulePlugin())),
-                new ScriptPropertyRegistry.Impl(), CoreContractPreviews.emptyPortablePreview());
+                new ScriptPropertyRegistry.Impl());
         NekoSandboxFactory factory = new NekoSandboxFactory(
                 new NekoCoreContext(NekoSharedEngine.get(), config, ClassFilter.INSTANCE, tracker),
                 paths, compilers, NekoPluginRuntime.current(), owner);
@@ -54,8 +53,7 @@ class NekoSandboxFactoryResourceTest {
         } finally {
             session.closeSession();
             owner.close();
-            NekoPluginRuntime.bootstrapOwned(List.of(), new ScriptPropertyRegistry.Impl(),
-                    CoreContractPreviews.emptyPortablePreview());
+            NekoPluginRuntime.bootstrapOwned(List.of(), new ScriptPropertyRegistry.Impl());
         }
     }
 

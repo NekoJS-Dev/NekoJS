@@ -121,7 +121,7 @@ class TypeScriptProbeBackendRecipeClosureTest {
                 List.of(), List.of(), List.of(schema));
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(), List.of(namespace),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, Map.of(), List.of());
+                null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("unrelated.primary"), List.of(), excluded, List.of(), 1, "SMART"));
         return new ProbeContext.Of(snapshot, List.of(), config, NekoJSPaths.fromGameDir(temp), "typescript",

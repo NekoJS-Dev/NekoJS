@@ -9,6 +9,7 @@ import com.tkisor.nekojs.api.catalog.RegistryBuilderSurfaceEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.api.data.Binding;
+import com.tkisor.nekojs.api.event.ContractEvent;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.ManagedCallbackSchemaRegistry;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
@@ -26,10 +27,8 @@ import com.tkisor.nekojs.api.surface.ApiRuntimeView;
 import com.tkisor.nekojs.api.surface.ApiSurfaceSnapshot;
 import com.tkisor.nekojs.api.surface.EnvironmentKey;
 import com.tkisor.nekojs.api.surface.ApiSymbolId;
-import com.tkisor.nekojs.api.contract.NormativeApiContract;
-import com.tkisor.nekojs.api.contract.VerifiedContractSet;
 import com.tkisor.nekojs.core.api.CoreManagedApiBootstrap;
-import com.tkisor.nekojs.core.api.FrozenApiRegistrySet;
+import com.tkisor.nekojs.core.api.EventContractReflector;
 import com.tkisor.nekojs.platform.Platform;
 
 import java.util.ArrayList;
@@ -129,18 +128,9 @@ public final class NekoPluginRuntime implements IPluginRuntime {
         NekoPluginRuntime runtime = NekoPluginBootstrap.bootstrapOwned(
                 ownedPlugins,
                 scriptProperties,
-                core.contracts(),
-                List.of(core.contributions()),
+                core.symbols(),
+                core.contributions(),
                 core.globalImplementations());
-        publish(runtime);
-        return runtime;
-    }
-
-    public static NekoPluginRuntime bootstrapOwned(
-            List<OwnedPlugin> ownedPlugins,
-            com.tkisor.nekojs.script.prop.ScriptPropertyRegistry scriptProperties,
-            VerifiedContractSet contracts) {
-        NekoPluginRuntime runtime = NekoPluginBootstrap.bootstrapOwned(ownedPlugins, scriptProperties, contracts);
         publish(runtime);
         return runtime;
     }
@@ -179,8 +169,7 @@ public final class NekoPluginRuntime implements IPluginRuntime {
         // bus.eventType(); field names are made uniform across platforms by mixin-injected
         // neko$ aliases (for example BlockEventExtension.neko$getLevel). Platform reflection
         // only supplements this (see EventCallbackSourceValidator).
-        List<NormativeApiContract.ContractEvent> contractEvents =
-                com.tkisor.nekojs.core.api.EventContractReflector.extractEvents(runtime.eventGroups().values());
+        List<ContractEvent> contractEvents = EventContractReflector.extractEvents(runtime.eventGroups().values());
         ManagedCallbackSchemaRegistry.installContractEvents(contractEvents);
     }
 

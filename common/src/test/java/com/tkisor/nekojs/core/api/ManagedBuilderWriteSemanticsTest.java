@@ -145,7 +145,7 @@ class ManagedBuilderWriteSemanticsTest {
         CoreManagedApiBootstrap.CoreManagedApi core = CoreManagedApiBootstrap.load(
                 new EmptyPlatform(), CODE_SOURCE);
         FrozenApiRegistry registry = JsApiSurfaceResolver.resolve(
-                ApiSurfaceTestSupport.serverEnvironment(), core.contracts(), List.of(core.contributions()), List.of());
+                ApiSurfaceTestSupport.serverEnvironment(), core.symbols(), core.contributions(), List.of());
 
         ApiManifest manifest = ApiManifestGenerator.generate(
                 ApiRuntimeVersionReader.read(), "test", "1.21.1",
@@ -162,7 +162,7 @@ class ManagedBuilderWriteSemanticsTest {
     // ---------- helpers ----------
 
     private static Set<String> contractIds() {
-        return CoreManagedApiBootstrap.buildContract(CODE_SOURCE).contract().symbols().stream()
+        return CoreManagedApiBootstrap.buildContractSymbols().stream()
                 .map(s -> s.id().value()).collect(java.util.stream.Collectors.toSet());
     }
 

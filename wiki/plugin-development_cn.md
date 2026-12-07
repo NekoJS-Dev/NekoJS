@@ -155,7 +155,6 @@ priority 相同时，按插件类的完整类名排序。这个顺序是稳定�
 | `registerScriptProperty(ScriptPropertyRegistry)` | 注册新的脚本属性（`// key: value`），见 [脚本属性](script-properties_cn) |
 | `registerProbeBackends(ProbeBackendRegistry)` | 注册新的补全声明生成器，见 [Probe 类型生成](probe-type-generation_cn) |
 | `modifyWorkspaceConfig(JSConfigModel, String)` | 在写出各脚本目录的 `jsconfig.json` 前修改它 |
-| `registerApiSurface(ApiContributionRegistry)` | 提供 API 表面元数据 |
 
 如需给前端提供稳定身份，在 `registerScriptCompilers` 钩子中调用 `registry.registerFrontend(id, implementationRevision, implementation, semantics)`。实现可以是 `NekoLanguagePlugin`，也可以是封装 `IScriptCompiler` 的 `NekoScriptLanguage`。使用唯一的小写命名空间 ID 和非空的实现修订，并通过 `FrontendSemantics` 声明源、产物和额外能力。这一次注册同时加入具名和自动候选，不必再用旧接口注册同一实现。已有未具名实现仍只参与自动选择；`replaceLanguage` 可以更换自动候选，但不会删除已注册的具名候选。示例和内置 ID 见已安装的编写手册中 Script language pipelines 一章。
 

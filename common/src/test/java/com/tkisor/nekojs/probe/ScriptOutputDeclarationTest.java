@@ -78,7 +78,7 @@ class ScriptOutputDeclarationTest {
         com.tkisor.nekojs.testfixture.TestPlatformInit.ensureInitialized();
         Path output = Path.of("build/probe-ts-script-output");
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("com.tkisor.nekojs.probe"), List.of(), List.of(), List.of(), 1, "SMART"));
         List<Class<?>> types = List.of(Shape.class, Bounds.class, InheritedShape.class);

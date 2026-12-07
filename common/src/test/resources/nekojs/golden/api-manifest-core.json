@@ -8,8 +8,6 @@
     "loader": "test",
     "minecraft": "0.0.0"
   },
-  "capabilities": [],
-  "modules": [],
   "symbols": [
     {
       "id": "global:ID",

@@ -56,7 +56,7 @@ class NativeJsxProbeDeclarationTest {
         new com.tkisor.nekojs.core.NekoJSCorePlugin().registerTypeDocs(registry);
         NodeModuleTypeDocs.registerBuiltin(registry);
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(binding), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), manual, List.of(), List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), manual, List.of(), List.of(), List.of(), List.of(), null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("com.tkisor.nekojs.client.ui"), List.of(), List.of(), List.of(), 1, "SMART"));
         List<Class<?>> types = List.of(ClientUiJS.class, JsxHostAdapter.class);

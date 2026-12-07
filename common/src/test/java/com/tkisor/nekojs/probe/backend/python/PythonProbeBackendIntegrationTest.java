@@ -928,7 +928,7 @@ class PythonProbeBackendIntegrationTest {
         NekoScriptCatalogSnapshot snapshot = new NekoScriptCatalogSnapshot(
                 List.of(ScriptType.SERVER), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), null, Map.of(), List.of(),
+                List.of(), List.of(), null, Map.of(),
                 List.of(), List.of(), moduleBindings, moduleEvents);
 
         ProbeBackend.GenerateResult res = runGenerate(temp, snapshot, ir, List.of());
@@ -1039,7 +1039,7 @@ class PythonProbeBackendIntegrationTest {
                                                           List<String> modIds) {
         return new NekoScriptCatalogSnapshot(
                 List.of(), bindings, events, adapters, List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), registries, modIds, null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), registries, modIds, null, Map.of());
     }
 
     private static ProbeBackend.GenerateResult runGenerate(Path temp, NekoScriptCatalogSnapshot snapshot,
@@ -1056,7 +1056,7 @@ class PythonProbeBackendIntegrationTest {
     private static NekoScriptCatalogSnapshot emptySnapshot() {
         return new NekoScriptCatalogSnapshot(
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of());
     }
 
     private static int countOccurrences(String haystack, String needle) {

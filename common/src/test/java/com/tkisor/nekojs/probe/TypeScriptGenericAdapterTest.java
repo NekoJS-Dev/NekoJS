@@ -100,7 +100,7 @@ class TypeScriptGenericAdapterTest {
                         ConversionPrecedence.LOWEST, Optional.empty())).toList();
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), adapters,
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, Map.of(), List.of());
+                null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("com.tkisor.nekojs.probe"), List.of(), List.of(), List.of(), 3, "SMART"));
         var context = new ProbeContext.Of(snapshot, classes, config, NekoJSPaths.fromGameDir(directory),

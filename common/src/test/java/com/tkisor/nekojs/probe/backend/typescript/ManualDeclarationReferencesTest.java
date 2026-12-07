@@ -144,7 +144,7 @@ class ManualDeclarationReferencesTest {
                 ConversionPrecedence.LOW, Optional.empty());
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(adapter), List.of(),
                 List.of(), List.of(), List.of(), entries, List.of(), List.of(), List.of(), List.of(),
-                null, Map.of(), List.of());
+                null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("unrelated.primary"), List.of(), excludes, List.of(), 1, "SMART"));
         return new ProbeContext.Of(snapshot, List.of(), config, NekoJSPaths.fromGameDir(temp), "typescript",

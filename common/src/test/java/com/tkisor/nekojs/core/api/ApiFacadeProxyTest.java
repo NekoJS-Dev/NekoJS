@@ -2,21 +2,13 @@ package com.tkisor.nekojs.core.api;
 
 import com.tkisor.nekojs.api.error.ApiErrorCodes;
 import com.tkisor.nekojs.api.error.ApiInvocationException;
-import com.tkisor.nekojs.api.contract.ApiContractIdentity;
-import com.tkisor.nekojs.api.contract.ApiContractKind;
-import com.tkisor.nekojs.api.contract.NormativeApiContract;
-import com.tkisor.nekojs.api.contract.VerifiedApiContract;
-import com.tkisor.nekojs.api.contract.VerifiedContractSet;
 import com.tkisor.nekojs.api.plugin.PluginIdentity;
 import com.tkisor.nekojs.api.surface.ApiContribution;
-import com.tkisor.nekojs.api.surface.ApiContributionRegistry;
 import com.tkisor.nekojs.api.surface.ApiParameter;
 import com.tkisor.nekojs.api.surface.ApiSignature;
 import com.tkisor.nekojs.api.surface.ApiSymbol;
 import com.tkisor.nekojs.api.surface.ApiSymbolId;
-import com.tkisor.nekojs.api.surface.ApiTier;
 import com.tkisor.nekojs.api.surface.ApiTypeRef;
-import com.tkisor.nekojs.api.surface.ApiVersion;
 import com.tkisor.nekojs.api.surface.EnvironmentKey;
 import com.tkisor.nekojs.api.surface.LoaderVersion;
 import com.tkisor.nekojs.api.surface.RuntimeDist;
@@ -79,82 +71,40 @@ class ApiFacadeProxyTest {
                 ApiTypeRef.primitive("string"));
     }
 
-    private static VerifiedContractSet contractWithStable() {
-        ApiSymbol declaredSymbol = new ApiSymbol(stableDeclaredId(), List.of(declaredSignature()));
-
-        NormativeApiContract contract = new NormativeApiContract(
-                1,
-                new NormativeApiContract.ContractIdentity(
-                        "nekojs-core", ApiContractKind.PORTABLE, "stable-contract", ApiVersion.parse("1.0.0")),
-                "Stable contract",
-                List.of(declaredSymbol),
-                List.of(),
-                List.of());
-
-        return VerifiedContractSet.of(
-                VerifiedApiContract.create(
-                        new ApiContractIdentity("nekojs-core", ApiContractKind.PORTABLE, "stable-contract",
-                                ApiVersion.parse("1.0.0")),
-                        contract,
-                        URI.create("file:///test"),
-                        "stable-contract.json",
-                        "sha256:integrity",
-                        "sha256:compatibility"));
+    private static List<ApiSymbol> symbolsWithStable() {
+        return List.of(new ApiSymbol(stableDeclaredId(), List.of(declaredSignature())));
     }
 
-    private static VerifiedContractSet contractWithRawReturn() {
-        ApiSymbol rawReturnSymbol = new ApiSymbol(stableRawReturnId(), List.of(rawReturnSignature()));
-
-        NormativeApiContract contract = new NormativeApiContract(
-                1,
-                new NormativeApiContract.ContractIdentity(
-                        "nekojs-core", ApiContractKind.PORTABLE, "raw-contract", ApiVersion.parse("1.0.0")),
-                "Raw contract",
-                List.of(rawReturnSymbol),
-                List.of(),
-                List.of());
-
-        return VerifiedContractSet.of(
-                VerifiedApiContract.create(
-                        new ApiContractIdentity("nekojs-core", ApiContractKind.PORTABLE, "raw-contract",
-                                ApiVersion.parse("1.0.0")),
-                        contract,
-                        URI.create("file:///test"),
-                        "raw-contract.json",
-                        "sha256:integrity",
-                        "sha256:compatibility"));
+    private static List<ApiSymbol> symbolsWithRawReturn() {
+        return List.of(new ApiSymbol(stableRawReturnId(), List.of(rawReturnSignature())));
     }
 
     private static FrozenApiRegistry resolve(
-            VerifiedContractSet contracts,
+            List<ApiSymbol> symbols,
             ApiContribution... contributions) {
 
-        PluginIdentity owner = new PluginIdentity("nekojs-core", "test-plugin", java.net.URI.create("test:///test-plugin.jar"));
-        ApiContributionRegistry registry = ApiContributionRegistry.ownedBy(owner, contracts);
+        PluginIdentity owner = new PluginIdentity("nekojs-core", "test-plugin", URI.create("test:///test-plugin.jar"));
+        ApiContributionRegistry registry = ApiContributionRegistry.ownedBy(owner);
         for (ApiContribution contrib : contributions) {
             registry.registerSymbol(contrib);
         }
 
         return JsApiSurfaceResolver.resolve(
                 serverEnv(),
-                contracts,
-                List.of(registry),
+                symbols,
+                registry,
                 List.of());
     }
 
     private static ApiFacadeProxy proxyForFixture() {
         Implementation impl = new Implementation();
         FrozenApiRegistry registry = resolve(
-                contractWithStable(),
+                symbolsWithStable(),
                 ApiContribution.symbol(
                         stableDeclaredId(),
-                        ApiTier.GLOBAL,
-                        "Stable",
                         Set.of(ScriptTypeId.SERVER),
                         List.of(declaredSignature()),
-                        (ctx, recv, args) -> {
-                            return impl.declared((String) args.get(0));
-                        }));
+                        (ctx, recv, args) -> impl.declared((String) args.get(0))));
 
         return ApiFacadeProxy.global(registry, ApiSymbolId.parse("global:Stable"), impl);
     }
@@ -162,16 +112,12 @@ class ApiFacadeProxyTest {
     private static ApiFacadeProxy proxyForRawReturn() {
         Implementation impl = new Implementation();
         FrozenApiRegistry registry = resolve(
-                contractWithRawReturn(),
+                symbolsWithRawReturn(),
                 ApiContribution.symbol(
                         stableRawReturnId(),
-                        ApiTier.GLOBAL,
-                        "Stable",
                         Set.of(ScriptTypeId.SERVER),
                         List.of(rawReturnSignature()),
-                        (ctx, recv, args) -> {
-                            return impl.rawReturn();
-                        }));
+                        (ctx, recv, args) -> impl.rawReturn()));
 
         return ApiFacadeProxy.global(registry, ApiSymbolId.parse("global:Stable"), impl);
     }
@@ -198,11 +144,9 @@ class ApiFacadeProxyTest {
     void invocationErrorsCarryTheActualMemberIdAndPreserveCause() {
         RuntimeException cause = new RuntimeException("root cause");
         FrozenApiRegistry registry = resolve(
-                contractWithStable(),
+                symbolsWithStable(),
                 ApiContribution.symbol(
                         stableDeclaredId(),
-                        ApiTier.GLOBAL,
-                        "Stable",
                         Set.of(ScriptTypeId.SERVER),
                         List.of(declaredSignature()),
                         (ctx, recv, args) -> {
@@ -231,11 +175,9 @@ class ApiFacadeProxyTest {
     @Test
     void restrictedContextReceivesAStableGuestErrorShape() {
         FrozenApiRegistry registry = resolve(
-                contractWithStable(),
+                symbolsWithStable(),
                 ApiContribution.symbol(
                         stableDeclaredId(),
-                        ApiTier.GLOBAL,
-                        "Stable",
                         Set.of(ScriptTypeId.SERVER),
                         List.of(declaredSignature()),
                         (ctx, recv, args) -> {
@@ -289,7 +231,7 @@ class ApiFacadeProxyTest {
         // supports for...of after the proxy forwards it
         try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
             ApiFacadeProxy proxy = ApiFacadeProxy.global(
-                    resolve(contractWithStable()), ApiSymbolId.parse("global:Stable"),
+                    resolve(symbolsWithStable()), ApiSymbolId.parse("global:Stable"),
                     List.of("minecraft:stone", "minecraft:dirt"));
             context.getBindings("js").putMember("Stable", proxy);
             String joined = context.eval("js", """
@@ -318,11 +260,9 @@ class ApiFacadeProxyTest {
         try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
             CallbackPayload payload = new CallbackPayload();
             FrozenApiRegistry registry = resolve(
-                    contractWithStable(),
+                    symbolsWithStable(),
                     ApiContribution.symbol(
                             stableDeclaredId(),
-                            ApiTier.GLOBAL,
-                            "Stable",
                             Set.of(ScriptTypeId.SERVER),
                             List.of(declaredSignature()),
                             (ctx, recv, args) -> {

@@ -63,7 +63,7 @@ class TypeScriptMethodBoundsTest {
                 List.of("com.tkisor.nekojs.probe"), List.of(), List.of(), List.of(), 1, "SMART"));
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, Map.of(), List.of(), List.of());
+                null, Map.of(), List.of());
         var reflected = new TypeReflector().reflect(Host.class);
         if (mode.equals("assigned")) {
             ProbeAssignTypeEventJS.applyTo(reflected, Map.of(SecondaryBound.class.getName(),

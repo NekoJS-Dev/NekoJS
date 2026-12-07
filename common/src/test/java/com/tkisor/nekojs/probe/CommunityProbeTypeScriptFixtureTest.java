@@ -54,7 +54,7 @@ class CommunityProbeTypeScriptFixtureTest {
                 """, Set.of());
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(adapter),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(replacement, enumBase),
-                List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), null, Map.of());
         List<Class<?>> classes = List.of(CommunityProbeTypes.Api.class, CommunityProbeTypes.Payload.class,
                 CommunityProbeTypes.Mapper.class, CommunityProbeTypes.StringMapper.class,
                 CommunityProbeTypes.Supplier.class, CommunityProbeTypes.RpcBuilder.class,

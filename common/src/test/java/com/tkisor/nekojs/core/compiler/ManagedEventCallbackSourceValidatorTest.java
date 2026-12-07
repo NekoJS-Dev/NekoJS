@@ -70,9 +70,6 @@ class ManagedEventCallbackSourceValidatorTest {
 
         return new ApiSurfaceSnapshot(
                 List.of(globalSymbol, eventSymbol, payloadSymbol, payloadMessageSymbol, payloadInternalSymbol),
-                Set.of(),
-                List.of(),
-                List.of(),
                 serverEnv());
     }
 

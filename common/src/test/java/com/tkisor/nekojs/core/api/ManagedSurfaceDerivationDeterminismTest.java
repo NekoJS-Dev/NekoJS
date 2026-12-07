@@ -1,17 +1,11 @@
 package com.tkisor.nekojs.core.api;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.core.api.ApiSurfaceTestSupport;
-import com.tkisor.nekojs.api.contract.VerifiedApiContract;
 import com.tkisor.nekojs.api.surface.ApiEnvironmentSnapshot;
 import com.tkisor.nekojs.api.surface.ApiManifest;
 import com.tkisor.nekojs.api.surface.ApiRuntimeVersions;
 import com.tkisor.nekojs.api.surface.ApiSymbol;
 import com.tkisor.nekojs.api.surface.ApiSymbolId;
-import com.tkisor.nekojs.api.surface.EnvironmentKey;
-import com.tkisor.nekojs.api.surface.LoaderVersion;
-import com.tkisor.nekojs.api.surface.RuntimeDist;
-import com.tkisor.nekojs.api.surface.ScriptTypeId;
 import com.tkisor.nekojs.platform.IModInfo;
 import com.tkisor.nekojs.platform.IPlatform;
 import com.tkisor.nekojs.probe.backend.typescript.ManagedApiDeclarationGenerator;
@@ -43,13 +37,11 @@ class ManagedSurfaceDerivationDeterminismTest {
 
     @Test
     void contractSynthesisIsByteStableAcrossIndependentRuns() {
-        VerifiedApiContract first = CoreManagedApiBootstrap.buildContract(TEST_CODE_SOURCE);
-        VerifiedApiContract second = CoreManagedApiBootstrap.buildContract(TEST_CODE_SOURCE);
+        List<ApiSymbol> first = CoreManagedApiBootstrap.buildContractSymbols();
+        List<ApiSymbol> second = CoreManagedApiBootstrap.buildContractSymbols();
 
-        assertEquals(first.contract().toString(), second.contract().toString(),
-                "NormativeApiContract canonical form must be byte-stable across independent synthesis");
-        assertEquals(first.integritySha256(), second.integritySha256(),
-                "contract integrity hash must be reproducible from the same reflection inputs");
+        assertEquals(first.toString(), second.toString(),
+                "Core reflected symbols canonical form must be byte-stable across independent runs");
     }
 
     @Test
@@ -145,7 +137,7 @@ class ManagedSurfaceDerivationDeterminismTest {
         CoreManagedApiBootstrap.CoreManagedApi core = CoreManagedApiBootstrap.load(
                 new EmptyPlatform(), TEST_CODE_SOURCE);
         FrozenApiRegistry registry = JsApiSurfaceResolver.resolve(
-                ApiSurfaceTestSupport.serverEnvironment(), core.contracts(), List.of(core.contributions()), List.of());
+                ApiSurfaceTestSupport.serverEnvironment(), core.symbols(), core.contributions(), List.of());
         return registry.environmentSnapshot();
     }
 
@@ -153,7 +145,7 @@ class ManagedSurfaceDerivationDeterminismTest {
         CoreManagedApiBootstrap.CoreManagedApi core = CoreManagedApiBootstrap.load(
                 new EmptyPlatform(), TEST_CODE_SOURCE);
         FrozenApiRegistry registry = JsApiSurfaceResolver.resolve(
-                ApiSurfaceTestSupport.serverEnvironment(), core.contracts(), List.of(core.contributions()), List.of());
+                ApiSurfaceTestSupport.serverEnvironment(), core.symbols(), core.contributions(), List.of());
         ApiRuntimeVersions versions = ApiRuntimeVersionReader.read();
         ApiManifest manifest = ApiManifestGenerator.generate(
                 versions, "test", "0.0.0", registry.environmentSnapshot().surfaceSnapshot());

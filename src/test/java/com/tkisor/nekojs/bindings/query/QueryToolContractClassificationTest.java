@@ -2,19 +2,12 @@ package com.tkisor.nekojs.bindings.query;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.catalog.BindingCatalogEntry;
-import com.tkisor.nekojs.api.catalog.LegacySurfaceAdapter;
-import com.tkisor.nekojs.api.contract.VerifiedApiContract;
 import com.tkisor.nekojs.api.data.BindingRegistry;
-import com.tkisor.nekojs.api.surface.ApiSymbol;
-import com.tkisor.nekojs.api.surface.ApiSymbolId;
-import com.tkisor.nekojs.api.surface.ApiTypeRef;
 import com.tkisor.nekojs.core.api.CoreManagedApiBootstrap;
 import com.tkisor.nekojs.util.selector.EntitySelectorsJS;
 import com.tkisor.nekojs.util.selector.EntitySelectorsPlugin;
 import org.junit.jupiter.api.Test;
 
-import java.net.URI;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -24,49 +17,17 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Classifies the source contract of the query tools.
- *
- * <p>The two query domains (DataMap / EntitySelectors) classify as <b>query bindings</b>:
- * BindingsPoint ({@code registerBinding}) collects them, and the catalog observation surface
- * ({@code global:} kind plus a placeholder signature) shows them. They do <b>not</b> enter the
- * portable-core managed contract: an existing entry point does not mean managed stable. Neither
- * has an event owner, a lifecycle Point or an event wrapper.
- *
- * <p>Every assertion observes from the outermost caller-facing entry points
- * ({@code CoreManagedApiBootstrap.buildContract}, {@code LegacySurfaceAdapter},
- * {@code BindingRegistry}) and touches no golden.
- */
+/// Classifies the source contract of the query tools (`DataMap` / `EntitySelectors`).
+///
+/// Both domains register through `BindingsPoint` (`registerBinding`) and stay outside the
+/// portable-core managed surface built by [CoreManagedApiBootstrap#buildContractSymbols()].
 class QueryToolContractClassificationTest {
 
-    private static final URI TEST_CODE_SOURCE = URI.create("file:///ticket25-query-tools.jar");
-
-    /** Catalog observation: a query binding enters legacySurface with the global kind and a
-     * placeholder void signature. */
-    @Test
-    void queryBindingIsObservedAsLegacyGlobalSymbolWithPlaceholderSignature() {
-        BindingCatalogEntry entry =
-                BindingCatalogEntry.of("EntitySelectors", ScriptType.SERVER, EntitySelectorsJS.class, false);
-
-        List<ApiSymbol> legacy = LegacySurfaceAdapter.fromBindings(List.of(entry));
-
-        assertEquals(1, legacy.size(), "one binding entry maps to exactly one observation symbol");
-        ApiSymbolId id = legacy.get(0).id();
-        assertEquals("global", id.kind(), "binding observation kind must be 'global'");
-        assertEquals("EntitySelectors", id.qualifiedName());
-        assertEquals(1, legacy.get(0).signatures().size(), "placeholder signature only");
-        var signature = legacy.get(0).signatures().get(0);
-        assertTrue(signature.parameters().isEmpty(), "observation signature must not invent parameters");
-        assertEquals(ApiTypeRef.voidType(), signature.returnType(),
-                "observation signature is a void placeholder, not a real contract signature");
-    }
-
-    /** The managed contract leaves out the query globals (DataMap/EntitySelectors) but includes
-     * the Registry alternative query surface. */
+    /// The managed surface leaves out the query globals (`DataMap`/`EntitySelectors`) while
+    /// including the `Registry` alternative query surface.
     @Test
     void queryToolGlobalsAreNotInManagedContractWhileRegistryAlternativeIs() {
-        VerifiedApiContract contract = CoreManagedApiBootstrap.buildContract(TEST_CODE_SOURCE);
-        Set<String> symbolIds = contract.contract().symbols().stream()
+        Set<String> symbolIds = CoreManagedApiBootstrap.buildContractSymbols().stream()
                 .map(symbol -> symbol.id().value())
                 .collect(Collectors.toSet());
 

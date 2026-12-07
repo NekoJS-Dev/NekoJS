@@ -100,7 +100,7 @@ class ProbePublicSurfaceTest {
                 BindingCatalogEntry.of("Station", ScriptType.SERVER, owner, false),
                 BindingCatalogEntry.of("StationContract", ScriptType.SERVER, contract, false)),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), null, Map.of(), List.of());
+                List.of(), List.of(), List.of(), null, Map.of());
         NekoJSPaths paths = NekoJSPaths.fromGameDir(directory);
         Files.createDirectories(paths.probeConfig().getParent());
         Files.writeString(paths.probeConfig(), """

@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.core.api;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.contract.NormativeApiContract;
+import com.tkisor.nekojs.api.event.ContractEvent;
 import com.tkisor.nekojs.api.event.DispatchKey;
 import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroup;
@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>The test pins these rules:
  * <ul>
- *   <li>each bus derives exactly one {@link NormativeApiContract.ContractEvent}, with no
+ *   <li>each bus derives exactly one {@link ContractEvent}, with no
  *       duplicates; server-only, client-only and mixed-side events stay separate entries;</li>
  *   <li>the tier comes from the bus {@code scriptType} (STARTUP/SERVER/CLIENT);</li>
  *   <li>dispatch is PLAIN or BY_ID; a BY_ID event always has dispatchKeyType {@code "string"}
@@ -81,34 +81,34 @@ class EventContractReflectorDerivationTest {
         group.add("dispatched", ScriptType.SERVER, EventBusJS.of(EmptyPayload.class, EventBusJS.eventCancellability(EmptyPayload.class), DispatchKey.string()));
         group.add("cancellable", ScriptType.SERVER, EventBusJS.of(SamplePayload.class, true));
 
-        List<NormativeApiContract.ContractEvent> events =
+        List<ContractEvent> events =
                 EventContractReflector.extractEvents(List.of(group));
 
         assertEquals(3, events.size(), "one ContractEvent per bus, no duplicates");
-        Map<String, NormativeApiContract.ContractEvent> byName = events.stream()
-                .collect(Collectors.toMap(NormativeApiContract.ContractEvent::name, e -> e));
+        Map<String, ContractEvent> byName = events.stream()
+                .collect(Collectors.toMap(ContractEvent::name, e -> e));
 
-        for (NormativeApiContract.ContractEvent event : events) {
+        for (ContractEvent event : events) {
             assertEquals("ServerEvents", event.group(), "group name is carried");
-            assertEquals(NormativeApiContract.EventTier.SERVER, event.tier(),
+            assertEquals(ContractEvent.EventTier.SERVER, event.tier(),
                     "tier maps the bus's canonical script type");
         }
 
-        NormativeApiContract.ContractEvent plain = byName.get("plain");
-        assertEquals(NormativeApiContract.Dispatch.PLAIN, plain.dispatch());
+        ContractEvent plain = byName.get("plain");
+        assertEquals(ContractEvent.Dispatch.PLAIN, plain.dispatch());
         assertNull(plain.dispatchKeyType(), "PLAIN events must not carry a dispatchKeyType");
         assertEquals(Boolean.FALSE, plain.cancellable(), "no external predicate -> not cancellable");
         Set<String> payloadNames = plain.payload().stream()
-                .map(NormativeApiContract.ContractEventField::name)
+                .map(ContractEvent.ContractEventField::name)
                 .collect(Collectors.toSet());
         assertEquals(Set.of("message", "cancelled"), payloadNames,
                 "payload = public zero-arg getters; neko$ aliases and parameterized methods excluded");
         assertTrue(plain.payload().stream().allMatch(
-                        f -> f.kind() == NormativeApiContract.FieldKind.NATIVE),
+                        f -> f.kind() == ContractEvent.FieldKind.NATIVE),
                 "reflected fields are declared NATIVE (no portability promise)");
 
-        NormativeApiContract.ContractEvent dispatched = byName.get("dispatched");
-        assertEquals(NormativeApiContract.Dispatch.BY_ID, dispatched.dispatch());
+        ContractEvent dispatched = byName.get("dispatched");
+        assertEquals(ContractEvent.Dispatch.BY_ID, dispatched.dispatch());
         assertEquals("string", dispatched.dispatchKeyType(),
                 "script-side dispatch keys are string ids");
         assertTrue(dispatched.payload().isEmpty(),
@@ -127,23 +127,23 @@ class EventContractReflectorDerivationTest {
         mixed.add("early", ScriptType.STARTUP, EventBusJS.of(EmptyPayload.class));
         mixed.add("late", ScriptType.SERVER, EventBusJS.of(EmptyPayload.class));
 
-        List<NormativeApiContract.ContractEvent> events = EventContractReflector.extractEvents(
+        List<ContractEvent> events = EventContractReflector.extractEvents(
                 List.of(serverOnly, clientOnly, mixed));
 
         assertEquals(4, events.size(), "each bus one entry: 1 server + 1 client + 2 mixed");
-        Map<String, NormativeApiContract.EventTier> tierByQualifiedName = events.stream()
+        Map<String, ContractEvent.EventTier> tierByQualifiedName = events.stream()
                 .collect(Collectors.toMap(e -> e.group() + "." + e.name(),
-                        NormativeApiContract.ContractEvent::tier));
-        assertEquals(NormativeApiContract.EventTier.SERVER, tierByQualifiedName.get("ServerEvents.started"));
-        assertEquals(NormativeApiContract.EventTier.CLIENT, tierByQualifiedName.get("ClientEvents.render"));
-        assertEquals(NormativeApiContract.EventTier.STARTUP, tierByQualifiedName.get("MixedEvents.early"));
-        assertEquals(NormativeApiContract.EventTier.SERVER, tierByQualifiedName.get("MixedEvents.late"),
+                        ContractEvent::tier));
+        assertEquals(ContractEvent.EventTier.SERVER, tierByQualifiedName.get("ServerEvents.started"));
+        assertEquals(ContractEvent.EventTier.CLIENT, tierByQualifiedName.get("ClientEvents.render"));
+        assertEquals(ContractEvent.EventTier.STARTUP, tierByQualifiedName.get("MixedEvents.early"));
+        assertEquals(ContractEvent.EventTier.SERVER, tierByQualifiedName.get("MixedEvents.late"),
                 "mixed side keeps a distinct entry per bus instead of merging sides");
 
         // Side filtering matches the catalog: each entry keeps its own declared side, and the
         // tolerant test(side) never merges entries.
         Set<String> serverSideQualified = events.stream()
-                .filter(e -> e.tier() == NormativeApiContract.EventTier.SERVER)
+                .filter(e -> e.tier() == ContractEvent.EventTier.SERVER)
                 .map(e -> e.group() + "." + e.name())
                 .collect(Collectors.toSet());
         assertEquals(Set.of("ServerEvents.started", "MixedEvents.late"), serverSideQualified);
@@ -155,21 +155,18 @@ class EventContractReflectorDerivationTest {
         assertEquals(List.of(), EventContractReflector.extractEvents(List.of()));
     }
 
-    /**
-     * Contract event entries reach the callback schema and are consumed by
-     * {@code EventCallbackSourceValidator}. {@link NormativeApiContract.ContractEvent} rejects a
-     * BY_ID event without a keyType and a PLAIN event with a keyType in its constructor, so the
-     * failure is diagnosable at contract construction instead of at runtime dispatch.
-     */
+    /// Contract event entries reach the callback schema and are consumed by
+    /// `EventCallbackSourceValidator`. [ContractEvent] rejects a `BY_ID` event without a keyType
+    /// and a `PLAIN` event with a keyType at construction.
     @Test
     void contractEventShapeViolationsFailAtConstruction() {
-        assertFails(() -> new NormativeApiContract.ContractEvent(
-                "G", "n", NormativeApiContract.EventTier.SERVER,
-                NormativeApiContract.Dispatch.BY_ID, null, null, null, null),
+        assertFails(() -> new ContractEvent(
+                "G", "n", ContractEvent.EventTier.SERVER,
+                ContractEvent.Dispatch.BY_ID, null, null, null, null),
                 "BY_ID event requires dispatchKeyType");
-        assertFails(() -> new NormativeApiContract.ContractEvent(
-                "G", "n", NormativeApiContract.EventTier.SERVER,
-                NormativeApiContract.Dispatch.PLAIN, "string", null, null, null),
+        assertFails(() -> new ContractEvent(
+                "G", "n", ContractEvent.EventTier.SERVER,
+                ContractEvent.Dispatch.PLAIN, "string", null, null, null),
                 "PLAIN event must not have dispatchKeyType");
     }
 

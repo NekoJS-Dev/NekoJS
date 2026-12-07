@@ -316,7 +316,7 @@ class ProbeCompleteCaptureViewTest {
                                            List<ClassDeclarationCatalogEntry> authored, List<String> excluded) {
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), authored, List.of(), List.of(), List.of(),
-                null, Map.of(), List.of(), List.of());
+                null, Map.of(), List.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(ProbeCompleteCaptureViewTest.class.getPackageName()), List.of(), excluded, List.of(), 1, "SMART"));
         List<Class<?>> classes = new java.util.ArrayList<>(List.of(ProbeWildcardOptionalCaptureTest.ConstableLike.class,

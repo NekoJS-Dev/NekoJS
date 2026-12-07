@@ -3,15 +3,9 @@ package com.tkisor.nekojs.wrapper.registry.gen;
 import com.tkisor.nekojs.TestGameDirs;
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.contract.ApiContractIdentity;
-import com.tkisor.nekojs.api.contract.ApiContractKind;
-import com.tkisor.nekojs.api.contract.NormativeApiContract;
-import com.tkisor.nekojs.api.contract.VerifiedApiContract;
-import com.tkisor.nekojs.api.contract.VerifiedContractSet;
 import com.tkisor.nekojs.api.event.ModuleEventGroup;
 import com.tkisor.nekojs.api.plugin.OwnedPlugin;
 import com.tkisor.nekojs.api.plugin.PluginIdentity;
-import com.tkisor.nekojs.api.surface.ApiVersion;
 import com.tkisor.nekojs.core.api.ModuleEventGroupProxy;
 import com.tkisor.nekojs.core.plugin.NekoPluginBootstrap;
 import com.tkisor.nekojs.core.plugin.NekoPluginRuntime;
@@ -59,15 +53,7 @@ final class StartupRegistryScriptFixture implements AutoCloseable {
             String owner = plugin instanceof NekoRegistryPointsPlugin ? "nekojs" : "startup-test-addon";
             return new OwnedPlugin(new PluginIdentity(owner, plugin.getClass().getName(), URI.create("test:" + owner)), plugin);
         }).toList();
-        ApiContractIdentity identity = new ApiContractIdentity(
-                "nekojs-core", ApiContractKind.PORTABLE, "portable-core", ApiVersion.parse("0.0.0"));
-        NormativeApiContract contract = new NormativeApiContract(2,
-                new NormativeApiContract.ContractIdentity(
-                        "nekojs-core", ApiContractKind.PORTABLE, "portable-core", ApiVersion.parse("0.0.0")),
-                null, List.of(), List.of(), List.of());
-        VerifiedContractSet contracts = VerifiedContractSet.of(VerifiedApiContract.create(identity, contract,
-                URI.create("test:/nekojs-core"), "nekojs/api-contract/preview", "sha256:preview", "sha256:preview"));
-        return NekoPluginBootstrap.bootstrapOwned(owned, new ScriptPropertyRegistry.Impl(), contracts);
+        return NekoPluginBootstrap.bootstrapOwned(owned, new ScriptPropertyRegistry.Impl());
     }
 
     static void initializePlatform() {
