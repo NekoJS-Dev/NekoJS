@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -36,5 +37,29 @@ class NekoSourceMapBuilderTest {
         assertEquals(50001, parsed.get("mappings").getAsString().split(";", -1).length);
         assertEquals("AAAA,CAAC,CAAC,CAAC,CAAC,CAAC,CAAC,CAAC,CAAC",
                 parsed.get("mappings").getAsString().split(";", 2)[0]);
+    }
+
+    @Test
+    void emitterAppendsLargeMultilineRangesWithoutQuadraticRescans() {
+        int lineCount = 20_000;
+        String source = "const x = 1;\n".repeat(lineCount);
+        NekoSourceMapBuilder.Emitter emitter = assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            NekoSourceMapBuilder.Emitter out = NekoSourceMapBuilder.emitter(Path.of("large.jsx"), source);
+            out.appendOriginalRange(0, source.length());
+            return out;
+        });
+
+        assertEquals(source, emitter.code(), "bulk original range append must preserve exact source text");
+        List<NekoSourceMapBuilder.Mapping> mappings = emitter.mappings();
+        assertEquals(lineCount, mappings.size(), "trailing newline must not emit an extra mapping past range end");
+        assertEquals(new NekoSourceMapBuilder.Mapping(0, 0, 0, 0), mappings.get(0));
+        assertEquals(new NekoSourceMapBuilder.Mapping(lineCount - 1, 0, lineCount - 1, 0),
+                mappings.get(lineCount - 1));
+
+        JsonObject shifted = JsonParser.parseString(emitter.sourceMap(1)).getAsJsonObject();
+        String[] lines = shifted.get("mappings").getAsString().split(";", -1);
+        assertEquals("", lines[0], "prepended unmapped line must be empty");
+        assertEquals("AAAA", lines[1], "first mapped line must follow the prepended line");
+        assertEquals(lineCount + 1, lines.length);
     }
 }

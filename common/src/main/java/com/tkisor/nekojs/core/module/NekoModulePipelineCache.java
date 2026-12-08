@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Map;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -518,24 +519,31 @@ public final class NekoModulePipelineCache implements AutoCloseable {
             if (original.isEmpty()) {
                 return conservativeRewrittenMap(prepared, generatedSource);
             }
+            String originalCode = prepared.code();
+            int[] originalLineStarts = lineStartOffsets(originalCode);
+            int[] generatedLineStarts = lineStartOffsets(generatedSource);
+            int originalLength = originalCode.length();
+            int generatedLength = generatedSource.length();
             List<RewriteSpan> spans = rewriteSpans == null ? List.of() : rewriteSpans.stream()
                     .sorted(Comparator.comparingInt(RewriteSpan::originalStart)).toList();
-            List<MapSegment> composed = new ArrayList<>();
+            List<MapSegment> composed = new ArrayList<>(original.size());
             for (MapSegment segment : original) {
-                int originalOffset = offsetOf(prepared.code(), segment.generatedLine(), segment.generatedColumn());
+                int originalOffset = offsetOf(originalLineStarts, originalLength,
+                        segment.generatedLine(), segment.generatedColumn());
                 int generatedOffset = rewrittenOffset(originalOffset, spans);
-                Position generated = positionOf(generatedSource, generatedOffset);
+                Position generated = positionOf(generatedLineStarts, generatedLength, generatedOffset);
                 composed.add(segment.withGenerated(generated.line(), generated.column()));
             }
             for (RewriteSpan span : spans) {
-                MapSegment anchor = anchorAtOrBefore(original, positionOf(prepared.code(), span.originalStart()));
+                MapSegment anchor = anchorAtOrBefore(original,
+                        positionOf(originalLineStarts, originalLength, span.originalStart()));
                 if (anchor == null) continue;
-                Position start = positionOf(generatedSource, span.generatedStart());
+                Position start = positionOf(generatedLineStarts, generatedLength, span.generatedStart());
                 int generatedLine = start.line();
                 int generatedColumn = start.column();
                 String replacement = generatedSource.substring(
-                        Math.max(0, Math.min(span.generatedStart(), generatedSource.length())),
-                        Math.max(0, Math.min(span.generatedEnd(), generatedSource.length())));
+                        Math.max(0, Math.min(span.generatedStart(), generatedLength)),
+                        Math.max(0, Math.min(span.generatedEnd(), generatedLength)));
                 for (String line : replacement.split("\\n", -1)) {
                     composed.add(new MapSegment(generatedLine, generatedColumn,
                             anchor.sourceIndex(), anchor.originalLine(), anchor.originalColumn(), anchor.nameIndex()));
@@ -693,32 +701,34 @@ public final class NekoModulePipelineCache implements AutoCloseable {
         return originalOffset + delta;
     }
 
-    private static int offsetOf(String source, int line, int column) {
-        return offsetOf(source, new Position(line, column));
+    private static int[] lineStartOffsets(String source) {
+        int lineCount = 1;
+        for (int i = source.indexOf('\n'); i >= 0; i = source.indexOf('\n', i + 1)) {
+            lineCount++;
+        }
+        int[] starts = new int[lineCount];
+        int line = 1;
+        for (int i = source.indexOf('\n'); i >= 0; i = source.indexOf('\n', i + 1)) {
+            starts[line++] = i + 1;
+        }
+        return starts;
     }
 
-    private static int offsetOf(String source, Position position) {
-        int line = Math.max(0, position.line());
-        int offset = 0;
-        for (int i = 0; i < line && offset < source.length(); i++) {
-            int newline = source.indexOf('\n', offset);
-            if (newline < 0) return source.length();
-            offset = newline + 1;
+    private static int offsetOf(int[] lineStarts, int sourceLength, int line, int column) {
+        int safeLine = Math.max(0, line);
+        if (safeLine >= lineStarts.length) {
+            return sourceLength;
         }
-        return Math.max(0, Math.min(source.length(), offset + Math.max(0, position.column())));
+        int offset = lineStarts[safeLine];
+        int safeColumn = Math.max(0, column);
+        return Math.min(sourceLength, offset + safeColumn);
     }
 
-    private static Position positionOf(String source, int offset) {
-        int safe = Math.max(0, Math.min(source.length(), offset));
-        int line = 0;
-        int lineStart = 0;
-        for (int i = 0; i < safe; i++) {
-            if (source.charAt(i) == '\n') {
-                line++;
-                lineStart = i + 1;
-            }
-        }
-        return new Position(line, safe - lineStart);
+    private static Position positionOf(int[] lineStarts, int sourceLength, int offset) {
+        int safe = Math.max(0, Math.min(sourceLength, offset));
+        int idx = Arrays.binarySearch(lineStarts, safe);
+        int line = idx >= 0 ? idx : (-idx) - 2;
+        return new Position(line, safe - lineStarts[line]);
     }
 
     private record MapSegment(int generatedLine, int generatedColumn, int sourceIndex,

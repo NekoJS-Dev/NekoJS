@@ -4,14 +4,14 @@ import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.List;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import java.util.Comparator;
+import java.util.List;
+import java.util.regex.Pattern;
 
-/** Transpiler that compiles JSX/TSX element syntax into {@code h(...)} calls with source maps. */
+/// Transpiler that compiles JSX/TSX element syntax into factory calls with source maps.
 public final class NekoJsxCompiler {
+    private static final Pattern LINE_BREAK = Pattern.compile("\r\n|\n|\r");
+
     private NekoJsxCompiler() {}
 
     public static ScriptCompileResult compileJsx(Path file, String source) {
@@ -44,7 +44,6 @@ public final class NekoJsxCompiler {
         private final String source;
         private final int length;
         private final boolean automatic;
-        private boolean suppressRuntimeImport;
         private boolean usedJsx;
         private boolean usedFragment;
         private boolean usedJsxs;
@@ -57,6 +56,25 @@ public final class NekoJsxCompiler {
         }
 
         private JsxTransformResult transpileDetailed() {
+            NekoSourceMapBuilder.Emitter output = emit();
+            String code = output.code();
+            int prependedLines = 0;
+            if (automatic) {
+                String runtimeImport = jsxRuntimeImport();
+                if (!runtimeImport.isEmpty()) {
+                    code = runtimeImport + code;
+                    prependedLines = 1;
+                }
+            }
+            return new JsxTransformResult(code, output.sourceMap(prependedLines));
+        }
+
+        private InnerTransformResult transpileInner() {
+            NekoSourceMapBuilder.Emitter output = emit();
+            return new InnerTransformResult(output.code(), output.mappings());
+        }
+
+        private NekoSourceMapBuilder.Emitter emit() {
             NekoSourceMapBuilder.Emitter output = NekoSourceMapBuilder.emitter(file, source);
             int index = 0;
             int last = 0;
@@ -88,16 +106,7 @@ public final class NekoJsxCompiler {
                 index++;
             }
             output.appendOriginalRange(last, length);
-            String code = output.code();
-            String sourceMap = output.sourceMap();
-            if (automatic && !suppressRuntimeImport) {
-                String runtimeImport = jsxRuntimeImport();
-                if (!runtimeImport.isEmpty()) {
-                    code = runtimeImport + code;
-                    sourceMap = NekoSourceMapBuilder.prependUnmappedGeneratedLines(sourceMap, 1);
-                }
-            }
-            return new JsxTransformResult(code, sourceMap);
+            return output;
         }
 
         /**
@@ -257,7 +266,7 @@ public final class NekoJsxCompiler {
             if (isIgnorableExpression(inner)) {
                 return null;
             }
-            JsxTransformResult lowered = transformDetailed(inner);
+            InnerTransformResult lowered = transformDetailed(inner);
             return new ExpressionResult(new GeneratedPart("(" + lowered.code() + ")", rebasedMappings(lowered, inner, 1, start + 1)), end + 1);
         }
 
@@ -309,19 +318,23 @@ public final class NekoJsxCompiler {
             if (valueStart == '{') {
                 int valueEnd = findMatchingBrace(index);
                 String inner = source.substring(index + 1, valueEnd);
-                JsxTransformResult lowered = transformDetailed(inner);
+                InnerTransformResult lowered = transformDetailed(inner);
                 String transformed = lowered.code();
                 if (transformed.isBlank()) {
                     throw jsxError("Missing JSX attribute expression", start);
                 }
-                String text = attributeKey(name) + ": (" + transformed + ")";
+                if (automatic && "key".equals(name)) {
+                    GeneratedPart valuePart = new GeneratedPart("(" + transformed + ")",
+                            rebasedMappings(lowered, inner, 1, index + 1));
+                    return new AttributeResult(null, valueEnd + 1, name, valuePart);
+                }
+                String key = attributeKey(name);
+                String text = key + ": (" + transformed + ")";
                 List<NekoSourceMapBuilder.MappingPoint> mappings = new ArrayList<>();
                 mappings.add(new NekoSourceMapBuilder.MappingPoint(0, start));
-                // generatedStart relative to text: the start point of the transformed string, right after "name: (" (one character after '(').
-                mappings.addAll(rebasedMappings(lowered, inner, text.indexOf('(') + 1, index + 1));
-                GeneratedPart valuePart = new GeneratedPart("(" + transformed + ")",
-                        rebasedMappings(lowered, inner, 1, index + 1));
-                return new AttributeResult(new GeneratedPart(text, mappings), valueEnd + 1, name, valuePart);
+                // generatedStart relative to text: right after "<key>: (".
+                mappings.addAll(rebasedMappings(lowered, inner, key.length() + 3, index + 1));
+                return new AttributeResult(new GeneratedPart(text, mappings), valueEnd + 1, name, null);
             }
             throw jsxError("JSX attribute values must be string literals or expressions", index);
         }
@@ -340,91 +353,50 @@ public final class NekoJsxCompiler {
             return transformDetailed(innerSource).code();
         }
 
-        /**
-         * Recursively lowers sub-expressions, returning the transformed code and internal source map.
-         *
-         * <p>The internal source map maps rows/columns of the transformed code back to the inner source.
-         * {@link #rebasedMappings} uses this to reconstruct precise offsets to the outer source file, replacing the previous approximate 1:1
-         * linear approximate offsets (nested JSX/entity decoding changes transformed length, causing drift in old logic).
-         */
-        private JsxTransformResult transformDetailed(String innerSource) {
+        /// Recursively lowers sub-expressions, returning the transformed code and structured mappings
+        /// directly without JSON/VLQ roundtripping.
+        private InnerTransformResult transformDetailed(String innerSource) {
             if (innerSource == null || innerSource.isBlank()) {
-                return new JsxTransformResult(innerSource == null ? "" : innerSource, null);
+                return new InnerTransformResult(innerSource == null ? "" : innerSource, List.of());
             }
-            // Sub-expression recursive lowering: reuses the automatic flag of this Transpiler (runtime mode is consistent for the same file);
-            // internal imports are not prepended (injected centrally by the outermost layer).
+            // Sub-expression recursive lowering reuses this Transpiler's automatic flag;
+            // runtime imports are emitted once by the outermost transpiler.
             Transpiler inner = new Transpiler(file, innerSource, automatic);
-            inner.suppressRuntimeImport = true;
             inner.usedJsx = this.usedJsx;
             inner.usedFragment = this.usedFragment;
             inner.usedJsxs = this.usedJsxs;
-            JsxTransformResult result = inner.transpileDetailed();
+            InnerTransformResult result = inner.transpileInner();
             if (inner.usedJsx) this.usedJsx = true;
             if (inner.usedFragment) this.usedFragment = true;
             if (inner.usedJsxs) this.usedJsxs = true;
             return result;
         }
 
-        /**
-         * Rebases the internal transpiler source map to offsets of the outer generated text/source file.
-         *
-         * <p>Each segment of the internal source map is (genLine, genCol)→(srcLine, srcCol),
-         * where rows and columns are relative to transformed/innerSource. Rebase:
-         * <ul>
-         *   <li>generated offset = generatedStart + offset within transformed</li>
-         *   <li>original offset = originalStart + offset within innerSource</li>
-         * </ul>
-         * This allows every line within nested expressions to map precisely back to the outer source file instead of using 1:1 length approximations.
-         * Falls back to a single anchor point if parsing fails (empty map / non-v3 / no mappings) to ensure the mapping start is not lost.
-         */
+        /// Rebases structured mappings from an inner transpiler pass into outer generated/original offsets.
         private List<NekoSourceMapBuilder.MappingPoint> rebasedMappings(
-                JsxTransformResult inner, String innerSource,
+                InnerTransformResult inner, String innerSource,
                 int generatedStart, int originalStart) {
             List<NekoSourceMapBuilder.MappingPoint> mappings = new ArrayList<>();
             mappings.add(new NekoSourceMapBuilder.MappingPoint(generatedStart, originalStart));
-            if (inner == null || inner.sourceMap() == null || inner.sourceMap().isEmpty()
+            if (inner == null || inner.mappings().isEmpty()
                     || inner.code() == null || inner.code().isEmpty()) {
                 return mappings;
             }
-            int[][] segments = decodeSourceMapMappings(inner.sourceMap());
-            if (segments.length == 0) {
-                return mappings;
-            }
             String transformed = inner.code();
-            int[] generatedLineStarts = lineStartOffsets(transformed);
-            int[] sourceLineStarts = lineStartOffsets(innerSource);
-            for (int[] seg : segments) {
-                int genLine = seg[0];
-                int genCol = seg[1];
-                int srcLine = seg[2];
-                int srcCol = seg[3];
-                int genOffset = offsetAt(generatedLineStarts, genLine, genCol);
-                int srcOffset = offsetAt(sourceLineStarts, srcLine, srcCol);
+            int[] generatedLineStarts = NekoSourceMapBuilder.lineStartOffsets(transformed);
+            int[] sourceLineStarts = NekoSourceMapBuilder.lineStartOffsets(innerSource);
+            for (NekoSourceMapBuilder.Mapping seg : inner.mappings()) {
+                int genOffset = offsetAt(generatedLineStarts, seg.generatedLine(), seg.generatedColumn());
+                int srcOffset = offsetAt(sourceLineStarts, seg.originalLine(), seg.originalColumn());
                 if (genOffset < 0 || srcOffset < 0) {
                     continue;
                 }
                 mappings.add(new NekoSourceMapBuilder.MappingPoint(
                         generatedStart + genOffset, originalStart + srcOffset));
             }
-            // Maintains ascending generated offsets (appendMapped requires ascending input).
+            // Maintain ascending generated offsets required by Emitter.appendMapped.
             mappings.sort(Comparator.comparingInt(NekoSourceMapBuilder.MappingPoint::generatedOffset));
             return mappings;
-        }
-
-        /** Line start offset table: lineStarts[i] is the offset of the first character of line i in the text (line 0 is always 0). */
-        private static int[] lineStartOffsets(String text) {
-            List<Integer> starts = new ArrayList<>();
-            starts.add(0);
-            for (int i = 0; i < text.length(); i++) {
-                if (text.charAt(i) == '\n') {
-                    starts.add(i + 1);
-                }
-            }
-            int[] arr = new int[starts.size()];
-            for (int i = 0; i < arr.length; i++) {
-                arr[i] = starts.get(i);
-            }
-            return arr;
         }
 
         private static int offsetAt(int[] lineStarts, int line, int col) {
@@ -434,133 +406,68 @@ public final class NekoJsxCompiler {
             return lineStarts[line] + col;
         }
 
-        /**
-         * Decodes the mappings field of a v3 source map into a segment array.
-         * Each segment is {genLine, genCol, srcLine, srcCol} (ignoring source index, which is always 0).
-         * Rows and columns are restored to absolute values via cumulative increments.
-         */
-        private static int[][] decodeSourceMapMappings(String sourceMapJson) {
-            JsonObject root;
-            try {
-                root = JsonParser.parseString(sourceMapJson).getAsJsonObject();
-            } catch (Exception ignored) {
-                return new int[0][];
-            }
-            JsonElement mappingsEl = root.get("mappings");
-            if (mappingsEl == null) {
-                return new int[0][];
-            }
-            String mappings = mappingsEl.getAsString();
-            List<int[]> out = new ArrayList<>();
-            int genLine = 0;
-            int genCol = 0;
-            int srcLine = 0;
-            int srcCol = 0;
-            int i = 0;
-            int n = mappings.length();
-            while (i < n) {
-                char c = mappings.charAt(i);
-                if (c == ';') {
-                    genLine++;
-                    genCol = 0;
-                    i++;
-                    continue;
-                }
-                if (c == ',') {
-                    i++;
-                    continue;
-                }
-                // Decodes a segment: [genColDelta, srcIndexDelta, srcLineDelta, srcColDelta, (nameDelta)]
-                int[] fieldDeltas = new int[5];
-                int fields = 0;
-                while (i < n) {
-                    char ch = mappings.charAt(i);
-                    if (ch == ';' || ch == ',') {
-                        break;
-                    }
-                    int[] vlq = decodeVlq(mappings, i);
-                    fieldDeltas[fields++] = vlq[0];
-                    i = vlq[1];
-                }
-                if (fields < 4) {
-                    // Missing fields (e.g., pure generated mapping) — meaningless for JSX expression mappings, skip.
-                    continue;
-                }
-                genCol += fieldDeltas[0];
-                // fieldDeltas[1] is source index delta, always 0 (single source), ignore.
-                srcLine += fieldDeltas[2];
-                srcCol += fieldDeltas[3];
-                out.add(new int[]{genLine, genCol, srcLine, srcCol});
-            }
-            return out.toArray(new int[0][]);
-        }
-
-        /** Decodes a Base64 VLQ and returns {value, nextIndex}. */
-        private static final String VLQ_CHARS =
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-        private static int[] decodeVlq(String s, int start) {
-            int shift = 0;
-            int value = 0;
-            int i = start;
-            boolean continuation;
-            do {
-                int digit = VLQ_CHARS.indexOf(s.charAt(i));
-                i++;
-                continuation = (digit & 32) != 0;
-                digit &= 31;
-                value += digit << shift;
-                shift += 5;
-            } while (continuation && i < s.length());
-            boolean negative = (value & 1) != 0;
-            value >>>= 1;
-            return new int[]{negative ? -value : value, i};
-        }
-
-        /**
-         * JSX text whitespace React/Babel rule (newline-driven, not wholesale trim):
-         * Removes leading whitespace after newlines and trailing whitespace before newlines, deletes empty lines, and folds newlines between lines into
-         * a single space; whitespace within the same line (inter-element spaces {@code <b>x</b> <i>y</i>}) is preserved as is—
-         * The old implementation ({\s+→" "}+trim) also discarded valid inter-element spaces.
-         */
+        /// Collapses JSX text whitespace following the React/Babel newline-driven rule:
+        /// removes leading spaces/tabs after newlines and trailing spaces/tabs before newlines,
+        /// drops blank lines, folds line breaks between non-empty lines into a single space,
+        /// and preserves single-line whitespace (such as spaces between adjacent inline elements).
         private String normalizeText(String raw) {
-            if (raw == null) {
+            if (raw == null || raw.isEmpty()) {
                 return null;
             }
-            String[] lines = raw.split("\r\n|\n|\r", -1);
+            if (raw.indexOf('\n') < 0 && raw.indexOf('\r') < 0) {
+                return decodeHtmlEntities(raw);
+            }
+            String[] lines = LINE_BREAK.split(raw, -1);
             int lastNonEmpty = -1;
             for (int i = 0; i < lines.length; i++) {
-                if (!lines[i].replace(" ", "").replace("\t", "").isEmpty()) {
+                if (hasNonSpaceOrTab(lines[i])) {
                     lastNonEmpty = i;
                 }
             }
             if (lastNonEmpty < 0) {
-                if (lines.length > 1 || raw.isEmpty()) {
-                    return null;
-                }
-                return decodeHtmlEntities(raw);
+                return null;
             }
             StringBuilder sb = new StringBuilder(raw.length());
             for (int i = 0; i <= lastNonEmpty; i++) {
                 String line = lines[i];
+                int start = 0;
+                int end = line.length();
                 boolean isFirst = i == 0;
                 boolean isLast = i == lastNonEmpty;
                 if (!isFirst) {
-                    line = line.replaceAll("^[ \t]+", "");
+                    while (start < end && isSpaceOrTab(line.charAt(start))) {
+                        start++;
+                    }
                 }
                 if (!isLast) {
-                    line = line.replaceAll("[ \t]+$", "");
+                    while (end > start && isSpaceOrTab(line.charAt(end - 1))) {
+                        end--;
+                    }
                 }
-                if (!line.isEmpty()) {
-                    sb.append(line);
+                if (start < end) {
+                    sb.append(line, start, end);
                     if (!isLast) {
                         sb.append(' ');
                     }
                 }
             }
-            String normalized = sb.toString();
-            if (normalized.isEmpty()) return null;
-            return decodeHtmlEntities(normalized);
+            if (sb.isEmpty()) {
+                return null;
+            }
+            return decodeHtmlEntities(sb.toString());
+        }
+
+        private static boolean isSpaceOrTab(char c) {
+            return c == ' ' || c == '\t';
+        }
+
+        private static boolean hasNonSpaceOrTab(String line) {
+            for (int i = 0; i < line.length(); i++) {
+                if (!isSpaceOrTab(line.charAt(i))) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /**
@@ -1075,35 +982,18 @@ public final class NekoJsxCompiler {
         }
 
         private NekoCompileException jsxError(String message, int index) {
-            return new NekoCompileException(message + " in " + file + " at " + position(index), lineAt(index), columnAt(index));
-        }
-
-        private String position(int index) {
-            return NekoSourceLexerBase.position(source, length, index);
-        }
-
-        private int lineAt(int index) {
             int line = 1;
-            int end = Math.max(0, Math.min(index, length));
-            for (int i = 0; i < end; i++) {
-                if (source.charAt(i) == '\n') {
-                    line++;
-                }
-            }
-            return line;
-        }
-
-        private int columnAt(int index) {
             int column = 1;
             int end = Math.max(0, Math.min(index, length));
             for (int i = 0; i < end; i++) {
                 if (source.charAt(i) == '\n') {
+                    line++;
                     column = 1;
                 } else {
                     column++;
                 }
             }
-            return column;
+            return new NekoCompileException(message + " in " + file + " at " + line + ":" + column, line, column);
         }
     }
 
@@ -1140,6 +1030,7 @@ public final class NekoJsxCompiler {
     }
 
     private record JsxTransformResult(String code, String sourceMap) {}
+    private record InnerTransformResult(String code, List<NekoSourceMapBuilder.Mapping> mappings) {}
     private record GeneratedPart(String text, List<NekoSourceMapBuilder.MappingPoint> mappings) {
         private static GeneratedPart unmapped(String text) {
             return new GeneratedPart(text, List.of());

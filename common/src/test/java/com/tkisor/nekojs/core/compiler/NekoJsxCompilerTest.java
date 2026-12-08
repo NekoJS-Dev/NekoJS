@@ -1,13 +1,16 @@
 package com.tkisor.nekojs.core.compiler;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonParser;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -321,5 +324,94 @@ class NekoJsxCompilerTest {
                  CompilerExecutionAssertions.evalAutomatic(out + "\nJSON.stringify(globalThis.result)", runtime)) {
             assertEquals(expectedJson, evaluation.value().asString(), "automatic runtime tree: " + out);
         }
+    }
+
+    @Test
+    void nestedJsxExpressionsAndKeyAttributesPreserveExactSourceMapLines() {
+        String source = """
+                const view = (
+                  <section
+                    key={
+                      computeKey(
+                        item.id
+                      )
+                    }
+                    title={
+                      formatTitle(
+                        <span>
+                          {innerValue}
+                        </span>
+                      )
+                    }
+                  >
+                    {items.map(x => (
+                      <article key={x.id}>
+                        {x.label}
+                      </article>
+                    ))}
+                  </section>
+                );
+                const solo = (
+                  <input
+                    title={
+                      soloTitle(
+                        <em>{soloInner}</em>
+                      )
+                    }
+                  />
+                );
+                """;
+        for (boolean automatic : new boolean[] { false, true }) {
+            ScriptCompileResult compiled = NekoJsxCompiler.compileJsx(Path.of("nested-map.jsx"), source, automatic);
+            SourceMapRegistry registry = new SourceMapRegistry(Path.of("."));
+            registry.register("nested-map.jsx", compiled.sourceMap());
+
+            assertMappedTokenLine(registry, "nested-map.jsx", compiled.code(), "computeKey", 4);
+            assertMappedTokenLine(registry, "nested-map.jsx", compiled.code(), "item.id", 5);
+            if (!automatic) {
+                assertMappedTokenLine(registry, "nested-map.jsx", compiled.code(), "formatTitle", 9);
+                assertMappedTokenLine(registry, "nested-map.jsx", compiled.code(), "innerValue", 11);
+            }
+            assertMappedTokenLine(registry, "nested-map.jsx", compiled.code(), "x.label", 18);
+            assertMappedTokenLine(registry, "nested-map.jsx", compiled.code(), "soloTitle", 26);
+            assertMappedTokenLine(registry, "nested-map.jsx", compiled.code(), "soloInner", 27);
+        }
+    }
+
+    @Test
+    void largeMultilineJsxCompilesWithoutQuadraticSourceMapDegradation() {
+        StringBuilder source = new StringBuilder();
+        source.append("const list = (\n  <ul>\n");
+        for (int i = 0; i < 2_000; i++) {
+            source.append("    <li key={item").append(i).append("} data-i={").append(i).append("}>")
+                    .append("{render(").append(i).append(")}")
+                    .append("</li>\n");
+        }
+        source.append("  </ul>\n);\n");
+
+        ScriptCompileResult result = assertTimeoutPreemptively(Duration.ofSeconds(5),
+                () -> NekoJsxCompiler.compileJsx(Path.of("large-list.jsx"), source.toString(), true));
+        assertTrue(result.code().contains("jsxs('ul'"), "large list must lower to jsxs call");
+        assertTrue(result.sourceMap() != null && !result.sourceMap().isEmpty(), "source map must be produced");
+    }
+
+    private static void assertMappedTokenLine(SourceMapRegistry registry, String key, String generatedCode,
+                                              String token, int expectedOriginalLine) {
+        int idx = generatedCode.indexOf(token);
+        assertTrue(idx >= 0, "generated code must contain token '" + token + "':\n" + generatedCode);
+        int genLine = 1;
+        int genCol = 1;
+        for (int i = 0; i < idx; i++) {
+            if (generatedCode.charAt(i) == '\n') {
+                genLine++;
+                genCol = 1;
+            } else {
+                genCol++;
+            }
+        }
+        SourceMapRegistry.OriginalPosition pos = registry.getMappedPosition(key, genLine, genCol);
+        assertEquals(expectedOriginalLine, pos.line,
+                "token '" + token + "' at generated " + genLine + ":" + genCol + " must map to original line "
+                        + expectedOriginalLine);
     }
 }

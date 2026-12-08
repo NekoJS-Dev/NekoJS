@@ -2,10 +2,11 @@ package com.tkisor.nekojs.core.compiler;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
@@ -62,24 +63,38 @@ public final class NekoSourceMapBuilder {
         return new Emitter(new NekoSourceMapBuilder(file, source));
     }
 
-    /**
-     * Shifts all mappings down for generated lines inserted without source counterparts.
-     */
-    static String prependUnmappedGeneratedLines(String sourceMap, int lineCount) {
-        if (sourceMap == null || sourceMap.isEmpty() || lineCount <= 0) {
-            return sourceMap;
+    /// Computes the starting character offset of each 0-based line in `text`.
+    static int[] lineStartOffsets(String text) {
+        int lineCount = 1;
+        for (int i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) {
+            lineCount++;
         }
-        JsonObject root = JsonParser.parseString(sourceMap).getAsJsonObject();
-        String mappings = root.get("mappings").getAsString();
-        root.addProperty("mappings", ";".repeat(lineCount) + mappings);
-        return root.toString();
+        int[] starts = new int[lineCount];
+        int line = 1;
+        for (int i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) {
+            starts[line++] = i + 1;
+        }
+        return starts;
     }
 
     private void add(int generatedLine, int generatedColumn, int originalLine, int originalColumn) {
+        if (!mappings.isEmpty()) {
+            Mapping last = mappings.get(mappings.size() - 1);
+            if (last.generatedLine == generatedLine
+                    && last.generatedColumn == generatedColumn
+                    && last.originalLine == originalLine
+                    && last.originalColumn == originalColumn) {
+                return;
+            }
+        }
         mappings.add(new Mapping(generatedLine, generatedColumn, originalLine, originalColumn));
     }
 
     private String build() {
+        return build(0);
+    }
+
+    private String build(int prependedUnmappedLines) {
         JsonObject root = new JsonObject();
         root.addProperty("version", 3);
         root.addProperty("file", displayName(file));
@@ -93,7 +108,10 @@ public final class NekoSourceMapBuilder {
         root.add("sourcesContent", sourcesContent);
 
         root.add("names", new JsonArray());
-        root.addProperty("mappings", encodeMappings());
+        String encoded = encodeMappings();
+        root.addProperty("mappings", prependedUnmappedLines > 0
+                ? ";".repeat(prependedUnmappedLines) + encoded
+                : encoded);
         return root.toString();
     }
 
@@ -198,32 +216,63 @@ public final class NekoSourceMapBuilder {
 
     static final class Emitter {
         private final NekoSourceMapBuilder builder;
+        private final int[] lineStarts;
         private final StringBuilder out = new StringBuilder();
         private int generatedLine;
         private int generatedColumn;
+        private int lastOriginalLine;
 
         private Emitter(NekoSourceMapBuilder builder) {
             this.builder = builder;
+            this.lineStarts = lineStartOffsets(builder.source);
         }
 
         void addMapping(int originalOffset) {
-            Position original = position(builder.source, originalOffset);
-            builder.add(generatedLine, generatedColumn, original.line(), original.column());
+            int safeOffset = Math.max(0, Math.min(originalOffset, builder.source.length()));
+            int line = lineForOffset(safeOffset);
+            builder.add(generatedLine, generatedColumn, line, safeOffset - lineStarts[line]);
+        }
+
+        private int lineForOffset(int safeOffset) {
+            int cursor = lastOriginalLine;
+            if (safeOffset >= lineStarts[cursor]
+                    && (cursor + 1 >= lineStarts.length || safeOffset < lineStarts[cursor + 1])) {
+                return cursor;
+            }
+            if (cursor + 1 < lineStarts.length
+                    && safeOffset >= lineStarts[cursor + 1]
+                    && (cursor + 2 >= lineStarts.length || safeOffset < lineStarts[cursor + 2])) {
+                lastOriginalLine = cursor + 1;
+                return lastOriginalLine;
+            }
+            int idx = Arrays.binarySearch(lineStarts, safeOffset);
+            int line = idx >= 0 ? idx : (-idx) - 2;
+            lastOriginalLine = line;
+            return line;
         }
 
         void append(String text) {
             if (text == null || text.isEmpty()) {
                 return;
             }
-            out.append(text);
-            for (int i = 0; i < text.length(); i++) {
-                char c = text.charAt(i);
-                if (c == '\n') {
-                    generatedLine++;
-                    generatedColumn = 0;
-                } else {
-                    generatedColumn++;
+            appendRange(text, 0, text.length());
+        }
+
+        private void appendRange(String text, int start, int end) {
+            if (end <= start) {
+                return;
+            }
+            out.append(text, start, end);
+            int cursor = start;
+            while (cursor < end) {
+                int newline = text.indexOf('\n', cursor, end);
+                if (newline < 0) {
+                    generatedColumn += end - cursor;
+                    break;
                 }
+                generatedLine++;
+                generatedColumn = 0;
+                cursor = newline + 1;
             }
         }
 
@@ -231,12 +280,21 @@ public final class NekoSourceMapBuilder {
             if (end <= start) {
                 return;
             }
+            String source = builder.source;
             addMapping(start);
-            for (int i = start; i < end; i++) {
-                char c = builder.source.charAt(i);
-                append(String.valueOf(c));
-                if (c == '\n' && i + 1 < end) {
-                    addMapping(i + 1);
+            out.append(source, start, end);
+            int cursor = start;
+            while (cursor < end) {
+                int newline = source.indexOf('\n', cursor, end);
+                if (newline < 0) {
+                    generatedColumn += end - cursor;
+                    break;
+                }
+                generatedLine++;
+                generatedColumn = 0;
+                cursor = newline + 1;
+                if (cursor < end) {
+                    addMapping(cursor);
                 }
             }
         }
@@ -245,20 +303,36 @@ public final class NekoSourceMapBuilder {
             if (text == null || text.isEmpty()) {
                 return;
             }
-            List<MappingPoint> sorted = mappings == null ? List.of() : mappings.stream()
-                    .sorted(Comparator.comparingInt(MappingPoint::generatedOffset))
-                    .toList();
+            int length = text.length();
+            if (mappings == null || mappings.isEmpty()) {
+                appendRange(text, 0, length);
+                return;
+            }
+            List<MappingPoint> sorted = mappings;
+            if (!isSortedByGeneratedOffset(mappings)) {
+                sorted = new ArrayList<>(mappings);
+                sorted.sort(Comparator.comparingInt(MappingPoint::generatedOffset));
+            }
             int index = 0;
             for (MappingPoint mapping : sorted) {
-                int offset = Math.max(0, Math.min(mapping.generatedOffset(), text.length()));
+                int offset = Math.max(0, Math.min(mapping.generatedOffset(), length));
                 if (offset < index) {
                     continue;
                 }
-                append(text.substring(index, offset));
+                appendRange(text, index, offset);
                 addMapping(mapping.originalOffset());
                 index = offset;
             }
-            append(text.substring(index));
+            appendRange(text, index, length);
+        }
+
+        private static boolean isSortedByGeneratedOffset(List<MappingPoint> mappings) {
+            for (int i = 1; i < mappings.size(); i++) {
+                if (mappings.get(i).generatedOffset() < mappings.get(i - 1).generatedOffset()) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         String code() {
@@ -268,26 +342,17 @@ public final class NekoSourceMapBuilder {
         String sourceMap() {
             return builder.build();
         }
-    }
 
-    private static Position position(String text, int offset) {
-        int safeOffset = Math.max(0, Math.min(offset, text.length()));
-        int line = 0;
-        int column = 0;
-        for (int i = 0; i < safeOffset; i++) {
-            if (text.charAt(i) == '\n') {
-                line++;
-                column = 0;
-            } else {
-                column++;
-            }
+        String sourceMap(int prependedUnmappedLines) {
+            return builder.build(prependedUnmappedLines);
         }
-        return new Position(line, column);
+
+        List<Mapping> mappings() {
+            return Collections.unmodifiableList(builder.mappings);
+        }
     }
 
     record MappingPoint(int generatedOffset, int originalOffset) {}
 
-    private record Mapping(int generatedLine, int generatedColumn, int originalLine, int originalColumn) {}
-
-    private record Position(int line, int column) {}
+    record Mapping(int generatedLine, int generatedColumn, int originalLine, int originalColumn) {}
 }

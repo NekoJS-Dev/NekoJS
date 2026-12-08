@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
+import com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
@@ -16,6 +17,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.lang.reflect.Modifier;
+import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -23,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Candidate module sessions must be disposable without changing the active session. */
@@ -229,6 +233,42 @@ class NekoModulePipelineCacheSessionTest {
             assertEquals(0, owner.preparedEntryCount());
             session.close();
             assertThrows(IllegalStateException.class, () -> session.validateEntryBindings(missing));
+        }
+    }
+
+    @Test
+    void composeRewrittenSourceMapHandlesLargeMultilineAndCrlfInputs() throws Exception {
+        TestPlatformInit.ensureInitialized(gameDir);
+        NekoJSPaths paths = NekoJSPaths.fromGameDir(gameDir);
+        try (NekoModulePipelineCache owner = newCache(paths)) {
+            String originalPrefix = "import { a } from './dep.js';\r\n";
+            String rewrittenPrefix = "import { a } from './virtual/dep.js';\r\n/* injected */\r\n";
+            int bodyLines = 4_000;
+            String body = "const v = 1;\r\n".repeat(bodyLines) + "const tail = a;\r\n";
+            String originalCode = originalPrefix + body;
+            String rewrittenCode = rewrittenPrefix + body;
+
+            String originalMap = NekoSourceMapBuilder.identity(
+                    Path.of("server_scripts/large.mjs"), originalCode, originalCode);
+            NekoPreparedModule prepared = NekoPreparedModule.esm(
+                    "javascript", "server_scripts/large.mjs", originalCode, originalMap, null);
+            List<NekoModulePipelineCache.RewriteSpan> spans = List.of(
+                    new NekoModulePipelineCache.RewriteSpan(0, originalPrefix.length(), 0, rewrittenPrefix.length()));
+
+            String composed = assertTimeoutPreemptively(Duration.ofSeconds(5),
+                    () -> owner.composeRewrittenSourceMap(prepared, rewrittenCode, spans));
+            SourceMapRegistry registry = new SourceMapRegistry(paths.root());
+            registry.register("server_scripts/large.mjs", composed);
+
+            // Rewritten prefix added 1 extra line, so tail line shifts by +1 in generated code
+            // while still mapping back to its original 1-based line (1 + bodyLines + 1).
+            int expectedOriginalTailLine = 1 + bodyLines + 1;
+            int generatedTailLine = expectedOriginalTailLine + 1;
+            SourceMapRegistry.OriginalPosition mapped = registry.getMappedPosition(
+                    "server_scripts/large.mjs", generatedTailLine, 6);
+            assertEquals(expectedOriginalTailLine, mapped.line,
+                    "tail line after multiline CRLF rewrite must map back to its authored line");
+            assertEquals(6, mapped.column, "column on unchanged CRLF tail line must be preserved");
         }
     }
 
