@@ -12,6 +12,9 @@ import net.minecraft.world.phys.Vec3;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import com.tkisor.nekojs.api.data.ValueConversionException;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.Identifier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -34,7 +37,7 @@ class BindingHelpersTest {
     @Test
     void kMathVectorFactories() {
         assertEquals(new Vec3(1, 2, 3), KMathJS.vec3(1, 2, 3));
-        assertEquals(net.minecraft.core.BlockPos.containing(1.5, 64.0, -2.5),
+        assertEquals(BlockPos.containing(1.5, 64.0, -2.5),
                 KMathJS.blockPos(1.5, 64.0, -2.5));
     }
 
@@ -51,7 +54,7 @@ class BindingHelpersTest {
         Assumptions.assumeTrue(VanillaRegistryProbe.available());
         try (Context context = Context.newBuilder().build()) {
             ParticleOptions options = new ParticleOptionsJS().of(
-                    net.minecraft.resources.Identifier.parse("minecraft:cloud"));
+                    Identifier.parse("minecraft:cloud"));
             assertInstanceOf(ParticleType.class, options);
         }
     }
@@ -61,8 +64,8 @@ class BindingHelpersTest {
         Assumptions.assumeTrue(VanillaRegistryProbe.available());
         try (Context context = Context.newBuilder().build()) {
             var helper = new ParticleOptionsJS();
-            assertThrows(com.tkisor.nekojs.api.data.ValueConversionException.class,
-                    () -> helper.of(net.minecraft.resources.Identifier.parse("nekojs:no_such_particle")));
+            assertThrows(ValueConversionException.class,
+                    () -> helper.of(Identifier.parse("nekojs:no_such_particle")));
         }
     }
 }

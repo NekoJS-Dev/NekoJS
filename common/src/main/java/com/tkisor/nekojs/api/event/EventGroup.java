@@ -9,6 +9,11 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import graal.graalvm.polyglot.Context;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * A named event group such as {@code ServerEvents}: a set of {@link EventBusJS} instances registered by
@@ -27,7 +32,7 @@ public class EventGroup {
 
     private final String name;
     private final Map<String, RegisteredBus> buses;
-    private final java.util.List<EventExposure.Declaration> publications = new java.util.ArrayList<>();
+    private final List<EventExposure.Declaration> publications = new ArrayList<>();
     private volatile boolean frozen;
 
     private EventGroup(String name) {
@@ -37,7 +42,7 @@ public class EventGroup {
         this.buses = new LinkedHashMap<>();
     }
 
-    java.util.List<ModuleEventGroup> modulePublications(String owner) {
+    List<ModuleEventGroup> modulePublications(String owner) {
         return publications.stream().map(publication -> publication.bind(owner, this)).toList();
     }
 
@@ -97,37 +102,37 @@ public class EventGroup {
 
     /** Defines a source event and only the explicitly selected publications; empty configuration is invalid. */
     public <E> EventBusJS<E, Void> server(String name, Class<E> type,
-                                        java.util.function.Consumer<EventPublication<E>> configure) {
+                                        Consumer<EventPublication<E>> configure) {
         return add(name, ScriptType.SERVER, EventBusJS.of(type), configure);
     }
 
     public <E> EventBusJS<E, Void> client(String name, Class<E> type,
-                                        java.util.function.Consumer<EventPublication<E>> configure) {
+                                        Consumer<EventPublication<E>> configure) {
         return add(name, ScriptType.CLIENT, EventBusJS.of(type), configure);
     }
 
     public <E> EventBusJS<E, Void> startup(String name, Class<E> type,
-                                         java.util.function.Consumer<EventPublication<E>> configure) {
+                                         Consumer<EventPublication<E>> configure) {
         return add(name, ScriptType.STARTUP, EventBusJS.of(type), configure);
     }
 
     public <E, K> EventBusJS<E, K> server(String name, Class<E> type, DispatchKey<E, K> dispatchKey,
-                                         java.util.function.Consumer<EventPublication<E>> configure) {
+                                         Consumer<EventPublication<E>> configure) {
         return add(name, ScriptType.SERVER, EventBusJS.of(type, EventBusJS.eventCancellability(type), dispatchKey), configure);
     }
 
     public <E, K> EventBusJS<E, K> client(String name, Class<E> type, DispatchKey<E, K> dispatchKey,
-                                         java.util.function.Consumer<EventPublication<E>> configure) {
+                                         Consumer<EventPublication<E>> configure) {
         return add(name, ScriptType.CLIENT, EventBusJS.of(type, EventBusJS.eventCancellability(type), dispatchKey), configure);
     }
 
     public <E, K> EventBusJS<E, K> startup(String name, Class<E> type, DispatchKey<E, K> dispatchKey,
-                                          java.util.function.Consumer<EventPublication<E>> configure) {
+                                          Consumer<EventPublication<E>> configure) {
         return add(name, ScriptType.STARTUP, EventBusJS.of(type, EventBusJS.eventCancellability(type), dispatchKey), configure);
     }
 
     public <E, K, BUS extends EventBusJS<E, K>> BUS add(String name, ScriptType scriptType, BUS bus,
-                                                       java.util.function.Consumer<EventPublication<E>> configure) {
+                                                       Consumer<EventPublication<E>> configure) {
         checkMutable();
         EventPublication<E> publication = new EventPublication<>(name);
         Objects.requireNonNull(configure, "configure").accept(publication);
@@ -231,7 +236,7 @@ public class EventGroup {
     }
 
     /** Atomically hand this group's buses from the old generation to candidate listeners. */
-    public void commitPendingListeners(ScriptType type, java.util.List<EventBusJS.PendingListener> pending) {
+    public void commitPendingListeners(ScriptType type, List<EventBusJS.PendingListener> pending) {
         for (RegisteredBus registered : buses.values()) {
             if (registered.canApplyOn(type)) {
                 commitBus(registered.bus, type, pending);
@@ -240,15 +245,15 @@ public class EventGroup {
     }
 
     /** Prepare every bus in this group; callers finish or roll back the returned batch together. */
-    public java.util.List<EventBusJS.PendingCommit> preparePendingListeners(
-            ScriptType type, java.util.List<EventBusJS.PendingListener> pending) {
+    public List<EventBusJS.PendingCommit> preparePendingListeners(
+            ScriptType type, List<EventBusJS.PendingListener> pending) {
         return preparePendingListeners(type, pending, context -> true);
     }
 
-    public java.util.List<EventBusJS.PendingCommit> preparePendingListeners(
-            ScriptType type, java.util.List<EventBusJS.PendingListener> pending,
-            java.util.function.Predicate<graal.graalvm.polyglot.Context> replaced) {
-        java.util.List<EventBusJS.PendingCommit> commits = new java.util.ArrayList<>();
+    public List<EventBusJS.PendingCommit> preparePendingListeners(
+            ScriptType type, List<EventBusJS.PendingListener> pending,
+            Predicate<Context> replaced) {
+        List<EventBusJS.PendingCommit> commits = new ArrayList<>();
         try {
             for (RegisteredBus registered : buses.values()) {
                 if (registered.canApplyOn(type)) {
@@ -280,12 +285,12 @@ public class EventGroup {
     }
 
     private static <E> void commitBus(EventBusJS<E, ?> bus, ScriptType type,
-                                      java.util.List<EventBusJS.PendingListener> pending) {
+                                      List<EventBusJS.PendingListener> pending) {
         bus.commitPendingListeners(type, pending);
     }
 
     private static <E> EventBusJS.PendingCommit prepareBus(EventBusJS<E, ?> bus, ScriptType type,
-                                                           java.util.List<EventBusJS.PendingListener> pending) {
+                                                           List<EventBusJS.PendingListener> pending) {
         return bus.preparePendingListeners(type, pending);
     }
 

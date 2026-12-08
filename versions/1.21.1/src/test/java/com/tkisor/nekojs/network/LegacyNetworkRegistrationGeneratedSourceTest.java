@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -18,7 +19,7 @@ class LegacyNetworkRegistrationGeneratedSourceTest {
         String code;
         try {
             code = Files.readString(source);
-        } catch (java.io.IOException failure) {
+        } catch (IOException failure) {
             throw new AssertionError("Cannot read generated legacy network source", failure);
         }
         assertTrue(code.contains("@EventBusSubscriber(modid = NekoJS.MODID")

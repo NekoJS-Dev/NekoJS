@@ -7,6 +7,7 @@ import java.util.Objects;
 import com.tkisor.nekojs.core.module.esm.NekoEsmDiagnostic;
 import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
 import com.tkisor.nekojs.core.fs.ScriptPathProvider;
+import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 
 /**
  * Phase errors for the language module pipeline: Preparation, Resolution-Cache, and Execution logical modules
@@ -79,7 +80,7 @@ public class NekoModuleError extends IOException {
 
     /** Preparation failure (compilation, translation, or language plugin error; original location is in the cause chain). */
     public static NekoModuleError prepare(String sourcePath, String languageId,
-                                          com.tkisor.nekojs.core.compiler.NekoModuleMode mode,
+                                          NekoModuleMode mode,
                                           String message, Throwable cause) {
         String detail = message == null ? "" : message;
         return new NekoModuleError(Stage.PREPARE, OWNER_PREPARATION, sourcePath, null,
@@ -92,7 +93,7 @@ public class NekoModuleError extends IOException {
      * rather than just inside the message. -1 indicates an unknown location.
      */
     public static NekoModuleError prepare(String sourcePath, String languageId,
-                                          com.tkisor.nekojs.core.compiler.NekoModuleMode mode,
+                                          NekoModuleMode mode,
                                           int sourceLine, int sourceColumn, String message, Throwable cause) {
         String detail = message == null ? "" : message;
         return new NekoModuleError(Stage.PREPARE, OWNER_PREPARATION, sourcePath, null,
@@ -101,7 +102,7 @@ public class NekoModuleError extends IOException {
 
     /** Authorization rejected: file not explicitly authorized or credential mismatch; visible at the language boundary. */
     public static NekoModuleError denied(String sourcePath, String languageId,
-                                         com.tkisor.nekojs.core.compiler.NekoModuleMode mode,
+                                         NekoModuleMode mode,
                                          NekoTrustApprovedSource approval, String reason) {
         String credential = approval == null ? "<none>" : approval.describe();
         return new NekoModuleError(Stage.PREPARE, OWNER_PACK_TRUST, sourcePath, null,

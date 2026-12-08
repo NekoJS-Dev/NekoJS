@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.lang.reflect.Array;
 
 /**
  * Client-side store for server-to-client key-value data ({@code ClientData.sync} /
@@ -134,9 +135,9 @@ public final class ClientDataStore {
         }
         if (value.getClass().isArray()) {
             JsonArray array = new JsonArray();
-            int length = java.lang.reflect.Array.getLength(value);
+            int length = Array.getLength(value);
             for (int i = 0; i < length; i++) {
-                array.add(toJsonElement(java.lang.reflect.Array.get(value, i)));
+                array.add(toJsonElement(Array.get(value, i)));
             }
             return array;
         }

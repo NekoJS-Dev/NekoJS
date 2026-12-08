@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Set;
 import java.util.stream.Collectors;
+import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -48,7 +50,7 @@ class BlockModificationEventJSTest {
     void requireVanillaRegistriesAndOwner() {
         // Shared probe: Bootstrap.bootStrap() sets its flag without throwing, so the Items class must
         // be initialised explicitly to expose a JVM without the FML Loader (see VanillaRegistryProbe)
-        Assumptions.assumeTrue(com.tkisor.nekojs.testfixture.VanillaRegistryProbe.available(),
+        Assumptions.assumeTrue(VanillaRegistryProbe.available(),
                 "vanilla registries unavailable in this JVM (no FML loader?)");
         owner = new ModificationDomainOwner();
     }
@@ -64,7 +66,7 @@ class BlockModificationEventJSTest {
 
     /** Collects one plan, then runs Adapter preflight and apply: the smallest direct form of the
      * production commit path. */
-    private void collectAndApply(java.util.function.Consumer<BlockModificationEventJS> collector) {
+    private void collectAndApply(Consumer<BlockModificationEventJS> collector) {
         ModificationCandidatePlan plan = new ModificationCandidatePlan(owner);
         BlockModificationEventJS event = new BlockModificationEventJS(plan);
         collector.accept(event);

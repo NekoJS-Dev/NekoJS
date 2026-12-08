@@ -10,6 +10,12 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import com.tkisor.nekojs.js.type_adapter.IngredientAdapter;
+import com.tkisor.nekojs.js.type_adapter.ItemStackAdapter;
+import com.tkisor.nekojs.probe.backend.typescript.IndexFileGenerator;
+import com.tkisor.nekojs.probe.ir.TypeReflector;
+import com.tkisor.nekojs.probe.ir.TypeScriptClassRenderer;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -17,8 +23,8 @@ class RecipeFilterDeclarationTest {
     private static AdapterAliasGenerator generator() {
         RecipeFilterAdapter adapter = new RecipeFilterAdapter();
         AdapterAliasGenerator generator = new AdapterAliasGenerator(new TypeAliasRegistry());
-        var ingredient = new com.tkisor.nekojs.js.type_adapter.IngredientAdapter();
-        var stack = new com.tkisor.nekojs.js.type_adapter.ItemStackAdapter();
+        var ingredient = new IngredientAdapter();
+        var stack = new ItemStackAdapter();
         generator.prepare(List.of(new AdapterCatalogEntry(adapter.getTargetClass(), adapter.inputShapes(), adapter.getPrecedence(), Optional.empty()),
                 new AdapterCatalogEntry(ingredient.getTargetClass(), ingredient.inputShapes(), ingredient.getPrecedence(), ingredient.syntaxDoc()),
                 new AdapterCatalogEntry(stack.getTargetClass(), stack.inputShapes(), stack.getPrecedence(), stack.syntaxDoc())),
@@ -152,9 +158,9 @@ class RecipeFilterDeclarationTest {
         assertNotNull(alias);
         assertTrue(alias.union().contains("$RecipeFilterConditions_"),
                 "The main input union must reference its named conditions instead of embedding every selector: " + alias.union());
-        var index = new com.tkisor.nekojs.probe.backend.typescript.IndexFileGenerator(
-                new com.tkisor.nekojs.probe.ir.TypeScriptClassRenderer(new TypeAliasRegistry()), aliases);
-        index.predeclareClass(RecipeFilter.class.getName(), new com.tkisor.nekojs.probe.ir.TypeReflector().reflect(RecipeFilter.class), Set.of());
+        var index = new IndexFileGenerator(
+                new TypeScriptClassRenderer(new TypeAliasRegistry()), aliases);
+        index.predeclareClass(RecipeFilter.class.getName(), new TypeReflector().reflect(RecipeFilter.class), Set.of());
         String declaration = index.generate(RecipeFilter.class.getPackageName(), List.of("RecipeFilter"), List.of(),
                 Set.of(RecipeFilter.class.getName()));
         assertEquals(4, alias.namedAliases().size(), "Only the four canonical filter helpers must be exposed");
@@ -164,7 +170,7 @@ class RecipeFilterDeclarationTest {
         for (String helper : List.of("Expression", "Conditions", "Input", "Output")) {
             String name = "$RecipeFilter" + helper + "_";
             assertTrue(declaration.contains("export type " + name + " ="), "Missing canonical helper " + name + ": " + declaration);
-            assertEquals(1, declaration.split(java.util.regex.Pattern.quote("export type " + name + " ="), -1).length - 1,
+            assertEquals(1, declaration.split(Pattern.quote("export type " + name + " ="), -1).length - 1,
                     "Each helper must be emitted once by the canonical index pathway");
         }
         int start = declaration.indexOf("export type $RecipeFilter_ =");

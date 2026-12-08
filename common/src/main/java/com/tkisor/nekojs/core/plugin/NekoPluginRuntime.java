@@ -38,6 +38,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import com.tkisor.nekojs.api.data.ModuleBinding;
+import com.tkisor.nekojs.api.event.ModuleEventGroup;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
+import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.util.HashMap;
 
 /**
  * Result container of a bootstrap: it holds every extension point product, keyed from pointId
@@ -112,16 +119,16 @@ public final class NekoPluginRuntime implements IPluginRuntime {
 
     public static NekoPluginRuntime bootstrapOwned(
             List<OwnedPlugin> ownedPlugins,
-            com.tkisor.nekojs.script.prop.ScriptPropertyRegistry scriptProperties) {
-        java.net.URI codeSource;
+            ScriptPropertyRegistry scriptProperties) {
+        URI codeSource;
         try {
             var domain = NekoPluginRuntime.class.getProtectionDomain();
             var cs = domain == null ? null : domain.getCodeSource();
             var location = cs == null ? null : cs.getLocation();
             codeSource = location == null
-                    ? java.net.URI.create("nekojs://core/unknown")
+                    ? URI.create("nekojs://core/unknown")
                     : location.toURI();
-        } catch (java.net.URISyntaxException e) {
+        } catch (URISyntaxException e) {
             throw new IllegalStateException("Failed to resolve NekoJS code source URI", e);
         }
         CoreManagedApiBootstrap.CoreManagedApi core = CoreManagedApiBootstrap.load(Platform.instance(), codeSource);
@@ -151,7 +158,7 @@ public final class NekoPluginRuntime implements IPluginRuntime {
 
     private static void installManagedCallbackSchemas(NekoPluginRuntime runtime) {
         if (runtime.apiRuntimeProvider == null) return;
-        Map<ScriptType, ApiSurfaceSnapshot> snapshots = new java.util.HashMap<>();
+        Map<ScriptType, ApiSurfaceSnapshot> snapshots = new HashMap<>();
         for (ScriptType type : ScriptType.values()) {
             EnvironmentKey key = EnvironmentKey.current(type);
             ApiRuntimeView view = runtime.apiRuntimeProvider.view(key);
@@ -182,7 +189,7 @@ public final class NekoPluginRuntime implements IPluginRuntime {
     }
 
     @Override
-    public List<com.tkisor.nekojs.api.data.ModuleBinding> moduleBindings(ScriptType type) {
+    public List<ModuleBinding> moduleBindings(ScriptType type) {
         if (!(bindings instanceof BindingsPoint.Snapshot snapshot)) return List.of();
         return snapshot.modules().stream().filter(entry -> entry.scriptType() == type).toList();
     }
@@ -192,7 +199,7 @@ public final class NekoPluginRuntime implements IPluginRuntime {
     }
 
     @Override
-    public List<com.tkisor.nekojs.api.event.ModuleEventGroup> moduleEventGroups() {
+    public List<ModuleEventGroup> moduleEventGroups() {
         return eventGroups instanceof EventsPoint.Snapshot snapshot ? snapshot.modules() : List.of();
     }
 
@@ -257,7 +264,7 @@ public final class NekoPluginRuntime implements IPluginRuntime {
             try {
                 hook.accept(context);
             } catch (Exception e) {
-                com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.SERVER).error("Recipe lifecycle hook failed", e);
+                ScriptTypeEnv.logger(ScriptType.SERVER).error("Recipe lifecycle hook failed", e);
             }
         }
     }
@@ -411,7 +418,7 @@ public final class NekoPluginRuntime implements IPluginRuntime {
             try {
                 hook.run();
             } catch (Exception e) {
-                com.tkisor.nekojs.script.ScriptTypeEnv.logger(loggerType).error("Lifecycle " + name + " hook failed", e);
+                ScriptTypeEnv.logger(loggerType).error("Lifecycle " + name + " hook failed", e);
             }
         }
     }
@@ -421,7 +428,7 @@ public final class NekoPluginRuntime implements IPluginRuntime {
             try {
                 hook.accept(type);
             } catch (Exception e) {
-                com.tkisor.nekojs.script.ScriptTypeEnv.logger(type).error("Lifecycle " + name + " hook failed for " + type.name(), e);
+                ScriptTypeEnv.logger(type).error("Lifecycle " + name + " hook failed for " + type.name(), e);
             }
         }
     }

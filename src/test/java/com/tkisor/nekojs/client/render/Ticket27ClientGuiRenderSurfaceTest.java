@@ -26,6 +26,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -50,8 +54,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         EventGroupRegistry registry = new EventGroupRegistry.Impl().scopedTo("nekojs");
         new NekoJSCorePlugin().registerEvents(registry);
         new NekoJSCorePlugin().registerClientEvents(registry);
-        return registry.view().values().stream().collect(java.util.stream.Collectors.toMap(
-                EventGroup::name, java.util.function.Function.identity()));
+        return registry.view().values().stream().collect(Collectors.toMap(
+                EventGroup::name, Function.identity()));
     }
 
     @Test
@@ -206,10 +210,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
     /** Golden row format: {@code <group> | <node> = present | buses=a,b,c}; comment lines start with #. */
     private static List<String[]> readGoldenRows(String resource) throws IOException {
-        List<String[]> rows = new java.util.ArrayList<>();
+        List<String[]> rows = new ArrayList<>();
         try (InputStream stream = Ticket27ClientGuiRenderSurfaceTest.class.getResourceAsStream(resource)) {
             assertNotNull(stream, "golden resource missing: " + resource);
-            for (String line : new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
+            for (String line : new String(stream.readAllBytes(), StandardCharsets.UTF_8)
                     .split("\n")) {
                 String trimmed = line.trim();
                 if (trimmed.isEmpty() || trimmed.startsWith("#") || !trimmed.contains("|")) {

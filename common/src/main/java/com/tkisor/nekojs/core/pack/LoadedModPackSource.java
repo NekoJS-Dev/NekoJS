@@ -11,22 +11,29 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.net.URI;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystemAlreadyExistsException;
+import java.nio.file.FileSystemNotFoundException;
+import java.nio.file.FileSystems;
+import java.util.Comparator;
+import java.util.function.BiConsumer;
 
 /** Admits only loader-discovered content; no jar scanning or context activation occurs here. */
 public final class LoadedModPackSource {
     private LoadedModPackSource() {}
     /** A loader supplies the resource URI; close only a filesystem opened by this admission. */
-    public static void visitManifestUri(String mod, java.net.URI manifest,
-            java.util.function.BiConsumer<String, Path> visitor) {
-        java.nio.file.FileSystem opened = null;
+    public static void visitManifestUri(String mod, URI manifest,
+            BiConsumer<String, Path> visitor) {
+        FileSystem opened = null;
         try {
             Path path;
             try { path = Path.of(manifest); }
-            catch (java.nio.file.FileSystemNotFoundException missing) {
+            catch (FileSystemNotFoundException missing) {
                 String uri = manifest.toString();
-                java.net.URI archive = java.net.URI.create(uri.substring(0, uri.indexOf("!/")));
-                try { opened = java.nio.file.FileSystems.newFileSystem(archive, Map.of()); }
-                catch (java.nio.file.FileSystemAlreadyExistsException existing) { }
+                URI archive = URI.create(uri.substring(0, uri.indexOf("!/")));
+                try { opened = FileSystems.newFileSystem(archive, Map.of()); }
+                catch (FileSystemAlreadyExistsException existing) { }
                 path = Path.of(manifest);
             }
             visitor.accept(mod, path.getParent().getParent());
@@ -60,7 +67,7 @@ public final class LoadedModPackSource {
                                 Files.move(stage, directory, StandardCopyOption.ATOMIC_MOVE);
                             } finally {
                                 if (Files.exists(stage)) try (var paths = Files.walk(stage)) {
-                                    for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(path);
+                                    for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
                                 }
                             }
                         }

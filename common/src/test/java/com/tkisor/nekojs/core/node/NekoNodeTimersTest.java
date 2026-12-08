@@ -9,6 +9,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -92,9 +95,9 @@ class NekoNodeTimersTest {
     void closeReportsAnUnterminatedWorkerAndCanRetryAfterItExits() throws Exception {
         var field = NekoNodeTimers.class.getDeclaredField("scheduler");
         field.setAccessible(true);
-        var scheduler = (java.util.concurrent.ScheduledExecutorService) field.get(timers);
-        var entered = new java.util.concurrent.CountDownLatch(1);
-        var release = new java.util.concurrent.CountDownLatch(1);
+        var scheduler = (ScheduledExecutorService) field.get(timers);
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
         scheduler.execute(() -> {
             entered.countDown();
             while (release.getCount() > 0) {
@@ -102,12 +105,12 @@ class NekoNodeTimersTest {
             }
         });
         try {
-            assertTrue(entered.await(3, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue(entered.await(3, TimeUnit.SECONDS));
             assertTrue(assertThrows(IllegalStateException.class, timers::close).getMessage().contains("NEKO-1017"));
             assertFalse(timers.hasPendingCallbacks());
         } finally {
             release.countDown();
-            assertTrue(scheduler.awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue(scheduler.awaitTermination(3, TimeUnit.SECONDS));
         }
         assertDoesNotThrow(timers::close);
     }

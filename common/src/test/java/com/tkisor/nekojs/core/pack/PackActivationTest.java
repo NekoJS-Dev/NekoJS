@@ -28,6 +28,22 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.api.event.EventBusJS;
+import com.tkisor.nekojs.api.event.EventGroup;
+import com.tkisor.nekojs.api.event.EventGroupRegistry;
+import com.tkisor.nekojs.core.DefaultScriptEventBridge;
+import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
+import com.tkisor.nekojs.core.state.CandidateStatePlan;
+import com.tkisor.nekojs.script.ScriptManager;
+import graal.graalvm.polyglot.Context;
+import graal.graalvm.polyglot.Value;
+import java.util.ArrayList;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.io.CleanupMode;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -35,7 +51,7 @@ class PackActivationTest {
     static final String EVENT_IMPORT =
             "const { FixtureEvents } = require('nekojs:event/versioned/pack-fixture');\n";
     // Platform log appenders retain a Windows handle until the test JVM exits.
-    @TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path temporary;
+    @TempDir(cleanup = CleanupMode.NEVER) Path temporary;
     @BeforeAll static void initialize() { TestPlatformInit.ensureInitialized(); }
 
     @Test void isolatedContextsJointReplacementFailureAndDisabledConsumer() throws Exception {
@@ -226,15 +242,15 @@ class PackActivationTest {
     @Test void concurrentCloseInterruptsCandidateAndRejectsQueuedReplacement() throws Exception {
         try (Fixture fixture = new Fixture(temporary)) {
             fixture.pack("economy", "", "", "global.balance=7;"); fixture.root.reload(ScriptType.SERVER);
-            fixture.recorder.entered = new java.util.concurrent.CountDownLatch(1);
+            fixture.recorder.entered = new CountDownLatch(1);
             fixture.script("economy", "Recorder.signal(); const deadline = Date.now() + 10000; let remaining = 10000000; while(Date.now() < deadline && remaining-- > 0) { global.balance=8; }");
-            var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+            var executor = Executors.newFixedThreadPool(2);
             try {
                 var reload = executor.submit(() -> fixture.root.reloadPack(ScriptType.SERVER, "economy"));
-                assertTrue(fixture.recorder.entered.await(10, java.util.concurrent.TimeUnit.SECONDS));
+                assertTrue(fixture.recorder.entered.await(10, TimeUnit.SECONDS));
                 var close = executor.submit(fixture.root::close);
-                assertFalse(reload.get(15, java.util.concurrent.TimeUnit.SECONDS).success());
-                close.get(15, java.util.concurrent.TimeUnit.SECONDS);
+                assertFalse(reload.get(15, TimeUnit.SECONDS).success());
+                close.get(15, TimeUnit.SECONDS);
                 assertTrue(fixture.root.globalState().isClosed());
                 assertTrue(fixture.root.packActivations(ScriptType.SERVER).isEmpty());
                 assertFalse(fixture.root.reloadPack(ScriptType.SERVER, "economy").success());
@@ -269,18 +285,18 @@ class PackActivationTest {
             fixture.packAt(world.resolve("nekojs_packs"), "economy", "", "", "global.balance=7;");
             ScriptPackRegistry.get().activateWorldPacks(world); fixture.root.reload(ScriptType.SERVER);
             long chat = fixture.activations().get("GLOBAL:chat");
-            fixture.recorder.entered = new java.util.concurrent.CountDownLatch(1);
+            fixture.recorder.entered = new CountDownLatch(1);
             Files.writeString(world.resolve("nekojs_packs/economy/server_scripts/main.js"), "Recorder.signal(); const deadline = Date.now() + 10000; let remaining = 10000000; while(Date.now() < deadline && remaining-- > 0) { global.balance=8; }");
-            var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+            var executor = Executors.newFixedThreadPool(2);
             try {
                 var reload = executor.submit(() -> fixture.root.reloadPack(ScriptType.SERVER, "WORLD:economy"));
-                assertTrue(fixture.recorder.entered.await(10, java.util.concurrent.TimeUnit.SECONDS));
+                assertTrue(fixture.recorder.entered.await(10, TimeUnit.SECONDS));
                 var revoke = executor.submit(() -> {
                     var removed = ScriptPackRegistry.get().deactivateWorldPacks();
                     fixture.root.clearWorldPackListeners(ScriptType.SERVER, removed);
                 });
-                assertFalse(reload.get(15, java.util.concurrent.TimeUnit.SECONDS).success());
-                revoke.get(15, java.util.concurrent.TimeUnit.SECONDS);
+                assertFalse(reload.get(15, TimeUnit.SECONDS).success());
+                revoke.get(15, TimeUnit.SECONDS);
                 assertFalse(fixture.activations().containsKey("WORLD:economy"));
                 assertEquals(chat, fixture.activations().get("GLOBAL:chat"));
                 assertTrue(fixture.root.reloadPack(ScriptType.SERVER, "chat").success());
@@ -290,14 +306,14 @@ class PackActivationTest {
 
     @Test void worldRemovalReconcilesWholeDomainTablesWithoutReinitializingSurvivors() throws Exception {
         try (Fixture fixture = new Fixture(temporary)) {
-            var committed = new java.util.concurrent.atomic.AtomicReference<List<String>>(List.of());
-            fixture.root.registerDomainCollector(new com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector() {
+            var committed = new AtomicReference<List<String>>(List.of());
+            fixture.root.registerDomainCollector(new CandidateDomainCollector() {
                 public String domain() { return "fixture-contributions"; }
                 public ScriptType scriptType() { return ScriptType.SERVER; }
                 public void collect(Handle handle) {
-                    var contributions = new java.util.ArrayList<String>();
+                    var contributions = new ArrayList<String>();
                     handle.dispatch(fixture.pulse, contributions);
-                    handle.registerPlan(new com.tkisor.nekojs.core.state.CandidateStatePlan() {
+                    handle.registerPlan(new CandidateStatePlan() {
                         public String domain() { return "fixture-contributions"; }
                         public void preflight() {}
                         public void publish() { committed.set(List.copyOf(contributions)); }
@@ -311,7 +327,7 @@ class PackActivationTest {
             fixture.packAt(world.resolve("nekojs_packs"), "shop", "\"economy\":\"*\"", "",
                     EVENT_IMPORT + "FixtureEvents.pulse(event=>event.add('shop'));");
             ScriptPackRegistry.get().activateWorldPacks(world); fixture.root.reload(ScriptType.SERVER);
-            assertEquals(java.util.Set.of("chat", "economy", "shop"), java.util.Set.copyOf(committed.get()));
+            assertEquals(Set.of("chat", "economy", "shop"), Set.copyOf(committed.get()));
             long chat = fixture.activations().get("GLOBAL:chat");
             var removed = ScriptPackRegistry.get().deactivateWorldPacks();
             fixture.root.clearWorldPackListeners(ScriptType.SERVER, removed);
@@ -346,19 +362,19 @@ class PackActivationTest {
 
     public static class Recorder {
         private final Map<String, Integer> counts = new LinkedHashMap<>();
-        private final Map<String, graal.graalvm.polyglot.Value> handles = new LinkedHashMap<>();
+        private final Map<String, Value> handles = new LinkedHashMap<>();
         Runnable closeAction;
-        java.util.concurrent.CountDownLatch entered;
+        CountDownLatch entered;
         public void record(String value) { counts.merge(value, 1, Integer::sum); }
-        public void keep(String name, graal.graalvm.polyglot.Value handle) { handles.put(name, handle); }
+        public void keep(String name, Value handle) { handles.put(name, handle); }
         public void closeRoot() { closeAction.run(); }
         public void cancelContext() throws ReflectiveOperationException {
-            var borrowed = graal.graalvm.polyglot.Context.getCurrent();
-            var field = com.tkisor.nekojs.script.ScriptManager.class.getDeclaredField("CONTEXT_TO_MANAGER");
+            var borrowed = Context.getCurrent();
+            var field = ScriptManager.class.getDeclaredField("CONTEXT_TO_MANAGER");
             field.setAccessible(true);
             // Only the registered creator wrapper owns the right to cancel its Context.
             for (Object key : ((Map<?, ?>) field.get(null)).keySet()) {
-                if (key instanceof graal.graalvm.polyglot.Context owner && owner.equals(borrowed)) {
+                if (key instanceof Context owner && owner.equals(borrowed)) {
                     owner.close(true);
                     return;
                 }
@@ -374,8 +390,8 @@ class PackActivationTest {
         final NekoJSPaths paths;
         final Engine engine = Engine.newBuilder().build();
         final Recorder recorder = new Recorder();
-        final com.tkisor.nekojs.api.event.EventGroup group = com.tkisor.nekojs.api.event.EventGroup.of("FixtureEvents");
-        final com.tkisor.nekojs.api.event.EventBusJS<Object, Void> pulse = group.server("pulse", Object.class, api -> api.versioned());
+        final EventGroup group = EventGroup.of("FixtureEvents");
+        final EventBusJS<Object, Void> pulse = group.server("pulse", Object.class, api -> api.versioned());
         final NekoRuntimeRoot root;
         Fixture(Path directory) throws Exception {
             this(directory, SandboxConfig.defaultConfig());
@@ -384,7 +400,7 @@ class PackActivationTest {
             paths = NekoJSPaths.fromGameDir(directory);
             Field field = NekoJSPaths.class.getDeclaredField("INSTANCE"); field.setAccessible(true); field.set(null, paths);
             ScriptPackRegistry.get().deactivateWorldPacks(); ScriptPackRegistry.get().refreshGlobalPacks();
-            var events = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl().scopedTo("pack-fixture");
+            var events = new EventGroupRegistry.Impl().scopedTo("pack-fixture");
             events.register(group);
             IPluginRuntime plugins = (IPluginRuntime) Proxy.newProxyInstance(IPluginRuntime.class.getClassLoader(), new Class[]{IPluginRuntime.class},
                     (proxy, method, arguments) -> {
@@ -404,7 +420,7 @@ class PackActivationTest {
             var properties = new ScriptPropertyRegistry.Impl();
             properties.register(ScriptProperty.AFTER); properties.register(ScriptProperty.MODLOADED);
             properties.register(ScriptProperty.DISABLE); properties.register(ScriptProperty.PRIORITY); properties.freeze();
-            var bridge = new com.tkisor.nekojs.core.DefaultScriptEventBridge(null); bridge.setPluginRuntime(plugins);
+            var bridge = new DefaultScriptEventBridge(null); bridge.setPluginRuntime(plugins);
             root = new NekoRuntimeRoot(core, plugins, bridge, properties, sandbox, cache);
             root.createScriptManager(ScriptType.SERVER).discoverScripts();
         }
@@ -424,7 +440,7 @@ class PackActivationTest {
             Files.writeString(directory.resolve("startup_scripts/main.js"), "Recorder.record('bootpack');");
         }
         void awaitTimer(String marker) throws Exception {
-            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
             while (recorder.calls(marker) == 0 && System.nanoTime() < deadline) {
                 root.flushReadyNodeTimers(ScriptType.SERVER);
                 Thread.sleep(5);

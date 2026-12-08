@@ -67,7 +67,7 @@ public class CreativeTabBuilder extends RegistryObjectBuilder<CreativeModeTab> {
         // NeoForge adds a no-arg overload of CreativeModeTab.builder() (default row and column); vanilla only
         // has the two-arg (Row,int) form, and fabric reaches the same result through
         // FabricCreativeModeTab.builder() from the creative-tab api
-        net.minecraft.world.item.CreativeModeTab.Builder tabBuilder;
+        CreativeModeTab.Builder tabBuilder;
 //? if neoforge {
         tabBuilder = CreativeModeTab.builder();
 //?} else {

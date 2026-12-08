@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
 import java.util.List;
+import com.tkisor.nekojs.probe.ProbeBackendRegistry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -30,7 +31,7 @@ class NekoCommonBuiltinPluginTest {
 
     @BeforeEach
     void resetProbeBackendRegistry() throws Exception {
-        Field inst = com.tkisor.nekojs.probe.ProbeBackendRegistry.class.getDeclaredField("INSTANCE");
+        Field inst = ProbeBackendRegistry.class.getDeclaredField("INSTANCE");
         inst.setAccessible(true);
         inst.set(null, null);
     }

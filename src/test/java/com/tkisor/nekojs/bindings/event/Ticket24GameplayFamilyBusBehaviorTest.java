@@ -18,6 +18,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import com.tkisor.nekojs.TestGameDirs;
+import com.tkisor.nekojs.platform.IModInfo;
+import com.tkisor.nekojs.platform.IPlatform;
+import com.tkisor.nekojs.platform.Platform;
+import com.tkisor.nekojs.wrapper.event.registry.CapabilityRegistryEventJS;
+import java.nio.file.Path;
+import net.neoforged.bus.api.ICancellableEvent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -63,15 +70,15 @@ class Ticket24GameplayFamilyBusBehaviorTest {
     @BeforeAll
     static void initPlatformStub() {
         try {
-            com.tkisor.nekojs.platform.Platform.init(new com.tkisor.nekojs.platform.IPlatform() {
+            Platform.init(new IPlatform() {
                 @Override public boolean isClient() { return false; }
                 @Override public boolean isDevelopment() { return true; }
                 @Override public String getMcVersion() { return "test"; }
-                @Override public java.nio.file.Path getGameDir() {
-                    return com.tkisor.nekojs.TestGameDirs.unique("nekojs-ticket24-bus");
+                @Override public Path getGameDir() {
+                    return TestGameDirs.unique("nekojs-ticket24-bus");
                 }
-                @Override public Map<String, com.tkisor.nekojs.platform.IModInfo> getMods() { return Map.of(); }
-                @Override public com.tkisor.nekojs.platform.IModInfo getInfo(String modID) { return null; }
+                @Override public Map<String, IModInfo> getMods() { return Map.of(); }
+                @Override public IModInfo getInfo(String modID) { return null; }
                 @Override public String getLoaderId() { return "test"; }
                 @Override public String getLoaderVersion() { return "0"; }
             });
@@ -85,7 +92,7 @@ class Ticket24GameplayFamilyBusBehaviorTest {
         // Same production init order (NekoJSMod constructor → NeoForgeRuntimeBootstrap.setup):
         // set before family class-init, otherwise cancellable buses would freeze non-cancellable
         EventBusJS.setExternalCancellabilityPredicate(
-                net.neoforged.bus.api.ICancellableEvent.class::isAssignableFrom);
+                ICancellableEvent.class::isAssignableFrom);
     }
 
     @AfterEach
@@ -231,7 +238,7 @@ class Ticket24GameplayFamilyBusBehaviorTest {
         } catch (ClassNotFoundException oldVersion) {
             nativeBreak = Class.forName("net.neoforged.neoforge.event.level.BlockEvent$BreakEvent", false, loader);
         }
-        assertTrue(net.neoforged.bus.api.ICancellableEvent.class.isAssignableFrom(nativeBreak),
+        assertTrue(ICancellableEvent.class.isAssignableFrom(nativeBreak),
                 "the transformed bridge only writes back to cancellable native break events");
     }
 
@@ -278,7 +285,7 @@ class Ticket24GameplayFamilyBusBehaviorTest {
         EventBusJS<Object, Void> bus = cast(CapabilityEvents.REGISTER);
         registered.add(new Registered(bus.bus(), bus.bus().listen(seen::add)));
 
-        bus.post(new com.tkisor.nekojs.wrapper.event.registry.CapabilityRegistryEventJS());
+        bus.post(new CapabilityRegistryEventJS());
         assertEquals(1, seen.size());
 
         // Ownership split (documented on EventBusJS.bus()): script reload cleanup
@@ -287,7 +294,7 @@ class Ticket24GameplayFamilyBusBehaviorTest {
         // The JS-side cleanup path is exercised end to end by
         // Ticket24GameplayEventReloadLifecycleTest with real Graal listeners.
         CapabilityEvents.GROUP.clearListeners(ScriptType.STARTUP);
-        bus.post(new com.tkisor.nekojs.wrapper.event.registry.CapabilityRegistryEventJS());
+        bus.post(new CapabilityRegistryEventJS());
         assertEquals(2, seen.size(),
                 "bridge-owned Java listeners are not swept by the JS reload cleanup (adapter owns them)");
     }

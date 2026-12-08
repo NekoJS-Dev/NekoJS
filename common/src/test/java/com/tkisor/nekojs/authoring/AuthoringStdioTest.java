@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -73,7 +74,7 @@ class AuthoringStdioTest {
             assertFalse(result.messages().get(2).getAsJsonObject("result").getAsJsonArray("resources").isEmpty());
             JsonObject tool = result.messages().get(3).getAsJsonObject("result");
             JsonObject actual = tool.getAsJsonObject("structuredContent").deepCopy();
-            assertDoesNotThrow(() -> java.util.UUID.fromString(actual.get("requestId").getAsString()));
+            assertDoesNotThrow(() -> UUID.fromString(actual.get("requestId").getAsString()));
             expected.remove("requestId");
             actual.remove("requestId");
             assertEquals(expected, actual);

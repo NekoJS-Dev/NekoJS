@@ -2,6 +2,7 @@ package com.tkisor.nekojs.api.spec;
 
 import com.tkisor.nekojs.api.spec.inject.LivingEntitySpec;
 import org.junit.jupiter.api.Test;
+import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -38,7 +39,7 @@ class LivingEntitySpecTest {
     @Test
     void allMethodsAreDefaultWithSentinel() throws Exception {
         var instance = new LivingEntitySpec() {};
-        for (java.lang.reflect.Method method : LivingEntitySpec.class.getDeclaredMethods()) {
+        for (Method method : LivingEntitySpec.class.getDeclaredMethods()) {
             if (!method.getName().startsWith("neko$")) continue;
             assertTrue(method.isDefault(), method.getName() + " should be default");
             Throwable root = null;
@@ -53,7 +54,7 @@ class LivingEntitySpecTest {
         }
     }
 
-    private static void invokeDefault(java.lang.reflect.Method m, Object instance) throws Throwable {
+    private static void invokeDefault(Method m, Object instance) throws Throwable {
         Object[] args = new Object[m.getParameterCount()];
         for (int i = 0; i < args.length; i++) {
             Class<?> t = m.getParameterTypes()[i];

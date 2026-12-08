@@ -35,6 +35,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import com.tkisor.nekojs.core.state.GlobalStateStores;
+import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -168,12 +170,12 @@ class StartupReloadScriptFileFullReloadTest {
         DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
         NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
-        NekoModulePipelineCache cache = com.tkisor.nekojs.testfixture.NekoModuleTestFixtures
+        NekoModulePipelineCache cache = NekoModuleTestFixtures
                 .newCache(paths, compilers, config);
         NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, compilers, pluginRuntime, cache);
         ScriptEnvironmentFactory environmentFactory =
                 new ScriptEnvironmentFactory(eventBridge, pluginRuntime, sandboxFactory,
-                        new com.tkisor.nekojs.core.state.GlobalStateStores());
+                        new GlobalStateStores());
         return new ScriptManager(ScriptType.STARTUP, eventBridge, pluginRuntime,
                 newPropertyRegistry(), tracker, paths, config, environmentFactory, List.of(), cache);
     }

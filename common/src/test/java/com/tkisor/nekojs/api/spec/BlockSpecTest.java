@@ -2,6 +2,7 @@ package com.tkisor.nekojs.api.spec;
 
 import com.tkisor.nekojs.api.spec.inject.BlockSpec;
 import org.junit.jupiter.api.Test;
+import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -15,7 +16,7 @@ class BlockSpecTest {
     @Test
     void allMethodsAreDefaultWithSentinel() throws Exception {
         var instance = new BlockSpec() {};
-        for (java.lang.reflect.Method method : BlockSpec.class.getDeclaredMethods()) {
+        for (Method method : BlockSpec.class.getDeclaredMethods()) {
             if (!method.getName().startsWith("neko$")) continue;
             assertTrue(method.isDefault(), method.getName() + " should be default");
             Throwable root = null;
@@ -30,7 +31,7 @@ class BlockSpecTest {
         }
     }
 
-    private static void invokeDefault(java.lang.reflect.Method m, Object instance) throws Throwable {
+    private static void invokeDefault(Method m, Object instance) throws Throwable {
         Object[] args = new Object[m.getParameterCount()];
         for (int i = 0; i < args.length; i++) {
             Class<?> t = m.getParameterTypes()[i];

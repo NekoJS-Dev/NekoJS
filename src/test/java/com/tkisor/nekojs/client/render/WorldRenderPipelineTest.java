@@ -16,6 +16,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.net.URL;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -65,7 +69,7 @@ class WorldRenderPipelineTest {
                 assertTrue(compiler.getTask(diagnostics, manager, null, arguments.subList(0, 3), null, units).call(),
                         node + " fixture compilation failed: " + diagnostics);
             }
-            LOADERS.put(node, new URLClassLoader(new java.net.URL[] {root.toUri().toURL()}, ClassLoader.getPlatformClassLoader()));
+            LOADERS.put(node, new URLClassLoader(new URL[] {root.toUri().toURL()}, ClassLoader.getPlatformClassLoader()));
         }
     }
 
@@ -106,7 +110,7 @@ class WorldRenderPipelineTest {
                     double.class, double.class, double.class, Number.class).invoke(context, 10, 20, 30, 12, 23, 34, 0xFFFFFFFFL));
             List<float[]> vertices = vertices(loader);
             assertEquals(24, vertices.size(), "all twelve box edges must reach the pipeline");
-            java.util.Set<String> edges = new java.util.HashSet<>();
+            Set<String> edges = new HashSet<>();
             for (int index = 0; index < vertices.size(); index += 2) {
                 float[] start = vertices.get(index), end = vertices.get(index + 1);
                 int changed = 0;
@@ -117,8 +121,8 @@ class WorldRenderPipelineTest {
                     if (start[axis] != end[axis]) changed++;
                 }
                 assertEquals(1, changed, "a box edge changes exactly one coordinate");
-                String a = java.util.Arrays.toString(java.util.Arrays.copyOf(start, 3));
-                String b = java.util.Arrays.toString(java.util.Arrays.copyOf(end, 3));
+                String a = Arrays.toString(Arrays.copyOf(start, 3));
+                String b = Arrays.toString(Arrays.copyOf(end, 3));
                 edges.add(a.compareTo(b) < 0 ? a + b : b + a);
                 assertEquals(1f, start[6]);
             }

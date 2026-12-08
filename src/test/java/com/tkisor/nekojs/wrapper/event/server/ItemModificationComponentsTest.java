@@ -24,6 +24,8 @@ import org.junit.jupiter.api.Test;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
+import org.junit.jupiter.api.Assumptions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -52,8 +54,8 @@ class ItemModificationComponentsTest {
     static void requireVanillaRegistries() {
         // DataComponents/Attributes class initialisation needs BuiltInRegistries, so a bare JUnit run
         // without the FML Loader is skipped
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                com.tkisor.nekojs.testfixture.VanillaRegistryProbe.available(),
+        Assumptions.assumeTrue(
+                VanillaRegistryProbe.available(),
                 "component constants need vanilla registries (no FML loader in bare JUnit)");
     }
 

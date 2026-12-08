@@ -15,6 +15,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 import java.util.List;
+import com.tkisor.nekojs.stage.StageDamageActors;
+import java.util.IdentityHashMap;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Fabric hook for {@code EntityEvents.drops} and declarative {@code LootGate} filtering at
@@ -41,7 +44,7 @@ public abstract class MixinLivingEntityDeathDrops {
         StageGateEnforcer.filterEntityDrops(self, source.getEntity(), drops);
         var selected = FabricEntityEventBindingsV2.collectDrops(self, source, drops);
         if (selected == null) return;
-        var retained = new java.util.IdentityHashMap<net.minecraft.world.item.ItemStack, ItemEntity>();
+        var retained = new IdentityHashMap<ItemStack, ItemEntity>();
         for (ItemEntity drop : drops) retained.put(drop.getItem(), drop);
         for (var stack : selected) {
             if (stack == null || stack.isEmpty()) continue;
@@ -51,7 +54,7 @@ public abstract class MixinLivingEntityDeathDrops {
                 continue;
             }
             var added = StageGateEnforcer.filterLootStack(
-                    com.tkisor.nekojs.stage.StageDamageActors.fromDamageSource(source), null, self, stack);
+                    StageDamageActors.fromDamageSource(source), null, self, stack);
             if (!added.isEmpty()) self.spawnAtLocation(level, added);
         }
     }

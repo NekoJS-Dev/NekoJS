@@ -7,6 +7,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import org.junit.jupiter.api.Test;
+import java.util.function.BiFunction;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -65,7 +66,7 @@ class EntityRegistrationSafetyTest {
         }
     }
 
-    private static final class NativeFactory implements java.util.function.BiFunction<EntityType<?>, Level, LivingEntity> {
+    private static final class NativeFactory implements BiFunction<EntityType<?>, Level, LivingEntity> {
         @Override
         public LivingEntity apply(EntityType<?> type, Level level) {
             return null;

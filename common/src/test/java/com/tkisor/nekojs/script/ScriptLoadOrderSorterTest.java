@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.pack.ScriptPackScope;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -35,12 +37,12 @@ class ScriptLoadOrderSorterTest {
         impl.register(ScriptProperty.PRIORITY);
         impl.freeze();
         registry = impl;
-        root = com.tkisor.nekojs.script.ScriptTypeEnv.scriptsDir(ScriptType.SERVER);
+        root = ScriptTypeEnv.scriptsDir(ScriptType.SERVER);
     }
 
     private static ScriptContainer script(String rel, int priority, String... after) {
         Path path = root.resolve(rel);
-        ScriptContainer container = new ScriptContainer(com.tkisor.nekojs.script.ScriptTypeEnv.makeId(ScriptType.SERVER, path), ScriptType.SERVER, path, registry);
+        ScriptContainer container = new ScriptContainer(ScriptTypeEnv.makeId(ScriptType.SERVER, path), ScriptType.SERVER, path, registry);
         if (priority != 0) {
             container.properties.put(ScriptProperty.PRIORITY, priority);
         }
@@ -57,12 +59,12 @@ class ScriptLoadOrderSorterTest {
      * the sorter only reads the id and the properties.
      */
     private static ScriptContainer packScript(String packId, String rel, int priority, String... after) {
-        Path packScriptsDir = com.tkisor.nekojs.core.fs.NekoJSPaths.get().root()
+        Path packScriptsDir = NekoJSPaths.get().root()
                 .resolve("packs").resolve(packId).resolve("server_scripts");
         Path path = packScriptsDir.resolve(rel);
         ScriptId id = ScriptId.of("nekojs", ScriptType.SERVER.name + "/packs/" + packId + "/" + rel);
         ScriptContainer container = new ScriptContainer(id, ScriptType.SERVER, path, registry, packId,
-                com.tkisor.nekojs.core.pack.ScriptPackScope.GLOBAL);
+                ScriptPackScope.GLOBAL);
         if (priority != 0) {
             container.properties.put(ScriptProperty.PRIORITY, priority);
         }

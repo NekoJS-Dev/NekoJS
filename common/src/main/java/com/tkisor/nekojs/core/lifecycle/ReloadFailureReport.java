@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.lifecycle;
 
 import com.tkisor.nekojs.api.ScriptType;
+import java.util.Objects;
 
 /**
  * Structured failure result of a reload, as exposed to callers.
@@ -28,10 +29,10 @@ public record ReloadFailureReport(
         Throwable error
 ) {
     public ReloadFailureReport {
-        java.util.Objects.requireNonNull(type, "type");
-        java.util.Objects.requireNonNull(phase, "phase");
-        java.util.Objects.requireNonNull(owner, "owner");
-        java.util.Objects.requireNonNull(domain, "domain");
+        Objects.requireNonNull(type, "type");
+        Objects.requireNonNull(phase, "phase");
+        Objects.requireNonNull(owner, "owner");
+        Objects.requireNonNull(domain, "domain");
     }
 
     /** One-line structured description for commands and logs. Contains no repair instructions. */

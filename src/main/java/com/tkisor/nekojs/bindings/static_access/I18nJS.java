@@ -2,19 +2,24 @@ package com.tkisor.nekojs.bindings.static_access;
 
 import com.tkisor.nekojs.api.facade.I18nFacade;
 import graal.graalvm.polyglot.Value;
+import java.util.IllegalFormatException;
+import java.util.Locale;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;
+import net.minecraft.locale.Language;
 
 /** Minecraft translation adapter shared by the supported client nodes. */
 public final class I18nJS implements I18nFacade {
     @Override
     public String translate(String key, Object... arguments) {
         requireText(key);
-        return net.minecraft.client.resources.language.I18n.get(key, formatArguments(arguments));
+        return I18n.get(key, formatArguments(arguments));
     }
 
     @Override
     public boolean has(String key) {
         requireText(key);
-        return net.minecraft.locale.Language.getInstance().has(key);
+        return Language.getInstance().has(key);
     }
 
     @Override
@@ -22,10 +27,10 @@ public final class I18nJS implements I18nFacade {
         requireText(key);
         requireText(fallback);
         Object[] values = formatArguments(arguments);
-        if (has(key)) return net.minecraft.client.resources.language.I18n.get(key, values);
+        if (has(key)) return I18n.get(key, values);
         try {
-            return String.format(java.util.Locale.ROOT, fallback, values);
-        } catch (java.util.IllegalFormatException invalidFormat) {
+            return String.format(Locale.ROOT, fallback, values);
+        } catch (IllegalFormatException invalidFormat) {
             // Retain Minecraft's visible malformed-format result without resolving fallback as a key.
             return "Format error: " + fallback;
         }
@@ -33,12 +38,12 @@ public final class I18nJS implements I18nFacade {
 
     @Override
     public String getLanguageCode() {
-        return net.minecraft.client.Minecraft.getInstance().getLanguageManager().getSelected();
+        return Minecraft.getInstance().getLanguageManager().getSelected();
     }
 
     @Override
     public boolean isRightToLeft() {
-        return net.minecraft.locale.Language.getInstance().isDefaultRightToLeft();
+        return Language.getInstance().isDefaultRightToLeft();
     }
 
     private static void requireText(String text) {

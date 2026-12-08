@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -235,7 +236,7 @@ class LegacyPluginDiscoveryTest {
         try (var output = new JarOutputStream(Files.newOutputStream(path))) {
             if (descriptor != null) {
                 output.putNextEntry(new JarEntry("kubejs.plugins.txt"));
-                output.write(descriptor.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                output.write(descriptor.getBytes(StandardCharsets.UTF_8));
                 output.closeEntry();
             }
             for (var entry : classes.entrySet()) {

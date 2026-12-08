@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
+import java.util.PriorityQueue;
 
 /**
  * Works out the order scripts load in. The main order is a stable sort by
@@ -149,7 +150,7 @@ final class ScriptLoadOrderSorter {
         }
         int[] waiting = new int[scripts.size()];
         Map<String, List<Integer>> consumers = new HashMap<>();
-        java.util.PriorityQueue<Integer> ready = new java.util.PriorityQueue<>();
+        PriorityQueue<Integer> ready = new PriorityQueue<>();
         for (int index = 0; index < scripts.size(); index++) {
             if (runnable[index]) {
                 for (String provider : scripts.get(index).packDependencies) {

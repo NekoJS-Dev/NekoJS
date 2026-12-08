@@ -4,6 +4,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.nio.file.Path;
+import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -92,7 +94,7 @@ class VisualStyleResolverTest {
 
     @Test
     void missingResourceProducesLocatableDiagnostic() {
-        DiskPackUiResourceResolver missing = new DiskPackUiResourceResolver(java.nio.file.Path.of("nowhere"));
+        DiskPackUiResourceResolver missing = new DiskPackUiResourceResolver(Path.of("nowhere"));
         VisualSpec spec = VisualStyleResolver.resolve(Map.of("resource", "mymod:gui/absent"), LOCATION, missing);
         assertEquals("mymod:gui/absent", spec.image().toString());
         UiDiagnostic diagnostic = spec.diagnostics().get(0);
@@ -120,7 +122,7 @@ class VisualStyleResolverTest {
 
     @Test
     void missingFontUsesFontResolutionAndReportsTheNodeLocation() {
-        java.util.ArrayList<String> fonts = new java.util.ArrayList<>();
+        ArrayList<String> fonts = new ArrayList<>();
         UiResourceResolver resolver = new UiResourceResolver() {
             @Override
             public ResourceStatus resolveTexture(String id) {
@@ -149,7 +151,7 @@ class VisualStyleResolverTest {
 
     @Test
     void fontDefinitionSuffixBecomesALogicalIdForSelection() {
-        java.util.ArrayList<String> fonts = new java.util.ArrayList<>();
+        ArrayList<String> fonts = new ArrayList<>();
         UiResourceResolver resolver = new UiResourceResolver() {
             @Override
             public ResourceStatus resolveTexture(String id) {

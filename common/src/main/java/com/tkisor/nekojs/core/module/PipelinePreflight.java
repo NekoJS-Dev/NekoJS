@@ -19,6 +19,9 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import com.tkisor.nekojs.api.compiler.FrontendSemantics;
+import com.tkisor.nekojs.api.preflight.ScriptPreflight;
+import java.util.ArrayList;
 
 /** Dispatches preflight and bridges its findings to the current generation's diagnostic sink. */
 final class PipelinePreflight {
@@ -37,12 +40,12 @@ final class PipelinePreflight {
         if (checks.isEmpty()) return List.of();
         var frontend = binding.frontend();
         var semantics = frontend == null ? null : frontend.semantics();
-        var input = semantics == null ? com.tkisor.nekojs.api.compiler.FrontendSemantics.JAVASCRIPT_OUTPUT
+        var input = semantics == null ? FrontendSemantics.JAVASCRIPT_OUTPUT
                 : stage == Stage.SOURCE ? semantics.source() : semantics.output();
-        var request = new com.tkisor.nekojs.api.preflight.ScriptPreflight.Request(file, type,
+        var request = new ScriptPreflight.Request(file, type,
                 frontend == null ? null : frontend.id(), stage, scope, input,
                 semantics == null ? Set.of() : semantics.capabilities(), source, map, schema.schemas(), schema.globals());
-        var findings = new java.util.ArrayList<Report>();
+        var findings = new ArrayList<Report>();
         for (var check : checks) {
             try {
                 findings.addAll(runner.run(check.id(), request));
@@ -103,6 +106,6 @@ final class PipelinePreflight {
     }
 
     private record Finding(String provider, String revision, Stage stage, String code, String dedupKey,
-                           String message, com.tkisor.nekojs.api.preflight.ScriptPreflight.Severity severity,
+                           String message, ScriptPreflight.Severity severity,
                            Path path, int line, int column, int inputOffset) {}
 }

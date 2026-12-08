@@ -7,6 +7,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Block;
 
 /**
  * Loader-neutral payload for the player right-click block event
@@ -50,7 +51,7 @@ public class BlockRightClickEventJS {
     }
 
     @Doc("The block that was clicked.")
-    public net.minecraft.world.level.block.Block getBlock() {
+    public Block getBlock() {
         return state.getBlock();
     }
 }

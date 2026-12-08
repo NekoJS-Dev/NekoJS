@@ -21,6 +21,9 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import graal.graalvm.polyglot.Context;
+import java.lang.reflect.Modifier;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -61,7 +64,7 @@ class ManagedBuilderWriteSemanticsTest {
      */
     @Test
     void propertyAssignmentWritesPublicFieldThroughGraalRuntime() {
-        try (graal.graalvm.polyglot.Context context = graal.graalvm.polyglot.Context.newBuilder("js")
+        try (Context context = Context.newBuilder("js")
                 .allowAllAccess(true).build()) {
             FieldSemanticsBuilder viaScript = new FieldSemanticsBuilder();
             FieldSemanticsBuilder viaJava = new FieldSemanticsBuilder();
@@ -131,7 +134,7 @@ class ManagedBuilderWriteSemanticsTest {
         // NbtEntry is a read-only record: its accessors are its only public members
         for (var method : NbtEntry.class.getDeclaredMethods()) {
             if (method.isSynthetic() || method.isBridge()) continue;
-            assertTrue(java.lang.reflect.Modifier.isPublic(method.getModifiers()),
+            assertTrue(Modifier.isPublic(method.getModifiers()),
                     "NbtEntry must not expose non-public surprises");
         }
     }
@@ -163,7 +166,7 @@ class ManagedBuilderWriteSemanticsTest {
 
     private static Set<String> contractIds() {
         return CoreManagedApiBootstrap.buildContractSymbols().stream()
-                .map(s -> s.id().value()).collect(java.util.stream.Collectors.toSet());
+                .map(s -> s.id().value()).collect(Collectors.toSet());
     }
 
     private static final class EmptyPlatform implements IPlatform {

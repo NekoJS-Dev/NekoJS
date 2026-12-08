@@ -23,6 +23,11 @@ import java.net.URI;
 import java.lang.reflect.Modifier;
 import java.nio.file.Path;
 import java.util.List;
+import com.tkisor.nekojs.api.data.ScriptId;
+import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
+import com.tkisor.nekojs.core.module.NekoVirtualModuleView;
+import com.tkisor.nekojs.script.ScriptContainer;
+import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -95,7 +100,7 @@ class DefaultErrorTrackerTest {
         assertFalse(Modifier.isPublic(sourceMaps.getModifiers()));
         assertFalse(Modifier.isPublic(virtualModules.getModifiers()));
         assertEquals(NekoSourceMapView.class, sourceMaps.getReturnType());
-        assertEquals(com.tkisor.nekojs.core.module.NekoVirtualModuleView.class,
+        assertEquals(NekoVirtualModuleView.class,
                 virtualModules.getReturnType());
     }
 
@@ -190,7 +195,7 @@ class DefaultErrorTrackerTest {
 
             assertEquals(0, tracker.getErrorCount());
             assertTrue(tracker.getAllErrors().isEmpty());
-            assertEquals(0, com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot.ErrorSnapshot.of(tracker).count());
+            assertEquals(0, NekoRuntimeRoot.ErrorSnapshot.of(tracker).count());
 
             tracker.publishCandidateErrors(ScriptType.SERVER, context);
             assertEquals(1, tracker.getErrorCount());
@@ -255,12 +260,12 @@ class DefaultErrorTrackerTest {
     void recordOfWorldPackScriptOutsideRootDoesNotThrow() {
         Path worldPackScript = NekoJSPaths.get().root().resolveSibling(
                 "saves/world/nekojs_packs/demo/server_scripts/entry.js");
-        com.tkisor.nekojs.script.ScriptContainer worldPackContainer =
-                new com.tkisor.nekojs.script.ScriptContainer(
-                        com.tkisor.nekojs.api.data.ScriptId.of("nekojs", "server_scripts/worldpacks/demo/entry.js"),
+        ScriptContainer worldPackContainer =
+                new ScriptContainer(
+                        ScriptId.of("nekojs", "server_scripts/worldpacks/demo/entry.js"),
                         ScriptType.SERVER,
                         worldPackScript,
-                        new com.tkisor.nekojs.script.prop.ScriptPropertyRegistry.Impl());
+                        new ScriptPropertyRegistry.Impl());
 
         RuntimeException originalError = new RuntimeException("killed by watchdog");
         ScriptError recorded = assertDoesNotThrow(() -> tracker.record(worldPackContainer, originalError),

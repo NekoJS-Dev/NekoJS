@@ -3,6 +3,7 @@ package com.tkisor.nekojs.authoring;
 import com.google.gson.*;
 
 import java.util.*;
+import java.math.BigDecimal;
 
 /** The typed query field catalog; transports and validation consume the same definitions. */
 final class AuthoringFields {
@@ -23,7 +24,7 @@ final class AuthoringFields {
                 case NUMBER, BOUND -> {
                     if (!p.isNumber()) yield false;
                     try {
-                        java.math.BigDecimal number = p.getAsBigDecimal();
+                        BigDecimal number = p.getAsBigDecimal();
                         yield kind != Kind.BOUND || number.signum() >= 0 && number.stripTrailingZeros().scale() <= 0;
                     } catch (NumberFormatException e) { yield false; }
                 }

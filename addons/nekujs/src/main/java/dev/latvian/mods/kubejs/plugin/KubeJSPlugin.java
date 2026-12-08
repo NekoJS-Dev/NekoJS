@@ -8,6 +8,7 @@ import dev.latvian.mods.kubejs.recipe.component.RecipeComponentTypeRegistry;
 import dev.latvian.mods.kubejs.recipe.schema.RecipeSchemaRegistry;
 import dev.latvian.mods.kubejs.registry.BuilderTypeRegistry;
 import dev.latvian.mods.kubejs.generator.KubeDataGenerator;
+import dev.latvian.mods.kubejs.recipe.schema.RecipeFactoryRegistry;
 
 /** The supported binary hook surface; all execution remains owned by NekoJS. */
 public interface KubeJSPlugin {
@@ -18,7 +19,7 @@ public interface KubeJSPlugin {
     default void registerBindings(BindingRegistry registry) {}
     default void registerTypeWrappers(TypeWrapperRegistry registry) {}
     default void registerRecipeComponents(RecipeComponentTypeRegistry registry) {}
-    default void registerRecipeFactories(dev.latvian.mods.kubejs.recipe.schema.RecipeFactoryRegistry registry) {}
+    default void registerRecipeFactories(RecipeFactoryRegistry registry) {}
     default void registerRecipeSchemas(RecipeSchemaRegistry registry) {}
     default void registerBuilderTypes(BuilderTypeRegistry registry) {}
     default void registerDataComponentTypeDescriptions(DataComponentTypeInfoRegistry registry) {}

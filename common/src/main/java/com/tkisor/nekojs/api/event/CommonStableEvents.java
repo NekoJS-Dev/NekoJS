@@ -11,6 +11,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import com.tkisor.nekojs.api.recipe.StableRecipeEvent;
+import com.tkisor.nekojs.api.stage.StableStageChangeEvent;
+import com.tkisor.nekojs.api.stage.StableStageGatesEvent;
+import com.tkisor.nekojs.api.stage.StageCustomizeEvent;
 
 /**
  * Canonical loader-neutral specification and validator for all built-in {@code nekojs:event/stable}
@@ -61,17 +65,17 @@ public final class CommonStableEvents {
             server("ServerEvents", "datapackSync", StableDatapackSyncEvent.class, null, false, false),
             server("ServerEvents", "tagsUpdated", StableTagsUpdatedEvent.class, null, false, false),
             server("ServerEvents", "lootTableLoad", StableLootTableLoadEvent.class, null, true, false),
-            server("ServerEvents", "recipes", com.tkisor.nekojs.api.recipe.StableRecipeEvent.class, null, false, false),
+            server("ServerEvents", "recipes", StableRecipeEvent.class, null, false, false),
 
             // StageEvents (7 events: 5 SERVER + 2 CLIENT)
 
-            server("StageEvents", "customize", com.tkisor.nekojs.api.stage.StageCustomizeEvent.class, null, false, false),
-            server("StageEvents", "gates", com.tkisor.nekojs.api.stage.StableStageGatesEvent.class, null, false, false),
-            server("StageEvents", "added", com.tkisor.nekojs.api.stage.StableStageChangeEvent.class, String.class, false, false),
-            server("StageEvents", "removed", com.tkisor.nekojs.api.stage.StableStageChangeEvent.class, String.class, false, false),
-            server("StageEvents", "expired", com.tkisor.nekojs.api.stage.StableStageChangeEvent.class, String.class, false, false),
-            client("StageEvents", "clientAdded", com.tkisor.nekojs.api.stage.StableStageChangeEvent.class, String.class, false, false),
-            client("StageEvents", "clientRemoved", com.tkisor.nekojs.api.stage.StableStageChangeEvent.class, String.class, false, false),
+            server("StageEvents", "customize", StageCustomizeEvent.class, null, false, false),
+            server("StageEvents", "gates", StableStageGatesEvent.class, null, false, false),
+            server("StageEvents", "added", StableStageChangeEvent.class, String.class, false, false),
+            server("StageEvents", "removed", StableStageChangeEvent.class, String.class, false, false),
+            server("StageEvents", "expired", StableStageChangeEvent.class, String.class, false, false),
+            client("StageEvents", "clientAdded", StableStageChangeEvent.class, String.class, false, false),
+            client("StageEvents", "clientRemoved", StableStageChangeEvent.class, String.class, false, false),
 
             // LevelEvents (7 SERVER events)
             server("LevelEvents", "loaded", StableLevelEvent.class, null, false, false),

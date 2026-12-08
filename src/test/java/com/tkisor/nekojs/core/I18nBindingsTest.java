@@ -7,6 +7,22 @@ import com.tkisor.nekojs.bindings.static_access.I18nJS;
 import graal.graalvm.polyglot.Context;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import com.tkisor.nekojs.TestGameDirs;
+import com.tkisor.nekojs.platform.IModInfo;
+import com.tkisor.nekojs.platform.IPlatform;
+import com.tkisor.nekojs.platform.Platform;
+import java.lang.reflect.Field;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;
+import net.minecraft.client.resources.language.LanguageManager;
+import net.minecraft.locale.Language;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.util.FormattedCharSequence;
+import sun.misc.Unsafe;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -14,26 +30,26 @@ class I18nBindingsTest {
     @BeforeAll
     static void initializePlatform() {
         try {
-            com.tkisor.nekojs.platform.Platform.instance();
+            Platform.instance();
             return;
         } catch (IllegalStateException uninitialized) {
             // This test also runs alone, without another suite installing the platform fixture.
         }
-        com.tkisor.nekojs.platform.Platform.init(new com.tkisor.nekojs.platform.IPlatform() {
+        Platform.init(new IPlatform() {
             public boolean isClient() { return false; }
             public boolean isDevelopment() { return true; }
             public String getMcVersion() { return "0.0.0"; }
             public String getLoaderId() { return "test"; }
             public String getLoaderVersion() { return "0"; }
-            public java.nio.file.Path getGameDir() { return com.tkisor.nekojs.TestGameDirs.unique("nekojs-i18n"); }
-            public java.util.Map<String, com.tkisor.nekojs.platform.IModInfo> getMods() { return java.util.Map.of(); }
-            public com.tkisor.nekojs.platform.IModInfo getInfo(String modId) { return null; }
+            public Path getGameDir() { return TestGameDirs.unique("nekojs-i18n"); }
+            public Map<String, IModInfo> getMods() { return Map.of(); }
+            public IModInfo getInfo(String modId) { return null; }
         });
     }
 
     private static Context scriptContext() {
         return Context.newBuilder("js").allowExperimentalOptions(true)
-                .allowHostAccess(new NekoSharedHostAccess(java.util.List.of()).get())
+                .allowHostAccess(new NekoSharedHostAccess(List.of()).get())
                 .allowHostClassLookup(name -> false)
                 .option("js.nashorn-compat", "true").option("js.strict", "true")
                 .option("js.ecmascript-version", "latest").build();
@@ -70,41 +86,41 @@ class I18nBindingsTest {
 
     @Test
     void nativeTableMembershipFallbackFormattingAndLanguageMetadataStayCurrent() throws Exception {
-        var instanceField = net.minecraft.client.Minecraft.class.getDeclaredField("instance");
+        var instanceField = Minecraft.class.getDeclaredField("instance");
         instanceField.setAccessible(true);
         Object originalClient = instanceField.get(null);
-        java.lang.reflect.Field tableField;
+        Field tableField;
         try {
-            tableField = net.minecraft.client.resources.language.I18n.class.getDeclaredField("language");
+            tableField = I18n.class.getDeclaredField("language");
             tableField.setAccessible(true);
         } catch (NoSuchFieldException directLanguageLookup) {
             // Minecraft 26.2 reads Language directly instead of retaining an I18n table field.
             tableField = null;
         }
         Object originalTable = tableField == null ? null : tableField.get(null);
-        var originalLanguage = net.minecraft.locale.Language.getInstance();
-        var rtl = new java.util.concurrent.atomic.AtomicBoolean(true);
-        var translations = java.util.Map.of("same.key", "same.key", "known", "Known %s", "fallback.key", "Wrong translation");
-        var language = new net.minecraft.locale.Language() {
+        var originalLanguage = Language.getInstance();
+        var rtl = new AtomicBoolean(true);
+        var translations = Map.of("same.key", "same.key", "known", "Known %s", "fallback.key", "Wrong translation");
+        var language = new Language() {
             @Override public String getOrDefault(String key, String fallback) { return translations.getOrDefault(key, fallback); }
             @Override public boolean has(String key) { return translations.containsKey(key); }
             @Override public boolean isDefaultRightToLeft() { return rtl.get(); }
-            @Override public net.minecraft.util.FormattedCharSequence getVisualOrder(net.minecraft.network.chat.FormattedText text) {
+            @Override public FormattedCharSequence getVisualOrder(FormattedText text) {
                 return originalLanguage.getVisualOrder(text);
             }
         };
-        var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        var unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
         unsafeField.setAccessible(true);
-        var client = (net.minecraft.client.Minecraft) ((sun.misc.Unsafe) unsafeField.get(null))
-                .allocateInstance(net.minecraft.client.Minecraft.class);
-        var manager = new net.minecraft.client.resources.language.LanguageManager("ar_sa", ignored -> {});
-        var managerField = net.minecraft.client.Minecraft.class.getDeclaredField("languageManager");
+        var client = (Minecraft) ((Unsafe) unsafeField.get(null))
+                .allocateInstance(Minecraft.class);
+        var manager = new LanguageManager("ar_sa", ignored -> {});
+        var managerField = Minecraft.class.getDeclaredField("languageManager");
         managerField.setAccessible(true);
         managerField.set(client, manager);
         try (Context context = scriptContext()) {
             instanceField.set(null, client);
             if (tableField != null) tableField.set(null, language);
-            net.minecraft.locale.Language.inject(language);
+            Language.inject(language);
             context.getBindings("js").putMember("I18n", new I18nJS());
             assertTrue(context.eval("js", "I18n.has('same.key')").asBoolean());
             assertEquals("same.key", context.eval("js", "I18n.translateWithFallback('same.key', 'Wrong')").asString());
@@ -125,7 +141,7 @@ class I18nBindingsTest {
         } finally {
             instanceField.set(null, originalClient);
             if (tableField != null) tableField.set(null, originalTable);
-            net.minecraft.locale.Language.inject(originalLanguage);
+            Language.inject(originalLanguage);
         }
     }
     @Test

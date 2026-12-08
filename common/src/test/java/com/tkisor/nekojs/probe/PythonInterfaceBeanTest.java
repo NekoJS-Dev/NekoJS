@@ -14,6 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -94,7 +95,7 @@ class PythonInterfaceBeanTest {
 
         assertTrue(module.lines().anyMatch(line -> line.startsWith("from typing import ")
                 && line.contains("overload")), module);
-        assertEquals(2, module.split(java.util.regex.Pattern.quote("    @overload\n    def getLabel("), -1)
+        assertEquals(2, module.split(Pattern.quote("    @overload\n    def getLabel("), -1)
                 .length - 1, module);
         assertTrue(module.contains("    @property\n    def label(self) -> str: ..."), module);
         assertTrue(module.contains("    def ping(self) -> None: ..."), module);

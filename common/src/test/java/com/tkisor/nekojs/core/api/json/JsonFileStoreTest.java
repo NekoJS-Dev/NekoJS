@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -100,7 +101,7 @@ class JsonFileStoreTest {
 
     @Test
     void rejectsWindowsJunctionParents() throws Exception {
-        assumeTrue(System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).contains("win"),
+        assumeTrue(System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win"),
                 "junctions are a Windows filesystem feature");
         JsonFileStore store = store();
         Path outside = tempDir.resolve("outside");

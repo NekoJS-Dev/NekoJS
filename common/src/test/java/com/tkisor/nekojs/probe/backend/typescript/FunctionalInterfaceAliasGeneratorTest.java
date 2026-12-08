@@ -7,6 +7,9 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Set;
+import java.util.Comparator;
+import java.util.Iterator;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -55,11 +58,11 @@ class FunctionalInterfaceAliasGeneratorTest {
     void emitsResolvedSamAliasesForComparatorInheritedAndCovariantMethods() {
         TypeAliasRegistry registry = new TypeAliasRegistry();
         FunctionalInterfaceAliasGenerator generator = new FunctionalInterfaceAliasGenerator(registry);
-        Set<String> types = Set.of(java.util.Comparator.class.getName(), StringMapper.class.getName(),
+        Set<String> types = Set.of(Comparator.class.getName(), StringMapper.class.getName(),
                 CovariantValue.class.getName());
         generator.prepare(types, Set.of());
 
-        String comparator = generator.declaration(java.util.Comparator.class.getName());
+        String comparator = generator.declaration(Comparator.class.getName());
         String inherited = generator.declaration(StringMapper.class.getName());
         String covariant = generator.declaration(CovariantValue.class.getName());
 
@@ -78,7 +81,7 @@ class FunctionalInterfaceAliasGeneratorTest {
         assertNull(generator.declaration(Iterable.class.getName()));
     }
 
-    public interface IteratorSupplier { java.util.Iterator<String> get(); }
+    public interface IteratorSupplier { Iterator<String> get(); }
 
     public interface ContainerVisitor {
         void visit(List<? super NestedInputApi.Payload> values);
@@ -98,7 +101,7 @@ class FunctionalInterfaceAliasGeneratorTest {
     void iteratorCallbackResultsRetainTheHostIteratorContract() {
         TypeAliasRegistry registry = new TypeAliasRegistry();
         FunctionalInterfaceAliasGenerator generator = new FunctionalInterfaceAliasGenerator(registry);
-        generator.prepare(Set.of(IteratorSupplier.class.getName(), java.util.Iterator.class.getName()), Set.of());
+        generator.prepare(Set.of(IteratorSupplier.class.getName(), Iterator.class.getName()), Set.of());
         String declaration = generator.declaration(IteratorSupplier.class.getName());
         assertTrue(declaration.contains("CallbackResult = $Iterator<string>"), declaration);
     }
@@ -114,11 +117,11 @@ class FunctionalInterfaceAliasGeneratorTest {
         assertTrue(method.contains("CallbackArg0 = $List<any[]>"), method);
         assertTrue(method.contains("CallbackResult = $List_<any[]>"), method);
 
-        generator.prepare(Set.of(java.util.function.Function.class.getName()), Set.of());
-        String raw = generator.declaration(java.util.function.Function.class.getName());
+        generator.prepare(Set.of(Function.class.getName()), Set.of());
+        String raw = generator.declaration(Function.class.getName());
         assertTrue(raw.contains("Host0 = any, Host1 = any, CallbackArg0 = Host0, CallbackResult = Host1"), raw);
 
-        String functionName = java.util.function.Function.class.getName();
+        String functionName = Function.class.getName();
         registry.registerClassAlias(functionName, "$ManualFunction_");
         generator.prepare(Set.of(functionName), Set.of());
         assertNull(generator.declaration(functionName), "explicit adapter aliases take precedence");

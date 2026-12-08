@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 import java.util.Set;
 import java.util.List;
+import com.tkisor.nekojs.probe.events.ClassEditor;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -159,7 +160,7 @@ class PythonRendererTest {
         assertEquals("list[str]", r.render(ApiTypeRef.array(ApiTypeRef.primitive("string"))));
         // ApiTypeRef sorts union members by compatibilityKey when it builds the union: int < string, so "int | str"
         assertEquals("int | str",
-                r.render(ApiTypeRef.union(java.util.List.of(ApiTypeRef.primitive("string"), ApiTypeRef.primitive("int")))));
+                r.render(ApiTypeRef.union(List.of(ApiTypeRef.primitive("string"), ApiTypeRef.primitive("int")))));
         assertEquals("Any", r.render(ApiTypeRef.typeVariable("T")));
     }
 
@@ -315,7 +316,7 @@ class PythonRendererTest {
     }
 
     /** Obtains a ClassEditor through the event: its constructor is package-private, so other packages must use forClass. */
-    private static com.tkisor.nekojs.probe.events.ClassEditor editorFor(TypeDecl d) {
+    private static ClassEditor editorFor(TypeDecl d) {
         return new ProbeModifyTypeEventJS(Map.of(d.fqn, d)).forClass(d.fqn);
     }
 }

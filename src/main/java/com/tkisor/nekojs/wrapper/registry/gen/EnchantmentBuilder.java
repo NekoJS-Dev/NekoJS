@@ -12,6 +12,7 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EquipmentSlotGroup;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.core.Registry;
 
 /**
  * Enchantment builder. In 1.21+ {@link Enchantment} is a record, and
@@ -50,7 +51,7 @@ public class EnchantmentBuilder extends RegistryObjectBuilder<Enchantment>
     /** {@link TaggableBuilder}: the enchantment tag (such as {@code minecraft:treasure}) belongs to the
      * ENCHANTMENT registry. */
     @Override
-    public ResourceKey<? extends net.minecraft.core.Registry<?>> getTagRegistry() {
+    public ResourceKey<? extends Registry<?>> getTagRegistry() {
         return Registries.ENCHANTMENT;
     }
 

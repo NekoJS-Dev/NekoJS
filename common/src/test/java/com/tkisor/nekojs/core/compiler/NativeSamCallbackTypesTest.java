@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -88,7 +89,7 @@ class NativeSamCallbackTypesTest {
 
     private void validate(String source) {
         EventCallbackSourceValidator.validate(
-                com.tkisor.nekojs.script.ScriptTypeEnv.scriptsDir(ScriptType.STARTUP)
+                ScriptTypeEnv.scriptsDir(ScriptType.STARTUP)
                         .resolve("native-sam-provider.js"), source, view);
     }
 

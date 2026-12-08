@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
 import java.util.Set;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -223,7 +224,7 @@ class JavaMemberIndexTest {
         public PlayerJS find(String name) { return null; }
         public PlayerJS find(int id) { return null; }
         public String varargsJoin(String sep, String... parts) { return ""; }
-        public java.util.List<PlayerJS> getPlayers() { return java.util.List.of(); }
+        public List<PlayerJS> getPlayers() { return List.of(); }
         public PlayerJS directField = null;
     }
 
@@ -273,7 +274,7 @@ class JavaMemberIndexTest {
         // which keeps the policy conservative
         assertTrue(exposed.callReturnTypes("getPlayers", 0).stream()
                 .flatMap(t -> JavaMemberIndex.typeClasses(t).stream())
-                .anyMatch(c -> c == java.util.List.class));
+                .anyMatch(c -> c == List.class));
     }
 
     @Test

@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 /**
  * Registry of ingredient actions: {@code damageIngredient / keepIngredient / replaceIngredient}
@@ -55,7 +56,7 @@ public final class IngredientActionRegistry {
         return draft == null ? actions : draft;
     }
 
-    public static <T> T withDraft(Map<Identifier, List<Action>> draft, java.util.function.Supplier<T> operation) {
+    public static <T> T withDraft(Map<Identifier, List<Action>> draft, Supplier<T> operation) {
         var previous = DRAFT.get();
         DRAFT.set(draft);
         try {

@@ -4,18 +4,22 @@ import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.bindings.static_access.NativeBridgeJS;
 import com.tkisor.nekojs.platform.NekoIdCompat;
 import org.junit.jupiter.api.Test;
+import com.tkisor.nekojs.core.api.BindingValueProxy;
+import graal.graalvm.polyglot.Context;
+import java.util.Arrays;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class NativeIdBridgeTest {
     @Test
     void classLoadingIsNotExposed() {
-        assertFalse(java.util.Arrays.stream(NativeBridgeJS.class.getMethods())
+        assertFalse(Arrays.stream(NativeBridgeJS.class.getMethods())
                 .anyMatch(method -> method.getName().equals("loadClass")));
-        try (var context = graal.graalvm.polyglot.Context.newBuilder("js").allowAllAccess(true).build()) {
+        try (var context = Context.newBuilder("js").allowAllAccess(true).build()) {
             context.enter();
             try {
-                context.getBindings("js").putMember("nativeBridge", new com.tkisor.nekojs.core.api.BindingValueProxy(
+                context.getBindings("js").putMember("nativeBridge", new BindingValueProxy(
                         context.asValue(new NativeBridgeJS()), NativeBridgeJS.class, false));
                 assertEquals("undefined", context.eval("js", "typeof nativeBridge.loadClass").asString());
                 assertEquals("function", context.eval("js", "typeof nativeBridge.ids.toNative").asString());
@@ -41,6 +45,6 @@ class NativeIdBridgeTest {
         assertThrows(IllegalArgumentException.class, () -> bridge.toNative(null));
         assertThrows(IllegalArgumentException.class, () -> bridge.fromNative(null));
         assertThrows(IllegalArgumentException.class, () -> NekoIdCompat.fromPlatformId("minecraft:stone"));
-        assertThrows(IllegalArgumentException.class, () -> NekoIdCompat.fromPlatformId(java.util.Map.of("namespace", "minecraft", "path", "stone")));
+        assertThrows(IllegalArgumentException.class, () -> NekoIdCompat.fromPlatformId(Map.of("namespace", "minecraft", "path", "stone")));
     }
 }

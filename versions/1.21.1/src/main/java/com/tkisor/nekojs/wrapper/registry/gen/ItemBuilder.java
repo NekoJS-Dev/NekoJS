@@ -13,6 +13,13 @@ import net.minecraft.world.item.Rarity;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
+import com.tkisor.nekojs.api.annotation.ScriptNullable;
+import com.tkisor.nekojs.core.registry.ItemAssetDefinition;
+import com.tkisor.nekojs.core.registry.ItemDefinitionConfig;
+import java.util.function.Supplier;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.crafting.RecipeType;
 
 /**
  * Builds an item. Assigning a property and calling its explicit setter write through the same
@@ -40,8 +47,8 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
     private String groupTab = null;
 
     private FoodBuilderJS foodBuilder = null;
-    private final com.tkisor.nekojs.core.registry.ItemDefinitionConfig definition =
-            new com.tkisor.nekojs.core.registry.ItemDefinitionConfig();
+    private final ItemDefinitionConfig definition =
+            new ItemDefinitionConfig();
 
     public ItemBuilder(ResourceLocation id) {
         super(id);
@@ -49,7 +56,7 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
 
     /// [TaggableBuilder]: item tags belong to the ITEM registry.
     @Override
-    public net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> getTagRegistry() {
+    public ResourceKey<? extends Registry<?>> getTagRegistry() {
         return Registries.ITEM;
     }
 
@@ -129,12 +136,12 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
 
     /** Creative tab id, normalized on write: blank means no assignment, the same branch the build path
      * takes. */
-    @com.tkisor.nekojs.api.annotation.ScriptNullable
+    @ScriptNullable
     public String getGroupTab() {
         return groupTab;
     }
 
-    public void setGroupTab(@com.tkisor.nekojs.api.annotation.ScriptNullable String groupTab) {
+    public void setGroupTab(@ScriptNullable String groupTab) {
         definition.writable();
         this.groupTab = groupTab == null || groupTab.isBlank() ? null : groupTab;
     }
@@ -151,13 +158,13 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
     public void component(String id, Object value) { definition.component(id, value); }
     public Map<String, Object> getComponents() { return definition.components(); }
     public void setComponents(Map<String, Object> components) { definition.components(components); }
-    @com.tkisor.nekojs.api.annotation.ScriptNullable
+    @ScriptNullable
     public String getJukeboxPlayable() { return definition.jukeboxPlayable(); }
-    public void setJukeboxPlayable(@com.tkisor.nekojs.api.annotation.ScriptNullable String song) { definition.jukeboxPlayable(song); }
+    public void setJukeboxPlayable(@ScriptNullable String song) { definition.jukeboxPlayable(song); }
 
-    @com.tkisor.nekojs.api.annotation.ScriptNullable
+    @ScriptNullable
     public String getParentModel() { return definition.parentModel(); }
-    public void setParentModel(@com.tkisor.nekojs.api.annotation.ScriptNullable String parentModel) { definition.parentModel(parentModel); }
+    public void setParentModel(@ScriptNullable String parentModel) { definition.parentModel(parentModel); }
     public Map<String, String> getTextures() { return definition.textures(); }
     public void setTextures(Map<String, String> textures) { definition.textures(textures); }
     public void texture(String textureId) { texture("layer0", textureId); }
@@ -169,11 +176,11 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
         definition.freeze();
     }
 
-    com.tkisor.nekojs.core.registry.ItemAssetDefinition assetDefinition() {
+    ItemAssetDefinition assetDefinition() {
         return definition.assets(id.toString());
     }
 
-    java.util.function.Supplier<Item> blockItemSupplier(java.util.function.Supplier<Item> factory) {
+    Supplier<Item> blockItemSupplier(Supplier<Item> factory) {
         freezeDefinition();
         return new ItemRegistrationSupplier(factory, assetDefinition());
     }
@@ -201,7 +208,7 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
             }
 
             @Override
-            public int getBurnTime(ItemStack stack, net.minecraft.world.item.crafting.RecipeType<?> type) {
+            public int getBurnTime(ItemStack stack, RecipeType<?> type) {
                 return burn;
             }
         };

@@ -13,6 +13,7 @@ import net.minecraft.server.MinecraftServer;
 
 import java.util.Map;
 import java.util.WeakHashMap;
+import com.tkisor.nekojs.bindings.event.StableCommandBridge;
 
 /**
  * Fabric bridge for command events: {@code CommandRegistrationCallback} (fires while the server
@@ -48,7 +49,7 @@ public final class FabricCommandEventBindings {
     public static void postInstalledRegistration(MinecraftServer server) {
         if (server == null || !server.isSameThread()) return;
         var dispatcher = server.getCommands().getDispatcher();
-        com.tkisor.nekojs.bindings.event.StableCommandBridge.deactivateDispatcher(dispatcher);
+        StableCommandBridge.deactivateDispatcher(dispatcher);
         Registration registration;
         synchronized (pendingRegistrations) {
             registration = pendingRegistrations.get(dispatcher);

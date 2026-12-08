@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 public final class TagEventJS {
 
@@ -104,7 +105,7 @@ public final class TagEventJS {
             var toRemove = entry.getValue().stream()
                     .map(TagLoader.EntryWithSource::entry)
                     .map(e -> new RemovalKey(e.id, e.tag))
-                    .collect(java.util.stream.Collectors.toSet());
+                    .collect(Collectors.toSet());
             list.removeIf(e -> {
                 var target = e.entry();
                 return toRemove.contains(new RemovalKey(target.id, target.tag));

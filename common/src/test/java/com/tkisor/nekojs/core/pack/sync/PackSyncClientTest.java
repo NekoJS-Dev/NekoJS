@@ -40,6 +40,20 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.core.lifecycle.NekoReloadException;
+import com.tkisor.nekojs.script.prop.ScriptProperty;
+import graal.graalvm.polyglot.Engine;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Assertions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -61,19 +75,19 @@ class PackSyncClientTest {
         // Isolation: delete the trust store an earlier test JVM left in the shared gamedir. keyId
         // pinning survives across runs and conflicts with the signing keys generated this round,
         // which looks like a player changing keys but is not what this test covers.
-        java.nio.file.Files.deleteIfExists(
-            com.tkisor.nekojs.core.fs.NekoJSPaths.get().config().resolve(PackSyncTrustStore.FILE_NAME));
+        Files.deleteIfExists(
+            NekoJSPaths.get().config().resolve(PackSyncTrustStore.FILE_NAME));
     }
 
     private final AtomicInteger reloads = new AtomicInteger();
     private NekoRuntimeTrustContext runtimeTrust;
     private NekoRuntimeRoot runtimeRoot;
-    private graal.graalvm.polyglot.Engine runtimeEngine;
+    private Engine runtimeEngine;
 
     @BeforeEach
     void installTestRuntimeBinding() {
         runtimeTrust = NekoRuntimeTrustContext.local();
-        runtimeEngine = graal.graalvm.polyglot.Engine.newBuilder().build();
+        runtimeEngine = Engine.newBuilder().build();
         runtimeRoot = runtimeRoot(runtimeTrust, runtimeEngine);
     }
 
@@ -125,12 +139,12 @@ class PackSyncClientTest {
     @Test
     void failedVersionedSameBucketCandidateKeepsItsHealthyActivationAndCredentials() {
         config("all", true);
-        var type = com.tkisor.nekojs.api.ScriptType.CLIENT;
+        var type = ScriptType.CLIENT;
         runtimeRoot.createScriptManager(type);
-        java.util.concurrent.atomic.AtomicReference<Throwable> lastReloadFailure = new java.util.concurrent.atomic.AtomicReference<>();
+        AtomicReference<Throwable> lastReloadFailure = new AtomicReference<>();
         PackSyncClient.installClientReloadHook(() -> {
             try { runtimeRoot.reload(type); return true; }
-            catch (com.tkisor.nekojs.core.lifecycle.NekoReloadException failure) { lastReloadFailure.set(failure); return false; }
+            catch (NekoReloadException failure) { lastReloadFailure.set(failure); return false; }
         });
         String manifest = "{\"formatVersion\":1,\"id\":\"replacement\",\"version\":\"1.0.0\",\"entries\":{\"client\":[\"main.js\"]}}";
         SyncedPack oldPack = pack("packs:replacement", "GLOBAL", manifest, "client_scripts/main.js", "global.count=(global.count||0)+1;");
@@ -237,7 +251,7 @@ class PackSyncClientTest {
     @Test
     void disconnectWithActiveClientManagerRequiresReloadAndRestoresConnectionState() {
         config("all", false);
-        runtimeRoot.createScriptManager(com.tkisor.nekojs.api.ScriptType.CLIENT);
+        runtimeRoot.createScriptManager(ScriptType.CLIENT);
         String address = "srv-disconnect-reload-hook.test";
         String syncId = "packs:disconnect-reload-hook";
         String manifest = signed(syncId, "GLOBAL", "key-disconnect-reload-hook",
@@ -382,7 +396,7 @@ class PackSyncClientTest {
         assertTrue(outcome.shouldDisconnect());
         Path bucket = ServerPackCache.bucketDir(PackSyncTrustStore.bucketFor(address));
         Path oldFile = bucket.resolve(SyncedPack.encodeSyncId(syncId)).resolve("client_scripts/hud.js");
-        assertEquals("module.exports = 'old';\n", java.nio.file.Files.readString(oldFile),
+        assertEquals("module.exports = 'old';\n", Files.readString(oldFile),
                 "reload failure must restore the previous same-bucket physical file");
         assertEquals(1, ScriptPackRegistry.get().serverCachePacks().size());
         assertEquals(oldFile.getParent().getParent(), ScriptPackRegistry.get().serverCachePacks().get(0).root(),
@@ -417,7 +431,7 @@ class PackSyncClientTest {
         assertFalse(PackSyncClient.handleBundle(runtimeRoot, List.of(oldPack)).shouldDisconnect());
 
         PackSyncClient.handleHashList(runtimeRoot, address, hashes(replacement));
-        ServerPackCache.failNextCommitForTests(new java.io.IOException("deterministic commit failure"));
+        ServerPackCache.failNextCommitForTests(new IOException("deterministic commit failure"));
         PackSyncClient.Outcome outcome = PackSyncClient.handleBundle(runtimeRoot, List.of(replacement));
 
         assertTrue(outcome.shouldDisconnect());
@@ -458,9 +472,9 @@ class PackSyncClientTest {
 
             PackSyncClient.handleDisconnect(runtimeRoot);
 
-            Exception denied = org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
+            Exception denied = Assertions.assertThrows(Exception.class,
                     () -> cache.prepare(remoteFile));
-            NekoModuleError staged = org.junit.jupiter.api.Assertions.assertInstanceOf(NekoModuleError.class, denied);
+            NekoModuleError staged = Assertions.assertInstanceOf(NekoModuleError.class, denied);
             assertEquals(NekoModuleError.Stage.PREPARE, staged.stage());
             assertEquals(NekoModuleError.OWNER_PACK_TRUST, staged.owner());
             assertTrue(staged.sourcePath().replace('\\', '/').endsWith("hud.js"), staged.detail());
@@ -493,7 +507,7 @@ class PackSyncClientTest {
         Path newDir = bucket.resolve(SyncedPack.encodeSyncId(newPack.syncId()));
         Path oldFile = oldDir.resolve("client_scripts/old.js");
         Path newFile = newDir.resolve("client_scripts/new.js");
-        assertTrue(java.nio.file.Files.isRegularFile(oldFile), "the old cache file is intentionally retained");
+        assertTrue(Files.isRegularFile(oldFile), "the old cache file is intentionally retained");
         List<ScriptPack> active = ScriptPackRegistry.get().serverCachePacks();
         assertEquals(1, active.size(), "the active registry must contain only the current syncId set");
         assertEquals(newDir, active.get(0).root(),
@@ -509,9 +523,9 @@ class PackSyncClientTest {
                 runtimeTrust);
         try {
             assertNotNull(cache.prepare(newFile), "the current bundle source must be executable");
-            Exception denied = org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
+            Exception denied = Assertions.assertThrows(Exception.class,
                     () -> cache.prepare(oldFile));
-            NekoModuleError staged = org.junit.jupiter.api.Assertions.assertInstanceOf(NekoModuleError.class, denied);
+            NekoModuleError staged = Assertions.assertInstanceOf(NekoModuleError.class, denied);
             assertEquals(NekoModuleError.Stage.PREPARE, staged.stage());
             assertEquals(NekoModuleError.OWNER_PACK_TRUST, staged.owner());
         } finally {
@@ -557,9 +571,9 @@ class PackSyncClientTest {
                 runtimeTrust);
         try {
             assertNotNull(cache.prepare(secondFile), "the current server bucket remains authorized");
-            Exception denied = org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
+            Exception denied = Assertions.assertThrows(Exception.class,
                     () -> cache.prepare(firstFile));
-            NekoModuleError staged = org.junit.jupiter.api.Assertions.assertInstanceOf(NekoModuleError.class, denied);
+            NekoModuleError staged = Assertions.assertInstanceOf(NekoModuleError.class, denied);
             assertEquals(NekoModuleError.OWNER_PACK_TRUST, staged.owner());
         } finally {
             cache.clear();
@@ -639,7 +653,7 @@ class PackSyncClientTest {
         assertEquals(0, reloads.get());
         Path cached = ServerPackCache.bucketDir(PackSyncTrustStore.bucketFor("srv-badpack.test"))
                 .resolve(SyncedPack.encodeSyncId("packs:garbage"));
-        assertFalse(java.nio.file.Files.isDirectory(cached), "a rejected manifest must not be activated on disk");
+        assertFalse(Files.isDirectory(cached), "a rejected manifest must not be activated on disk");
     }
 
     @Test
@@ -648,8 +662,8 @@ class PackSyncClientTest {
         installCountingReloadHook();
 
         // 1) pack count over the per-bundle limit
-        List<SyncedPack> tooMany = new java.util.ArrayList<>();
-        List<PackSyncClient.HashEntry> tooManyHashes = new java.util.ArrayList<>();
+        List<SyncedPack> tooMany = new ArrayList<>();
+        List<PackSyncClient.HashEntry> tooManyHashes = new ArrayList<>();
         for (int i = 0; i <= PackSyncClient.MAX_PACKS_PER_BUNDLE; i++) {
             SyncedPack p = pack("packs:many-" + i, "GLOBAL",
                     "{\"id\": \"demo\", \"version\": \"1.0.0\"}", "client_scripts/hud.js", "hud()");
@@ -693,9 +707,9 @@ class PackSyncClientTest {
         installCountingReloadHook();
         // Local GLOBAL pack "demo": protected user data that remote-pack rejection paths must not touch
         Path localPackDir = localPacksRoot.resolve("demo");
-        java.nio.file.Files.createDirectories(localPackDir.resolve("client_scripts"));
-        java.nio.file.Files.writeString(localPackDir.resolve("manifest.json"), "{\"id\": \"demo\"}");
-        java.nio.file.Files.writeString(localPackDir.resolve("client_scripts/local.js"), "// local\n");
+        Files.createDirectories(localPackDir.resolve("client_scripts"));
+        Files.writeString(localPackDir.resolve("manifest.json"), "{\"id\": \"demo\"}");
+        Files.writeString(localPackDir.resolve("client_scripts/local.js"), "// local\n");
         ScriptPackRegistry.get().refreshGlobalPacks(localPacksRoot);
         try {
             // Remote pack with a mismatching hash (same syncId packs:demo) — caught by the post-write rescan
@@ -708,9 +722,9 @@ class PackSyncClientTest {
 
             assertTrue(outcome.shouldDisconnect());
             assertTrue(outcome.disconnect().contains("integrity check failed"));
-            assertEquals("// local\n", java.nio.file.Files.readString(localPackDir.resolve("client_scripts/local.js")),
+            assertEquals("// local\n", Files.readString(localPackDir.resolve("client_scripts/local.js")),
                     "a rejected remote pack must not overwrite existing local pack files");
-            assertEquals("{\"id\": \"demo\"}", java.nio.file.Files.readString(localPackDir.resolve("manifest.json")));
+            assertEquals("{\"id\": \"demo\"}", Files.readString(localPackDir.resolve("manifest.json")));
             assertEquals(1, ScriptPackRegistry.get().globalPacks().size());
             assertTrue(ScriptPackRegistry.get().serverCachePacks().isEmpty());
         } finally {
@@ -729,7 +743,7 @@ class PackSyncClientTest {
         assertNull(PackSyncClient.handleBundle(runtimeRoot, List.of(pack)).disconnect());
         Path cachedFile = ServerPackCache.bucketDir(PackSyncTrustStore.bucketFor("srv-clearable.test"))
                 .resolve(SyncedPack.encodeSyncId("packs:clearable")).resolve("client_scripts/hud.js");
-        assertTrue(java.nio.file.Files.isRegularFile(cachedFile));
+        assertTrue(Files.isRegularFile(cachedFile));
 
         // Server clears its pack set (empty hash list): unload the active set and reload; cache files are regenerable and stay per the convention
         PackSyncClient.Outcome outcome = PackSyncClient.handleHashList(runtimeRoot, "srv-clearable.test", List.of());
@@ -737,16 +751,16 @@ class PackSyncClientTest {
         assertNull(outcome.disconnect(), outcome.disconnect());
         assertTrue(ScriptPackRegistry.get().serverCachePacks().isEmpty());
         assertEquals(2, reloads.get(), "activation reload plus unload reload");
-        assertTrue(java.nio.file.Files.isRegularFile(cachedFile),
+        assertTrue(Files.isRegularFile(cachedFile),
                 "server pack cache files are regenerable from a later bundle and must be retained");
     }
 
     @Test
     void remoteAddressNormalizationIsSharedAndStable() {
         assertEquals("play.example.com",
-                PackSyncClient.normalizeRemoteAddress(new java.net.InetSocketAddress("PLAY.Example.COM", 25565)));
+                PackSyncClient.normalizeRemoteAddress(new InetSocketAddress("PLAY.Example.COM", 25565)));
         assertEquals("unknown", PackSyncClient.normalizeRemoteAddress(null));
-        java.net.SocketAddress opaque = new java.net.SocketAddress() {
+        SocketAddress opaque = new SocketAddress() {
             @Override public String toString() {
                 return "channel-local";
             }
@@ -755,12 +769,12 @@ class PackSyncClientTest {
         // Normalization agrees with bucket computation (both casings of one address share a bucket)
         assertEquals(PackSyncTrustStore.bucketFor("play.example.com"),
                 PackSyncTrustStore.bucketFor(
-                        PackSyncClient.normalizeRemoteAddress(new java.net.InetSocketAddress("PLAY.Example.COM", 25565))));
+                        PackSyncClient.normalizeRemoteAddress(new InetSocketAddress("PLAY.Example.COM", 25565))));
     }
 
     /* ================= Helpers ================= */
 
-    private static NekoRuntimeRoot runtimeRoot(NekoRuntimeTrustContext trustContext, graal.graalvm.polyglot.Engine engine) {
+    private static NekoRuntimeRoot runtimeRoot(NekoRuntimeTrustContext trustContext, Engine engine) {
         NekoJSPaths paths = NekoJSPaths.get();
         SandboxConfig config = SandboxConfig.defaultConfig();
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
@@ -775,10 +789,10 @@ class PackSyncClientTest {
         NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(
                 core, paths, compilers, plugins, cache);
         var properties = new ScriptPropertyRegistry.Impl();
-        properties.register(com.tkisor.nekojs.script.prop.ScriptProperty.AFTER);
-        properties.register(com.tkisor.nekojs.script.prop.ScriptProperty.MODLOADED);
-        properties.register(com.tkisor.nekojs.script.prop.ScriptProperty.DISABLE);
-        properties.register(com.tkisor.nekojs.script.prop.ScriptProperty.PRIORITY);
+        properties.register(ScriptProperty.AFTER);
+        properties.register(ScriptProperty.MODLOADED);
+        properties.register(ScriptProperty.DISABLE);
+        properties.register(ScriptProperty.PRIORITY);
         properties.freeze();
         return new NekoRuntimeRoot(core, plugins, ScriptEventBridge.EMPTY,
                 properties, sandboxFactory, cache, trustContext);
@@ -794,9 +808,9 @@ class PackSyncClientTest {
             if (returnType == void.class) return null;
             if (returnType == Map.class) return Map.of();
             if (returnType == List.class) return List.of();
-            if (returnType == java.util.Set.class) return java.util.Set.of();
-            if (returnType == java.util.Collection.class) return List.of();
-            if (returnType == java.util.Optional.class) return java.util.Optional.empty();
+            if (returnType == Set.class) return Set.of();
+            if (returnType == Collection.class) return List.of();
+            if (returnType == Optional.class) return Optional.empty();
             return null;
         }
     }
@@ -823,7 +837,7 @@ class PackSyncClientTest {
         List<PackContentFile> files = List.of(new PackContentFile(path, content.getBytes()));
         return SyncedPack.of(
             syncId, scope,
-            PackHasher.hash(manifestJson.getBytes(java.nio.charset.StandardCharsets.UTF_8), files),
+            PackHasher.hash(manifestJson.getBytes(StandardCharsets.UTF_8), files),
             manifestJson, files);
     }
 

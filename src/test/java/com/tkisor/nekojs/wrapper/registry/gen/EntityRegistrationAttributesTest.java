@@ -6,6 +6,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import org.junit.jupiter.api.Test;
+import net.minecraft.world.entity.LivingEntity;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -35,11 +36,11 @@ class EntityRegistrationAttributesTest {
     void incompleteMobBaselinesAreRejectedForDefaultAndOpaqueFactories() {
         assumeTrue(VanillaRegistryProbe.registryMetadataAvailable(), "native attribute registry requires Minecraft bootstrap");
         EntityTypeBuilder defaultMob = new EntityTypeBuilder(Identifier.parse("nekojs:incomplete_default_mob"));
-        defaultMob.attributeSupplier(net.minecraft.world.entity.LivingEntity.createLivingAttributes().build());
+        defaultMob.attributeSupplier(LivingEntity.createLivingAttributes().build());
         assertThrows(IllegalArgumentException.class, defaultMob::get);
         EntityTypeBuilder opaqueMob = new EntityTypeBuilder(Identifier.parse("nekojs:incomplete_opaque_mob"));
         opaqueMob.factory((type, level) -> null);
-        opaqueMob.attributeSupplier(net.minecraft.world.entity.LivingEntity.createLivingAttributes().build());
+        opaqueMob.attributeSupplier(LivingEntity.createLivingAttributes().build());
         assertThrows(IllegalArgumentException.class, opaqueMob::get);
     }
 

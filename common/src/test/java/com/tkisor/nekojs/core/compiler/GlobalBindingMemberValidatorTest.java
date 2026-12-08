@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -79,7 +80,7 @@ class GlobalBindingMemberValidatorTest {
     }
 
     private static Path file(String name) {
-        return com.tkisor.nekojs.script.ScriptTypeEnv.scriptsDir(ScriptType.SERVER).resolve(name + ".js");
+        return ScriptTypeEnv.scriptsDir(ScriptType.SERVER).resolve(name + ".js");
     }
 
     private void validate(Path file, String source) {

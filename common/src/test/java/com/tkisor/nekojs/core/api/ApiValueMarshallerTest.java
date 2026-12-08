@@ -17,6 +17,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import com.tkisor.nekojs.api.data.JsNumber;
+import com.tkisor.nekojs.api.data.JsonValue;
+import com.tkisor.nekojs.api.surface.ApiCallback;
+import com.tkisor.nekojs.api.surface.ScriptTypeId;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -222,7 +226,7 @@ class ApiValueMarshallerTest {
                     signature, List.of(context.eval("js", "[1, 2]")), "member:test.array");
             List<?> numbers = assertInstanceOf(List.class, values.getFirst());
             assertEquals(List.of("1", "2"), numbers.stream()
-                    .map(value -> ((com.tkisor.nekojs.api.data.JsNumber) value).canonicalText())
+                    .map(value -> ((JsNumber) value).canonicalText())
                     .toList());
         }
     }
@@ -238,8 +242,8 @@ class ApiValueMarshallerTest {
             Object smallest = marshaller.marshalArguments(
                     signature, List.of(context.eval("js", "5e-324")), "member:test.number").getFirst();
             assertEquals("1000000000000000100",
-                    ((com.tkisor.nekojs.api.data.JsNumber) large).canonicalText());
-            assertEquals("5e-324", ((com.tkisor.nekojs.api.data.JsNumber) smallest).canonicalText());
+                    ((JsNumber) large).canonicalText());
+            assertEquals("5e-324", ((JsNumber) smallest).canonicalText());
         }
     }
 
@@ -264,9 +268,9 @@ class ApiValueMarshallerTest {
             Object value = marshaller.marshalArguments(
                     signature, List.of(context.eval("js", "({ a: [1, true, null] })")), "member:test.json")
                     .getFirst();
-            com.tkisor.nekojs.api.data.JsonValue.ObjectValue object = assertInstanceOf(
-                    com.tkisor.nekojs.api.data.JsonValue.ObjectValue.class, value);
-            assertEquals("1", ((com.tkisor.nekojs.api.data.JsonValue.NumberValue) ((com.tkisor.nekojs.api.data.JsonValue.ArrayValue)
+            JsonValue.ObjectValue object = assertInstanceOf(
+                    JsonValue.ObjectValue.class, value);
+            assertEquals("1", ((JsonValue.NumberValue) ((JsonValue.ArrayValue)
                     object.values().get("a")).values().getFirst()).lexeme());
         }
     }
@@ -373,7 +377,7 @@ class ApiValueMarshallerTest {
             List<Object> arguments = marshaller.marshalArguments(
                     signature, List.of(context.eval("js", "[() => null]")), "member:test.callbacks");
             List<?> callbacks = assertInstanceOf(List.class, arguments.getFirst());
-            assertInstanceOf(com.tkisor.nekojs.api.surface.ApiCallback.class, callbacks.getFirst());
+            assertInstanceOf(ApiCallback.class, callbacks.getFirst());
         }
     }
 
@@ -387,7 +391,7 @@ class ApiValueMarshallerTest {
 
     private static final class FixtureRuntimeView implements ApiRuntimeView {
         @Override public Optional<ApiSymbol> findSymbol(ApiSymbolId id) { return Optional.empty(); }
-        @Override public Map<String, ApiSymbol> symbolsByJsName(com.tkisor.nekojs.api.surface.ScriptTypeId type) {
+        @Override public Map<String, ApiSymbol> symbolsByJsName(ScriptTypeId type) {
             return Map.of();
         }
         @Override public Set<String> memberNames(ApiSymbolId typeId) { return Set.of(); }

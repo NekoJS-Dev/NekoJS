@@ -30,6 +30,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -182,8 +183,8 @@ class TestRunReportTest {
                     "{\"formatVersion\":1,\"id\":\"test-report\",\"version\":\"1.0.0\",\"entries\":{\"test\":[\"main.mjs\"]}}");
             Files.writeString(pack.resolve("test_scripts/main.mjs"),
                     "shared.packReportExecuted = true; try { Test.fail('caught pack assertion'); } catch (error) {}\n");
-            com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().refreshGlobalPacks();
-            assertTrue(com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().allPacks().stream()
+            ScriptPackRegistry.get().refreshGlobalPacks();
+            assertTrue(ScriptPackRegistry.get().allPacks().stream()
                     .anyMatch(source -> source.id().equals("test-report")), "the versioned source must be discovered");
             var report = fixture.root.runTests().testRunReport();
             assertEquals(Boolean.TRUE, fixture.root.globalState().sharedStore().get("packReportExecuted"),
@@ -215,7 +216,7 @@ class TestRunReportTest {
             field.setAccessible(true);
             previousPaths = field.get(null);
             field.set(null, paths);
-            com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().refreshGlobalPacks();
+            ScriptPackRegistry.get().refreshGlobalPacks();
             Files.createDirectories(paths.testScripts());
             var config = SandboxConfig.defaultConfig();
             var compilers = ScriptCompilerRegistry.createRuntimeRegistry();
@@ -252,7 +253,7 @@ class TestRunReportTest {
                     var field = NekoJSPaths.class.getDeclaredField("INSTANCE");
                     field.setAccessible(true);
                     field.set(null, previousPaths);
-                    com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().refreshGlobalPacks();
+                    ScriptPackRegistry.get().refreshGlobalPacks();
                 }
             }
         }

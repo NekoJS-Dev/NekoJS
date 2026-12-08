@@ -12,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -59,7 +60,7 @@ class PackSyncServerTest {
             List.of("server_scripts/one.js"),
             pack.files().stream().map(PackContentFile::relativePath).toList());
         assertEquals(
-            PackHasher.hash(pack.manifestJson().getBytes(java.nio.charset.StandardCharsets.UTF_8), pack.files()),
+            PackHasher.hash(pack.manifestJson().getBytes(StandardCharsets.UTF_8), pack.files()),
             pack.hash());
         assertTrue(pack.manifestJson().contains("\"synced\""));
     }

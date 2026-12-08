@@ -18,6 +18,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -79,8 +80,8 @@ class ProbeOutputCompatibilityTest {
      * cross-platform drift.
      */
     private static String goldenDiff(String file, String golden, String actual) {
-        List<String> g = golden == null ? List.of() : java.util.Arrays.asList(golden.split("\n", -1));
-        List<String> a = actual == null ? List.of() : java.util.Arrays.asList(actual.split("\n", -1));
+        List<String> g = golden == null ? List.of() : Arrays.asList(golden.split("\n", -1));
+        List<String> a = actual == null ? List.of() : Arrays.asList(actual.split("\n", -1));
         StringBuilder sb = new StringBuilder();
         sb.append("golden lines=").append(g.size()).append(" actual lines=").append(a.size());
         int shown = 0;

@@ -16,15 +16,33 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.api.recipe.RecipeSchemaRegister;
+import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinition;
+import com.tkisor.nekujs.recipe.LegacyRecipeSchemaSources;
+import com.tkisor.nekujs.recipe.schema.ProgrammaticRecipeSchemas;
+import com.tkisor.nekujs.recipe.schema.RecipeSchemaGraphCompiler;
+import com.tkisor.nekujs.recipe.schema.SchemaDocument;
+import com.tkisor.nekujs.recipe.value.LegacyRecipeComponents;
+import dev.latvian.mods.kubejs.recipe.schema.RecipeFactoryRegistry;
+import dev.latvian.mods.kubejs.recipe.schema.RecipeSchemaRegistry;
+import dev.latvian.mods.kubejs.recipe.schema.RecipeSchemaStorage;
+import dev.latvian.mods.kubejs.registry.BuilderTypeCatalog;
+import dev.latvian.mods.kubejs.util.RegistryAccessContainer;
+import dev.latvian.mods.rhino.type.TypeInfo;
+import java.io.IOException;
+import java.util.Collections;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.registries.BuiltInRegistries;
 
 /** Plugin-runtime-owned definitions; no loader, evaluator or guest context is acquired here. */
 public final class LegacyRuntimeBridge {
     private final List<LegacyPluginDiscovery.LoadedPlugin<KubeJSPlugin>> plugins;
     private final List<EventGroup> events;
-    private final dev.latvian.mods.kubejs.registry.BuilderTypeCatalog builders = new dev.latvian.mods.kubejs.registry.BuilderTypeCatalog();
-    private final Map<net.minecraft.core.component.DataComponentType<?>, dev.latvian.mods.rhino.type.TypeInfo> componentDescriptions = new LinkedHashMap<>();
-    private dev.latvian.mods.kubejs.recipe.schema.RecipeSchemaStorage components;
-    private Map<String, com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinition> recipeSchemas;
+    private final BuilderTypeCatalog builders = new BuilderTypeCatalog();
+    private final Map<DataComponentType<?>, TypeInfo> componentDescriptions = new LinkedHashMap<>();
+    private RecipeSchemaStorage components;
+    private Map<String, RecipeTypeDefinition> recipeSchemas;
 
     public LegacyRuntimeBridge() {
         this(discoverPlugins());
@@ -73,33 +91,33 @@ public final class LegacyRuntimeBridge {
     }
 
     /** Compiles owned source graphs before publishing profiles into NekoJS's canonical schema layer. */
-    public void registerRecipeSchemas(com.tkisor.nekojs.api.recipe.RecipeSchemaRegister sink) {
+    public void registerRecipeSchemas(RecipeSchemaRegister sink) {
         if (recipeSchemas == null) {
-            var registries = new dev.latvian.mods.kubejs.util.RegistryAccessContainer(
-                    net.minecraft.core.RegistryAccess.fromRegistryOfRegistries(net.minecraft.core.registries.BuiltInRegistries.REGISTRY));
-            var catalog = new dev.latvian.mods.kubejs.recipe.schema.RecipeSchemaStorage(registries);
+            var registries = new RegistryAccessContainer(
+                    RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY));
+            var catalog = new RecipeSchemaStorage(registries);
             for (var plugin : plugins) invoke(plugin, "registerRecipeComponents", () -> plugin.instance().registerRecipeComponents(catalog));
             catalog.freezeComponents();
-            var factories = new dev.latvian.mods.kubejs.recipe.schema.RecipeFactoryRegistry(catalog);
+            var factories = new RecipeFactoryRegistry(catalog);
             for (var plugin : plugins) invoke(plugin, "registerRecipeFactories", () -> plugin.instance().registerRecipeFactories(factories));
-            var registry = new dev.latvian.mods.kubejs.recipe.schema.RecipeSchemaRegistry(catalog);
+            var registry = new RecipeSchemaRegistry(catalog);
             for (var plugin : plugins) invoke(plugin, "registerRecipeSchemas", () -> plugin.instance().registerRecipeSchemas(registry));
-            List<com.tkisor.nekujs.recipe.schema.SchemaDocument> documents;
+            List<SchemaDocument> documents;
             try {
-                documents = com.tkisor.nekujs.recipe.LegacyRecipeSchemaSources.read(
+                documents = LegacyRecipeSchemaSources.read(
                         plugins.stream().map(LegacyPluginDiscovery.LoadedPlugin::source).distinct().toList());
-            } catch (java.io.IOException failure) {
+            } catch (IOException failure) {
                 throw new IllegalStateException("[NEKO-5279] Legacy recipe schema resources could not be read", failure);
             }
-            var compilation = new com.tkisor.nekujs.recipe.schema.RecipeSchemaGraphCompiler().compile(documents,
-                    new com.tkisor.nekujs.recipe.value.LegacyRecipeComponents(catalog, registries));
+            var compilation = new RecipeSchemaGraphCompiler().compile(documents,
+                    new LegacyRecipeComponents(catalog, registries));
             for (var rejection : compilation.rejections()) {
                 if (!rejection.code().equals("NEKO-5251")) LogUtils.getLogger().warn("{}", rejection.reason());
             }
             components = catalog;
             var definitions = new LinkedHashMap<>(compilation.definitions());
-            definitions.putAll(com.tkisor.nekujs.recipe.schema.ProgrammaticRecipeSchemas.compile(catalog));
-            recipeSchemas = java.util.Collections.unmodifiableMap(definitions);
+            definitions.putAll(ProgrammaticRecipeSchemas.compile(catalog));
+            recipeSchemas = Collections.unmodifiableMap(definitions);
             long callable = recipeSchemas.values().stream().filter(schema -> schema.unsupportedReason() == null).count();
             LogUtils.getLogger().info("Compiled {} callable legacy recipe profiles from {} owned schema documents using {} component codecs; {} terminal profiles are not callable",
                     callable, documents.size(), components.componentTypes().size(), recipeSchemas.size() - callable);

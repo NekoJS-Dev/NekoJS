@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import java.util.stream.Stream;
+import org.jetbrains.annotations.ApiStatus;
 
 /**
  * @author ZZZank
@@ -18,7 +19,7 @@ public final class EventBusImpl<E> extends EventBusBase<E, Consumer<E>> implemen
         super(eventType, key);
     }
 
-    @org.jetbrains.annotations.ApiStatus.Internal
+    @ApiStatus.Internal
     public void postSelected(E event, Set<EventListenerToken<E>> selected) {
         compile(orderedListeners(selected::contains)).accept(event);
     }

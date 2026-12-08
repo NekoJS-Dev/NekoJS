@@ -32,15 +32,21 @@ import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import java.nio.file.Path;
+import com.tkisor.nekojs.client.gui.ErrorDashboardScreens;
+import com.tkisor.nekojs.client.posteffect.PostEffectDomainOwner;
+import com.tkisor.nekojs.platform.compat.McClientCompat;
+import com.tkisor.nekojs.resource.NekoJSPackLoader;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
+import net.minecraft.server.packs.PackType;
 
 /** Client-side mod setup registering renderers, resource reload listeners, and client event handlers. */
 public class NekoJSClient {
 
     /** Registers client mod-bus listeners, reload hooks, and rendering integrations on the given event bus. */
     public static void register(IEventBus modEventBus, NekoRuntimeRoot root) {
-        com.tkisor.nekojs.client.gui.ErrorDashboardScreens.install(
-                () -> root.openBuiltinUiSession(com.tkisor.nekojs.platform.compat.McClientCompat.get()::scheduleClientTask),
-                com.tkisor.nekojs.platform.compat.McClientCompat.get());
+        ErrorDashboardScreens.install(
+                () -> root.openBuiltinUiSession(McClientCompat.get()::scheduleClientTask),
+                McClientCompat.get());
         NeoForge.EVENT_BUS.addListener((RegisterClientCommandsEvent event) ->
                 event.getDispatcher().register(Commands.literal("nekojs")
                         .then(Commands.literal("browse").executes(context -> BrowseCommand.open()))));
@@ -62,14 +68,14 @@ public class NekoJSClient {
         event.enqueueWork(() -> {
             NekoJS.LOGGER.debug("Client environment ready, loading CLIENT scripts...");
             root.load(ScriptType.CLIENT);
-            com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.CLIENT).debug("Early script injection...");
+            ScriptTypeEnv.logger(ScriptType.CLIENT).debug("Early script injection...");
             // Collection point for the initial generation declared by CLIENT scripts (scripts declare
             // register/unregister through ClientEvents.postEffects). The initial load is not a transactional
             // path, so there is no candidate and no commit: collect once against the active bus and install
             // the full generation only after the domain owner preflight passes. If it fails, the whole batch
             // is rejected and the previous active declarations stay. Later F3+T resource reloads go through
             // the DOMAIN_PLAN phase of the transactional reload, with the same owner and collect call.
-            com.tkisor.nekojs.client.posteffect.PostEffectDomainOwner postEffects = postEffectDomain(root);
+            PostEffectDomainOwner postEffects = postEffectDomain(root);
             if (postEffects != null) {
                 postEffects.applyInitialPlan();
             }
@@ -80,9 +86,9 @@ public class NekoJSClient {
      * Returns the post-effect declaration domain owner (a domain collector authorized by root), or
      * {@code null} when none is registered, in which case the collection point is skipped.
      */
-    private static com.tkisor.nekojs.client.posteffect.PostEffectDomainOwner postEffectDomain(NekoRuntimeRoot root) {
-        var collector = root == null ? null : root.domainCollector(com.tkisor.nekojs.client.posteffect.PostEffectDomainOwner.DOMAIN);
-        return collector instanceof com.tkisor.nekojs.client.posteffect.PostEffectDomainOwner owner ? owner : null;
+    private static PostEffectDomainOwner postEffectDomain(NekoRuntimeRoot root) {
+        var collector = root == null ? null : root.domainCollector(PostEffectDomainOwner.DOMAIN);
+        return collector instanceof PostEffectDomainOwner owner ? owner : null;
     }
 
     private static void onRegisterEntityRenderers(EntityRenderersEvent.RegisterRenderers event) {
@@ -153,7 +159,7 @@ public class NekoJSClient {
         try {
             Path assets = NekoJSPaths.get().assets();
             DataGeneratorJS generator = new DataGeneratorJS(assets, "after_mods");
-            com.tkisor.nekojs.resource.NekoJSPackLoader.prepareItemAssets(net.minecraft.server.packs.PackType.CLIENT_RESOURCES);
+            NekoJSPackLoader.prepareItemAssets(PackType.CLIENT_RESOURCES);
             PluginGenerationHooks.fireGenerateAssets(generator);
             ClientEvents.GENERATE_ASSETS.post(generator, "after_mods");
             // After the script model files are on disk, fill in default models for blocks that declared a renderType

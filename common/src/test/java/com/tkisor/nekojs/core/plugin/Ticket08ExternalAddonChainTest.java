@@ -49,6 +49,11 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.jar.JarFile;
+import com.tkisor.nekojs.api.data.Binding;
+import com.tkisor.nekojs.core.state.GlobalStateStores;
+import com.tkisor.nekojs.script.prop.ScriptProperty;
+import java.net.URI;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -162,7 +167,7 @@ class Ticket08ExternalAddonChainTest {
                     "initializer observed the frozen nekojs:bindings product");
 
             // Hook projection and explicit Contributor form land in the same frozen map
-            Map<String, com.tkisor.nekojs.api.data.Binding> serverBindings = runtime.bindings(ScriptType.SERVER);
+            Map<String, Binding> serverBindings = runtime.bindings(ScriptType.SERVER);
             assertTrue(serverBindings.containsKey("ExampleAddon"), "addon hook binding collected");
             assertTrue(serverBindings.containsKey("ChainRecorder"), "test plugin hook binding collected");
             assertTrue(serverBindings.containsKey("ChainContributor"),
@@ -299,7 +304,7 @@ class Ticket08ExternalAddonChainTest {
 
             // bindings accumulator is not Sealable: a late write may mutate the accumulator
             // but must not change the already-published frozen product
-            Map<String, com.tkisor.nekojs.api.data.Binding> frozen = runtime.bindings(ScriptType.SERVER);
+            Map<String, Binding> frozen = runtime.bindings(ScriptType.SERVER);
             int before = frozen.size();
             HookCapturePlugin.SERVER_REGISTRY.get().register("LateBinding", "late-value");
             assertEquals(before, runtime.bindings(ScriptType.SERVER).size(),
@@ -363,7 +368,7 @@ class Ticket08ExternalAddonChainTest {
             NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, compilers, runtime, cache);
             ScriptEnvironmentFactory environmentFactory = new ScriptEnvironmentFactory(
                     ScriptEventBridge.EMPTY, runtime, sandboxFactory,
-                    new com.tkisor.nekojs.core.state.GlobalStateStores());
+                    new GlobalStateStores());
             manager = new ScriptManager(ScriptType.SERVER, ScriptEventBridge.EMPTY, runtime,
                     properties, tracker, paths, config, environmentFactory,
                     List.of(), cache);
@@ -508,16 +513,16 @@ class Ticket08ExternalAddonChainTest {
     /** File-header properties the ScriptManager's load-order sorter expects to be registered. */
     private static ScriptPropertyRegistry scriptPropertiesWithFileRules() {
         var impl = new ScriptPropertyRegistry.Impl();
-        impl.register(com.tkisor.nekojs.script.prop.ScriptProperty.AFTER);
-        impl.register(com.tkisor.nekojs.script.prop.ScriptProperty.MODLOADED);
-        impl.register(com.tkisor.nekojs.script.prop.ScriptProperty.DISABLE);
-        impl.register(com.tkisor.nekojs.script.prop.ScriptProperty.PRIORITY);
+        impl.register(ScriptProperty.AFTER);
+        impl.register(ScriptProperty.MODLOADED);
+        impl.register(ScriptProperty.DISABLE);
+        impl.register(ScriptProperty.PRIORITY);
         impl.freeze();
         return impl;
     }
 
     private static NekoExtensionProvider provider(
-            java.util.function.Consumer<NekoExtensionRegistry> body) {
+            Consumer<NekoExtensionRegistry> body) {
         return body::accept;
     }
 
@@ -532,7 +537,7 @@ class Ticket08ExternalAddonChainTest {
 
     private static OwnedPlugin owned(String ownerId, NekoJSPlugin plugin) {
         return new OwnedPlugin(new PluginIdentity(ownerId, plugin.getClass().getName(),
-                java.net.URI.create(ownerId)), plugin);
+                URI.create(ownerId)), plugin);
     }
 
     private static Object handleOf(URLClassLoader loader) throws Exception {

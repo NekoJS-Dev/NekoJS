@@ -18,6 +18,13 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import com.tkisor.nekojs.api.ScriptType;
+import dev.latvian.mods.kubejs.event.EventGroupRegistry;
+import dev.latvian.mods.kubejs.registry.BuilderTypeRegistry;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -31,8 +38,8 @@ class LegacyRuntimeLifecycleTest {
         assertEquals("Trying to access unbound value: ResourceKey[minecraft:data_component_type / mekanism:module_container]", unavailable.getMessage());
         var phases = new ArrayList<String>();
         KubeJSPlugin plugin = new KubeJSPlugin() {
-            @Override public void registerEvents(dev.latvian.mods.kubejs.event.EventGroupRegistry ignored) { phases.add("events"); }
-            @Override public void registerBuilderTypes(dev.latvian.mods.kubejs.registry.BuilderTypeRegistry ignored) { phases.add("builders"); }
+            @Override public void registerEvents(EventGroupRegistry ignored) { phases.add("events"); }
+            @Override public void registerBuilderTypes(BuilderTypeRegistry ignored) { phases.add("builders"); }
             @Override public void registerBindings(dev.latvian.mods.kubejs.script.BindingRegistry registry) {
                 registry.add("LifecycleBinding", "early");
                 phases.add("bindings");
@@ -46,7 +53,7 @@ class LegacyRuntimeLifecycleTest {
             @Override public void afterInit() { phases.add("afterInit"); }
         };
         var bridge = bridge(plugin);
-        var bindings = new com.tkisor.nekojs.api.data.BindingRegistry.BindingRegistryImpl(com.tkisor.nekojs.api.ScriptType.STARTUP);
+        var bindings = new com.tkisor.nekojs.api.data.BindingRegistry.BindingRegistryImpl(ScriptType.STARTUP);
         bridge.registerBindings(bindings);
         bridge.init();
         bridge.initStartup();
@@ -97,7 +104,7 @@ class LegacyRuntimeLifecycleTest {
         var delegate = DataComponentType.<String>builder().persistent(Codec.STRING).build();
         DataComponentType<String> component = new DataComponentType<>() {
             @Override public Codec<String> codec() { return delegate.codec(); }
-            @Override public net.minecraft.network.codec.StreamCodec<? super net.minecraft.network.RegistryFriendlyByteBuf, String> streamCodec() {
+            @Override public StreamCodec<? super RegistryFriendlyByteBuf, String> streamCodec() {
                 return delegate.streamCodec();
             }
             // A local type has no global registry name; keep this diagnostic independent of global bootstrap.
@@ -111,8 +118,8 @@ class LegacyRuntimeLifecycleTest {
         });
         var reported = assertThrows(IllegalStateException.class, bridge::afterInit);
         assertInstanceOf(IllegalArgumentException.class, reported.getCause(), () -> {
-            var trace = new java.io.StringWriter();
-            reported.printStackTrace(new java.io.PrintWriter(trace));
+            var trace = new StringWriter();
+            reported.printStackTrace(new PrintWriter(trace));
             return trace.toString();
         });
         assertTrue(reported.getCause().getMessage().contains("[NEKO-4265]"));

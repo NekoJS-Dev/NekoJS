@@ -5,6 +5,7 @@ import com.tkisor.nekojs.probe.backend.typescript.RegistryBuilderTsRenderer;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -14,7 +15,7 @@ class RegistryBuilderNameCollisionTest {
             public FoodBuilder(Identifier id) { super(id); }
             public int getFirst() { return 1; }
             public Second.FoodBuilder getNested() { return new Second.FoodBuilder(id); }
-            public void nested(java.util.function.Consumer<Second.FoodBuilder> build) { build.accept(getNested()); }
+            public void nested(Consumer<Second.FoodBuilder> build) { build.accept(getNested()); }
             @Override public Object build() { return new Object(); }
         }
     }

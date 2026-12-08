@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import com.tkisor.nekojs.probe.ir.TypeReflector;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -114,7 +115,7 @@ class ClassDeclarationTypeScriptBackendTest {
         String name = "$ClassDeclarationTypeScriptBackendTest$Color";
         var entry = ClassDeclarationCatalogEntry.of(Color.class,
                 "export class " + name + " { static RED: " + name + "; code(): number; }");
-        TypeDecl edited = new com.tkisor.nekojs.probe.ir.TypeReflector().reflect(Color.class);
+        TypeDecl edited = new TypeReflector().reflect(Color.class);
         edited.renameTo = "EditedColor";
         edited.mutated = true;
         Map<String, String> files = render(snapshot(List.of(entry), List.of()),
@@ -128,7 +129,7 @@ class ClassDeclarationTypeScriptBackendTest {
     @Test
     void renamedDependencyRetainsTheCanonicalExportUsedByAuthoredText(@TempDir Path tempDir) {
         Class<?> imported = ClassDeclarationFixtures.Imported.class;
-        TypeDecl edited = new com.tkisor.nekojs.probe.ir.TypeReflector().reflect(imported);
+        TypeDecl edited = new TypeReflector().reflect(imported);
         edited.renameTo = "EditedImport";
         edited.mutated = true;
         var entry = ClassDeclarationCatalogEntry.of(Builder.class,

@@ -33,6 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.tkisor.nekojs.api.data.ValueConversionException;
+import java.util.List;
+import org.junit.jupiter.api.Assumptions;
 
 @Tag("native-recipe-probe")
 class RecipeFilterItemMatchTest {
@@ -44,7 +46,7 @@ class RecipeFilterItemMatchTest {
         boolean metadata = VanillaRegistryProbe.registryMetadataAvailable();
         String failure = "Native recipe matching needs registry metadata: " + VanillaRegistryProbe.metadataFailure();
         if (NativeLoadingServicesTestFixture.requiresIsolatedRegistryMetadata()) assertTrue(metadata, failure);
-        else org.junit.jupiter.api.Assumptions.assumeTrue(metadata, failure);
+        else Assumptions.assumeTrue(metadata, failure);
         registries = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
         platformScope = RecipeFilterPlatformFixture.open();
     }
@@ -145,7 +147,7 @@ class RecipeFilterItemMatchTest {
         var emerald = recipe("emerald-alias", Ingredient.of(Items.STONE), new ItemStack(Items.EMERALD));
         try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
             context.getBindings("js").putMember("ingredient", Ingredient.of(Items.DIAMOND));
-            for (String expression : java.util.List.of("({output:ingredient})", "({output:{item:'minecraft:diamond',count:3}})",
+            for (String expression : List.of("({output:ingredient})", "({output:{item:'minecraft:diamond',count:3}})",
                     "({output:[{id:'minecraft:diamond'},'minecraft:stone']})")) {
                 RecipeFilter filter = new RecipeFilterAdapter().apply(context.eval("js", expression));
                 assertTrue(filter.test(diamond, registries), expression);
@@ -157,7 +159,7 @@ class RecipeFilterItemMatchTest {
     @Test
     void invalidItemMatchShapesAreRejectedRatherThanMatchingEverything() {
         try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
-            for (String expression : java.util.List.of("({output:{id:'minecraft:diamond',unknown:true}})",
+            for (String expression : List.of("({output:{id:'minecraft:diamond',unknown:true}})",
                     "({input:{item:'minecraft:stone',typo:true}})", "({output:{match:'minecraft:diamond',exact:'yes'}})",
                     "({input:{match:'minecraft:stone',componentType:'fluid'}})", "({output:{exact:true}})",
                     "({input:{any:[{item:'minecraft:stone',unknown:true}]}})", "({output:{}})", "({input:null})")) {

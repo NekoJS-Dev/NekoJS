@@ -1,5 +1,7 @@
 package com.tkisor.nekojs.probe.testfixture;
 
+import com.tkisor.nekojs.probe.testfixture.callback.CallbackValue;
+
 /** Java contracts used by the generated lambda and authored-builder TypeScript checks. */
 public final class CommunityProbeTypes {
     private CommunityProbeTypes() {}
@@ -34,7 +36,7 @@ public final class CommunityProbeTypes {
         public <T> T infer(Supplier<T> callback) { return callback.get(); }
         public void inherited(StringMapper callback) {}
         public void mode(Mode mode) {}
-        public void wildcard(Mapper<? super com.tkisor.nekojs.probe.testfixture.callback.CallbackValue, String> callback) {}
+        public void wildcard(Mapper<? super CallbackValue, String> callback) {}
         public String containerWildcard(Mapper<Container<? super Payload>, String> callback) {
             return callback.apply(new Container<Object>("host text"));
         }

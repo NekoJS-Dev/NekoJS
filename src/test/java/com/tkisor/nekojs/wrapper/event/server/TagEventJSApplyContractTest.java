@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.tags.TagEntry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -45,9 +46,9 @@ class TagEventJSApplyContractTest {
         Map<Identifier, List<TagLoader.EntryWithSource>> map = new HashMap<>();
         List<TagLoader.EntryWithSource> entries = new ArrayList<>();
         entries.add(new TagLoader.EntryWithSource(
-                net.minecraft.tags.TagEntry.element(id("minecraft:stone")), "minecraft"));
+                TagEntry.element(id("minecraft:stone")), "minecraft"));
         entries.add(new TagLoader.EntryWithSource(
-                net.minecraft.tags.TagEntry.element(id("minecraft:dirt")), "minecraft"));
+                TagEntry.element(id("minecraft:dirt")), "minecraft"));
         map.put(id("nekojs:existing"), entries);
         return map;
     }

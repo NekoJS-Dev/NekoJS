@@ -17,6 +17,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.tkisor.nekojs.mixinjs.MixinBootstrapGuard;
+import java.net.URI;
+import java.nio.file.Files;
+import java.util.function.BiConsumer;
 
 /** NeoForge 1.21.1 {@link IPlatform} implementation backed by FML and NeoForge APIs. */
 public class NeoForgePlatform implements IPlatform {
@@ -25,17 +29,17 @@ public class NeoForgePlatform implements IPlatform {
         Map<String, Path> roots = new LinkedHashMap<>();
         for (var mod : ModList.get().getMods()) {
             Path root = mod.getOwningFile().getFile().findResource("nekojs", "packs");
-            if (java.nio.file.Files.isDirectory(root)) roots.put(mod.getModId(), root);
+            if (Files.isDirectory(root)) roots.put(mod.getModId(), root);
         }
         return Map.copyOf(roots);
     }
 
     @Override
-    public void visitLoadedMixinPlans(java.util.function.BiConsumer<String, java.net.URI> visitor) {
+    public void visitLoadedMixinPlans(BiConsumer<String, URI> visitor) {
         if (!isMixinJsEnabled()) return;
         for (var mod : ModList.get().getMods()) {
             Path plan = mod.getOwningFile().getFile().findResource("META-INF", "nekojs", "mixin-plan.json");
-            if (java.nio.file.Files.isRegularFile(plan)) visitor.accept(mod.getModId(), plan.toUri());
+            if (Files.isRegularFile(plan)) visitor.accept(mod.getModId(), plan.toUri());
         }
     }
 
@@ -46,7 +50,7 @@ public class NeoForgePlatform implements IPlatform {
 
     @Override
     public boolean isMixinJsEnabled() {
-        return com.tkisor.nekojs.mixinjs.MixinBootstrapGuard.enabled();
+        return MixinBootstrapGuard.enabled();
     }
 
     @Override

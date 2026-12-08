@@ -46,6 +46,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import com.tkisor.nekojs.core.state.GlobalStateStores;
+import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -76,7 +78,7 @@ class ScriptReloadRegressionTest {
         private volatile Context candidateContextAtProbe;
         /** Records each binding.close(scriptType) call, used to assert the teardown after a kill and
          * rebuild is equivalent. */
-        final java.util.List<String> closedBindings = new CopyOnWriteArrayList<>();
+        final List<String> closedBindings = new CopyOnWriteArrayList<>();
 
         public void record(String value) {
             this.value = value;
@@ -628,12 +630,12 @@ class ScriptReloadRegressionTest {
         StubPluginRuntime pluginRuntime = new StubPluginRuntime(recorder);
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
         NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
-        NekoModulePipelineCache cache = com.tkisor.nekojs.testfixture.NekoModuleTestFixtures
+        NekoModulePipelineCache cache = NekoModuleTestFixtures
                 .newCache(paths, compilers, config);
         NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, compilers, pluginRuntime, cache);
         ScriptEnvironmentFactory environmentFactory =
                 new ScriptEnvironmentFactory(eventBridge, pluginRuntime, sandboxFactory,
-                        new com.tkisor.nekojs.core.state.GlobalStateStores());
+                        new GlobalStateStores());
         return new ScriptManager(ScriptType.SERVER, eventBridge, pluginRuntime,
                 newPropertyRegistry(), tracker, paths, config, environmentFactory, List.of(), cache);
     }

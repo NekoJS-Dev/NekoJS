@@ -19,6 +19,7 @@ import java.lang.reflect.Type;
 import java.lang.reflect.ParameterizedType;
 
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * Generates the TypeScript declarations for recipe events.
@@ -429,7 +430,7 @@ public final class RecipeEventDeclarationGenerator {
     private void collectImports(List<RecipeNamespaceCatalogEntry> namespaces, Set<TypeScriptImportNames.Symbol> imports) {
         boolean usesBuilder = namespaces.stream().anyMatch(namespace -> {
             Set<String> rejected = namespace.schemaTypes().stream().filter(schema -> schema.unsupportedReason() != null)
-                    .map(RecipeSchemaTypeEntry::type).collect(java.util.stream.Collectors.toSet());
+                    .map(RecipeSchemaTypeEntry::type).collect(Collectors.toSet());
             return namespace.schemaTypes().stream().anyMatch(schema -> schema.unsupportedReason() == null)
                     || namespace.handlerMethods().stream().anyMatch(method -> !rejected.contains(method.methodName())
                             && method.returnType() == null);

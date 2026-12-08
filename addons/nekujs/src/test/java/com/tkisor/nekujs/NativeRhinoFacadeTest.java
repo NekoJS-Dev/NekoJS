@@ -7,6 +7,7 @@ import graal.graalvm.polyglot.Context;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.lang.reflect.Type;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -29,7 +30,7 @@ class NativeRhinoFacadeTest {
         var enumeration = assertInstanceOf(EnumTypeInfo.class, TypeInfo.of(Sample.class));
         assertArrayEquals(Sample.values(), enumeration.enumConstants());
         assertEquals("FIRST", enumeration.getName(Sample.FIRST));
-        assertThrows(UnsupportedOperationException.class, () -> TypeInfo.of(new java.lang.reflect.Type() {}));
+        assertThrows(UnsupportedOperationException.class, () -> TypeInfo.of(new Type() {}));
     }
 
     @Test

@@ -3,6 +3,8 @@ package com.tkisor.nekojs.core.compiler;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.time.Duration;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -69,7 +71,7 @@ class ValParserTest {
             assertEquals(List.of("firstHost", "firstRoot", "secondHost", "secondRoot"),
                     List.copyOf(block.scope().keySet()));
             for (ValNode node : block.stmts()) {
-                assertEquals(ValNode.DeclarationKind.valueOf(keyword.toUpperCase(java.util.Locale.ROOT)),
+                assertEquals(ValNode.DeclarationKind.valueOf(keyword.toUpperCase(Locale.ROOT)),
                         assertInstanceOf(ValNode.VarDecl.class, node).kind());
             }
         }
@@ -283,7 +285,7 @@ class ValParserTest {
         assertEquals("key", assertInstanceOf(ValNode.Identifier.class, member.key()).name());
         ValNode.CallExpr following = assertInstanceOf(ValNode.CallExpr.class, block.stmts().get(1));
         assertEquals("after", assertInstanceOf(ValNode.Identifier.class, following.callee()).name());
-        assertTimeoutPreemptively(java.time.Duration.ofSeconds(2), () -> {
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
             for (String tail : List.of("// eof", "/* eof */")) {
                 assertInstanceOf(ValNode.CallExpr.class, first(parse("e.getServer() " + tail)));
             }
@@ -372,7 +374,7 @@ class ValParserTest {
 
     @Test
     void malformedInputDoesNotHang() {
-        assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> {
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
             parse("TestEvents.started((e) => { ; ; @#$ { ( ( }");
             parse("e[;]");
             parse("e[");

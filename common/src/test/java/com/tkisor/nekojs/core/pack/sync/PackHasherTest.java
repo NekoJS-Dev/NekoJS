@@ -8,6 +8,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import org.junit.jupiter.api.Assertions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -92,7 +93,7 @@ class PackHasherTest {
         Path noManifest = Files.createDirectories(packRoot.resolve("not_a_pack"));
         try {
             PackHasher.hashPackDir(noManifest);
-            org.junit.jupiter.api.Assertions.fail("expected IllegalArgumentException");
+            Assertions.fail("expected IllegalArgumentException");
         } catch (IllegalArgumentException expected) {
             assertTrue(true);
         }

@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Objects;
+import java.nio.file.AtomicMoveNotSupportedException;
 
 /**
  * Event object for data and asset generation ({@code generateData} / {@code generateAssets}).
@@ -175,7 +176,7 @@ public final class DataGeneratorJS {
                 Files.writeString(temp, content, StandardCharsets.UTF_8);
                 try {
                     Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (java.nio.file.AtomicMoveNotSupportedException error) {
+                } catch (AtomicMoveNotSupportedException error) {
                     Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
                 }
             } finally {

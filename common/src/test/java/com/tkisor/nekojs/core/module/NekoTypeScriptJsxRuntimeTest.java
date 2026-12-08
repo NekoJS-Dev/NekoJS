@@ -31,6 +31,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import com.tkisor.nekojs.api.ui.InspectorSnapshots;
+import com.tkisor.nekojs.api.ui.ResourceStatus;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -157,20 +163,20 @@ class NekoTypeScriptJsxRuntimeTest {
         assertEquals(1, proof.getMember("state").getMember("renders").asInt());
         assertEquals(1, proof.getMember("state").getMember("creates").asInt());
         assertEquals(1, proof.getMember("state").getMember("commits").asInt());
-        var snapshot = com.tkisor.nekojs.api.ui.InspectorSnapshots.read("font-root", "fake-host", proof.getMember("after"));
-        java.util.ArrayList<String> resolvedFonts = new java.util.ArrayList<>();
-        var decorated = com.tkisor.nekojs.api.ui.InspectorSnapshots.decorate(snapshot, java.util.Set.of(),
+        var snapshot = InspectorSnapshots.read("font-root", "fake-host", proof.getMember("after"));
+        ArrayList<String> resolvedFonts = new ArrayList<>();
+        var decorated = InspectorSnapshots.decorate(snapshot, Set.of(),
                 id -> { throw new AssertionError("The font id must not enter texture resolution"); },
                 id -> {
                     resolvedFonts.add(id);
-                    return com.tkisor.nekojs.api.ui.ResourceStatus.resolved(id, "demo:font/wide.json");
-                }, java.util.List.of(), null);
-        assertEquals(java.util.List.of("demo:wide.json.json"), resolvedFonts);
+                    return ResourceStatus.resolved(id, "demo:font/wide.json");
+                }, List.of(), null);
+        assertEquals(List.of("demo:wide.json.json"), resolvedFonts);
         assertEquals("demo:wide.json.json", decorated.nodes().getFirst().resources().getFirst().id());
         assertEquals("demo:font/wide.json", decorated.nodes().getFirst().resources().getFirst().resolvedPath());
-        var legacy = com.tkisor.nekojs.api.ui.InspectorSnapshots.decorate(snapshot, java.util.Set.of(),
+        var legacy = InspectorSnapshots.decorate(snapshot, Set.of(),
                 id -> { throw new AssertionError("The legacy overload must not resolve fonts as textures"); },
-                java.util.List.of(), null);
+                List.of(), null);
         assertTrue(legacy.nodes().getFirst().resources().isEmpty());
     }
 
@@ -597,7 +603,7 @@ class NekoTypeScriptJsxRuntimeTest {
                 SandboxConfig.PACK_SYNC_OFF, false, false));
         try (var input = getClass().getResourceAsStream("/nekojs/language-ts-examples/tsx/ui-core.tsx")) {
             assertNotNull(input, "the fake-host example must exist");
-            write("ui-core.tsx", new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            write("ui-core.tsx", new String(input.readAllBytes(), StandardCharsets.UTF_8));
         }
 
         Value exports = asValue(host.loadEntry("./server_scripts/src/ui-core.tsx"));

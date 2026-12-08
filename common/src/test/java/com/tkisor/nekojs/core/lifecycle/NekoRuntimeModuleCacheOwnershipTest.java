@@ -31,6 +31,12 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import com.tkisor.nekojs.api.ScriptType;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -112,7 +118,7 @@ class NekoRuntimeModuleCacheOwnershipTest {
         try {
             assertSame(cache, field(factory, "preparationCache"));
             assertSame(cache, root.preparationCache());
-            var manager = root.createScriptManager(com.tkisor.nekojs.api.ScriptType.TEST);
+            var manager = root.createScriptManager(ScriptType.TEST);
             assertSame(cache, field(manager, "preparationCache"));
             try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
                 NekoScriptModuleLoaderHost host = new NekoScriptModuleLoaderHost(context,
@@ -196,20 +202,20 @@ class NekoRuntimeModuleCacheOwnershipTest {
             if (type == void.class) {
                 return null;
             }
-            if (type == java.util.Map.class) {
-                return java.util.Map.of();
+            if (type == Map.class) {
+                return Map.of();
             }
-            if (type == java.util.List.class) {
-                return java.util.List.of();
+            if (type == List.class) {
+                return List.of();
             }
-            if (type == java.util.Set.class) {
-                return java.util.Set.of();
+            if (type == Set.class) {
+                return Set.of();
             }
-            if (type == java.util.Collection.class) {
-                return java.util.List.of();
+            if (type == Collection.class) {
+                return List.of();
             }
-            if (type == java.util.Optional.class) {
-                return java.util.Optional.empty();
+            if (type == Optional.class) {
+                return Optional.empty();
             }
             return null;
         }

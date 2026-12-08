@@ -5,6 +5,7 @@ import com.tkisor.nekojs.wrapper.item.PersistentDataJS;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
+import net.minecraft.core.component.DataComponents;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -23,7 +24,7 @@ class ItemStackPersistentDataTest {
         assertEquals(7, new PersistentDataJS(stack).getInt("durability"));
 
         pdata.clear();
-        assertFalse(stack.has(net.minecraft.core.component.DataComponents.CUSTOM_DATA),
+        assertFalse(stack.has(DataComponents.CUSTOM_DATA),
                 "clearing empty item pdata removes the custom data component");
     }
 }

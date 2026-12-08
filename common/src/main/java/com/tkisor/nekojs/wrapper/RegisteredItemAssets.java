@@ -17,6 +17,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Consumer;
+import com.tkisor.nekojs.core.registry.ItemDefinitionConfig;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 
 /** Writes boot item resources while retaining files modified by scripts or users.
  * All replacements and the ownership index are staged before publication. An I/O failure
@@ -86,7 +89,7 @@ public final class RegisteredItemAssets {
                          List<String> removals) throws IOException {
         Files.createDirectories(root);
         Path stage = Files.createTempDirectory(root, ".nekojs-item-stage-");
-        Map<Path, byte[]> backups = new java.util.LinkedHashMap<>();
+        Map<Path, byte[]> backups = new LinkedHashMap<>();
         List<Path> changed = new ArrayList<>();
         Throwable publicationFailure = null;
         try {
@@ -133,7 +136,7 @@ public final class RegisteredItemAssets {
             throw failure;
         } finally {
             try (var files = Files.walk(stage)) {
-                for (Path file : files.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(file);
+                for (Path file : files.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(file);
             } catch (IOException cleanupFailure) {
                 if (publicationFailure == null) throw cleanupFailure;
                 publicationFailure.addSuppressed(cleanupFailure);
@@ -157,7 +160,7 @@ public final class RegisteredItemAssets {
                     throw new IOException("Invalid item asset ownership entry");
                 }
                 String idPath = path.substring(path.indexOf('/') + 1);
-                com.tkisor.nekojs.core.registry.ItemDefinitionConfig.resourceId("nekojs:" + idPath);
+                ItemDefinitionConfig.resourceId("nekojs:" + idPath);
                 owners.put(path, entry.getValue().getAsString());
             }
             return owners;

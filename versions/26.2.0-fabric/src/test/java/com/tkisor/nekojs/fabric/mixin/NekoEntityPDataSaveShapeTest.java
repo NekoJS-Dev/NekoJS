@@ -11,6 +11,7 @@ import net.minecraft.world.level.storage.ValueOutput;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -77,7 +78,7 @@ class NekoEntityPDataSaveShapeTest {
     private static void load(DrivenMixin mixin, CompoundTag save) throws Exception {
         ValueInput input = TagValueInput.create(ProblemReporter.DISCARDING, RegistryAccess.EMPTY, save);
         Method method = NekoEntityPDataMixin.class.getDeclaredMethod("neko$loadPData",
-                ValueInput.class, org.spongepowered.asm.mixin.injection.callback.CallbackInfo.class);
+                ValueInput.class, CallbackInfo.class);
         method.setAccessible(true);
         method.invoke(mixin, input, null);
     }
@@ -85,7 +86,7 @@ class NekoEntityPDataSaveShapeTest {
     private static CompoundTag save(DrivenMixin mixin) throws Exception {
         TagValueOutput output = TagValueOutput.createWithoutContext(ProblemReporter.DISCARDING);
         Method method = NekoEntityPDataMixin.class.getDeclaredMethod("neko$savePData",
-                ValueOutput.class, org.spongepowered.asm.mixin.injection.callback.CallbackInfo.class);
+                ValueOutput.class, CallbackInfo.class);
         method.setAccessible(true);
         method.invoke(mixin, output, null);
         return output.buildResult();

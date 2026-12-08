@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import com.tkisor.nekojs.js.type_adapter.ItemStackStrings;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -36,7 +37,7 @@ class InformationItemExportTest {
         assertEquals(3, restored.getCount());
         assertTrue(ItemStack.isSameItemSameComponents(original, restored));
         String exported = InformationCommands.itemString(registries, original);
-        ItemStack parsed = com.tkisor.nekojs.js.type_adapter.ItemStackStrings.parse(exported, registries);
+        ItemStack parsed = ItemStackStrings.parse(exported, registries);
         assertEquals(3, parsed.getCount());
         assertTrue(ItemStack.isSameItemSameComponents(original, parsed));
         assertEquals(17, original.getDamageValue(), "Inspection must not change the live stack");

@@ -24,6 +24,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import com.tkisor.nekojs.probe.ProbeEventFixtures;
+import java.lang.reflect.ParameterizedType;
+import java.util.Set;
+import othermod.events.EventTypes;
 
 import static com.tkisor.nekojs.api.AdapterInputShape.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -37,7 +41,7 @@ class ScriptInputShapeDeclarationTest {
         var aliases = new TypeAliasRegistry();
         var generator = new EventDeclarationGenerator(aliases, new AdapterAliasGenerator(aliases));
         var event = EventCatalogEntry.of("OrdinaryEvents", "visit", ScriptType.SERVER,
-                othermod.events.EventTypes.Payload.class, null, false, false);
+                EventTypes.Payload.class, null, false, false);
         var legacy = new EventCatalogEntry(event.group(), event.name(), event.scriptType(), event.eventType(),
                 event.dispatchKeyType(), event.cancellable(), event.dispatchable(), event.snippet());
         String expected = """
@@ -65,18 +69,18 @@ class ScriptInputShapeDeclarationTest {
         parameters.add(new EventCallSignature.Parameter("name", string()));
         parameters.add(new EventCallSignature.Parameter("options", new OptionsShape().inputShape()));
         var signature = new EventCallSignature(parameters, List.of(
-                new EventCallSignature.Parameter("key", host(othermod.events.EventTypes.Key.class)),
-                new EventCallSignature.Parameter("payload", host(othermod.events.EventTypes.Payload.class))), raw("void"));
+                new EventCallSignature.Parameter("key", host(EventTypes.Key.class)),
+                new EventCallSignature.Parameter("payload", host(EventTypes.Payload.class))), raw("void"));
         parameters.clear();
         assertEquals(2, signature.inputs().size());
         var signatures = new ArrayList<>(List.of(signature,
-                new EventCallSignature(List.of(), List.of(), host(othermod.events.EventTypes.Key.class))));
+                new EventCallSignature(List.of(), List.of(), host(EventTypes.Key.class))));
         var callable = EventCatalogEntry.of("TypedEvents", "paint", ScriptType.SERVER,
                 UnusedPayload.class, null, false, false).withCallSignatures(signatures);
         signatures.clear();
         assertEquals(2, callable.callSignatures().size());
         var ordinary = EventCatalogEntry.of("TypedEvents", "ordinary", ScriptType.SERVER,
-                othermod.events.EventTypes.Payload.class, null, false, false);
+                EventTypes.Payload.class, null, false, false);
         Path output = Path.of("build/probe-ts-script-input-shapes/callable");
         Map<String, String> files = new TypeScriptProbeBackend().render(context(output, List.of(callable, ordinary), List.of()));
         String events = files.get("@side-only/server/bindings/api-modules.d.ts")
@@ -120,7 +124,7 @@ class ScriptInputShapeDeclarationTest {
     void annotatedMapUsesOnlyTheProviderInputWhileRetainingJavaAndOutputTypes() throws Exception {
         var declaration = new TypeReflector().reflect(PostBuilder.class);
         var configure = declaration.methods.stream().filter(method -> method.name.equals("configure")).findFirst().orElseThrow();
-        assertEquals(Map.class, ((java.lang.reflect.ParameterizedType) configure.params.getFirst().type.sourceType).getRawType());
+        assertEquals(Map.class, ((ParameterizedType) configure.params.getFirst().type.sourceType).getRawType());
         assertNotNull(configure.params.getFirst().type.inputShape);
         assertNotNull(declaration.constructors.getFirst().params.getFirst().type.inputShape);
         var getter = declaration.methods.stream().filter(method -> method.name.equals("getOptions")).findFirst().orElseThrow();
@@ -179,22 +183,22 @@ class ScriptInputShapeDeclarationTest {
     void annotatedRegistryShapesImportTheSharedRegistryNamespace() {
         var aliases = new TypeAliasRegistry();
         var generator = new IndexFileGenerator(new TypeScriptClassRenderer(aliases), new AdapterAliasGenerator(aliases));
-        generator.predeclareClass(RegistryConsumer.class.getName(), new TypeReflector().reflect(RegistryConsumer.class), java.util.Set.of());
+        generator.predeclareClass(RegistryConsumer.class.getName(), new TypeReflector().reflect(RegistryConsumer.class), Set.of());
         String declaration = generator.generate(RegistryConsumer.class.getPackageName(),
-                List.of("ScriptInputFixtures$RegistryConsumer"), List.of(), java.util.Set.of(RegistryConsumer.class.getName()));
+                List.of("ScriptInputFixtures$RegistryConsumer"), List.of(), Set.of(RegistryConsumer.class.getName()));
         assertTrue(declaration.contains("import type { RegistryTypes } from \"@special/types\";"), declaration);
         assertTrue(declaration.contains(": RegistryTypes.Item"), declaration);
     }
 
     private static ProbeContext context(Path output, List<EventCatalogEntry> events, List<BindingCatalogEntry> bindings) {
-        var adapter = new AdapterCatalogEntry(othermod.events.EventTypes.Key.class,
+        var adapter = new AdapterCatalogEntry(EventTypes.Key.class,
                 List.of(self(), literal("key")), ConversionPrecedence.HIGH, Optional.empty());
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), bindings, events, List.of(adapter),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                 null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("unrelated.primary"), List.of(), List.of(), List.of(), 1, "SMART"));
-        return new ProbeContext.Of(com.tkisor.nekojs.probe.ProbeEventFixtures.publishVersioned(snapshot), List.of(), config, NekoJSPaths.fromGameDir(output),
+        return new ProbeContext.Of(ProbeEventFixtures.publishVersioned(snapshot), List.of(), config, NekoJSPaths.fromGameDir(output),
                 "typescript", output, List.of());
     }
 

@@ -16,6 +16,8 @@ import graal.graalvm.polyglot.proxy.ProxyObject;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
+import com.tkisor.nekojs.api.event.ScriptBindingSchema;
+import java.util.Set;
 
 /** Activation-owned callbacks never cross contexts; only bounded JSON data crosses the bridge. */
 final class PackCapabilityBridge implements PackAccess, ProxyObject {
@@ -90,8 +92,8 @@ final class PackCapabilityBridge implements PackAccess, ProxyObject {
                 return json(service.callback().execute(parse.execute(request)), 0, new int[]{0, 0}).toString();
             } catch (RuntimeException failure) {
                 ScriptManager.reportContextKilled(context, failure);
-                com.tkisor.nekojs.api.event.ScriptBindingSchema.diagnosticReporter(context).accept(
-                        new com.tkisor.nekojs.api.event.ScriptBindingSchema.Diagnostic(type, "pack-capability:" + name, failure));
+                ScriptBindingSchema.diagnosticReporter(context).accept(
+                        new ScriptBindingSchema.Diagnostic(type, "pack-capability:" + name, failure));
                 throw failure;
             } finally {
                 try { ScriptContextRegistry.restoreCurrentScriptId(context, previous); }
@@ -167,7 +169,7 @@ final class PackCapabilityBridge implements PackAccess, ProxyObject {
     }
 
     public Object getMemberKeys() { return new String[]{"selector", "activation", "provide", "require"}; }
-    public boolean hasMember(String key) { return java.util.Set.of("selector", "activation", "provide", "require").contains(key); }
+    public boolean hasMember(String key) { return Set.of("selector", "activation", "provide", "require").contains(key); }
     public void putMember(String key, Value value) { throw new UnsupportedOperationException("[NEKO-1017] Pack binding is read-only"); }
     private record Service(Value callback, String scriptId) {}
 }

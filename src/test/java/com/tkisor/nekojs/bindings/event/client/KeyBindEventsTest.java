@@ -8,6 +8,14 @@ import com.tkisor.nekojs.api.ScriptType;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
+import com.tkisor.nekojs.TestGameDirs;
+import com.tkisor.nekojs.platform.IModInfo;
+import com.tkisor.nekojs.platform.IPlatform;
+import com.tkisor.nekojs.platform.Platform;
+import java.nio.file.Path;
+import java.util.Map;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -41,10 +49,10 @@ class KeyBindEventsTest {
      * ScriptType's static init calls NekoJSPaths.get(), and touching ScriptType before
      * Platform.init permanently breaks it in this JVM (a NoClassDefFoundError cascade).
      */
-    @org.junit.jupiter.api.BeforeAll
+    @BeforeAll
     static void initPlatformStub() {
         try {
-            com.tkisor.nekojs.platform.Platform.init(new com.tkisor.nekojs.platform.IPlatform() {
+            Platform.init(new IPlatform() {
                 @Override
                 public boolean isClient() {
                     return false;
@@ -61,8 +69,8 @@ class KeyBindEventsTest {
                 }
 
                 @Override
-                public java.nio.file.Path getGameDir() {
-                    return com.tkisor.nekojs.TestGameDirs.unique("nekojs-kb-test");
+                public Path getGameDir() {
+                    return TestGameDirs.unique("nekojs-kb-test");
                 }
 
                 @Override
@@ -76,12 +84,12 @@ class KeyBindEventsTest {
                 }
 
                 @Override
-                public java.util.Map<String, com.tkisor.nekojs.platform.IModInfo> getMods() {
-                    return java.util.Map.of();
+                public Map<String, IModInfo> getMods() {
+                    return Map.of();
                 }
 
                 @Override
-                public com.tkisor.nekojs.platform.IModInfo getInfo(String modID) {
+                public IModInfo getInfo(String modID) {
                     return null;
                 }
             });
@@ -103,7 +111,7 @@ class KeyBindEventsTest {
 
     @Test
     void busesAreRegisteredUnderExpectedNames() {
-        org.junit.jupiter.api.Assumptions.assumeTrue(groupInitializable(),
+        Assumptions.assumeTrue(groupInitializable(),
                 "KeyBindEvents group registration needs an FML runtime");
 
         assertEquals("KeyBindEvents", KeyBindEvents.GROUP.name());
@@ -187,7 +195,7 @@ class KeyBindEventsTest {
 
     @Test
     void registerBindingIsIdempotentAndNamesTheMapping() {
-        org.junit.jupiter.api.Assumptions.assumeTrue(groupInitializable(),
+        Assumptions.assumeTrue(groupInitializable(),
                 "KeyBindEvents group registration needs an FML runtime");
 
         assumeTrue(vanillaKeyClassesAvailable(), "KeyMapping unavailable in bare JUnit");
@@ -223,7 +231,7 @@ class KeyBindEventsTest {
      */
     @Test
     void keyHandleHeldStateIsObservableThroughPublicMethods() {
-        org.junit.jupiter.api.Assumptions.assumeTrue(groupInitializable(),
+        Assumptions.assumeTrue(groupInitializable(),
                 "KeyBindEvents group registration needs an FML runtime");
 
         assumeTrue(vanillaKeyClassesAvailable(), "KeyMapping unavailable in bare JUnit");
@@ -256,7 +264,7 @@ class KeyBindEventsTest {
      */
     @Test
     void consumeClickWithNoClickSourceConsumesNothing() {
-        org.junit.jupiter.api.Assumptions.assumeTrue(groupInitializable(),
+        Assumptions.assumeTrue(groupInitializable(),
                 "KeyBindEvents group registration needs an FML runtime");
 
         assumeTrue(vanillaKeyClassesAvailable(), "KeyMapping unavailable in bare JUnit");

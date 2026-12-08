@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Stream;
+import com.tkisor.nekojs.TestGameDirs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -239,7 +240,7 @@ class QueryToolDeclarationParityTest {
 
         @Override
         public Path getGameDir() {
-            return com.tkisor.nekojs.TestGameDirs.unique("nekojs-query-tools-test");
+            return TestGameDirs.unique("nekojs-query-tools-test");
         }
 
         @Override

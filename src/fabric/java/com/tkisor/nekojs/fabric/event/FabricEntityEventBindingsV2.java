@@ -26,6 +26,7 @@ import net.minecraft.world.level.ServerLevelAccessor;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.ArrayList;
 
 /**
  * Fabric bridge for the second group of entity events: drops, finalizeSpawn, tickPre, tickPost,
@@ -90,7 +91,7 @@ public final class FabricEntityEventBindingsV2 {
      */
     public static List<ItemStack> collectDrops(LivingEntity entity, DamageSource source, List<ItemEntity> drops) {
         List<ItemStack> stacks = drops.stream().map(ItemEntity::getItem).toList();
-        if (!EntityEvents.DROPS.hasListeners()) return new java.util.ArrayList<>(stacks);
+        if (!EntityEvents.DROPS.hasListeners()) return new ArrayList<>(stacks);
         var payload = new LivingDropsEventJS(entity, source, stacks);
         return EntityEvents.DROPS.post(payload, entity.getType()) ? null : payload.getDrops();
     }

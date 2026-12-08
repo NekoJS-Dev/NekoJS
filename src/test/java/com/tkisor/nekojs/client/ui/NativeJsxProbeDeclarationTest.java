@@ -20,6 +20,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.TestGameDirs;
+import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
+import com.tkisor.nekojs.core.NekoJSCorePlugin;
+import com.tkisor.nekojs.platform.IModInfo;
+import com.tkisor.nekojs.platform.IPlatform;
+import com.tkisor.nekojs.platform.Platform;
+import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -27,20 +34,20 @@ class NativeJsxProbeDeclarationTest {
     @BeforeAll
     static void initializePlatform() {
         try {
-            com.tkisor.nekojs.platform.Platform.instance();
+            Platform.instance();
             return;
         } catch (IllegalStateException uninitialized) {
             // The declaration backend also runs without the game's loader bootstrap.
         }
-        com.tkisor.nekojs.platform.Platform.init(new com.tkisor.nekojs.platform.IPlatform() {
+        Platform.init(new IPlatform() {
             public boolean isClient() { return false; }
             public boolean isDevelopment() { return true; }
             public String getMcVersion() { return "0.0.0"; }
             public String getLoaderId() { return "test"; }
             public String getLoaderVersion() { return "0"; }
-            public Path getGameDir() { return com.tkisor.nekojs.TestGameDirs.unique("nekojs-probe-jsx"); }
-            public Map<String, com.tkisor.nekojs.platform.IModInfo> getMods() { return Map.of(); }
-            public com.tkisor.nekojs.platform.IModInfo getInfo(String modId) { return null; }
+            public Path getGameDir() { return TestGameDirs.unique("nekojs-probe-jsx"); }
+            public Map<String, IModInfo> getMods() { return Map.of(); }
+            public IModInfo getInfo(String modId) { return null; }
         });
     }
 
@@ -48,12 +55,12 @@ class NativeJsxProbeDeclarationTest {
     void actualClientHostProducesStructurallyCompatibleDeclarations() throws Exception {
         Path output = Path.of("build/probe-ts-native-jsx");
         var binding = BindingCatalogEntry.of("ClientUI", ScriptType.CLIENT, ClientUiJS.class, false);
-        var manual = new java.util.ArrayList<ManualDeclarationCatalogEntry>();
-        var registry = new com.tkisor.nekojs.api.catalog.TypeDocsRegister() {
+        var manual = new ArrayList<ManualDeclarationCatalogEntry>();
+        var registry = new TypeDocsRegister() {
             public void register(TypeDocCatalogEntry entry) {}
             public void registerManualDeclaration(ManualDeclarationCatalogEntry entry) { manual.add(entry); }
         };
-        new com.tkisor.nekojs.core.NekoJSCorePlugin().registerTypeDocs(registry);
+        new NekoJSCorePlugin().registerTypeDocs(registry);
         NodeModuleTypeDocs.registerBuiltin(registry);
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(binding), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), manual, List.of(), List.of(), List.of(), List.of(), null, Map.of());

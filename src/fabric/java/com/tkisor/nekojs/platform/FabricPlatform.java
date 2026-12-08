@@ -11,6 +11,14 @@ import java.util.Map;
 import java.util.Set;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
+import com.tkisor.nekojs.core.mixin.MixinLibrarySelection;
+import com.tkisor.nekojs.mixinjs.MixinBootstrapGuard;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Files;
+import java.util.Optional;
+import java.util.function.BiConsumer;
+import java.util.jar.Manifest;
 
 /**
  * Fabric-side {@link IPlatform} implementation.
@@ -31,19 +39,19 @@ public final class FabricPlatform implements IPlatform {
     public Map<String, Path> loadedPackRoots() {
         Map<String, Path> roots = new LinkedHashMap<>();
         for (var mod : FabricLoader.getInstance().getAllMods()) {
-            mod.findPath("nekojs/packs").filter(java.nio.file.Files::isDirectory)
+            mod.findPath("nekojs/packs").filter(Files::isDirectory)
                     .ifPresent(root -> roots.put(mod.getMetadata().getId(), root));
         }
         return Map.copyOf(roots);
     }
 
     @Override
-    public void visitLoadedMixinPlans(java.util.function.BiConsumer<String, java.net.URI> visitor) {
+    public void visitLoadedMixinPlans(BiConsumer<String, URI> visitor) {
         if (!isMixinJsEnabled()) return;
         String selected;
         try {
-            selected = com.tkisor.nekojs.core.mixin.MixinLibrarySelection.selected(getGameDir());
-        } catch (java.io.IOException invalidSelection) {
+            selected = MixinLibrarySelection.selected(getGameDir());
+        } catch (IOException invalidSelection) {
             throw new IllegalStateException("[NEKO-4090] Managed mixin selection could not be read", invalidSelection);
         }
         for (var mod : FabricLoader.getInstance().getAllMods()) {
@@ -56,13 +64,13 @@ public final class FabricPlatform implements IPlatform {
 
     /// Filters out unselected managed Fabric carrier jars (`NekoJS-Mixin-Managed != selected`) so
     /// stale auto-generated archives left in `mods/` are never mistaken for manual carrier mods.
-    static boolean shouldAdmitMixinPlan(java.util.Optional<Path> manifestPath, String selected) {
+    static boolean shouldAdmitMixinPlan(Optional<Path> manifestPath, String selected) {
         if (manifestPath.isEmpty()) return true;
-        try (var input = java.nio.file.Files.newInputStream(manifestPath.get())) {
-            var manifest = new java.util.jar.Manifest(input);
+        try (var input = Files.newInputStream(manifestPath.get())) {
+            var manifest = new Manifest(input);
             String managed = manifest.getMainAttributes().getValue("NekoJS-Mixin-Managed");
             return managed == null || managed.equals(selected);
-        } catch (java.io.IOException failure) {
+        } catch (IOException failure) {
             throw new IllegalStateException("[NEKO-4090] Managed mixin manifest could not be read", failure);
         }
     }
@@ -76,7 +84,7 @@ public final class FabricPlatform implements IPlatform {
 
     @Override
     public boolean isMixinJsEnabled() {
-        return com.tkisor.nekojs.mixinjs.MixinBootstrapGuard.enabled();
+        return MixinBootstrapGuard.enabled();
     }
 
     @Override

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
+import com.tkisor.nekojs.api.data.Binding;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -25,7 +26,7 @@ class DeepFreezeTest {
         var serverReg = typed.at(ScriptType.SERVER);
         serverReg.register("before_freeze", "v1");
 
-        Map<ScriptType, Map<String, com.tkisor.nekojs.api.data.Binding>> snapshot =
+        Map<ScriptType, Map<String, Binding>> snapshot =
                 NekoPluginBootstrap.freezeBindings(typed);
 
         serverReg.register("after_freeze", "v2");
@@ -40,7 +41,7 @@ class DeepFreezeTest {
         var typed = ScriptTypedValue.<BindingRegistry>of(BindingRegistry.BindingRegistryImpl::new);
         typed.at(ScriptType.CLIENT).register("x", 1);
 
-        Map<ScriptType, Map<String, com.tkisor.nekojs.api.data.Binding>> snapshot =
+        Map<ScriptType, Map<String, Binding>> snapshot =
                 NekoPluginBootstrap.freezeBindings(typed);
 
         assertThrows(UnsupportedOperationException.class,

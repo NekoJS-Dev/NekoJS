@@ -28,6 +28,20 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import com.tkisor.nekojs.api.JSTypeAdapter;
+import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
+import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
+import com.tkisor.nekojs.api.event.EventGroup;
+import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
+import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
+import com.tkisor.nekojs.api.surface.ApiRuntimeView;
+import com.tkisor.nekojs.api.surface.ApiSymbolId;
+import com.tkisor.nekojs.api.surface.EnvironmentKey;
+import com.tkisor.nekojs.core.lifecycle.NekoReloadException;
+import com.tkisor.nekojs.core.pack.PackScriptView;
+import com.tkisor.nekojs.core.state.GlobalStateStores;
+import com.tkisor.nekojs.script.prop.ScriptProperty;
+import org.junit.jupiter.api.Assertions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -98,7 +112,7 @@ class WorldPackRelativePathExecutionTest {
                     "world pack scripts must execute after the activation reload");
             var initialView = manager.packRuntimeView();
             assertEquals(1, initialView.entries().size());
-            assertEquals(com.tkisor.nekojs.core.pack.PackScriptView.Status.EXECUTED,
+            assertEquals(PackScriptView.Status.EXECUTED,
                     initialView.entries().getFirst().status());
             assertEquals("WORLD:g4demo", initialView.entries().getFirst().selector());
 
@@ -112,7 +126,7 @@ class WorldPackRelativePathExecutionTest {
 
             assertTrue(ScriptPackRegistry.get().setEnabled("WORLD:g4demo", true).succeeded());
             var plan = manager.packExecutionPlan();
-            assertEquals(com.tkisor.nekojs.core.pack.PackScriptView.Status.READY, plan.entries().getFirst().status());
+            assertEquals(PackScriptView.Status.READY, plan.entries().getFirst().status());
             assertEquals(1, recorder.calls(), "planning must not execute scripts");
             assertTrue(manager.packRuntimeView().entries().isEmpty(), "planning must not publish runtime outcomes");
             manager.reloadScripts();
@@ -122,8 +136,8 @@ class WorldPackRelativePathExecutionTest {
             Files.writeString(packScripts.resolve("w.js"), "throw new Error('candidate rejected');\n");
             try {
                 manager.reloadScripts();
-                org.junit.jupiter.api.Assertions.fail("the broken candidate must fail");
-            } catch (com.tkisor.nekojs.core.lifecycle.NekoReloadException expected) {
+                Assertions.fail("the broken candidate must fail");
+            } catch (NekoReloadException expected) {
                 assertEquals(healthyView, manager.packRuntimeView(), "failed candidates must retain active outcome history");
             }
             manager.discoverScripts();
@@ -173,7 +187,7 @@ class WorldPackRelativePathExecutionTest {
         NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, compilers, pluginRuntime, cache);
         ScriptEnvironmentFactory environmentFactory = new ScriptEnvironmentFactory(
                 ScriptEventBridge.EMPTY, pluginRuntime, sandboxFactory,
-                new com.tkisor.nekojs.core.state.GlobalStateStores());
+                new GlobalStateStores());
         return new ScriptManager(ScriptType.SERVER, ScriptEventBridge.EMPTY, pluginRuntime,
                 newPropertyRegistry(), tracker, paths, config, environmentFactory,
                 List.of(), cache);
@@ -181,10 +195,10 @@ class WorldPackRelativePathExecutionTest {
 
     private static ScriptPropertyRegistry newPropertyRegistry() {
         ScriptPropertyRegistry.Impl impl = new ScriptPropertyRegistry.Impl();
-        impl.register(com.tkisor.nekojs.script.prop.ScriptProperty.AFTER);
-        impl.register(com.tkisor.nekojs.script.prop.ScriptProperty.MODLOADED);
-        impl.register(com.tkisor.nekojs.script.prop.ScriptProperty.DISABLE);
-        impl.register(com.tkisor.nekojs.script.prop.ScriptProperty.PRIORITY);
+        impl.register(ScriptProperty.AFTER);
+        impl.register(ScriptProperty.MODLOADED);
+        impl.register(ScriptProperty.DISABLE);
+        impl.register(ScriptProperty.PRIORITY);
         impl.freeze();
         return impl;
     }
@@ -204,21 +218,21 @@ class WorldPackRelativePathExecutionTest {
             });
         }
 
-        @Override public Map<String, com.tkisor.nekojs.api.event.EventGroup> eventGroups() { return Map.of(); }
-        @Override public List<com.tkisor.nekojs.api.JSTypeAdapter<?>> adapters() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry> typeDocs() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
+        @Override public Map<String, EventGroup> eventGroups() { return Map.of(); }
+        @Override public List<JSTypeAdapter<?>> adapters() { return List.of(); }
+        @Override public List<TypeDocCatalogEntry> typeDocs() { return List.of(); }
+        @Override public List<ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
         @Override public Map<String, String> nodeModules() { return Map.of(); }
-        @Override public Map<String, com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
-        @Override public void beforeRecipeLoading(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
-        @Override public void afterRecipes(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
+        @Override public Map<String, RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
+        @Override public void beforeRecipeLoading(RecipeLifecycleContext context) {}
+        @Override public void afterRecipes(RecipeLifecycleContext context) {}
         @Override public void fireInit() {}
         @Override public void fireInitStartup() {}
         @Override public void fireAfterInit() {}
         @Override public void fireBeforeScriptsLoaded(ScriptType type) {}
         @Override public void fireAfterScriptsLoaded(ScriptType type) {}
-        @Override public com.tkisor.nekojs.api.surface.ApiRuntimeView apiRuntime(com.tkisor.nekojs.api.surface.EnvironmentKey environment) { return null; }
-        @Override public Object managedApiImplementation(com.tkisor.nekojs.api.surface.ApiSymbolId globalId) { return null; }
+        @Override public ApiRuntimeView apiRuntime(EnvironmentKey environment) { return null; }
+        @Override public Object managedApiImplementation(ApiSymbolId globalId) { return null; }
     }
 
     /** Temporarily swaps the {@code NekoJSPaths} singleton (this test JVM only, restored afterwards). */

@@ -44,6 +44,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import com.tkisor.nekojs.api.stage.StageDefinition;
+import net.minecraft.commands.arguments.selector.EntitySelector;
 
 /**
  * Shared Brigadier command builder for the {@code /nekojs stages} subcommand tree across
@@ -69,7 +71,7 @@ public final class StageCommandsHelper {
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildAddNode() {
         return literal("add")
-                .then(RequiredArgumentBuilder.<CommandSourceStack, net.minecraft.commands.arguments.selector.EntitySelector>argument("targets", EntityArgument.players())
+                .then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
                         .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", StringArgumentType.string())
                                 .suggests(StageCommandsHelper::suggestKnownStages)
                                 .executes(ctx -> executePlayerAdd(
@@ -89,7 +91,7 @@ public final class StageCommandsHelper {
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildRemoveNode() {
         return literal("remove")
-                .then(RequiredArgumentBuilder.<CommandSourceStack, net.minecraft.commands.arguments.selector.EntitySelector>argument("targets", EntityArgument.players())
+                .then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
                         .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", StringArgumentType.string())
                                 .suggests(StageCommandsHelper::suggestKnownStages)
                                 .executes(ctx -> executePlayerRemove(
@@ -109,7 +111,7 @@ public final class StageCommandsHelper {
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildClearNode() {
         return literal("clear")
-                .then(RequiredArgumentBuilder.<CommandSourceStack, net.minecraft.commands.arguments.selector.EntitySelector>argument("targets", EntityArgument.players())
+                .then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
                         .executes(ctx -> executePlayerClear(
                                 ctx.getSource(),
                                 EntityArgument.getPlayers(ctx, "targets")
@@ -119,7 +121,7 @@ public final class StageCommandsHelper {
     private static LiteralArgumentBuilder<CommandSourceStack> buildListNode() {
         return literal("list")
                 .executes(ctx -> executePlayerList(ctx.getSource(), List.of(ctx.getSource().getPlayerOrException())))
-                .then(RequiredArgumentBuilder.<CommandSourceStack, net.minecraft.commands.arguments.selector.EntitySelector>argument("targets", EntityArgument.players())
+                .then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
                         .executes(ctx -> executePlayerList(
                                 ctx.getSource(),
                                 EntityArgument.getPlayers(ctx, "targets")
@@ -131,7 +133,7 @@ public final class StageCommandsHelper {
                 .then(buildTimerOperation("set"))
                 .then(buildTimerOperation("add"))
                 .then(buildTimerOperation("reset"))
-                .then(RequiredArgumentBuilder.<CommandSourceStack, net.minecraft.commands.arguments.selector.EntitySelector>argument("targets", EntityArgument.players())
+                .then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
                         .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", StringArgumentType.string())
                                 .suggests(StageCommandsHelper::suggestKnownStages)
                                 .then(RequiredArgumentBuilder.<CommandSourceStack, Long>argument("ticks", LongArgumentType.longArg(1L))
@@ -163,7 +165,7 @@ public final class StageCommandsHelper {
                             .executes(ctx -> executeServerTimer(
                                     ctx.getSource(), StringArgumentType.getString(ctx, "serverStage"), operation, 0L, false
                             ))));
-            command.then(RequiredArgumentBuilder.<CommandSourceStack, net.minecraft.commands.arguments.selector.EntitySelector>argument("targets", EntityArgument.players())
+            command.then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
                     .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", StringArgumentType.string())
                             .suggests(StageCommandsHelper::suggestKnownStages)
                             .executes(ctx -> executePlayerTimer(
@@ -185,7 +187,7 @@ public final class StageCommandsHelper {
                                                 ctx.getSource(), StringArgumentType.getString(ctx, "serverStage"), operation,
                                                 LongArgumentType.getLong(ctx, "ticks"), BoolArgumentType.getBool(ctx, "silent")
                                         ))))));
-        command.then(RequiredArgumentBuilder.<CommandSourceStack, net.minecraft.commands.arguments.selector.EntitySelector>argument("targets", EntityArgument.players())
+        command.then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
                 .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", StringArgumentType.string())
                         .suggests(StageCommandsHelper::suggestKnownStages)
                         .then(RequiredArgumentBuilder.<CommandSourceStack, Long>argument("ticks", LongArgumentType.longArg(1L))
@@ -535,7 +537,7 @@ public final class StageCommandsHelper {
                 yield handle.grantTemporary(stage, remaining + ticks, options);
             }
             case "reset" -> {
-                com.tkisor.nekojs.api.stage.StageDefinition definition = StageDomainOwner.activeStore().definition(stage);
+                StageDefinition definition = StageDomainOwner.activeStore().definition(stage);
                 if (definition == null || !definition.temporary() || definition.defaultTicks() <= 0L
                         || (handle.has(stage) && !handle.isTemporary(stage))) {
                     yield false;

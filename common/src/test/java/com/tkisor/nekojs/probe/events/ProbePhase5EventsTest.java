@@ -9,6 +9,7 @@ import com.tkisor.nekojs.probe.types.TypeAliasRegistry;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
+import java.io.File;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -20,7 +21,7 @@ class ProbePhase5EventsTest {
 
     /** Has one instance method that returns java.io.File (a SYMBOL), so assign_type can retarget it. */
     public static class AssignSample {
-        public java.io.File obtain() { return null; }
+        public File obtain() { return null; }
     }
 
     private final TypeScriptClassRenderer tsRenderer =

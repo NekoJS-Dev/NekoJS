@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import com.tkisor.nekojs.probe.ir.TypeScriptClassRenderer;
 
 import static com.tkisor.nekojs.api.AdapterInputShape.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -113,7 +114,7 @@ class NamedAdapterInputShapeTest {
         assertTrue(failure.getMessage().contains("Package generation failed"), failure.getMessage());
         var aliases = new TypeAliasRegistry();
         var adapters = new AdapterAliasGenerator(aliases);
-        var renderer = new com.tkisor.nekojs.probe.ir.TypeScriptClassRenderer(aliases);
+        var renderer = new TypeScriptClassRenderer(aliases);
         renderer.setClassDeclarations(Map.of(target.fqn, target, imported.fqn, imported, local.fqn, local));
         var index = new IndexFileGenerator(renderer, adapters);
         Set<String> fqns = Set.of(target.fqn, imported.fqn, local.fqn);

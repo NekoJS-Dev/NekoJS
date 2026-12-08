@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
+import java.net.URI;
 
 /**
  * ESM module lifecycle: record creation, linking, evaluation, namespace capture (sync/async),
@@ -90,7 +91,7 @@ public final class EsmModuleLifecycle {
         if (record.evaluation() != null) {
             return record.evaluation();
         }
-        java.net.URI sourceUri = esmRewriter.registerModule(resolved.path(), resolved.id(), prepared);
+        URI sourceUri = esmRewriter.registerModule(resolved.path(), resolved.id(), prepared);
         return captureNamespaceAsync(record, sourceUri);
     }
 
@@ -170,13 +171,13 @@ public final class EsmModuleLifecycle {
         }
     }
 
-    private Value captureNamespaceSync(NekoEsmModuleRecord record, java.net.URI sourceUri) throws IOException {
+    private Value captureNamespaceSync(NekoEsmModuleRecord record, URI sourceUri) throws IOException {
         CompletableFuture<Value> evaluation = new CompletableFuture<>();
         record.beginEvaluation(evaluation, false);
         long rev = revision.apply(record.id());
         String source = "import * as __neko_namespace from " + jsString(sourceUri.toString()) + ";\n"
                 + "globalThis.__nekoScriptModuleLoaderHost.completeEsmNamespace(" + jsString(record.id()) + ", " + rev + ", __neko_namespace);\n";
-        java.net.URI captureUri = virtualModules.register(record.id() + "#namespace-capture:" + sourceUri, source);
+        URI captureUri = virtualModules.register(record.id() + "#namespace-capture:" + sourceUri, source);
         try {
             context.eval(Source.newBuilder("js", source, captureUri.toString())
                     .mimeType("application/javascript+module")
@@ -196,7 +197,7 @@ public final class EsmModuleLifecycle {
         }
     }
 
-    private CompletableFuture<Value> captureNamespaceAsync(NekoEsmModuleRecord record, java.net.URI sourceUri) throws IOException {
+    private CompletableFuture<Value> captureNamespaceAsync(NekoEsmModuleRecord record, URI sourceUri) throws IOException {
         CompletableFuture<Value> evaluation = new CompletableFuture<>();
         record.beginEvaluation(evaluation, true);
         long rev = revision.apply(record.id());
@@ -208,7 +209,7 @@ public final class EsmModuleLifecycle {
                 + "import(" + jsString(sourceUri.toString()) + ")\n"
                 + "  .then(__neko_namespace => globalThis.__nekoScriptModuleLoaderHost.completeEsmNamespace(" + jsString(record.id()) + ", " + rev + ", __neko_namespace))\n"
                 + "  .catch(__neko_error => globalThis.__nekoScriptModuleLoaderHost.failEsmNamespace(" + jsString(record.id()) + ", " + rev + ", __neko_error_text(__neko_error)));\n";
-        java.net.URI captureUri = virtualModules.register(record.id() + "#namespace-capture-async:" + sourceUri, source);
+        URI captureUri = virtualModules.register(record.id() + "#namespace-capture-async:" + sourceUri, source);
         try {
             context.eval(Source.newBuilder("js", source, captureUri.toString()).build());
             return evaluation;

@@ -7,6 +7,8 @@ import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.MethodVisitor;
 
 import java.util.Map;
+import java.lang.reflect.Modifier;
+import org.objectweb.asm.Type;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.objectweb.asm.Opcodes.*;
@@ -58,7 +60,7 @@ class ProbeUnavailableEnumTest {
         var nativeConstant = owner.getDeclaredField(constantName);
         assertEquals(owner, nativeConstant.getDeclaringClass());
         assertTrue(nativeConstant.isEnumConstant());
-        assertTrue(java.lang.reflect.Modifier.isStatic(nativeConstant.getModifiers()));
+        assertTrue(Modifier.isStatic(nativeConstant.getModifiers()));
     }
 
     private static ClassLoader fixtureLoader(boolean resolveSignature) {
@@ -128,7 +130,7 @@ class ProbeUnavailableEnumTest {
         MethodVisitor valueOf = writer.visitMethod(ACC_PUBLIC | ACC_STATIC, "valueOf",
                 "(Ljava/lang/String;)" + ENUM_DESCRIPTOR, null, null);
         valueOf.visitCode();
-        valueOf.visitLdcInsn(org.objectweb.asm.Type.getObjectType(INTERNAL_OWNER));
+        valueOf.visitLdcInsn(Type.getObjectType(INTERNAL_OWNER));
         valueOf.visitVarInsn(ALOAD, 0);
         valueOf.visitMethodInsn(INVOKESTATIC, "java/lang/Enum", "valueOf",
                 "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;", false);

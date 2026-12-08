@@ -31,6 +31,18 @@ import java.nio.file.Path;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.data.Binding;
+import com.tkisor.nekojs.api.data.BindingExposure;
+import com.tkisor.nekojs.api.data.ModuleBinding;
+import com.tkisor.nekojs.api.plugin.IPluginRuntime;
+import com.tkisor.nekojs.core.api.ApiModuleInstaller;
+import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.lang.reflect.Proxy;
+import java.util.List;
+import java.util.concurrent.CompletionException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -98,19 +110,19 @@ class NekoModuleIdentityLifecycleTest {
             assertNotNull(in);
             context.eval("js", new String(in.readAllBytes(), StandardCharsets.UTF_8));
         }
-        var bindings = java.util.List.of(
-                new com.tkisor.nekojs.api.data.ModuleBinding("nekojs", com.tkisor.nekojs.api.data.BindingExposure.Category.STABLE,
-                        com.tkisor.nekojs.api.ScriptType.SERVER, com.tkisor.nekojs.api.data.Binding.of("answer", 42)),
-                new com.tkisor.nekojs.api.data.ModuleBinding("addon", com.tkisor.nekojs.api.data.BindingExposure.Category.VERSION,
-                        com.tkisor.nekojs.api.ScriptType.SERVER, com.tkisor.nekojs.api.data.Binding.of("answer", 7)));
-        var runtime = (com.tkisor.nekojs.api.plugin.IPluginRuntime) java.lang.reflect.Proxy.newProxyInstance(
-                getClass().getClassLoader(), new Class<?>[]{com.tkisor.nekojs.api.plugin.IPluginRuntime.class},
+        var bindings = List.of(
+                new ModuleBinding("nekojs", BindingExposure.Category.STABLE,
+                        ScriptType.SERVER, Binding.of("answer", 42)),
+                new ModuleBinding("addon", BindingExposure.Category.VERSION,
+                        ScriptType.SERVER, Binding.of("answer", 7)));
+        var runtime = (IPluginRuntime) Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[]{IPluginRuntime.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "moduleBindings" -> bindings;
-                    case "moduleEventGroups" -> java.util.List.of();
+                    case "moduleEventGroups" -> List.of();
                     default -> throw new UnsupportedOperationException(method.getName());
                 });
-        com.tkisor.nekojs.core.api.ApiModuleInstaller.install(context, runtime, com.tkisor.nekojs.api.ScriptType.SERVER);
+        ApiModuleInstaller.install(context, runtime, ScriptType.SERVER);
         Path dir = paths.serverScripts().resolve("src");
         Files.writeString(dir.resolve("api.cjs"), "module.exports = require('nekojs/api/stable');");
         Files.writeString(dir.resolve("api.mjs"), "import * as api from 'nekojs/api/stable';\n"
@@ -457,8 +469,8 @@ class NekoModuleIdentityLifecycleTest {
 
         NekoModuleError staged = NekoModulePipelinePrepareTest.assertStaged(
                 failure, NekoModuleError.Stage.LINK, NekoModuleError.OWNER_RESOLUTION_CACHE);
-        com.tkisor.nekojs.core.module.esm.NekoEsmLinkException link =
-                assertInstanceOf(com.tkisor.nekojs.core.module.esm.NekoEsmLinkException.class, staged.getCause());
+        NekoEsmLinkException link =
+                assertInstanceOf(NekoEsmLinkException.class, staged.getCause());
         assertNotNull(link.diagnostic().file(), "link 失败必须携带源文件");
         assertTrue(link.diagnostic().file().toString().replace('\\', '/').endsWith("dup-entry.mjs"),
                 "was: " + link.diagnostic());
@@ -484,8 +496,8 @@ class NekoModuleIdentityLifecycleTest {
     }
 
     private static String stackText(Throwable failure) {
-        java.io.StringWriter writer = new java.io.StringWriter();
-        failure.printStackTrace(new java.io.PrintWriter(writer));
+        StringWriter writer = new StringWriter();
+        failure.printStackTrace(new PrintWriter(writer));
         return writer.toString().replace('\\', '/');
     }
 
@@ -586,9 +598,9 @@ class NekoModuleIdentityLifecycleTest {
         String source = "const child = await import('./map-dynamic-child.mjs'); throw new Error('dynamic-rewrite-boom');\n";
         Files.writeString(entry, source);
 
-        java.util.concurrent.ExecutionException failure = assertThrows(java.util.concurrent.ExecutionException.class,
+        ExecutionException failure = assertThrows(ExecutionException.class,
                 () -> host.loadEntryAsync("./server_scripts/src/map-dynamic-entry.mjs")
-                        .get(10, java.util.concurrent.TimeUnit.SECONDS));
+                        .get(10, TimeUnit.SECONDS));
 
         NekoModuleError staged = NekoModulePipelinePrepareTest.assertStaged(
                 failure, NekoModuleError.Stage.EXECUTE, NekoModuleError.OWNER_EXECUTION);
@@ -648,7 +660,7 @@ class NekoModuleIdentityLifecycleTest {
         Files.writeString(dir.resolve("esm-cjs-child.js"), "const x = 1;\nthrow new Error('child-cjs-boom');\n");
         Files.writeString(dir.resolve("esm-cjs-entry.js"), "import './esm-cjs-child.js';\nconsole.log('unreachable');\n");
 
-        Throwable failure = assertThrows(java.util.concurrent.CompletionException.class,
+        Throwable failure = assertThrows(CompletionException.class,
                 () -> host.loadEntryAsync("./server_scripts/src/esm-cjs-entry.js").join());
 
         NekoModuleError staged = NekoModulePipelinePrepareTest.assertStaged(

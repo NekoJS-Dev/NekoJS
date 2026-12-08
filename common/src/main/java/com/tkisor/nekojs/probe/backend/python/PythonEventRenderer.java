@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.TreeSet;
 
 /**
  * Renders event declarations from {@link EventCatalogEntry} into Python {@code .pyi} files, mirroring the TS
@@ -260,7 +261,7 @@ public final class PythonEventRenderer {
     }
 
     private void importSymbolIfAvailable(ApiTypeRef ref, PythonImports importByName) {
-        Set<String> symbols = new java.util.TreeSet<>();
+        Set<String> symbols = new TreeSet<>();
         ApiTypeRefPyRenderer.collectSymbolFqns(ref, symbols);
         for (String fqn : symbols) if (availableFqns.contains(fqn)) importByName.type(fqn);
     }

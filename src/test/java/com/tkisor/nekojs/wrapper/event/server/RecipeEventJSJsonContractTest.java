@@ -9,6 +9,9 @@ import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
 import java.util.Map;
+import com.google.gson.JsonParser;
+import java.util.Set;
+import org.junit.jupiter.api.Assertions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -59,12 +62,12 @@ class RecipeEventJSJsonContractTest {
     void setJsonRejectsInvalidIdsInsteadOfSilentlyDropping() {
         RecipeEventJS event = event(Map.of());
         // colon form: tryParse yields null -> the event's own IllegalArgumentException
-        IllegalArgumentException rejected = org.junit.jupiter.api.Assertions.assertThrows(
+        IllegalArgumentException rejected = Assertions.assertThrows(
                 IllegalArgumentException.class,
                 () -> event.setJson("bad mod:path!", "{}"));
         assertTrue(rejected.getMessage().contains("Invalid recipe id"), rejected.getMessage());
         // colon-less form: the platform id parser itself rejects the invalid path loudly
-        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+        Assertions.assertThrows(RuntimeException.class,
                 () -> event.setJson("not a valid id!", "{}"));
         assertEquals(0, event.count(), "neither rejection may register a recipe");
     }
@@ -105,7 +108,7 @@ class RecipeEventJSJsonContractTest {
         assertFalse(event.exists(generated), "the generated id must be vacated after rebind");
         assertTrue(event.exists("mymod:machine_a"));
         assertEquals("nekojs:machine", event.getJson("mymod:machine_a") == null ? null
-                : com.google.gson.JsonParser.parseString(event.getJson("mymod:machine_a"))
+                : JsonParser.parseString(event.getJson("mymod:machine_a"))
                         .getAsJsonObject().get("type").getAsString());
     }
 
@@ -155,7 +158,7 @@ class RecipeEventJSJsonContractTest {
         assertEquals(2, event.count());
         assertTrue(event.exists("minecraft:a"));
         assertFalse(event.exists("minecraft:c"));
-        assertEquals(java.util.Set.of("minecraft:a", "nekojs:b"), event.ids());
+        assertEquals(Set.of("minecraft:a", "nekojs:b"), event.ids());
         // get()/all() hand back live JSON of the same backing map the mixin commits
         assertEquals("minecraft:smelting", event.get("minecraft:a").json().get("type").getAsString());
         assertEquals(2, event.all().size());

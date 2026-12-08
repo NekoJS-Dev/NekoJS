@@ -5,6 +5,8 @@ import graal.graalvm.polyglot.Context;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import graal.graalvm.polyglot.PolyglotException;
+import java.util.Iterator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -31,9 +33,9 @@ class FunctionalInterfaceHostAccessTest {
             assertEquals("array", context.eval("js", "calls.iterable(['array'])").asString());
             context.getBindings("js").putMember("api", new CommunityProbeTypes.Api());
             assertEquals("host text", context.eval("js", "api.containerWildcard(value => String(value.get()))").asString());
-            assertThrows(graal.graalvm.polyglot.PolyglotException.class,
+            assertThrows(PolyglotException.class,
                     () -> context.eval("js", "api.containerWildcard(value => value.get().getName())"));
-            assertThrows(graal.graalvm.polyglot.PolyglotException.class,
+            assertThrows(PolyglotException.class,
                     () -> context.eval("js", "calls.iterable(() => calls.hostIterator())"));
         }
     }
@@ -49,8 +51,8 @@ class FunctionalInterfaceHostAccessTest {
             return callback.get().get();
         }
         public String iterable(Iterable<String> input) { return input.iterator().next(); }
-        public java.util.Iterator<String> hostIterator() { return List.of("iterator").iterator(); }
-        public String iteratorSupplier(CommunityProbeTypes.Supplier<java.util.Iterator<String>> callback) {
+        public Iterator<String> hostIterator() { return List.of("iterator").iterator(); }
+        public String iteratorSupplier(CommunityProbeTypes.Supplier<Iterator<String>> callback) {
             return callback.get().next();
         }
     }

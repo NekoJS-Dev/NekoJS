@@ -34,6 +34,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.core.state.GlobalStateStores;
+import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -129,13 +132,13 @@ class ReloadMemoryStabilityTest {
         StubPluginRuntime pluginRuntime = new StubPluginRuntime(recorder);
         NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        NekoModulePipelineCache cache = com.tkisor.nekojs.testfixture.NekoModuleTestFixtures
+        NekoModulePipelineCache cache = NekoModuleTestFixtures
                 .newCache(paths, compilers, config);
         NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths,
                 compilers, pluginRuntime, cache);
         ScriptEnvironmentFactory environmentFactory =
                 new ScriptEnvironmentFactory(ScriptEventBridge.EMPTY, pluginRuntime, sandboxFactory,
-                        new com.tkisor.nekojs.core.state.GlobalStateStores());
+                        new GlobalStateStores());
         ScriptManager manager = new ScriptManager(ScriptType.SERVER, ScriptEventBridge.EMPTY, pluginRuntime,
                 propertyRegistry(), tracker, paths, config, environmentFactory, List.of(), cache);
 
@@ -168,7 +171,7 @@ class ReloadMemoryStabilityTest {
                 "used heap after " + RELOADS + " reloads (" + (last / 1024) + " KB) grew by "
                         + ((last - first) / 1024) + " KB over the first window (" + (first / 1024)
                         + " KB) — sustained per-reload leak; windows="
-                        + java.util.Arrays.toString(java.util.Arrays.stream(windows).map(w -> w / 1024).toArray()));
+                        + Arrays.toString(Arrays.stream(windows).map(w -> w / 1024).toArray()));
         // Extra diagnosis: warn when a middle window already rises over the previous one (no failure, so GC
         // noise does not cause false alarms)
         for (int i = 1; i < windows.length; i++) {

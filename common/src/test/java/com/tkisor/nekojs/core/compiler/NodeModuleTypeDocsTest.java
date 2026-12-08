@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import graal.graalvm.polyglot.Context;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -29,7 +30,7 @@ class NodeModuleTypeDocsTest {
 
     @Test
     void declaredConsoleMethodsExistOnTheRealGraalContext() {
-        try (graal.graalvm.polyglot.Context context = graal.graalvm.polyglot.Context.newBuilder("js")
+        try (Context context = Context.newBuilder("js")
                 .allowHostClassLookup(name -> false).allowCreateProcess(false).allowCreateThread(false).build()) {
             assertTrue(context.eval("js", "['log','info','debug','dir','error','warn','assert','clear',"
                     + "'count','countReset','group','groupCollapsed','groupEnd','time','timeEnd','timeLog']"
@@ -41,7 +42,7 @@ class NodeModuleTypeDocsTest {
     void erasedAssertExportsItsActualCallableAndBooleanHelper() throws Exception {
         String source = readResource("nekojs/node/modules/assert.ts");
         String erased = NekoTypeScriptCompiler.eraseTypescript(Path.of("assert.ts"), source);
-        try (graal.graalvm.polyglot.Context context = graal.graalvm.polyglot.Context.newBuilder("js")
+        try (Context context = Context.newBuilder("js")
                 .allowHostClassLookup(name -> false).allowCreateProcess(false).allowCreateThread(false).build()) {
             context.eval("js", "globalThis.modules = {}; globalThis.__nekoNodeDefine = "
                     + "(ids, value) => ids.forEach(id => modules[id] = value);");

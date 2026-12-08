@@ -63,6 +63,7 @@ import java.io.Reader;
 import java.util.*;
 import java.util.List;
 import java.util.function.Consumer;
+import net.minecraft.network.protocol.game.ClientboundUpdateRecipesPacket;
 
 /** Mixin hooking {@code RecipeManager} reload to apply NekoJS recipe additions, removals, and edits. */
 @Mixin(RecipeManager.class)
@@ -161,7 +162,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
         RecipeManager manager = (RecipeManager) (Object) this;
         manager.finalizeRecipeLoading(server.getWorldData().enabledFeatures());
         if (server.getPlayerList() == null || server.getPlayerList().getPlayers().isEmpty()) return;
-        var packet = new net.minecraft.network.protocol.game.ClientboundUpdateRecipesPacket(
+        var packet = new ClientboundUpdateRecipesPacket(
                 manager.getSynchronizedItemProperties(), manager.getSynchronizedStonecutterRecipes());
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             player.connection.send(packet);
@@ -224,7 +225,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
                 ScriptErrorReporter.recordEventError(ScriptType.SERVER, e);
             } catch (Exception e) {
                 successful[0] = false;
-                com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.SERVER).error("Recipe script execution crashed", e);
+                ScriptTypeEnv.logger(ScriptType.SERVER).error("Recipe script execution crashed", e);
             }
 
             // Keep registry lookup reuse within this decode pass and after the modification hooks.
@@ -243,7 +244,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
             if (!nekojs$runAfterRecipes(eventJS, false)) successful[0] = false;
             nekojs$refreshInlineRecipeStages();
 
-            com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.SERVER).debug("Script execution completed, total recipes: {}", this.recipes.values().size());
+            ScriptTypeEnv.logger(ScriptType.SERVER).debug("Script execution completed, total recipes: {}", this.recipes.values().size());
             nekojs$broadcastReloadStatus(null);
             replaySucceeded = successful[0];
             return replaySucceeded;
@@ -404,7 +405,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
             ScriptErrorReporter.recordEventError(ScriptType.SERVER, e);
         } catch (Exception e) {
             successful = false;
-            com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.SERVER).error("afterRecipes lifecycle phase crashed", e);
+            ScriptTypeEnv.logger(ScriptType.SERVER).error("afterRecipes lifecycle phase crashed", e);
         }
         return successful;
     }

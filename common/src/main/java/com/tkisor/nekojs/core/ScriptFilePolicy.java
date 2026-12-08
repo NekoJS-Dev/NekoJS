@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.Collections;
 
 public final class ScriptFilePolicy {
     private final ScriptCompilerRegistry compilers;
@@ -20,7 +21,7 @@ public final class ScriptFilePolicy {
 
     public ScriptFilePolicy(ScriptCompilerRegistry compilers, Set<String> explicitExtensions) {
         this.compilers = compilers;
-        this.explicitExtensions = java.util.Collections.unmodifiableSet(new LinkedHashSet<>(explicitExtensions));
+        this.explicitExtensions = Collections.unmodifiableSet(new LinkedHashSet<>(explicitExtensions));
     }
 
     public boolean isSupportedScriptFile(Path path) {

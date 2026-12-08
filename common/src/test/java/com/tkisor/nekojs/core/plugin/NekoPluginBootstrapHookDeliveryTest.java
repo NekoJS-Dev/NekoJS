@@ -22,6 +22,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -232,7 +233,7 @@ class NekoPluginBootstrapHookDeliveryTest {
         NekoPluginRuntime runtime = NekoPluginBootstrap.bootstrap(
                 List.of(withoutSuper, withSuper), new ScriptPropertyRegistry.Impl());
         RecipeLifecycleContext dummyContext = new RecipeLifecycleContext() {
-            @Override public java.util.Set<String> ids() { return java.util.Set.of(); }
+            @Override public Set<String> ids() { return Set.of(); }
             @Override public int count() { return 0; }
             @Override public boolean exists(String id) { return false; }
             @Override public String getJson(String id) { return null; }

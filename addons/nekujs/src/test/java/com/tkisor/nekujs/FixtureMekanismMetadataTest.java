@@ -11,6 +11,7 @@ import java.lang.reflect.WildcardType;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.net.URL;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -20,7 +21,7 @@ class FixtureMekanismMetadataTest {
     @Test
     void unchangedHolderSignaturesRetainWildcardAndConcretePayloadMetadata() throws Exception {
         Path jar = Path.of(System.getProperty("nekujs.fixtures.dir"), "Mekanism-1.21.1-10.7.19.85.jar");
-        try (var loader = new URLClassLoader(new java.net.URL[]{jar.toUri().toURL()}, getClass().getClassLoader())) {
+        try (var loader = new URLClassLoader(new URL[]{jar.toUri().toURL()}, getClass().getClassLoader())) {
             Class<?> owner = Class.forName("mekanism.common.registries.MekanismDataComponents", false, loader);
             Class<?> holder = Class.forName("mekanism.common.registration.MekanismDeferredHolder", false, loader);
             assertSame(loader, owner.getClassLoader());

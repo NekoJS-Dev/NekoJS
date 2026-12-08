@@ -8,6 +8,7 @@ import graal.graalvm.polyglot.io.IOAccess;
 import graal.graalvm.polyglot.proxy.*;
 import java.nio.file.*;
 import java.util.*;
+import java.nio.charset.StandardCharsets;
 
 /** Isolated declaration evaluator with no Java lookup, filesystem, process or network access. */
 final class MixinDeclarations implements AutoCloseable {
@@ -73,7 +74,7 @@ final class MixinDeclarations implements AutoCloseable {
         try {
             byte[] bytes = Files.readAllBytes(path);
             sources.put(root.relativize(path).toString().replace((char) 92, (char) 47), bytes);
-            String code = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+            String code = new String(bytes, StandardCharsets.UTF_8);
             if (path.toString().endsWith(".ts")) code = NekoTypeScriptCompiler.eraseTypescript(path, code);
             var ast = new NekoEsmParser(path, code).parse();
             if (ast.topLevelAwait() || !ast.runtimeExpressions().isEmpty() || !ast.exports().isEmpty()) throw MixinPlan.invalid("Declarations allow static imports, not exports, dynamic imports or top-level await");

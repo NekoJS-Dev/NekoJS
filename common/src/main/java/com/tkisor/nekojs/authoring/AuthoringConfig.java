@@ -4,6 +4,9 @@ import com.electronwill.nightconfig.core.file.CommentedFileConfig;
 
 import java.io.IOException;
 import java.nio.file.*;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 
 /** Explicit local authoring configuration. Invalid settings never enable a listener. */
 public record AuthoringConfig(boolean documentation, boolean agents, boolean api, boolean http, boolean mcp, int port,
@@ -56,15 +59,15 @@ public record AuthoringConfig(boolean documentation, boolean agents, boolean api
             return new AuthoringConfig(docs, agents.equals("create-if-missing"), bool(config.getOrElse("api.enabled", true)),
                     bool(config.getOrElse("http.enabled", false)), bool(config.getOrElse("mcp.enabled", false)), number.intValue(),
                     new AuthoringControl.Policy(bool(config.getOrElse("control.commands", false)),
-                            bool(config.getOrElse("control.reload", false)), commandRoots(config.getOrElse("control.command_allowlist", java.util.List.of()))),
+                            bool(config.getOrElse("control.reload", false)), commandRoots(config.getOrElse("control.command_allowlist", List.of()))),
                     output, bool(config.getOrElse("output.editor_agents", false)));
         } catch (RuntimeException e) {
             throw new IOException("[NEKO-1019] Invalid ai.toml; authoring initialization was rejected.", e);
         }
     }
-    private static java.util.Set<String> commandRoots(Object value) {
-        if (!(value instanceof java.util.List<?> values)) throw new IllegalArgumentException("Expected a command root array.");
-        java.util.Set<String> roots = new java.util.LinkedHashSet<>();
+    private static Set<String> commandRoots(Object value) {
+        if (!(value instanceof List<?> values)) throw new IllegalArgumentException("Expected a command root array.");
+        Set<String> roots = new LinkedHashSet<>();
         for (Object entry : values) {
             if (!(entry instanceof String root)) throw new IllegalArgumentException("Expected a command root string.");
             roots.add(root);

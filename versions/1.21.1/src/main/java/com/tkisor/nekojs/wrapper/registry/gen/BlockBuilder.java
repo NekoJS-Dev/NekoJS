@@ -13,6 +13,11 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
+import com.tkisor.nekojs.api.annotation.ScriptNullable;
+import com.tkisor.nekojs.client.ClientBlockRenderTypes;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.material.MapColor;
 
 /**
  * Block builder and the template for the linked three-part registration:
@@ -60,7 +65,7 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
 
     /// [TaggableBuilder]: block tags belong to the BLOCK registry.
     @Override
-    public net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> getTagRegistry() {
+    public ResourceKey<? extends Registry<?>> getTagRegistry() {
         return Registries.BLOCK;
     }
 
@@ -125,17 +130,17 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
     }
 
     /** Render layer, normalized: blank counts as not declared, which build takes the same branch for anyway. */
-    @com.tkisor.nekojs.api.annotation.ScriptNullable
+    @ScriptNullable
     public String getRenderType() {
         return renderType;
     }
 
-    public void setRenderType(@com.tkisor.nekojs.api.annotation.ScriptNullable String renderType) {
+    public void setRenderType(@ScriptNullable String renderType) {
         this.renderType = renderType == null || renderType.isBlank() ? null : renderType;
     }
 
     /** Pre-created BlockItem child builder (wrapped by {@code BuilderSurface} on the script side). */
-    @com.tkisor.nekojs.api.annotation.ScriptNullable
+    @ScriptNullable
     public ItemBuilder getItem() {
         return item;
     }
@@ -146,7 +151,7 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
      * accepts null, which suppresses the item; customization goes through {@code b.item.xxx} or
      * {@link #item(Consumer)}.
      */
-    public void setItem(@com.tkisor.nekojs.api.annotation.ScriptNullable ItemBuilder item) {
+    public void setItem(@ScriptNullable ItemBuilder item) {
         if (itemDefinitionFrozen) throw new IllegalStateException("[NEKO-4035] Block item definition is frozen after collection");
         if (item == this.item) {
             return;
@@ -204,7 +209,7 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
 
         Block block = new Block(props);
         if (renderType != null && !renderType.isBlank() && McPlatformCompat.get().isClientDist()) {
-            com.tkisor.nekojs.client.ClientBlockRenderTypes.apply(block, renderType);
+            ClientBlockRenderTypes.apply(block, renderType);
         }
         return block;
     }
@@ -239,45 +244,45 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
     }
 
     /** Maps a common MapColor name to its constant. Falls back to STONE when nothing matches, keeping the default. */
-    private static net.minecraft.world.level.material.MapColor resolveMapColor(String name) {
-        if (name == null) return net.minecraft.world.level.material.MapColor.STONE;
+    private static MapColor resolveMapColor(String name) {
+        if (name == null) return MapColor.STONE;
         return switch (name.toLowerCase()) {
-            case "none" -> net.minecraft.world.level.material.MapColor.NONE;
-            case "grass" -> net.minecraft.world.level.material.MapColor.GRASS;
-            case "sand" -> net.minecraft.world.level.material.MapColor.SAND;
-            case "wool" -> net.minecraft.world.level.material.MapColor.WOOL;
-            case "fire" -> net.minecraft.world.level.material.MapColor.FIRE;
-            case "ice" -> net.minecraft.world.level.material.MapColor.ICE;
-            case "metal" -> net.minecraft.world.level.material.MapColor.METAL;
-            case "plant" -> net.minecraft.world.level.material.MapColor.PLANT;
-            case "snow" -> net.minecraft.world.level.material.MapColor.SNOW;
-            case "clay" -> net.minecraft.world.level.material.MapColor.CLAY;
-            case "dirt" -> net.minecraft.world.level.material.MapColor.DIRT;
-            case "water" -> net.minecraft.world.level.material.MapColor.WATER;
-            case "wood" -> net.minecraft.world.level.material.MapColor.WOOD;
-            case "quartz" -> net.minecraft.world.level.material.MapColor.QUARTZ;
-            case "gold" -> net.minecraft.world.level.material.MapColor.GOLD;
-            case "diamond" -> net.minecraft.world.level.material.MapColor.DIAMOND;
-            case "lapis" -> net.minecraft.world.level.material.MapColor.LAPIS;
-            case "emerald" -> net.minecraft.world.level.material.MapColor.EMERALD;
-            case "podzol" -> net.minecraft.world.level.material.MapColor.PODZOL;
-            case "nether" -> net.minecraft.world.level.material.MapColor.NETHER;
-            case "orange" -> net.minecraft.world.level.material.MapColor.COLOR_ORANGE;
-            case "magenta" -> net.minecraft.world.level.material.MapColor.COLOR_MAGENTA;
-            case "light_blue" -> net.minecraft.world.level.material.MapColor.COLOR_LIGHT_BLUE;
-            case "yellow" -> net.minecraft.world.level.material.MapColor.COLOR_YELLOW;
-            case "light_green", "lime" -> net.minecraft.world.level.material.MapColor.COLOR_LIGHT_GREEN;
-            case "pink" -> net.minecraft.world.level.material.MapColor.COLOR_PINK;
-            case "gray", "grey" -> net.minecraft.world.level.material.MapColor.COLOR_GRAY;
-            case "light_gray", "light_grey" -> net.minecraft.world.level.material.MapColor.COLOR_LIGHT_GRAY;
-            case "cyan" -> net.minecraft.world.level.material.MapColor.COLOR_CYAN;
-            case "purple" -> net.minecraft.world.level.material.MapColor.COLOR_PURPLE;
-            case "blue" -> net.minecraft.world.level.material.MapColor.COLOR_BLUE;
-            case "brown" -> net.minecraft.world.level.material.MapColor.COLOR_BROWN;
-            case "green" -> net.minecraft.world.level.material.MapColor.COLOR_GREEN;
-            case "red" -> net.minecraft.world.level.material.MapColor.COLOR_RED;
-            case "black" -> net.minecraft.world.level.material.MapColor.COLOR_BLACK;
-            default -> net.minecraft.world.level.material.MapColor.STONE;
+            case "none" -> MapColor.NONE;
+            case "grass" -> MapColor.GRASS;
+            case "sand" -> MapColor.SAND;
+            case "wool" -> MapColor.WOOL;
+            case "fire" -> MapColor.FIRE;
+            case "ice" -> MapColor.ICE;
+            case "metal" -> MapColor.METAL;
+            case "plant" -> MapColor.PLANT;
+            case "snow" -> MapColor.SNOW;
+            case "clay" -> MapColor.CLAY;
+            case "dirt" -> MapColor.DIRT;
+            case "water" -> MapColor.WATER;
+            case "wood" -> MapColor.WOOD;
+            case "quartz" -> MapColor.QUARTZ;
+            case "gold" -> MapColor.GOLD;
+            case "diamond" -> MapColor.DIAMOND;
+            case "lapis" -> MapColor.LAPIS;
+            case "emerald" -> MapColor.EMERALD;
+            case "podzol" -> MapColor.PODZOL;
+            case "nether" -> MapColor.NETHER;
+            case "orange" -> MapColor.COLOR_ORANGE;
+            case "magenta" -> MapColor.COLOR_MAGENTA;
+            case "light_blue" -> MapColor.COLOR_LIGHT_BLUE;
+            case "yellow" -> MapColor.COLOR_YELLOW;
+            case "light_green", "lime" -> MapColor.COLOR_LIGHT_GREEN;
+            case "pink" -> MapColor.COLOR_PINK;
+            case "gray", "grey" -> MapColor.COLOR_GRAY;
+            case "light_gray", "light_grey" -> MapColor.COLOR_LIGHT_GRAY;
+            case "cyan" -> MapColor.COLOR_CYAN;
+            case "purple" -> MapColor.COLOR_PURPLE;
+            case "blue" -> MapColor.COLOR_BLUE;
+            case "brown" -> MapColor.COLOR_BROWN;
+            case "green" -> MapColor.COLOR_GREEN;
+            case "red" -> MapColor.COLOR_RED;
+            case "black" -> MapColor.COLOR_BLACK;
+            default -> MapColor.STONE;
         };
     }
 }

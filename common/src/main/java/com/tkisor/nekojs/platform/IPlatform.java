@@ -7,6 +7,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.net.URI;
+import java.util.function.BiConsumer;
 
 public interface IPlatform {
     boolean isClient();
@@ -59,12 +61,12 @@ public interface IPlatform {
 
     /** Content paths from mods already admitted by the loader; adapters never evaluate scripts. */
     default Map<String, Path> loadedPackRoots() { return Map.of(); }
-    default void visitLoadedPackRoots(java.util.function.BiConsumer<String, Path> visitor) {
+    default void visitLoadedPackRoots(BiConsumer<String, Path> visitor) {
         loadedPackRoots().forEach(visitor);
     }
 
     /** Plan resources from mods already admitted by the native loader; never scans a scripts directory. */
-    default void visitLoadedMixinPlans(java.util.function.BiConsumer<String, java.net.URI> visitor) {}
+    default void visitLoadedMixinPlans(BiConsumer<String, URI> visitor) {}
 
     IModInfo getInfo(String modID);
 

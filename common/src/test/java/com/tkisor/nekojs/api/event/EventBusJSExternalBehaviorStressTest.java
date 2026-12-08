@@ -22,6 +22,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -72,7 +73,7 @@ class EventBusJSExternalBehaviorStressTest {
         }
 
         synchronized Set<Integer> listenerTags() {
-            Set<Integer> tags = new java.util.TreeSet<>();
+            Set<Integer> tags = new TreeSet<>();
             for (Map<Integer, AtomicInteger> perListener : deliveries.values()) {
                 tags.addAll(perListener.keySet());
             }

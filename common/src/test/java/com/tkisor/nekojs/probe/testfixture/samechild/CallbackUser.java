@@ -1,10 +1,12 @@
 package com.tkisor.nekojs.probe.testfixture.samechild;
 
-public class CallbackUser {
-    public com.tkisor.nekojs.probe.testfixture.samebase.Token invokeBase(
-            com.tkisor.nekojs.probe.testfixture.samebase.Callback callback,
-            com.tkisor.nekojs.probe.testfixture.samebase.Token value) { return callback.apply(value); }
+import com.tkisor.nekojs.probe.testfixture.samebase.Token;
 
-    public com.tkisor.nekojs.probe.testfixture.samebase.Token invokeLocal(
-            Callback callback, com.tkisor.nekojs.probe.testfixture.samebase.Token value) { return callback.apply(value); }
+public class CallbackUser {
+    public Token invokeBase(
+            com.tkisor.nekojs.probe.testfixture.samebase.Callback callback,
+            Token value) { return callback.apply(value); }
+
+    public Token invokeLocal(
+            Callback callback, Token value) { return callback.apply(value); }
 }

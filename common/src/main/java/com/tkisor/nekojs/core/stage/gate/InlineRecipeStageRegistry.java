@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
 
 /**
  * Registry of inline recipe stage gates declared during {@code ServerEvents.recipes}
@@ -34,7 +35,7 @@ public final class InlineRecipeStageRegistry {
         return draft == null ? SHARED : draft;
     }
 
-    public static <T> T withDraft(InlineRecipeStageRegistry draft, java.util.function.Supplier<T> action) {
+    public static <T> T withDraft(InlineRecipeStageRegistry draft, Supplier<T> action) {
         InlineRecipeStageRegistry previous = DRAFT.get();
         DRAFT.set(Objects.requireNonNull(draft));
         try {

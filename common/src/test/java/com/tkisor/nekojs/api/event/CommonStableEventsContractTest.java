@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import net.minecraft.nekojstest.NativeToken;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -160,7 +161,7 @@ class CommonStableEventsContractTest {
         List<ModuleEventGroup> wrongPayloads = buildSyntheticModules((groupName, builder) -> {
             if ("ServerEvents".equals(groupName)) {
                 builder.views.put("tickPre", new EventExposure.View(StableClientEvent.class, v -> v));
-                builder.views.put("tickPost", new EventExposure.View(net.minecraft.nekojstest.NativeToken.class, v -> v));
+                builder.views.put("tickPost", new EventExposure.View(NativeToken.class, v -> v));
             }
         }, true);
 

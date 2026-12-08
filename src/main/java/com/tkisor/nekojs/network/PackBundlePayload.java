@@ -9,6 +9,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import java.util.ArrayList;
 import java.util.List;
+import java.nio.charset.StandardCharsets;
 
 /**
  * S2C configuration-phase pack bundle ({@code nekojs:pack_bundle}): {@code [(syncId, scope,
@@ -29,7 +30,7 @@ public record PackBundlePayload(List<PackEntry> packs) implements CustomPacketPa
         }
 
         public String manifestJsonText() {
-            return new String(manifestJson, java.nio.charset.StandardCharsets.UTF_8);
+            return new String(manifestJson, StandardCharsets.UTF_8);
         }
     }
 
@@ -58,7 +59,7 @@ public record PackBundlePayload(List<PackEntry> packs) implements CustomPacketPa
             entries.add(new PackEntry(
                 pack.syncId(),
                 pack.scopeName(),
-                pack.manifestJson().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                pack.manifestJson().getBytes(StandardCharsets.UTF_8),
                 files));
         }
         return new PackBundlePayload(entries);

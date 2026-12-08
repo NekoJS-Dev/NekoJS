@@ -11,6 +11,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.lang.reflect.Array;
 
 /**
  * Script surface of a typed builder: wraps a {@link RegistryObjectBuilder} in a
@@ -213,9 +214,9 @@ public final class BuilderSurface implements ProxyObject {
                     bound[i] = coerce(args[i], params[i], member.name() + " arg" + i);
                 }
                 Class<?> component = params[fixed].getComponentType();
-                Object varargs = java.lang.reflect.Array.newInstance(component, args.length - fixed);
+                Object varargs = Array.newInstance(component, args.length - fixed);
                 for (int i = fixed; i < args.length; i++) {
-                    java.lang.reflect.Array.set(varargs, i - fixed,
+                    Array.set(varargs, i - fixed,
                             coerce(args[i], component, member.name() + " arg" + i));
                 }
                 bound[fixed] = varargs;

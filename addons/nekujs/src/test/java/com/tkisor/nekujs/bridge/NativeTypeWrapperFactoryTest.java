@@ -25,6 +25,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.List;
+import java.util.Map;
+import net.neoforged.fml.loading.LoadingModList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -56,8 +59,8 @@ class NativeTypeWrapperFactoryTest {
 
     @BeforeAll
     static void bootstrapNativeRegistries() {
-        net.neoforged.fml.loading.LoadingModList.of(java.util.List.of(), java.util.List.of(),
-                java.util.List.of(), java.util.List.of(), java.util.Map.of());
+        LoadingModList.of(List.of(), List.of(),
+                List.of(), List.of(), Map.of());
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
     }

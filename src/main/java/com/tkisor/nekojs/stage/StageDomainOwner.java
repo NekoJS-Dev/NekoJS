@@ -53,6 +53,12 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import com.tkisor.nekojs.core.stage.gate.StageRegistryAccess;
+import java.util.IdentityHashMap;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 /**
  * Shared server-side domain owner coordinating stage persistence ({@link StageStore}),
@@ -93,8 +99,8 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
     private @Nullable CandidateRecipeReplay.AcceptedTable acceptedRecipes;
     private @Nullable BootstrapStagePlan bootstrapPlan;
     private @Nullable NekoRuntimeRoot reloadRoot;
-    private final Map<ResourceManager, ResourceAttempt> resourceAttempts = new java.util.IdentityHashMap<>();
-    private final Map<ReloadableServerResources, ResourceAttempt> incomingAttempts = new java.util.IdentityHashMap<>();
+    private final Map<ResourceManager, ResourceAttempt> resourceAttempts = new IdentityHashMap<>();
+    private final Map<ReloadableServerResources, ResourceAttempt> incomingAttempts = new IdentityHashMap<>();
     private final ThreadLocal<IncomingResources> incomingResources = new ThreadLocal<>();
 
     private record IncomingResources(RecipeManager recipes, RegistryAccess registries) {}
@@ -104,12 +110,12 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
     private static final class ResourceAttempt {
         final ResourceManager source;
         final ReloadableServerResources incoming;
-        final java.util.concurrent.Executor apply;
+        final Executor apply;
         final RegistryAccess registries;
         @Nullable PackActivationCoordinator.PreparedReload pending;
         boolean rejected;
 
-        ResourceAttempt(ResourceManager source, ReloadableServerResources incoming, java.util.concurrent.Executor apply,
+        ResourceAttempt(ResourceManager source, ReloadableServerResources incoming, Executor apply,
                         RegistryAccess registries) {
             this.source = source;
             this.incoming = incoming;
@@ -138,14 +144,14 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
     }
 
     public synchronized void trackResourceAttempt(ResourceManager source, ReloadableServerResources incoming,
-                                                  java.util.concurrent.Executor apply, RegistryAccess registries) {
+                                                  Executor apply, RegistryAccess registries) {
         var attempt = new ResourceAttempt(source, incoming, apply, registries);
         this.resourceAttempts.put(source, attempt);
         this.incomingAttempts.put(incoming, attempt);
     }
 
     public void dispatchResourceScripts(ReloadableServerResources incoming,
-            java.util.function.Consumer<PackActivationCoordinator.PreparedReload> dispatch) {
+            Consumer<PackActivationCoordinator.PreparedReload> dispatch) {
         ResourceAttempt attempt;
         synchronized (this) {
             attempt = this.incomingAttempts.get(incoming);
@@ -624,7 +630,7 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
      * Re-merges {@link InlineRecipeStageRegistry#SHARED} into the active gate snapshot and
      * broadcasts the updated viewer gate summary to online players.
      */
-    public void refreshInlineRecipesAndSync(@Nullable MinecraftServer server, List<com.tkisor.nekojs.core.stage.gate.StageRegistryAccess.RecipeDescriptor> descriptors) {
+    public void refreshInlineRecipesAndSync(@Nullable MinecraftServer server, List<StageRegistryAccess.RecipeDescriptor> descriptors) {
         this.registryAccess.bindRecipeDescriptors(descriptors);
         refreshInlineRecipesAndSync(server);
     }
@@ -817,12 +823,12 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
                                                 StageReadView serverView) {
         if (point == null || !dimension.equals(point.dimensionId()) || !snapshot.canEnterRegion(
                 dimension, point.x(), point.y(), point.z(), playerView, serverView)) return false;
-        var pos = net.minecraft.core.BlockPos.containing(point.x(), point.y(), point.z());
+        var pos = BlockPos.containing(point.x(), point.y(), point.z());
         var level = player.level();
         return level.hasChunkAt(pos) && level.isInWorldBounds(pos) && level.getWorldBorder().isWithinBounds(pos)
                 && level.noCollision(player, player.getBoundingBox().move(
                         point.x() - player.getX(), point.y() - player.getY(), point.z() - player.getZ()))
-                && level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), net.minecraft.core.Direction.UP);
+                && level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), Direction.UP);
     }
 
     private static @Nullable LastSafePos findRegionExit(ServerPlayer player, NekoId dimension, @Nullable RegionGate gate,

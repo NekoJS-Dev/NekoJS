@@ -1,5 +1,10 @@
 package com.tkisor.nekojs.api;
 
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
+import java.nio.file.Path;
+import java.util.List;
+
 /**
  * Script types. This contract enum carries only the names and the predicate semantics; the
  * engine-side environment (script directory, logger, log file, script id) lives in
@@ -57,13 +62,13 @@ public enum ScriptType implements ScriptTypePredicate {
         return this == type;
     }
 
-    private static final java.util.List<ScriptType> EXECUTABLE_TYPES = java.util.List.of(STARTUP, SERVER, CLIENT, TEST);
-    private static final java.util.List<ScriptType> AUTO_LOAD_TYPES = java.util.List.of(STARTUP, SERVER, CLIENT);
+    private static final List<ScriptType> EXECUTABLE_TYPES = List.of(STARTUP, SERVER, CLIENT, TEST);
+    private static final List<ScriptType> AUTO_LOAD_TYPES = List.of(STARTUP, SERVER, CLIENT);
 
     /**
      * Returns every script type that must be loaded and executed at runtime.
      */
-    public static java.util.List<ScriptType> all() {
+    public static List<ScriptType> all() {
         return EXECUTABLE_TYPES;
     }
 
@@ -79,8 +84,8 @@ public enum ScriptType implements ScriptTypePredicate {
     /** Resolve a script type from a path segment without consulting platform-owned paths. */
     public static ScriptType fromScriptsDirectoryName(String segment) {
         if (segment == null) return null;
-        java.nio.file.FileSystem fileSystem = java.nio.file.FileSystems.getDefault();
-        java.nio.file.Path candidate = fileSystem.getPath(segment);
+        FileSystem fileSystem = FileSystems.getDefault();
+        Path candidate = fileSystem.getPath(segment);
         for (ScriptType type : EXECUTABLE_TYPES) {
             if (candidate.equals(fileSystem.getPath(type.scriptsDirectoryName()))) {
                 return type;
@@ -89,7 +94,7 @@ public enum ScriptType implements ScriptTypePredicate {
         return null;
     }
 
-    public static java.util.List<ScriptType> autoLoadTypes() {
+    public static List<ScriptType> autoLoadTypes() {
         return AUTO_LOAD_TYPES;
     }
 }

@@ -24,6 +24,13 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Queue;
 import java.util.Set;
+import com.tkisor.nekojs.api.AdapterInputShape;
+import com.tkisor.nekojs.api.ScriptTypeViews;
+import com.tkisor.nekojs.api.catalog.ModuleBindingCatalogEntry;
+import com.tkisor.nekojs.api.catalog.ModuleEventCatalogEntry;
+import com.tkisor.nekojs.core.mixin.MixinCarriers;
+import com.tkisor.nekojs.probe.backend.typescript.MixinHookDeclarations;
+import java.util.stream.Stream;
 
 /**
  * Collects a shared set of classes, split out of {@link ProbeCoordinator}. It walks a light BFS from
@@ -62,13 +69,13 @@ final class ProbeClassCollector {
         Queue<Object[]> queue = new LinkedList<>();
 
         // Seed classes: event types and binding types, at depth 0
-        for (EventCatalogEntry event : java.util.stream.Stream.concat(snapshot.events().stream(),
-                snapshot.moduleEvents().stream().map(com.tkisor.nekojs.api.catalog.ModuleEventCatalogEntry::event)).toList()) {
+        for (EventCatalogEntry event : Stream.concat(snapshot.events().stream(),
+                snapshot.moduleEvents().stream().map(ModuleEventCatalogEntry::event)).toList()) {
             if (event.eventType() != null) queue.add(new Object[]{event.eventType(), 0});
             if (event.dispatchKeyType() != null) queue.add(new Object[]{event.dispatchKeyType(), 0});
         }
-        for (BindingCatalogEntry binding : java.util.stream.Stream.concat(snapshot.bindings().stream(),
-                snapshot.moduleBindings().stream().map(com.tkisor.nekojs.api.catalog.ModuleBindingCatalogEntry::binding)).toList()) {
+        for (BindingCatalogEntry binding : Stream.concat(snapshot.bindings().stream(),
+                snapshot.moduleBindings().stream().map(ModuleBindingCatalogEntry::binding)).toList()) {
             if (binding.javaType() != null) queue.add(new Object[]{binding.javaType(), 0});
             // The extraDocTypes of proxy bindings (the delegate-target MC classes) are seeds too
             for (Class<?> extra : binding.extraDocTypes()) {
@@ -93,8 +100,8 @@ final class ProbeClassCollector {
                     .forEach(imported -> queue.add(new Object[]{imported, 0}));
         }
 
-        for (String name : com.tkisor.nekojs.probe.backend.typescript.MixinHookDeclarations.referencedClasses(
-                com.tkisor.nekojs.core.mixin.MixinCarriers.discover())) {
+        for (String name : MixinHookDeclarations.referencedClasses(
+                MixinCarriers.discover())) {
             try { queue.add(new Object[]{Class.forName(name, false, ProbeClassCollector.class.getClassLoader()), 0}); }
             catch (ClassNotFoundException | LinkageError failure) { warnings.add("Installed mixin hook type unavailable: " + name); }
         }
@@ -176,20 +183,20 @@ final class ProbeClassCollector {
         return false;
     }
 
-    private static void collectShapeToQueue(com.tkisor.nekojs.api.AdapterInputShape shape, Queue<Object[]> queue) {
-        if (shape instanceof com.tkisor.nekojs.api.AdapterInputShape.HostValue host) {
+    private static void collectShapeToQueue(AdapterInputShape shape, Queue<Object[]> queue) {
+        if (shape instanceof AdapterInputShape.HostValue host) {
             queue.add(new Object[]{host.cls(), 0});
-        } else if (shape instanceof com.tkisor.nekojs.api.AdapterInputShape.ArrayOfValue array) {
+        } else if (shape instanceof AdapterInputShape.ArrayOfValue array) {
             collectShapeToQueue(array.element(), queue);
-        } else if (shape instanceof com.tkisor.nekojs.api.AdapterInputShape.UnionValue union) {
+        } else if (shape instanceof AdapterInputShape.UnionValue union) {
             union.members().forEach(member -> collectShapeToQueue(member, queue));
-        } else if (shape instanceof com.tkisor.nekojs.api.AdapterInputShape.ObjectValue object) {
+        } else if (shape instanceof AdapterInputShape.ObjectValue object) {
             object.slots().forEach(slot -> collectShapeToQueue(slot.shape(), queue));
-        } else if (shape instanceof com.tkisor.nekojs.api.AdapterInputShape.TemplateValue template) {
+        } else if (shape instanceof AdapterInputShape.TemplateValue template) {
             collectShapeToQueue(template.hole(), queue);
-        } else if (shape instanceof com.tkisor.nekojs.api.AdapterInputShape.NamedValue named) {
+        } else if (shape instanceof AdapterInputShape.NamedValue named) {
             collectShapeToQueue(named.shape(), queue);
-        } else if (shape instanceof com.tkisor.nekojs.api.AdapterInputShape.CallableValue callable) {
+        } else if (shape instanceof AdapterInputShape.CallableValue callable) {
             callable.parameters().forEach(parameter -> collectShapeToQueue(parameter.shape(), queue));
             collectShapeToQueue(callable.result(), queue);
         }
@@ -205,7 +212,7 @@ final class ProbeClassCollector {
                 // Array dimensions do not add signature edges; scan the actual component at this depth.
                 collectTypeToQueue(cls.getComponentType(), queue, depth, false);
             } else {
-                queue.add(new Object[]{output ? com.tkisor.nekojs.api.ScriptTypeViews.outputClass(cls) : cls, depth});
+                queue.add(new Object[]{output ? ScriptTypeViews.outputClass(cls) : cls, depth});
             }
         } else if (type instanceof ParameterizedType pt) {
             if (pt.getRawType() instanceof Class<?> rawCls) {

@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import com.tkisor.nekojs.core.error.Diagnostics;
 
 /**
  * Builds the shared IR and fires the probe.* override events. This is the package-private
@@ -86,7 +87,7 @@ final class ProbeIrBuilder {
                     String warning = "[NEKO-4029] Probe type reflection failed for " + fqn
                             + "; its shared declaration was omitted (" + cause + ")";
                     warnings.add(warning);
-                    com.tkisor.nekojs.core.error.Diagnostics.report("probe-ir", com.tkisor.nekojs.core.error.Diagnostics.Severity.WARN,
+                    Diagnostics.report("probe-ir", Diagnostics.Severity.WARN,
                             warning, cause);
                 }
             }

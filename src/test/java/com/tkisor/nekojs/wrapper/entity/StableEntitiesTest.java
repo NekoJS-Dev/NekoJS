@@ -26,6 +26,9 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import com.tkisor.nekojs.api.entity.StableEntity;
+import com.tkisor.nekojs.api.event.ModuleEventGroup;
+import sun.misc.Unsafe;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -69,7 +72,7 @@ class StableEntitiesTest {
         var replacement = allocate(ServerPlayer.class);
         replacement.setUUID(uuid);
         assertNotSame(StableEntities.unwrap(server), StableEntities.unwrap(StableEntities.wrap(replacement)));
-        assertThrows(IllegalArgumentException.class, () -> StableEntities.unwrap((com.tkisor.nekojs.api.entity.StableEntity) null));
+        assertThrows(IllegalArgumentException.class, () -> StableEntities.unwrap((StableEntity) null));
     }
 
     @Test
@@ -132,13 +135,13 @@ class StableEntitiesTest {
     @SuppressWarnings("removal")
     private static <T> T allocate(Class<T> type) throws ReflectiveOperationException {
         // Only identity, UUID and type matter here. No level, connection or entity tick is needed.
-        var field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        var field = Unsafe.class.getDeclaredField("theUnsafe");
         field.setAccessible(true);
-        return type.cast(((sun.misc.Unsafe) field.get(null)).allocateInstance(type));
+        return type.cast(((Unsafe) field.get(null)).allocateInstance(type));
     }
 
     private static final class ValueBindings {
-        private static void install(Context context, com.tkisor.nekojs.api.event.ModuleEventGroup publication, List<Object> seen) {
+        private static void install(Context context, ModuleEventGroup publication, List<Object> seen) {
             var bindings = context.getBindings("js");
             bindings.putMember("events", new ModuleEventGroupProxy(context, publication, ScriptType.SERVER));
             bindings.putMember("Native", new BindingValueProxy(context.asValue(new NativeBridgeJS()), NativeBridgeJS.class, false));

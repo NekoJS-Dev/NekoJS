@@ -27,6 +27,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.Collection;
 import java.util.List;
+import net.minecraft.core.Registry;
 
 /// Probe and workspace catalog source for NeoForge nodes.
 public class NeoForgeCatalogPlatformProvider implements NekoCatalogPlatformProvider {
@@ -77,7 +78,7 @@ public class NeoForgeCatalogPlatformProvider implements NekoCatalogPlatformProvi
     /// Returns the tag IDs currently bound to this registry without the `#` prefix.
     /// 26.x uses `getTags()` (1.21.1's `getTagNames()` was removed); returns an empty list when
     /// tags are not yet loaded so Probe falls back to `string`.
-    private static <T> List<String> tagIds(net.minecraft.core.Registry<T> registry) {
+    private static <T> List<String> tagIds(Registry<T> registry) {
 //? if >=26 {
         return registry.getTags()
                 .map(named -> named.key().location().toString())

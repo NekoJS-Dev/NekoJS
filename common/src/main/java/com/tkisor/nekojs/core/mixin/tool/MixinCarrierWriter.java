@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 import java.util.jar.*;
+import java.nio.charset.StandardCharsets;
 
 import static org.objectweb.asm.Opcodes.*;
 
@@ -206,5 +207,5 @@ final class MixinCarrierWriter {
         }
         return target;
     }
-    private static void put(Map<String, byte[]> files, String name, String value) { files.put(name, value.getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+    private static void put(Map<String, byte[]> files, String name, String value) { files.put(name, value.getBytes(StandardCharsets.UTF_8)); }
 }

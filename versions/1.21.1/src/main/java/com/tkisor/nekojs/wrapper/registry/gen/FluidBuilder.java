@@ -17,6 +17,11 @@ import net.neoforged.neoforge.fluids.BaseFlowingFluid;
 import net.neoforged.neoforge.fluids.FluidType;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import java.util.function.Supplier;
+import com.tkisor.nekojs.api.annotation.ScriptNullable;
+import com.tkisor.nekojs.client.ClientBlockRenderTypes;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.material.FlowingFluid;
 
 /**
  * Builds a fluid. One {@code event.fluid(id, cb)} call registers four objects:
@@ -91,7 +96,7 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
 
     /// [TaggableBuilder]: fluid tags belong to the FLUID registry.
     @Override
-    public net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> getTagRegistry() {
+    public ResourceKey<? extends Registry<?>> getTagRegistry() {
         return Registries.FLUID;
     }
 
@@ -109,12 +114,12 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
     // ---- Data properties: explicit setters and JavaBean properties share one write path ----
 
     /** Display name, normalized on write: blank means undeclared, the same branch the build path takes. */
-    @com.tkisor.nekojs.api.annotation.ScriptNullable
+    @ScriptNullable
     public String getDisplayName() {
         return displayName;
     }
 
-    public void setDisplayName(@com.tkisor.nekojs.api.annotation.ScriptNullable String displayName) {
+    public void setDisplayName(@ScriptNullable String displayName) {
         this.displayName = displayName == null || displayName.isBlank() ? null : displayName;
     }
 
@@ -242,7 +247,7 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
     public Fluid build() {
         Fluid source = new BaseFlowingFluid.Source(properties());
         if (McPlatformCompat.get().isClientDist()) {
-            com.tkisor.nekojs.client.ClientBlockRenderTypes.applyFluid(source, "translucent");
+            ClientBlockRenderTypes.applyFluid(source, "translucent");
         }
         return source;
     }
@@ -305,9 +310,9 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
                 .noCollission()
                 .strength(100.0F)
                 .noLootTable();
-        LiquidBlock liquid = new LiquidBlock((net.minecraft.world.level.material.FlowingFluid) get(), props);
+        LiquidBlock liquid = new LiquidBlock((FlowingFluid) get(), props);
         if (McPlatformCompat.get().isClientDist()) {
-            com.tkisor.nekojs.client.ClientBlockRenderTypes.apply(liquid, "translucent");
+            ClientBlockRenderTypes.apply(liquid, "translucent");
         }
         return liquid;
     }

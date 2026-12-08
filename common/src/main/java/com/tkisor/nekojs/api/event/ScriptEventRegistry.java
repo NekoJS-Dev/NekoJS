@@ -8,6 +8,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import graal.graalvm.polyglot.Context;
+import java.util.function.Predicate;
 
 public final class ScriptEventRegistry {
     private static final Map<String, ScriptEventDefinition> DEFINITIONS = new LinkedHashMap<>();
@@ -122,7 +124,7 @@ public final class ScriptEventRegistry {
 
     public static synchronized List<EventBusJS.PendingCommit> preparePendingListeners(
             ScriptType type, List<EventBusJS.PendingListener> pending,
-            java.util.function.Predicate<graal.graalvm.polyglot.Context> replaced) {
+            Predicate<Context> replaced) {
         List<EventBusJS.PendingCommit> commits = new ArrayList<>();
         try {
             for (ScriptEventDefinition definition : DEFINITIONS.values()) {

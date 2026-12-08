@@ -17,6 +17,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -69,9 +72,9 @@ class Ticket39BlockModificationScriptE2ETest {
         return Blocks.STONE.defaultBlockState().getDestroySpeed(null, null);
     }
 
-    private static Set<Integer> lightValuesOf(net.minecraft.world.level.block.Block block) {
+    private static Set<Integer> lightValuesOf(Block block) {
         return block.getStateDefinition().getPossibleStates().stream()
-                .map(net.minecraft.world.level.block.state.BlockState::getLightEmission)
+                .map(BlockState::getLightEmission)
                 .collect(Collectors.toUnmodifiableSet());
     }
 
@@ -109,7 +112,7 @@ class Ticket39BlockModificationScriptE2ETest {
         assertEquals(Set.of(7), lightValuesOf(Blocks.REDSTONE_LAMP));
 
         List<Set<Integer>> seenDuringCandidate = new ArrayList<>();
-        harness.root.registerDomainCollector(new com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector() {
+        harness.root.registerDomainCollector(new CandidateDomainCollector() {
             @Override public String domain() { return "e2e-block-probe"; }
             @Override public ScriptType scriptType() { return ScriptType.SERVER; }
             @Override public void collect(Handle handle) {

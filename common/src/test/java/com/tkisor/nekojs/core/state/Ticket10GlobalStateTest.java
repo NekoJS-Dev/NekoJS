@@ -38,6 +38,15 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
+import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
+import com.tkisor.nekojs.api.event.EventGroup;
+import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
+import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
+import com.tkisor.nekojs.api.surface.ApiRuntimeView;
+import com.tkisor.nekojs.api.surface.ApiSymbolId;
+import com.tkisor.nekojs.api.surface.EnvironmentKey;
+import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -195,21 +204,21 @@ class Ticket10GlobalStateTest {
                     "State", Binding.of("State", state));
         }
 
-        @Override public Map<String, com.tkisor.nekojs.api.event.EventGroup> eventGroups() { return Map.of(); }
+        @Override public Map<String, EventGroup> eventGroups() { return Map.of(); }
         @Override public List<JSTypeAdapter<?>> adapters() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry> typeDocs() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
+        @Override public List<TypeDocCatalogEntry> typeDocs() { return List.of(); }
+        @Override public List<ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
         @Override public Map<String, String> nodeModules() { return Map.of(); }
-        @Override public Map<String, com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
-        @Override public void beforeRecipeLoading(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
-        @Override public void afterRecipes(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
+        @Override public Map<String, RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
+        @Override public void beforeRecipeLoading(RecipeLifecycleContext context) {}
+        @Override public void afterRecipes(RecipeLifecycleContext context) {}
         @Override public void fireInit() {}
         @Override public void fireInitStartup() {}
         @Override public void fireAfterInit() {}
         @Override public void fireBeforeScriptsLoaded(ScriptType type) {}
         @Override public void fireAfterScriptsLoaded(ScriptType type) {}
-        @Override public com.tkisor.nekojs.api.surface.ApiRuntimeView apiRuntime(com.tkisor.nekojs.api.surface.EnvironmentKey environment) { return null; }
-        @Override public Object managedApiImplementation(com.tkisor.nekojs.api.surface.ApiSymbolId globalId) { return null; }
+        @Override public ApiRuntimeView apiRuntime(EnvironmentKey environment) { return null; }
+        @Override public Object managedApiImplementation(ApiSymbolId globalId) { return null; }
     }
 
     /** Wires up managers for several script types: one root state domain plus a real Graal
@@ -228,7 +237,7 @@ class Ticket10GlobalStateTest {
             DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
             NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
             ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-            NekoModulePipelineCache cache = com.tkisor.nekojs.testfixture.NekoModuleTestFixtures
+            NekoModulePipelineCache cache = NekoModuleTestFixtures
                     .newCache(paths, compilers, config);
             NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(
                     core, paths, compilers, pluginRuntime, cache);
@@ -576,7 +585,7 @@ class Ticket10GlobalStateTest {
         DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
         NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        NekoModulePipelineCache cache = com.tkisor.nekojs.testfixture.NekoModuleTestFixtures
+        NekoModulePipelineCache cache = NekoModuleTestFixtures
                 .newCache(paths, compilers, config);
         NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(
                 core, paths, compilers, pluginRuntime, cache);
@@ -643,7 +652,7 @@ class Ticket10GlobalStateTest {
             DefaultErrorTracker tracker2 = new DefaultErrorTracker(paths, config);
             NekoCoreContext core2 = new NekoCoreContext(engine2, config, new ClassFilter(config), tracker2);
             ScriptCompilerRegistry compilers2 = ScriptCompilerRegistry.createRuntimeRegistry();
-            NekoModulePipelineCache cache2 = com.tkisor.nekojs.testfixture.NekoModuleTestFixtures
+            NekoModulePipelineCache cache2 = NekoModuleTestFixtures
                     .newCache(paths, compilers2, config);
             NekoRuntimeRoot root2 = new NekoRuntimeRoot(core2, pluginRuntime, ScriptEventBridge.EMPTY,
                     newPropertyRegistry(), new NekoSandboxFactory(core2, paths,

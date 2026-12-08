@@ -5,6 +5,7 @@ import graal.graalvm.polyglot.HostAccess;
 import graal.graalvm.polyglot.Source;
 import graal.graalvm.polyglot.Value;
 import graal.graalvm.polyglot.io.IOAccess;
+import java.io.IOException;
 
 final class CompilerExecutionAssertions {
     private static final String AUTOMATIC_RUNTIME_IMPORT =
@@ -23,7 +24,7 @@ final class CompilerExecutionAssertions {
     static void parseModule(String code) {
         try (Context context = restrictedContext()) {
             context.parse(Source.newBuilder("js", code, "corpus.mjs").build());
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
             throw new IllegalStateException("failed to build module source", e);
         }
     }

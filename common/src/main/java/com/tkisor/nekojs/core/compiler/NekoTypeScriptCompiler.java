@@ -3,6 +3,9 @@ package com.tkisor.nekojs.core.compiler;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.ArrayDeque;
+import java.util.HashMap;
+import java.util.Map;
 
 /** Two-pass TypeScript-to-JavaScript type-erasure compiler that preserves line/column mappings via source maps. */
 public final class NekoTypeScriptCompiler {
@@ -46,7 +49,7 @@ public final class NekoTypeScriptCompiler {
         private final int length;
         private final List<ClassBodyRange> classBodies = new ArrayList<>();
         private final List<BraceRange> braceRanges = new ArrayList<>();
-        private final java.util.Map<Integer, Integer> parenOpens = new java.util.HashMap<>();
+        private final Map<Integer, Integer> parenOpens = new HashMap<>();
         /** Pre-scan: The ':' at this offset is a switch case/default or label colon (must be rejected by typeAnnotationAt). */
         private final boolean[] caseOrLabelColon;
         /** Pre-scan: The offset is within an import/export value alias clause (named {...} or * as X), where 'as' is a native JS alias. */
@@ -2260,7 +2263,7 @@ public final class NekoTypeScriptCompiler {
         private void scanBraceRanges() {
             int[] opens = new int[16];
             int size = 0;
-            java.util.ArrayDeque<Integer> parentheses = new java.util.ArrayDeque<>();
+            ArrayDeque<Integer> parentheses = new ArrayDeque<>();
             int i = 0;
             while (i < length) {
                 char c = source.charAt(i);

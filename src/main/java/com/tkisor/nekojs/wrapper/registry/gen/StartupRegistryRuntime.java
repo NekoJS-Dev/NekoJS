@@ -21,6 +21,9 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.material.Fluid;
+import com.tkisor.nekojs.core.registry.ItemAssetDefinition;
+import java.util.LinkedHashSet;
+import java.util.TreeMap;
 
 /**
  * Registry runtime for startup. STARTUP scripts declare registrations through
@@ -86,10 +89,10 @@ public final class StartupRegistryRuntime {
     private final Set<ResourceKey<? extends Registry<?>>> passed = new HashSet<>();
     private final String node;
     private boolean collected;
-    private final Map<String, com.tkisor.nekojs.core.registry.ItemAssetDefinition> itemAssets = new java.util.TreeMap<>();
+    private final Map<String, ItemAssetDefinition> itemAssets = new TreeMap<>();
 
     /** Boot-owned immutable resource declarations survive ordinary script generations. */
-    public List<com.tkisor.nekojs.core.registry.ItemAssetDefinition> itemAssetDefinitions() {
+    public List<ItemAssetDefinition> itemAssetDefinitions() {
         return List.copyOf(itemAssets.values());
     }
 
@@ -187,7 +190,7 @@ public final class StartupRegistryRuntime {
 
     private void registerWithAssets(RegistrySink sink, ResourceKey<? extends Registry<?>> registry,
                                     Identifier id, Supplier<?> supplier,
-                                    com.tkisor.nekojs.core.registry.ItemAssetDefinition assets) {
+                                    ItemAssetDefinition assets) {
         Supplier<?> validated = validatedSupplier(id, registry, supplier);
         // A delayed supplier may run after the sink returns, so both stages must succeed.
         class Receipt implements Supplier<Object> {
@@ -313,7 +316,7 @@ public final class StartupRegistryRuntime {
      * at a time, so draining does not change the structure being walked.
      */
     public Set<ResourceKey<? extends Registry<?>>> snapshotUndrainedRegistries() {
-        Set<ResourceKey<? extends Registry<?>>> keys = new java.util.LinkedHashSet<>();
+        Set<ResourceKey<? extends Registry<?>>> keys = new LinkedHashSet<>();
         keys.addAll(repository.undrained().keySet());
         keys.addAll(repository.undeliveredAdditional().keySet());
         return keys;

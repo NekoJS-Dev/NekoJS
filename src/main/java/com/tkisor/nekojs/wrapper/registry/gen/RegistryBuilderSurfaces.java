@@ -13,6 +13,18 @@ import java.util.List;
 
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
+import com.tkisor.nekojs.api.annotation.HideFromJS;
+import com.tkisor.nekojs.api.annotation.ScriptNullable;
+import com.tkisor.nekojs.wrapper.registry.FoodBuilderJS;
+import java.lang.reflect.ParameterizedType;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
+import net.minecraft.resources.Identifier;
 
 /**
  * Derives the contract entries for typed builders. The builder classes registered in the
@@ -35,16 +47,16 @@ public final class RegistryBuilderSurfaces {
         List<RegistryBuilderSurfaceEntry> entries = new ArrayList<>();
         var classes = types.builderClasses().values().stream().flatMap(named -> named.values().stream())
                 .distinct().sorted(Comparator.comparing(Class::getName)).toList();
-        var names = new java.util.HashMap<Class<?>, String>();
-        var used = new java.util.HashSet<String>();
+        var names = new HashMap<Class<?>, String>();
+        var used = new HashSet<String>();
         classes.forEach(type -> used.add(type.getSimpleName()));
         used.add("FoodBuilder");
         for (var type : classes) {
             String name = type.getSimpleName();
             if (name.equals("FoodBuilder") || classes.stream().anyMatch(other -> other != type
                     && other.getSimpleName().equals(type.getSimpleName()))) {
-                name = "RegistryBuilder_" + java.util.HexFormat.of().formatHex(
-                        type.getName().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                name = "RegistryBuilder_" + HexFormat.of().formatHex(
+                        type.getName().getBytes(StandardCharsets.UTF_8));
                 while (!used.add(name)) name += "_";
             }
             names.put(type, name);
@@ -68,7 +80,7 @@ public final class RegistryBuilderSurfaces {
     public static void register(TypeDocsRegister registry, RegistryInfosPoint.RegistryInfos infos,
                                 RegistryTypesPoint.RegistryTypes types) {
         var startupKeys = infos.startupRegistries().stream().map(key -> key.identifier().toString())
-                .collect(java.util.stream.Collectors.toSet());
+                .collect(Collectors.toSet());
         List<RegistryBuilderSurfaceEntry> entries = derive(types).stream()
                 .filter(entry -> startupKeys.contains(entry.registryKey()))
                 .toList();
@@ -84,7 +96,7 @@ public final class RegistryBuilderSurfaces {
 
     private static RegistryBuilderSurfaceEntry entryOf(
             ResourceKey<? extends Registry<?>> registryKey, String typeName,
-            Class<? extends RegistryObjectBuilder<?>> builderClass, java.util.Map<Class<?>, String> exportedNames, String sugarName) {
+            Class<? extends RegistryObjectBuilder<?>> builderClass, Map<Class<?>, String> exportedNames, String sugarName) {
         RegistryBuilderContract contract = RegistryBuilderContract.of(builderClass);
         List<RegistryBuilderSurfaceEntry.Member> members = new ArrayList<>();
         for (RegistryBuilderContract.Member member : contract.members()) {
@@ -119,16 +131,16 @@ public final class RegistryBuilderSurfaces {
     private static List<RegistryBuilderSurfaceEntry> nestedBuilders(Class<?> builderClass) {
         boolean hasFoodCallback = Arrays.stream(builderClass.getMethods())
                 .flatMap(method -> Arrays.stream(method.getGenericParameterTypes()))
-                .anyMatch(parameter -> parameter instanceof java.lang.reflect.ParameterizedType callback
-                        && callback.getRawType() == java.util.function.Consumer.class
-                        && callback.getActualTypeArguments()[0] == com.tkisor.nekojs.wrapper.registry.FoodBuilderJS.class);
+                .anyMatch(parameter -> parameter instanceof ParameterizedType callback
+                        && callback.getRawType() == Consumer.class
+                        && callback.getActualTypeArguments()[0] == FoodBuilderJS.class);
         if (!hasFoodCallback) {
             return List.of();
         }
-        Class<?> food = com.tkisor.nekojs.wrapper.registry.FoodBuilderJS.class;
+        Class<?> food = FoodBuilderJS.class;
         var members = Arrays.stream(food.getMethods())
                 .filter(method -> method.getDeclaringClass() == food
-                        && !method.isAnnotationPresent(com.tkisor.nekojs.api.annotation.HideFromJS.class))
+                        && !method.isAnnotationPresent(HideFromJS.class))
                 .sorted(Comparator.comparing(Method::getName).thenComparing(Method::toGenericString))
                 .map(method -> new RegistryBuilderSurfaceEntry.Member(method.getName(),
                         RegistryBuilderSurfaceEntry.MemberKind.METHOD, tsSignature(method), pySignature(method)))
@@ -176,12 +188,12 @@ public final class RegistryBuilderSurfaces {
 
     private static String tsParamShape(Parameter param) {
         Class<?> type = param.getType();
-        if (type == net.minecraft.resources.Identifier.class) {
+        if (type == Identifier.class) {
             return ": string";
         }
-        if (java.util.function.Consumer.class.isAssignableFrom(type)) {
-            if (param.getParameterizedType() instanceof java.lang.reflect.ParameterizedType callback
-                    && callback.getActualTypeArguments()[0] == com.tkisor.nekojs.wrapper.registry.FoodBuilderJS.class) {
+        if (Consumer.class.isAssignableFrom(type)) {
+            if (param.getParameterizedType() instanceof ParameterizedType callback
+                    && callback.getActualTypeArguments()[0] == FoodBuilderJS.class) {
                 return ": (build: FoodBuilder) => void";
             }
             return ": (b: any) => void";
@@ -190,7 +202,7 @@ public final class RegistryBuilderSurfaces {
             return ": " + RegistryBuilderContract.tsTypeOf(type.getComponentType()) + "[]";
         }
         return ": " + RegistryBuilderContract.tsTypeOf(param.getParameterizedType())
-                + (param.isAnnotationPresent(com.tkisor.nekojs.api.annotation.ScriptNullable.class) ? " | null" : "");
+                + (param.isAnnotationPresent(ScriptNullable.class) ? " | null" : "");
     }
 
     /** Renders the Python signature from the same reflected overload as TypeScript. */
@@ -215,12 +227,12 @@ public final class RegistryBuilderSurfaces {
 
     private static String pyParamShape(Parameter param) {
         Class<?> type = param.getType();
-        if (type == net.minecraft.resources.Identifier.class) {
+        if (type == Identifier.class) {
             return ": str";
         }
-        if (java.util.function.Consumer.class.isAssignableFrom(type)) {
-            if (param.getParameterizedType() instanceof java.lang.reflect.ParameterizedType callback
-                    && callback.getActualTypeArguments()[0] == com.tkisor.nekojs.wrapper.registry.FoodBuilderJS.class) {
+        if (Consumer.class.isAssignableFrom(type)) {
+            if (param.getParameterizedType() instanceof ParameterizedType callback
+                    && callback.getActualTypeArguments()[0] == FoodBuilderJS.class) {
                 return ": Callable[[FoodBuilder], None]";
             }
             return ": Callable[[Any], None]";
@@ -229,7 +241,7 @@ public final class RegistryBuilderSurfaces {
             return ": list[" + RegistryBuilderContract.pyTypeOf(type.getComponentType()) + "]";
         }
         return ": " + RegistryBuilderContract.pyTypeOf(param.getParameterizedType())
-                + (param.isAnnotationPresent(com.tkisor.nekojs.api.annotation.ScriptNullable.class) ? " | None" : "");
+                + (param.isAnnotationPresent(ScriptNullable.class) ? " | None" : "");
     }
 
     private static String paramName(Parameter param, int index) {

@@ -46,7 +46,7 @@ public final class FabricItemEventBindings {
     private FabricItemEventBindings() {}
 
     /** Hook entry for {@code ServerGamePacketListenerMixin}: called when the server handles a UseItem packet. */
-    public static boolean postRightClicked(ServerPlayer player, net.minecraft.world.InteractionHand hand) {
+    public static boolean postRightClicked(ServerPlayer player, InteractionHand hand) {
         if (!RIGHT_CLICKED.hasListeners() || !ServerLevelEventThread.isCurrent(player.level())) {
             return false;
         }

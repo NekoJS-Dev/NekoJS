@@ -5,6 +5,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.lang.invoke.VarHandle;
+import javax.security.auth.Subject;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MixinDeclarationDeclarationsTest {
@@ -89,8 +91,8 @@ class MixinDeclarationDeclarationsTest {
         var warnings = new ArrayList<String>();
         String text = MixinDeclarationDeclarations.render(List.of(
                 String.class,
-                java.lang.invoke.VarHandle.AccessMode.class,
-                javax.security.auth.Subject.class,
+                VarHandle.AccessMode.class,
+                Subject.class,
                 Target.class), warnings);
         assertTrue(warnings.isEmpty(), warnings::toString);
         assertTrue(text.contains('"' + Target.class.getName() + '"'), text);

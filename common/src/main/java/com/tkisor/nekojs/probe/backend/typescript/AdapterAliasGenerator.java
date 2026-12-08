@@ -15,6 +15,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import com.tkisor.nekojs.probe.types.TypeScriptTypeExpressions;
+import java.util.Collections;
+import java.util.Objects;
 
 /**
  * Generates input aliases from adapter declarations.
@@ -110,7 +113,7 @@ public final class AdapterAliasGenerator {
      * output, so the set is copied in insertion order.
      */
     public Set<String> hostImports() {
-        return java.util.Collections.unmodifiableSet(new LinkedHashSet<>(hostImports));
+        return Collections.unmodifiableSet(new LinkedHashSet<>(hostImports));
     }
 
     public boolean hasAlias(String fqn) {
@@ -236,7 +239,7 @@ public final class AdapterAliasGenerator {
         Set<String> registries = new LinkedHashSet<>();
         ShapeContext context = new ShapeContext(null, null, "", new LinkedHashSet<>(), registries, references, input, null);
         String type = new AdapterAliasGenerator(aliases).render(shape, context, true);
-        return new RenderedShape(type, java.util.Collections.unmodifiableSet(references), !registries.isEmpty());
+        return new RenderedShape(type, Collections.unmodifiableSet(references), !registries.isEmpty());
     }
 
     public record RenderedShape(String type, Set<String> referenceFqns, boolean usesRegistry) {}
@@ -261,7 +264,7 @@ public final class AdapterAliasGenerator {
             case AdapterInputShape.LiteralValue v -> "\"" + v.text().replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
             case AdapterInputShape.NumberValue v -> "number";
             case AdapterInputShape.BooleanValue v -> "boolean";
-            case AdapterInputShape.SelfValue v -> java.util.Objects.requireNonNull(
+            case AdapterInputShape.SelfValue v -> Objects.requireNonNull(
                     nested ? context.inputSelf() : context.hostSelf(),
                     "NEKO-4063: Self input shape requires an adapter target");
             case AdapterInputShape.HostValue v -> {
@@ -277,11 +280,11 @@ public final class AdapterAliasGenerator {
                 if (hostAlias != null) yield hostAlias;
                 String host = aliasRegistry.reference(hostCls.getName(), "$" + tsClassName(hostCls));
                 int arity = TypeReflector.typeParametersOf(hostCls).size();
-                yield arity == 0 ? host : host + "<" + String.join(", ", java.util.Collections.nCopies(arity, "any")) + ">";
+                yield arity == 0 ? host : host + "<" + String.join(", ", Collections.nCopies(arity, "any")) + ">";
             }
             case AdapterInputShape.ArrayOfValue v -> {
                 String element = render(v.element(), context, true);
-                yield com.tkisor.nekojs.probe.types.TypeScriptTypeExpressions.arrayOf(element);
+                yield TypeScriptTypeExpressions.arrayOf(element);
             }
             case AdapterInputShape.ObjectValue v ->
                     renderObject(v.slots(), context);

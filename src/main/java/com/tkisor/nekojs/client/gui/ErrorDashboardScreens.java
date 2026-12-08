@@ -8,6 +8,7 @@ import com.tkisor.nekojs.platform.compat.McClientCompat;
 
 import java.util.List;
 import java.util.function.Supplier;
+import java.util.Objects;
 
 /** Client composition entry for the bundled dashboard and its native failure fallback. */
 public final class ErrorDashboardScreens {
@@ -16,8 +17,8 @@ public final class ErrorDashboardScreens {
     private ErrorDashboardScreens() { }
 
     public static void install(Supplier<BuiltinUiRuntime.Session> factory, McClientCompat.Impl screens) {
-        sessions = java.util.Objects.requireNonNull(factory);
-        screenHost = java.util.Objects.requireNonNull(screens);
+        sessions = Objects.requireNonNull(factory);
+        screenHost = Objects.requireNonNull(screens);
     }
 
     public static void showOrUpdate(List<ErrorSummaryDTO> errors, boolean openIfMissing) {

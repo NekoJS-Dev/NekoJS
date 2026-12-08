@@ -32,6 +32,30 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import com.google.gson.Gson;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.platform.Window;
+import com.mojang.blaze3d.platform.cursor.CursorType;
+import com.tkisor.nekojs.TestGameDirs;
+import com.tkisor.nekojs.client.gui.ErrorDashboardScreens;
+import com.tkisor.nekojs.core.compiler.NekoTypeScriptCompiler;
+import com.tkisor.nekojs.platform.IModInfo;
+import com.tkisor.nekojs.platform.IPlatform;
+import com.tkisor.nekojs.platform.Platform;
+import com.tkisor.nekojs.platform.compat.McClientCompat;
+import java.lang.reflect.Modifier;
+import java.nio.file.Path;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.components.toasts.SystemToast;
+import net.minecraft.client.gui.narration.NarratedElementType;
+import net.minecraft.client.gui.narration.ScreenNarrationCollector;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.ReloadableResourceManager;
+import org.joml.Vector2f;
 
 final class NativeUiScreenFixture implements AutoCloseable {
     final Context context = Context.newBuilder("js").allowAllAccess(true).build();
@@ -41,11 +65,11 @@ final class NativeUiScreenFixture implements AutoCloseable {
     final MemoryResources resources = new MemoryResources();
     private final Field clientField;
     private final Minecraft previous;
-    com.tkisor.nekojs.platform.compat.McClientCompat.Impl dashboardScreens;
+    McClientCompat.Impl dashboardScreens;
     private Object previousSessionFactory;
     private Object previousScreenHost;
-    private final java.util.Queue<Runnable> clientTasks = new java.util.concurrent.ConcurrentLinkedQueue<>();
-    private net.minecraft.client.gui.screens.Screen currentScreen;
+    private final Queue<Runnable> clientTasks = new ConcurrentLinkedQueue<>();
+    private Screen currentScreen;
     private Object handle;
 
     NativeUiScreenFixture() throws Exception {
@@ -58,7 +82,7 @@ final class NativeUiScreenFixture implements AutoCloseable {
         lineHeight.setAccessible(true);
         lineHeight.set(font, 9);
         setField(minecraft, "font", font);
-        setField(minecraft, "gui", allocate(net.minecraft.client.gui.Gui.class));
+        setField(minecraft, "gui", allocate(Gui.class));
         adapter = allocate(JsxHostAdapter.class);
         setField(adapter, "minecraft", minecraft);
         setField(adapter, "ownerThread", Thread.currentThread());
@@ -87,7 +111,7 @@ final class NativeUiScreenFixture implements AutoCloseable {
         setField(screen, "adapter", adapter);
         setScreenField("minecraft", minecraft);
         setScreenField("title", Component.literal("Fixture screen"));
-        setScreenField("narrationState", new net.minecraft.client.gui.narration.ScreenNarrationCollector());
+        setScreenField("narrationState", new ScreenNarrationCollector());
         setScreenField("narratables", new ArrayList<>());
         setField(adapter, "screen", screen);
         globals.registerUiRoot(adapter);
@@ -95,14 +119,14 @@ final class NativeUiScreenFixture implements AutoCloseable {
     }
 
     List<String> narrate() {
-        var collector = new net.minecraft.client.gui.narration.ScreenNarrationCollector();
-        collector.update(output -> output.add(net.minecraft.client.gui.narration.NarratedElementType.TITLE,
+        var collector = new ScreenNarrationCollector();
+        collector.update(output -> output.add(NarratedElementType.TITLE,
                 screen.getNarrationMessage()));
         return List.of(collector.collectNarrationText(true));
     }
 
     private void setScreenField(String name, Object value) throws Exception {
-        Field field = net.minecraft.client.gui.screens.Screen.class.getDeclaredField(name);
+        Field field = Screen.class.getDeclaredField(name);
         field.setAccessible(true);
         field.set(screen, value);
     }
@@ -111,8 +135,8 @@ final class NativeUiScreenFixture implements AutoCloseable {
         try (var input = getClass().getResourceAsStream("/nekojs/node/modules/jsx-runtime.ts")) {
             if (input == null) throw new IllegalStateException("Canonical UI runtime is absent");
             String source = new String(input.readAllBytes(), StandardCharsets.UTF_8);
-            String runtime = com.tkisor.nekojs.core.compiler.NekoTypeScriptCompiler.eraseTypescript(
-                    java.nio.file.Path.of("jsx-runtime.ts"), source);
+            String runtime = NekoTypeScriptCompiler.eraseTypescript(
+                    Path.of("jsx-runtime.ts"), source);
             context.eval("js", "globalThis.__nekoNodeDefine = (ids, exports) => { globalThis.UI = exports.UI }");
             context.eval("js", runtime);
             context.getBindings("js").putMember("host", adapter);
@@ -127,7 +151,7 @@ final class NativeUiScreenFixture implements AutoCloseable {
         Map<String, Object> viewport = Map.of("width", 100, "height", 100, "contentWidth", 100,
                 "contentHeight", 100, "profile", 1, "designScale", 1,
                 "safeArea", Map.of("left", 0, "top", 0, "right", 0, "bottom", 0));
-        String snapshot = new com.google.gson.Gson().toJson(Map.of("rootId", "text-test", "viewport", viewport,
+        String snapshot = new Gson().toJson(Map.of("rootId", "text-test", "viewport", viewport,
                 "nodes", List.of(node), "diagnostics", List.of()));
         adapter.layout(null, null, context.eval("js", "(" + snapshot + ")"));
         JsxHostAdapter.JsxHostTransaction transaction = adapter.begin();
@@ -156,19 +180,19 @@ final class NativeUiScreenFixture implements AutoCloseable {
 
     void prepareBuiltinHost() throws Exception {
         setField(Minecraft.getInstance(), "resourceManager",
-                new net.minecraft.server.packs.resources.ReloadableResourceManager(net.minecraft.server.packs.PackType.CLIENT_RESOURCES));
+                new ReloadableResourceManager(PackType.CLIENT_RESOURCES));
     }
 
     void installDashboardScreens() throws Exception {
-        try { com.tkisor.nekojs.platform.Platform.instance(); }
+        try { Platform.instance(); }
         catch (IllegalStateException missing) {
-            com.tkisor.nekojs.platform.Platform.init(new com.tkisor.nekojs.platform.IPlatform() {
+            Platform.init(new IPlatform() {
                 public boolean isClient() { return false; }
                 public boolean isDevelopment() { return true; }
                 public String getMcVersion() { return "test"; }
-                public java.nio.file.Path getGameDir() { return com.tkisor.nekojs.TestGameDirs.unique("native-dashboard"); }
-                public Map<String, com.tkisor.nekojs.platform.IModInfo> getMods() { return Map.of(); }
-                public com.tkisor.nekojs.platform.IModInfo getInfo(String id) { return null; }
+                public Path getGameDir() { return TestGameDirs.unique("native-dashboard"); }
+                public Map<String, IModInfo> getMods() { return Map.of(); }
+                public IModInfo getInfo(String id) { return null; }
                 public String getLoaderId() { return "test"; }
                 public String getLoaderVersion() { return "0"; }
             });
@@ -176,30 +200,30 @@ final class NativeUiScreenFixture implements AutoCloseable {
         prepareBuiltinHost();
         for (Class<?> type = Minecraft.class; type != null; type = type.getSuperclass()) {
             for (Field field : type.getDeclaredFields()) {
-                if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+                if (Modifier.isStatic(field.getModifiers())) continue;
                 field.setAccessible(true);
                 if (field.getType() == Thread.class) field.set(Minecraft.getInstance(), Thread.currentThread());
-                if (type.getName().contains("BlockableEventLoop") && java.util.Queue.class.isAssignableFrom(field.getType())) {
+                if (type.getName().contains("BlockableEventLoop") && Queue.class.isAssignableFrom(field.getType())) {
                     field.set(Minecraft.getInstance(), clientTasks);
                 }
             }
         }
         for (String name : List.of("sessions", "screenHost")) {
-            var field = com.tkisor.nekojs.client.gui.ErrorDashboardScreens.class.getDeclaredField(name);
+            var field = ErrorDashboardScreens.class.getDeclaredField(name);
             field.setAccessible(true);
             if (name.equals("sessions")) previousSessionFactory = field.get(null);
             else previousScreenHost = field.get(null);
         }
-        dashboardScreens = new com.tkisor.nekojs.platform.compat.McClientCompat.Impl() {
-            @Override public net.minecraft.client.gui.screens.Screen currentScreen() { return currentScreen; }
-            @Override public void showScreen(net.minecraft.client.gui.screens.Screen next) {
+        dashboardScreens = new McClientCompat.Impl() {
+            @Override public Screen currentScreen() { return currentScreen; }
+            @Override public void showScreen(Screen next) {
                 var previousScreen = currentScreen;
                 currentScreen = next;
                 if (previousScreen != null) previousScreen.removed();
                 if (next instanceof BuiltinErrorDashboard dashboard) {
                     try {
                         for (String name : List.of("minecraft", "font")) {
-                            var field = net.minecraft.client.gui.screens.Screen.class.getDeclaredField(name);
+                            var field = Screen.class.getDeclaredField(name);
                             field.setAccessible(true);
                             field.set(dashboard, name.equals("minecraft") ? Minecraft.getInstance() : Minecraft.getInstance().font);
                         }
@@ -209,15 +233,15 @@ final class NativeUiScreenFixture implements AutoCloseable {
                 }
             }
             @Override public String renderBackendDescription() { return "fixture"; }
-            @Override public void addOrUpdateSystemToast(net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId id,
+            @Override public void addOrUpdateSystemToast(SystemToast.SystemToastId id,
                     Component title, Component description) { }
-            @Override public net.minecraft.network.chat.HoverEvent hoverEventShowText(Component text) {
-                return new net.minecraft.network.chat.HoverEvent.ShowText(text);
+            @Override public HoverEvent hoverEventShowText(Component text) {
+                return new HoverEvent.ShowText(text);
             }
             @Override public void scheduleClientTask(Runnable task) {
                 clientTasks.add(task);
             }
-            @Override public com.mojang.blaze3d.pipeline.RenderTarget mainRenderTarget(Minecraft minecraft) {
+            @Override public RenderTarget mainRenderTarget(Minecraft minecraft) {
                 return null;
             }
         };
@@ -260,7 +284,7 @@ final class NativeUiScreenFixture implements AutoCloseable {
     }
 
     void guiScale(int scale) throws Exception {
-        var window = allocate(com.mojang.blaze3d.platform.Window.class);
+        var window = allocate(Window.class);
         window.setGuiScale(scale);
         setField(Minecraft.getInstance(), "window", window);
     }
@@ -268,7 +292,7 @@ final class NativeUiScreenFixture implements AutoCloseable {
     record Fill(int left, int top, int right, int bottom, int color) { }
 
     record ChromeFrame(List<Fill> fills,
-                       List<com.mojang.blaze3d.platform.cursor.CursorType> cursors,
+                       List<CursorType> cursors,
                        List<TransformedFill> transformedFills) { }
 
     record TransformedFill(float left, float top, float right, float bottom, int color) { }
@@ -306,7 +330,7 @@ final class NativeUiScreenFixture implements AutoCloseable {
                 try {
                     if (dashboardScreens != null) {
                         for (String name : List.of("sessions", "screenHost")) {
-                            var field = com.tkisor.nekojs.client.gui.ErrorDashboardScreens.class.getDeclaredField(name);
+                            var field = ErrorDashboardScreens.class.getDeclaredField(name);
                             field.setAccessible(true);
                             field.set(null, name.equals("sessions") ? previousSessionFactory : previousScreenHost);
                         }
@@ -361,7 +385,7 @@ final class NativeUiScreenFixture implements AutoCloseable {
         private Matrix3x2fStack matrices;
         private String tooltip;
         private List<Fill> fills;
-        private List<com.mojang.blaze3d.platform.cursor.CursorType> cursors;
+        private List<CursorType> cursors;
         private List<TransformedFill> transformedFills;
         private List<TransformedText> transformedTexts;
 
@@ -370,13 +394,13 @@ final class NativeUiScreenFixture implements AutoCloseable {
         @Override
         public void fill(int left, int top, int right, int bottom, int color) {
             fills.add(new Fill(left, top, right, bottom, color));
-            var start = matrices.transformPosition(left, top, new org.joml.Vector2f());
-            var end = matrices.transformPosition(right, bottom, new org.joml.Vector2f());
+            var start = matrices.transformPosition(left, top, new Vector2f());
+            var end = matrices.transformPosition(right, bottom, new Vector2f());
             transformedFills.add(new TransformedFill(start.x, start.y, end.x, end.y, color));
         }
 
         @Override
-        public void requestCursor(com.mojang.blaze3d.platform.cursor.CursorType cursor) {
+        public void requestCursor(CursorType cursor) {
             cursors.add(cursor);
         }
 
@@ -412,8 +436,8 @@ final class NativeUiScreenFixture implements AutoCloseable {
         }
 
         private void recordTransformedText(String text, int width, int height, int x, int y) {
-            var start = matrices.transformPosition(x, y, new org.joml.Vector2f());
-            var end = matrices.transformPosition(x + width, y + height, new org.joml.Vector2f());
+            var start = matrices.transformPosition(x, y, new Vector2f());
+            var end = matrices.transformPosition(x + width, y + height, new Vector2f());
             transformedTexts.add(new TransformedText(text, start.x, start.y, end.x - start.x, end.y - start.y));
         }
     }

@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.jar.JarFile;
+import com.google.gson.JsonElement;
+import java.util.jar.JarEntry;
 
 /** Reads owned schema resources without loading recipe classes or retaining open archives. */
 public final class LegacyRecipeSchemaSources {
@@ -39,7 +41,7 @@ public final class LegacyRecipeSchemaSources {
             } else {
                 try (var jar = new JarFile(root.toFile())) {
                     var entries = jar.stream().filter(entry -> !entry.isDirectory() && schemaId(entry.getName()) != null)
-                            .sorted(Comparator.comparing(java.util.jar.JarEntry::getName)).toList();
+                            .sorted(Comparator.comparing(JarEntry::getName)).toList();
                     for (var entry : entries) {
                         try (var reader = new InputStreamReader(jar.getInputStream(entry), StandardCharsets.UTF_8)) {
                             documents.add(new SchemaDocument(source.owner(), schemaId(entry.getName()), entry.getName(),
@@ -52,7 +54,7 @@ public final class LegacyRecipeSchemaSources {
         return List.copyOf(documents);
     }
 
-    private static JsonObject object(com.google.gson.JsonElement json, String resource) {
+    private static JsonObject object(JsonElement json, String resource) {
         if (!json.isJsonObject()) throw new IllegalArgumentException("[NEKO-5279] Recipe schema must be an object: " + resource);
         return json.getAsJsonObject();
     }

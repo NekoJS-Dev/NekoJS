@@ -10,9 +10,10 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ItemLike;
+import dev.latvian.mods.rhino.type.TypeInfo;
 
 public interface ItemWrapper {
-    dev.latvian.mods.rhino.type.TypeInfo TYPE_INFO = dev.latvian.mods.rhino.type.TypeInfo.of(ItemStack.class);
+    TypeInfo TYPE_INFO = TypeInfo.of(ItemStack.class);
     static boolean isItemStackLike(Object value) {
         value = Wrapper.unwrapped(value);
         return value == null || value instanceof ItemStack || value instanceof ItemLike

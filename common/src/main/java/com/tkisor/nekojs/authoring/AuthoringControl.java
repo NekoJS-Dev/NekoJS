@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
+import com.tkisor.nekojs.api.testing.TestRunReport;
 
 /**
  * Default-off live control policy and bounded operation lifecycle, independent of Minecraft and transport.
@@ -407,7 +408,7 @@ public final class AuthoringControl implements AutoCloseable {
         }
     }
 
-    static JsonObject testRunReport(com.tkisor.nekojs.api.testing.TestRunReport report) {
+    static JsonObject testRunReport(TestRunReport report) {
         if (report == null) return null;
         return AuthoringJson.obj("executionCompleted", report.executionCompleted(), "executionSucceeded", report.executionSucceeded(),
                 "passed", report.passed(), "failed", report.failed(), "assertionsPassed", report.assertionsPassed(), "overallPassed", report.overallPassed());

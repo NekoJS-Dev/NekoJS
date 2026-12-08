@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -85,7 +86,7 @@ class NetworkRegistrationSourceTraceTest {
         Stream<Path> shared = Stream.of(root.resolve("src/main/java"));
         Stream<Path> common = Stream.of(root.resolve("common/src/main/java"));
         Stream<Path> fabric = Stream.of(root.resolve("src/fabric/java"));
-        Stream<Path> nodes = java.util.Arrays.stream(root.resolve("versions").toFile().listFiles())
+        Stream<Path> nodes = Arrays.stream(root.resolve("versions").toFile().listFiles())
                 .filter(nodeDir -> nodeDir.isDirectory()
                         && Files.isDirectory(nodeDir.toPath().resolve("src/main/java")))
                 .map(nodeDir -> nodeDir.toPath().resolve("src/main/java"));

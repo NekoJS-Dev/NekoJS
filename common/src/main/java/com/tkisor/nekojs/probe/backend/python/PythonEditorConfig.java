@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
+import com.tkisor.nekojs.core.error.Diagnostics;
+import com.tkisor.nekojs.core.fs.NekoJSPaths;
 
 /**
  * Editor config contributed by the Python backend, split out of {@link PythonProbeBackend}, which now only
@@ -43,7 +45,7 @@ final class PythonEditorConfig {
      * only when the user has not chosen one; existing user keys are kept.
      */
     static void contribute(EditorConfigContributor contributor, ProbeContext ctx) {
-        com.tkisor.nekojs.core.fs.NekoJSPaths paths = ctx.paths();
+        NekoJSPaths paths = ctx.paths();
         Path out = ctx.languageDir();
         contributePyright(contributor, paths.root().resolve("pyrightconfig.json"),
                 paths.root().resolve(".vscode").resolve("settings.json"),
@@ -66,7 +68,7 @@ final class PythonEditorConfig {
      * contribute. pyrightconfig files derived for nested Python dirs are not tracked; the next scan merges them
      * again and leftovers are harmless.
      */
-    static void reset(com.tkisor.nekojs.core.fs.NekoJSPaths paths) {
+    static void reset(NekoJSPaths paths) {
         for (Path pyright : List.of(
                 paths.root().resolve("pyrightconfig.json"),
                 paths.gameDir().resolve("pyrightconfig.json"),
@@ -79,9 +81,9 @@ final class PythonEditorConfig {
             } catch (IOException e) {
                 // A failed delete leaves a stale config: the next workspace open points extraPaths at the
                 // deleted stub dir.
-                com.tkisor.nekojs.core.error.Diagnostics.report(
+                Diagnostics.report(
                         "probe-python",
-                        com.tkisor.nekojs.core.error.Diagnostics.Severity.WARN,
+                        Diagnostics.Severity.WARN,
                         "删除过期的 pyrightconfig.json 失败（可能被编辑器占用）: " + pyright, e);
             }
         }
@@ -160,9 +162,9 @@ final class PythonEditorConfig {
             });
         } catch (IOException e) {
             // A failed nested pyright scan leaves subdirectory workspaces without completions and without any trace.
-            com.tkisor.nekojs.core.error.Diagnostics.report(
+            Diagnostics.report(
                     "probe-python",
-                    com.tkisor.nekojs.core.error.Diagnostics.Severity.WARN,
+                    Diagnostics.Severity.WARN,
                     "扫描 " + scriptDir + " 下的嵌套 Python 目录失败，这些子目录将不生成 pyrightconfig.json"
                             + "（Pylance 补全可能不可用）", e);
             return;

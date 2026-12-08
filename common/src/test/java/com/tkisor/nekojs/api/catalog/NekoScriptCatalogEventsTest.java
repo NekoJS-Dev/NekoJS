@@ -18,6 +18,9 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.api.event.ModuleEventGroup;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -102,7 +105,7 @@ class NekoScriptCatalogEventsTest {
         group.server("tickPre", String.class, api -> api.stable().scriptTypes(ScriptType.SERVER));
         registry.register(group);
         var runtime = new StubRuntime(registry.view()) {
-            @Override public List<com.tkisor.nekojs.api.event.ModuleEventGroup> moduleEventGroups() { return registry.moduleGroups(); }
+            @Override public List<ModuleEventGroup> moduleEventGroups() { return registry.moduleGroups(); }
         };
         var snapshot = NekoScriptCatalog.snapshot(runtime);
         assertEquals(List.of(ScriptType.SERVER), snapshot.moduleEvents().stream().map(ModuleEventCatalogEntry::scriptType).toList());
@@ -124,16 +127,16 @@ class NekoScriptCatalogEventsTest {
         registry.scopedTo("nekojs").register(official);
         registry.scopedTo("addon").register(addon);
         var runtime = new StubRuntime(registry.view()) {
-            @Override public List<com.tkisor.nekojs.api.event.ModuleEventGroup> moduleEventGroups() {
+            @Override public List<ModuleEventGroup> moduleEventGroups() {
                 return registry.moduleGroups();
             }
         };
         var snapshot = NekoScriptCatalog.snapshot(runtime, ScriptType.SERVER);
         assertEquals(3, snapshot.events().size(), "all native sources remain available for discovery");
         assertEquals(3, snapshot.moduleEvents().size(), "only explicit publications become module exports");
-        assertEquals(java.util.Set.of("nekojs:event/stable", "nekojs:event/versioned",
+        assertEquals(Set.of("nekojs:event/stable", "nekojs:event/versioned",
                         "nekojs:event/versioned/addon"),
-                snapshot.moduleEvents().stream().map(ModuleEventCatalogEntry::moduleId).collect(java.util.stream.Collectors.toSet()));
+                snapshot.moduleEvents().stream().map(ModuleEventCatalogEntry::moduleId).collect(Collectors.toSet()));
         assertTrue(snapshot.moduleEvents().stream().allMatch(entry -> entry.event().name().equals("changed")));
         assertTrue(snapshot.bindings().isEmpty());
         var addonEntry = snapshot.moduleEvents().stream().filter(entry -> entry.owner().equals("addon")).findFirst().orElseThrow();

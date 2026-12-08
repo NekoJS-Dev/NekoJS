@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -26,14 +27,14 @@ class ModuleBindingRegistryTest {
         addon.register(Binding.of("Value", "addon"), e -> e.stable());
         engine.register(Binding.of("Value", "global"));
         assertEquals("global", root.viewRegistered().get("Value").value());
-        assertEquals(java.util.List.of("nekojs/api/stable", "nekojs/api/version", "nekojs/plugins/example/api/stable"),
+        assertEquals(List.of("nekojs/api/stable", "nekojs/api/version", "nekojs/plugins/example/api/stable"),
                 root.moduleBindings().stream().map(ModuleBinding::moduleId).toList());
         assertThrows(UnsupportedOperationException.class, () -> root.moduleBindings().clear());
     }
 
     @Test void invalidEsmExportNamesFailBeforePublishing() {
         var registry = new BindingRegistry.BindingRegistryImpl(ScriptType.SERVER).scopedTo("example");
-        for (String name : java.util.List.of("default", "namespace", "class", "await", "__neko_module", "not-an-id")) {
+        for (String name : List.of("default", "namespace", "class", "await", "__neko_module", "not-an-id")) {
             var failure = assertThrows(IllegalArgumentException.class,
                     () -> registry.register(Binding.of(name, 1), expose -> expose.versioned()));
             assertTrue(failure.getMessage().contains("NEKO-4057"));

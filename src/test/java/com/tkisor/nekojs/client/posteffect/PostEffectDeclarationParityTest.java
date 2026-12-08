@@ -25,6 +25,13 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.api.catalog.ModuleEventCatalogEntry;
+import com.tkisor.nekojs.api.data.BindingExposure;
+import com.tkisor.nekojs.api.event.EventGroupJS;
+import graal.graalvm.polyglot.Context;
+import graal.graalvm.polyglot.PolyglotException;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Assertions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -57,11 +64,11 @@ class PostEffectDeclarationParityTest {
             assertNull(optionalClass("com.tkisor.nekojs.client.posteffect.PostEffectsJS"));
             assertNull(optionalClass("com.tkisor.nekojs.client.posteffect.PostEffectEventJS"));
             assertFalse(clientEvents.viewBuses().containsKey("postEffects"));
-            try (var context = graal.graalvm.polyglot.Context.newBuilder("js").allowAllAccess(true).build()) {
+            try (var context = Context.newBuilder("js").allowAllAccess(true).build()) {
                 context.getBindings("js").putMember("ClientEvents",
-                        new com.tkisor.nekojs.api.event.EventGroupJS(clientEvents, ScriptType.CLIENT));
-                var rejected = org.junit.jupiter.api.Assertions.assertThrows(
-                        graal.graalvm.polyglot.PolyglotException.class,
+                        new EventGroupJS(clientEvents, ScriptType.CLIENT));
+                var rejected = Assertions.assertThrows(
+                        PolyglotException.class,
                         () -> context.eval("js", "ClientEvents.postEffects(event => {})"));
                 assertTrue(rejected.getMessage().contains("postEffects"));
             }
@@ -84,9 +91,9 @@ class PostEffectDeclarationParityTest {
                 List.of(),
                 new TypeOutputLayout(Path.of("types"), Path.of("snippets")), Map.of(),
                 List.of(), List.of(), List.of(),
-                List.of(new com.tkisor.nekojs.api.catalog.ModuleEventCatalogEntry(
+                List.of(new ModuleEventCatalogEntry(
                         "nekojs:event/versioned", "nekojs",
-                        com.tkisor.nekojs.api.data.BindingExposure.Category.VERSION, ScriptType.CLIENT, event)));
+                        BindingExposure.Category.VERSION, ScriptType.CLIENT, event)));
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("com.tkisor.nekojs.client.posteffect"), List.of(), List.of(), List.of(), 1, "SMART"));
         var classes = List.copyOf(ProbeCoordinator.collectClasses(snapshot, config));
@@ -137,7 +144,7 @@ class PostEffectDeclarationParityTest {
     private static String classBody(String content, String name) {
         int start = content.indexOf("class " + name);
         assertTrue(start >= 0, "Missing declaration class " + name);
-        var headers = java.util.regex.Pattern.compile("(?m)^\\s*(?:export )?(?:declare )?class\\s+").matcher(content);
+        var headers = Pattern.compile("(?m)^\\s*(?:export )?(?:declare )?class\\s+").matcher(content);
         int next = headers.find(start + 1) ? headers.start() : content.length();
         return content.substring(start, next);
     }

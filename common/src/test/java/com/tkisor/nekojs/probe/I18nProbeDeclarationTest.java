@@ -14,6 +14,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
+import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
+import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
+import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
+import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -22,10 +27,10 @@ class I18nProbeDeclarationTest {
     void actualClientBindingProducesAStringReturningVariadicDeclaration() throws Exception {
         TestPlatformInit.ensureInitialized();
         Path output = Path.of("build/probe-ts-i18n");
-        var docs = new java.util.ArrayList<com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry>();
-        new com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin().registerTypeDocs(new com.tkisor.nekojs.api.catalog.TypeDocsRegister() {
-            public void register(com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry entry) { docs.add(entry); }
-            public void registerManualDeclaration(com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry entry) { fail("Unexpected manual declaration"); }
+        var docs = new ArrayList<TypeDocCatalogEntry>();
+        new NekoCommonBuiltinPlugin().registerTypeDocs(new TypeDocsRegister() {
+            public void register(TypeDocCatalogEntry entry) { docs.add(entry); }
+            public void registerManualDeclaration(ManualDeclarationCatalogEntry entry) { fail("Unexpected manual declaration"); }
         });
         var binding = BindingCatalogEntry.of("I18n", ScriptType.CLIENT, I18nFacade.class, false).withDoc(docs.getFirst());
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(binding), List.of(), List.of(), List.of(),

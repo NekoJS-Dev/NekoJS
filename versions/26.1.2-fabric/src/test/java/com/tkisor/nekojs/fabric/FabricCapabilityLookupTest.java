@@ -23,6 +23,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import com.tkisor.nekojs.bindings.static_access.CapabilitiesJS;
+import java.lang.reflect.Proxy;
+import net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponentMap;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -35,7 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class FabricCapabilityLookupTest {
     @BeforeAll
     static void bootstrap() {
-        net.minecraft.SharedConstants.tryDetectVersion();
+        SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
     }
 
@@ -43,9 +52,9 @@ class FabricCapabilityLookupTest {
         return Identifier.fromNamespaceAndPath("nekojs_test", UUID.randomUUID().toString());
     }
 
-    private static ItemStack stack(net.minecraft.world.item.Item item) {
-        return new ItemStack(net.minecraft.core.Holder.direct(item,
-                net.minecraft.core.component.DataComponentMap.EMPTY), 1);
+    private static ItemStack stack(Item item) {
+        return new ItemStack(Holder.direct(item,
+                DataComponentMap.EMPTY), 1);
     }
 
     @Test
@@ -109,7 +118,7 @@ class FabricCapabilityLookupTest {
         event.registerBlockLookup("minecraft:stone", blockLookup,
                 (level, position, state, blockEntity, context) -> "block-" + context);
         event.apply();
-        assertEquals("entity-3", entityLookup.getProvider(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.parse("minecraft:pig")).orElseThrow()).find(null, 3));
+        assertEquals("entity-3", entityLookup.getProvider(BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.parse("minecraft:pig")).orElseThrow()).find(null, 3));
         assertEquals("block-custom", blockLookup.getProvider(Blocks.STONE)
                 .find(null, BlockPos.ZERO, Blocks.STONE.defaultBlockState(), null, "custom"));
     }
@@ -162,7 +171,7 @@ class FabricCapabilityLookupTest {
 
     @Test
     void standardRegistrationSupportsLegacySupplierAndNativeContexts() {
-        var storage = new com.tkisor.nekojs.bindings.static_access.CapabilitiesJS().energyStorage(100, 10, 10);
+        var storage = new CapabilitiesJS().energyStorage(100, 10, 10);
         AtomicReference<Object> seenItemContext = new AtomicReference<>();
         CapabilityRegistryEventJS event = new CapabilityRegistryEventJS();
         event.registerBlockEntity("minecraft:furnace", "energy", () -> storage);
@@ -173,17 +182,17 @@ class FabricCapabilityLookupTest {
             return storage;
         });
         event.apply();
-        var furnace = new net.minecraft.world.level.block.entity.FurnaceBlockEntity(
+        var furnace = new FurnaceBlockEntity(
                 BlockPos.ZERO, Blocks.FURNACE.defaultBlockState());
         var blockProvider = FabricCapabilities.blockLookup("energy").getProvider(Blocks.FURNACE);
         assertSame(storage, blockProvider.find(null, BlockPos.ZERO, furnace.getBlockState(), furnace, null));
-        var entityProvider = FabricCapabilities.entityLookup("energy").getProvider(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.parse("minecraft:pig")).orElseThrow());
+        var entityProvider = FabricCapabilities.entityLookup("energy").getProvider(BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.parse("minecraft:pig")).orElseThrow());
         assertSame(storage, entityProvider.find(null, Direction.NORTH));
         assertNull(entityProvider.find(null, Direction.SOUTH));
         ItemStack stack = stack(Items.STICK);
-        var context = (net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext)
-                java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
-                        new Class<?>[] {net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext.class},
+        var context = (ContainerItemContext)
+                Proxy.newProxyInstance(getClass().getClassLoader(),
+                        new Class<?>[] {ContainerItemContext.class},
                         (proxy, method, arguments) -> {
                             throw new AssertionError("Lookup must forward the context without reading its slots");
                         });

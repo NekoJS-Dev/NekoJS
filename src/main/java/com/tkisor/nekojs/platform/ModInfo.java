@@ -3,6 +3,7 @@ package com.tkisor.nekojs.platform;
 
 import net.neoforged.fml.ModList;
 import java.lang.reflect.Field;
+import com.tkisor.nekojs.NekoJS;
 
 public class ModInfo implements IModInfo {
     private static final Field DISPLAY_NAME_FIELD;
@@ -15,7 +16,7 @@ public class ModInfo implements IModInfo {
         } catch (Exception e) {
             // If reflection fails, setName() silently stops working; log a warning so the user knows the display
             // name cannot be changed
-            com.tkisor.nekojs.NekoJS.LOGGER.warn("Failed to locate ModInfo#displayName; mod display-name updates will be disabled", e);
+            NekoJS.LOGGER.warn("Failed to locate ModInfo#displayName; mod display-name updates will be disabled", e);
         }
         DISPLAY_NAME_FIELD = field;
     }
@@ -64,12 +65,12 @@ public class ModInfo implements IModInfo {
                         try {
                             DISPLAY_NAME_FIELD.set(fmlInfo, newName);
                         } catch (IllegalAccessException e) {
-                            com.tkisor.nekojs.NekoJS.LOGGER.error("Failed to set mod display name field via reflection", e);
+                            NekoJS.LOGGER.error("Failed to set mod display name field via reflection", e);
                         }
                     }
                 });
             } catch (Exception ex) {
-                com.tkisor.nekojs.NekoJS.LOGGER.error("Failed to update mod display name", ex);
+                NekoJS.LOGGER.error("Failed to update mod display name", ex);
             }
         }
     }

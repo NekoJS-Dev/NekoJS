@@ -6,17 +6,21 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
+import java.util.List;
+import java.util.function.Predicate;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class InformationCommandsTest {
     @Test
     void commandTreeKeepsRootPermissionAndParsesNamespacedTagPaths() {
-        var permission = (java.util.function.Predicate<CommandSourceStack>) source -> false;
+        var permission = (Predicate<CommandSourceStack>) source -> false;
         var root = InformationCommands.addTo(LiteralArgumentBuilder.<CommandSourceStack>literal("nekojs")
                 .requires(permission), stack -> null).build();
         assertSame(permission, root.getRequirement());
-        for (String name : java.util.List.of("hand", "inventory", "hotbar")) {
+        for (String name : List.of("hand", "inventory", "hotbar")) {
             assertNotNull(root.getChild(name).getCommand());
         }
         var registry = root.getChild("list-tag").getChild("registry");
@@ -37,7 +41,7 @@ class InformationCommandsTest {
     @Test
     void clipboardPayloadAndTagCommandUseExactUnmodifiedValues() {
         String value = "{\"components\":{\"minecraft:custom_name\":\"a'b\\c\"}}";
-        var line = InformationCommandPlatform.copy(value, net.minecraft.network.chat.Component.literal("data"));
+        var line = InformationCommandPlatform.copy(value, Component.literal("data"));
         assertEquals(value, line.getString());
         assertEquals(value, clipboardValue(line));
         String command = "/nekojs list-tag minecraft:item minecraft:logs";
@@ -46,11 +50,11 @@ class InformationCommandsTest {
         assertNotNull(link.getStyle().getHoverEvent());
     }
 
-    private static String clipboardValue(net.minecraft.network.chat.Component line) {
-        return ((net.minecraft.network.chat.ClickEvent.CopyToClipboard) line.getStyle().getClickEvent()).value();
+    private static String clipboardValue(Component line) {
+        return ((ClickEvent.CopyToClipboard) line.getStyle().getClickEvent()).value();
     }
 
-    private static String commandValue(net.minecraft.network.chat.Component line) {
-        return ((net.minecraft.network.chat.ClickEvent.RunCommand) line.getStyle().getClickEvent()).command();
+    private static String commandValue(Component line) {
+        return ((ClickEvent.RunCommand) line.getStyle().getClickEvent()).command();
     }
 }

@@ -7,6 +7,7 @@ import org.objectweb.asm.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.jar.JarFile;
+import java.nio.charset.StandardCharsets;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.objectweb.asm.Opcodes.*;
 
@@ -55,7 +56,7 @@ class MixinToolTest {
         }, 0);
         assertTrue(instructions.indexOf("enabled") < instructions.indexOf("allocate-args"));
         assertTrue(instructions.contains("getReturnValue")); assertTrue(instructions.contains("setReturnValue"));
-        Path output = root.resolve("carrier.jar"); MixinCarrierWriter.write(output, plan, Map.of("demo.mixin.js", VALID.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        Path output = root.resolve("carrier.jar"); MixinCarrierWriter.write(output, plan, Map.of("demo.mixin.js", VALID.getBytes(StandardCharsets.UTF_8)));
         try (var jar = new JarFile(output.toFile())) {
             assertNull(jar.getEntry("META-INF/neoforge.mods.toml"));
             assertNull(jar.getEntry("fabric.mod.json"));

@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.Function;
 
 /**
  * Compact JSON wire codec for server-to-client stage state and viewer gate synchronization
@@ -350,7 +351,7 @@ public final class StageWireProtocol {
     }
 
     private static <T> List<T> mergeGateEntries(List<T> current, List<T> changed,
-                                                  Set<String> removed, java.util.function.Function<T, NekoId> id) {
+                                                  Set<String> removed, Function<T, NekoId> id) {
         Map<NekoId, T> entries = new LinkedHashMap<>();
         for (T entry : current) {
             NekoId key = id.apply(entry);

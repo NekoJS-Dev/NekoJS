@@ -4,17 +4,18 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.io.File;
 
 /**
  * Host bridge backing the Node.js {@code path} built-in module, including POSIX and Win32 helpers.
  */
 public final class NekoNodePath {
     public String sep() {
-        return java.io.File.separator;
+        return File.separator;
     }
 
     public String delimiter() {
-        return java.io.File.pathSeparator;
+        return File.pathSeparator;
     }
 
     public String join(String... parts) {

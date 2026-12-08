@@ -17,6 +17,11 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -132,7 +137,7 @@ class Ticket39ModificationExamplesTest {
                 "example must commit at the startup collection point: " + harness.owner.lastDiagnostics());
     }
 
-    private static int maxStack(net.minecraft.world.item.Item item) {
+    private static int maxStack(Item item) {
         return item.components().getOrDefault(DataComponents.MAX_STACK_SIZE, 1);
     }
 
@@ -145,8 +150,8 @@ class Ticket39ModificationExamplesTest {
         assertEquals(32, Items.GOLDEN_APPLE.components().getOrDefault(DataComponents.MAX_DAMAGE, 0));
         assertEquals(4, Items.STICK.components().get(DataComponents.FOOD).nutrition());
         assertEquals(6.0, Items.BLAZE_ROD.components().get(DataComponents.ATTRIBUTE_MODIFIERS)
-                .compute(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE, 0.0,
-                        net.minecraft.world.entity.EquipmentSlot.MAINHAND), 1.0e-9,
+                .compute(Attributes.ATTACK_DAMAGE, 0.0,
+                        EquipmentSlot.MAINHAND), 1.0e-9,
                 "attackDamage declaration reaches the real attribute component");
     }
 
@@ -182,9 +187,9 @@ class Ticket39ModificationExamplesTest {
         assertEquals(ModificationDomainOwner.Outcome.RESTORED, harness.owner.lastDiagnostics().outcome());
     }
 
-    private static Set<Integer> lightValuesOf(net.minecraft.world.level.block.Block block) {
+    private static Set<Integer> lightValuesOf(Block block) {
         return block.getStateDefinition().getPossibleStates().stream()
-                .map(net.minecraft.world.level.block.state.BlockState::getLightEmission)
+                .map(BlockState::getLightEmission)
                 .collect(Collectors.toUnmodifiableSet());
     }
 }

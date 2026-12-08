@@ -5,6 +5,8 @@ import com.tkisor.nekojs.core.compiler.python.ast.PythonNode;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Splits an f-string's raw inner text into literal ({@link PythonNode.StrLit}) and interpolation
@@ -19,8 +21,8 @@ final class FStringParser {
 
     /** Matches the "python (parse|lex) error at line L, col C: " prefix so the relative coordinates
      * can be converted. */
-    private static final java.util.regex.Pattern ERROR_POSITION =
-            java.util.regex.Pattern.compile("^python (?:parse|lex) error at line (\\d+), col (\\d+): ");
+    private static final Pattern ERROR_POSITION =
+            Pattern.compile("^python (?:parse|lex) error at line (\\d+), col (\\d+): ");
 
     private FStringParser() {}
 
@@ -139,7 +141,7 @@ final class FStringParser {
         String msg = e.getMessage() == null ? "" : e.getMessage();
         int relLine = 1, relCol = 1;
         String rest = msg;
-        java.util.regex.Matcher mt = ERROR_POSITION.matcher(msg);
+        Matcher mt = ERROR_POSITION.matcher(msg);
         if (mt.find()) {
             relLine = Integer.parseInt(mt.group(1));
             relCol = Integer.parseInt(mt.group(2));

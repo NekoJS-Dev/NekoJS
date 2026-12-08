@@ -19,6 +19,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import java.util.List;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.clock.WorldClocks;
 
 /**
  * @author ZZZank
@@ -100,8 +102,8 @@ public interface LevelExtension extends LevelSpec {
         if (self() instanceof ServerLevel serverLevel) {
             var clockManager = serverLevel.getServer().clockManager();
             serverLevel.registryAccess()
-                    .lookupOrThrow(net.minecraft.core.registries.Registries.WORLD_CLOCK)
-                    .get(net.minecraft.world.clock.WorldClocks.OVERWORLD)
+                    .lookupOrThrow(Registries.WORLD_CLOCK)
+                    .get(WorldClocks.OVERWORLD)
                     .ifPresent(clock -> clockManager.setTotalTicks(clock, time));
         }
     }

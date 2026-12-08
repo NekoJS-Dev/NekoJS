@@ -2,6 +2,9 @@
 package com.tkisor.nekojs.client.ui;
 
 import org.junit.jupiter.api.Test;
+import graal.graalvm.polyglot.PolyglotException;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -10,7 +13,7 @@ class NativeMountLifecycleTest {
     @Test
     void rejectedGuestCloseRetainsTheMountedTreeAndCanBeRetried() throws Exception {
         try (var fixture = new NativeUiScreenFixture()) {
-            fixture.commitLabel(java.util.Map.of("text", "Retained"), 40, 10);
+            fixture.commitLabel(Map.of("text", "Retained"), 40, 10);
             fixture.context.eval("js", "globalThis.acceptClose=false;globalThis.retryRoot={close(){return acceptClose},forceClose(){globalThis.forced=true}}");
             fixture.adapter.bindRoot(fixture.context.eval("js", "retryRoot"));
             fixture.adapter.close();
@@ -26,9 +29,9 @@ class NativeMountLifecycleTest {
 
     @Test
     void pendingOrFailedGuestCloseIsNotAcceptance() throws Exception {
-        for (String outcome : java.util.List.of("return 'queued'", "return undefined", "throw Error('clear failed')")) {
+        for (String outcome : List.of("return 'queued'", "return undefined", "throw Error('clear failed')")) {
             try (var fixture = new NativeUiScreenFixture()) {
-                fixture.commitLabel(java.util.Map.of("text", "Retained"), 40, 10);
+                fixture.commitLabel(Map.of("text", "Retained"), 40, 10);
                 fixture.adapter.bindRoot(fixture.context.eval("js", "({close(){" + outcome + "},forceClose(){}})"));
                 assertFalse(fixture.adapter.close(), outcome);
                 assertEquals(1, fixture.adapter.roots().size());
@@ -71,7 +74,7 @@ class NativeMountLifecycleTest {
                     """);
             String originalRootId = fixture.adapter.inspect().rootId();
             long identity = fixture.adapter.roots().getFirst().identity;
-            assertThrows(graal.graalvm.polyglot.PolyglotException.class, () -> fixture.context.eval("js", """
+            assertThrows(PolyglotException.class, () -> fixture.context.eval("js", """
                     UI.createRoot(() => UI.element(
                       'label', {id:'replacement',text:'Replacement',width:80,height:20}),host);
                     """));
@@ -87,7 +90,7 @@ class NativeMountLifecycleTest {
     @Test
     void rootBindingIsIdempotentButCannotReplaceItsGuestHandle() throws Exception {
         try (var fixture = new NativeUiScreenFixture()) {
-            fixture.commitLabel(java.util.Map.of("text", "Retained"), 40, 10);
+            fixture.commitLabel(Map.of("text", "Retained"), 40, 10);
             fixture.context.eval("js", "globalThis.first={id:'first',close(){return false},forceClose(){}};globalThis.second={id:'second',close(){return true},forceClose(){}}");
             fixture.adapter.bindRoot(fixture.context.eval("js", "first"));
             assertDoesNotThrow(() -> fixture.adapter.bindRoot(fixture.context.eval("js", "first")));
@@ -120,7 +123,7 @@ class NativeMountLifecycleTest {
     @Test
     void screenRemovalForcesGuestAndNativeDisposalOnceEvenWhenGuestClearFails() throws Exception {
         try (var fixture = new NativeUiScreenFixture()) {
-            fixture.commitLabel(java.util.Map.of("text", "Retained"), 40, 10);
+            fixture.commitLabel(Map.of("text", "Retained"), 40, 10);
             fixture.context.eval("js", "globalThis.forced=0");
             fixture.adapter.bindRoot(fixture.context.eval("js", "({close(){return false},forceClose(){forced++;throw Error('host clear failed')}})"));
             fixture.screen.removed();

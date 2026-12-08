@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * Parses script-side visual props ({@code color}, {@code background}, {@code borderColor},
@@ -181,7 +182,7 @@ public final class VisualStyleResolver {
         return null;
     }
 
-    private static void checkResource(UiResourceId id, java.util.function.Function<String, ResourceStatus> resolve,
+    private static void checkResource(UiResourceId id, Function<String, ResourceStatus> resolve,
             String prop, UiDiagnostic.Location location, List<UiDiagnostic> diagnostics) {
         if (id == null) return;
         ResourceStatus status = resolve.apply(id.toString());

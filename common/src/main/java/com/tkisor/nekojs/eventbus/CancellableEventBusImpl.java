@@ -10,6 +10,7 @@ import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import org.jetbrains.annotations.ApiStatus;
 
 /**
  * Default implementation of {@link CancellableEventBus}.
@@ -64,12 +65,12 @@ public final class CancellableEventBusImpl<E>
         return listen(CommonPriority.NORMAL, new NeverCancelListener<>(listener));
     }
 
-    @org.jetbrains.annotations.ApiStatus.Internal
+    @ApiStatus.Internal
     public boolean postSelected(E event, Set<EventListenerToken<E>> selected) {
         return compile(orderedListeners(selected::contains)).test(event);
     }
 
-    @org.jetbrains.annotations.ApiStatus.Internal
+    @ApiStatus.Internal
     public boolean postWithCancellationFrom(E event, Set<EventListenerToken<E>> cancellers) {
         var listeners = orderedTokens().iterator();
         while (listeners.hasNext()) {

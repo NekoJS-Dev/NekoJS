@@ -38,6 +38,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import com.tkisor.nekojs.core.villager.VillagerTradesFacade;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Locale;
+import sun.misc.Unsafe;
 
 /**
  * Domain owner and 1.21.1 adapter for villager trades: the 1.21.1 twin of the 26.x owner.
@@ -70,7 +76,7 @@ public final class VillagerTradeDomainOwner
     private volatile VillagerTradeSetSnapshot committedSnapshot = VillagerTradeSetSnapshot.EMPTY;
     private List<VillagerTradeDeclaration> committedDeclarations = List.of();
     private final Set<VillagerTrades.ItemListing> injectedListings =
-            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            Collections.newSetFromMap(new IdentityHashMap<>());
     private final VillagerTradeDomainState state = new VillagerTradeDomainState(adapterId(), true);
     private volatile Diagnostics lastDiagnostics = new Diagnostics(Outcome.INITIAL, "none", 0, 0, List.of(), null);
 
@@ -130,7 +136,7 @@ public final class VillagerTradeDomainOwner
 
     private Int2ObjectMap<VillagerTrades.ItemListing[]> copyLevels(Int2ObjectMap<VillagerTrades.ItemListing[]> levels) {
         var copy = new Int2ObjectOpenHashMap<VillagerTrades.ItemListing[]>();
-        levels.int2ObjectEntrySet().forEach(entry -> copy.put(entry.getIntKey(), java.util.Arrays.stream(entry.getValue())
+        levels.int2ObjectEntrySet().forEach(entry -> copy.put(entry.getIntKey(), Arrays.stream(entry.getValue())
                 .filter(listing -> !injectedListings.contains(listing)).toArray(VillagerTrades.ItemListing[]::new)));
         return copy;
     }
@@ -257,7 +263,7 @@ public final class VillagerTradeDomainOwner
         Map<String, Integer> appliedCounts = new LinkedHashMap<>();
         Map<VillagerProfession, List<VillagerTradeDeclaration>> byProfession = new LinkedHashMap<>();
         Int2ObjectMap<List<VillagerTradeDeclaration>> wandering = new Int2ObjectOpenHashMap<>();
-        var nextOwned = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<VillagerTrades.ItemListing, Boolean>());
+        var nextOwned = Collections.newSetFromMap(new IdentityHashMap<VillagerTrades.ItemListing, Boolean>());
         for (VillagerTradeDeclaration declaration : declarations) {
             Target target = targetOf(declaration.tradeSetId());
             if (target.wandering()) {
@@ -389,7 +395,7 @@ public final class VillagerTradeDomainOwner
         }
         String path = id.getPath();
         int slash = path.lastIndexOf('/');
-        String poolText = path.substring(slash + 1).toLowerCase(java.util.Locale.ROOT);
+        String poolText = path.substring(slash + 1).toLowerCase(Locale.ROOT);
         int level = switch (poolText) {
             case "level_1", "buying", "common" -> 1;
             case "level_2", "uncommon", "rare" -> 2;
@@ -482,7 +488,7 @@ public final class VillagerTradeDomainOwner
             injectedListings.clear();
             boundServer = null;
             state.reset();
-            com.tkisor.nekojs.core.villager.VillagerTradesFacade.uninstall(state);
+            VillagerTradesFacade.uninstall(state);
         }
     }
 
@@ -508,9 +514,9 @@ public final class VillagerTradeDomainOwner
         try {
             Field field = owner.getDeclaredField(name);
             field.setAccessible(true);
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+            Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
             unsafeField.setAccessible(true);
-            sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
+            Unsafe unsafe = (Unsafe) unsafeField.get(null);
             unsafe.putObject(unsafe.staticFieldBase(field), unsafe.staticFieldOffset(field), value);
         } catch (Exception e) {
             throw new IllegalStateException("[NEKO-4046] Villager trade pool replacement failed: "

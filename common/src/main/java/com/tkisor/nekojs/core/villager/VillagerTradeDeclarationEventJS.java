@@ -9,6 +9,7 @@ import graal.graalvm.polyglot.Value;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import com.tkisor.nekojs.script.ScriptContextRegistry;
 
 /**
  * Payload of the {@code ServerEvents.tradeDeclaration} data sub-event: server scripts append
@@ -83,7 +84,7 @@ public final class VillagerTradeDeclarationEventJS implements VillagerTradeDecla
     private static String currentScriptId() {
         Context context = Context.getCurrent();
         return context == null ? null
-                : com.tkisor.nekojs.script.ScriptContextRegistry.currentScriptIdOf(context);
+                : ScriptContextRegistry.currentScriptIdOf(context);
     }
 
     private record ItemSpec(String id, int count) {}

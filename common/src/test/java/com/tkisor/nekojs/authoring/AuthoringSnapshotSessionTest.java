@@ -6,6 +6,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.*;
 import java.util.List;
+import java.io.IOException;
+import java.nio.file.FileSystemException;
+import org.junit.jupiter.api.Assumptions;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -90,15 +93,15 @@ class AuthoringSnapshotSessionTest {
     }
 
     @Test void invalidDiscoveryAndEscapingPathsAreRejectedWithoutCreatingFiles() throws Exception {
-        assertThrows(java.io.IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
+        assertThrows(IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
         JsonObject value = descriptor(true);
         value.addProperty("apiSnapshotDirectory", "../outside"); writeDescriptor(value);
-        assertThrows(java.io.IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
+        assertThrows(IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
         value.addProperty("apiSnapshotDirectory", outputDirectory + "/snapshots");
         value.addProperty("environmentId", "wrong"); writeDescriptor(value);
-        assertThrows(java.io.IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
+        assertThrows(IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
         Files.writeString(game.resolve(outputDirectory + "/environment.json"), " ".repeat(64 * 1024 + 1));
-        assertThrows(java.io.IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
+        assertThrows(IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
     }
     private void configuration(String text) throws Exception {
         Path file = game.resolve("nekojs/config/ai.toml");
@@ -128,7 +131,7 @@ class AuthoringSnapshotSessionTest {
                 "[output]\ndirectory = ''", "[output]\ndirectory = '../escape'",
                 "[output]\ndirectory = 'missing/export'", " ".repeat(64 * 1024 + 1))) {
             configuration(invalid);
-            assertThrows(java.io.IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()), invalid);
+            assertThrows(IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()), invalid);
         }
     }
 
@@ -150,7 +153,7 @@ class AuthoringSnapshotSessionTest {
     @Test void explicitDirectoriesRejectTraversalAndMissingExportsWithoutDiscoveryFallback() throws Exception {
         descriptor(false);
         for (String invalid : List.of("", "../escape", "custom/../escape", "/absolute", "C:/escape", "custom\\escape", "missing/export")) {
-            assertThrows(java.io.IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load(), invalid), invalid);
+            assertThrows(IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load(), invalid), invalid);
         }
         assertFalse(Files.exists(game.resolve("missing")));
         assertFalse(Files.exists(game.resolve("nekojs/config")));
@@ -159,7 +162,7 @@ class AuthoringSnapshotSessionTest {
     @Test void modernDescriptorsCannotSelectSnapshotsFromAnotherContainedRoot() throws Exception {
         JsonObject value = descriptor(true);
         value.addProperty("apiSnapshotDirectory", "other/snapshots"); writeDescriptor(value);
-        assertThrows(java.io.IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
+        assertThrows(IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
     }
 
     @Test void legacyFallbackRetainsContainedCustomSnapshotsOnlyWithoutDefaultOrConfiguration() throws Exception {
@@ -172,7 +175,7 @@ class AuthoringSnapshotSessionTest {
         try (var session = new AuthoringSnapshotSession(game, AuthoringBundle.load())) {
             assertEquals("legacy", session.execute("context", new JsonObject()).get("snapshotId").getAsString());
         }
-        assertThrows(java.io.IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load(), outputDirectory));
+        assertThrows(IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load(), outputDirectory));
         outputDirectory = AuthoringPaths.DEFAULT_DIRECTORY;
         descriptor(false);
         try (var session = new AuthoringSnapshotSession(game, AuthoringBundle.load())) {
@@ -187,25 +190,25 @@ class AuthoringSnapshotSessionTest {
         try {
             Path alias = game.resolve("alias");
             try { Files.createSymbolicLink(alias, outside); }
-            catch (UnsupportedOperationException | java.nio.file.FileSystemException failure) {
-                org.junit.jupiter.api.Assumptions.abort("Symlink creation is unavailable: " + failure.getMessage());
+            catch (UnsupportedOperationException | FileSystemException failure) {
+                Assumptions.abort("Symlink creation is unavailable: " + failure.getMessage());
             }
-            assertThrows(java.io.IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load(), "alias/missing"));
+            assertThrows(IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load(), "alias/missing"));
             configuration("[output]\ndirectory = 'alias/missing'\n");
-            assertThrows(java.io.IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
+            assertThrows(IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
             Files.delete(game.resolve("nekojs/config/ai.toml"));
             Files.createSymbolicLink(game.resolve("nekojs/config/ai.toml"), outside.resolve("missing.toml"));
-            assertThrows(java.io.IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
+            assertThrows(IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
             Files.delete(game.resolve("nekojs/config/ai.toml"));
             Path descriptor = game.resolve(outputDirectory + "/environment.json");
             Files.createDirectories(descriptor.getParent());
             Files.createSymbolicLink(descriptor, outside.resolve("missing.json"));
-            assertThrows(java.io.IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
+            assertThrows(IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
             Files.delete(descriptor);
             descriptor(true);
             Path sibling = Files.createDirectory(game.resolve("other"));
             Files.createSymbolicLink(game.resolve(outputDirectory + "/snapshots"), sibling);
-            assertThrows(java.io.IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
+            assertThrows(IOException.class, () -> new AuthoringSnapshotSession(game, AuthoringBundle.load()));
         } finally { Files.deleteIfExists(outside); }
     }
 

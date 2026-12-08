@@ -29,6 +29,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.tkisor.nekojs.api.data.Binding;
+import com.tkisor.nekojs.api.surface.ApiSymbol;
+import com.tkisor.nekojs.api.surface.ScriptTypeId;
+import com.tkisor.nekojs.core.api.ApiModuleInstaller;
+import com.tkisor.nekojs.core.log.LoggerStream;
+import com.tkisor.nekojs.core.node.NekoNodeRuntime;
+import com.tkisor.nekojs.core.ui.BuiltinUiRuntime;
 
 /**
  * Script environment factory: owns Context, Node, bindings, event, and telemetry initialization.
@@ -62,7 +69,7 @@ public final class ScriptEnvironmentFactory {
         return globalStores;
     }
 
-    public com.tkisor.nekojs.core.ui.BuiltinUiRuntime createBuiltinUiRuntime() {
+    public BuiltinUiRuntime createBuiltinUiRuntime() {
         return sandboxFactory.createBuiltinUiRuntime();
     }
 
@@ -136,7 +143,7 @@ public final class ScriptEnvironmentFactory {
             var bindings = context.getBindings("js");
             eventBridge.bindEvents(bindings, scriptType);
 
-            com.tkisor.nekojs.core.api.ApiModuleInstaller.install(context, pluginRuntime, scriptType);
+            ApiModuleInstaller.install(context, pluginRuntime, scriptType);
             var environmentBindings = pluginRuntime.bindings(scriptType);
             Map<String, ScriptBindingSchema.BindingMembers> bindingSchema = new HashMap<>();
             if (bindings.hasMember("Pack")) {
@@ -265,8 +272,8 @@ public final class ScriptEnvironmentFactory {
         ApiSurfaceSnapshot surface = snapshot.surfaceSnapshot();
         if (surface == null) return;
 
-        Map<String, com.tkisor.nekojs.api.surface.ApiSymbol> globals =
-                view.symbolsByJsName(com.tkisor.nekojs.api.surface.ScriptTypeId.fromScriptType(scriptType));
+        Map<String, ApiSymbol> globals =
+                view.symbolsByJsName(ScriptTypeId.fromScriptType(scriptType));
 
         for (var entry : globals.entrySet()) {
             String name = entry.getKey();
@@ -315,7 +322,7 @@ public final class ScriptEnvironmentFactory {
                 """);
     }
 
-    private static ScriptBindingSchema.BindingMembers resolveMembers(com.tkisor.nekojs.api.data.Binding binding) {
+    private static ScriptBindingSchema.BindingMembers resolveMembers(Binding binding) {
         Set<String> members = new LinkedHashSet<>();
         Set<Class<?>> classes = new LinkedHashSet<>();
         Object value = binding.value();
@@ -329,7 +336,7 @@ public final class ScriptEnvironmentFactory {
         return new ScriptBindingSchema.BindingMembers(members, classes);
     }
 
-    private static void closeStream(com.tkisor.nekojs.core.log.LoggerStream stream, Throwable failure) {
+    private static void closeStream(LoggerStream stream, Throwable failure) {
         if (stream == null) return;
         try {
             stream.close();
@@ -361,14 +368,14 @@ public final class ScriptEnvironmentFactory {
      * two-step creation, and ScriptManager clears the guest values in it when the environment is
      * destroyed.
      */
-    public record Environment(Context context, com.tkisor.nekojs.core.node.NekoNodeRuntime nodeRuntime,
-                              com.tkisor.nekojs.core.log.LoggerStream outStream,
-                              com.tkisor.nekojs.core.log.LoggerStream errStream,
+    public record Environment(Context context, NekoNodeRuntime nodeRuntime,
+                              LoggerStream outStream,
+                              LoggerStream errStream,
                               GenerationGlobals globals) {
 
-        static Environment bare(Context context, com.tkisor.nekojs.core.node.NekoNodeRuntime nodeRuntime,
-                                com.tkisor.nekojs.core.log.LoggerStream outStream,
-                                com.tkisor.nekojs.core.log.LoggerStream errStream) {
+        static Environment bare(Context context, NekoNodeRuntime nodeRuntime,
+                                LoggerStream outStream,
+                                LoggerStream errStream) {
             return new Environment(context, nodeRuntime, outStream, errStream, null);
         }
     }

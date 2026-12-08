@@ -25,6 +25,18 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParser;
+import com.tkisor.nekojs.api.AdapterInputShape;
+import com.tkisor.nekojs.api.catalog.AdapterCatalogEntry;
+import com.tkisor.nekojs.api.catalog.EventCatalogEntry;
+import com.tkisor.nekojs.api.data.ConversionPrecedence;
+import com.tkisor.nekojs.probe.ProbeEventFixtures;
+import java.util.Collection;
+import java.util.Iterator;
+import java.util.Optional;
+import java.util.TreeSet;
+import othermod.events.EventTypes;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -51,7 +63,7 @@ class TypeScriptDeclarationClosureTest {
         assertTrue(closure.unavailable().isEmpty(), closure.unavailable().toString());
         assertEquals(primary, ProbeCoordinator.collectClasses(context.snapshot(), context.config()));
         Map<String, String> production = new TypeScriptProbeBackend().render(context);
-        var report = com.google.gson.JsonParser.parseString(production.get("@special/dependencies.json")).getAsJsonObject();
+        var report = JsonParser.parseString(production.get("@special/dependencies.json")).getAsJsonObject();
         assertTrue(report.get("complete").getAsBoolean());
         assertEquals(4, report.get("referencedClassCount").getAsInt());
         Path output = Path.of("build/probe-ts-dependency-closure");
@@ -87,7 +99,7 @@ class TypeScriptDeclarationClosureTest {
         Map<String, String> files = new TypeScriptProbeBackend().render(context);
         assertTrue(files.get("@package/com/tkisor/nekojs/probe/backend/typescript/index.d.ts")
                 .contains("class $TypeScriptDeclarationClosureTest$Root"));
-        var report = com.google.gson.JsonParser.parseString(files.get("@special/dependencies.json")).getAsJsonObject();
+        var report = JsonParser.parseString(files.get("@special/dependencies.json")).getAsJsonObject();
         assertTrue(report.get("complete").getAsBoolean());
         assertEquals(0, report.get("primaryClassCount").getAsInt());
         assertEquals(4, report.get("referencedClassCount").getAsInt());
@@ -95,20 +107,20 @@ class TypeScriptDeclarationClosureTest {
 
     @Test
     void emittedEventAndDispatchRootsOutsideThePrimaryAllowlistHaveDeclarations(@TempDir Path temp) {
-        var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(com.tkisor.nekojs.api.catalog.EventCatalogEntry.of(
+        var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(EventCatalogEntry.of(
                 "ClosureEvents", "visit", ScriptType.SERVER, Root.class, DispatchKey.class, false, true)),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("unrelated.primary"), List.of(), List.of(), List.of(), 1, "SMART"));
         assertTrue(ProbeCoordinator.collectClasses(snapshot, config).isEmpty());
-        var context = new ProbeContext.Of(com.tkisor.nekojs.probe.ProbeEventFixtures.publishVersioned(snapshot), List.of(), config, NekoJSPaths.fromGameDir(temp),
+        var context = new ProbeContext.Of(ProbeEventFixtures.publishVersioned(snapshot), List.of(), config, NekoJSPaths.fromGameDir(temp),
                 "typescript", temp.resolve("typescript"), List.of());
         Map<String, String> files = new TypeScriptProbeBackend().render(context);
         String module = files.get("@package/com/tkisor/nekojs/probe/backend/typescript/index.d.ts");
         assertTrue(module.contains("class $TypeScriptDeclarationClosureTest$Root"));
         assertTrue(module.contains("class $TypeScriptDeclarationClosureTest$DispatchKey"));
-        var report = com.google.gson.JsonParser.parseString(files.get("@special/dependencies.json")).getAsJsonObject();
+        var report = JsonParser.parseString(files.get("@special/dependencies.json")).getAsJsonObject();
         assertTrue(report.get("complete").getAsBoolean());
         assertEquals(0, report.get("primaryClassCount").getAsInt());
         assertEquals(5, report.get("referencedClassCount").getAsInt());
@@ -123,7 +135,7 @@ class TypeScriptDeclarationClosureTest {
         excluded.expand(classes);
         assertEquals("excluded", excluded.unavailable().get(ClosureTypes.Leaf.class.getName()));
         assertFalse(generator.hasDeclaration(ClosureTypes.Leaf.class.getName()));
-        var report = com.google.gson.JsonParser.parseString(new TypeScriptProbeBackend().render(context(temp,
+        var report = JsonParser.parseString(new TypeScriptProbeBackend().render(context(temp,
                 List.of(ClosureTypes.class.getPackageName()), List.of(), List.of()))
                 .get("@special/dependencies.json")).getAsJsonObject();
         assertFalse(report.get("complete").getAsBoolean());
@@ -137,9 +149,9 @@ class TypeScriptDeclarationClosureTest {
 
     @Test
     void eventReferencesOutsideDefaultPackagesUseTheCurrentDependencyPolicy(@TempDir Path temp) throws Exception {
-        var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(com.tkisor.nekojs.api.catalog.EventCatalogEntry.of(
-                "ExternalEvents", "visit", ScriptType.SERVER, othermod.events.EventTypes.Payload.class,
-                othermod.events.EventTypes.Key.class, false, true)),
+        var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(EventCatalogEntry.of(
+                "ExternalEvents", "visit", ScriptType.SERVER, EventTypes.Payload.class,
+                EventTypes.Key.class, false, true)),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), null, Map.of());
         for (boolean excluded : List.of(false, true)) {
@@ -147,20 +159,20 @@ class TypeScriptDeclarationClosureTest {
                     List.of("unrelated.primary"), List.of(),
                     excluded ? List.of("othermod.events") : List.of(), List.of(), 1, "SMART"));
             assertTrue(ProbeCoordinator.collectClasses(snapshot, config).isEmpty());
-            var context = new ProbeContext.Of(com.tkisor.nekojs.probe.ProbeEventFixtures.publishVersioned(snapshot), List.of(), config, NekoJSPaths.fromGameDir(temp),
+            var context = new ProbeContext.Of(ProbeEventFixtures.publishVersioned(snapshot), List.of(), config, NekoJSPaths.fromGameDir(temp),
                     "typescript", temp.resolve("typescript"), List.of());
             Map<String, String> files = new TypeScriptProbeBackend().render(context);
             assertTrue(files.get("@side-only/server/bindings/api-modules.d.ts").contains(
                     "import(\"java:othermod/events\").$EventTypes$Key"));
-            var report = com.google.gson.JsonParser.parseString(files.get("@special/dependencies.json")).getAsJsonObject();
+            var report = JsonParser.parseString(files.get("@special/dependencies.json")).getAsJsonObject();
             assertEquals(!excluded, report.get("complete").getAsBoolean());
             assertEquals(0, report.get("primaryClassCount").getAsInt());
             if (excluded) {
                 assertFalse(files.containsKey("@package/othermod/events/index.d.ts"));
                 assertEquals("excluded", report.getAsJsonObject("unavailable")
-                        .get(othermod.events.EventTypes.Payload.class.getName()).getAsString());
+                        .get(EventTypes.Payload.class.getName()).getAsString());
                 assertEquals("excluded", report.getAsJsonObject("unavailable")
-                        .get(othermod.events.EventTypes.Key.class.getName()).getAsString());
+                        .get(EventTypes.Key.class.getName()).getAsString());
             } else {
                 String module = files.get("@package/othermod/events/index.d.ts");
                 assertTrue(module.contains("class $EventTypes$Payload"));
@@ -197,21 +209,21 @@ class TypeScriptDeclarationClosureTest {
     @Test
     void unusedEventKeysDoNotBecomeDeclarationDependencies(@TempDir Path temp) {
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(
-                com.tkisor.nekojs.api.catalog.EventCatalogEntry.of("ExternalEvents", "visit", ScriptType.SERVER,
-                        othermod.events.EventTypes.Payload.class, othermod.events.EventTypes.Key.class, false, false),
+                EventCatalogEntry.of("ExternalEvents", "visit", ScriptType.SERVER,
+                        EventTypes.Payload.class, EventTypes.Key.class, false, false),
                 // A script-defined event returns before dispatch rendering, even with leftover key metadata.
-                com.tkisor.nekojs.api.catalog.EventCatalogEntry.of("ExternalEvents", "custom", ScriptType.SERVER,
-                        null, othermod.events.EventTypes.Key.class, false, true)),
+                EventCatalogEntry.of("ExternalEvents", "custom", ScriptType.SERVER,
+                        null, EventTypes.Key.class, false, true)),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
-                List.of("unrelated.primary"), List.of(), List.of(othermod.events.EventTypes.Key.class.getName()),
+                List.of("unrelated.primary"), List.of(), List.of(EventTypes.Key.class.getName()),
                 List.of(), 1, "SMART"));
-        var context = new ProbeContext.Of(com.tkisor.nekojs.probe.ProbeEventFixtures.publishVersioned(snapshot), List.of(), config, NekoJSPaths.fromGameDir(temp),
+        var context = new ProbeContext.Of(ProbeEventFixtures.publishVersioned(snapshot), List.of(), config, NekoJSPaths.fromGameDir(temp),
                 "typescript", temp.resolve("typescript"), List.of());
         Map<String, String> files = new TypeScriptProbeBackend().render(context);
         assertFalse(files.get("@side-only/server/bindings/api-modules.d.ts").contains("$EventTypes$Key"));
-        var report = com.google.gson.JsonParser.parseString(files.get("@special/dependencies.json")).getAsJsonObject();
+        var report = JsonParser.parseString(files.get("@special/dependencies.json")).getAsJsonObject();
         assertTrue(report.get("complete").getAsBoolean());
         assertEquals(1, report.get("referencedClassCount").getAsInt());
     }
@@ -255,10 +267,10 @@ class TypeScriptDeclarationClosureTest {
     @Test
     void samePackageAdapterReferencesAreDependenciesEvenWithoutImports() {
         var adapter = new AdapterAliasGenerator(new TypeAliasRegistry());
-        adapter.prepare(List.of(new com.tkisor.nekojs.api.catalog.AdapterCatalogEntry(ClosureTypes.Leaf.class,
-                List.of(com.tkisor.nekojs.api.AdapterInputShape.self(),
-                        com.tkisor.nekojs.api.AdapterInputShape.host(ClosureTypes.Child.class)),
-                com.tkisor.nekojs.api.data.ConversionPrecedence.LOW, java.util.Optional.empty())),
+        adapter.prepare(List.of(new AdapterCatalogEntry(ClosureTypes.Leaf.class,
+                List.of(AdapterInputShape.self(),
+                        AdapterInputShape.host(ClosureTypes.Child.class)),
+                ConversionPrecedence.LOW, Optional.empty())),
                 Set.of(ClosureTypes.Leaf.class.getName()));
         assertTrue(adapter.hostImports().contains(ClosureTypes.Child.class.getName()));
         assertFalse(adapter.getAlias(ClosureTypes.Leaf.class.getName()).importFqns().contains(ClosureTypes.Child.class.getName()));
@@ -266,18 +278,18 @@ class TypeScriptDeclarationClosureTest {
 
     @Test
     void libraryReferenceGraphIsFiniteAndMeasured(@TempDir Path temp) throws Exception {
-        var classes = new LinkedHashSet<>(Set.of(java.util.List.class.getName()));
+        var classes = new LinkedHashSet<>(Set.of(List.class.getName()));
         var closure = new TypeScriptDeclarationClosure(context(temp, List.of(), List.of(), List.of()), generator());
         long start = System.nanoTime();
         closure.expand(classes);
-        assertTrue(classes.contains(java.util.Collection.class.getName()));
-        assertTrue(classes.contains(java.util.Iterator.class.getName()));
+        assertTrue(classes.contains(Collection.class.getName()));
+        assertTrue(classes.contains(Iterator.class.getName()));
         Path output = Path.of("build/probe-ts-dependency-closure");
         Files.createDirectories(output);
-        Files.writeString(output.resolve("prototype-jdk.json"), new com.google.gson.GsonBuilder().setPrettyPrinting()
-                .create().toJson(Map.of("seed", java.util.List.class.getName(), "classCount", classes.size(),
+        Files.writeString(output.resolve("prototype-jdk.json"), new GsonBuilder().setPrettyPrinting()
+                .create().toJson(Map.of("seed", List.class.getName(), "classCount", classes.size(),
                         "elapsedMs", (System.nanoTime() - start) / 1_000_000,
-                        "unavailable", closure.unavailable(), "classes", new java.util.TreeSet<>(classes))) + "\n");
+                        "unavailable", closure.unavailable(), "classes", new TreeSet<>(classes))) + "\n");
     }
 
     private static ProbeContext context(Path temp, List<String> excludes, List<TypeDecl> ir,
@@ -289,7 +301,7 @@ class TypeScriptDeclarationClosureTest {
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(Root.class.getPackageName()), List.of(), excludes, List.of(), 1, "SMART"));
         var paths = NekoJSPaths.fromGameDir(temp);
-        return new ProbeContext.Of(com.tkisor.nekojs.probe.ProbeEventFixtures.publishVersioned(snapshot), List.of(Root.class), config, paths, "typescript",
+        return new ProbeContext.Of(ProbeEventFixtures.publishVersioned(snapshot), List.of(Root.class), config, paths, "typescript",
                 temp.resolve("typescript"), ir);
     }
 }

@@ -7,6 +7,8 @@ import com.tkisor.nekojs.wrapper.registry.TaggableBuilder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.decoration.PaintingVariant;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.ResourceKey;
 
 /**
  * Builds a painting variant on the 1.21.1 API: width and height in pixels (multiples of 16) and a
@@ -30,7 +32,7 @@ public class PaintingVariantBuilder extends RegistryObjectBuilder<PaintingVarian
 
     /// [TaggableBuilder]: painting variant tags belong to the PAINTING_VARIANT registry.
     @Override
-    public net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> getTagRegistry() {
+    public ResourceKey<? extends Registry<?>> getTagRegistry() {
         return Registries.PAINTING_VARIANT;
     }
 

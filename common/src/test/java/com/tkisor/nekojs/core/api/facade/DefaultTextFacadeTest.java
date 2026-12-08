@@ -7,6 +7,7 @@ import com.tkisor.nekojs.api.error.ApiInvocationException;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import com.tkisor.nekojs.api.data.TextArgument;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -40,10 +41,10 @@ class DefaultTextFacadeTest {
                 TextValue.Translatable.class,
                 text.translatable("key", List.of("name", 2L, true, TextValue.literal("nested"))));
 
-        assertInstanceOf(com.tkisor.nekojs.api.data.TextArgument.StringValue.class, translated.arguments().get(0));
-        assertInstanceOf(com.tkisor.nekojs.api.data.TextArgument.NumberValue.class, translated.arguments().get(1));
-        assertInstanceOf(com.tkisor.nekojs.api.data.TextArgument.BooleanValue.class, translated.arguments().get(2));
-        assertInstanceOf(com.tkisor.nekojs.api.data.TextArgument.NestedText.class, translated.arguments().get(3));
+        assertInstanceOf(TextArgument.StringValue.class, translated.arguments().get(0));
+        assertInstanceOf(TextArgument.NumberValue.class, translated.arguments().get(1));
+        assertInstanceOf(TextArgument.BooleanValue.class, translated.arguments().get(2));
+        assertInstanceOf(TextArgument.NestedText.class, translated.arguments().get(3));
     }
 
     @Test

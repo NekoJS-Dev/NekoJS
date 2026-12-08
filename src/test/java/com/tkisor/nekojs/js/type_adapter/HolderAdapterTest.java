@@ -4,6 +4,7 @@ package com.tkisor.nekojs.js.type_adapter;
 import com.tkisor.nekojs.api.data.ValueConversionException;
 import graal.graalvm.polyglot.Value;
 import org.junit.jupiter.api.Test;
+import graal.graalvm.polyglot.Context;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -33,7 +34,7 @@ class HolderAdapterTest {
 
     @Test
     void nonHolderValuesRejectedByTest() {
-        try (var context = graal.graalvm.polyglot.Context.newBuilder().build()) {
+        try (var context = Context.newBuilder().build()) {
             assertEquals(false, adapter.test(context.asValue(new Object())));
             assertEquals(false, adapter.test(Value.asValue(42)));
             assertEquals(false, adapter.test(Value.asValue(true)));

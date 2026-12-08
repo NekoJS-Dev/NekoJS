@@ -16,6 +16,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.slf4j.Logger;
 
 /**
  * Finds script files on disk and puts them in order.
@@ -53,7 +54,7 @@ public final class ScriptLocator {
         var dependencyPlan = packs.dependencyPlan();
         for (ScriptPack pack : dependencyPlan.ordered()) {
             List<Path> files = pack.manifest().descriptor() == null
-                    ? discoverScriptFiles(pack.scriptsDirFor(type), filePolicy, com.tkisor.nekojs.script.ScriptTypeEnv.logger(type))
+                    ? discoverScriptFiles(pack.scriptsDirFor(type), filePolicy, ScriptTypeEnv.logger(type))
                     : pack.manifest().descriptor().entries().getOrDefault(type, List.of()).stream()
                         .map(entry -> pack.scriptsDirFor(type).resolve(entry)).toList();
             for (Path path : files) {
@@ -62,8 +63,8 @@ public final class ScriptLocator {
                 containers.add(container);
             }
         }
-        for (Path path : discoverScriptFiles(ScriptTypeEnv.scriptsDir(type), filePolicy, com.tkisor.nekojs.script.ScriptTypeEnv.logger(type))) {
-            containers.add(new ScriptContainer(com.tkisor.nekojs.script.ScriptTypeEnv.makeId(type, path), type, path, propertyRegistry));
+        for (Path path : discoverScriptFiles(ScriptTypeEnv.scriptsDir(type), filePolicy, ScriptTypeEnv.logger(type))) {
+            containers.add(new ScriptContainer(ScriptTypeEnv.makeId(type, path), type, path, propertyRegistry));
         }
         return containers;
     }
@@ -104,10 +105,10 @@ public final class ScriptLocator {
     }
 
     private static List<Path> discoverScriptFiles(ScriptType type, ScriptFilePolicy filePolicy) {
-        return discoverScriptFiles(ScriptTypeEnv.scriptsDir(type), filePolicy, com.tkisor.nekojs.script.ScriptTypeEnv.logger(type));
+        return discoverScriptFiles(ScriptTypeEnv.scriptsDir(type), filePolicy, ScriptTypeEnv.logger(type));
     }
 
-    private static List<Path> discoverScriptFiles(Path dir, ScriptFilePolicy filePolicy, org.slf4j.Logger logger) {
+    private static List<Path> discoverScriptFiles(Path dir, ScriptFilePolicy filePolicy, Logger logger) {
         List<Path> files = new ArrayList<>();
 
         if (dir == null || !Files.exists(dir)) {

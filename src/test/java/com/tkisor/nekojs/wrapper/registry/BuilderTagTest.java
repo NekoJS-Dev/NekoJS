@@ -20,6 +20,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
+import java.util.function.BiConsumer;
+import org.junit.jupiter.api.Assumptions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -45,7 +48,7 @@ class BuilderTagTest {
     }
 
     /** Fake tag-add consumer: collects tagId -> [targetId] in insertion order. */
-    private static final class RecordingAdder implements java.util.function.BiConsumer<Identifier, Identifier> {
+    private static final class RecordingAdder implements BiConsumer<Identifier, Identifier> {
         final Map<Identifier, List<Identifier>> added = new HashMap<>();
 
         @Override
@@ -165,8 +168,8 @@ class BuilderTagTest {
     void blockBuilderTagRecordsBlockRegistryEntry() {
         // Constructing a BlockBuilder touches SoundType -> SoundEvents -> the registry, so a bare JUnit
         // run skips this case.
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                com.tkisor.nekojs.testfixture.VanillaRegistryProbe.available(),
+        Assumptions.assumeTrue(
+                VanillaRegistryProbe.available(),
                 "block properties need vanilla registries (no FML loader in bare JUnit)");
         new BlockBuilder(id("mymod:my_ore")).tag("minecraft:mineable/pickaxe");
 

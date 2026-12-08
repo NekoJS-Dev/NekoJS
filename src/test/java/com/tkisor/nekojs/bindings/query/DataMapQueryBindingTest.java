@@ -13,6 +13,8 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.lang.reflect.Modifier;
+import net.minecraft.world.item.ItemStack;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -64,7 +66,7 @@ class DataMapQueryBindingTest {
     @Test
     void querySurfaceIsReadOnlyAndPortable() {
         List<String> publicMethods = List.of(DataMapJS.class.getDeclaredMethods()).stream()
-                .filter(method -> java.lang.reflect.Modifier.isPublic(method.getModifiers()))
+                .filter(method -> Modifier.isPublic(method.getModifiers()))
                 .map(Method::getName)
                 .sorted()
                 .collect(Collectors.toList());
@@ -118,7 +120,7 @@ class DataMapQueryBindingTest {
 
     private static Class<?> returnTypeOf(String method) {
         try {
-            return DataMapJS.class.getMethod(method, net.minecraft.world.item.ItemStack.class)
+            return DataMapJS.class.getMethod(method, ItemStack.class)
                     .getReturnType();
         } catch (NoSuchMethodException error) {
             throw new AssertionError("missing query method " + method, error);

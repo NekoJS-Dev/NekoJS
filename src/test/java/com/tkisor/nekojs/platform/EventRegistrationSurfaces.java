@@ -13,6 +13,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.io.File;
+import java.util.LinkedHashMap;
+import java.util.TreeSet;
+import java.util.jar.JarFile;
 
 /**
  * Shared driver for the node platform-gate tests: discovers the node's real event-registration
@@ -46,7 +50,7 @@ final class EventRegistrationSurfaces {
      */
     @SuppressWarnings("unchecked")
     static List<String> pluginContributors(String loader) throws IOException {
-        java.util.TreeSet<String> names = new java.util.TreeSet<>();
+        TreeSet<String> names = new TreeSet<>();
         for (String className : classNamesInPackage("com.tkisor.nekojs")) {
             Class<?> type = loadQuiet(className);
             if (type == null) continue;
@@ -85,7 +89,7 @@ final class EventRegistrationSurfaces {
      * A missing hook (the holder is not a Contributor) yields empty groups and no error.
      */
     static Registration invokeRegistration(String className, String hookName) {
-        Map<String, EventGroup> out = new java.util.LinkedHashMap<>();
+        Map<String, EventGroup> out = new LinkedHashMap<>();
         Method method;
         Object instance;
         Class<?> type;
@@ -136,10 +140,10 @@ final class EventRegistrationSurfaces {
         List<String> cached = PACKAGE_CACHE.get(packagePrefix);
         if (cached != null) return cached;
         String prefix = packagePrefix.replace('.', '/') + "/";
-        java.util.TreeSet<String> names = new java.util.TreeSet<>();
-        for (String entry : System.getProperty("java.class.path").split(java.io.File.pathSeparator)) {
+        TreeSet<String> names = new TreeSet<>();
+        for (String entry : System.getProperty("java.class.path").split(File.pathSeparator)) {
             if (entry.isBlank()) continue;
-            java.io.File path = new java.io.File(entry);
+            File path = new File(entry);
             if (!path.exists()) continue;
             if (path.isDirectory()) {
                 Path base = path.toPath().resolve(packagePrefix.replace('.', '/'));
@@ -147,13 +151,13 @@ final class EventRegistrationSurfaces {
                 try (var stream = Files.walk(base)) {
                     stream.filter(p -> p.toString().endsWith(".class")).forEach(p -> {
                         String relative = path.toPath().relativize(p).toString()
-                                .replace(java.io.File.separatorChar, '/');
+                                .replace(File.separatorChar, '/');
                         names.add(relative.substring(0, relative.length() - ".class".length())
                                 .replace('/', '.'));
                     });
                 }
             } else if (entry.endsWith(".jar")) {
-                try (java.util.jar.JarFile jar = new java.util.jar.JarFile(path)) {
+                try (JarFile jar = new JarFile(path)) {
                     var entries = jar.entries();
                     while (entries.hasMoreElements()) {
                         String name = entries.nextElement().getName();

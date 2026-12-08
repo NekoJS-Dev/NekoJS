@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -152,7 +153,7 @@ class TypeReflectorReturnContractTest {
         var generator = new IndexFileGenerator(new TypeScriptClassRenderer(aliases), new AdapterAliasGenerator(aliases));
         List<Class<?>> classes = List.of(Key.class, AttachmentContract.class, ErasedAttachmentHost.class);
         String packageName = Key.class.getPackageName();
-        Set<String> names = classes.stream().map(Class::getName).collect(java.util.stream.Collectors.toSet());
+        Set<String> names = classes.stream().map(Class::getName).collect(Collectors.toSet());
         for (Class<?> type : classes) {
             generator.predeclareClass(type.getName(), new TypeReflector().reflect(type), Set.of());
         }

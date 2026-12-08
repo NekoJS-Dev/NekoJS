@@ -12,6 +12,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
+import java.util.Objects;
 
 /**
  * Shared context passed to {@link ProbeBackend#generate(ProbeContext)}.
@@ -102,11 +103,11 @@ public interface ProbeContext {
             AuthoringPaths authoringPaths
     ) implements ProbeContext {
         public Of {
-            java.util.Objects.requireNonNull(snapshot, "snapshot");
-            java.util.Objects.requireNonNull(config, "config");
-            java.util.Objects.requireNonNull(paths, "paths");
-            java.util.Objects.requireNonNull(languageId, "languageId");
-            java.util.Objects.requireNonNull(languageDir, "languageDir");
+            Objects.requireNonNull(snapshot, "snapshot");
+            Objects.requireNonNull(config, "config");
+            Objects.requireNonNull(paths, "paths");
+            Objects.requireNonNull(languageId, "languageId");
+            Objects.requireNonNull(languageDir, "languageDir");
             collectedClasses = List.copyOf(collectedClasses == null ? List.of() : collectedClasses);
             ir = ir == null ? null : List.copyOf(ir);
             overrides = overrides == null ? ProbeOverrides.empty() : overrides;

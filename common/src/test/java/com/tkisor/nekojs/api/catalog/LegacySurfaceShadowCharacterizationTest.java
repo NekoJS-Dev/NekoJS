@@ -23,6 +23,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import com.tkisor.nekojs.platform.IModInfo;
+import com.tkisor.nekojs.platform.IPlatform;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -110,13 +112,13 @@ class LegacySurfaceShadowCharacterizationTest {
         public String legacyOnlyMethod() { return "legacy"; }
     }
 
-    private static final class EmptyPlatform implements com.tkisor.nekojs.platform.IPlatform {
+    private static final class EmptyPlatform implements IPlatform {
         @Override public boolean isClient() { return false; }
         @Override public boolean isDevelopment() { return true; }
         @Override public String getMcVersion() { return "1.21.1"; }
         @Override public Path getGameDir() { return Path.of("."); }
-        @Override public Map<String, com.tkisor.nekojs.platform.IModInfo> getMods() { return Map.of(); }
-        @Override public com.tkisor.nekojs.platform.IModInfo getInfo(String modID) { return null; }
+        @Override public Map<String, IModInfo> getMods() { return Map.of(); }
+        @Override public IModInfo getInfo(String modID) { return null; }
         @Override public String getLoaderId() { return "test"; }
         @Override public String getLoaderVersion() { return "0.0.0"; }
     }

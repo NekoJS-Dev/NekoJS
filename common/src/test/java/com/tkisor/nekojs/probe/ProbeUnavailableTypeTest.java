@@ -25,6 +25,11 @@ import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import com.tkisor.nekojs.api.catalog.ClassDeclarationCatalogEntry;
+import com.tkisor.nekojs.probe.backend.typescript.FunctionalInterfaceAliasGenerator;
+import com.tkisor.nekojs.probe.ir.TypeReflector;
+import com.tkisor.nekojs.probe.types.TypeAliasRegistry;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -58,8 +63,8 @@ class ProbeUnavailableTypeTest {
     void authoredEnumBypassesUnavailableMemberMetadataWithoutInitialization(@TempDir Path directory) throws Exception {
         ClassLoader loader = fixtureLoader(MissingType.ABSENT);
         Class<?> target = loader.loadClass(ProbeLinkageFixture.AuthoredEnum.class.getName());
-        assertThrows(TypeNotPresentException.class, () -> new com.tkisor.nekojs.probe.ir.TypeReflector().reflect(target));
-        var replacement = com.tkisor.nekojs.api.catalog.ClassDeclarationCatalogEntry.of(target,
+        assertThrows(TypeNotPresentException.class, () -> new TypeReflector().reflect(target));
+        var replacement = ClassDeclarationCatalogEntry.of(target,
                 "export class $ProbeLinkageFixture$AuthoredEnum { authored(): string; }");
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(replacement),
@@ -95,10 +100,10 @@ class ProbeUnavailableTypeTest {
         ClassLoader previous = thread.getContextClassLoader();
         try {
             thread.setContextClassLoader(fixtureLoader(MissingType.FATAL));
-            var aliases = new com.tkisor.nekojs.probe.backend.typescript.FunctionalInterfaceAliasGenerator(
-                    new com.tkisor.nekojs.probe.types.TypeAliasRegistry());
+            var aliases = new FunctionalInterfaceAliasGenerator(
+                    new TypeAliasRegistry());
             assertThrows(OutOfMemoryError.class, () -> aliases.prepare(
-                    java.util.Set.of(ProbeLinkageFixture.ClientCallback.class.getName()), java.util.Set.of()));
+                    Set.of(ProbeLinkageFixture.ClientCallback.class.getName()), Set.of()));
         } finally {
             thread.setContextClassLoader(previous);
         }
@@ -110,11 +115,11 @@ class ProbeUnavailableTypeTest {
         ClassLoader previous = thread.getContextClassLoader();
         try {
             thread.setContextClassLoader(fixtureLoader(MissingType.ABSENT));
-            var aliases = new com.tkisor.nekojs.probe.backend.typescript.FunctionalInterfaceAliasGenerator(
-                    new com.tkisor.nekojs.probe.types.TypeAliasRegistry());
-            List<String> warnings = new java.util.ArrayList<>();
-            aliases.prepare(java.util.Set.of(ProbeLinkageFixture.ClientCallback.class.getName()),
-                    java.util.Set.of(), warnings);
+            var aliases = new FunctionalInterfaceAliasGenerator(
+                    new TypeAliasRegistry());
+            List<String> warnings = new ArrayList<>();
+            aliases.prepare(Set.of(ProbeLinkageFixture.ClientCallback.class.getName()),
+                    Set.of(), warnings);
             assertTrue(warnings.stream().anyMatch(warning -> warning.contains("[NEKO-4029]")
                     && warning.contains(ProbeLinkageFixture.ClientCallback.class.getName())), warnings::toString);
         } finally {

@@ -7,6 +7,8 @@ import net.minecraft.core.Registry;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import org.junit.jupiter.api.Test;
+import java.util.Set;
+import net.minecraft.tags.TagKey;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -21,7 +23,7 @@ class VillagerTradeRegistryRollbackTest {
         var acceptedHolder = registry.get(acceptedKey).orElseThrow();
         var tagsField = acceptedHolder.getClass().getDeclaredField("tags");
         tagsField.setAccessible(true);
-        var tags = java.util.Set.of(net.minecraft.tags.TagKey.create(key, Identifier.parse("test:accepted_tag")));
+        var tags = Set.of(TagKey.create(key, Identifier.parse("test:accepted_tag")));
         registry.freeze();
         tagsField.set(acceptedHolder, tags);
         var info = registry.registrationInfo(acceptedKey);

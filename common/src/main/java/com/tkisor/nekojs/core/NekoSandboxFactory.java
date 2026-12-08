@@ -21,6 +21,8 @@ import org.slf4j.Logger;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
+import com.tkisor.nekojs.core.ui.BuiltinUiRuntime;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
 
 /**
  * Creates sandbox contexts. Uses the injected {@link NekoCoreContext} (paths, engine, sandbox
@@ -86,8 +88,8 @@ public final class NekoSandboxFactory {
     }
 
     /** Shared engines require the exact host-access configuration for every Context. */
-    public com.tkisor.nekojs.core.ui.BuiltinUiRuntime createBuiltinUiRuntime() {
-        return new com.tkisor.nekojs.core.ui.BuiltinUiRuntime(core.engine(), hostAccess.get());
+    public BuiltinUiRuntime createBuiltinUiRuntime() {
+        return new BuiltinUiRuntime(core.engine(), hostAccess.get());
     }
 
     /** Construction guard for the runtime root: the factory and root must share one cache. */
@@ -103,7 +105,7 @@ public final class NekoSandboxFactory {
         SandboxConfig config = core.sandboxConfig();
         ClassFilter classFilter = core.classFilter();
 
-        Logger logger = com.tkisor.nekojs.script.ScriptTypeEnv.logger(type);
+        Logger logger = ScriptTypeEnv.logger(type);
         LoggerStream outStream = null;
         LoggerStream errStream = null;
         Context ctx = null;
@@ -161,7 +163,7 @@ public final class NekoSandboxFactory {
                 try {
                     ctx.eval("js", js.toString());
                 } catch (Exception e) {
-                    com.tkisor.nekojs.script.ScriptTypeEnv.logger(type).warn("Failed to register require extension aliases: {}", registeredExtensions, e);
+                    ScriptTypeEnv.logger(type).warn("Failed to register require extension aliases: {}", registeredExtensions, e);
                 }
             }
 

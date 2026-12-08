@@ -17,6 +17,8 @@ import java.util.Set;
 import java.util.List;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import com.tkisor.nekojs.testfixture.TestPlatformInit;
+import java.lang.reflect.ParameterizedType;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -48,7 +50,7 @@ class ScriptOutputDeclarationTest {
         var declaration = new TypeReflector().reflect(InheritedShape.class);
         var inherited = declaration.methods.stream().filter(method -> method.name.equals("getBounds")).findFirst().orElseThrow();
         assertEquals("{ readonly width: number }", inherited.returnType.outputTypeScript);
-        assertEquals(Map.class, ((java.lang.reflect.ParameterizedType) inherited.returnType.sourceType).getRawType());
+        assertEquals(Map.class, ((ParameterizedType) inherited.returnType.sourceType).getRawType());
         String text = new TypeScriptClassRenderer(new TypeAliasRegistry()).render(new TypeReflector().reflect(Shape.class));
         assertTrue(text.contains("measure(): { readonly width: number; readonly height: number };"), text);
         assertTrue(text.contains("get viewport(): { readonly width: number };"), text);
@@ -75,7 +77,7 @@ class ScriptOutputDeclarationTest {
 
     @Test
     void generatedConsumersCheckShapesAndKeepOrdinaryMapsStrict() throws Exception {
-        com.tkisor.nekojs.testfixture.TestPlatformInit.ensureInitialized();
+        TestPlatformInit.ensureInitialized();
         Path output = Path.of("build/probe-ts-script-output");
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of());

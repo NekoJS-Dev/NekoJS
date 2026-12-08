@@ -10,6 +10,12 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import java.util.LinkedHashMap;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -30,19 +36,19 @@ class ClientDataSyncDomainTest {
         final List<ClientDataSyncPacket> broadcast = new ArrayList<>();
 
         @Override
-        public void sendToPlayer(net.minecraft.server.level.ServerPlayer player,
-                                 net.minecraft.network.protocol.common.custom.CustomPacketPayload payload) {
+        public void sendToPlayer(ServerPlayer player,
+                                 CustomPacketPayload payload) {
             throw new UnsupportedOperationException("not used in this fixture");
         }
 
         @Override
-        public void sendToAllPlayers(net.minecraft.network.protocol.common.custom.CustomPacketPayload payload) {
+        public void sendToAllPlayers(CustomPacketPayload payload) {
             broadcast.add((ClientDataSyncPacket) payload);
         }
 
         @Override
-        public void sendToPlayersTrackingEntityAndSelf(net.minecraft.world.entity.Entity entity,
-                                                       net.minecraft.network.protocol.common.custom.CustomPacketPayload payload) {
+        public void sendToPlayersTrackingEntityAndSelf(Entity entity,
+                                                       CustomPacketPayload payload) {
             throw new UnsupportedOperationException("not used in this fixture");
         }
     }
@@ -63,7 +69,7 @@ class ClientDataSyncDomainTest {
 
     @Test
     void syncPushesKeyValueThroughDispatcherWithLegacyShape() {
-        java.util.LinkedHashMap<String, Object> value = new java.util.LinkedHashMap<>();
+        LinkedHashMap<String, Object> value = new LinkedHashMap<>();
         value.put("current", 12);
         value.put("max", 20);
         ClientDataSyncJS.sync("hud:mana", value);
@@ -109,7 +115,7 @@ class ClientDataSyncDomainTest {
     void sameKeyOverwritesOnTheClientStore() {
         // Receive-side equivalent: the platform handler parses the JSON text and writes it to SHARED;
         // for the same key the later write wins (v1 semantics)
-        com.google.gson.JsonParser parser = new com.google.gson.JsonParser();
+        JsonParser parser = new JsonParser();
         ClientDataStore.SHARED.accept("hud:mana", parser.parse("{\"v\":1}"));
         ClientDataStore.SHARED.accept("hud:mana", parser.parse("{\"v\":2}"));
         assertEquals(Map.of("v", 2L), ClientDataStore.SHARED.get("hud:mana"),
@@ -119,8 +125,8 @@ class ClientDataSyncDomainTest {
 
     @Test
     void storeClearIsComplete() {
-        ClientDataStore.SHARED.accept("a", new com.google.gson.JsonPrimitive(1));
-        ClientDataStore.SHARED.accept("b", new com.google.gson.JsonPrimitive(2));
+        ClientDataStore.SHARED.accept("a", new JsonPrimitive(1));
+        ClientDataStore.SHARED.accept("b", new JsonPrimitive(2));
         ClientDataStore.SHARED.clear();
         assertEquals(0, ClientDataStore.SHARED.size());
         assertFalse(ClientDataStore.SHARED.has("a"));

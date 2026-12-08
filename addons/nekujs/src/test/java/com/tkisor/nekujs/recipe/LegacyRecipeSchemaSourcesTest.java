@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -44,7 +45,7 @@ class LegacyRecipeSchemaSourcesTest {
 
     @Test
     void missingSourcesAndNonObjectProfilesDoNotPublishPartialResults(@TempDir Path directory) throws Exception {
-        assertThrows(java.io.IOException.class, () -> LegacyRecipeSchemaSources.read(
+        assertThrows(IOException.class, () -> LegacyRecipeSchemaSources.read(
                 List.of(new LegacyPluginDiscovery.Source("missing", directory.resolve("missing.jar")))));
         Path schema = directory.resolve("data/test/kubejs/recipe_schema/not_object.json");
         Files.createDirectories(schema.getParent());

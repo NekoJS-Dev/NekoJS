@@ -24,6 +24,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.io.File;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -354,7 +356,7 @@ class ModifyTypeEditorTest {
                 List.of("java"), List.of(), List.of(), List.of(), 5, "SMART"));
         Path out = temp.resolve("probe-ts");
         ProbeContext ctx = new ProbeContext.Of(snapshot,
-                List.of(java.io.File.class, java.nio.file.Path.class), cfg,
+                List.of(File.class, Path.class), cfg,
                 NekoJSPaths.fromGameDir(temp), "typescript", out, List.of(pathDecl));
 
         ProbeBackend.GenerateResult res = new TypeScriptProbeBackend().generate(ctx);
@@ -364,12 +366,12 @@ class ModifyTypeEditorTest {
         String ioModule = Files.readString(out.resolve("@package/java/io/index.d.ts"));
         assertFalse(ioModule.contains("import { $Path }"),
                 "hidden class must not be imported: " + ioModule);
-        assertTrue(java.util.regex.Pattern.compile("import \\{[^}]*\\$URI(?:,| )[^}]*\\$URL(?:,| )[^}]*} from \\\"java:java/net\\\";")
+        assertTrue(Pattern.compile("import \\{[^}]*\\$URI(?:,| )[^}]*\\$URL(?:,| )[^}]*} from \\\"java:java/net\\\";")
                 .matcher(ioModule).find(), ioModule);
 
         // Path's own module: its declaration was overridden to empty, so the class name must not appear
         String fileModule = Files.readString(out.resolve("@package/java/nio/file/index.d.ts"));
-        assertFalse(java.util.regex.Pattern.compile("(?<![\\w$])\\$Path(?![\\w$])").matcher(fileModule).find(),
+        assertFalse(Pattern.compile("(?<![\\w$])\\$Path(?![\\w$])").matcher(fileModule).find(),
                 "The exact hidden class must not be declared: " + fileModule);
 
         // Whole output tree: no import statement may mention the hidden class name
@@ -377,7 +379,7 @@ class ModifyTypeEditorTest {
             for (Path f : files.filter(Files::isRegularFile).toList()) {
                 for (String line : Files.readAllLines(f)) {
                     if (line.strip().startsWith("import ")) {
-                        assertFalse(java.util.regex.Pattern.compile("(?<![\\w$])\\$Path(?![\\w$])").matcher(line).find(),
+                        assertFalse(Pattern.compile("(?<![\\w$])\\$Path(?![\\w$])").matcher(line).find(),
                                 "hidden class leaked into import in " + f + ": " + line);
                     }
                 }

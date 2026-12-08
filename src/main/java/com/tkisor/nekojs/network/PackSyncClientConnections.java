@@ -7,6 +7,7 @@ import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
 import com.tkisor.nekojs.core.pack.sync.PackSyncClient;
 import com.tkisor.nekojs.platform.Platform;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.common.NeoForge;
 
 /**
  * Client connection wiring for pack distribution (shared by NeoForge 26.x and 1.21.1):
@@ -49,7 +50,7 @@ public final class PackSyncClientConnections {
 
     public static void install() {
         PackSyncClient.installClientReloadHook(PackSyncClientConnections::reloadClientScripts);
-        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(PackSyncClientConnections::onLoggingOut);
+        NeoForge.EVENT_BUS.addListener(PackSyncClientConnections::onLoggingOut);
     }
 
     private static boolean reloadClientScripts() {

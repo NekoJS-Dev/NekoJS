@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import com.tkisor.nekojs.api.event.EventGroupRegistry;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -31,7 +33,7 @@ class PostEffectDeclarationSurfaceTest {
 
     @Test
     void declarationBusLivesInClientEventsAndIsTheOnlyPostEffectEvent() {
-        var registry = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl().scopedTo("nekojs");
+        var registry = new EventGroupRegistry.Impl().scopedTo("nekojs");
         new NekoJSCorePlugin().registerClientEvents(registry);
 
         var clientEvents = registry.view().get("nekojs:ClientEvents");
@@ -44,7 +46,7 @@ class PostEffectDeclarationSurfaceTest {
         Set<String> postEffectBuses = new HashSet<>();
         for (var group : registry.view().values()) {
             for (var entry : group.viewBuses().entrySet()) {
-                if (entry.getKey().toLowerCase(java.util.Locale.ROOT).contains("posteffect")) {
+                if (entry.getKey().toLowerCase(Locale.ROOT).contains("posteffect")) {
                     postEffectBuses.add(group.name() + "." + entry.getKey());
                 }
             }

@@ -11,6 +11,9 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import com.tkisor.nekojs.js.type_adapter.RecipeFilterAdapter;
 import graal.graalvm.polyglot.Context;
+import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
+import java.util.List;
+import org.junit.jupiter.api.Assumptions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -30,8 +33,8 @@ class RecipeFilterApplicationTest {
     @BeforeAll
     static void requireRecipeHolderInitialization() {
         // RecipeHolder.<clinit> reaches Recipe.CODEC -> registry bootstrap; bare 26.x JVMs skip.
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                com.tkisor.nekojs.testfixture.VanillaRegistryProbe.available(),
+        Assumptions.assumeTrue(
+                VanillaRegistryProbe.available(),
                 "RecipeHolder initialization needs vanilla registries (no FML loader in bare JUnit)");
     }
 
@@ -68,12 +71,12 @@ class RecipeFilterApplicationTest {
         RecipeHolder<?> chest = holder("minecraft:chest");
         RecipeHolder<?> machine = holder("nekojs:machine");
 
-        RecipeFilter both = new RecipeFilter.And(java.util.List.of(
+        RecipeFilter both = new RecipeFilter.And(List.of(
                 new RecipeFilter.ByMod("minecraft"), new RecipeFilter.ByIdStartsWith("minecraft:")));
         assertTrue(both.test(chest, null));
         assertFalse(both.test(machine, null));
 
-        RecipeFilter either = new RecipeFilter.Or(java.util.List.of(
+        RecipeFilter either = new RecipeFilter.Or(List.of(
                 new RecipeFilter.ByMod("minecraft"), new RecipeFilter.ByMod("nekojs")));
         assertTrue(either.test(chest, null));
         assertTrue(either.test(machine, null));
@@ -108,7 +111,7 @@ class RecipeFilterApplicationTest {
     void parsedOrArraysAndFlatObjectsKeepTheirExistingSelectionRules() {
         try (Context context = Context.newBuilder("js").build()) {
             var adapter = new RecipeFilterAdapter();
-            for (String expression : java.util.List.of(
+            for (String expression : List.of(
                     "[{mod:'minecraft'},{idContains:'chest'}]",
                     "({or:[{mod:'minecraft'},{idContains:'chest'}]})")) {
                 RecipeFilter filter = adapter.apply(context.eval("js", expression));
@@ -128,11 +131,11 @@ class RecipeFilterApplicationTest {
     void parsedEmptyAndNegatedGroupsKeepBooleanIdentities() {
         try (Context context = Context.newBuilder("js").build()) {
             var adapter = new RecipeFilterAdapter();
-            for (String expression : java.util.List.of("({and:[]})", "({not:{or:[]}})",
+            for (String expression : List.of("({and:[]})", "({not:{or:[]}})",
                     "({and:[{not:{or:[]}}, {and:[]}]})")) {
                 assertTrue(adapter.apply(context.eval("js", expression)).test(holder("minecraft:chest"), null), expression);
             }
-            for (String expression : java.util.List.of("[]", "({or:[]})", "({not:{and:[]}})",
+            for (String expression : List.of("[]", "({or:[]})", "({not:{and:[]}})",
                     "({or:[{not:{and:[]}}, {or:[]}]})")) {
                 assertFalse(adapter.apply(context.eval("js", expression)).test(holder("minecraft:chest"), null), expression);
             }

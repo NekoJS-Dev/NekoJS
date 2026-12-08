@@ -6,6 +6,11 @@ import com.tkisor.nekojs.api.event.EventGroupRegistry;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 
 import java.util.Map;
+import com.tkisor.nekojs.api.event.ModuleEventGroup;
+import java.util.AbstractMap;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
 
 /**
  * The built-in {@code nekojs:events} extension point; a self-contained Point file (ADR-0001).
@@ -40,19 +45,19 @@ public final class EventsPoint {
         return new Snapshot(view, registry.moduleGroups(), registry.sources());
     }
 
-    public static final class Snapshot extends java.util.AbstractMap<String, EventGroup> {
+    public static final class Snapshot extends AbstractMap<String, EventGroup> {
         private final Map<String, EventGroup> sourceIndex;
-        private final java.util.List<com.tkisor.nekojs.api.event.ModuleEventGroup> modules;
-        private final java.util.List<EventGroup> sources;
-        Snapshot(Map<String, EventGroup> sourceIndex, java.util.List<com.tkisor.nekojs.api.event.ModuleEventGroup> modules,
-                 java.util.List<EventGroup> sources) {
+        private final List<ModuleEventGroup> modules;
+        private final List<EventGroup> sources;
+        Snapshot(Map<String, EventGroup> sourceIndex, List<ModuleEventGroup> modules,
+                 List<EventGroup> sources) {
             this.sourceIndex = Map.copyOf(sourceIndex);
-            this.modules = java.util.List.copyOf(modules);
-            this.sources = java.util.List.copyOf(sources);
+            this.modules = List.copyOf(modules);
+            this.sources = List.copyOf(sources);
         }
-        @Override public java.util.Set<Entry<String, EventGroup>> entrySet() { return sourceIndex.entrySet(); }
-        public java.util.List<com.tkisor.nekojs.api.event.ModuleEventGroup> modules() { return modules; }
-        public java.util.List<EventGroup> sources() { return sources; }
+        @Override public Set<Entry<String, EventGroup>> entrySet() { return sourceIndex.entrySet(); }
+        public List<ModuleEventGroup> modules() { return modules; }
+        public List<EventGroup> sources() { return sources; }
     }
 
     /**
@@ -77,7 +82,7 @@ public final class EventsPoint {
             point(plugin -> PluginOwnerIds.resolve(null, plugin));
 
     static NekoExtensionPoint<Map<String, EventGroup>> point(
-            java.util.function.Function<NekoJSPlugin, String> ownerResolver) {
+            Function<NekoJSPlugin, String> ownerResolver) {
         return NekoExtensionPoint.builder(ID)
                 .initializer(context -> new EventGroupRegistry.Impl())
                 .collector((plugin, accumulator) -> {

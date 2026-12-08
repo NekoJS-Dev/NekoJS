@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
+import com.tkisor.nekojs.TestGameDirs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -93,7 +94,7 @@ class EventBusForgeBridgeSideFilterTest {
         // A script listener that returns true cancels the event. The static type of bus() is the base
         // interface, which only accepts consumers; the Predicate overload lives on CancellableEventBus, so
         // the code casts to the actual runtime type.
-        ((com.tkisor.nekojs.api.event.CancellableEventBus<CancellableTestEvent>) busJS.bus())
+        ((CancellableEventBus<CancellableTestEvent>) busJS.bus())
                 .listen((Predicate<CancellableTestEvent>) event -> true);
 
         EventBusForgeBridge.create(forgeBus).bind(busJS, TestEvent::isClientSide);
@@ -130,7 +131,7 @@ class EventBusForgeBridgeSideFilterTest {
 
         @Override
         public Path getGameDir() {
-            return com.tkisor.nekojs.TestGameDirs.unique("nekojs-smoke-test");
+            return TestGameDirs.unique("nekojs-smoke-test");
         }
 
         @Override

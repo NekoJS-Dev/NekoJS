@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -141,11 +142,11 @@ class BuiltinModuleReuseTest {
         try (NekoModulePipelineCache owner = owner(path -> authorized.get() ? NekoTrustApprovedSource.local(path) : null)) {
             prepare(owner, file);
             authorized.set(false);
-            try (NekoModulePipelineCache session = owner.openSession()) { assertThrows(java.io.IOException.class, () -> session.prepare(file)); }
+            try (NekoModulePipelineCache session = owner.openSession()) { assertThrows(IOException.class, () -> session.prepare(file)); }
             authorized.set(true);
             try (NekoModulePipelineCache session = owner.openSession()) {
                 session.restrictToPackRoot(paths.root().resolve("other-pack"));
-                assertThrows(java.io.IOException.class, () -> session.prepare(file));
+                assertThrows(IOException.class, () -> session.prepare(file));
             }
         }
     }

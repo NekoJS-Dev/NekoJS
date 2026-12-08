@@ -11,6 +11,7 @@ import java.util.Objects;
 
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.network.ErrorSummaryDTO;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Resolves an error location into a verified local script file. Both entry points share one
@@ -275,7 +276,7 @@ public final class LocalErrorSource {
         }
 
         private static void appendEncodedSegment(StringBuilder result, String segment, boolean firstSegment) {
-            byte[] bytes = segment.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] bytes = segment.getBytes(StandardCharsets.UTF_8);
             for (int i = 0; i < bytes.length; i++) {
                 byte value = bytes[i];
                 int unsigned = value & 0xff;

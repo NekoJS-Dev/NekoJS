@@ -26,6 +26,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.function.Consumer;
+import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
 
 /**
  * Fabric bridge for pack distribution: the payload classes and the shared core pipeline
@@ -118,12 +119,12 @@ public final class FabricPackSync {
         // Both phases must unload the remote packs: an untrusted pack or a failed signature kicks the
         // client during the configuration phase, so it never reaches the play-phase disconnect
         ClientConfigurationConnectionEvents.DISCONNECT.register((handler, client) -> {
-            boolean hadPacks = !com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().serverCachePacks().isEmpty();
+            boolean hadPacks = !ScriptPackRegistry.get().serverCachePacks().isEmpty();
             PackSyncClient.handleDisconnect(NekoJSFabricMod.runtimeRootOrNull());
             if (hadPacks) refreshPackResources.run();
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            boolean hadPacks = !com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().serverCachePacks().isEmpty();
+            boolean hadPacks = !ScriptPackRegistry.get().serverCachePacks().isEmpty();
             PackSyncClient.handleDisconnect(NekoJSFabricMod.runtimeRootOrNull());
             if (hadPacks) refreshPackResources.run();
         });

@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Block;
 
 /**
  * Loader-neutral payload for the farmland trample event ({@code BlockEvents.farmlandTrample}).
@@ -55,7 +56,7 @@ public class BlockFarmlandTrampleEventJS {
     }
 
     @Doc("The farmland block.")
-    public net.minecraft.world.level.block.Block getBlock() {
+    public Block getBlock() {
         return state.getBlock();
     }
 }

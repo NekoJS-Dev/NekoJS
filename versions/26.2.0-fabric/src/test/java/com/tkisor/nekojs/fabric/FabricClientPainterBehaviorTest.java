@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicInteger;
+import net.minecraft.resources.Identifier;
+import sun.misc.Unsafe;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -109,7 +111,7 @@ class FabricClientPainterBehaviorTest {
         float v1;
 
         @Override
-        public void blit(net.minecraft.resources.Identifier texture, int left, int top, int right, int bottom,
+        public void blit(Identifier texture, int left, int top, int right, int bottom,
                 float u0, float u1, float v0, float v1) {
             this.left = left;
             this.top = top;
@@ -143,8 +145,8 @@ class FabricClientPainterBehaviorTest {
 
     @SuppressWarnings("removal")
     private static <T> T allocate(Class<T> type) throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        Field field = Unsafe.class.getDeclaredField("theUnsafe");
         field.setAccessible(true);
-        return type.cast(((sun.misc.Unsafe) field.get(null)).allocateInstance(type));
+        return type.cast(((Unsafe) field.get(null)).allocateInstance(type));
     }
 }

@@ -18,6 +18,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import com.google.gson.Gson;
+import com.tkisor.nekojs.api.catalog.BeanAliasExclusionCatalogEntry;
+import com.tkisor.nekojs.api.surface.ApiTypeRef;
+import com.tkisor.nekojs.probe.types.TypeAliasRegistry;
+import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -179,7 +184,7 @@ class TypeScriptFieldMethodSelectorTest {
                 List.of(), List.of(), List.of(), 1, "SMART"));
         var context = new ProbeContext.Of(snapshot, types, config, NekoJSPaths.fromGameDir(output),
                 "typescript", output, declarations);
-        var modules = new java.util.ArrayList<String>();
+        var modules = new ArrayList<String>();
         for (var entry : backend.render(context).entrySet()) {
             if (!entry.getKey().startsWith("@package/") || !entry.getKey().endsWith(".d.ts")) continue;
             Path target = output.resolve(entry.getKey());
@@ -189,7 +194,7 @@ class TypeScriptFieldMethodSelectorTest {
         }
         modules.sort(String::compareTo);
         modules.add("exercise.ts");
-        Files.writeString(output.resolve("tsconfig.json"), new com.google.gson.Gson().toJson(Map.of(
+        Files.writeString(output.resolve("tsconfig.json"), new Gson().toJson(Map.of(
                 "compilerOptions", Map.of("strict", true, "noEmit", true, "skipLibCheck", false,
                         "target", "ES2022", "module", "ESNext", "moduleResolution", "Bundler", "types", List.of(),
                         "baseUrl", ".", "paths", Map.of("java:*", List.of("./@package/*"))), "files", modules)));
@@ -328,8 +333,8 @@ class TypeScriptFieldMethodSelectorTest {
                 """);
         var synthetic = new TypeReflector().reflect(OrdinaryPosition.class);
         synthetic.fields.add(new FieldDecl("x", TypeSlot.of(null,
-                com.tkisor.nekojs.api.surface.ApiTypeRef.primitive("number"))));
-        var renderer = new TypeScriptClassRenderer(new com.tkisor.nekojs.probe.types.TypeAliasRegistry());
+                ApiTypeRef.primitive("number"))));
+        var renderer = new TypeScriptClassRenderer(new TypeAliasRegistry());
         renderer.setClassDeclarations(Map.of(synthetic.fqn, synthetic));
         assertFalse(renderer.render(synthetic).contains("\"x()\""));
     }
@@ -386,11 +391,11 @@ class TypeScriptFieldMethodSelectorTest {
     @Test
     void changingGetterProjectionRulesRefreshesTheSelectorSnapshot() {
         var declaration = new TypeReflector().reflect(GetterField.class);
-        var renderer = new TypeScriptClassRenderer(new com.tkisor.nekojs.probe.types.TypeAliasRegistry());
+        var renderer = new TypeScriptClassRenderer(new TypeAliasRegistry());
         renderer.overrideGetter(GetterField.class, "value", "number", null);
         renderer.setClassDeclarations(Map.of(declaration.fqn, declaration));
         assertFalse(renderer.render(declaration).contains("\"getValue()\""));
-        renderer.setBeanAliasExclusions(List.of(new com.tkisor.nekojs.api.catalog.BeanAliasExclusionCatalogEntry(
+        renderer.setBeanAliasExclusions(List.of(new BeanAliasExclusionCatalogEntry(
                 GetterField.class, "getValue", "value")));
         assertTrue(renderer.render(declaration).contains("\"getValue()\"(): number;"));
         renderer.setBeanAliasExclusions(List.of());
@@ -402,7 +407,7 @@ class TypeScriptFieldMethodSelectorTest {
         var parent = new TypeReflector().reflect(AuthoredPosition.class);
         var child = new TypeReflector().reflect(OverloadedInheritedAuthored.class);
         var unrelated = new TypeReflector().reflect(UnrelatedField.class);
-        var renderer = new TypeScriptClassRenderer(new com.tkisor.nekojs.probe.types.TypeAliasRegistry());
+        var renderer = new TypeScriptClassRenderer(new TypeAliasRegistry());
         String ordinary = renderer.render(child);
         renderer.setClassDeclarations(Map.of(parent.fqn, parent, child.fqn, child, unrelated.fqn, unrelated));
         assertEquals(ordinary, renderer.render(child));

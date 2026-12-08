@@ -22,6 +22,28 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.TestGameDirs;
+import com.tkisor.nekojs.api.JSTypeAdapter;
+import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
+import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
+import com.tkisor.nekojs.api.event.EventGroupRegistry;
+import com.tkisor.nekojs.api.event.ModuleEventGroup;
+import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
+import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
+import com.tkisor.nekojs.api.surface.ApiRuntimeView;
+import com.tkisor.nekojs.api.surface.ApiSymbolId;
+import com.tkisor.nekojs.api.surface.EnvironmentKey;
+import com.tkisor.nekojs.core.DefaultScriptEventBridge;
+import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
+import com.tkisor.nekojs.platform.IModInfo;
+import com.tkisor.nekojs.platform.IPlatform;
+import com.tkisor.nekojs.platform.Platform;
+import com.tkisor.nekojs.platform.PlatformCapability;
+import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
+import java.lang.reflect.Field;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import net.minecraft.resources.Identifier;
 
 /**
  * Script-path fixture harness for post-effect declarations (version-tree test tree): a real root, the
@@ -38,8 +60,8 @@ final class PostEffectDeclarationHarness implements AutoCloseable {
 
     /** Extra event groups. By default only ClientEvents is wired. */
     private final Map<String, EventGroup> groups = new LinkedHashMap<>();
-    private final com.tkisor.nekojs.core.DefaultScriptEventBridge bridge =
-            new com.tkisor.nekojs.core.DefaultScriptEventBridge(null);
+    private final DefaultScriptEventBridge bridge =
+            new DefaultScriptEventBridge(null);
     private final StubPluginRuntime pluginRuntime = new StubPluginRuntime(groups);
 
     final Engine engine = Engine.newBuilder().build();
@@ -58,8 +80,8 @@ final class PostEffectDeclarationHarness implements AutoCloseable {
         DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
         NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        com.tkisor.nekojs.core.module.NekoModulePipelineCache cache =
-                com.tkisor.nekojs.testfixture.NekoModuleTestFixtures.newCache(paths,
+        NekoModulePipelineCache cache =
+                NekoModuleTestFixtures.newCache(paths,
                         compilers, config);
         NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(
                 core, paths, compilers, pluginRuntime, cache);
@@ -71,19 +93,19 @@ final class PostEffectDeclarationHarness implements AutoCloseable {
     /** Platform stub and gameDir. Test-tree convention: {@code TestGameDirs.unique} isolates by PID. */
     static void ensurePlatformInitialized() {
         try {
-            java.lang.reflect.Field instance = com.tkisor.nekojs.platform.Platform.class.getDeclaredField("INSTANCE");
+            Field instance = Platform.class.getDeclaredField("INSTANCE");
             instance.setAccessible(true);
             if (instance.get(null) == null) {
-                Path gameDir = com.tkisor.nekojs.TestGameDirs.unique("nekojs-ticket28-posteffects");
+                Path gameDir = TestGameDirs.unique("nekojs-ticket28-posteffects");
                 gameDir.toFile().mkdirs();
-                com.tkisor.nekojs.platform.Platform.init(new com.tkisor.nekojs.platform.IPlatform() {
+                Platform.init(new IPlatform() {
                     @Override public boolean isClient() { return true; }
                     @Override public boolean isDevelopment() { return true; }
                     @Override public String getMcVersion() { return "0.0.0"; }
                     @Override public Path getGameDir() { return gameDir; }
-                    @Override public Map<String, com.tkisor.nekojs.platform.IModInfo> getMods() { return Map.of(); }
-                    @Override public com.tkisor.nekojs.platform.IModInfo getInfo(String modID) { return null; }
-                    @Override public java.util.Set<com.tkisor.nekojs.platform.PlatformCapability> capabilities() { return java.util.Set.of(); }
+                    @Override public Map<String, IModInfo> getMods() { return Map.of(); }
+                    @Override public IModInfo getInfo(String modID) { return null; }
+                    @Override public Set<PlatformCapability> capabilities() { return Set.of(); }
                     @Override public String getLoaderId() { return "test"; }
                     @Override public String getLoaderVersion() { return "0"; }
                 });
@@ -139,9 +161,9 @@ final class PostEffectDeclarationHarness implements AutoCloseable {
      * current id. It does not advance the owner generation, so a test starts from a clean generation.
      */
     static void resetDeclarations() {
-        java.util.Set<net.minecraft.resources.Identifier> installed =
-                new java.util.LinkedHashSet<>(PostEffectManager.installedDefinitions().keySet());
-        PostEffectManager.installGeneration(-1L, java.util.Map.of(), installed);
+        Set<Identifier> installed =
+                new LinkedHashSet<>(PostEffectManager.installedDefinitions().keySet());
+        PostEffectManager.installGeneration(-1L, Map.of(), installed);
     }
 
     @Override
@@ -174,26 +196,26 @@ final class PostEffectDeclarationHarness implements AutoCloseable {
         }
 
         @Override
-        public List<com.tkisor.nekojs.api.event.ModuleEventGroup> moduleEventGroups() {
-            var registry = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl().scopedTo("nekojs");
+        public List<ModuleEventGroup> moduleEventGroups() {
+            var registry = new EventGroupRegistry.Impl().scopedTo("nekojs");
             groups.values().forEach(registry::register);
             return registry.moduleGroups();
         }
 
-        @Override public List<com.tkisor.nekojs.api.JSTypeAdapter<?>> adapters() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry> typeDocs() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
+        @Override public List<JSTypeAdapter<?>> adapters() { return List.of(); }
+        @Override public List<TypeDocCatalogEntry> typeDocs() { return List.of(); }
+        @Override public List<ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
         @Override public Map<String, String> nodeModules() { return Map.of(); }
-        @Override public Map<String, com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
-        @Override public void beforeRecipeLoading(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
-        @Override public void afterRecipes(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
+        @Override public Map<String, RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
+        @Override public void beforeRecipeLoading(RecipeLifecycleContext context) {}
+        @Override public void afterRecipes(RecipeLifecycleContext context) {}
         @Override public void fireInit() {}
         @Override public void fireInitStartup() {}
         @Override public void fireAfterInit() {}
         @Override public void fireBeforeScriptsLoaded(ScriptType type) {}
         @Override public void fireAfterScriptsLoaded(ScriptType type) {}
-        @Override public com.tkisor.nekojs.api.surface.ApiRuntimeView apiRuntime(com.tkisor.nekojs.api.surface.EnvironmentKey environment) { return null; }
-        @Override public Object managedApiImplementation(com.tkisor.nekojs.api.surface.ApiSymbolId globalId) { return null; }
+        @Override public ApiRuntimeView apiRuntime(EnvironmentKey environment) { return null; }
+        @Override public Object managedApiImplementation(ApiSymbolId globalId) { return null; }
     }
 
     private static ScriptPropertyRegistry newPropertyRegistry() {

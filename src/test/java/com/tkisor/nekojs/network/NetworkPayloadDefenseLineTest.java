@@ -9,6 +9,11 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -57,7 +62,7 @@ class NetworkPayloadDefenseLineTest {
             buf.writeByte(0x00);
             assertThrows(IllegalArgumentException.class,
                     () -> NekoScriptPayload.CODEC.decode(
-                            new net.minecraft.network.RegistryFriendlyByteBuf(buf, net.minecraft.core.RegistryAccess.EMPTY)),
+                            new RegistryFriendlyByteBuf(buf, RegistryAccess.EMPTY)),
                     "over-long channel from the wire must be rejected at decode, not silently accepted");
         } finally {
             buf.release();
@@ -73,7 +78,7 @@ class NetworkPayloadDefenseLineTest {
             buf.writeByte(0x00);
             assertThrows(IllegalArgumentException.class,
                     () -> NekoScriptPayload.CODEC.decode(
-                            new net.minecraft.network.RegistryFriendlyByteBuf(buf, net.minecraft.core.RegistryAccess.EMPTY)),
+                            new RegistryFriendlyByteBuf(buf, RegistryAccess.EMPTY)),
                     "blank channel from the wire must be rejected at decode");
         } finally {
             buf.release();
@@ -97,7 +102,7 @@ class NetworkPayloadDefenseLineTest {
             buf.writeBytes(new byte[] {'m', 'a'});
             Throwable thrown = assertThrows(Throwable.class,
                     () -> NekoScriptPayload.CODEC.decode(
-                            new net.minecraft.network.RegistryFriendlyByteBuf(buf, net.minecraft.core.RegistryAccess.EMPTY)),
+                            new RegistryFriendlyByteBuf(buf, RegistryAccess.EMPTY)),
                     "malformed NBT must fail decode loudly (platform disconnects), never decode into a payload");
             // Lower bound on what the Throwable assertion can tell apart: it rules out mistaking an
             // AssertionError from the setup or the assertion itself for a decode failure. The real
@@ -158,7 +163,7 @@ class NetworkPayloadDefenseLineTest {
             buf.writeUtf("{}");
             assertThrows(IllegalArgumentException.class,
                     () -> ClientDataSyncPacket.STREAM_CODEC.decode(
-                            new net.minecraft.network.RegistryFriendlyByteBuf(buf, net.minecraft.core.RegistryAccess.EMPTY)),
+                            new RegistryFriendlyByteBuf(buf, RegistryAccess.EMPTY)),
                     "blank client-data key from the wire must be rejected at decode");
         } finally {
             buf.release();
@@ -171,22 +176,22 @@ class NetworkPayloadDefenseLineTest {
     private static final class RecordingDispatcher implements PlayPacketDispatcher {
         final List<Sent> sent = new ArrayList<>();
 
-        record Sent(String method, net.minecraft.network.protocol.common.custom.CustomPacketPayload payload) {}
+        record Sent(String method, CustomPacketPayload payload) {}
 
         @Override
-        public void sendToPlayer(net.minecraft.server.level.ServerPlayer player,
-                                 net.minecraft.network.protocol.common.custom.CustomPacketPayload payload) {
+        public void sendToPlayer(ServerPlayer player,
+                                 CustomPacketPayload payload) {
             sent.add(new Sent("player", payload));
         }
 
         @Override
-        public void sendToAllPlayers(net.minecraft.network.protocol.common.custom.CustomPacketPayload payload) {
+        public void sendToAllPlayers(CustomPacketPayload payload) {
             sent.add(new Sent("all", payload));
         }
 
         @Override
-        public void sendToPlayersTrackingEntityAndSelf(net.minecraft.world.entity.Entity entity,
-                                                       net.minecraft.network.protocol.common.custom.CustomPacketPayload payload) {
+        public void sendToPlayersTrackingEntityAndSelf(Entity entity,
+                                                       CustomPacketPayload payload) {
             sent.add(new Sent("tracking", payload));
         }
     }

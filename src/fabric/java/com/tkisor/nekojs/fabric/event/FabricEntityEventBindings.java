@@ -27,6 +27,8 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Fabric bridge for entity events:
@@ -115,7 +117,7 @@ public final class FabricEntityEventBindings {
 
     private FabricEntityEventBindings() {}
 
-    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("NekoJS-Fabric");
+    private static final Logger LOGGER = LoggerFactory.getLogger("NekoJS-Fabric");
 
     /** Registers Fabric event callbacks onto the corresponding NekoJS script event buses. */
     public static void register() {

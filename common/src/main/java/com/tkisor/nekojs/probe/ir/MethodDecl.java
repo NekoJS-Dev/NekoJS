@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.lang.reflect.Method;
 
 /**
  * Mutable method metadata shared by declaration backends, including constructors and Bean accessors.
@@ -12,7 +13,7 @@ import java.util.Map;
  */
 public final class MethodDecl {
     /** Retains Java declaration identity when edits change parameters or inherited overloads. */
-    public java.lang.reflect.Method sourceMethod;
+    public Method sourceMethod;
     /** Distinguishes intentional edits of inherited copies from reflection's unedited overload copies. */
     public boolean explicitlyEdited;
     public String name;

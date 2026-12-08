@@ -4,6 +4,7 @@ import com.tkisor.nekojs.probe.events.Snippet;
 
 import java.util.List;
 import java.util.Map;
+import java.nio.file.Path;
 
 /**
  * Editor configuration contribution point: each {@link ProbeBackend} contributes in
@@ -34,7 +35,7 @@ public interface EditorConfigContributor {
      * @param pathAliases  alias to candidate path list; probe-owned keys replace the old value,
      *                     user-defined keys are kept
      */
-    void mergeJsConfigPaths(java.nio.file.Path jsconfigFile, Map<String, List<String>> pathAliases);
+    void mergeJsConfigPaths(Path jsconfigFile, Map<String, List<String>> pathAliases);
 
     /**
      * Merges include globs into the top-level {@code include} array of the given
@@ -47,7 +48,7 @@ public interface EditorConfigContributor {
      * @param jsconfigFile target jsconfig.json, created if missing
      * @param includeGlobs include globs relative to the script directory (the probe contribution)
      */
-    void mergeJsConfigIncludes(java.nio.file.Path jsconfigFile, List<String> includeGlobs);
+    void mergeJsConfigIncludes(Path jsconfigFile, List<String> includeGlobs);
 
     /**
      * Merges typeRoots into the {@code compilerOptions.typeRoots} array of the given
@@ -60,7 +61,7 @@ public interface EditorConfigContributor {
      * @param jsconfigFile target jsconfig.json, created if missing
      * @param typeRoots    type root directories (the probe contribution)
      */
-    void mergeJsConfigTypeRoots(java.nio.file.Path jsconfigFile, List<String> typeRoots);
+    void mergeJsConfigTypeRoots(Path jsconfigFile, List<String> typeRoots);
 
     /**
      * Writes {@code typeAcquisition.enable} into the top-level {@code typeAcquisition} of the
@@ -75,7 +76,7 @@ public interface EditorConfigContributor {
      * @param jsconfigFile target jsconfig.json, created if missing
      * @param enable       whether to enable ATA (probe always contributes false)
      */
-    default void mergeJsConfigTypeAcquisition(java.nio.file.Path jsconfigFile, boolean enable) {}
+    default void mergeJsConfigTypeAcquisition(Path jsconfigFile, boolean enable) {}
 
     /**
      * Merges extraPaths into the given {@code pyrightconfig.json} (deduplicated; a fresh file
@@ -84,7 +85,7 @@ public interface EditorConfigContributor {
      * @param pyrightFile target pyrightconfig.json, created if missing
      * @param extraPaths  relative paths to make sure are present
      */
-    void mergePyrightExtraPaths(java.nio.file.Path pyrightFile, List<String> extraPaths);
+    void mergePyrightExtraPaths(Path pyrightFile, List<String> extraPaths);
 
     /**
      * Merges {@code python.analysis.extraPaths} into the VS Code workspace settings
@@ -95,7 +96,7 @@ public interface EditorConfigContributor {
      * most reliable way to inject paths into Pylance. The pyright CLI keeps using
      * pyrightconfig.json. Both are written so each one covers the other.
      */
-    default void mergeVscodePythonExtraPaths(java.nio.file.Path settingsFile, List<String> extraPaths) {}
+    default void mergeVscodePythonExtraPaths(Path settingsFile, List<String> extraPaths) {}
 
     /**
      * Generic VS Code {@code .vscode/settings.json} injection: merges configuration fragments
@@ -111,7 +112,7 @@ public interface EditorConfigContributor {
      * @param settingsFile target {@code <workspaceRoot>/.vscode/settings.json}, created if missing
      * @param settings     contributions to merge, applied in order
      */
-    default void mergeVscodeSettings(java.nio.file.Path settingsFile, List<VscodeSetting> settings) {}
+    default void mergeVscodeSettings(Path settingsFile, List<VscodeSetting> settings) {}
 
     /** Merge strategy for one leaf key in {@link #mergeVscodeSettings}. */
     enum VscodeSettingMerge {
@@ -149,5 +150,5 @@ public interface EditorConfigContributor {
      *                     {@code nekojs/.vscode/nekojs.code-snippets}), created if missing
      * @param snippets     snippets to write
      */
-    void mergeVscodeSnippets(java.nio.file.Path snippetsFile, List<Snippet> snippets);
+    void mergeVscodeSnippets(Path snippetsFile, List<Snippet> snippets);
 }

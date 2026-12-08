@@ -7,6 +7,7 @@ import net.minecraft.nbt.LongArrayTag;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -98,8 +99,8 @@ class PersistentDataJSTest {
 
     @Test
     void successfulEditCommitsOnceAndReadsCannotMutateStoredCompounds() {
-        java.util.concurrent.atomic.AtomicReference<CompoundTag> stored =
-                new java.util.concurrent.atomic.AtomicReference<>(new CompoundTag());
+        AtomicReference<CompoundTag> stored =
+                new AtomicReference<>(new CompoundTag());
         AtomicInteger saves = new AtomicInteger();
         AtomicInteger dirty = new AtomicInteger();
         PersistentDataJS pdata = new PersistentDataJS(stored::get, tag -> {

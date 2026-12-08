@@ -12,6 +12,13 @@ import net.minecraft.world.item.Rarity;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
+import com.tkisor.nekojs.api.annotation.ScriptNullable;
+import com.tkisor.nekojs.core.registry.ItemAssetDefinition;
+import com.tkisor.nekojs.core.registry.ItemDefinitionConfig;
+import java.util.function.Supplier;
+import net.minecraft.core.Registry;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.resources.ResourceKey;
 
 /**
  * Item builder. Data properties are private and written through JavaBean setters, so the script form
@@ -48,8 +55,8 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
     private String groupTab = null;
 
     private FoodBuilderJS foodBuilder = null;
-    private final com.tkisor.nekojs.core.registry.ItemDefinitionConfig definition =
-            new com.tkisor.nekojs.core.registry.ItemDefinitionConfig();
+    private final ItemDefinitionConfig definition =
+            new ItemDefinitionConfig();
 
     public ItemBuilder(Identifier id) {
         super(id);
@@ -57,7 +64,7 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
 
     /** {@link TaggableBuilder}: item tags belong to the ITEM registry. */
     @Override
-    public net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> getTagRegistry() {
+    public ResourceKey<? extends Registry<?>> getTagRegistry() {
         return Registries.ITEM;
     }
 
@@ -136,12 +143,12 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
 
     /** Creative tab id, already normalized: a blank value means no tab, which takes the same branch at
      * build time. */
-    @com.tkisor.nekojs.api.annotation.ScriptNullable
+    @ScriptNullable
     public String getGroupTab() {
         return groupTab;
     }
 
-    public void setGroupTab(@com.tkisor.nekojs.api.annotation.ScriptNullable String groupTab) {
+    public void setGroupTab(@ScriptNullable String groupTab) {
         definition.writable();
         this.groupTab = groupTab == null || groupTab.isBlank() ? null : groupTab;
     }
@@ -160,15 +167,15 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
     public void component(String id, Object value) { definition.component(id, value); }
     public Map<String, Object> getComponents() { return definition.components(); }
     public void setComponents(Map<String, Object> components) { definition.components(components); }
-    @com.tkisor.nekojs.api.annotation.ScriptNullable
+    @ScriptNullable
     public String getJukeboxPlayable() { return definition.jukeboxPlayable(); }
-    public void setJukeboxPlayable(@com.tkisor.nekojs.api.annotation.ScriptNullable String song) { definition.jukeboxPlayable(song); }
-    @com.tkisor.nekojs.api.annotation.ScriptNullable
+    public void setJukeboxPlayable(@ScriptNullable String song) { definition.jukeboxPlayable(song); }
+    @ScriptNullable
     public String getTrimMaterial() { return definition.trimMaterial(); }
-    public void setTrimMaterial(@com.tkisor.nekojs.api.annotation.ScriptNullable String material) { definition.trimMaterial(material); }
-    @com.tkisor.nekojs.api.annotation.ScriptNullable
+    public void setTrimMaterial(@ScriptNullable String material) { definition.trimMaterial(material); }
+    @ScriptNullable
     public String getParentModel() { return definition.parentModel(); }
-    public void setParentModel(@com.tkisor.nekojs.api.annotation.ScriptNullable String parentModel) { definition.parentModel(parentModel); }
+    public void setParentModel(@ScriptNullable String parentModel) { definition.parentModel(parentModel); }
     public Map<String, String> getTextures() { return definition.textures(); }
     public void setTextures(Map<String, String> textures) { definition.textures(textures); }
     public void texture(String textureId) { texture("layer0", textureId); }
@@ -180,11 +187,11 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
         definition.freeze();
     }
 
-    com.tkisor.nekojs.core.registry.ItemAssetDefinition assetDefinition() {
+    ItemAssetDefinition assetDefinition() {
         return definition.assets(id.toString());
     }
 
-    java.util.function.Supplier<Item> blockItemSupplier(java.util.function.Supplier<Item> factory) {
+    Supplier<Item> blockItemSupplier(Supplier<Item> factory) {
         freezeDefinition();
         return new ItemRegistrationSupplier(factory, assetDefinition());
     }
@@ -232,8 +239,8 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
      */
     public Item.Properties buildProperties() {
         freezeDefinition();
-        net.minecraft.resources.ResourceKey<Item> key =
-                net.minecraft.resources.ResourceKey.create(Registries.ITEM, id);
+        ResourceKey<Item> key =
+                ResourceKey.create(Registries.ITEM, id);
         Item.Properties props = new Item.Properties().setId(key);
 
         if (maxDamage > 0) {
@@ -248,7 +255,7 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
 
         if (foodBuilder != null) {
             props.food(foodBuilder.buildFood());
-            props.component(net.minecraft.core.component.DataComponents.CONSUMABLE, foodBuilder.buildConsumable());
+            props.component(DataComponents.CONSUMABLE, foodBuilder.buildConsumable());
         }
 
         ItemComponentSupport.apply(props, id, definition);

@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import com.tkisor.nekojs.wrapper.fluid.FluidIngredientJS;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -34,7 +35,7 @@ class NeoForgeManualTypeReferencesTest {
         Map<String, Class<?>> expected = Map.of(
                 "CompoundTag", CompoundTag.class, "EntityType", EntityType.class, "ItemStack", ItemStack.class,
                 "Ingredient", Ingredient.class, "IngredientInput", Ingredient.class,
-                "FluidIngredientJS", com.tkisor.nekojs.wrapper.fluid.FluidIngredientJS.class);
+                "FluidIngredientJS", FluidIngredientJS.class);
         expected.forEach((name, type) -> assertEquals(type, references.get(name).targetType(), name));
         assertTrue(references.get("IngredientInput").input());
         assertFalse(references.get("Ingredient").input());

@@ -10,6 +10,8 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.flag.FeatureFlagSet;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import org.junit.jupiter.api.Test;
+import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
+import org.junit.jupiter.api.Assumptions;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -22,8 +24,8 @@ class NekoJSCommandsEditorRemovalTest {
 
     @Test
     void editorCommandIsRemovedWithoutAliasAndViewErrorsRemain() {
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                com.tkisor.nekojs.testfixture.VanillaRegistryProbe.registryMetadataAvailable(),
+        Assumptions.assumeTrue(
+                VanillaRegistryProbe.registryMetadataAvailable(),
                 "native command permissions require bootstrapped registry metadata");
         CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
         // The root is only captured by the command executor lambda and is not dereferenced while the tree

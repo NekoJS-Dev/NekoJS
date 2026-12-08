@@ -4,6 +4,7 @@ package com.tkisor.nekojs.bindings.static_access;
 import net.neoforged.neoforge.transfer.energy.EnergyHandler;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
 import org.junit.jupiter.api.Test;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -50,7 +51,7 @@ class CapabilityEnergyTransactionTest {
 
     @Test
     void ownerNotificationRunsOnlyAfterCommit() {
-        java.util.concurrent.atomic.AtomicInteger changes = new java.util.concurrent.atomic.AtomicInteger();
+        AtomicInteger changes = new AtomicInteger();
         EnergyHandler storage = new CapabilitiesJS().energyStorage(100, 100, 100, changes::incrementAndGet);
         try (Transaction transaction = Transaction.openRoot()) {
             storage.insert(25, transaction);

@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ExecutionException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -76,7 +77,7 @@ class NativeControlEnhancementsTest {
             fixture.update(Map.of("value", "abc", "disabled", true));
             assertFalse(fixture.key(GLFW.GLFW_KEY_V, GLFW.GLFW_MOD_CONTROL));
             fixture.update(Map.of("value", "abc"));
-            var failure = assertThrows(java.util.concurrent.ExecutionException.class,
+            var failure = assertThrows(ExecutionException.class,
                     () -> executor.submit(() -> fixture.key(GLFW.GLFW_KEY_V, GLFW.GLFW_MOD_CONTROL)).get(5, TimeUnit.SECONDS));
             assertTrue(failure.getCause().getMessage().contains("NEKO-7004"));
             fixture.base.globals.close();

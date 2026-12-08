@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.core.compiler.NekoTypeScriptCompiler;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -140,7 +141,7 @@ class NativeInputFrameRegressionTest {
                     """);
             try (var source = getClass().getResourceAsStream("/nekojs/node/modules/jsx-workspace.ts")) {
                 assertNotNull(source, "Canonical workspace runtime must be present");
-                fixture.context.eval("js", com.tkisor.nekojs.core.compiler.NekoTypeScriptCompiler.eraseTypescript(
+                fixture.context.eval("js", NekoTypeScriptCompiler.eraseTypescript(
                         Path.of("jsx-workspace.ts"), new String(source.readAllBytes(), StandardCharsets.UTF_8)));
             }
             fixture.context.eval("js", """
@@ -275,7 +276,7 @@ class NativeInputFrameRegressionTest {
             try (var input = getClass().getResourceAsStream("/nekojs/node/modules/jsx-workspace.ts")) {
                 assertNotNull(input, "Canonical workspace runtime must be present");
                 String source = new String(input.readAllBytes(), StandardCharsets.UTF_8);
-                fixture.context.eval("js", com.tkisor.nekojs.core.compiler.NekoTypeScriptCompiler.eraseTypescript(
+                fixture.context.eval("js", NekoTypeScriptCompiler.eraseTypescript(
                         Path.of("jsx-workspace.ts"), source));
             }
             fixture.context.eval("js", """

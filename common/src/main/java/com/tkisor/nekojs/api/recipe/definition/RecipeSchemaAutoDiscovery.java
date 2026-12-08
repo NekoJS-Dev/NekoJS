@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.Collections;
 
 /**
  * Auto-discovers recipe type schemas from a Minecraft recipe registry.
@@ -104,7 +105,7 @@ public final class RecipeSchemaAutoDiscovery {
                 for (var entry : types.entrySet()) {
                     copy.put(entry.getKey(), entry.getValue() == null ? List.of() : List.copyOf(entry.getValue()));
                 }
-                types = java.util.Collections.unmodifiableMap(copy);
+                types = Collections.unmodifiableMap(copy);
             }
         }
         public static DiscoveredRecipeTypes of(Map<String, List<DiscoveredRecipeKey>> types) {

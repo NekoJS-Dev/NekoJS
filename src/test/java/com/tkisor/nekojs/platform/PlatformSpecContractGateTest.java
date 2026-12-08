@@ -17,6 +17,9 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.io.File;
+import java.util.HashMap;
+import java.util.jar.JarFile;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -223,7 +226,7 @@ class PlatformSpecContractGateTest {
         return result;
     }
 
-    private static final Map<String, List<String>> PACKAGE_CACHE = new java.util.HashMap<>();
+    private static final Map<String, List<String>> PACKAGE_CACHE = new HashMap<>();
 
     /// Lists the members of a package by scanning the test runtime classpath directly, which covers
     /// both jar and directory forms. It does not rely on `ClassLoader` directory enumeration,
@@ -233,22 +236,22 @@ class PlatformSpecContractGateTest {
         if (cached != null) return cached;
         String relative = packagePath.replace('.', '/') + "/";
         List<String> names = new ArrayList<>();
-        for (String entry : System.getProperty("java.class.path").split(java.io.File.pathSeparator)) {
+        for (String entry : System.getProperty("java.class.path").split(File.pathSeparator)) {
             if (entry.isBlank()) continue;
-            java.io.File path = new java.io.File(entry);
+            File path = new File(entry);
             if (!path.exists()) continue;
             if (path.isDirectory()) {
-                java.io.File dir = new java.io.File(path, relative);
+                File dir = new File(path, relative);
                 if (!dir.isDirectory()) continue;
-                java.io.File[] files = dir.listFiles();
+                File[] files = dir.listFiles();
                 if (files == null) continue;
-                for (java.io.File file : files) {
+                for (File file : files) {
                     if (file.getName().endsWith(".class")) {
                         names.add(file.getName().replace(".class", ""));
                     }
                 }
             } else if (entry.endsWith(".jar")) {
-                try (java.util.jar.JarFile jar = new java.util.jar.JarFile(path)) {
+                try (JarFile jar = new JarFile(path)) {
                     var entries = jar.entries();
                     while (entries.hasMoreElements()) {
                         String name = entries.nextElement().getName();

@@ -17,6 +17,11 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import com.tkisor.nekojs.TestGameDirs;
+import com.tkisor.nekojs.platform.IModInfo;
+import com.tkisor.nekojs.platform.PlatformCapability;
+import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -120,7 +125,7 @@ class Ticket29AssetBindingTest {
 
         @Override
         public Path getGameDir() {
-            return com.tkisor.nekojs.TestGameDirs.unique("nekojs-ticket29-assets");
+            return TestGameDirs.unique("nekojs-ticket29-assets");
         }
 
         @Override
@@ -134,18 +139,18 @@ class Ticket29AssetBindingTest {
         }
 
         @Override
-        public java.util.Map<String, com.tkisor.nekojs.platform.IModInfo> getMods() {
-            return java.util.Map.of();
+        public Map<String, IModInfo> getMods() {
+            return Map.of();
         }
 
         @Override
-        public com.tkisor.nekojs.platform.IModInfo getInfo(String modID) {
+        public IModInfo getInfo(String modID) {
             return null;
         }
 
         @Override
-        public java.util.Set<com.tkisor.nekojs.platform.PlatformCapability> capabilities() {
-            return java.util.Set.of();
+        public Set<PlatformCapability> capabilities() {
+            return Set.of();
         }
     }
 }

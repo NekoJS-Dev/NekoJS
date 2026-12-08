@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import com.tkisor.nekojs.probe.ProbeEventFixtures;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -143,7 +144,7 @@ class TypeScriptEventImportTest {
                 null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("unrelated.primary"), List.of(), List.of(), List.of(), 1, "SMART"));
-        return new ProbeContext.Of(com.tkisor.nekojs.probe.ProbeEventFixtures.publishVersioned(snapshot), List.of(), config, NekoJSPaths.fromGameDir(output),
+        return new ProbeContext.Of(ProbeEventFixtures.publishVersioned(snapshot), List.of(), config, NekoJSPaths.fromGameDir(output),
                 "typescript", output, List.of());
     }
 

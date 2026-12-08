@@ -34,6 +34,9 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import com.tkisor.nekojs.api.compiler.FrontendSemantics;
+import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.probe.EventPayloadDeclarations;
 
 /**
  * Built-in Python probe backend: Renders the shared IR into PEP 484/561 compliant {@code .pyi} stub packages,
@@ -85,7 +88,7 @@ public final class PythonProbeBackend implements ProbeBackend {
 
     @Override
     public Set<String> authoringCapabilities() {
-        return Set.of(com.tkisor.nekojs.api.compiler.FrontendSemantics.PYTHON_AUTHORING);
+        return Set.of(FrontendSemantics.PYTHON_AUTHORING);
     }
 
     @Override
@@ -99,7 +102,7 @@ public final class PythonProbeBackend implements ProbeBackend {
     }
 
     @Override
-    public void resetEditorConfig(com.tkisor.nekojs.core.fs.NekoJSPaths paths) {
+    public void resetEditorConfig(NekoJSPaths paths) {
         PythonEditorConfig.reset(paths);
     }
 
@@ -607,7 +610,7 @@ public final class PythonProbeBackend implements ProbeBackend {
     private void writeEventStubs(Map<String, String> files, NekoScriptCatalogSnapshot snapshot,
                                  ApiTypeRefPyRenderer typeR, Set<String> availableFqns,
                                  Map<String, PyAdapterAlias> adapterAliases) {
-        var eventPayloads = com.tkisor.nekojs.probe.EventPayloadDeclarations.resolve(
+        var eventPayloads = EventPayloadDeclarations.resolve(
                 snapshot.events(), snapshot.registryBuilderSurfaces());
         List<EventCatalogEntry> events = snapshot.events().stream()
                 .filter(event -> !eventPayloads.containsKey(event.eventType())
@@ -676,7 +679,7 @@ public final class PythonProbeBackend implements ProbeBackend {
                     : String.join(", ", largeRegistries) + " registry ids abbreviated as str ("
                       + REGISTRY_LITERAL_LIMIT + "+ entries)";
             // TreeSet: Deterministic iteration (Set.copyOf iteration order has no specification guarantee, causes jitter in .pyi output across JVMs)
-            out.put(fqn, new PyAdapterAlias(simple + "_", List.copyOf(inputs), new java.util.TreeSet<>(inputFqns), note));
+            out.put(fqn, new PyAdapterAlias(simple + "_", List.copyOf(inputs), new TreeSet<>(inputFqns), note));
         }
         return out;
     }
@@ -749,7 +752,7 @@ public final class PythonProbeBackend implements ProbeBackend {
      */
     private PrecomputedLiteral precomputeNamespaceInput(List<String> modIds,
                                                           Map<String, RegistryTypeCatalogEntry> registries) {
-        Set<String> namespaces = new java.util.TreeSet<>(modIds);
+        Set<String> namespaces = new TreeSet<>(modIds);
         for (RegistryTypeCatalogEntry entry : registries.values()) {
             for (String id : entry.entries()) {
                 if (id == null || id.isBlank()) continue;

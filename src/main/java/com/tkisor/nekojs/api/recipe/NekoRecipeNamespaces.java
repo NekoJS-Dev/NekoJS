@@ -80,7 +80,7 @@ public final class NekoRecipeNamespaces {
         Set<String> recipeTypes = MemberVisibilityQuery.getVisibleMethods(handlerClass).entrySet().stream()
                 .filter(entry -> Modifier.isPublic(entry.getValue().member().getModifiers()))
                 .map(Map.Entry::getKey)
-                .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
+                .collect(Collectors.toCollection(LinkedHashSet::new));
         return Collections.unmodifiableSet(recipeTypes);
     }
 }

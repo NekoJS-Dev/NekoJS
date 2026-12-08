@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -62,7 +63,7 @@ class CapabilityCallbackSourceValidatorTest {
 
     private void validate(String source) {
         EventCallbackSourceValidator.validate(
-                com.tkisor.nekojs.script.ScriptTypeEnv.scriptsDir(ScriptType.STARTUP)
+                ScriptTypeEnv.scriptsDir(ScriptType.STARTUP)
                         .resolve("capability-provider.js"), source, view);
     }
 

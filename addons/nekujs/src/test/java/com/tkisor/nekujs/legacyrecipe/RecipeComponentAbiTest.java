@@ -18,6 +18,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.StringRepresentable;
 import org.junit.jupiter.api.Test;
 import java.util.List;
+import java.util.Locale;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RecipeComponentAbiTest {
@@ -31,7 +32,7 @@ class RecipeComponentAbiTest {
     }
     private enum Heat implements StringRepresentable {
         NONE, HOT;
-        @Override public String getSerializedName() { return name().toLowerCase(java.util.Locale.ROOT); }
+        @Override public String getSerializedName() { return name().toLowerCase(Locale.ROOT); }
     }
 
     @Test void unitMetadataCodecAndKeyRolesAreReal() {

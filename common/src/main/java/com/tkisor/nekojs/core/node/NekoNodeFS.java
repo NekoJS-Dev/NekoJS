@@ -9,17 +9,18 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import com.tkisor.nekojs.core.fs.SandboxPolicy;
 
 public final class NekoNodeFS {
     private final NekoJSPaths paths;
-    private final com.tkisor.nekojs.core.fs.SandboxPolicy policy;
+    private final SandboxPolicy policy;
     private Path currentWorkingDirectory;
 
     public NekoNodeFS(SandboxConfig sandboxConfig) {
         this.paths = NekoJSPaths.get();
         // The single source of truth for write policy (nekojs/config rejects writes and
         // allowFsWriteOutsideNekojs narrows the rest), shared with the Graal FS
-        this.policy = new com.tkisor.nekojs.core.fs.SandboxPolicy(sandboxConfig, paths);
+        this.policy = new SandboxPolicy(sandboxConfig, paths);
         this.currentWorkingDirectory = paths.gameDir();
     }
 

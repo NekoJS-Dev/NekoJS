@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /// Frozen managed API registry for one [EnvironmentKey], backing [ApiRuntimeView] lookups and dispatch.
 public final class FrozenApiRegistry implements ApiRuntimeView {
@@ -110,7 +111,7 @@ public final class FrozenApiRegistry implements ApiRuntimeView {
                     return dotIndex > 0 ? qualifiedName.substring(typeId.qualifiedName().length() + 1, dotIndex)
                             : qualifiedName.substring(typeId.qualifiedName().length() + 1);
                 })
-                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     @Override

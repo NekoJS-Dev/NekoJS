@@ -10,6 +10,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.math.BigDecimal;
+import java.security.DigestOutputStream;
 
 /** Strict JSON input and canonical identities shared by the authoring transports and query compiler. */
 public final class AuthoringJson {
@@ -56,7 +60,7 @@ public final class AuthoringJson {
                 yield result;
             }
             case STRING -> new JsonPrimitive(reader.nextString());
-            case NUMBER -> new JsonPrimitive(new java.math.BigDecimal(reader.nextString()));
+            case NUMBER -> new JsonPrimitive(new BigDecimal(reader.nextString()));
             case BOOLEAN -> new JsonPrimitive(reader.nextBoolean());
             case NULL -> { reader.nextNull(); yield JsonNull.INSTANCE; }
             default -> throw invalid("/", "Unexpected JSON token.");
@@ -112,8 +116,8 @@ public final class AuthoringJson {
     public static String hashJson(JsonElement value) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            try (var writer = new java.io.OutputStreamWriter(
-                    new java.security.DigestOutputStream(java.io.OutputStream.nullOutputStream(), digest),
+            try (var writer = new OutputStreamWriter(
+                    new DigestOutputStream(OutputStream.nullOutputStream(), digest),
                     StandardCharsets.UTF_8)) {
                 GSON.toJson(value, writer);
             }

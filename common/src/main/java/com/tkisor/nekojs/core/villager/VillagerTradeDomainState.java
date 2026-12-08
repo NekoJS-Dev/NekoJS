@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.tkisor.nekojs.script.ScriptManager;
 
 /**
  * Bookkeeping of the villager trade domain: the committed generation number, the snapshot the
@@ -139,7 +140,7 @@ public final class VillagerTradeDomainState {
      */
     public VillagerTradeQuerySurface query(Context context) {
         long generation = context == null ? -1L
-                : com.tkisor.nekojs.script.ScriptManager.activeGenerationOf(context);
+                : ScriptManager.activeGenerationOf(context);
         if (generation < 0L) {
             return VillagerTradeQuerySurface.stale(
                     context == null ? "no-script-context" : "generation-not-active", -1L);

@@ -19,6 +19,9 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import com.tkisor.nekojs.api.event.ScriptErrorReporter;
+import com.tkisor.nekojs.script.ScriptManager;
+import graal.graalvm.polyglot.Context;
 
 /**
  * Bridge for raw NeoForge events: pass any event class and a handler, and the handler is attached
@@ -133,16 +136,16 @@ public class NativeEventsJS implements Binding {
         // the error panel under that script type (the same channel as EventBusJS.recordListenerError),
         // not a single debug line. Otherwise a native event handler that throws is invisible and the
         // listener looks like it is running while failing silently on every call.
-        graal.graalvm.polyglot.Context handlerContext = contextOf(handlerValue);
+        Context handlerContext = contextOf(handlerValue);
         ScriptType ownerType = handlerContext == null ? null
-                : com.tkisor.nekojs.script.ScriptManager.getTypeFromContext(handlerContext);
+                : ScriptManager.getTypeFromContext(handlerContext);
 
         Consumer<Event> consumer = event -> {
             // Fallback for candidate generation isolation: a failed candidate's Context is already closed, but
             // native event registrations on the NeoForge EVENT_BUS cannot be undone together with that
             // candidate generation. Short-circuiting dispatch turns a leftover registration from a
             // discarded candidate into a no-op, matching the isContextDead gate in EventBusJS.
-            if (com.tkisor.nekojs.script.ScriptManager.isContextDead(handlerContext)) {
+            if (ScriptManager.isContextDead(handlerContext)) {
                 return;
             }
             try {
@@ -152,9 +155,9 @@ public class NativeEventsJS implements Binding {
                     cancellable.setCanceled(true);
                 }
             } catch (Exception e) {
-                com.tkisor.nekojs.script.ScriptManager.reportContextKilled(handlerContext, e);
+                ScriptManager.reportContextKilled(handlerContext, e);
                 if (ownerType != null) {
-                    com.tkisor.nekojs.api.event.ScriptErrorReporter.recordCallbackError(ownerType,
+                    ScriptErrorReporter.recordCallbackError(ownerType,
                             "native-event event=" + eventClass.getName()
                                     + " script=" + currentScriptIdOf(handlerContext), e);
                 } else {
@@ -169,7 +172,7 @@ public class NativeEventsJS implements Binding {
         NekoJS.LOGGER.debug("Native event registered successfully: {}", eventClass.getSimpleName());
     }
 
-    private static graal.graalvm.polyglot.Context contextOf(Value value) {
+    private static Context contextOf(Value value) {
         if (value == null) return null;
         try {
             return value.getContext();
@@ -178,10 +181,10 @@ public class NativeEventsJS implements Binding {
         }
     }
 
-    private static String currentScriptIdOf(graal.graalvm.polyglot.Context context) {
+    private static String currentScriptIdOf(Context context) {
         if (context == null) return "unknown";
         try {
-            String scriptId = com.tkisor.nekojs.script.ScriptManager.getCurrentScriptId(context);
+            String scriptId = ScriptManager.getCurrentScriptId(context);
             return scriptId == null || scriptId.isBlank() ? "unknown" : scriptId;
         } catch (Exception e) {
             return "unknown";

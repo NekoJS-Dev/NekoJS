@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.function.Predicate;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import com.tkisor.nekojs.TestGameDirs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -132,7 +133,7 @@ class EventBusForgeBridgeTest {
 
         @Override
         public Path getGameDir() {
-            return com.tkisor.nekojs.TestGameDirs.unique("nekojs-smoke-test");
+            return TestGameDirs.unique("nekojs-smoke-test");
         }
 
         @Override

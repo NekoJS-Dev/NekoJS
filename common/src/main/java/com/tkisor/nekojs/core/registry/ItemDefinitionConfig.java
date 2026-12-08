@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import com.google.gson.Gson;
+import java.math.BigDecimal;
 
 /** Owns detached, deterministic JSON configuration for a startup item definition. */
 public final class ItemDefinitionConfig {
@@ -123,12 +125,12 @@ public final class ItemDefinitionConfig {
             input = value.as(Object.class);
         }
         if (input instanceof JsonElement element) {
-            input = new com.google.gson.Gson().fromJson(element, Object.class);
+            input = new Gson().fromJson(element, Object.class);
         }
         if (input == null || input instanceof String || input instanceof Boolean) return input;
         if (input instanceof Number number) {
             if (!Double.isFinite(number.doubleValue())) throw invalid("component numbers must be finite");
-            return new java.math.BigDecimal(number.toString()).stripTrailingZeros();
+            return new BigDecimal(number.toString()).stripTrailingZeros();
         }
         if (!seen.add(input)) throw invalid("component JSON contains a cycle");
         try {

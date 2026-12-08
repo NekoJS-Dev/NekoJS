@@ -21,6 +21,10 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import com.tkisor.nekojs.api.ui.UiResourceId;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import net.minecraft.util.PngInfo;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -251,12 +255,12 @@ class Ticket44TextureLoadingTest {
     @Test
     void explicitTexturePrefixAndFontDefinitionsUseTheSameResourceManager() {
         MemoryResources resources = new MemoryResources();
-        resources.add("demo:font/custom.json", "{\"providers\":[]}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        resources.add("demo:font/custom.json", "{\"providers\":[]}".getBytes(StandardCharsets.UTF_8));
         RecordingBackend backend = new RecordingBackend();
         try (MinecraftUiResourceResolver resolver = new MinecraftUiResourceResolver(resources, backend, () -> 1)) {
             assertEquals("demo:font/custom.json", resolver.resolveFont("demo:custom").resolvedPath());
             assertEquals("demo:textures/gui/panel.png", MinecraftUiResourceResolver.textureLocation(
-                    com.tkisor.nekojs.api.ui.UiResourceId.parse("demo:textures/gui/panel.png").orElseThrow()).toString());
+                    UiResourceId.parse("demo:textures/gui/panel.png").orElseThrow()).toString());
         }
     }
 
@@ -264,7 +268,7 @@ class Ticket44TextureLoadingTest {
     void fontProviderLoadingFailureIsCachedAndReloadCanRecover() {
         MemoryResources resources = new MemoryResources();
         byte[] font = "{\"providers\":[{\"type\":\"bitmap\",\"file\":\"demo:font/test.png\",\"height\":8,\"ascent\":7,\"chars\":[\"A\"]}]}"
-                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                .getBytes(StandardCharsets.UTF_8);
         resources.add("demo:font/test.json", font);
         resources.add("demo:textures/font/test.png", new byte[]{1, 2, 3});
         RecordingBackend backend = new RecordingBackend();
@@ -274,7 +278,7 @@ class Ticket44TextureLoadingTest {
             assertNotNull(resolver.failureCause("demo:test"));
             assertEquals(UiErrorCodes.RESOURCE_LOAD_FAILED, resolver.resolveFont("demo:test").code());
 
-            resources.add("demo:textures/font/test.png", java.util.Base64.getDecoder().decode(
+            resources.add("demo:textures/font/test.png", Base64.getDecoder().decode(
                     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
             resolver.invalidate();
             assertEquals(null, resolver.resolveFont("demo:test").code());
@@ -305,7 +309,7 @@ class Ticket44TextureLoadingTest {
             uploads++;
             if (decodingFailure || uploadFailure) throw new Failure(decodingFailure, uploadCause);
             try {
-                var info = net.minecraft.util.PngInfo.fromBytes(bytes);
+                var info = PngInfo.fromBytes(bytes);
                 return new Size(info.width(), info.height());
             } catch (IOException failure) {
                 throw new Failure(true, failure);

@@ -28,6 +28,22 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import com.tkisor.nekojs.api.JSTypeAdapter;
+import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
+import com.tkisor.nekojs.api.catalog.NekoScriptCatalog;
+import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
+import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
+import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
+import com.tkisor.nekojs.api.surface.ApiRuntimeView;
+import com.tkisor.nekojs.api.surface.ApiSymbolId;
+import com.tkisor.nekojs.api.surface.EnvironmentKey;
+import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
+import com.tkisor.nekojs.core.state.CandidateStatePlan;
+import com.tkisor.nekojs.core.villager.VillagerTradeApplier;
+import com.tkisor.nekojs.core.villager.VillagerTradesFacade;
+import graal.graalvm.polyglot.Context;
+import java.util.Locale;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -65,7 +81,7 @@ class Ticket22VillagerTradeEventSurfaceTest {
         Map<String, EventGroup> groups = new LinkedHashMap<>();
         groups.put("ServerEvents", ServerEvents.GROUP);
         List<EventCatalogEntry> entries =
-                com.tkisor.nekojs.api.catalog.NekoScriptCatalog.events(runtimeWith(groups));
+                NekoScriptCatalog.events(runtimeWith(groups));
 
         EventCatalogEntry declaration = entryOf(entries, "tradeDeclaration").orElseThrow(
                 () -> new AssertionError("ServerEvents.tradeDeclaration missing from the catalog"));
@@ -116,14 +132,14 @@ class Ticket22VillagerTradeEventSurfaceTest {
         // remove / replace / modify must not exist anywhere on the first-version surface.
         for (Class<?> type : List.of(VillagerTradeDeclarationEventJS.class, VillagerTradeReloadEventJS.class)) {
             for (Method method : type.getMethods()) {
-                String name = method.getName().toLowerCase(java.util.Locale.ROOT);
+                String name = method.getName().toLowerCase(Locale.ROOT);
                 assertFalse(name.contains("remove") || name.contains("replace") || name.contains("modify"),
                         "remove/replace/modify are not part of the first version: " + type.getSimpleName()
                                 + "#" + method.getName());
             }
         }
         for (Method method : VillagerTradeCandidatePlan.class.getMethods()) {
-            String name = method.getName().toLowerCase(java.util.Locale.ROOT);
+            String name = method.getName().toLowerCase(Locale.ROOT);
             assertFalse(name.contains("remove") || name.contains("replace") || name.contains("modify"),
                     "the plan must not carry remove/replace/modify: " + method.getName());
         }
@@ -183,8 +199,8 @@ class Ticket22VillagerTradeEventSurfaceTest {
         }
 
         // Facade path on every node: no installed state means an explicit unavailable answer.
-        com.tkisor.nekojs.core.villager.VillagerTradesFacade.uninstall(null);
-        VillagerTradeQuerySurface result = com.tkisor.nekojs.core.villager.VillagerTradesFacade.query(null);
+        VillagerTradesFacade.uninstall(null);
+        VillagerTradeQuerySurface result = VillagerTradesFacade.query(null);
         assertEquals(VillagerTradeQuerySurface.Status.STALE, result.getStatus());
         assertTrue(result.getStatusReason().startsWith("unavailable:"), result.getStatusReason());
     }
@@ -224,19 +240,19 @@ class Ticket22VillagerTradeEventSurfaceTest {
         Object owner = ownerClass.getDeclaredConstructor().newInstance();
         RecordingHandle handle = new RecordingHandle(ScriptType.SERVER, true);
         assertDoesNotThrow(() -> ownerClass
-                .getMethod("collect", com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector.Handle.class)
+                .getMethod("collect", CandidateDomainCollector.Handle.class)
                 .invoke(owner, handle));
         assertNotNull(handle.plan, "the empty plan still joins the candidate boundary");
         assertTrue(handle.collectedDeclarations.isEmpty(), "unbound collection must not dispatch trade listeners");
     }
 
 
-    private static com.tkisor.nekojs.core.villager.VillagerTradeApplier rejectingApplier() {
-        return new com.tkisor.nekojs.core.villager.VillagerTradeApplier() {
+    private static VillagerTradeApplier rejectingApplier() {
+        return new VillagerTradeApplier() {
             @Override public String adapterId() { return "probe"; }
             @Override public boolean available() { return true; }
             @Override public void preflight(List<VillagerTradeDeclaration> declarations) { }
-            @Override public void apply(List<VillagerTradeDeclaration> declarations, java.util.Set<String> obsolete) { }
+            @Override public void apply(List<VillagerTradeDeclaration> declarations, Set<String> obsolete) { }
             @Override public VillagerTradeSetSnapshot committedSnapshot() { return VillagerTradeSetSnapshot.EMPTY; }
         };
     }
@@ -250,11 +266,11 @@ class Ticket22VillagerTradeEventSurfaceTest {
     }
 
     /** Minimal collect handle: records the dispatched payload's collected declarations. */
-    private static final class RecordingHandle implements com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector.Handle {
+    private static final class RecordingHandle implements CandidateDomainCollector.Handle {
         private final ScriptType scriptType;
         private final boolean rejectDispatch;
         private VillagerTradeCandidatePlan plan;
-        private com.tkisor.nekojs.core.villager.VillagerTradeDomainState state;
+        private VillagerTradeDomainState state;
         private List<String> collectedDeclarations = List.of();
 
         RecordingHandle(ScriptType scriptType) {
@@ -266,7 +282,7 @@ class Ticket22VillagerTradeEventSurfaceTest {
             this.rejectDispatch = rejectDispatch;
         }
 
-        @Override public graal.graalvm.polyglot.Context candidateContext() { return null; }
+        @Override public Context candidateContext() { return null; }
         @Override public ScriptType scriptType() { return scriptType; }
         @Override
         public List<EventBusJS.PendingListener> listenersOf(EventBusJS<?, ?> bus) {
@@ -282,8 +298,8 @@ class Ticket22VillagerTradeEventSurfaceTest {
                 // plain host Map is not member-readable, so the test uses a real JS object).
                 // A real guest callback always runs inside a context; enter one so Value.asValue
                 // behaves exactly as it does in production instead of relying on host-only input.
-                try (graal.graalvm.polyglot.Context context =
-                             graal.graalvm.polyglot.Context.newBuilder("js").allowAllAccess(true).build()) {
+                try (Context context =
+                             Context.newBuilder("js").allowAllAccess(true).build()) {
                     context.enter();
                     try {
                         declaration.add("minecraft:farmer/level_1", context.eval("js",
@@ -307,7 +323,7 @@ class Ticket22VillagerTradeEventSurfaceTest {
         }
 
         @Override
-        public void registerPlan(com.tkisor.nekojs.core.state.CandidateStatePlan candidatePlan) {
+        public void registerPlan(CandidateStatePlan candidatePlan) {
             this.plan = (VillagerTradeCandidatePlan) candidatePlan;
             this.collectedDeclarations = plan.declarations().stream()
                     .map(VillagerTradeDeclaration::key).toList();
@@ -323,19 +339,19 @@ class Ticket22VillagerTradeEventSurfaceTest {
 
         @Override public Map<String, Binding> bindings(ScriptType type) { return Map.of(); }
         @Override public Map<String, EventGroup> eventGroups() { return groups; }
-        @Override public List<com.tkisor.nekojs.api.JSTypeAdapter<?>> adapters() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry> typeDocs() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
+        @Override public List<JSTypeAdapter<?>> adapters() { return List.of(); }
+        @Override public List<TypeDocCatalogEntry> typeDocs() { return List.of(); }
+        @Override public List<ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
         @Override public Map<String, String> nodeModules() { return Map.of(); }
-        @Override public Map<String, com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
-        @Override public void beforeRecipeLoading(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
-        @Override public void afterRecipes(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
+        @Override public Map<String, RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
+        @Override public void beforeRecipeLoading(RecipeLifecycleContext context) {}
+        @Override public void afterRecipes(RecipeLifecycleContext context) {}
         @Override public void fireInit() {}
         @Override public void fireInitStartup() {}
         @Override public void fireAfterInit() {}
         @Override public void fireBeforeScriptsLoaded(ScriptType type) {}
         @Override public void fireAfterScriptsLoaded(ScriptType type) {}
-        @Override public com.tkisor.nekojs.api.surface.ApiRuntimeView apiRuntime(com.tkisor.nekojs.api.surface.EnvironmentKey environment) { return null; }
-        @Override public Object managedApiImplementation(com.tkisor.nekojs.api.surface.ApiSymbolId globalId) { return null; }
+        @Override public ApiRuntimeView apiRuntime(EnvironmentKey environment) { return null; }
+        @Override public Object managedApiImplementation(ApiSymbolId globalId) { return null; }
     }
 }

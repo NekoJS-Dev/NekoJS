@@ -32,6 +32,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import com.tkisor.nekojs.api.event.EventGroup;
+import java.util.ArrayDeque;
+import java.util.Collection;
+import java.util.Deque;
+import java.util.function.Function;
 
 /// Plugin bootstrap engine: extension point registration -> topological collection -> produces [NekoPluginRuntime].
 ///
@@ -109,7 +114,7 @@ public final class NekoPluginBootstrap {
     ///                    extension-registry failures to the causing addon; null-safe
     ///                    (a missing label falls back to the plugin class name)
     static Map<String, Object> collect(List<NekoJSPlugin> plugins,
-                                        java.util.function.Function<NekoJSPlugin, String> ownerLabels,
+                                        Function<NekoJSPlugin, String> ownerLabels,
                                         ScriptPropertyRegistry scriptProperties) {
         BootstrapContext context = new BootstrapContext(Platform.isClient());
         ExtensionRegistry registry = new ExtensionRegistry();
@@ -170,7 +175,7 @@ public final class NekoPluginBootstrap {
                 }
             }
         }
-        for (com.tkisor.nekojs.api.event.EventGroup group : EventsPoint.mergedEventGroups(products).values()) {
+        for (EventGroup group : EventsPoint.mergedEventGroups(products).values()) {
             if (seen.add(group.name())) {
                 String diagId = "event-group:" + group.name();
                 reservations.add(new LegacyGlobalReservation(
@@ -330,7 +335,7 @@ public final class NekoPluginBootstrap {
                 }
             }
             List<NekoExtensionPoint<?>> order = new ArrayList<>();
-            java.util.Deque<String> ready = new java.util.ArrayDeque<>();
+            Deque<String> ready = new ArrayDeque<>();
             for (String id : extensionPoints.keySet()) {
                 if (inDegree.get(id) == 0) {
                     ready.add(id);
@@ -441,16 +446,16 @@ public final class NekoPluginBootstrap {
     private static final class BootstrapContext implements NekoExtensionContext {
         private final boolean client;
         private final Map<String, Object> products = new LinkedHashMap<>();
-        private final java.util.Set<String> registeredIds = new java.util.LinkedHashSet<>();
-        private final java.util.Set<String> skippedIds = new java.util.LinkedHashSet<>();
-        private final java.util.Set<String> finishedIds = new java.util.LinkedHashSet<>();
+        private final Set<String> registeredIds = new LinkedHashSet<>();
+        private final Set<String> skippedIds = new LinkedHashSet<>();
+        private final Set<String> finishedIds = new LinkedHashSet<>();
 
         BootstrapContext(boolean client) {
             this.client = client;
         }
 
         /// Records all registered extension point IDs after freeze (to distinguish "unregistered" from "incomplete").
-        void registeredIds(java.util.Collection<String> ids) {
+        void registeredIds(Collection<String> ids) {
             registeredIds.addAll(ids);
         }
 

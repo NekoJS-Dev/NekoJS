@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.io.ByteArrayInputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -117,7 +118,7 @@ public class TypeReflectorSyntheticContractTest {
                     byte[] encoded = new byte[size + 2];
                     ByteBuffer.wrap(encoded).putShort((short) size);
                     buffer.get(encoded, 2, size);
-                    names[index] = new DataInputStream(new java.io.ByteArrayInputStream(encoded)).readUTF();
+                    names[index] = new DataInputStream(new ByteArrayInputStream(encoded)).readUTF();
                 }
                 case 3, 4, 9, 10, 11, 12, 17, 18 -> buffer.position(buffer.position() + 4);
                 case 5, 6 -> { buffer.position(buffer.position() + 8); index++; }

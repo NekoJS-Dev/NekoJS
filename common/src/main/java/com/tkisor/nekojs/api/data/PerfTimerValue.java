@@ -3,6 +3,7 @@ package com.tkisor.nekojs.api.data;
 import com.tkisor.nekojs.api.annotation.ContractReceiver;
 import java.util.List;
 import java.util.Objects;
+import java.util.ArrayList;
 
 /**
  * A labelled timer created by {@code Performance.start(label)}. It records any number of
@@ -48,7 +49,7 @@ public final class PerfTimerValue {
             return this;
         }
         Mark m = new Mark(markLabel, System.nanoTime());
-        var next = new java.util.ArrayList<Mark>(this.marks.size() + 1);
+        var next = new ArrayList<Mark>(this.marks.size() + 1);
         next.addAll(this.marks);
         next.add(m);
         return new PerfTimerValue(this.label, this.startNano, this.endNano, next, false);
@@ -69,7 +70,7 @@ public final class PerfTimerValue {
     /** Builds the structured report. */
     public PerfTimerReport report() {
         double total = elapsedMillis();
-        var reportMarks = new java.util.ArrayList<MarkReport>(marks.size());
+        var reportMarks = new ArrayList<MarkReport>(marks.size());
         long prevNano = startNano;
         for (Mark m : marks) {
             double sincePrev = (m.nano() - prevNano) / 1_000_000.0;

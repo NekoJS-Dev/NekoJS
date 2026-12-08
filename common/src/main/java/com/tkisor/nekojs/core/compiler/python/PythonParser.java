@@ -10,6 +10,7 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.IdentityHashMap;
 
 /**
  * Recursive-descent parser turning {@link PythonLexer} tokens into a {@link PythonNode} AST.
@@ -26,14 +27,14 @@ public final class PythonParser {
     private final Deque<boolean[]> fnGen = new ArrayDeque<>();
 
     /** Node identity → 1-based Python source line, for statement-granularity source maps. */
-    private final java.util.IdentityHashMap<PythonNode, Integer> srcLines = new java.util.IdentityHashMap<>();
+    private final IdentityHashMap<PythonNode, Integer> srcLines = new IdentityHashMap<>();
 
     public PythonParser(List<PythonToken> tokens) {
         this.tokens = tokens;
     }
 
     /** Statement nodes → their Python source line (1-based). Populated during {@link #parseModule()}. */
-    public java.util.IdentityHashMap<PythonNode, Integer> srcLines() {
+    public IdentityHashMap<PythonNode, Integer> srcLines() {
         return srcLines;
     }
 

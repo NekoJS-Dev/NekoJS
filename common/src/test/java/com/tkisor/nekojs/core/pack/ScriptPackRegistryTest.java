@@ -8,6 +8,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import com.tkisor.nekojs.api.ScriptType;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -134,11 +135,11 @@ class ScriptPackRegistryTest {
 
         assertEquals("packs/gp/", global.idPathPrefix());
         assertEquals("worldpacks/wp/", world.idPathPrefix());
-        assertEquals("nekojs:server/packs/gp/", global.scriptIdPrefix(com.tkisor.nekojs.api.ScriptType.SERVER));
-        assertEquals("nekojs:server/worldpacks/wp/", world.scriptIdPrefix(com.tkisor.nekojs.api.ScriptType.SERVER));
+        assertEquals("nekojs:server/packs/gp/", global.scriptIdPrefix(ScriptType.SERVER));
+        assertEquals("nekojs:server/worldpacks/wp/", world.scriptIdPrefix(ScriptType.SERVER));
         assertEquals(
             packsRoot.resolve("gp").resolve("server_scripts"),
-            global.scriptsDirFor(com.tkisor.nekojs.api.ScriptType.SERVER));
+            global.scriptsDirFor(ScriptType.SERVER));
     }
 
     @Test

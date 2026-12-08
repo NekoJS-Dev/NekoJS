@@ -31,6 +31,9 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.tkisor.nekojs.script.ScriptContextRegistry;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -282,17 +285,17 @@ class ScriptEventsDeclarationDiagnosticsTest {
     /** Narrow wrapper over ScriptContextRegistry, so the test class does not import the internal registry. */
     private static final class ScriptContextRegistryBridge {
         static void bind(Context ctx) {
-            com.tkisor.nekojs.script.ScriptContextRegistry.bind(ctx, ScriptType.SERVER);
+            ScriptContextRegistry.bind(ctx, ScriptType.SERVER);
         }
 
         static void unbind(Context ctx) {
-            com.tkisor.nekojs.script.ScriptContextRegistry.unbind(ctx);
+            ScriptContextRegistry.unbind(ctx);
         }
     }
 
     private static final class StubRuntime implements IPluginRuntime {
-        final Map<String, Binding> bindings = new java.util.HashMap<>();
-        final Map<String, EventGroup> eventGroups = new java.util.LinkedHashMap<>();
+        final Map<String, Binding> bindings = new HashMap<>();
+        final Map<String, EventGroup> eventGroups = new LinkedHashMap<>();
 
         @Override
         public Map<String, Binding> bindings(ScriptType type) {

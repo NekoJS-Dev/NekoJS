@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -24,7 +25,7 @@ class EntityGoalRegistrationContractTest {
 
         assertEquals(EntityTypeBuilder.class, factory.getReturnType());
         assertEquals(EntityTypeBuilder.class, entityClass.getReturnType());
-        assertTrue(java.util.Arrays.stream(EntityTypeBuilder.class.getMethods())
+        assertTrue(Arrays.stream(EntityTypeBuilder.class.getMethods())
                 .anyMatch(method -> method.getName().equals("registeredEntityClass")));
         assertNotNull(EntityTypeBuilder.class.getDeclaredMethod("build"));
     }

@@ -4,6 +4,8 @@ import com.google.gson.JsonObject;
 
 import java.io.IOException;
 import java.nio.file.*;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 
 /** Publishes one immutable snapshot before atomically switching its discovery pointer. */
 public final class AuthoringSnapshotFiles {
@@ -16,7 +18,7 @@ public final class AuthoringSnapshotFiles {
         Path temporary = Files.createTempFile(directory, ".authoring-", ".tmp");
         try {
             // Keep the full JSON tree as the only in-memory snapshot representation.
-            try (var writer = Files.newBufferedWriter(temporary, java.nio.charset.StandardCharsets.UTF_8)) {
+            try (var writer = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
                 AuthoringJson.GSON.toJson(document, writer);
             }
             if (Files.exists(file)) {
@@ -52,7 +54,7 @@ public final class AuthoringSnapshotFiles {
         byte[] bytes;
         try (var input = Files.newInputStream(path)) { bytes = input.readNBytes(limit + 1); }
         if (bytes.length > limit) throw new IOException("[NEKO-1019] Authoring file exceeds the size limit.");
-        return java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+        return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
     }
 
     public static void atomicWrite(Path path, String text) throws IOException {

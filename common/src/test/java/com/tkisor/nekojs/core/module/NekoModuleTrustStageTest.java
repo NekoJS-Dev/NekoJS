@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -175,13 +176,13 @@ class NekoModuleTrustStageTest {
         Files.writeString(deniedEntry, "module.exports = require('./remote-denied.json');\n");
         Files.writeString(deniedJson, "{\"value\":99}\n");
 
-        var authorized = java.util.Set.of(cjsEntry.toRealPath(), esmEntry.toRealPath(), json.toRealPath(),
+        var authorized = Set.of(cjsEntry.toRealPath(), esmEntry.toRealPath(), json.toRealPath(),
                 deniedEntry.toRealPath());
         NekoTrustContext remote = path -> authorized.contains(path.toAbsolutePath().normalize())
                 ? NekoTrustApprovedSource.remote(path, "packs:remote", "author-key") : null;
         NekoModulePipelineCache cache = new NekoModulePipelineCache(pipeline(),
-                new com.tkisor.nekojs.core.error.SourceMapRegistry(paths.root()),
-                new com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry(paths.root()), remote);
+                new SourceMapRegistry(paths.root()),
+                new NekoEsmVirtualModuleRegistry(paths.root()), remote);
         IOAccess ioAccess = IOAccess.newBuilder()
                 .fileSystem(new NekoJSFileSystem(paths.root(), new SandboxPolicy(SandboxConfig.defaultConfig(), paths), paths, cache))
                 .build();

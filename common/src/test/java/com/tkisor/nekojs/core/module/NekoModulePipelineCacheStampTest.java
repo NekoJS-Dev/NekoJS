@@ -19,6 +19,14 @@ import java.nio.file.attribute.FileTime;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
+import graal.graalvm.polyglot.Context;
+import graal.graalvm.polyglot.Source;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -51,11 +59,11 @@ class NekoModulePipelineCacheStampTest {
     private NekoModulePipelineCache cache;
     private ScriptCompilerRegistry registry;
 
-    @org.junit.jupiter.api.BeforeEach
+    @BeforeEach
     void newCache() {
         registry = ScriptCompilerRegistry.createRuntimeRegistry();
         cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new com.tkisor.nekojs.core.compiler.NekoCompilationPipeline(),
+                new NekoModulePipeline(new NekoCompilationPipeline(),
                         registry, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(NekoJSPaths.get().root()),
                 new NekoEsmVirtualModuleRegistry(NekoJSPaths.get().root()), NekoTrustContext.local());
@@ -68,20 +76,20 @@ class NekoModulePipelineCacheStampTest {
 
     @Test
     void builtinSourcesSurviveSessionCloseWithoutSharingGuestState() {
-        java.util.concurrent.atomic.AtomicInteger preparations = new java.util.concurrent.atomic.AtomicInteger();
-        java.util.function.Supplier<graal.graalvm.polyglot.Source> prepare = () -> {
+        AtomicInteger preparations = new AtomicInteger();
+        Supplier<Source> prepare = () -> {
             preparations.incrementAndGet();
-            return graal.graalvm.polyglot.Source.create("js",
+            return Source.create("js",
                     "globalThis.builtinRuns = (globalThis.builtinRuns || 0) + 1; builtinRuns;");
         };
         NekoModulePipelineCache firstSession = cache.openSession();
-        graal.graalvm.polyglot.Source firstSource =
+        Source firstSource =
                 firstSession.prepareBuiltinSource("nekojs/node/fixture.js", prepare);
         firstSession.closeSession();
         try (NekoModulePipelineCache secondSession = cache.openSession();
-             graal.graalvm.polyglot.Context firstContext = graal.graalvm.polyglot.Context.create("js");
-             graal.graalvm.polyglot.Context secondContext = graal.graalvm.polyglot.Context.create("js")) {
-            graal.graalvm.polyglot.Source secondSource =
+             Context firstContext = Context.create("js");
+             Context secondContext = Context.create("js")) {
+            Source secondSource =
                     secondSession.prepareBuiltinSource("nekojs/node/fixture.js", prepare);
             assertSame(firstSource, secondSource);
             assertEquals(1, preparations.get());
@@ -93,16 +101,16 @@ class NekoModulePipelineCacheStampTest {
 
     @Test
     void builtinPreparationRetriesAndRespectsOwnerInvalidation() {
-        java.util.concurrent.atomic.AtomicInteger attempts = new java.util.concurrent.atomic.AtomicInteger();
-        java.util.function.Supplier<graal.graalvm.polyglot.Source> prepare = () -> {
+        AtomicInteger attempts = new AtomicInteger();
+        Supplier<Source> prepare = () -> {
             if (attempts.incrementAndGet() == 1) {
                 throw new IllegalStateException("Fixture preparation failure");
             }
-            return graal.graalvm.polyglot.Source.create("js", "42");
+            return Source.create("js", "42");
         };
-        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+        Assertions.assertThrows(IllegalStateException.class,
                 () -> cache.prepareBuiltinSource("nekojs/node/retry.js", prepare));
-        graal.graalvm.polyglot.Source prepared =
+        Source prepared =
                 cache.prepareBuiltinSource("nekojs/node/retry.js", prepare);
         assertEquals(2, attempts.get());
         cache.clear(ScriptType.TEST);
@@ -111,10 +119,10 @@ class NekoModulePipelineCacheStampTest {
         cache.clear();
         cache.prepareBuiltinSource("nekojs/node/retry.js", prepare);
         assertEquals(3, attempts.get());
-        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+        Assertions.assertThrows(IllegalArgumentException.class,
                 () -> cache.prepareBuiltinSource("user-script.js", prepare));
         cache.close();
-        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+        Assertions.assertThrows(IllegalStateException.class,
                 () -> cache.prepareBuiltinSource("nekojs/node/retry.js", prepare));
         assertEquals(3, attempts.get());
     }
@@ -304,7 +312,7 @@ class NekoModulePipelineCacheStampTest {
         };
         registry.registerLanguage("same-race", Set.of(), first);
 
-        var captureFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+        var captureFuture = CompletableFuture.supplyAsync(
                 () -> registry.capture(".race"));
         assertTrue(lookupEntered.await(5, TimeUnit.SECONDS));
         Thread replacement = new Thread(() -> registry.replaceLanguage(

@@ -9,6 +9,7 @@ import graal.graalvm.polyglot.Value;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
+import com.tkisor.nekojs.wrapper.fluid.FluidIngredientJS;
 
 /**
  * Script static binding {@code Fluid}: factory for fluid stacks and fluid ingredients.
@@ -80,8 +81,8 @@ public class FluidJS {
     @Doc("Builds a fluid ingredient matching any of the given fluid-like values.")
     @Param(name = "values", value = "fluid ids ('#tag', '@mod', '*', '/regex/' also work), fluids, stacks, or ingredients")
     @Return("a FluidIngredientJS combining all values with OR; empty wrapper when no value is given")
-    public com.tkisor.nekojs.wrapper.fluid.FluidIngredientJS ingredient(Object... values) {
-        com.tkisor.nekojs.wrapper.fluid.FluidIngredientJS wrapper = new com.tkisor.nekojs.wrapper.fluid.FluidIngredientJS();
+    public FluidIngredientJS ingredient(Object... values) {
+        FluidIngredientJS wrapper = new FluidIngredientJS();
         if (values != null) {
             for (Object value : values) {
                 wrapper.or(FluidResolver.ingredientFromValue(toValue(value)));

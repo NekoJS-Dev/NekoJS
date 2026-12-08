@@ -22,6 +22,8 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.Identifier;
+import java.net.URI;
+import java.net.URISyntaxException;
 
 public class ComponentAdapter extends BaseJsTypeAdapter<Component> {
     public ComponentAdapter() {
@@ -147,8 +149,8 @@ public class ComponentAdapter extends BaseJsTypeAdapter<Component> {
             case TextClickEvent.SuggestCommand e -> new ClickEvent.SuggestCommand(e.command());
             case TextClickEvent.OpenUrl e -> {
                 try {
-                    yield new ClickEvent.OpenUrl(new java.net.URI(e.url()));
-                } catch (java.net.URISyntaxException ex) {
+                    yield new ClickEvent.OpenUrl(new URI(e.url()));
+                } catch (URISyntaxException ex) {
                     yield null;
                 }
             }

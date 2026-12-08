@@ -3,6 +3,7 @@ package com.tkisor.nekojs.client.ui;
 
 import org.junit.jupiter.api.Test;
 import org.lwjgl.glfw.GLFW;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -86,7 +87,7 @@ class NativeWorkspaceMountTest {
         }
     }
 
-    private static JsxHostTree.Node front(java.util.List<JsxHostTree.Node> roots) {
+    private static JsxHostTree.Node front(List<JsxHostTree.Node> roots) {
         for (JsxHostTree.Node root : roots) {
             if ("front".equals(root.props.get("id"))) return root;
             JsxHostTree.Node nested=front(root.children);

@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import com.tkisor.nekojs.NekoJS;
 
 public final class MinecraftRecipeSchemaScanner {
 
@@ -149,7 +150,7 @@ public final class MinecraftRecipeSchemaScanner {
             }
         } catch (Exception ignored) {
             // Reflection failed
-            com.tkisor.nekojs.NekoJS.LOGGER.debug("MinecraftRecipeSchemaScanner: codec field introspection failed for " + id, ignored);
+            NekoJS.LOGGER.debug("MinecraftRecipeSchemaScanner: codec field introspection failed for " + id, ignored);
         }
 
         // Fallback: if no keys were extracted, try common field name patterns

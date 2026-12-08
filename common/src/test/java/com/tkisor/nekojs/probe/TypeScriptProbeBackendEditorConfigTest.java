@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.AbstractMap;
+import com.google.gson.JsonParser;
+import com.tkisor.nekojs.probe.events.Snippet;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -129,7 +131,7 @@ class TypeScriptProbeBackendEditorConfigTest {
         String first = Files.readString(config);
         backend.contributeEditorConfig(contributor, ctx);
         assertEquals(first, Files.readString(config), "editor merge must be idempotent");
-        var json = com.google.gson.JsonParser.parseString(first).getAsJsonObject();
+        var json = JsonParser.parseString(first).getAsJsonObject();
         var options = json.getAsJsonObject("compilerOptions");
         assertTrue(options.get("checkJs").getAsBoolean());
         assertTrue(options.getAsJsonObject("paths").has("user/*"));
@@ -149,7 +151,7 @@ class TypeScriptProbeBackendEditorConfigTest {
     private static NekoScriptCatalogSnapshot emptySnapshot() {
         return new NekoScriptCatalogSnapshot(
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, java.util.Map.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of());
     }
 
     /** Recording contributor: captures every merge call and never touches disk. */
@@ -180,7 +182,7 @@ class TypeScriptProbeBackendEditorConfigTest {
         }
 
         @Override
-        public void mergeVscodeSnippets(Path file, List<com.tkisor.nekojs.probe.events.Snippet> snippets) {
+        public void mergeVscodeSnippets(Path file, List<Snippet> snippets) {
             // This editor-config test has no snippets; no-op
         }
     }

@@ -5,12 +5,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.LinkOption;
 
 public final class NekoNodeStats {
     private final BasicFileAttributes attributes;
 
     public NekoNodeStats(Path path, boolean followLinks) throws IOException {
-        this.attributes = followLinks ? Files.readAttributes(path, BasicFileAttributes.class) : Files.readAttributes(path, BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        this.attributes = followLinks ? Files.readAttributes(path, BasicFileAttributes.class) : Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
     }
 
     public boolean isFile() { return attributes.isRegularFile(); }

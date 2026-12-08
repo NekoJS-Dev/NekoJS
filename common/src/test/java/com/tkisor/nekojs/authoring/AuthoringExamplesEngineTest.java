@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -322,7 +323,7 @@ class AuthoringExamplesEngineTest {
                 assertNotNull(resource);
                 handbook = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
             }
-            var blocks = java.util.regex.Pattern.compile("(?s)```tsx\\R(.*?)\\R```").matcher(handbook);
+            var blocks = Pattern.compile("(?s)```tsx\\R(.*?)\\R```").matcher(handbook);
             String initializer = null;
             String option = "custom".equals(presentation) ? "context =>" : "\"floating\"";
             while (blocks.find()) {

@@ -18,6 +18,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import graal.graalvm.polyglot.Context;
+import com.google.gson.JsonParser;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Optional;
+import java.util.function.BinaryOperator;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -34,8 +39,8 @@ class ProbeStreamCaptureReturnTest {
     }
 
     public interface OptionalParent<T> {
-        java.util.Optional<? extends T> getSelfAndPassengers();
-        java.util.Optional<? extends T> getPassengersAndSelf();
+        Optional<? extends T> getSelfAndPassengers();
+        Optional<? extends T> getPassengersAndSelf();
     }
 
     public static class Implementation implements NarrowParent {
@@ -49,7 +54,7 @@ class ProbeStreamCaptureReturnTest {
 
     public static class Calls {
         public static Parent<ProbeCaptureReturnContractTest.Base> parent() { return new Implementation(); }
-        public static java.util.function.BinaryOperator<ProbeCaptureReturnContractTest.Base> operator() {
+        public static BinaryOperator<ProbeCaptureReturnContractTest.Base> operator() {
             return ProbeCaptureReturnContractTest.Calls.operator();
         }
     }
@@ -131,7 +136,7 @@ class ProbeStreamCaptureReturnTest {
         hidden.hidden = true;
         var files = new TypeScriptProbeBackend().render(context(temp, List.of(hidden), List.of()));
         assertFalse(files.values().stream().anyMatch(text -> text.contains("export interface $StreamView")));
-        var report = com.google.gson.JsonParser.parseString(files.get("@special/dependencies.json")).getAsJsonObject();
+        var report = JsonParser.parseString(files.get("@special/dependencies.json")).getAsJsonObject();
         assertFalse(report.get("complete").getAsBoolean());
         assertEquals("hidden", report.getAsJsonObject("unavailable").get(Stream.class.getName()).getAsString());
     }
@@ -180,7 +185,7 @@ class ProbeStreamCaptureReturnTest {
                 null, Map.of(), List.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(ProbeStreamCaptureReturnTest.class.getPackageName()), List.of(), List.of("java.time"), List.of(), 1, "SMART"));
-        List<Class<?>> classes = new java.util.ArrayList<>(List.of(Parent.class, NarrowParent.class, Implementation.class,
+        List<Class<?>> classes = new ArrayList<>(List.of(Parent.class, NarrowParent.class, Implementation.class,
                 ProbeCaptureReturnContractTest.Base.class, ProbeCaptureReturnContractTest.Child.class));
         edited.forEach(type -> classes.add(type.sourceClass));
         return new ProbeContext.Of(snapshot, classes.stream().distinct().toList(),
@@ -196,7 +201,7 @@ class ProbeStreamCaptureReturnTest {
             assertTrue(resolved.startsWith(build.toRealPath()) && !resolved.equals(build.toRealPath()),
                     "Fixture output must not resolve outside build: " + resolved);
             try (var entries = Files.walk(target)) {
-                for (Path entry : entries.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(entry);
+                for (Path entry : entries.sorted(Comparator.reverseOrder()).toList()) Files.delete(entry);
             }
         }
         for (var entry : files.entrySet()) {

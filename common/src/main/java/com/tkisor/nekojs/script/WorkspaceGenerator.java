@@ -20,6 +20,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.api.catalog.TypeOutputLayout;
+import com.tkisor.nekojs.core.pack.ScriptPack;
+import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
+import com.tkisor.nekojs.core.pack.ScriptPackScope;
 
 /**
  * Generates the workspace config files (README, jsconfig.json and others). This is platform
@@ -73,17 +77,17 @@ public final class WorkspaceGenerator {
      * received server-cache bytes remain unchanged; pack-local configs must be included before signing.
      */
     private static void createPackConfigs() {
-        for (com.tkisor.nekojs.core.pack.ScriptPack pack :
-                com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().enabledPacks()) {
+        for (ScriptPack pack :
+                ScriptPackRegistry.get().enabledPacks()) {
             // Pack-local configs are hashed content: preserve signed inputs and received cache bytes.
             if (pack.manifest().signature() != null
-                    || pack.scope() == com.tkisor.nekojs.core.pack.ScriptPackScope.SERVER_CACHE
-                    || pack.scope() == com.tkisor.nekojs.core.pack.ScriptPackScope.MOD) {
+                    || pack.scope() == ScriptPackScope.SERVER_CACHE
+                    || pack.scope() == ScriptPackScope.MOD) {
                 continue;
             }
             for (ScriptType type : ScriptType.all()) {
                 Path dir = pack.scriptsDirFor(type);
-                if (java.nio.file.Files.isDirectory(dir)) {
+                if (Files.isDirectory(dir)) {
                     createConfigForEnv(type, dir);
                 }
             }
@@ -219,7 +223,7 @@ public final class WorkspaceGenerator {
     }
 
     private static void createSnippets() {
-        com.tkisor.nekojs.api.catalog.TypeOutputLayout layout = NekoScriptCatalog.outputLayout();
+        TypeOutputLayout layout = NekoScriptCatalog.outputLayout();
         if (layout == null) {
             // No catalog provider is installed (plain common environment or tests): the EMPTY
             // provider returns null from outputLayout(), so there is no snippets output path;

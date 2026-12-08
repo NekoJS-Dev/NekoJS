@@ -18,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Shared reflection helpers for recipe method dispatch.
@@ -46,10 +48,10 @@ public final class RecipeReflectionUtil {
         if (method.isBridge() || method.isSynthetic() || method.isAnnotationPresent(HideFromJS.class)
                 || method.getDeclaringClass().isAnnotationPresent(HideFromJS.class)) return true;
         if (Modifier.isStatic(method.getModifiers())) return false;
-        return hasHiddenDeclaration(method.getDeclaringClass(), method, new java.util.HashSet<>());
+        return hasHiddenDeclaration(method.getDeclaringClass(), method, new HashSet<>());
     }
 
-    private static boolean hasHiddenDeclaration(Class<?> type, Method method, java.util.Set<Class<?>> visited) {
+    private static boolean hasHiddenDeclaration(Class<?> type, Method method, Set<Class<?>> visited) {
         if (type == null || !visited.add(type)) return false;
         try {
             Method declaration = type.getDeclaredMethod(method.getName(), method.getParameterTypes());

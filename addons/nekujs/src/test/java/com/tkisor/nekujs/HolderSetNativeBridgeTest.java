@@ -22,6 +22,12 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import com.tkisor.nekojs.holder.RegexHolderSet;
+import java.net.URL;
+import java.util.Map;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
+import net.neoforged.fml.loading.LoadingModList;
 
 class HolderSetNativeBridgeTest {
     private static final ResourceKey<Registry<String>> KEY = ResourceKey.createRegistryKey(ResourceLocation.parse("test:holders"));
@@ -56,7 +62,7 @@ class HolderSetNativeBridgeTest {
     @Test void regexBridgeUsesNativeFindSemanticsAndDirectUnwrap() {
         var lookup = access().lookupOrThrow(KEY);
         Pattern pattern = Pattern.compile("INGOT", Pattern.CASE_INSENSITIVE);
-        var nativeSet = new com.tkisor.nekojs.holder.RegexHolderSet<>(lookup, pattern);
+        var nativeSet = new RegexHolderSet<>(lookup, pattern);
         var bridged = new RegExHolderSet<>(lookup, pattern);
         assertEquals(nativeSet.stream().toList(), bridged.stream().toList());
         assertEquals(2, bridged.size());
@@ -82,11 +88,11 @@ class HolderSetNativeBridgeTest {
     @Test @Tag("expanded-profile")
     void unchangedLootJsMixinConstructsBothNativeBridges() throws Exception {
         // RegistryAccessContainer also exposes built-in registry ops, so initialize the real Minecraft registries first.
-        net.neoforged.fml.loading.LoadingModList.of(List.of(), List.of(), List.of(), List.of(), java.util.Map.of());
-        net.minecraft.SharedConstants.tryDetectVersion();
-        net.minecraft.server.Bootstrap.bootStrap();
+        LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
         Path fixture = Path.of(System.getProperty("nekujs.fixtures.dir"), "lootjs-neoforge-1.21.1-3.7.0.jar");
-        try (var loader = new URLClassLoader(new java.net.URL[]{fixture.toUri().toURL()}, getClass().getClassLoader())) {
+        try (var loader = new URLClassLoader(new URL[]{fixture.toUri().toURL()}, getClass().getClassLoader())) {
             Class<?> mixin = Class.forName("com.almostreliable.lootjs.mixin.HolderSetCodecMixin", true, loader);
             assertSame(loader, mixin.getClassLoader());
             Object instance = mixin.getConstructor().newInstance();

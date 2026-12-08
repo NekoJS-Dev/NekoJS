@@ -21,6 +21,15 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.core.ScriptFilePolicy;
+import com.tkisor.nekojs.core.pack.ScriptPackManifest;
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Client-side pack distribution pipeline, independent of the platform: receives the hash manifest
@@ -146,7 +155,7 @@ public final class PackSyncClient {
         boolean sameBucketReplacement = !connectionChanged && activeSetChanged
                 && !ScriptPackRegistry.get().serverCachePacks().isEmpty()
                 && activePackDirectories().equals(hashes.keySet().stream()
-                        .map(SyncedPack::encodeSyncId).collect(java.util.stream.Collectors.toSet()));
+                        .map(SyncedPack::encodeSyncId).collect(Collectors.toSet()));
         pendingRollbackState = sameBucketReplacement ? previousState : null;
         if (connectionChanged || (!ScriptPackRegistry.get().serverCachePacks().isEmpty()
                 && activeSetChanged && !sameBucketReplacement)) {
@@ -220,7 +229,7 @@ public final class PackSyncClient {
             Map<String, String> hashes = new LinkedHashMap<>();
             for (SyncedPack pack : packs) {
                 hashes.put(pack.syncId(), PackHasher.hash(
-                    pack.manifestJson().getBytes(java.nio.charset.StandardCharsets.UTF_8), pack.files()));
+                    pack.manifestJson().getBytes(StandardCharsets.UTF_8), pack.files()));
             }
             expectedHashes = hashes;
         }
@@ -296,7 +305,7 @@ public final class PackSyncClient {
                         + expected.getKey() + " hash mismatch after write");
                 }
                 var manifest = JsonParser.parseString(cached.manifestJson()).getAsJsonObject();
-                var descriptor = com.tkisor.nekojs.core.pack.ScriptPackManifest.parse(
+                var descriptor = ScriptPackManifest.parse(
                         manifest, expected.getKey()).descriptor();
                 if (descriptor != null) {
                     String id = manifest.get("id").getAsString();
@@ -304,7 +313,7 @@ public final class PackSyncClient {
                         throw new IllegalArgumentException("[NEKO-1016] Versioned remote package identity differs from its sync identity: " + expected.getKey());
                     }
                     descriptor.validateFiles(stagingRoot.resolve(SyncedPack.encodeSyncId(expected.getKey())),
-                            com.tkisor.nekojs.core.ScriptFilePolicy.legacyRuntime());
+                            ScriptFilePolicy.legacyRuntime());
                 }
                 resolved.put(expected.getKey(), cached);
             }
@@ -597,8 +606,8 @@ public final class PackSyncClient {
                 : encoded;
     }
 
-    private static java.util.Set<String> activePackDirectories() {
-        java.util.Set<String> directories = new java.util.HashSet<>();
+    private static Set<String> activePackDirectories() {
+        Set<String> directories = new HashSet<>();
         for (ScriptPack pack : ScriptPackRegistry.get().serverCachePacks()) {
             Path root = pack.root();
             if (root != null && root.getFileName() != null) {
@@ -649,7 +658,7 @@ public final class PackSyncClient {
 
     private static boolean hasActiveClientRuntime(NekoRuntimeRoot runtimeRoot) {
         return runtimeRoot != null
-                && runtimeRoot.scriptManagerOrNull(com.tkisor.nekojs.api.ScriptType.CLIENT) != null;
+                && runtimeRoot.scriptManagerOrNull(ScriptType.CLIENT) != null;
     }
 
     private static Path activeRemoteRoot() {
@@ -659,7 +668,7 @@ public final class PackSyncClient {
     private static void pinSigningKey(
         PackSyncTrustStore trustStore, String syncId, String scopeName, ServerPackCache.CachedPack cached
     ) {
-        com.google.gson.JsonObject signature = PackSignatureVerifier.parseSignatureBlock(cached.manifestJson());
+        JsonObject signature = PackSignatureVerifier.parseSignatureBlock(cached.manifestJson());
         if (signature == null) return;
         String keyId = PackSignatureVerifier.string(signature, "keyId");
         String publicKey = PackSignatureVerifier.string(signature, "publicKey");
@@ -703,7 +712,7 @@ public final class PackSyncClient {
         long total = 0;
         for (SyncedPack pack : packs) {
             if (pack.manifestJson() == null
-                || pack.manifestJson().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_MANIFEST_BYTES) {
+                || pack.manifestJson().getBytes(StandardCharsets.UTF_8).length > MAX_MANIFEST_BYTES) {
                 return "NekoJS remote script bundle rejected: manifest too large (" + pack.syncId() + ")";
             }
             if (pack.files().size() > MAX_FILES_PER_PACK) {
@@ -739,8 +748,8 @@ public final class PackSyncClient {
      * normalized text is both the bucket input and the address players are told to re-type in
      * the untrusted disconnect hint.
      */
-    public static String normalizeRemoteAddress(java.net.SocketAddress remote) {
-        if (remote instanceof java.net.InetSocketAddress isa) {
+    public static String normalizeRemoteAddress(SocketAddress remote) {
+        if (remote instanceof InetSocketAddress isa) {
             String host = isa.getHostString();
             if (host != null && !host.isBlank()) {
                 // Default-locale lowercasing must match PackSyncTrustStore.bucketFor exactly;

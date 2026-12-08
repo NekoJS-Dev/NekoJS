@@ -8,16 +8,17 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Collections;
 
 /** Presence/version conditions and deterministic package ordering, separate from live capabilities. */
 public record PackDependencyPlan(List<ScriptPack> ordered, Map<String, String> blocked,
                                  Map<String, List<String>> dependencies) {
     public PackDependencyPlan {
         ordered = List.copyOf(ordered);
-        blocked = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(blocked));
+        blocked = Collections.unmodifiableMap(new LinkedHashMap<>(blocked));
         Map<String, List<String>> copied = new LinkedHashMap<>();
         dependencies.forEach((key, values) -> copied.put(key, List.copyOf(values)));
-        dependencies = java.util.Collections.unmodifiableMap(copied);
+        dependencies = Collections.unmodifiableMap(copied);
     }
 
     public record Environment(String loader, String minecraft, Map<String, String> mods) {

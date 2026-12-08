@@ -18,6 +18,21 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.core.state.GenerationGlobals;
+import graal.graalvm.polyglot.Context;
+import graal.graalvm.polyglot.proxy.ProxyExecutable;
+import graal.graalvm.polyglot.proxy.ProxyObject;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import net.minecraft.client.gui.Gui;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.resources.Identifier;
+import org.lwjgl.glfw.GLFW;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -65,10 +80,10 @@ class Ticket41MouseSelectionTest {
         try (ScreenFixture fixture = new ScreenFixture("Wi😀Z")) {
             fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false);
             fixture.screen.mouseReleased(mouse(24.25, 25, 0, 0));
-            fixture.screen.mouseClicked(mouse(33.9, 25, 0, org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT), false);
+            fixture.screen.mouseClicked(mouse(33.9, 25, 0, GLFW.GLFW_MOD_SHIFT), false);
             assertTrue(fixture.paint().fills.contains(new Fill(24, 24, 34, 40, 0xFF4A6A95)));
-            assertTrue(fixture.screen.keyPressed(new net.minecraft.client.input.KeyEvent(
-                    org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT, 0, org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT)));
+            assertTrue(fixture.screen.keyPressed(new KeyEvent(
+                    GLFW.GLFW_KEY_LEFT, 0, GLFW.GLFW_MOD_SHIFT)));
             assertTrue(fixture.paint().fills.contains(new Fill(24, 24, 26, 40, 0xFF4A6A95)));
             fixture.screen.charTyped(new CharacterEvent('X'));
             assertEquals("WX😀Z", fixture.paint().text);
@@ -161,7 +176,7 @@ class Ticket41MouseSelectionTest {
     @Test
     void focusDrivenReplacementCannotReceiveTheOldInputsClick() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("WiZ")) {
-            java.util.concurrent.atomic.AtomicInteger clicks = new java.util.concurrent.atomic.AtomicInteger();
+            AtomicInteger clicks = new AtomicInteger();
             fixture.onEvent(event -> {
                 if ("focus".equals(event)) fixture.replaceInput("replacement");
                 if ("click".equals(event)) clicks.incrementAndGet();
@@ -196,7 +211,7 @@ class Ticket41MouseSelectionTest {
             Object second = fixture.addSecondInput("WiZ");
             fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false);
             fixture.screen.mouseReleased(mouse(24.25, 25, 0, 0));
-            java.util.concurrent.atomic.AtomicInteger replacementFocus = new java.util.concurrent.atomic.AtomicInteger();
+            AtomicInteger replacementFocus = new AtomicInteger();
             fixture.onEvent((id, event) -> {
                 if ("field".equals(id) && "blur".equals(event)) fixture.replaceSecondInput(second, "Replacement");
                 if ("second".equals(id) && "focus".equals(event)) replacementFocus.incrementAndGet();
@@ -213,8 +228,8 @@ class Ticket41MouseSelectionTest {
         try (ScreenFixture fixture = new ScreenFixture("WiZ")) {
             fixture.addSecondInput("WiZ");
             fixture.hideFirstInput();
-            assertTrue(fixture.screen.keyPressed(new net.minecraft.client.input.KeyEvent(
-                    org.lwjgl.glfw.GLFW.GLFW_KEY_TAB, 0, 0)));
+            assertTrue(fixture.screen.keyPressed(new KeyEvent(
+                    GLFW.GLFW_KEY_TAB, 0, 0)));
             assertTrue(fixture.screen.charTyped(new CharacterEvent('X')));
             assertEquals("WiZX", fixture.paint().text);
         }
@@ -247,21 +262,21 @@ class Ticket41MouseSelectionTest {
     @Test
     void offOwnerThreadNativeInputsRejectBeforeMutatingTheCapturedField() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("WiZ");
-             var worker = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+             var worker = Executors.newSingleThreadExecutor()) {
             fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false);
-            java.util.concurrent.atomic.AtomicInteger callbacks = new java.util.concurrent.atomic.AtomicInteger();
+            AtomicInteger callbacks = new AtomicInteger();
             fixture.onEvent(event -> callbacks.incrementAndGet());
-            List<java.util.concurrent.Callable<Boolean>> inputs = List.of(
+            List<Callable<Boolean>> inputs = List.of(
                     () -> fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false),
                     () -> fixture.screen.mouseDragged(mouse(200, 100, 0, 0), 175.75, 75),
                     () -> fixture.screen.mouseReleased(mouse(200, 100, 0, 0)),
                     () -> fixture.screen.charTyped(new CharacterEvent('Q')),
-                    () -> fixture.screen.keyPressed(new net.minecraft.client.input.KeyEvent(
-                            org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE, 0, 0)),
+                    () -> fixture.screen.keyPressed(new KeyEvent(
+                            GLFW.GLFW_KEY_BACKSPACE, 0, 0)),
                     () -> fixture.screen.mouseScrolled(24.25, 25, 0, -1));
-            for (java.util.concurrent.Callable<Boolean> inputEvent : inputs) {
-                java.util.concurrent.ExecutionException rejected = assertThrows(java.util.concurrent.ExecutionException.class,
-                        () -> worker.submit(inputEvent).get(5, java.util.concurrent.TimeUnit.SECONDS));
+            for (Callable<Boolean> inputEvent : inputs) {
+                ExecutionException rejected = assertThrows(ExecutionException.class,
+                        () -> worker.submit(inputEvent).get(5, TimeUnit.SECONDS));
                 assertTrue(rejected.getCause() instanceof IllegalStateException);
                 assertTrue(rejected.getCause().getMessage().contains("NEKO-7004"));
             }
@@ -278,18 +293,18 @@ class Ticket41MouseSelectionTest {
     void closedGenerationRejectsEveryNativeInputWithoutInvokingOldCallbacks() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("WiZ")) {
             fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false);
-            java.util.concurrent.atomic.AtomicInteger callbacks = new java.util.concurrent.atomic.AtomicInteger();
+            AtomicInteger callbacks = new AtomicInteger();
             fixture.onEvent(event -> callbacks.incrementAndGet());
             fixture.globals.close();
-            List<java.util.concurrent.Callable<Boolean>> inputs = List.of(
+            List<Callable<Boolean>> inputs = List.of(
                     () -> fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false),
                     () -> fixture.screen.mouseDragged(mouse(200, 100, 0, 0), 175.75, 75),
                     () -> fixture.screen.mouseReleased(mouse(200, 100, 0, 0)),
                     () -> fixture.screen.charTyped(new CharacterEvent('Q')),
-                    () -> fixture.screen.keyPressed(new net.minecraft.client.input.KeyEvent(
-                            org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE, 0, 0)),
+                    () -> fixture.screen.keyPressed(new KeyEvent(
+                            GLFW.GLFW_KEY_BACKSPACE, 0, 0)),
                     () -> fixture.screen.mouseScrolled(24.25, 25, 0, -1));
-            for (java.util.concurrent.Callable<Boolean> inputEvent : inputs) {
+            for (Callable<Boolean> inputEvent : inputs) {
                 IllegalStateException rejected = assertThrows(IllegalStateException.class, inputEvent::call);
                 assertTrue(rejected.getMessage().contains("NEKO-7001"));
             }
@@ -370,11 +385,11 @@ class Ticket41MouseSelectionTest {
         private final Minecraft previous;
         private final Field clientField;
         private final JsxHostTree tree = new JsxHostTree();
-        private final com.tkisor.nekojs.core.state.GenerationGlobals globals =
+        private final GenerationGlobals globals =
                 new GlobalStateStores().newGeneration(ScriptType.CLIENT, false);
         private final JsxScreen screen;
         private final JsxHostAdapter adapter;
-        private graal.graalvm.polyglot.Context callbackContext;
+        private Context callbackContext;
         private final Object input;
 
         private ScreenFixture(String value) throws Exception {
@@ -387,7 +402,7 @@ class Ticket41MouseSelectionTest {
             lineHeight.setAccessible(true);
             lineHeight.set(font, 9);
             setField(minecraft, "font", font);
-            setField(minecraft, "gui", allocate(net.minecraft.client.gui.Gui.class));
+            setField(minecraft, "gui", allocate(Gui.class));
             clientField.set(null, minecraft);
             adapter = allocate(JsxHostAdapter.class);
             setField(adapter, "minecraft", minecraft);
@@ -402,13 +417,13 @@ class Ticket41MouseSelectionTest {
             setField(adapter, "lifecycle", new UiRootLifecycle(false, 0, globals));
             setField(adapter, "resources", new MinecraftUiResourceResolver(null, new UiTextureBackend() {
                 @Override
-                public Size upload(net.minecraft.resources.Identifier slot,
-                        net.minecraft.resources.Identifier resource, byte[] bytes) {
+                public Size upload(Identifier slot,
+                        Identifier resource, byte[] bytes) {
                     throw new AssertionError("Mouse fixture must not upload textures");
                 }
 
                 @Override
-                public void release(net.minecraft.resources.Identifier slot) {
+                public void release(Identifier slot) {
                     throw new AssertionError("Mouse fixture owns no textures");
                 }
             }, List::of));
@@ -484,18 +499,18 @@ class Ticket41MouseSelectionTest {
             node.height = 24;
         }
 
-        private void onEvent(java.util.function.Consumer<String> callback) {
+        private void onEvent(Consumer<String> callback) {
             onEvent((id, event) -> callback.accept(event));
         }
 
-        private void onEvent(java.util.function.BiConsumer<String, String> callback) {
-            callbackContext = graal.graalvm.polyglot.Context.create("js");
-            graal.graalvm.polyglot.proxy.ProxyExecutable dispatch = arguments -> {
+        private void onEvent(BiConsumer<String, String> callback) {
+            callbackContext = Context.create("js");
+            ProxyExecutable dispatch = arguments -> {
                 callback.accept(arguments[0].asString(), arguments[1].asString());
                 return true;
             };
-            graal.graalvm.polyglot.proxy.ProxyExecutable close = arguments -> null;
-            adapter.bindRoot(callbackContext.asValue(graal.graalvm.polyglot.proxy.ProxyObject.fromMap(
+            ProxyExecutable close = arguments -> null;
+            adapter.bindRoot(callbackContext.asValue(ProxyObject.fromMap(
                     Map.of("id", "fixture", "dispatch", dispatch, "close", close))));
         }
 

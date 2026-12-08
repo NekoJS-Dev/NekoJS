@@ -8,6 +8,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import java.lang.reflect.Type;
+import java.util.LinkedHashSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -97,7 +99,7 @@ class TypeScriptRawInputTest {
         assertTrue(text.contains("class $TypeScriptRawInputTest$Raw<T extends $TypeScriptRawInputTest$Listener>"), text);
     }
 
-    private static String input(java.lang.reflect.Type type, TypeAliasRegistry registry) {
-        return FunctionalInterfaceAliasGenerator.renderJavaTypeInput(type, registry, new java.util.LinkedHashSet<>());
+    private static String input(Type type, TypeAliasRegistry registry) {
+        return FunctionalInterfaceAliasGenerator.renderJavaTypeInput(type, registry, new LinkedHashSet<>());
     }
 }

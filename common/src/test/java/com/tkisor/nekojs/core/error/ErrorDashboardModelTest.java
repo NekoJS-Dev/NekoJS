@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -128,7 +129,7 @@ class ErrorDashboardModelTest {
         List<ErrorSummaryDTO> malformed = new ArrayList<>();
         malformed.add(valid);
         malformed.add(null);
-        malformed.addAll(java.util.Arrays.asList(
+        malformed.addAll(Arrays.asList(
                 new ErrorSummaryDTO(null, "p", -1, 1, "m", "d"),
                 new ErrorSummaryDTO(" ", "p", -1, 1, "m", "d"),
                 new ErrorSummaryDTO("null-path", null, -1, 1, "m", "d"),

@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.ScriptType;
 
 import java.util.ArrayList;
 import java.util.List;
+import com.tkisor.nekojs.NekoJS;
 
 /**
  * Holds the global/shared views and the candidate write set for one generation.
@@ -225,7 +226,7 @@ public final class GenerationGlobals implements AutoCloseable {
             try {
                 plan.afterCommit();
             } catch (Exception failure) {
-                com.tkisor.nekojs.NekoJS.LOGGER.error("[NEKO-1022] Post-commit processing failed for {}", plan.domain(), failure);
+                NekoJS.LOGGER.error("[NEKO-1022] Post-commit processing failed for {}", plan.domain(), failure);
             }
         }
     }
@@ -272,7 +273,7 @@ public final class GenerationGlobals implements AutoCloseable {
             try {
                 plan.discard();
             } catch (Throwable failure) {
-                com.tkisor.nekojs.NekoJS.LOGGER.warn(
+                NekoJS.LOGGER.warn(
                         "[NEKO-1001] Candidate plan discard failed; candidate teardown continues; plan={}",
                         plan.domain(), failure);
             }
@@ -367,7 +368,7 @@ public final class GenerationGlobals implements AutoCloseable {
             try {
                 root.closeForGeneration(reason);
             } catch (Throwable failure) {
-                com.tkisor.nekojs.NekoJS.LOGGER.warn(
+                NekoJS.LOGGER.warn(
                         "[NEKO-7005] UI root release failed during '{}'; generation teardown continues",
                         reason, failure);
             }

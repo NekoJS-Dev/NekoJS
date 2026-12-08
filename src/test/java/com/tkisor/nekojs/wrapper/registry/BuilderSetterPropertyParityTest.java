@@ -10,6 +10,8 @@ import com.tkisor.nekojs.wrapper.registry.gen.StartupRegistryRuntime;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Value;
 import org.junit.jupiter.api.Test;
+import java.util.function.Supplier;
+import net.minecraft.resources.Identifier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -33,7 +35,7 @@ class BuilderSetterPropertyParityTest {
     private static final String NODE = "contract-test";
 
     private static ItemBuilder itemBuilder(String id) {
-        return new ItemBuilder(net.minecraft.resources.Identifier.parse(id));
+        return new ItemBuilder(Identifier.parse(id));
     }
 
     /** Runs a script against the surface in a real GraalJS Context; the script is the only writer. */
@@ -184,14 +186,14 @@ class BuilderSetterPropertyParityTest {
         // is configured first and built later.
         int[] builds = {0};
         RegistryObjectBuilder<String> counting = new RegistryObjectBuilder<>(
-                net.minecraft.resources.Identifier.parse("mymod:counting")) {
+                Identifier.parse("mymod:counting")) {
             @Override
             public String build() {
                 builds[0]++;
                 return "built-once";
             }
         };
-        java.util.function.Supplier<String> supplier = counting;
+        Supplier<String> supplier = counting;
         assertEquals("built-once", supplier.get());
         assertEquals("built-once", supplier.get(), "第二次取值走缓存");
         assertEquals(1, builds[0], "build() 恰好执行一次");
@@ -206,7 +208,7 @@ class BuilderSetterPropertyParityTest {
     public static final class SyntheticChild extends RegistryObjectBuilder<Object> {
         private int charge = 0;
 
-        public SyntheticChild(net.minecraft.resources.Identifier id) {
+        public SyntheticChild(Identifier id) {
             super(id);
         }
 
@@ -228,7 +230,7 @@ class BuilderSetterPropertyParityTest {
     public static final class SyntheticParent extends RegistryObjectBuilder<Object> {
         private SyntheticChild child;
 
-        public SyntheticParent(net.minecraft.resources.Identifier id) {
+        public SyntheticParent(Identifier id) {
             super(id);
         }
 
@@ -250,10 +252,10 @@ class BuilderSetterPropertyParityTest {
     void objectValuedPropertyFingerprintIsStableAcrossInstancesAndDistinguishesSuppression() {
         // Two independent instance trees with the same configuration must produce the same
         // fingerprint; an identityHashCode inside the fingerprint would drift between them.
-        SyntheticParent first = new SyntheticParent(net.minecraft.resources.Identifier.parse("mymod:host"));
-        first.setChild(new SyntheticChild(net.minecraft.resources.Identifier.parse("mymod:host")));
-        SyntheticParent second = new SyntheticParent(net.minecraft.resources.Identifier.parse("mymod:host"));
-        second.setChild(new SyntheticChild(net.minecraft.resources.Identifier.parse("mymod:host")));
+        SyntheticParent first = new SyntheticParent(Identifier.parse("mymod:host"));
+        first.setChild(new SyntheticChild(Identifier.parse("mymod:host")));
+        SyntheticParent second = new SyntheticParent(Identifier.parse("mymod:host"));
+        second.setChild(new SyntheticChild(Identifier.parse("mymod:host")));
         // Write the child property through the script surface, which covers the nested path of the
         // surface and must produce the same fingerprint as a direct Java write.
         evalOn(first.getChild(), "b.charge = 7;");
@@ -264,7 +266,7 @@ class BuilderSetterPropertyParityTest {
                 "对象值属性按子指纹规范化：同声明的不同实例树指纹一致");
 
         // Suppression (null) and presence (the child fingerprint) must stay distinguishable.
-        SyntheticParent suppressed = new SyntheticParent(net.minecraft.resources.Identifier.parse("mymod:host"));
+        SyntheticParent suppressed = new SyntheticParent(Identifier.parse("mymod:host"));
         assertNotEquals(runtime.definitionFingerprint(first), runtime.definitionFingerprint(suppressed),
                 "child = null（抑制）与 child 存在是不同定义");
 
@@ -286,7 +288,7 @@ class BuilderSetterPropertyParityTest {
         // null and touches no vanilla registry, so a bare JUnit run can check that both argument
         // counts resolve to their own overload and execute. With the earlier single-Method
         // collection, one of the forms threw "expects [...] but got N argument(s)".
-        PotionBuilder builder = new PotionBuilder(net.minecraft.resources.Identifier.parse("mymod:elixir"));
+        PotionBuilder builder = new PotionBuilder(Identifier.parse("mymod:elixir"));
 
         evalOn(builder, "b.effect(123, 100, 1);");
         evalOn(builder, "b.effect(123, 100, 1, false, true);");

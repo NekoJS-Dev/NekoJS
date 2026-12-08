@@ -46,6 +46,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
+import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
+import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
+import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
+import com.tkisor.nekojs.api.surface.ApiRuntimeView;
+import com.tkisor.nekojs.api.surface.ApiSymbolId;
+import com.tkisor.nekojs.api.surface.EnvironmentKey;
+import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -210,19 +219,19 @@ class Ticket22VillagerTradeDomainTest {
         @Override public List<ModuleEventGroup> moduleEventGroups() { return events.moduleGroups(); }
         @Override public List<EventGroup> lifecycleEventGroups() { return events.sources(); }
         @Override public List<JSTypeAdapter<?>> adapters() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry> typeDocs() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
+        @Override public List<TypeDocCatalogEntry> typeDocs() { return List.of(); }
+        @Override public List<ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
         @Override public Map<String, String> nodeModules() { return Map.of(); }
-        @Override public Map<String, com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
-        @Override public void beforeRecipeLoading(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
-        @Override public void afterRecipes(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
+        @Override public Map<String, RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
+        @Override public void beforeRecipeLoading(RecipeLifecycleContext context) {}
+        @Override public void afterRecipes(RecipeLifecycleContext context) {}
         @Override public void fireInit() {}
         @Override public void fireInitStartup() {}
         @Override public void fireAfterInit() {}
         @Override public void fireBeforeScriptsLoaded(ScriptType type) {}
         @Override public void fireAfterScriptsLoaded(ScriptType type) {}
-        @Override public com.tkisor.nekojs.api.surface.ApiRuntimeView apiRuntime(com.tkisor.nekojs.api.surface.EnvironmentKey environment) { return null; }
-        @Override public Object managedApiImplementation(com.tkisor.nekojs.api.surface.ApiSymbolId globalId) { return null; }
+        @Override public ApiRuntimeView apiRuntime(EnvironmentKey environment) { return null; }
+        @Override public Object managedApiImplementation(ApiSymbolId globalId) { return null; }
     }
 
     /** Real root + real Graal pipeline + synthetic trade adapter. */
@@ -243,7 +252,7 @@ class Ticket22VillagerTradeDomainTest {
             NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
             ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
             NekoModulePipelineCache cache =
-                    com.tkisor.nekojs.testfixture.NekoModuleTestFixtures.newCache(paths, compilers, config);
+                    NekoModuleTestFixtures.newCache(paths, compilers, config);
             NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, compilers, pluginRuntime, cache);
             root = new NekoRuntimeRoot(core, pluginRuntime, bridge, newPropertyRegistry(), sandboxFactory, cache);
             root.registerDomainCollector(collector);
@@ -576,7 +585,7 @@ class Ticket22VillagerTradeDomainTest {
         assertSame(VillagerTradeDeclarationEventJS.class, DECLARATION.eventType());
         assertSame(VillagerTradeReloadEventJS.class, RELOAD.eventType());
         assertEquals(Enum.class, VillagerTradeQuery.class.getMethod("getStatus").getReturnType());
-        Method nativeStatus = java.util.Arrays.stream(VillagerTradeQuerySurface.class.getDeclaredMethods())
+        Method nativeStatus = Arrays.stream(VillagerTradeQuerySurface.class.getDeclaredMethods())
                 .filter(method -> method.getName().equals("getStatus") && !method.isBridge())
                 .findFirst().orElseThrow();
         assertEquals(VillagerTradeQuerySurface.Status.class, nativeStatus.getReturnType());
@@ -660,9 +669,9 @@ class Ticket22VillagerTradeDomainTest {
         assertEquals(0, unavailable.getTotal());
 
         // No state installed at all (a node without any villager trade implementation).
-        com.tkisor.nekojs.core.villager.VillagerTradesFacade.uninstall(null);
+        VillagerTradesFacade.uninstall(null);
         VillagerTradeQuerySurface facadeResult =
-                com.tkisor.nekojs.core.villager.VillagerTradesFacade.query(null);
+                VillagerTradesFacade.query(null);
         assertEquals(VillagerTradeQuerySurface.Status.STALE, facadeResult.getStatus());
         assertTrue(facadeResult.getStatusReason().startsWith("unavailable:"),
                 "an absent adapter must surface explicitly, reason=" + facadeResult.getStatusReason());

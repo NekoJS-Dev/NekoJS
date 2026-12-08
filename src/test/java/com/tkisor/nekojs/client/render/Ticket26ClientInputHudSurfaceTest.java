@@ -16,6 +16,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import java.util.HashSet;
+import java.util.List;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -48,8 +52,8 @@ class Ticket26ClientInputHudSurfaceTest {
         EventGroupRegistry registry = new EventGroupRegistry.Impl().scopedTo("nekojs");
         new NekoJSCorePlugin().registerEvents(registry);
         new NekoJSCorePlugin().registerClientEvents(registry);
-        return registry.view().values().stream().collect(java.util.stream.Collectors.toMap(
-                EventGroup::name, java.util.function.Function.identity()));
+        return registry.view().values().stream().collect(Collectors.toMap(
+                EventGroup::name, Function.identity()));
     }
 
     @Test
@@ -102,7 +106,7 @@ class Ticket26ClientInputHudSurfaceTest {
 
         // pressed, released and tick remain listener buses dispatched by binding id.
         for (EventBusJS<KeyBindEvents.KeyBindEventJS, String> bus
-                : java.util.List.of(KeyBindEvents.PRESSED, KeyBindEvents.RELEASED, KeyBindEvents.TICK)) {
+                : List.of(KeyBindEvents.PRESSED, KeyBindEvents.RELEASED, KeyBindEvents.TICK)) {
             assertTrue(bus.canDispatch(),
                     "KeyBindEvents." + bus.eventName() + " must stay a dispatch bus (id-keyed subscriptions)");
             assertEquals(KeyBindEvents.KeyBindEventJS.class, bus.eventType(),
@@ -134,7 +138,7 @@ class Ticket26ClientInputHudSurfaceTest {
                 groups.get("ClientEvents").getBusHolder("registerKeyMappings").getBus(ScriptType.CLIENT));
 
         // Client only: these members are visible to client_scripts and have no server-side form.
-        for (EventBusJS<?, ?> bus : java.util.List.of(ClientEvents.HUD, ClientEvents.HUD_RENDER,
+        for (EventBusJS<?, ?> bus : List.of(ClientEvents.HUD, ClientEvents.HUD_RENDER,
                 ClientEvents.REGISTER_KEY_MAPPINGS, KeyBindEvents.REGISTER, KeyBindEvents.PRESSED)) {
             assertEquals(ScriptType.CLIENT, bus.scriptType(),
                     bus.groupName() + "." + bus.eventName() + " must stay client_scripts only");
@@ -147,7 +151,7 @@ class Ticket26ClientInputHudSurfaceTest {
 
         // Each bus appears exactly once across all groups, by identity: these members must not be copied
         // into a second group or catalog.
-        Set<EventBusJS<?, ?>> identities = new java.util.HashSet<>();
+        Set<EventBusJS<?, ?>> identities = new HashSet<>();
         for (EventGroup group : groups.values()) {
             for (var holder : group.viewBuses().values()) {
                 EventBusJS<?, ?> bus = holder.getBus(ScriptType.CLIENT);

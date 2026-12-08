@@ -18,6 +18,16 @@ import java.util.List;
 import java.util.Set;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.SequencedCollection;
+import java.util.SequencedMap;
+import java.util.SequencedSet;
+import java.util.SortedMap;
+import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -36,16 +46,16 @@ class TypeScriptCollectionInputTest {
         public int list(List<String> value) { return value.size(); }
         public int collection(Collection<String> value) { return value.size(); }
         public int set(Set<String> value) { return value.size(); }
-        public Set<String> wrapSet(Set<String> value) { return java.util.Collections.unmodifiableSet(value); }
+        public Set<String> wrapSet(Set<String> value) { return Collections.unmodifiableSet(value); }
         public String iterable(Iterable<String> value) { return value.iterator().next(); }
         public String adapted(List<Payload> value) { return value.getFirst().name; }
         public String mapped(Map<String, Payload> value) { return value.get("key").name; }
         public void keyed(Map<NonKey, String> value) {}
-        public int concreteList(java.util.ArrayList<String> value) { return value.size(); }
-        public int sequenced(java.util.SequencedCollection<String> value) { return value.size(); }
-        public int sequencedSet(java.util.SequencedSet<String> value) { return value.size(); }
-        public String sortedMap(java.util.SortedMap<String, String> value) { return value.get("key"); }
-        public String sequencedMap(java.util.SequencedMap<String, String> value) { return value.get("key"); }
+        public int concreteList(ArrayList<String> value) { return value.size(); }
+        public int sequenced(SequencedCollection<String> value) { return value.size(); }
+        public int sequencedSet(SequencedSet<String> value) { return value.size(); }
+        public String sortedMap(SortedMap<String, String> value) { return value.get("key"); }
+        public String sequencedMap(SequencedMap<String, String> value) { return value.get("key"); }
     }
 
     @Test
@@ -216,10 +226,10 @@ class TypeScriptCollectionInputTest {
             assertEquals("mapped-host", context.eval("js", "api.mapped(api.hostMap)").asString());
             assertEquals("encoded", context.eval("js", "api.mapped({key:'encoded'})").asString());
             var bindings = context.getBindings("js");
-            bindings.putMember("concrete", new java.util.ArrayList<>(List.of("one")));
-            bindings.putMember("sequencedSet", new java.util.LinkedHashSet<>(List.of("one")));
-            bindings.putMember("sorted", new java.util.TreeMap<>(Map.of("key", "mapped")));
-            bindings.putMember("sequencedMap", new java.util.LinkedHashMap<>(Map.of("key", "mapped")));
+            bindings.putMember("concrete", new ArrayList<>(List.of("one")));
+            bindings.putMember("sequencedSet", new LinkedHashSet<>(List.of("one")));
+            bindings.putMember("sorted", new TreeMap<>(Map.of("key", "mapped")));
+            bindings.putMember("sequencedMap", new LinkedHashMap<>(Map.of("key", "mapped")));
             assertEquals(1, context.eval("js", "api.concreteList(concrete)").asInt());
             assertEquals(1, context.eval("js", "api.sequenced(concrete)").asInt());
             assertEquals(1, context.eval("js", "api.sequencedSet(sequencedSet)").asInt());
@@ -258,8 +268,8 @@ class TypeScriptCollectionInputTest {
     @Test
     @SuppressWarnings("rawtypes") // Graal registers the adapter against Box.class, not a parameterized Java Type.
     void rawGenericAdaptersDoNotConvertInvariantPayloadsDuringConsumption() {
-        var payloadConversions = new java.util.concurrent.atomic.AtomicInteger();
-        var boxConversions = new java.util.concurrent.atomic.AtomicInteger();
+        var payloadConversions = new AtomicInteger();
+        var boxConversions = new AtomicInteger();
         var access = new NekoSharedHostAccess(List.<JSTypeAdapter<?>>of(new JSTypeAdapter<Payload>() {
             @Override public Class<Payload> getTargetClass() { return Payload.class; }
             @Override public boolean test(Value value) { return value.isString(); }
@@ -309,7 +319,7 @@ class TypeScriptCollectionInputTest {
         }
     }
 
-    private static void assertConsumedFailure(Context context, String expression, java.util.function.IntSupplier consumptions) {
+    private static void assertConsumedFailure(Context context, String expression, IntSupplier consumptions) {
         int before = consumptions.getAsInt();
         var failure = assertThrows(PolyglotException.class, () -> context.eval("js", expression), expression);
         assertEquals(before + 1, consumptions.getAsInt(), "The Java consumer actually reads the incompatible payload: " + expression);

@@ -9,6 +9,7 @@ import graal.graalvm.polyglot.Value;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import graal.graalvm.polyglot.proxy.ProxyObject;
 
 /** Builds guest namespaces only in their owning Context, never in Plugin Runtime products. */
 public final class ApiModuleInstaller {
@@ -47,7 +48,7 @@ public final class ApiModuleInstaller {
         // ProxyObject supplies own keys without exposing Java Map methods to the guest namespace.
         Value freeze = context.eval("js", "entries => Object.freeze(Object.assign(Object.create(null), entries))");
         modules.forEach((id, exports) -> {
-            Value namespace = freeze.execute(graal.graalvm.polyglot.proxy.ProxyObject.fromMap(exports));
+            Value namespace = freeze.execute(ProxyObject.fromMap(exports));
             define.execute(id, namespace);
             host.registerApiModule(id, exports.keySet().toArray(String[]::new));
         });

@@ -19,6 +19,9 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import com.tkisor.nekojs.core.module.cjs.CjsModuleRecord;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -198,7 +201,7 @@ class NekoModulePipelinePrepareTest {
     @Test
     void tamperingWithCodeChangesCacheKey() {
         NekoPreparedModule original = NekoPreparedModule.commonJs("javascript", "server_scripts/t.js",
-                "module.exports = 1;", null, com.tkisor.nekojs.core.module.cjs.CjsModuleRecord.EMPTY);
+                "module.exports = 1;", null, CjsModuleRecord.EMPTY);
         // A change can only build a new instance, and a new instance always has a different key, so the old
         // key can never point at tampered content.
         NekoPreparedModule tampered = new NekoPreparedModule(original.languageId(), original.sourcePath(),
@@ -282,8 +285,8 @@ class NekoModulePipelinePrepareTest {
     }
 
     private static String[] stackLines(Throwable failure) {
-        java.io.StringWriter writer = new java.io.StringWriter();
-        failure.printStackTrace(new java.io.PrintWriter(writer));
+        StringWriter writer = new StringWriter();
+        failure.printStackTrace(new PrintWriter(writer));
         return writer.toString().split("\n");
     }
 }

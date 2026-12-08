@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import com.tkisor.nekojs.core.reflect.JavaGenericTypes;
 
 /** Resolves explicit authored aliases without parsing arbitrary TypeScript or widening the primary scan. */
 final class ManualDeclarationReferences {
@@ -81,7 +82,7 @@ final class ManualDeclarationReferences {
         if (type.isArray()) return ApiTypeRef.array(rawHostRef(type.getComponentType()));
         ApiTypeRef reference = TypeReflector.toRef(type);
         // A Class reference denotes an actual raw Java use site, preserving the existing erasure rule.
-        int parameterCount = com.tkisor.nekojs.core.reflect.JavaGenericTypes.parameters(type).size();
+        int parameterCount = JavaGenericTypes.parameters(type).size();
         if (reference.kind() == ApiTypeRef.Kind.SYMBOL && parameterCount > 0) {
             return new ApiTypeRef(reference.kind(), reference.name(), Collections.nCopies(
                     parameterCount, ApiTypeRef.primitive("any")), null);

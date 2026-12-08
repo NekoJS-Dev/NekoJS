@@ -7,6 +7,7 @@ import com.tkisor.nekojs.eventbus.EventBusImpl;
 
 import java.util.Map;
 import java.util.Set;
+import org.jetbrains.annotations.ApiStatus;
 
 /**
  * @author ZZZank
@@ -16,7 +17,7 @@ public final class DispatchEventBusImpl<E, K> extends DispatchEventBusBase<E, K,
         super(eventType, dispatchKey, dispatched);
     }
 
-    @org.jetbrains.annotations.ApiStatus.Internal
+    @ApiStatus.Internal
     public void postSelected(E event, K key, Set<EventListenerToken<E>> selected) {
         mainBus.postSelected(event, selected);
         var keyedBus = key == null ? null : dispatched.get(key);

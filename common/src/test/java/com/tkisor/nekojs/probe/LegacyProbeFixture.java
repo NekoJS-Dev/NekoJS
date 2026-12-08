@@ -9,6 +9,7 @@ import com.tkisor.nekojs.api.data.ConversionPrecedence;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.Map;
 
 /**
  * Builds a {@link NekoScriptCatalogSnapshot} covering every probe output category,
@@ -116,6 +117,6 @@ final class LegacyProbeFixture {
                 // Mod list: othermod registers nothing, yet it still belongs in the namespace union
                 List.of("othermod", "testcraft"),
                 new TypeOutputLayout(Path.of("probe-types"), Path.of("snippets")),
-                java.util.Map.of()));
+                Map.of()));
     }
 }

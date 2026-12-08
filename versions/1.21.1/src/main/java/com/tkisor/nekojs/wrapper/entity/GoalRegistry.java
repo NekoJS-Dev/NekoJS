@@ -64,12 +64,18 @@ import net.minecraft.world.entity.monster.WitherSkeleton;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.monster.ZombifiedPiglin;
 import net.minecraft.world.entity.npc.Villager;
+import com.google.common.collect.MapMaker;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.Proxy;
+import java.util.Collections;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class GoalRegistry {
     // Written during registration and read during gameplay; a ConcurrentHashMap guarantees safe publication.
-    private static final Map<EntityType<?>, List<GoalFactory>> GOALS = new java.util.concurrent.ConcurrentHashMap<>();
-    private static final Set<Mob> APPLIED_JOIN_GOALS = java.util.Collections.newSetFromMap(
-            new com.google.common.collect.MapMaker().weakKeys().<Mob, Boolean>makeMap());
+    private static final Map<EntityType<?>, List<GoalFactory>> GOALS = new ConcurrentHashMap<>();
+    private static final Set<Mob> APPLIED_JOIN_GOALS = Collections.newSetFromMap(
+            new MapMaker().weakKeys().<Mob, Boolean>makeMap());
 
     private GoalRegistry() {}
 
@@ -348,11 +354,11 @@ public final class GoalRegistry {
 
         private static Function<Mob, Goal> nativeGoalFactory(Class<? extends Goal> goalClass) {
             if (goalClass == null || !Goal.class.isAssignableFrom(goalClass)
-                    || !java.lang.reflect.Modifier.isPublic(goalClass.getModifiers())
-                    || java.lang.reflect.Modifier.isAbstract(goalClass.getModifiers())) {
+                    || !Modifier.isPublic(goalClass.getModifiers())
+                    || Modifier.isAbstract(goalClass.getModifiers())) {
                 throw new IllegalArgumentException("[NEKO-4017] Goal class must be public and concrete");
             }
-            java.lang.reflect.Constructor<? extends Goal> constructor;
+            Constructor<? extends Goal> constructor;
             try {
                 constructor = goalClass.getConstructor(Mob.class);
             } catch (ReflectiveOperationException failure) {
@@ -374,7 +380,7 @@ public final class GoalRegistry {
                 throw new IllegalArgumentException("[NEKO-4017] Goal factory must not be null");
             }
             String className = factory.getClass().getName();
-            if (java.lang.reflect.Proxy.isProxyClass(factory.getClass()) || className.startsWith("graal.")
+            if (Proxy.isProxyClass(factory.getClass()) || className.startsWith("graal.")
                     || className.startsWith("com.oracle.truffle.") || className.startsWith("org.graalvm.polyglot.")) {
                 throw new IllegalArgumentException("[NEKO-4017] Persistent goal factories must be native Java implementations");
             }

@@ -40,6 +40,22 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.api.event.EventGroupRegistry;
+import com.tkisor.nekojs.api.event.ModuleEventGroup;
+import com.tkisor.nekojs.api.event.StableServerTickEvent;
+import com.tkisor.nekojs.core.DefaultScriptEventBridge;
+import com.tkisor.nekojs.core.mixin.MixinNativeBridge;
+import com.tkisor.nekojs.core.mixin.MixinPlan;
+import com.tkisor.nekojs.script.ScriptManager;
+import graal.graalvm.polyglot.Context;
+import graal.graalvm.polyglot.Engine;
+import graal.graalvm.polyglot.proxy.ProxyExecutable;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.concurrent.CompletableFuture;
+import org.junit.jupiter.api.Assertions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -87,13 +103,13 @@ class NekoRuntimeRootReloadResultTest {
     }
 
     @BeforeEach
-    void clearTestScriptDirectories() throws java.io.IOException {
+    void clearTestScriptDirectories() throws IOException {
         for (ScriptType type : ScriptType.values()) {
             Path scripts = ScriptTypeEnv.scriptsDir(type);
             Files.createDirectories(scripts);
             try (var files = Files.walk(scripts)) {
                 for (Path path : files.filter(path -> !path.equals(scripts))
-                        .sorted(java.util.Comparator.reverseOrder()).toList()) {
+                        .sorted(Comparator.reverseOrder()).toList()) {
                     Files.deleteIfExists(path);
                 }
             }
@@ -128,7 +144,7 @@ class NekoRuntimeRootReloadResultTest {
         NekoJSPaths paths = NekoJSPaths.get();
         DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
         NekoCoreContext core = new NekoCoreContext(
-                graal.graalvm.polyglot.Engine.newBuilder().build(), config, ClassFilter.INSTANCE, tracker);
+                Engine.newBuilder().build(), config, ClassFilter.INSTANCE, tracker);
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
         NekoModulePipelineCache cache = new NekoModulePipelineCache(
                 new NekoModulePipeline(new NekoCompilationPipeline(), compilers, config),
@@ -146,39 +162,39 @@ class NekoRuntimeRootReloadResultTest {
         Files.createDirectories(dir);
         try (var files = Files.list(dir)) { for (Path file : files.toList()) Files.deleteIfExists(file); }
         String hash = "a".repeat(64);
-        var profile = new com.tkisor.nekojs.core.mixin.MixinPlan.Profile("26.1.2", "neoforge", "26.1.2.71", "runtime", "client");
-        var hook = new com.tkisor.nekojs.core.mixin.MixinPlan.Hook("demo:health", "demo.Target", "health", "()F", "RETURN", true, "SERVER", "SERVER_MAIN", 1, false);
-        var plan = new com.tkisor.nekojs.core.mixin.MixinPlan(1, profile, hash, java.util.List.of(hook));
+        var profile = new MixinPlan.Profile("26.1.2", "neoforge", "26.1.2.71", "runtime", "client");
+        var hook = new MixinPlan.Hook("demo:health", "demo.Target", "health", "()F", "RETURN", true, "SERVER", "SERVER_MAIN", 1, false);
+        var plan = new MixinPlan(1, profile, hash, List.of(hook));
         var root = newRoot(ScriptEventBridge.EMPTY);
         var mainThread = Thread.currentThread();
-        root.mixins().install(java.util.List.of(plan), profile, thread -> Thread.currentThread() == mainThread);
+        root.mixins().install(List.of(plan), profile, thread -> Thread.currentThread() == mainThread);
         try {
             writeScript(ScriptType.SERVER, "mixin-hook.js", "MixinEvents.inject('demo:health', e => { e.returnValue = 40; });");
             root.createScriptManager(ScriptType.SERVER).discoverScripts(); root.scriptManagerOf(ScriptType.SERVER).loadScripts();
             assertTrue(root.errorTracker().getAllErrors().isEmpty(), () -> root.errorTracker().getAllErrors().stream().map(error -> error.getFullDetailText()).toList().toString());
-            assertTrue(com.tkisor.nekojs.core.mixin.MixinNativeBridge.enabled(hash, hook.id()), () -> "candidate=" + com.tkisor.nekojs.script.ScriptManager.isAnyCandidatePreparing());
-            assertEquals(40F, com.tkisor.nekojs.core.mixin.MixinNativeBridge.invoke(hash, hook.id(), null, new Object[0], 20F).value(), () -> root.errorTracker().getAllErrors().stream().map(error -> error.getFullDetailText()).toList().toString());
+            assertTrue(MixinNativeBridge.enabled(hash, hook.id()), () -> "candidate=" + ScriptManager.isAnyCandidatePreparing());
+            assertEquals(40F, MixinNativeBridge.invoke(hash, hook.id(), null, new Object[0], 20F).value(), () -> root.errorTracker().getAllErrors().stream().map(error -> error.getFullDetailText()).toList().toString());
             writeScript(ScriptType.SERVER, "mixin-hook.js", "MixinEvents.inject('demo:health', e => { e.returnValue = 41; });");
             assertTrue(root.reload(ScriptType.SERVER).success());
-            assertEquals(41F, com.tkisor.nekojs.core.mixin.MixinNativeBridge.invoke(hash, hook.id(), null, new Object[0], 20F).value());
+            assertEquals(41F, MixinNativeBridge.invoke(hash, hook.id(), null, new Object[0], 20F).value());
             writeScript(ScriptType.SERVER, "mixin-hook.js", "MixinEvents.inject('demo:health', e => { e.returnValue = 99; }); throw new Error('rollback fixture');");
             assertThrows(NekoReloadException.class, () -> root.reload(ScriptType.SERVER));
-            assertEquals(41F, com.tkisor.nekojs.core.mixin.MixinNativeBridge.invoke(hash, hook.id(), null, new Object[0], 20F).value());
+            assertEquals(41F, MixinNativeBridge.invoke(hash, hook.id(), null, new Object[0], 20F).value());
             writeScript(ScriptType.SERVER, "mixin-hook.js", "MixinEvents.inject('demo:health', e => {}); MixinEvents.inject('demo:health', e => {});");
             assertThrows(NekoReloadException.class, () -> root.reload(ScriptType.SERVER));
-            assertEquals(41F, com.tkisor.nekojs.core.mixin.MixinNativeBridge.invoke(hash, hook.id(), null, new Object[0], 20F).value());
+            assertEquals(41F, MixinNativeBridge.invoke(hash, hook.id(), null, new Object[0], 20F).value());
             writeScript(ScriptType.SERVER, "mixin-hook.js", "MixinEvents.inject('demo:health', e => { e.returnValue = 99; return Promise.resolve(); });");
             assertTrue(root.reload(ScriptType.SERVER).success());
-            assertFalse(com.tkisor.nekojs.core.mixin.MixinNativeBridge.invoke(hash, hook.id(), null, new Object[0], 20F).changed());
-            var wrongThread = java.util.concurrent.CompletableFuture.supplyAsync(() -> com.tkisor.nekojs.core.mixin.MixinNativeBridge.enabled(hash, hook.id()));
+            assertFalse(MixinNativeBridge.invoke(hash, hook.id(), null, new Object[0], 20F).changed());
+            var wrongThread = CompletableFuture.supplyAsync(() -> MixinNativeBridge.enabled(hash, hook.id()));
             assertFalse(wrongThread.get());
             root.mixins().clearCallbacks();
-            assertFalse(com.tkisor.nekojs.core.mixin.MixinNativeBridge.enabled(hash, hook.id()));
+            assertFalse(MixinNativeBridge.enabled(hash, hook.id()));
             writeScript(ScriptType.SERVER, "mixin-hook.js", "MixinEvents.inject('demo:health', e => { e.returnValue = 42; });");
             assertTrue(root.reload(ScriptType.SERVER).success());
-            assertEquals(42F, com.tkisor.nekojs.core.mixin.MixinNativeBridge.invoke(hash, hook.id(), null, new Object[0], 20F).value());
+            assertEquals(42F, MixinNativeBridge.invoke(hash, hook.id(), null, new Object[0], 20F).value());
         } finally { root.closeSilently(); }
-        assertFalse(com.tkisor.nekojs.core.mixin.MixinNativeBridge.enabled(hash, hook.id()));
+        assertFalse(MixinNativeBridge.enabled(hash, hook.id()));
     }
 
     private static void writeScript(ScriptType type, String fileName, String source) throws Exception {
@@ -192,27 +208,27 @@ class NekoRuntimeRootReloadResultTest {
 
     @Test
     void stableTickSnapshotsUseSourceValuesAcrossSuccessfulAndFailedReloadWithoutDuplicateListeners() throws Exception {
-        var registry = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl().scopedTo("nekojs");
+        var registry = new EventGroupRegistry.Impl().scopedTo("nekojs");
         var group = EventGroup.of("ServerEvents");
         var pre = group.server("tickPre", SourceTick.class, api -> api.stable().view(
-                com.tkisor.nekojs.api.event.StableServerTickEvent.class,
-                event -> new com.tkisor.nekojs.api.event.StableServerTickEvent(event.tick())).scriptTypes(ScriptType.SERVER));
+                StableServerTickEvent.class,
+                event -> new StableServerTickEvent(event.tick())).scriptTypes(ScriptType.SERVER));
         var post = group.server("tickPost", SourceTick.class, api -> api.stable().view(
-                com.tkisor.nekojs.api.event.StableServerTickEvent.class,
-                event -> new com.tkisor.nekojs.api.event.StableServerTickEvent(event.tick())).scriptTypes(ScriptType.SERVER));
+                StableServerTickEvent.class,
+                event -> new StableServerTickEvent(event.tick())).scriptTypes(ScriptType.SERVER));
         registry.register(group);
-        var seen = new java.util.ArrayList<String>();
-        var recorder = (graal.graalvm.polyglot.proxy.ProxyExecutable) arguments -> {
+        var seen = new ArrayList<String>();
+        var recorder = (ProxyExecutable) arguments -> {
             seen.add(arguments[0].asString() + ":" + arguments[1].asLong());
             return null;
         };
         var runtime = new StubPluginRuntime() {
             @Override public Map<String, Binding> bindings(ScriptType type) { return Map.of("recordTick", Binding.of("recordTick", recorder)); }
             @Override public Map<String, EventGroup> eventGroups() { return registry.view(); }
-            @Override public List<com.tkisor.nekojs.api.event.ModuleEventGroup> moduleEventGroups() { return registry.moduleGroups(); }
+            @Override public List<ModuleEventGroup> moduleEventGroups() { return registry.moduleGroups(); }
             @Override public List<EventGroup> lifecycleEventGroups() { return registry.sources(); }
         };
-        var bridge = new com.tkisor.nekojs.core.DefaultScriptEventBridge(null);
+        var bridge = new DefaultScriptEventBridge(null);
         bridge.setPluginRuntime(runtime);
         Path dir = ScriptTypeEnv.scriptsDir(ScriptType.SERVER);
         Files.createDirectories(dir);
@@ -236,7 +252,7 @@ class NekoRuntimeRootReloadResultTest {
             post.post(new SourceTick(91));
             assertEquals(List.of("v1-pre:37", "v1-post:37", "v2-pre:91", "v2-post:91"), seen);
             writeScript(ScriptType.SERVER, "stable-ticks.js", source.replace("v1-", "candidate-") + "throw new Error('fixture rollback');");
-            org.junit.jupiter.api.Assertions.assertThrows(NekoReloadException.class, () -> root.reload(ScriptType.SERVER));
+            Assertions.assertThrows(NekoReloadException.class, () -> root.reload(ScriptType.SERVER));
             pre.post(new SourceTick(105));
             post.post(new SourceTick(105));
             assertEquals(List.of("v1-pre:37", "v1-post:37", "v2-pre:91", "v2-post:91", "v2-pre:105", "v2-post:105"), seen);
@@ -337,12 +353,12 @@ class NekoRuntimeRootReloadResultTest {
 
     public static final class CancellationFixture {
         public void cancelCurrentContext() throws ReflectiveOperationException {
-            var borrowed = graal.graalvm.polyglot.Context.getCurrent();
-            var field = com.tkisor.nekojs.script.ScriptManager.class.getDeclaredField("CONTEXT_TO_MANAGER");
+            var borrowed = Context.getCurrent();
+            var field = ScriptManager.class.getDeclaredField("CONTEXT_TO_MANAGER");
             field.setAccessible(true);
             // Only the registered creator wrapper owns the right to cancel its Context.
             for (Object key : ((Map<?, ?>) field.get(null)).keySet()) {
-                if (key instanceof graal.graalvm.polyglot.Context owner && owner.equals(borrowed)) {
+                if (key instanceof Context owner && owner.equals(borrowed)) {
                     owner.close(true);
                     return;
                 }
@@ -370,7 +386,7 @@ class NekoRuntimeRootReloadResultTest {
             root.scriptManagerOf(ScriptType.SERVER).loadScripts();
             assertFalse(root.isActiveFailed(ScriptType.SERVER), "baseline active must be healthy");
             writeScript(ScriptType.SERVER, "cancel-active.js", "Cancellation.cancelCurrentContext();\n");
-            NekoRuntimeRoot.ReloadResult cancelled = assertTimeoutPreemptively(java.time.Duration.ofSeconds(60),
+            NekoRuntimeRoot.ReloadResult cancelled = assertTimeoutPreemptively(Duration.ofSeconds(60),
                     () -> root.reloadFile(ScriptType.SERVER, Path.of("cancel-active.js")));
             assertTrue(root.isActiveFailed(ScriptType.SERVER), "explicit cancellation isolates the active generation");
             assertFalse(cancelled.success(), "a cancelled active reload must not report success");

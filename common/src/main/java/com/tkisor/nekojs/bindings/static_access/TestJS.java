@@ -7,6 +7,7 @@ import com.tkisor.nekojs.api.annotation.Return;
 import graal.graalvm.polyglot.Value;
 
 import java.util.Objects;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
 
 /**
  * Small assertion helper for TEST scripts: a passing assertion is counted and logged, a failing
@@ -129,6 +130,6 @@ public final class TestJS {
     }
 
     private static void log(String level, String message) {
-        com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.TEST).info("[NekoJS Test][{}] {}", level, message == null ? "" : message);
+        ScriptTypeEnv.logger(ScriptType.TEST).info("[NekoJS Test][{}] {}", level, message == null ? "" : message);
     }
 }

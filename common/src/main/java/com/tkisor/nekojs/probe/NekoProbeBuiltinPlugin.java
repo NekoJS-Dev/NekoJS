@@ -4,6 +4,7 @@ import com.tkisor.nekojs.probe.backend.typescript.TypeScriptProbeBackend;
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
 import com.tkisor.nekojs.probe.backend.python.PythonProbeBackend;
+import com.tkisor.nekojs.core.plugin.ProbeBackendsPoint;
 
 /**
  * Self-registering built-in plugin providing NekoJS's own probe backends
@@ -22,7 +23,7 @@ import com.tkisor.nekojs.probe.backend.python.PythonProbeBackend;
  * fails fast on {@code (language, name)} conflicts.
  */
 @RegisterNekoJSPlugin
-public final class NekoProbeBuiltinPlugin implements NekoJSPlugin, com.tkisor.nekojs.core.plugin.ProbeBackendsPoint.Contributor {
+public final class NekoProbeBuiltinPlugin implements NekoJSPlugin, ProbeBackendsPoint.Contributor {
 
     @Override
     public void registerProbeBackends(ProbeBackendRegistry registry) {

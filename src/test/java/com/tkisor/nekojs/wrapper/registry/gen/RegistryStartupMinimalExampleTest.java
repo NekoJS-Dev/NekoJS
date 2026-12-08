@@ -13,6 +13,7 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -57,9 +58,9 @@ class RegistryStartupMinimalExampleTest {
     static final class RecordingSink implements StartupRegistryRuntime.RegistrySink {
         final List<String> registered = new ArrayList<>();
         final Map<String, Object> built = new LinkedHashMap<>();
-        final java.util.Set<ResourceKey<? extends Registry<?>>> deferred;
+        final Set<ResourceKey<? extends Registry<?>>> deferred;
 
-        RecordingSink(java.util.Set<ResourceKey<? extends Registry<?>>> deferred) {
+        RecordingSink(Set<ResourceKey<? extends Registry<?>>> deferred) {
             this.deferred = deferred;
         }
 
@@ -86,7 +87,7 @@ class RegistryStartupMinimalExampleTest {
         try (var script = new StartupRegistryScriptFixture(new NekoRegistryPointsPlugin(), new ExampleTypes())) {
             script.context.eval("js", STARTUP_EXAMPLE);
             runtime.collectOnce();
-            RecordingSink sink = new RecordingSink(java.util.Set.of(Registries.ITEM, Registries.VILLAGER_TYPE));
+            RecordingSink sink = new RecordingSink(Set.of(Registries.ITEM, Registries.VILLAGER_TYPE));
             StartupRegistryRuntime.DrainResult items = runtime.drainFor(Registries.ITEM, sink);
             StartupRegistryRuntime.DrainResult sounds = runtime.drainFor(Registries.SOUND_EVENT, sink);
             StartupRegistryRuntime.DrainResult villagers = runtime.drainFor(Registries.VILLAGER_TYPE, sink);

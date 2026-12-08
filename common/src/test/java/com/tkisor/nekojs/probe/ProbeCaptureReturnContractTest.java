@@ -20,6 +20,9 @@ import java.util.Optional;
 import java.util.function.BinaryOperator;
 import java.util.function.Supplier;
 import java.util.stream.Collector;
+import java.util.Comparator;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -73,7 +76,7 @@ class ProbeCaptureReturnContractTest {
         public static Supplier<Optional<Child>> childSupplier() { return () -> Optional.of(new Child()); }
         public static BinaryOperator<Base> operator() { return (left, right) -> new Base(left.label + "+" + right.label); }
         public static Collector<Base, ?, List<String>> collector() {
-            return java.util.stream.Collectors.mapping(value -> value.label, java.util.stream.Collectors.toList());
+            return Collectors.mapping(value -> value.label, Collectors.toList());
         }
     }
 
@@ -137,7 +140,7 @@ class ProbeCaptureReturnContractTest {
         assertTrue(inherited.substring(0, inherited.indexOf("\n    }")).contains(
                 " & $OptionalView<$ProbeCaptureReturnContractTest$Base>;"),
                 "The receiving subclass supplies the generic interface context: " + declaration);
-        assertEquals(4, java.util.regex.Pattern.compile("values\\(\\s*[^()\\r\\n]+\\s*\\): "
+        assertEquals(4, Pattern.compile("values\\(\\s*[^()\\r\\n]+\\s*\\): "
                 + "\\$Optional<\\$ProbeCaptureReturnContractTest\\$Child> & "
                 + "\\$OptionalView<\\$ProbeCaptureReturnContractTest\\$Base>;").matcher(declaration).results().count(),
                 "A specialized generic parameter still overrides the erased parent signature: " + declaration);
@@ -146,7 +149,7 @@ class ProbeCaptureReturnContractTest {
         Path output = Path.of("build/probe-ts-capture-return-contract");
         if (Files.exists(output)) {
             try (var entries = Files.walk(output)) {
-                for (Path entry : entries.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                for (Path entry : entries.sorted(Comparator.reverseOrder()).toList()) {
                     Files.delete(entry);
                 }
             }

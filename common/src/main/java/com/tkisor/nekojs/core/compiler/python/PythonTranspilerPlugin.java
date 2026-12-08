@@ -6,6 +6,7 @@ import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
 
 import java.util.Set;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 
 /// Self-registering built-in plugin exposing Python (a `.py` subset -> JS) as a NekoJS
 /// script language via [PythonToJsCompiler].
@@ -15,7 +16,7 @@ import java.util.Set;
 /// built-in plugin list. Uses the default priority (`1000`), so it registers after
 /// `NekoJSCorePlugin` ([NekoJSPlugin#CORE_PRIORITY]).
 @RegisterNekoJSPlugin
-public final class PythonTranspilerPlugin implements NekoJSPlugin, com.tkisor.nekojs.core.plugin.ScriptCompilersPoint.Contributor {
+public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompilersPoint.Contributor {
 
     @Override
     public void registerScriptCompilers(ScriptCompilerRegistrar registrar) {

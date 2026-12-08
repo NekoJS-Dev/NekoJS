@@ -20,14 +20,18 @@ import org.junit.jupiter.api.Test;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.google.gson.JsonElement;
+import com.tkisor.nekojs.testfixture.TestPlatformInit;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.BeforeAll;
 
 import static com.tkisor.nekojs.api.AdapterInputShape.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RecipeCompatibilityDeclarationTest {
-    @org.junit.jupiter.api.BeforeAll
+    @BeforeAll
     static void initializePlatform() {
-        com.tkisor.nekojs.testfixture.TestPlatformInit.ensureInitialized();
+        TestPlatformInit.ensureInitialized();
     }
 
     @Test
@@ -94,7 +98,7 @@ class RecipeCompatibilityDeclarationTest {
         assertTrue(output.contains("time?: number"), output);
         assertTrue(output.contains("ticks?: number"), output);
         for (String alternative : output.substring(output.indexOf("processing(options:"),
-                output.indexOf("): Mekanism$Processing", output.indexOf("processing(options:"))).split(java.util.regex.Pattern.quote(" | "))) {
+                output.indexOf("): Mekanism$Processing", output.indexOf("processing(options:"))).split(Pattern.quote(" | "))) {
             assertTrue(alternative.contains("never"), alternative);
             assertEquals(1, count(alternative, "?: number"), alternative);
         }
@@ -245,7 +249,7 @@ class RecipeCompatibilityDeclarationTest {
     private static RecipeTypeDefinition definition(String namespace, String name, String serializer,
                                                     Map<String, RecipeFieldDefinition> fields,
                                                     List<List<String>> constructors, Map<String, String> aliases,
-                                                    Map<String, Map<String, com.google.gson.JsonElement>> functions) {
+                                                    Map<String, Map<String, JsonElement>> functions) {
         return new RecipeTypeDefinition(namespace, name, serializer, null, constructors, fields, List.of(),
                 aliases, functions, Map.of(), null);
     }

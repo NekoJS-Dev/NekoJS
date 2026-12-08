@@ -26,6 +26,8 @@ import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.lang.reflect.Parameter;
+import java.util.LinkedHashMap;
 
 /**
  * Reflects {@link ApiSymbol} and {@link ApiSignature} from Java facade interfaces and data types.
@@ -93,7 +95,7 @@ public final class ContractReflector {
         }
 
         // Collect signatures grouped by symbol ID (handles overload merging + static/receiver double-production)
-        Map<String, List<ApiSignature>> signaturesByName = new java.util.LinkedHashMap<>();
+        Map<String, List<ApiSignature>> signaturesByName = new LinkedHashMap<>();
         for (Method method : facadeType.getDeclaredMethods()) {
             if (method.isSynthetic() || method.isBridge()) continue;
             if (method.getName().startsWith("neko$")) continue;
@@ -147,7 +149,7 @@ public final class ContractReflector {
      * @return List of symbols
      */
     public static List<ApiSymbol> reflectDataType(String contractName, Class<?> dataType) {
-        Map<String, List<ApiSignature>> signaturesByName = new java.util.LinkedHashMap<>();
+        Map<String, List<ApiSignature>> signaturesByName = new LinkedHashMap<>();
 
         // Record: produce a zero-parameter accessor symbol for each component
         if (dataType.isRecord()) {
@@ -244,7 +246,7 @@ public final class ContractReflector {
 
     private static ApiSignature methodToSignature(Method method, int paramOffset) {
         List<ApiParameter> params = new ArrayList<>();
-        java.lang.reflect.Parameter[] javaParams = method.getParameters();
+        Parameter[] javaParams = method.getParameters();
         Type[] genericTypes = method.getGenericParameterTypes();
 
         for (int i = paramOffset; i < javaParams.length; i++) {

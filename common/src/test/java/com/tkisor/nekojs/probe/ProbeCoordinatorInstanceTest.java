@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.nio.file.attribute.FileTime;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -61,7 +62,7 @@ class ProbeCoordinatorInstanceTest {
         // Simulates the user editing the config: change the content and push mtime forward explicitly, since
         // some file systems have a coarse mtime granularity.
         Files.writeString(cfgFile, "enabled = true\n", StandardCharsets.UTF_8);
-        Files.setLastModifiedTime(cfgFile, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() + 5_000));
+        Files.setLastModifiedTime(cfgFile, FileTime.fromMillis(System.currentTimeMillis() + 5_000));
 
         ProbeConfig second = c.readConfig();
         assertTrue(second.enabled(), "mtime 变化后 readConfig 应自动重读磁盘（无需手动 reload）");
@@ -84,7 +85,7 @@ class ProbeCoordinatorInstanceTest {
 
         // Fix mtime and change only the content length: a cache stamp that relies on mtime alone would miss
         // it, since some file systems have a coarse mtime granularity.
-        java.nio.file.attribute.FileTime fixed = java.nio.file.attribute.FileTime.fromMillis(1_700_000_000_000L);
+        FileTime fixed = FileTime.fromMillis(1_700_000_000_000L);
         Files.writeString(cfgFile, "enabled = true\n", StandardCharsets.UTF_8);
         Files.setLastModifiedTime(cfgFile, fixed);
 
@@ -142,7 +143,7 @@ class ProbeCoordinatorInstanceTest {
 
         // a's own file changed: the automatic reload reads the new value from a's directory only; b is unaffected.
         Files.writeString(cfgA, "enabled = true\n", StandardCharsets.UTF_8);
-        Files.setLastModifiedTime(cfgA, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() + 5_000));
+        Files.setLastModifiedTime(cfgA, FileTime.fromMillis(System.currentTimeMillis() + 5_000));
         assertTrue(a.readConfig().enabled(), "a 的文件变化后应自动重读（不依赖 b 或手动 reload）");
         assertFalse(b.readConfig().enabled(), "b 的缓存不得被 a 的重读影响");
     }

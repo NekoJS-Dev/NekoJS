@@ -14,6 +14,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.api.catalog.ClassDeclarationCatalogEntry;
+import com.tkisor.nekojs.api.surface.ApiTypeRef;
+import com.tkisor.nekojs.probe.backend.python.ApiTypeRefPyRenderer;
+import com.tkisor.nekojs.probe.backend.python.PythonClassRenderer;
+import com.tkisor.nekojs.probe.ir.FieldDecl;
+import com.tkisor.nekojs.probe.ir.MethodDecl;
+import com.tkisor.nekojs.probe.ir.TypeSlot;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Set;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -35,8 +47,8 @@ class BeanMethodProjectionTest {
     void projectsOnlyTheApprovedMethodAndPreservesTheBeanAcrossReuse(@TempDir Path temp) {
         var backend = new TypeScriptProbeBackend();
         var ir = TYPES.stream().map(type -> new TypeReflector().reflect(type)).toList();
-        var python = new com.tkisor.nekojs.probe.backend.python.PythonClassRenderer(
-                new com.tkisor.nekojs.probe.backend.python.ApiTypeRefPyRenderer(java.util.Set.of()));
+        var python = new PythonClassRenderer(
+                new ApiTypeRefPyRenderer(Set.of()));
         var pythonBefore = ir.stream().map(python::render).toList();
         String before = backend.render(context(temp, List.of(), ir)).get(MODULE);
         String after = backend.render(context(temp, List.of(RULE), ir)).get(MODULE);
@@ -58,7 +70,7 @@ class BeanMethodProjectionTest {
             Path build = Path.of("build").toRealPath();
             assertTrue(output.toRealPath().startsWith(build) && !output.toRealPath().equals(build));
             try (var paths = Files.walk(output)) {
-                for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(path);
+                for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
             }
         }
         for (var entry : files.entrySet()) {
@@ -87,8 +99,8 @@ class BeanMethodProjectionTest {
                 """);
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"hidden-getter", "renamed-getter", "getter-result", "hidden-parent",
+    @ParameterizedTest
+    @ValueSource(strings = {"hidden-getter", "renamed-getter", "getter-result", "hidden-parent",
             "renamed-method", "method-result", "method-edit", "synthetic-getter", "synthetic-field"})
     void preservesVisibleIrEditsInsteadOfRecoveringTheGetterFromReflection(String change, @TempDir Path temp) {
         var ir = TYPES.stream().map(type -> new TypeReflector().reflect(type)).toList();
@@ -99,22 +111,22 @@ class BeanMethodProjectionTest {
         switch (change) {
             case "hidden-getter" -> getter.hidden = true;
             case "renamed-getter" -> getter.renameTo = "coordinate";
-            case "getter-result" -> { getter.returnType.ref = com.tkisor.nekojs.api.surface.ApiTypeRef.primitive("string"); getter.returnType.overridden = true; }
+            case "getter-result" -> { getter.returnType.ref = ApiTypeRef.primitive("string"); getter.returnType.overridden = true; }
             case "hidden-parent" -> parent.hidden = true;
             case "renamed-method" -> method.renameTo = "coordinate";
-            case "method-result" -> { method.returnType.ref = com.tkisor.nekojs.api.surface.ApiTypeRef.primitive("string"); method.returnType.overridden = true; }
+            case "method-result" -> { method.returnType.ref = ApiTypeRef.primitive("string"); method.returnType.overridden = true; }
             case "method-edit" -> method.explicitlyEdited = true;
             case "synthetic-getter" -> {
-                var synthetic = new com.tkisor.nekojs.probe.ir.MethodDecl("getX");
+                var synthetic = new MethodDecl("getX");
                 synthetic.isGetter = true;
                 synthetic.property = "x";
-                synthetic.returnType = new com.tkisor.nekojs.probe.ir.TypeSlot(null,
-                        com.tkisor.nekojs.api.surface.ApiTypeRef.primitive("string"));
+                synthetic.returnType = new TypeSlot(null,
+                        ApiTypeRef.primitive("string"));
                 child.methods.add(synthetic);
             }
-            case "synthetic-field" -> child.fields.add(new com.tkisor.nekojs.probe.ir.FieldDecl("x",
-                    new com.tkisor.nekojs.probe.ir.TypeSlot(null,
-                            com.tkisor.nekojs.api.surface.ApiTypeRef.primitive("number"))));
+            case "synthetic-field" -> child.fields.add(new FieldDecl("x",
+                    new TypeSlot(null,
+                            ApiTypeRef.primitive("number"))));
             default -> fail(change);
         }
         parent.mutated = true;
@@ -136,9 +148,9 @@ class BeanMethodProjectionTest {
     @Test
     void preservesAuthoredBodiesAndDoesNotInferTheirGetterContract(@TempDir Path temp) {
         for (var authored : List.of(
-                com.tkisor.nekojs.api.catalog.ClassDeclarationCatalogEntry.of(Child.class,
+                ClassDeclarationCatalogEntry.of(Child.class,
                         "export class $BeanMethodProjectionTest$Child { authored(): string; }"),
-                com.tkisor.nekojs.api.catalog.ClassDeclarationCatalogEntry.of(Parent.class,
+                ClassDeclarationCatalogEntry.of(Parent.class,
                         "export class $BeanMethodProjectionTest$Parent { readonly x: number; getX(): number; }"))) {
             var backend = new TypeScriptProbeBackend();
             assertEquals(backend.render(context(temp, List.of(), null, List.of(authored))).get(MODULE),
@@ -151,14 +163,14 @@ class BeanMethodProjectionTest {
     }
 
     private static ProbeContext context(Path temp, List<BeanMethodProjectionCatalogEntry> rules, List<TypeDecl> ir,
-                                       List<com.tkisor.nekojs.api.catalog.ClassDeclarationCatalogEntry> authored) {
+                                       List<ClassDeclarationCatalogEntry> authored) {
         TestPlatformInit.ensureInitialized();
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), authored, List.of(), List.of(),
                 List.of(), null, Map.of(), List.of(), rules);
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(), List.of(), List.of(), List.of(), 5, "FULL"));
-        var classes = new java.util.ArrayList<Class<?>>(TYPES);
+        var classes = new ArrayList<Class<?>>(TYPES);
         if (ir != null) ir.forEach(declaration -> classes.add(declaration.sourceClass));
         return new ProbeContext.Of(snapshot, classes.stream().distinct().toList(), config, NekoJSPaths.fromGameDir(temp),
                 "typescript", temp.resolve("typescript"), ir);

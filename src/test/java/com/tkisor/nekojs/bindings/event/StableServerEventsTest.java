@@ -33,6 +33,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.tkisor.nekojs.testfixture.IsolatedNativeLoaderMetadata;
+import graal.graalvm.polyglot.proxy.ProxyExecutable;
+import sun.misc.Unsafe;
 import static org.junit.jupiter.api.Assertions.*;
 
 // Native server initialization must not share the ordinary suite's partial vanilla bootstrap.
@@ -68,7 +71,7 @@ class StableServerEventsTest {
                 .findFirst().orElseThrow();
         assertEquals("nekojs:event/versioned", versioned.moduleId());
         assertEquals(registry.view().get("nekojs:ServerEvents").viewBuses().keySet(), versioned.events());
-        assertTrue(versioned.events().containsAll(java.util.Set.of("tickPre", "tickPost", "recipes")));
+        assertTrue(versioned.events().containsAll(Set.of("tickPre", "tickPost", "recipes")));
         for (var source : registry.view().values()) {
             var nativePublication = registry.moduleGroups().stream()
                     .filter(group -> group.category() == BindingExposure.Category.VERSION
@@ -86,7 +89,7 @@ class StableServerEventsTest {
             assertEquals(source.viewBuses().keySet(), nativePublication.events(), source.name());
 //?}
         }
-        assertEquals(java.util.Set.of(
+        assertEquals(Set.of(
                 "tickPre", "tickPost",
                 "aboutToStart", "starting", "started", "stopping", "stopped",
                 "datapackSync", "tagsUpdated", "lootTableLoad", "recipes"), publication.events());
@@ -104,7 +107,7 @@ class StableServerEventsTest {
             try {
                 context.getBindings("js").putMember("stable", new ModuleEventGroupProxy(context, publication, ScriptType.SERVER));
                 context.getBindings("js").putMember("versioned", new ModuleEventGroupProxy(context, versioned, ScriptType.SERVER));
-                context.getBindings("js").putMember("recordRaw", (graal.graalvm.polyglot.proxy.ProxyExecutable) values -> {
+                context.getBindings("js").putMember("recordRaw", (ProxyExecutable) values -> {
                     raw.add(values[0].asHostObject());
                     return null;
                 });
@@ -154,7 +157,7 @@ class StableServerEventsTest {
 
     @Test
     void stableRecipeProjectionSupportsShapedCustomReplaceModifyAndRemove() throws Exception {
-        try (var metadata = com.tkisor.nekojs.testfixture.IsolatedNativeLoaderMetadata.open()) {
+        try (var metadata = IsolatedNativeLoaderMetadata.open()) {
             SharedConstants.tryDetectVersion();
             Bootstrap.bootStrap();
         }
@@ -216,7 +219,7 @@ class StableServerEventsTest {
 
     @Test
     void stableRecipeProjectionHandlesWildcardsEmptyReplacementAndEntryStageCleanup() throws Exception {
-        try (var metadata = com.tkisor.nekojs.testfixture.IsolatedNativeLoaderMetadata.open()) {
+        try (var metadata = IsolatedNativeLoaderMetadata.open()) {
             SharedConstants.tryDetectVersion();
             Bootstrap.bootStrap();
         }
@@ -270,7 +273,7 @@ class StableServerEventsTest {
 
     @Test
     void stableCommandBridgeInstallsLiveDispatcherCommandsWithOptionalGreedyArgs() throws Exception {
-        try (var metadata = com.tkisor.nekojs.testfixture.IsolatedNativeLoaderMetadata.open()) {
+        try (var metadata = IsolatedNativeLoaderMetadata.open()) {
             SharedConstants.tryDetectVersion();
             Bootstrap.bootStrap();
         }
@@ -291,7 +294,7 @@ class StableServerEventsTest {
 
     @Test
     void stableCommandBridgeEnforcesPermissionUpgradeAndDeactivatesStaleSlotsOnReset() throws Exception {
-        try (var metadata = com.tkisor.nekojs.testfixture.IsolatedNativeLoaderMetadata.open()) {
+        try (var metadata = IsolatedNativeLoaderMetadata.open()) {
             SharedConstants.tryDetectVersion();
             Bootstrap.bootStrap();
         }
@@ -320,9 +323,9 @@ class StableServerEventsTest {
     }
 
     private static CommandSourceStack allocateCommandSource(int permissionLevel) throws Exception {
-        var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        var unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
         unsafeField.setAccessible(true);
-        CommandSourceStack source = (CommandSourceStack) ((sun.misc.Unsafe) unsafeField.get(null))
+        CommandSourceStack source = (CommandSourceStack) ((Unsafe) unsafeField.get(null))
                 .allocateInstance(CommandSourceStack.class);
 //? if >=26 {
         var permField = CommandSourceStack.class.getDeclaredField("permissions");
@@ -340,10 +343,10 @@ class StableServerEventsTest {
 
     private static MinecraftServer nativeServer(int tick) throws Exception {
         // The allocated server only needs its tick count and owner thread for event delivery.
-        try (var metadata = com.tkisor.nekojs.testfixture.IsolatedNativeLoaderMetadata.open()) {
-            var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        try (var metadata = IsolatedNativeLoaderMetadata.open()) {
+            var unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
             unsafeField.setAccessible(true);
-            var server = (DedicatedServer) ((sun.misc.Unsafe) unsafeField.get(null)).allocateInstance(DedicatedServer.class);
+            var server = (DedicatedServer) ((Unsafe) unsafeField.get(null)).allocateInstance(DedicatedServer.class);
             var thread = MinecraftServer.class.getDeclaredField("serverThread");
             thread.setAccessible(true);
             thread.set(server, Thread.currentThread());

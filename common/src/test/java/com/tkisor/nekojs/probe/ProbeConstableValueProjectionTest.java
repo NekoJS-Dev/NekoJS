@@ -22,6 +22,9 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.lang.constant.ClassDesc;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -37,16 +40,16 @@ class ProbeConstableValueProjectionTest {
         public static Optional<? extends ConstantDesc> integerDescription() { return Integer.valueOf(7).describeConstable(); }
         public static Optional<? extends ConstantDesc> stringDescription() { return "value".describeConstable(); }
         public static ConstantDesc directDescription() { return Double.valueOf(1.5); }
-        public static ConstantDesc classDescription() { return java.lang.constant.ClassDesc.of("java.lang.String"); }
+        public static ConstantDesc classDescription() { return ClassDesc.of("java.lang.String"); }
         public static ConstantDesc[] descriptions() { return new ConstantDesc[]{1.5, "value", classDescription()}; }
         public static int acceptAll(ConstantDesc[] values) { return values.length; }
         public static int acceptVarargs(ConstantDesc... values) { return values.length; }
         public static ConstantDesc[] explicitArray() { return descriptions(); }
         public static int explicitVarargs(ConstantDesc... values) { return values.length; }
         public static int acceptDescriptions(List<? extends ConstantDesc> values) { return values.size(); }
-        public static ConstantDesc acceptSupplier(java.util.function.Supplier<? extends ConstantDesc> value) { return value.get(); }
-        public static ConstantDesc acceptFactory(java.util.function.Supplier<java.util.function.Supplier<ConstantDesc>> value) { return value.get().get(); }
-        public static void consume(java.util.function.Consumer<ConstantDesc> consumer) { consumer.accept(1.5); }
+        public static ConstantDesc acceptSupplier(Supplier<? extends ConstantDesc> value) { return value.get(); }
+        public static ConstantDesc acceptFactory(Supplier<Supplier<ConstantDesc>> value) { return value.get().get(); }
+        public static void consume(Consumer<ConstantDesc> consumer) { consumer.accept(1.5); }
         public static String acceptDescription(ConstantDesc value) { return value.getClass().getSimpleName(); }
     }
 

@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.List;
+import net.minecraft.nekojstest.NativeToken;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -79,10 +81,10 @@ class EventGroupPublicationTest {
     }
 
     @Test void separateSourcesKeepPerEventScopesAndSelectorsWhenTheirModuleExportIsMerged() {
-        var token = new net.minecraft.nekojstest.NativeToken();
+        var token = new NativeToken();
         var first = EventGroup.of("SplitEvents");
         var serverBus = first.server("serverChanged", Payload.class,
-                DispatchKey.of(net.minecraft.nekojstest.NativeToken.class, ignored -> token),
+                DispatchKey.of(NativeToken.class, ignored -> token),
                 api -> api.stable().scriptTypes(ScriptType.SERVER).selector(String.class, id -> token));
         var second = EventGroup.of("SplitEvents");
         var clientBus = second.client("clientChanged", Payload.class,
@@ -147,7 +149,7 @@ class EventGroupPublicationTest {
         registry.register(group);
         assertTrue(registry.moduleGroups().isEmpty());
         assertEquals(6, registry.view().get("PrivateEvents").viewBuses().size());
-        assertEquals(java.util.List.of(group), registry.sources());
+        assertEquals(List.of(group), registry.sources());
     }
 
     @Test void duplicateTargetsFailBeforeAddingTheBusAndRetainedBuildersAreFrozen() {

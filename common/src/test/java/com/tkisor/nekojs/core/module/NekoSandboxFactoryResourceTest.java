@@ -21,6 +21,8 @@ import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.Test;
 import java.util.List;
+import com.tkisor.nekojs.api.plugin.NodeModuleRegister;
+import java.net.URI;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -60,12 +62,12 @@ class NekoSandboxFactoryResourceTest {
     private static OwnedPlugin owned(NekoJSPlugin plugin) {
         return new OwnedPlugin(new PluginIdentity("legacy:" + plugin.getClass().getName(),
                 plugin.getClass().getName(),
-                java.net.URI.create("legacy:" + plugin.getClass().getName())), plugin);
+                URI.create("legacy:" + plugin.getClass().getName())), plugin);
     }
 
     private static final class BrokenNodeModulePlugin implements NekoJSPlugin, NodeModulesPoint.Contributor {
         @Override
-        public void registerNodeModules(com.tkisor.nekojs.api.plugin.NodeModuleRegister registry) {
+        public void registerNodeModules(NodeModuleRegister registry) {
             registry.register("broken:installer", "throw new Error('forced sandbox build failure');");
         }
     }

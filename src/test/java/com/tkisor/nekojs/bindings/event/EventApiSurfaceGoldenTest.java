@@ -11,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
+import com.tkisor.nekojs.api.event.EventBusJS;
+import net.neoforged.bus.api.ICancellableEvent;
 
 /**
  * Pins the script-visible block event members independently of platform source placement.
@@ -27,8 +29,8 @@ class EventApiSurfaceGoldenTest {
         // mirrors the NekoJSMod constructor, which calls NeoForgeRuntimeBootstrap.setup() first.
         // Without it, the shared test JVM would freeze every cancellable family bus as
         // non-cancellable.
-        com.tkisor.nekojs.api.event.EventBusJS.setExternalCancellabilityPredicate(
-                net.neoforged.bus.api.ICancellableEvent.class::isAssignableFrom);
+        EventBusJS.setExternalCancellabilityPredicate(
+                ICancellableEvent.class::isAssignableFrom);
         EventGroup group = BlockEvents.GROUP;
         group.freeze();
 

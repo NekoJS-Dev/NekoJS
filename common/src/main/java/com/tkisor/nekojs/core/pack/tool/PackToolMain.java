@@ -8,6 +8,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import com.tkisor.nekojs.core.mixin.tool.MixinToolMain;
+import java.util.Locale;
 
 /** Repository CLI; arguments are passed as a JSON array by the packTool task. */
 public final class PackToolMain {
@@ -16,11 +18,11 @@ public final class PackToolMain {
         if (arguments.length == 0) throw new IllegalArgumentException("[NEKO-1018] Expected create, validate, archive, install, jar or schema");
         switch (arguments[0]) {
             case "mixins" -> {
-                com.tkisor.nekojs.core.mixin.tool.MixinToolMain.main(Arrays.copyOfRange(arguments, 1, arguments.length));
+                MixinToolMain.main(Arrays.copyOfRange(arguments, 1, arguments.length));
             }
             case "create" -> {
                 count(arguments, 4);
-                var types = Arrays.stream(arguments[3].split(",")).map(name -> ScriptType.valueOf(name.toUpperCase(java.util.Locale.ROOT))).toList();
+                var types = Arrays.stream(arguments[3].split(",")).map(name -> ScriptType.valueOf(name.toUpperCase(Locale.ROOT))).toList();
                 System.out.println(PackTools.create(Path.of(arguments[1]), arguments[2], types));
             }
             case "validate" -> {

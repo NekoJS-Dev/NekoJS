@@ -5,12 +5,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Collections;
+import java.util.function.Function;
 
 /** Strict option fields shared by runtime conversion and generated input declarations. */
 public final class ScriptOptionSchema implements ScriptInputShapeProvider {
     private enum Kind { STRING, NUMBER, INTEGER, STRING_MAP, CHOICE }
 
-    public record Field(String name, AdapterInputShape shape, java.util.function.Function<Object, Object> validate) {}
+    public record Field(String name, AdapterInputShape shape, Function<Object, Object> validate) {}
 
     private final Map<String, Field> fields;
 
@@ -19,7 +21,7 @@ public final class ScriptOptionSchema implements ScriptInputShapeProvider {
         for (Field field : fields) {
             if (indexed.put(field.name(), field) != null) throw new IllegalArgumentException("[NEKO-4060] Duplicate option: " + field.name());
         }
-        this.fields = java.util.Collections.unmodifiableMap(indexed);
+        this.fields = Collections.unmodifiableMap(indexed);
     }
 
     public static Field string(String name) { return field(name, Kind.STRING, List.of(), 0, 0); }
@@ -67,7 +69,7 @@ public final class ScriptOptionSchema implements ScriptInputShapeProvider {
                         }
                         copy.put(key, text);
                     }
-                    yield java.util.Collections.unmodifiableMap(copy);
+                    yield Collections.unmodifiableMap(copy);
                 }
             };
         });
@@ -101,7 +103,7 @@ public final class ScriptOptionSchema implements ScriptInputShapeProvider {
         requireObject(value, "options");
         Map<String, Object> result = new LinkedHashMap<>();
         for (String name : value.getMemberKeys()) result.put(name, readField(name, value.getMember(name)));
-        return java.util.Collections.unmodifiableMap(result);
+        return Collections.unmodifiableMap(result);
     }
 
     public Map<String, Object> validate(Map<?, ?> value) {
@@ -111,7 +113,7 @@ public final class ScriptOptionSchema implements ScriptInputShapeProvider {
             if (!(entry.getKey() instanceof String name)) throw invalid("options", "must use string keys");
             result.put(name, validateField(name, entry.getValue()));
         }
-        return java.util.Collections.unmodifiableMap(result);
+        return Collections.unmodifiableMap(result);
     }
 
     public Object readField(String name, Value value) { return validateField(name, value); }

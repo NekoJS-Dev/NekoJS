@@ -39,6 +39,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Comparator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -132,7 +133,7 @@ class ScriptEventsMinimalExampleTest {
                         if (cache != null) cache.close();
                         if (scriptDir != null) {
                             try (var files = Files.walk(scriptDir)) {
-                                for (Path path : files.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(path);
+                                for (Path path : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
                             }
                         }
                     }

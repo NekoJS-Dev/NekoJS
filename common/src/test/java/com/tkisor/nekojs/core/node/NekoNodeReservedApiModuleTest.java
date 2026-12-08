@@ -19,14 +19,16 @@ import graal.graalvm.polyglot.Context;
 
 import java.net.URI;
 import java.util.List;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NekoNodeReservedApiModuleTest {
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {
+    @ParameterizedTest
+    @ValueSource(strings = {
             "nekojs:event", "nekojs:event/stable", "nekojs:event/versioned/namespace-test",
             "nekojs:event/unknown/namespace-test", "nekojs/plugins/namespace-test/api/stable"
     })

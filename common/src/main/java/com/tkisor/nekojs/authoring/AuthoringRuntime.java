@@ -10,6 +10,18 @@ import java.nio.file.*;
 import java.nio.file.attribute.*;
 import java.security.SecureRandom;
 import java.util.*;
+import com.google.gson.JsonArray;
+import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.authoring.AuthoringControlHost;
+import com.tkisor.nekojs.api.testing.TestRunReport;
+import com.tkisor.nekojs.core.error.ScriptDiagnosticRecord;
+import com.tkisor.nekojs.probe.AgentTemplateGenerator;
+import com.tkisor.nekojs.probe.ProbeCoordinator;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletionStage;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** Root-owned authoring documents, snapshot cache, listener and final shutdown cleanup. */
 public final class AuthoringRuntime implements AutoCloseable {
@@ -21,9 +33,9 @@ public final class AuthoringRuntime implements AutoCloseable {
     private final JsonObject environment;
     private final AuthoringQuery query;
     private final AuthoringControl controls;
-    private volatile com.tkisor.nekojs.api.authoring.AuthoringControlHost liveHost;
-    private volatile java.util.function.Supplier<List<com.tkisor.nekojs.core.error.ScriptDiagnosticRecord>> diagnostics;
-    private volatile java.util.function.Supplier<com.tkisor.nekojs.api.testing.TestRunReport> latestTest;
+    private volatile AuthoringControlHost liveHost;
+    private volatile Supplier<List<ScriptDiagnosticRecord>> diagnostics;
+    private volatile Supplier<TestRunReport> latestTest;
     private final Path snapshotDirectory;
     private final String instanceId = UUID.randomUUID().toString();
     private final Thread shutdownHook;
@@ -49,14 +61,14 @@ public final class AuthoringRuntime implements AutoCloseable {
         try {
             if (runtime.config.documentation()) {
                 AuthoringBundleExporter.export(runtime.bundle, runtime.outputPaths, runtime.config.agents());
-                com.tkisor.nekojs.probe.AgentTemplateGenerator.generate(runtime.outputPaths.agents(), runtime.outputPaths.root());
+                AgentTemplateGenerator.generate(runtime.outputPaths.agents(), runtime.outputPaths.root());
                 if (runtime.config.editorAgents()) {
                     Path agents = paths.verifyInsideGameDirForCreate(paths.gameDir().resolve(".github/agents"));
-                    com.tkisor.nekojs.probe.AgentTemplateGenerator.generate(agents, runtime.outputPaths.root());
+                    AgentTemplateGenerator.generate(agents, runtime.outputPaths.root());
                 }
             }
             runtime.writeEnvironment();
-            runtime.probeBinding = com.tkisor.nekojs.probe.ProbeCoordinator.bindAuthoringPaths(runtime.outputPaths);
+            runtime.probeBinding = ProbeCoordinator.bindAuthoringPaths(runtime.outputPaths);
             if (runtime.config.http() || runtime.config.mcp()) {
                 Path tokenFile = paths.verifyInsideNekoRootForCreate(paths.config().resolve("ai.token"));
                 String token = token(tokenFile);
@@ -175,18 +187,18 @@ public final class AuthoringRuntime implements AutoCloseable {
     }
 
     /** Installs the root-owned platform adapter once; ordinary script reloads do not replace it. */
-    public synchronized void installHost(com.tkisor.nekojs.api.authoring.AuthoringControlHost host) {
+    public synchronized void installHost(AuthoringControlHost host) {
         if (closed || liveHost != null) throw new IllegalStateException("Authoring host is closed or already installed.");
         liveHost = Objects.requireNonNull(host);
     }
 
     /** Installs the root-owned frozen diagnostic view once; no owner-thread work is dispatched by queries. */
-    public void installDiagnostics(java.util.function.Supplier<List<com.tkisor.nekojs.core.error.ScriptDiagnosticRecord>> supplier) {
+    public void installDiagnostics(Supplier<List<ScriptDiagnosticRecord>> supplier) {
         installDiagnostics(supplier, null);
     }
 
-    public synchronized void installDiagnostics(java.util.function.Supplier<List<com.tkisor.nekojs.core.error.ScriptDiagnosticRecord>> supplier,
-                                                java.util.function.Supplier<com.tkisor.nekojs.api.testing.TestRunReport> latestTestSupplier) {
+    public synchronized void installDiagnostics(Supplier<List<ScriptDiagnosticRecord>> supplier,
+                                                Supplier<TestRunReport> latestTestSupplier) {
         if (closed || diagnostics != null) throw new IllegalStateException("[NEKO-1019] Authoring diagnostics are closed or already installed.");
         diagnostics = Objects.requireNonNull(supplier);
         latestTest = latestTestSupplier;
@@ -205,15 +217,15 @@ public final class AuthoringRuntime implements AutoCloseable {
 
     private JsonObject errors(JsonObject request) {
         AuthoringJson.keys(request, "", "scriptType", "limit");
-        com.tkisor.nekojs.api.ScriptType type = null;
+        ScriptType type = null;
         if (request.has("scriptType")) {
-            try { type = com.tkisor.nekojs.api.ScriptType.valueOf(AuthoringJson.string(request, "scriptType", "")); }
+            try { type = ScriptType.valueOf(AuthoringJson.string(request, "scriptType", "")); }
             catch (IllegalArgumentException invalid) { throw AuthoringJson.invalid("/scriptType", "Expected STARTUP, SERVER, CLIENT or TEST."); }
         }
         int limit = request.has("limit") ? AuthoringJson.integer(request.get("limit"), "/limit", 1, 100) : 25;
         var supplier = diagnostics;
         if (supplier == null) return AuthoringJson.obj("available", false, "reason", "DIAGNOSTICS_UNAVAILABLE");
-        List<com.tkisor.nekojs.core.error.ScriptDiagnosticRecord> records;
+        List<ScriptDiagnosticRecord> records;
         int sourceSize;
         try {
             var supplied = Objects.requireNonNull(supplier.get());
@@ -224,7 +236,7 @@ public final class AuthoringRuntime implements AutoCloseable {
             return AuthoringJson.obj("available", false, "reason", "DIAGNOSTICS_UNAVAILABLE");
         }
         if (closed) throw new AuthoringException(503, "SERVICE_CLOSED", "/", "Authoring service is closed.");
-        com.google.gson.JsonArray rows = new com.google.gson.JsonArray();
+        JsonArray rows = new JsonArray();
         int matches = 0;
         int bytes = 2;
         for (var record : records) {
@@ -239,7 +251,7 @@ public final class AuthoringRuntime implements AutoCloseable {
                     "recordedDuringCandidate", record.recordedDuringCandidate(), "sourcePath", relativeDiagnosticPath(record.sourcePath()),
                     "line", record.line(), "column", record.column(), "message", message,
                     "messageTruncated", !Objects.equals(message, record.message()));
-            int size = row.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length + 1;
+            int size = row.toString().getBytes(StandardCharsets.UTF_8).length + 1;
             if (bytes + size > 19 * 1024) continue;
             rows.add(row);
             bytes += size;
@@ -258,7 +270,7 @@ public final class AuthoringRuntime implements AutoCloseable {
     private String relativeDiagnosticPath(String source) {
         if (source == null || source.length() > 2048) return null;
         try {
-            Path path = source.startsWith("file:") ? Path.of(java.net.URI.create(source)) : Path.of(source);
+            Path path = source.startsWith("file:") ? Path.of(URI.create(source)) : Path.of(source);
             Path game = NekoJSPaths.canonicalForm(paths.gameDir());
             if (!path.isAbsolute()) {
                 path = path.startsWith(paths.root().getFileName()) ? game.resolve(path) : paths.root().resolve(path);
@@ -284,34 +296,34 @@ public final class AuthoringRuntime implements AutoCloseable {
                 "maxTimeoutMs", AuthoringControl.MAX_TIMEOUT_MS);
     }
 
-    private final class LiveHost implements com.tkisor.nekojs.api.authoring.AuthoringControlHost {
+    private final class LiveHost implements AuthoringControlHost {
         @Override public long epoch() {
             var host = liveHost;
             return closed || host == null ? -1 : host.epoch();
         }
-        private com.tkisor.nekojs.api.authoring.AuthoringControlHost required() {
+        private AuthoringControlHost required() {
             var host = liveHost;
             if (host == null) throw new IllegalStateException("A live authoring host is required.");
             return host;
         }
-        @Override public long epoch(com.tkisor.nekojs.api.ScriptType type) {
+        @Override public long epoch(ScriptType type) {
             var host = liveHost;
             return closed || host == null ? -1 : host.epoch(type);
         }
         @Override public void enqueue(Runnable operation) { required().enqueue(operation); }
-        @Override public void enqueue(com.tkisor.nekojs.api.ScriptType type, Runnable operation) {
+        @Override public void enqueue(ScriptType type, Runnable operation) {
             required().enqueue(type, operation);
         }
-        @Override public java.util.concurrent.CompletionStage<ReloadResult> reload(
-                com.tkisor.nekojs.api.ScriptType type, java.util.function.Consumer<String> output) throws Exception {
+        @Override public CompletionStage<ReloadResult> reload(
+                ScriptType type, Consumer<String> output) throws Exception {
             return required().reload(type, output);
         }
-        @Override public java.util.concurrent.CompletionStage<CommandResult> executeCommand(
-                String command, java.util.function.Consumer<String> output) throws Exception {
+        @Override public CompletionStage<CommandResult> executeCommand(
+                String command, Consumer<String> output) throws Exception {
             return required().executeCommand(command, output);
         }
-        @Override public java.util.concurrent.CompletionStage<ReloadResult> reloadServer(
-                java.util.function.Consumer<String> output) throws Exception {
+        @Override public CompletionStage<ReloadResult> reloadServer(
+                Consumer<String> output) throws Exception {
             return required().reloadServer(output);
         }
     }

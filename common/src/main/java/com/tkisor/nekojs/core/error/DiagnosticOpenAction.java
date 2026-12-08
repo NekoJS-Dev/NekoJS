@@ -3,6 +3,9 @@ package com.tkisor.nekojs.core.error;
 import com.tkisor.nekojs.api.ScriptType;
 
 import java.util.Objects;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * Locatable source path and open action for one diagnostic.
@@ -68,7 +71,7 @@ public record DiagnosticOpenAction(
             String value = unquote(token.substring(eq + 1));
             switch (key) {
                 case "action" -> action = value;
-                case "type" -> type = ScriptType.valueOf(value.toUpperCase(java.util.Locale.ROOT));
+                case "type" -> type = ScriptType.valueOf(value.toUpperCase(Locale.ROOT));
                 case "owner" -> owner = value;
                 case "generation" -> generation = Long.parseLong(value);
                 case "source" -> source = value;
@@ -85,8 +88,8 @@ public record DiagnosticOpenAction(
     }
 
     /** Split on spaces that are not inside a double-quoted value (quotes may wrap spaces). */
-    private static java.util.List<String> tokenize(String payload) {
-        java.util.List<String> tokens = new java.util.ArrayList<>();
+    private static List<String> tokenize(String payload) {
+        List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean inQuotes = false;
         for (int i = 0; i < payload.length(); i++) {

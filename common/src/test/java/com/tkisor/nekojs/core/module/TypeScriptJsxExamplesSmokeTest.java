@@ -27,6 +27,7 @@ import java.lang.reflect.Constructor;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.junit.jupiter.api.Assertions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -161,7 +162,7 @@ class TypeScriptJsxExamplesSmokeTest {
     }
 
     private static void assertTrue(boolean condition, String message) {
-        org.junit.jupiter.api.Assertions.assertTrue(condition, message);
+        Assertions.assertTrue(condition, message);
     }
 
     private static NekoJSPaths pathsFor(Path gameDir) throws Exception {

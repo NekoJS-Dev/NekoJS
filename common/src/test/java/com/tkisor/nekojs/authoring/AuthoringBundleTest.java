@@ -9,6 +9,21 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.*;
 import java.util.regex.Pattern;
+import com.tkisor.nekojs.api.authoring.AuthoringControlHost;
+import com.tkisor.nekojs.core.error.DiagnosticPhase;
+import com.tkisor.nekojs.core.error.ScriptDiagnosticRecord;
+import com.tkisor.nekojs.probe.ProbeConfig;
+import com.tkisor.nekojs.testfixture.TestPlatformInit;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -47,7 +62,7 @@ class AuthoringBundleTest {
         assertEquals(pointer, Files.readString(current));
         Path handbook = ai.resolve("bundled/" + bundle.id() + "/handbook/events.md");
         Files.writeString(handbook, "Author annotations\n");
-        assertThrows(java.io.IOException.class, () -> AuthoringBundleExporter.export(bundle, paths, true));
+        assertThrows(IOException.class, () -> AuthoringBundleExporter.export(bundle, paths, true));
         assertEquals("Author annotations\n", Files.readString(handbook));
         assertEquals(pointer, Files.readString(current));
     }
@@ -83,7 +98,7 @@ class AuthoringBundleTest {
         String edited = "{\"modified\":true}\n";
         Files.writeString(manifest, edited);
 
-        assertThrows(java.io.IOException.class, () -> AuthoringBundleExporter.export(bundle, paths, true));
+        assertThrows(IOException.class, () -> AuthoringBundleExporter.export(bundle, paths, true));
         assertEquals(edited, Files.readString(manifest));
         assertEquals(pointer, Files.readString(current));
     }
@@ -120,8 +135,8 @@ class AuthoringBundleTest {
                 .filter(example -> example.has("mcpServers")).toList();
         assertEquals(1, examples.size());
         JsonObject client = examples.get(0).getAsJsonObject("mcpServers").getAsJsonObject("nekojs");
-        assertEquals(java.util.Set.of("url", "headers"), client.keySet());
-        var endpoint = java.net.URI.create(client.get("url").getAsString());
+        assertEquals(Set.of("url", "headers"), client.keySet());
+        var endpoint = URI.create(client.get("url").getAsString());
         assertEquals("http", endpoint.getScheme());
         assertEquals("127.0.0.1", endpoint.getHost());
         assertEquals("/mcp", endpoint.getPath());
@@ -165,31 +180,31 @@ class AuthoringBundleTest {
             assertEquals(2, batch.size());
             for (var result : batch) assertEquals("ok", result.getAsJsonObject().get("status").getAsString());
         }
-        com.tkisor.nekojs.testfixture.TestPlatformInit.ensureInitialized();
+        TestPlatformInit.ensureInitialized();
         var paths = NekoJSPaths.fromGameDir(directory.resolve("documented-live"));
         paths.initFolders();
         Files.writeString(paths.config().resolve("ai.toml"),
                 "[documentation]\nenabled = false\n[api]\nenabled = false\n[control]\ncommands = true\ncommand_allowlist = [\"list\"]\n");
-        var calls = new java.util.concurrent.atomic.AtomicInteger();
-        try (var runtime = AuthoringRuntime.open(paths, com.tkisor.nekojs.probe.ProbeConfig.defaultConfig())) {
-            var diagnostic = new com.tkisor.nekojs.core.error.ScriptDiagnosticRecord("documented-error",
-                    com.tkisor.nekojs.api.ScriptType.SERVER, com.tkisor.nekojs.core.error.DiagnosticPhase.EXECUTION,
+        var calls = new AtomicInteger();
+        try (var runtime = AuthoringRuntime.open(paths, ProbeConfig.defaultConfig())) {
+            var diagnostic = new ScriptDiagnosticRecord("documented-error",
+                    ScriptType.SERVER, DiagnosticPhase.EXECUTION,
                     "Script Execution Environment", 1, false, "server_scripts/example.js", 2, 3, null, null,
                     "Example failure", "Example cause");
-            runtime.installDiagnostics(() -> java.util.List.of(diagnostic));
+            runtime.installDiagnostics(() -> List.of(diagnostic));
             JsonObject errors = runtime.execute("errors", requests.get(4));
             assertTrue(errors.get("available").getAsBoolean());
             assertEquals("documented-error", errors.getAsJsonArray("errors").get(0).getAsJsonObject().get("errorId").getAsString());
-            runtime.installHost(new com.tkisor.nekojs.api.authoring.AuthoringControlHost() {
+            runtime.installHost(new AuthoringControlHost() {
                 @Override public long epoch() { return 1; }
                 @Override public void enqueue(Runnable operation) { operation.run(); }
-                @Override public java.util.concurrent.CompletionStage<CommandResult> executeCommand(
-                        String command, java.util.function.Consumer<String> output) {
+                @Override public CompletionStage<CommandResult> executeCommand(
+                        String command, Consumer<String> output) {
                     calls.incrementAndGet();
-                    return java.util.concurrent.CompletableFuture.completedFuture(new CommandResult(1, true));
+                    return CompletableFuture.completedFuture(new CommandResult(1, true));
                 }
-                @Override public java.util.concurrent.CompletionStage<ReloadResult> reloadServer(java.util.function.Consumer<String> output) {
-                    return java.util.concurrent.CompletableFuture.completedFuture(new ReloadResult(true, true));
+                @Override public CompletionStage<ReloadResult> reloadServer(Consumer<String> output) {
+                    return CompletableFuture.completedFuture(new ReloadResult(true, true));
                 }
             });
             JsonObject admitted = runtime.execute(AuthoringControl.EXECUTE_COMMAND, AuthoringJson.obj("command", "list"));
@@ -204,8 +219,8 @@ class AuthoringBundleTest {
         }
     }
 
-    private static java.util.List<JsonObject> jsonExamples(String guide) {
-        var examples = new java.util.ArrayList<JsonObject>();
+    private static List<JsonObject> jsonExamples(String guide) {
+        var examples = new ArrayList<JsonObject>();
         var blocks = Pattern.compile("```json\n(.*?)```", Pattern.DOTALL).matcher(guide);
         while (blocks.find()) {
             String json = blocks.group(1).replace("<environmentId>", "env")
@@ -225,10 +240,10 @@ class AuthoringBundleTest {
         assertFalse(defaults.controls().reloadEnabled());
         assertTrue(defaults.controls().commandAllowlist().isEmpty());
         Files.writeString(config, "[mcp]\nenabled = true\nhost = '0.0.0.0'\n");
-        assertThrows(java.io.IOException.class, () -> AuthoringConfig.load(config));
+        assertThrows(IOException.class, () -> AuthoringConfig.load(config));
         assertTrue(Files.readString(config).contains("0.0.0.0"));
         Files.writeString(config, "[mcp]\nenabled = 'true'\n");
-        assertThrows(java.io.IOException.class, () -> AuthoringConfig.load(config));
+        assertThrows(IOException.class, () -> AuthoringConfig.load(config));
     }
 
     @Test void customOutputIsContainedAndDoesNotMoveLegacyArtifacts() throws Exception {
@@ -253,17 +268,17 @@ class AuthoringBundleTest {
         assertTrue(config.editorAgents());
         assertTrue(config.controls().commandsEnabled());
         assertTrue(config.controls().reloadEnabled());
-        assertEquals(java.util.Set.of("say", "time"), config.controls().commandAllowlist());
+        assertEquals(Set.of("say", "time"), config.controls().commandAllowlist());
         assertFalse(config.mcp());
-        for (String invalid : java.util.List.of("[control]\ncommands = 'true'", "[control]\ncommand_allowlist = 'say'",
+        for (String invalid : List.of("[control]\ncommands = 'true'", "[control]\ncommand_allowlist = 'say'",
                 "[control]\ncommand_allowlist = ['execute as']", "[output]\ndirectory = 17", "[output]\neditor_agents = 'true'")) {
             Files.writeString(file, invalid);
-            assertThrows(java.io.IOException.class, () -> AuthoringConfig.load(file), invalid);
+            assertThrows(IOException.class, () -> AuthoringConfig.load(file), invalid);
         }
     }
 
     @Test void streamedPublicationPreservesCompactBytesIdentityAndRepeatedPublication() throws Exception {
-        var document = AuthoringQueryTest.fixture("streamed", java.util.List.of());
+        var document = AuthoringQueryTest.fixture("streamed", List.of());
         document.add("values", AuthoringJson.parse("{\"null\":null,\"number\":1e+02,\"text\":\"<>&\\n漢字😀\"}"));
         String expected = document.toString();
         AuthoringSnapshotFiles.publish(directory, document);
@@ -272,7 +287,7 @@ class AuthoringBundleTest {
         String digest = AuthoringJson.hash(expected);
         assertEquals(digest, reference.get("sha256").getAsString());
         assertEquals(digest + ".json", reference.get("file").getAsString());
-        assertArrayEquals(expected.getBytes(java.nio.charset.StandardCharsets.UTF_8), Files.readAllBytes(directory.resolve(digest + ".json")));
+        assertArrayEquals(expected.getBytes(StandardCharsets.UTF_8), Files.readAllBytes(directory.resolve(digest + ".json")));
         AuthoringSnapshotFiles.publish(directory, document);
         assertEquals(pointer, Files.readString(directory.resolve("current.json")));
         try (var files = Files.list(directory)) {
@@ -281,14 +296,14 @@ class AuthoringBundleTest {
     }
 
     @Test void failedUtf8PublicationRetainsThePreviousPointerAndRemovesItsTemporaryFile() throws Exception {
-        var first = AuthoringQueryTest.fixture("s1", java.util.List.of());
+        var first = AuthoringQueryTest.fixture("s1", List.of());
         AuthoringSnapshotFiles.publish(directory, first);
         String pointer = Files.readString(directory.resolve("current.json"));
         Path published = directory.resolve(AuthoringJson.parse(pointer).get("file").getAsString());
         byte[] previous = Files.readAllBytes(published);
         var rejected = first.deepCopy();
         rejected.addProperty("invalid", String.valueOf((char) 0xd800));
-        assertThrows(java.io.IOException.class, () -> AuthoringSnapshotFiles.publish(directory, rejected));
+        assertThrows(IOException.class, () -> AuthoringSnapshotFiles.publish(directory, rejected));
         assertEquals(pointer, Files.readString(directory.resolve("current.json")));
         assertArrayEquals(previous, Files.readAllBytes(published));
         try (var files = Files.list(directory)) {
@@ -297,14 +312,14 @@ class AuthoringBundleTest {
     }
 
     @Test void invalidPublicationAndTamperingDoNotReplaceThePreviousVerifiedSnapshot() throws Exception {
-        var first = AuthoringQueryTest.fixture("s1", java.util.List.of());
+        var first = AuthoringQueryTest.fixture("s1", List.of());
         AuthoringSnapshotFiles.publish(directory, first);
         assertEquals("s1", AuthoringSnapshotFiles.load(directory, "env").get("snapshotId").getAsString());
         String pointer = Files.readString(directory.resolve("current.json"));
         String digest = AuthoringJson.parse(pointer).get("sha256").getAsString();
         Files.writeString(directory.resolve(digest + ".json"), "{}");
-        assertThrows(java.io.IOException.class, () -> AuthoringSnapshotFiles.load(directory, "env"));
-        assertThrows(java.io.IOException.class, () -> AuthoringSnapshotFiles.publish(directory, first));
+        assertThrows(IOException.class, () -> AuthoringSnapshotFiles.load(directory, "env"));
+        assertThrows(IOException.class, () -> AuthoringSnapshotFiles.publish(directory, first));
         assertEquals(pointer, Files.readString(directory.resolve("current.json")));
         assertNull(AuthoringSnapshotFiles.load(directory, "other-env"));
     }

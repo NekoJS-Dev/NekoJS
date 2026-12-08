@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Assumptions;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -33,11 +35,11 @@ class ItemStackAdapterComponentsTest {
         boolean metadata = VanillaRegistryProbe.registryMetadataAvailable();
         String failure = "Native item component metadata bootstrap failed: " + VanillaRegistryProbe.metadataFailure();
         if (NativeLoadingServicesTestFixture.requiresIsolatedRegistryMetadata()) assertTrue(metadata, failure);
-        else org.junit.jupiter.api.Assumptions.assumeTrue(metadata, failure);
+        else Assumptions.assumeTrue(metadata, failure);
         platformScope = RecipeFilterPlatformFixture.open();
     }
 
-    @org.junit.jupiter.api.AfterAll
+    @AfterAll
     static void restoreOwnedPlatform() {
         if (platformScope != null) platformScope.close();
     }

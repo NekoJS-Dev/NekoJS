@@ -21,6 +21,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.api.recipe.RecipeSchemaHost;
+import graal.graalvm.polyglot.proxy.ProxyArray;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -111,7 +114,7 @@ class SchemaRecipeBuilderContractTest {
     }
 
     /** Minimal host: scalar kinds convert natively, INGREDIENT/ITEM_STACK via a tagged JSON form. */
-    private static final class FakeHost implements com.tkisor.nekojs.api.recipe.RecipeSchemaHost {
+    private static final class FakeHost implements RecipeSchemaHost {
         @Override
         public RecipeBuilder builder(String type, String prefix) {
             return new RecordingBuilder();
@@ -169,8 +172,8 @@ class SchemaRecipeBuilderContractTest {
         assertTrue(registry.hasNamespace("minecraft"));
         assertTrue(registry.hasNamespace("nekojs"));
         assertFalse(registry.hasNamespace("unknown"));
-        assertEquals(java.util.Set.of("smelting"), registry.types("minecraft"));
-        assertEquals(java.util.Set.of("assembly"), registry.types("nekojs"));
+        assertEquals(Set.of("smelting"), registry.types("minecraft"));
+        assertEquals(Set.of("assembly"), registry.types("nekojs"));
         assertEquals("minecraft:smelting", registry.get("minecraft", "smelting").key());
         assertEquals("nekojs:assembly", registry.get("nekojs", "assembly").key());
         // idPrefix fallback: absent prefix derives from namespace + name (generated id namespace)
@@ -236,7 +239,7 @@ class SchemaRecipeBuilderContractTest {
     void arrayFieldsWrapScalarsAndExpandArrayValues() {
         RecordingBuilder delegate = new RecordingBuilder();
         Map<String, Value> initial = new LinkedHashMap<>();
-        initial.put("inputs", value(graal.graalvm.polyglot.proxy.ProxyArray
+        initial.put("inputs", value(ProxyArray
                 .fromArray("minecraft:redstone", "minecraft:glowstone")));
         FakeHost host = new FakeHost();
 

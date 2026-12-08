@@ -17,6 +17,8 @@ import java.lang.reflect.Type;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * Scans holder classes for {@code public static final Registry<T>} and
@@ -68,7 +70,7 @@ public final class RegistryAutoAdapterScanner {
     }
 
     private static void registerFromHolder(JSTypeAdapterRegistry registry, Set<Class<?>> covered,
-            Type registryType, java.util.function.Supplier<Registry<?>> source) {
+            Type registryType, Supplier<Registry<?>> source) {
         Class<?> valueType = registryValueType(registryType);
         if (valueType == null) return; // Raw generic, or a type argument that is not a Class
         if (Registry.class.isAssignableFrom(valueType)) return; // The root registry and the like
@@ -103,7 +105,7 @@ public final class RegistryAutoAdapterScanner {
         // impossible, so this calls it raw and accepts both return shapes (26.x get returns Optional,
         // older versions return a nullable object)
         Object resolved = ((Registry) BuiltInRegistries.REGISTRY).get(key);
-        if (resolved instanceof java.util.Optional<?> optional) {
+        if (resolved instanceof Optional<?> optional) {
             return (Registry<?>) optional.orElse(null);
         }
         return (Registry<?>) resolved;

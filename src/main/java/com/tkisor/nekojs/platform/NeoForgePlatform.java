@@ -18,19 +18,25 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import com.tkisor.nekojs.core.mixin.MixinLibrarySelection;
+import com.tkisor.nekojs.core.pack.LoadedModPackSource;
+import com.tkisor.nekojs.mixinjs.MixinBootstrapGuard;
+import java.io.IOException;
+import java.net.URI;
+import java.util.function.BiConsumer;
 
 /** NeoForge implementation of {@link IPlatform} providing loader, registry, and environment services. */
 public class NeoForgePlatform implements IPlatform {
     @Override
-    public void visitLoadedPackRoots(java.util.function.BiConsumer<String, Path> visitor) {
+    public void visitLoadedPackRoots(BiConsumer<String, Path> visitor) {
         for (var mod : ModList.get().getMods()) {
             mod.getOwningFile().getFile().getContents()
                     .findFile("nekojs/packs/" + mod.getModId() + "/manifest.json")
-                    .ifPresent(uri -> com.tkisor.nekojs.core.pack.LoadedModPackSource.visitManifestUri(mod.getModId(), uri, visitor));
+                    .ifPresent(uri -> LoadedModPackSource.visitManifestUri(mod.getModId(), uri, visitor));
         }
     }
     @Override
-    public void visitLoadedMixinPlans(java.util.function.BiConsumer<String, java.net.URI> visitor) {
+    public void visitLoadedMixinPlans(BiConsumer<String, URI> visitor) {
         if (!isMixinJsEnabled()) return;
         for (var mod : ModList.get().getMods()) {
             mod.getOwningFile().getFile().getContents().findFile("META-INF/nekojs/mixin-plan.json")
@@ -38,8 +44,8 @@ public class NeoForgePlatform implements IPlatform {
         }
         String selected;
         try {
-            selected = com.tkisor.nekojs.core.mixin.MixinLibrarySelection.selected(getGameDir());
-        } catch (java.io.IOException invalidSelection) {
+            selected = MixinLibrarySelection.selected(getGameDir());
+        } catch (IOException invalidSelection) {
             throw new IllegalStateException("[NEKO-4090] Managed mixin selection could not be read", invalidSelection);
         }
         for (var library : FMLLoader.getCurrent().getLoadingModList().getGameLibraries()) {
@@ -62,7 +68,7 @@ public class NeoForgePlatform implements IPlatform {
 
     @Override
     public boolean isMixinJsEnabled() {
-        return com.tkisor.nekojs.mixinjs.MixinBootstrapGuard.enabled();
+        return MixinBootstrapGuard.enabled();
     }
 
     @Override

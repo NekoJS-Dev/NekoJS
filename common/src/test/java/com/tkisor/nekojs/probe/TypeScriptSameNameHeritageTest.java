@@ -19,6 +19,10 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import java.util.Optional;
+import com.tkisor.nekojs.probe.testfixture.samechild.CallbackUser;
+import com.tkisor.nekojs.probe.testfixture.samechild.GetterUsage;
+import com.tkisor.nekojs.probe.testfixture.samechild.Usage;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -31,7 +35,7 @@ class TypeScriptSameNameHeritageTest {
         var aliases = new TypeAliasRegistry();
         var renderer = new TypeScriptClassRenderer(aliases);
         var generator = new IndexFileGenerator(renderer, new AdapterAliasGenerator(aliases));
-        Class<?> usage = com.tkisor.nekojs.probe.testfixture.samechild.GetterUsage.class;
+        Class<?> usage = GetterUsage.class;
         Class<?> other = com.tkisor.nekojs.probe.testfixture.sameother.PersistentData.class;
         String module = "java:" + other.getPackageName().replace('.', '/');
         String namedImport = "import { $PersistentData as $NekoImport$PersistentData } from \"" + module + "\";";
@@ -41,7 +45,7 @@ class TypeScriptSameNameHeritageTest {
         renderer.overrideGetter(usage, "escaped", "$NekoImport$PersistentData1", escapedImport);
         renderer.overrideGetter(usage, "namespace", "$NekoImport$PersistentData2.$PersistentData", namespaceImport);
         List<Class<?>> classes = List.of(BASE, CHILD, other, usage);
-        Set<String> fqns = classes.stream().map(Class::getName).collect(java.util.stream.Collectors.toSet());
+        Set<String> fqns = classes.stream().map(Class::getName).collect(Collectors.toSet());
         for (Class<?> type : classes) generator.predeclareClass(type.getName(), new TypeReflector().reflect(type), Set.of());
         String child = generator.generate(CHILD.getPackageName(), List.of("PersistentData", "GetterUsage"), List.of(), fqns);
         Path output = Path.of("build/probe-ts-same-name-heritage-getter-imports");
@@ -65,12 +69,12 @@ class TypeScriptSameNameHeritageTest {
         var aliases = new TypeAliasRegistry();
         var renderer = new TypeScriptClassRenderer(aliases);
         var generator = new IndexFileGenerator(renderer, new AdapterAliasGenerator(aliases));
-        Class<?> usage = com.tkisor.nekojs.probe.testfixture.samechild.GetterUsage.class;
+        Class<?> usage = GetterUsage.class;
         Class<?> other = com.tkisor.nekojs.probe.testfixture.sameother.PersistentData.class;
         String quotedImport = "import { \"a'b\" as $NekoImport$PersistentData } from \"custom\";";
         renderer.overrideGetter(usage, "quoted", "$NekoImport$PersistentData", quotedImport);
         List<Class<?>> classes = List.of(BASE, CHILD, other, usage);
-        Set<String> fqns = classes.stream().map(Class::getName).collect(java.util.stream.Collectors.toSet());
+        Set<String> fqns = classes.stream().map(Class::getName).collect(Collectors.toSet());
         for (Class<?> type : classes) generator.predeclareClass(type.getName(), new TypeReflector().reflect(type), Set.of());
         String child = generator.generate(CHILD.getPackageName(), List.of("PersistentData", "GetterUsage"), List.of(), fqns);
         String base = generator.generate(BASE.getPackageName(), List.of("PersistentData"), List.of(), fqns);
@@ -111,8 +115,8 @@ class TypeScriptSameNameHeritageTest {
         var generator = new IndexFileGenerator(new TypeScriptClassRenderer(aliases), new AdapterAliasGenerator(aliases));
         List<Class<?>> classes = List.of(BASE, CHILD,
                 com.tkisor.nekojs.probe.testfixture.sameother.PersistentData.class,
-                com.tkisor.nekojs.probe.testfixture.samechild.Usage.class);
-        Set<String> fqns = classes.stream().map(Class::getName).collect(java.util.stream.Collectors.toSet());
+                Usage.class);
+        Set<String> fqns = classes.stream().map(Class::getName).collect(Collectors.toSet());
         for (Class<?> type : classes) generator.predeclareClass(type.getName(), new TypeReflector().reflect(type), Set.of());
         String child = generator.generate(CHILD.getPackageName(), List.of("PersistentData", "Usage"), List.of(), fqns);
         Path output = Path.of("build/probe-ts-same-name-heritage-multiple");
@@ -159,7 +163,7 @@ class TypeScriptSameNameHeritageTest {
         String authored = "export class $PersistentData { authored(): string; "
                 + "base(): import(\"java:com/tkisor/nekojs/probe/testfixture/samebase\").$PersistentData<string>; }";
         generator.predeclareClassDeclaration(CHILD.getName(), authored, Set.of(BASE.getName()), null);
-        Class<?> usage = com.tkisor.nekojs.probe.testfixture.samechild.Usage.class;
+        Class<?> usage = Usage.class;
         generator.predeclareClass(usage.getName(), new TypeReflector().reflect(usage), Set.of());
         Set<String> all = Set.of(BASE.getName(), CHILD.getName(), usage.getName());
         String first = generator.generate(CHILD.getPackageName(), List.of("PersistentData", "Usage"), List.of(), all);
@@ -183,8 +187,8 @@ class TypeScriptSameNameHeritageTest {
                 com.tkisor.nekojs.probe.testfixture.samebase.Token.class,
                 com.tkisor.nekojs.probe.testfixture.samechild.Callback.class,
                 com.tkisor.nekojs.probe.testfixture.samechild.Token.class,
-                com.tkisor.nekojs.probe.testfixture.samechild.CallbackUser.class);
-        Set<String> all = classes.stream().map(Class::getName).collect(java.util.stream.Collectors.toSet());
+                CallbackUser.class);
+        Set<String> all = classes.stream().map(Class::getName).collect(Collectors.toSet());
         generator.prepareFunctionalInterfaceAliases(all, Set.of());
         for (Class<?> type : classes) generator.predeclareClass(type.getName(), new TypeReflector().reflect(type), Set.of());
         Path output = Path.of("build/probe-ts-same-name-heritage-functional");
@@ -204,7 +208,7 @@ class TypeScriptSameNameHeritageTest {
     void editedTypeSlotsRetainTheirQualifiedTargetsInTheModuleView() throws Exception {
         var aliases = new TypeAliasRegistry();
         var generator = new IndexFileGenerator(new TypeScriptClassRenderer(aliases), new AdapterAliasGenerator(aliases));
-        Class<?> usage = com.tkisor.nekojs.probe.testfixture.samechild.Usage.class;
+        Class<?> usage = Usage.class;
         Class<?> other = com.tkisor.nekojs.probe.testfixture.sameother.PersistentData.class;
         var declaration = new TypeReflector().reflect(usage);
         var edited = declaration.methods.stream().filter(method -> method.name.equals("acceptBase")).findFirst().orElseThrow();

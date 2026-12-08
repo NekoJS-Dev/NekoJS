@@ -4,6 +4,9 @@ import com.tkisor.nekojs.core.reflect.FunctionalInterfaceResolver;
 import com.tkisor.nekojs.probe.backend.typescript.IndexFileGenerator;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.function.BiFunction;
 
 /**
  * Registers TypeScript input aliases for values converted to Java.
@@ -15,7 +18,7 @@ public final class TypeAliasRegistry {
     private final Map<String, Integer> adapterTypeParameters = new LinkedHashMap<>();
     private final Map<String, CollectionAlias> collectionAliases = new LinkedHashMap<>();
     private final Map<String, FunctionalInterfaceAlias> functionalAliases = new LinkedHashMap<>();
-    private java.util.function.BiFunction<String, String, String> references = (fqn, name) -> name;
+    private BiFunction<String, String, String> references = (fqn, name) -> name;
     private boolean projectScalarValues = true;
     private Map<String, String> typeVariables = Map.of();
     /**
@@ -38,7 +41,7 @@ public final class TypeAliasRegistry {
     }
 
     /** Creates an independent rendering view; module-local names never mutate the shared alias registry. */
-    public TypeAliasRegistry withReferences(java.util.function.BiFunction<String, String, String> references) {
+    public TypeAliasRegistry withReferences(BiFunction<String, String, String> references) {
         TypeAliasRegistry view = new TypeAliasRegistry();
         view.classAliases.clear();
         view.classAliases.putAll(classAliases);
@@ -105,7 +108,7 @@ public final class TypeAliasRegistry {
             public String getInputType(String[] hostArgs, String[] inputArgs, String hostName) {
                 if (hostArgs.length == 2 && inputArgs.length == 2) {
                     String host = hostName + "<" + hostArgs[0] + ", " + hostArgs[1] + ">";
-                    if (java.util.Set.of("string", "number", "symbol").contains(inputArgs[0])) {
+                    if (Set.of("string", "number", "symbol").contains(inputArgs[0])) {
                         return "(" + host + " | Partial<Record<" + inputArgs[0] + ", " + inputArgs[1] + ">>)";
                     }
                     // Keep the record outside the conditional: narrowing can erase its index signature.
@@ -246,7 +249,7 @@ public final class TypeAliasRegistry {
         String name = collectionInputAlias(rawFqn);
         int arity = rawFqn.equals("java.util.Map") ? 2 : 1;
         if (name != null && !rawFqn.equals("java.util.Set") && hostArgs.length == arity
-                && java.util.Arrays.equals(hostArgs, inputArgs)) {
+                && Arrays.equals(hostArgs, inputArgs)) {
             return reference(rawFqn, name) + "<" + String.join(", ", inputArgs) + ">";
         }
         return getCollectionAlias(rawFqn, hostArgs, inputArgs);
@@ -348,9 +351,9 @@ public final class TypeAliasRegistry {
     /** A SAM signature expressed with the declaring interface's type variables. */
     public record FunctionalInterfaceAlias(String aliasName, Class<?> interfaceClass,
                                            FunctionalInterfaceResolver.Signature signature,
-                                           java.util.Set<String> generatedTypes) {
+                                           Set<String> generatedTypes) {
         public FunctionalInterfaceAlias {
-            generatedTypes = java.util.Set.copyOf(generatedTypes);
+            generatedTypes = Set.copyOf(generatedTypes);
         }
     }
 }

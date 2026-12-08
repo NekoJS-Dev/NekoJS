@@ -9,6 +9,12 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.LinkedList;
+import java.util.Set;
 
 /**
  * Emits JavaScript source from a {@link PythonNode} AST. Compound expressions self-parenthesize
@@ -358,7 +364,7 @@ public final class PythonEmitter {
     };
 
     /** Built-in type names an isinstance/except type position can reference -> a {@link #TYPE_PRELUDE} probe. */
-    private static final java.util.Set<String> BUILTIN_TYPES = java.util.Set.of(
+    private static final Set<String> BUILTIN_TYPES = Set.of(
             "int", "float", "str", "bool", "list", "dict", "set", "tuple", "frozenset");
 
     /**
@@ -368,7 +374,7 @@ public final class PythonEmitter {
      * after {@code .} are intentionally NOT renamed; only variable-like identifiers route through
      * {@link #jsName(String)}.
      */
-    private static final java.util.Set<String> JS_RESERVED_IDENTIFIERS = java.util.Set.of(
+    private static final Set<String> JS_RESERVED_IDENTIFIERS = Set.of(
             "break", "case", "catch", "class", "const", "continue", "debugger", "default",
             "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for",
             "function", "if", "import", "in", "instanceof", "new", "null", "return", "super",
@@ -381,7 +387,7 @@ public final class PythonEmitter {
      * Worst offenders for dict method hijacking: these names are both dict methods and common user method
      * names, so they need extra receiver guarding (see {@link #rtDispatch}).
      */
-    private static final java.util.Set<String> DICT_METHODS = java.util.Set.of(
+    private static final Set<String> DICT_METHODS = Set.of(
             "get", "keys", "values", "items", "update", "pop");
 
     private final StringBuilder out = new StringBuilder();
@@ -391,17 +397,17 @@ public final class PythonEmitter {
     private final List<int[]> mappings = new ArrayList<>();   // {generatedJsLine, originalPythonLine0}
     private final IdentityHashMap<PythonNode, Integer> srcLines;
     private boolean rewriteSelf = false;   // true inside a class method body (self → this)
-    private final java.util.Set<String> classNames = new java.util.HashSet<>();   // for `new` on calls
+    private final Set<String> classNames = new HashSet<>();   // for `new` on calls
     /** An alias from an assignment of an exception/user class name ({@code VE = ValueError}); raise VE / raise VE(...) needs {@code new} as well. */
-    private final java.util.Set<String> excClassAliases = new java.util.HashSet<>();
+    private final Set<String> excClassAliases = new HashSet<>();
     /** Top-level names defined by this module (def/class/assign), re-exported so .py files are importable. */
-    private final java.util.Set<String> definedNames = new java.util.LinkedHashSet<>();
+    private final Set<String> definedNames = new LinkedHashSet<>();
     /** Python name → safe JS name for bindings whose Python name is a JS reserved/unsafe identifier. */
     private final Map<String, String> jsRenames = new LinkedHashMap<>();
     /** Functions/methods/classes that declare {@code **kwargs} → accept a tagged trailing object at call sites. */
-    private final java.util.Set<String> kwFunctions = new java.util.HashSet<>();
-    private final java.util.Set<String> kwMethods = new java.util.HashSet<>();
-    private final java.util.Set<String> kwClassNames = new java.util.HashSet<>();
+    private final Set<String> kwFunctions = new HashSet<>();
+    private final Set<String> kwMethods = new HashSet<>();
+    private final Set<String> kwClassNames = new HashSet<>();
     /** True when any f-string format spec / conversion is used → the __nekoFmt helper is emitted. */
     private boolean needsFmt = false;
     /** Switches for the helpers emitted on demand (collected by one AST prescan in {@link #scanHelpers}; see {@link #emitRuntimeHelpers}). */
@@ -422,9 +428,9 @@ public final class PythonEmitter {
     /** Python source line of the statement being emitted (1-based, maintained by emitStmt from srcLines), attached to {@link #err}. */
     private int curLine = -1;
     /** The variable bound to the current exception in each enclosing except clause (top = innermost). */
-    private final java.util.Deque<String> errStack = new java.util.ArrayDeque<>();
+    private final Deque<String> errStack = new ArrayDeque<>();
     /** For each enclosing loop: the else-flag var name (or null if the loop has no else). Top = innermost. */
-    private final java.util.Deque<String> loopFlags = new java.util.LinkedList<>();
+    private final Deque<String> loopFlags = new LinkedList<>();
 
     public PythonEmitter(IdentityHashMap<PythonNode, Integer> srcLines) {
         this.srcLines = srcLines;
@@ -763,11 +769,11 @@ public final class PythonEmitter {
      * appended until it is unique and deterministic.
      */
     private void collectJsRenames(PythonNode.Module module) {
-        java.util.Set<String> userNames = new java.util.HashSet<>();
-        java.util.List<String> bindingNames = new java.util.ArrayList<>();
+        Set<String> userNames = new HashSet<>();
+        List<String> bindingNames = new ArrayList<>();
         collectUserNames(module, userNames);
         collectBindingNames(module, bindingNames);
-        java.util.Set<String> usedRenames = new java.util.HashSet<>();
+        Set<String> usedRenames = new HashSet<>();
         for (String name : bindingNames) {
             if (!JS_RESERVED_IDENTIFIERS.contains(name) || jsRenames.containsKey(name)) continue;
             String candidate = "__neko$" + name;
@@ -781,7 +787,7 @@ public final class PythonEmitter {
     }
 
     /** Collects every variable-like identifier used anywhere in the module (for collision avoidance). */
-    private void collectUserNames(Object o, java.util.Set<String> userNames) {
+    private void collectUserNames(Object o, Set<String> userNames) {
         if (o == null) return;
         if (o instanceof PythonNode.Name n) {
             userNames.add(n.id());
@@ -860,12 +866,12 @@ public final class PythonEmitter {
             }
             return;
         }
-        if (o instanceof java.util.List<?> list) {
+        if (o instanceof List<?> list) {
             for (Object e : list) collectUserNames(e, userNames);
         }
     }
 
-    private void collectPatternUserNames(PythonNode.Pattern p, java.util.Set<String> userNames) {
+    private void collectPatternUserNames(PythonNode.Pattern p, Set<String> userNames) {
         if (p instanceof PythonNode.LiteralPat lp) {
             collectUserNames(lp.value(), userNames);
         } else if (p instanceof PythonNode.CapturePat cp) {
@@ -886,7 +892,7 @@ public final class PythonEmitter {
     }
 
     /** Registers every binding position in source order (only names that are reserved/unsafe get mapped). */
-    private void collectBindingNames(Object o, java.util.List<String> bindingNames) {
+    private void collectBindingNames(Object o, List<String> bindingNames) {
         if (o == null) return;
         if (o instanceof PythonNode.FunctionDef f) {
             bindingNames.add(f.name());
@@ -982,7 +988,7 @@ public final class PythonEmitter {
             }
             return;
         }
-        if (o instanceof java.util.List<?> list) {
+        if (o instanceof List<?> list) {
             for (Object e : list) collectBindingNames(e, bindingNames);
         }
     }
@@ -993,7 +999,7 @@ public final class PythonEmitter {
      * into the executable parts — method parameters/bodies and field value expressions — where
      * ordinary binding positions (params, walrus, lambdas, etc.) still need reserved-name renames.
      */
-    private void collectClassBodyBindingNames(Object o, java.util.List<String> bindingNames) {
+    private void collectClassBodyBindingNames(Object o, List<String> bindingNames) {
         if (o instanceof PythonNode.FunctionDef f) {
             for (PythonNode.Param p : f.params()) collectBindingNames(p, bindingNames);
             for (PythonNode s : f.body()) collectBindingNames(s, bindingNames);
@@ -1004,7 +1010,7 @@ public final class PythonEmitter {
         }
     }
 
-    private void collectTargetBindingNames(PythonNode target, java.util.List<String> bindingNames) {
+    private void collectTargetBindingNames(PythonNode target, List<String> bindingNames) {
         if (target instanceof PythonNode.Name n) {
             bindingNames.add(n.id());
         } else if (target instanceof PythonNode.TupleLit t) {
@@ -1014,7 +1020,7 @@ public final class PythonEmitter {
         }
     }
 
-    private void collectPatternBindingNames(PythonNode.Pattern p, java.util.List<String> bindingNames) {
+    private void collectPatternBindingNames(PythonNode.Pattern p, List<String> bindingNames) {
         if (p instanceof PythonNode.LiteralPat lp) {
             collectBindingNames(lp.value(), bindingNames);
         } else if (p instanceof PythonNode.CapturePat cp) {
@@ -1113,7 +1119,7 @@ public final class PythonEmitter {
             }
             return;
         }
-        if (o instanceof java.util.List<?> list) {
+        if (o instanceof List<?> list) {
             for (var e : list) scanHelpers(e);
         }
     }
@@ -1466,7 +1472,7 @@ public final class PythonEmitter {
      * this keeps catching JS-native errors working); other builtin names match via
      * {@code __nekoExcIs(e, T)} which also accepts JS-native errors by {@code .name}.
      */
-    private static final java.util.Set<String> BUILTIN_EXCEPTIONS = java.util.Set.of(
+    private static final Set<String> BUILTIN_EXCEPTIONS = Set.of(
             "Exception", "ValueError", "TypeError", "KeyError", "IndexError", "RuntimeError",
             "AttributeError", "NameError", "ZeroDivisionError", "ArithmeticError", "LookupError",
             "AssertionError", "OverflowError", "NotImplementedError", "StopIteration", "ImportError",

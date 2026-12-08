@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -86,7 +87,7 @@ class TypeScriptCharacterProjectionTest {
                 api.apply(value => 1);
                 """);
         assertTrue(declaration.contains("extends $TypeScriptCharacterProjectionTest$Identity<string>"), declaration);
-        assertFalse(java.util.regex.Pattern.compile("(?<![\\w$])\\$Character(?![\\w$])")
+        assertFalse(Pattern.compile("(?<![\\w$])\\$Character(?![\\w$])")
                 .matcher(declaration).find(), declaration);
     }
 

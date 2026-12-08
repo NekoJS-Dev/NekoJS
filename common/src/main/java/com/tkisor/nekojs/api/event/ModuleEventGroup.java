@@ -9,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.Objects;
 
 /** Frozen module publication of existing event sources; owns no second bus or listener set. */
 public record ModuleEventGroup(String owner, BindingExposure.Category category, EventGroup group,
@@ -102,7 +103,7 @@ public record ModuleEventGroup(String owner, BindingExposure.Category category, 
         for (String name : publication.group.viewBuses().keySet()) {
             if (!publication.events.contains(name)) continue;
             var holder = publication.group.getBusHolder(name);
-            var bus = ScriptType.all().stream().map(holder::getBus).filter(java.util.Objects::nonNull).findFirst().orElseThrow();
+            var bus = ScriptType.all().stream().map(holder::getBus).filter(Objects::nonNull).findFirst().orElseThrow();
             target.add(name, bus.scriptType(), bus);
         }
     }

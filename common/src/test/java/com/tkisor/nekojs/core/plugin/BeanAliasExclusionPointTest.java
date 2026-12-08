@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.io.File;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -22,7 +23,7 @@ class BeanAliasExclusionPointTest {
     @Test
     void commonAndNodeRulesReachEverySnapshotAndFreezeWithTheirBuckets() {
         var commonRule = new BeanAliasExclusionCatalogEntry(String.class, "isEmpty", "empty");
-        var nodeRule = new BeanAliasExclusionCatalogEntry(java.io.File.class, "getPath", "path");
+        var nodeRule = new BeanAliasExclusionCatalogEntry(File.class, "getPath", "path");
         var common = new CommonContributor(commonRule);
         NodeTypeDocsPoint.Contributor node = new NodeTypeDocsPoint.Contributor() {
             @Override

@@ -27,6 +27,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ForkJoinPool;
 import java.util.function.BooleanSupplier;
+import com.tkisor.nekojs.bindings.static_access.I18nJS;
 
 /// Shared lifecycle, error-model bridge, and fallback handling for the built-in JSX error
 /// dashboard. Version-specific render and input overrides live in [BuiltinErrorDashboard].
@@ -68,7 +69,7 @@ public abstract class AbstractBuiltinErrorDashboard extends Screen {
             if (host == null) {
                 host = JsxHostAdapter.builtin(session, width, height, this::fail);
                 session.beforeRelease(host::dispose);
-                var factory = session.errorDashboardFactory(new com.tkisor.nekojs.bindings.static_access.I18nJS());
+                var factory = session.errorDashboardFactory(new I18nJS());
                 parseJson = session.context().eval("js", "JSON.parse");
                 view = factory.execute(BuiltinUiHostBridge.host(host), bridge(), snapshot());
                 host.bindRoot(view.getMember("root"));

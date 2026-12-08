@@ -32,6 +32,7 @@ import com.tkisor.nekojs.core.preflight.ScriptPreflightCatalog;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 
 import java.util.List;
+import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
 
 /**
  * Runtime assembly sequence shared by both loaders (NeoForge {@code NekoJSMod} and Fabric
@@ -158,7 +159,7 @@ public final class NekoRuntimeAssembly {
         );
 
         try {
-            com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().discoverLoadedModPacks();
+            ScriptPackRegistry.get().discoverLoadedModPacks();
             for (ScriptType type : ScriptType.autoLoadTypes()) {
                 root.createScriptManager(type).discoverScripts();
             }

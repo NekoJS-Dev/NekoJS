@@ -17,6 +17,9 @@ import net.neoforged.neoforge.fluids.crafting.FluidIngredient;
 import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
 //?}
 import java.util.Map;
+import com.tkisor.nekojs.api.annotation.HideFromJS;
+import com.tkisor.nekojs.script.ScriptContextRegistry;
+import graal.graalvm.polyglot.Context;
 
 /** Fluent builder for constructing or modifying recipe JSON payloads in {@link RecipeEventJS}. */
 public class RecipeJsonBuilder implements RecipeBuilder {
@@ -109,7 +112,7 @@ public class RecipeJsonBuilder implements RecipeBuilder {
         return this;
     }
 
-    @com.tkisor.nekojs.api.annotation.HideFromJS
+    @HideFromJS
     public RecipeBuilderSession session() {
         return event.builderSession(() -> currentId, json);
     }
@@ -321,9 +324,9 @@ public class RecipeJsonBuilder implements RecipeBuilder {
      */
     private static String captureScriptId() {
         try {
-            var context = graal.graalvm.polyglot.Context.getCurrent();
+            var context = Context.getCurrent();
             if (context == null) return null;
-            return com.tkisor.nekojs.script.ScriptContextRegistry.currentScriptIdOf(context);
+            return ScriptContextRegistry.currentScriptIdOf(context);
         } catch (IllegalStateException e) {
             // Not inside a polyglot context
             return null;

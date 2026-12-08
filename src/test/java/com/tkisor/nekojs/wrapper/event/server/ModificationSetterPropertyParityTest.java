@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import com.tkisor.nekojs.core.NekoSharedHostAccess;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -68,7 +69,7 @@ class ModificationSetterPropertyParityTest {
     private static ItemModificationJS evalProductionDelivery(String functionSource) {
         ItemModificationJS view = new ItemModificationJS();
         Context context = Context.newBuilder("js")
-                .allowHostAccess(new com.tkisor.nekojs.core.NekoSharedHostAccess(List.of()).get())
+                .allowHostAccess(new NekoSharedHostAccess(List.of()).get())
                 .build();
         try {
             Value function = context.eval("js", functionSource);

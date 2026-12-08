@@ -19,6 +19,7 @@ import java.util.Locale;
 import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 import net.minecraft.advancements.critereon.MinMaxBounds;
+import java.util.function.Function;
 
 /**
  * Programmatic {@link EntitySelector} fluent builder (ported from Katton's EntitySelectorBuilder,
@@ -302,14 +303,14 @@ public class EntitySelectorBuilderJS {
                     deltaZ == null ? 0.0 : deltaZ);
         }
         // If x/y/z are not set, the position function is identity (the anchor passed to find is used directly)
-        java.util.function.Function<Vec3, Vec3> position;
+        Function<Vec3, Vec3> position;
         if (x != null || y != null || z != null) {
             position = vec3 -> new Vec3(
                     x == null ? vec3.x : x,
                     y == null ? vec3.y : y,
                     z == null ? vec3.z : z);
         } else {
-            position = java.util.function.Function.identity();
+            position = Function.identity();
         }
         return new EntitySelector(
                 maxResults,

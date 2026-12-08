@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Date;
 
 import static com.tkisor.nekojs.api.AdapterInputShape.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -101,13 +102,13 @@ class RecipeInputAliasTypeScriptTest {
     @Test
     void aliasesKeepDifferentShapesAndImportedHostsDistinctFromReservedLocalNames() throws Exception {
         var aliases = new TypeAliasRegistry();
-        aliases.registerClassAlias(java.util.Date.class.getName(), "$Date$XInput");
+        aliases.registerClassAlias(Date.class.getName(), "$Date$XInput");
         var schemas = List.of(schema("cutting", RESULTS), schema("pressing", RESULTS),
                 schema("numeric", arrayOf(number())), schema("results_input", RESULTS),
                 schema("cutting_options", RESULTS));
         var hostSchema = new RecipeSchemaTypeEntry("$Date", "collision", "host_collision", List.of(
                 new RecipeSchemaTypeEntry.SchemaField("x", "JSON", true, false, "x",
-                        object(Slot.req("value", host(java.util.Date.class))))),
+                        object(Slot.req("value", host(Date.class))))),
                 List.of(List.of("x")), Map.of(), List.of(), null);
         var namespaces = List.of(namespace("create", schemas), namespace("$Date", List.of(hostSchema)));
         var generator = new RecipeEventDeclarationGenerator(aliases);
@@ -119,7 +120,7 @@ class RecipeInputAliasTypeScriptTest {
         assertTrue(output.contains("import { $Date } from"), output);
         assertFalse(output.contains("import { $Date$XInput"), "Explicit hosts do not widen to adapter aliases: " + output);
         assertEquals(output, generator.generate(namespaces, ScriptType.SERVER));
-        assertEquals("$Date$XInput", aliases.getAlias(java.util.Date.class.getName()));
+        assertEquals("$Date$XInput", aliases.getAlias(Date.class.getName()));
         writeFixture("collisions", output, """
                 import type { DocumentedRecipes, Create$CuttingOptions2 } from "./recipes";
                 import type { $Date as HostDate } from "java:java/util";

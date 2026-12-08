@@ -42,6 +42,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import sun.misc.Unsafe;
 
 /**
  * Villager trade domain owner and platform adapter for 26.x (ticket 22):
@@ -314,7 +317,7 @@ public final class VillagerTradeDomainOwner
         for (var declaration : declarations) {
             bySet.computeIfAbsent(tradeSetKey(declaration.tradeSetId()), key -> new ArrayList<>()).add(buildTrade(declaration));
         }
-        Set<ResourceKey<VillagerTrade>> plannedKeys = new java.util.HashSet<>();
+        Set<ResourceKey<VillagerTrade>> plannedKeys = new HashSet<>();
         bySet.forEach((set, trades) -> {
             for (int index = 1; index <= trades.size(); index++) {
                 var key = injectedTradeKey(set, index);
@@ -399,14 +402,14 @@ public final class VillagerTradeDomainOwner
         private final MappedRegistry<?> registry;
         private final Map<String, Map<Object, Object>> indexes = new LinkedHashMap<>();
         private final List<Object> byId;
-        private final Map<Object, Object> holderTags = new java.util.IdentityHashMap<>();
+        private final Map<Object, Object> holderTags = new IdentityHashMap<>();
         private final Object lifecycle;
 
         @SuppressWarnings("unchecked")
         RegistryCheckpoint(MappedRegistry<?> registry) {
             this.registry = registry;
             for (String name : List.of("byKey", "byLocation", "byValue", "registrationInfos", "toId")) {
-                indexes.put(name, new java.util.IdentityHashMap<>((Map<Object, Object>) requiredField(registry, name)));
+                indexes.put(name, new IdentityHashMap<>((Map<Object, Object>) requiredField(registry, name)));
             }
             byId = new ArrayList<>((List<Object>) requiredField(registry, "byId"));
             byId.forEach(holder -> holderTags.put(holder, requiredField(holder, "tags")));
@@ -565,7 +568,7 @@ public final class VillagerTradeDomainOwner
             committedObsoleteSets = Set.of();
             boundServer = null;
             state.reset();
-            com.tkisor.nekojs.core.villager.VillagerTradesFacade.uninstall(state);
+            VillagerTradesFacade.uninstall(state);
         }
     }
 
@@ -660,7 +663,7 @@ public final class VillagerTradeDomainOwner
         for (int i = 0; i < byId.size(); i++) {
             toId.put(byId.get(i).value(), i);
         }
-        writeField(holder, "tags", java.util.Set.of());
+        writeField(holder, "tags", Set.of());
         return true;
     }
 
@@ -725,10 +728,10 @@ public final class VillagerTradeDomainOwner
     }
 
     @SuppressWarnings("removal")
-    private static sun.misc.Unsafe theUnsafe() throws Exception {
-        Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+    private static Unsafe theUnsafe() throws Exception {
+        Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
         unsafeField.setAccessible(true);
-        return (sun.misc.Unsafe) unsafeField.get(null);
+        return (Unsafe) unsafeField.get(null);
     }
 
     @SuppressWarnings("removal")

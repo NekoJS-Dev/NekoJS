@@ -8,6 +8,11 @@ import java.util.List;
 
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.Supplier;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.ResourceKey;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -128,7 +133,7 @@ class StartupRegistryEpochNegativesTest {
     void arbitrarySupplierMutableStateIsForwardedNotSnapshot() {
         // Mutable state inside a bare supplier is neither deep-copied nor snapshotted. The Runtime only
         // checks non-null and the type when it runs the supplier.
-        java.util.List<String> box = new ArrayList<>(List.of("before"));
+        List<String> box = new ArrayList<>(List.of("before"));
         RegistryRepository repository = new RegistryRepository();
         RegistryObjectBuilder<Object> supplier = new RegistryObjectBuilder<>(Identifier.parse("mymod:mutable")) {
             @Override
@@ -153,12 +158,12 @@ class StartupRegistryEpochNegativesTest {
     /** Recording sink, the same one the end-to-end test uses. */
     static class RecordingSink implements StartupRegistryRuntime.RegistrySink {
         final List<String> registered = new ArrayList<>();
-        final java.util.Map<String, Object> built = new java.util.LinkedHashMap<>();
+        final Map<String, Object> built = new LinkedHashMap<>();
 
         @Override
         public void register(
-                net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> registry,
-                Identifier id, java.util.function.Supplier<?> supplier) {
+                ResourceKey<? extends Registry<?>> registry,
+                Identifier id, Supplier<?> supplier) {
             built.put(registry.identifier() + "|" + id, supplier.get());
             registered.add(registry.identifier() + "|" + id);
         }

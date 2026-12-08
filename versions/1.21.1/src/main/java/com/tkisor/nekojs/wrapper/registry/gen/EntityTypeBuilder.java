@@ -27,6 +27,12 @@ import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.Collections;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.ResourceKey;
+import net.neoforged.neoforge.common.DeferredSpawnEggItem;
 
 /**
  * Entity type builder. The spawn egg is linked into the ITEM pass by
@@ -45,7 +51,7 @@ public class EntityTypeBuilder extends RegistryObjectBuilder<EntityType<?>> impl
     /** Entities recorded during build (persistent: used by client renderers, goal checks and attribute event lookups). */
     private static final Map<ResourceLocation, EntityTypeBuilder> REGISTERED = new HashMap<>();
     /** Registered spawn egg item ids, kept across reloads for client model generation. */
-    private static final java.util.Set<ResourceLocation> SPAWN_EGGS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final Set<ResourceLocation> SPAWN_EGGS = ConcurrentHashMap.newKeySet();
 
     /**
      * Mob category name: monster/ambient/water_creature/water_ambient/
@@ -85,7 +91,7 @@ public class EntityTypeBuilder extends RegistryObjectBuilder<EntityType<?>> impl
 
     /// [TaggableBuilder]: entity type tags belong to the ENTITY_TYPE registry.
     @Override
-    public net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> getTagRegistry() {
+    public ResourceKey<? extends Registry<?>> getTagRegistry() {
         return Registries.ENTITY_TYPE;
     }
 
@@ -416,8 +422,8 @@ public class EntityTypeBuilder extends RegistryObjectBuilder<EntityType<?>> impl
             return;
         }
         ResourceLocation eggId = getSpawnEggId();
-        registry.additional(Registries.ITEM, eggId, () -> new net.neoforged.neoforge.common.DeferredSpawnEggItem(
-                () -> (EntityType<? extends net.minecraft.world.entity.Mob>) (EntityType<?>) this.get(),
+        registry.additional(Registries.ITEM, eggId, () -> new DeferredSpawnEggItem(
+                () -> (EntityType<? extends Mob>) (EntityType<?>) this.get(),
                 spawnEggBackgroundColor, spawnEggHighlightColor, new Item.Properties()));
     }
 
@@ -459,8 +465,8 @@ public class EntityTypeBuilder extends RegistryObjectBuilder<EntityType<?>> impl
     }
 
     /** Returns the registered spawn egg item ids; used to generate client models and kept across reloads. */
-    public static java.util.Set<ResourceLocation> registeredSpawnEggs() {
-        return java.util.Collections.unmodifiableSet(SPAWN_EGGS);
+    public static Set<ResourceLocation> registeredSpawnEggs() {
+        return Collections.unmodifiableSet(SPAWN_EGGS);
     }
 
     /** Returns the built entity type; attribute event listeners use it to resolve entity instances. */

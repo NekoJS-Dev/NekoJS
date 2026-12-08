@@ -2,6 +2,7 @@ package dev.latvian.mods.kubejs.script;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.util.Objects;
 
 /** Routes addon diagnostics to the native logger without owning a JavaScript runtime. */
 public class ConsoleJS {
@@ -10,7 +11,7 @@ public class ConsoleJS {
     public static final ConsoleJS CLIENT = new ConsoleJS("client");
     private static final Logger LOGGER = LoggerFactory.getLogger("NekuJS/LegacyConsole");
     private final String phase;
-    public ConsoleJS(String phase) { this.phase = java.util.Objects.requireNonNull(phase); }
+    public ConsoleJS(String phase) { this.phase = Objects.requireNonNull(phase); }
     public ConsoleLine info(Object value) {
         String message = String.valueOf(value);
         LOGGER.info("Legacy addon message: phase={}, message={}", phase, message);

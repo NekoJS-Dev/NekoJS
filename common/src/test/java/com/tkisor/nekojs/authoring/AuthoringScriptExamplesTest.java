@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.HashMap;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -25,7 +26,7 @@ class AuthoringScriptExamplesTest {
         Set<String> ids = new HashSet<>();
         Set<String> documentedSources = new HashSet<>();
         String guide = bundle.read("handbook/scripting-examples.md");
-        var inlineBySource = new java.util.HashMap<String, String>();
+        var inlineBySource = new HashMap<String, String>();
         var matcher = Pattern.compile("### \\[examples/([^\\]]+)]\\(\\.\\./examples/\\1\\)\\s+```(?:javascript|js|cjs|tsx)\n(.*?)```", Pattern.DOTALL).matcher(guide);
         while (matcher.find()) inlineBySource.put(matcher.group(1), matcher.group(2).strip());
         assertFalse(inlineBySource.isEmpty(), "cookbook should retain inline snippets for core examples");

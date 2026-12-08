@@ -15,6 +15,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import java.util.List;
+import net.neoforged.neoforge.network.event.RegisterConfigurationTasksEvent;
 
 @EventBusSubscriber(modid = NekoJS.MODID
 //? if <26 {
@@ -59,7 +60,7 @@ public class NekoJSNetwork {
 
     /** Registers the configuration-phase task, once per player connection. When packSync is off, no task is registered. */
     @SubscribeEvent
-    public static void registerConfigurationTasks(final net.neoforged.neoforge.network.event.RegisterConfigurationTasksEvent event) {
+    public static void registerConfigurationTasks(final RegisterConfigurationTasksEvent event) {
         PackSyncConfigurationTask.register(event);
     }
 

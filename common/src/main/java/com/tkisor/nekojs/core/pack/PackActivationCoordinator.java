@@ -22,6 +22,18 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import com.tkisor.nekojs.NekoJS;
+import com.tkisor.nekojs.core.error.ScriptError;
+import com.tkisor.nekojs.core.lifecycle.NekoReloadException;
+import com.tkisor.nekojs.core.lifecycle.ReloadFailureReport;
+import com.tkisor.nekojs.core.lifecycle.ReloadPhase;
+import com.tkisor.nekojs.core.state.CandidateStatePlan;
+import com.tkisor.nekojs.core.state.GlobalStateException;
+import java.nio.file.Files;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /** Root-owned owner-thread batch; sources supply content and never activate contexts themselves. */
 public final class PackActivationCoordinator implements AutoCloseable {
@@ -38,8 +50,8 @@ public final class PackActivationCoordinator implements AutoCloseable {
     private boolean startupEvaluated;
     private long nextActivation;
     private volatile Thread operationOwner;
-    private final java.util.concurrent.CopyOnWriteArrayList<ScriptManager> inFlight = new java.util.concurrent.CopyOnWriteArrayList<>();
-    private final Set<ScriptPackScope> pendingRevocations = java.util.EnumSet.noneOf(ScriptPackScope.class);
+    private final CopyOnWriteArrayList<ScriptManager> inFlight = new CopyOnWriteArrayList<>();
+    private final Set<ScriptPackScope> pendingRevocations = EnumSet.noneOf(ScriptPackScope.class);
     private final Set<PreparedReload> deferredReloads = new LinkedHashSet<>();
 
     public PackActivationCoordinator(BiFunction<ScriptType, ScriptPack, ScriptManager> create,
@@ -55,13 +67,13 @@ public final class PackActivationCoordinator implements AutoCloseable {
 
     public record Result(ScriptType type, boolean success, Map<String, String> affected,
                          Map<String, String> waiting, String failure,
-                         com.tkisor.nekojs.core.lifecycle.ReloadFailureReport report, List<String> cleanupFailures) {
+                         ReloadFailureReport report, List<String> cleanupFailures) {
         public Result(ScriptType type, boolean success, Map<String, String> affected, Map<String, String> waiting, String failure) {
             this(type, success, affected, waiting, failure, null, List.of());
         }
         public Result {
-            affected = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(affected));
-            waiting = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(waiting));
+            affected = Collections.unmodifiableMap(new LinkedHashMap<>(affected));
+            waiting = Collections.unmodifiableMap(new LinkedHashMap<>(waiting));
             cleanupFailures = List.copyOf(cleanupFailures);
         }
     }
@@ -134,7 +146,7 @@ public final class PackActivationCoordinator implements AutoCloseable {
         sources.stream().filter(pack -> pack.manifest().descriptor() != null && pack.manifest().descriptor().entries().containsKey(type))
                 .forEach(pack -> managed.putIfAbsent(pack.selector(), pack));
         for (Unit previous : state.active.values()) {
-            if (sources.stream().noneMatch(source -> source.root().equals(previous.source().root())) && java.nio.file.Files.isRegularFile(
+            if (sources.stream().noneMatch(source -> source.root().equals(previous.source().root())) && Files.isRegularFile(
                     previous.source().root().resolve(ScriptPackManifest.FILE_NAME))) {
                 return rejected(new Result(type, false, Map.of(previous.source().selector(), "invalid discovered replacement"),
                         state.waiting, "existing package content or descriptor is invalid; healthy activation retained: " + previous.source().selector()));
@@ -247,7 +259,7 @@ public final class PackActivationCoordinator implements AutoCloseable {
         } catch (Throwable failure) {
             abortPreparation(candidates, preparedBindings, newManagers, managers, cleanupFailures);
             return rejected(failed(type, state, affected, cleanupFailures,
-                    com.tkisor.nekojs.core.lifecycle.ReloadPhase.EXECUTION, failure));
+                    ReloadPhase.EXECUTION, failure));
         }
     }
 
@@ -347,16 +359,16 @@ public final class PackActivationCoordinator implements AutoCloseable {
         var candidates = batch.candidates();
         var cleanupFailures = batch.cleanupFailures();
         ScriptEventBridge.ListenerBatch listenerBatch = null;
-        var phase = com.tkisor.nekojs.core.lifecycle.ReloadPhase.DOMAIN_PLAN;
+        var phase = ReloadPhase.DOMAIN_PLAN;
         try {
             assertEpoch(epoch, candidates);
             if (!candidates.isEmpty()) {
-                phase = com.tkisor.nekojs.core.lifecycle.ReloadPhase.DOMAIN_PLAN;
+                phase = ReloadPhase.DOMAIN_PLAN;
                 CandidateDomainCollector.Handle merged = mergedHandle(type, candidates);
                 for (var domain : domains) domain.collect(merged);
             }
             List<GenerationGlobals> globals = candidates.stream().map(ScriptManager.PreparedPack::globals).toList();
-            phase = com.tkisor.nekojs.core.lifecycle.ReloadPhase.STATE_PLAN;
+            phase = ReloadPhase.STATE_PLAN;
             GenerationGlobals.preflightBatch(globals);
             assertEpoch(epoch, candidates);
             Set<Context> old = new LinkedHashSet<>();
@@ -369,10 +381,10 @@ public final class PackActivationCoordinator implements AutoCloseable {
                 }
             }
             List<EventBusJS.PendingListener> pending = candidates.stream().flatMap(candidate -> candidate.listeners().stream()).toList();
-            phase = com.tkisor.nekojs.core.lifecycle.ReloadPhase.EVENT_PLAN;
+            phase = ReloadPhase.EVENT_PLAN;
             listenerBatch = events.preparePackListeners(type, pending, old);
             for (var candidate : candidates) candidate.publishMetadata();
-            phase = com.tkisor.nekojs.core.lifecycle.ReloadPhase.COMMIT;
+            phase = ReloadPhase.COMMIT;
             synchronized (commitLock) {
                 assertEpoch(epoch, candidates);
                 GenerationGlobals.publishBatch(globals);
@@ -415,11 +427,11 @@ public final class PackActivationCoordinator implements AutoCloseable {
     }
 
     private Result failed(ScriptType type, TypeState state, Map<String, String> affected,
-            List<String> cleanupFailures, com.tkisor.nekojs.core.lifecycle.ReloadPhase phase, Throwable failure) {
-        String domain = failure instanceof com.tkisor.nekojs.core.state.GlobalStateException stateFailure
+            List<String> cleanupFailures, ReloadPhase phase, Throwable failure) {
+        String domain = failure instanceof GlobalStateException stateFailure
                 ? stateFailure.domain() + ": " : "";
-        var report = failure instanceof com.tkisor.nekojs.core.lifecycle.NekoReloadException reloadFailure ? reloadFailure.report()
-                : new com.tkisor.nekojs.core.lifecycle.ReloadFailureReport(type, nextActivation, phase, null,
+        var report = failure instanceof NekoReloadException reloadFailure ? reloadFailure.report()
+                : new ReloadFailureReport(type, nextActivation, phase, null,
                         "PackActivation[" + type.name + "]", domain.isEmpty() ? "package-activation" : domain.substring(0, domain.length() - 2), failure);
         return new Result(type, false, affected, state.waiting, domain + failure, report, cleanupFailures);
     }
@@ -428,7 +440,7 @@ public final class PackActivationCoordinator implements AutoCloseable {
         try { resource.close(); }
         catch (Throwable failure) {
             failures.add(failure.toString());
-            com.tkisor.nekojs.NekoJS.LOGGER.error("[NEKO-1017] Package resource release failed; remaining resources continue closing", failure);
+            NekoJS.LOGGER.error("[NEKO-1017] Package resource release failed; remaining resources continue closing", failure);
         }
     }
 
@@ -460,7 +472,7 @@ public final class PackActivationCoordinator implements AutoCloseable {
                 return List.copyOf(listeners);
             }
             public void execute(EventBusJS.PendingListener listener, Object event) { listener.executeForCollection(event); }
-            public void registerPlan(com.tkisor.nekojs.core.state.CandidateStatePlan plan) { candidates.getFirst().globals().addPlan(plan); }
+            public void registerPlan(CandidateStatePlan plan) { candidates.getFirst().globals().addPlan(plan); }
         };
     }
 
@@ -479,7 +491,7 @@ public final class PackActivationCoordinator implements AutoCloseable {
         return state == null ? List.of() : state.active.values().stream().flatMap(unit -> unit.manager().packRuntimeView().entries().stream()).toList();
     }
 
-    public synchronized List<com.tkisor.nekojs.core.error.ScriptError> errors() {
+    public synchronized List<ScriptError> errors() {
         return types.values().stream().flatMap(state -> state.active.values().stream())
                 .flatMap(unit -> unit.manager().packErrors().stream()).toList();
     }
@@ -566,13 +578,13 @@ public final class PackActivationCoordinator implements AutoCloseable {
                 catch (Throwable failure) {
                     if (closing) return;
                     failures.add(failure.toString());
-                    com.tkisor.nekojs.NekoJS.LOGGER.error(
+                    NekoJS.LOGGER.error(
                             "[NEKO-1017] Package contribution reconciliation failed; withdrawing the domain until explicit reload: domain={}",
                             collector.domain(), failure);
                     try { publishReconciledDomain(type, collector, List.of()); }
                     catch (Throwable cleanup) {
                         failures.add(cleanup.toString());
-                        com.tkisor.nekojs.NekoJS.LOGGER.error(
+                        NekoJS.LOGGER.error(
                                 "[NEKO-1017] Package domain withdrawal failed; domain resources require recovery: domain={}", collector.domain(), cleanup);
                     }
                 }
@@ -589,8 +601,8 @@ public final class PackActivationCoordinator implements AutoCloseable {
 
     private void publishReconciledDomain(ScriptType type, CandidateDomainCollector collector, List<ScriptManager> managers) {
         long epoch = sourceEpoch.get();
-        List<com.tkisor.nekojs.core.state.CandidateStatePlan> plans = new ArrayList<>();
-        List<Context> contexts = managers.stream().map(ScriptManager::activeContextForPackOwner).filter(java.util.Objects::nonNull).toList();
+        List<CandidateStatePlan> plans = new ArrayList<>();
+        List<Context> contexts = managers.stream().map(ScriptManager::activeContextForPackOwner).filter(Objects::nonNull).toList();
         CandidateDomainCollector.Handle handle = new CandidateDomainCollector.Handle() {
             public Context candidateContext() { return contexts.isEmpty() ? null : contexts.getFirst(); }
             public List<Context> candidateContexts() { return contexts; }
@@ -608,7 +620,7 @@ public final class PackActivationCoordinator implements AutoCloseable {
                     listener.executeForCollection(event);
                 }
             }
-            public void registerPlan(com.tkisor.nekojs.core.state.CandidateStatePlan plan) { plans.add(plan); }
+            public void registerPlan(CandidateStatePlan plan) { plans.add(plan); }
         };
         try {
             collector.reconcileAfterRemoval(handle);

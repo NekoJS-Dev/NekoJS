@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.js.DelegatingBinding;
 
 /**
  * Aggregates script-facing API metadata from a {@link IPluginRuntime} and platform providers into a {@link NekoScriptCatalogSnapshot}.
@@ -162,7 +163,7 @@ public final class NekoScriptCatalog {
             BindingCatalogEntry entry = BindingCatalogEntry.of(binding.name(), scriptType, binding.valueType(), binding.value() instanceof Class<?>);
             // DelegatingBinding proxy: valueType is the helper, but at runtime the proxy also delegates to
             // the static members of targetClass, so the probe merges those into the .d.ts as well.
-            if (binding.value() instanceof com.tkisor.nekojs.js.DelegatingBinding del) {
+            if (binding.value() instanceof DelegatingBinding del) {
                 entry = entry.withExtraDocTypes(List.of(del.targetClass()));
             }
             for (TypeDocCatalogEntry doc : docs) {

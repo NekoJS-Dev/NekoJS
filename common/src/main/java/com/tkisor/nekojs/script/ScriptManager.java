@@ -45,6 +45,28 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.tkisor.nekojs.api.annotation.CalledByDynamicCode;
+import com.tkisor.nekojs.api.data.Binding;
+import com.tkisor.nekojs.api.data.ScriptId;
+import com.tkisor.nekojs.core.pack.PackExecutionPlan;
+import com.tkisor.nekojs.core.pack.PackRuntimeView;
+import com.tkisor.nekojs.core.pack.PackScriptView;
+import com.tkisor.nekojs.core.pack.ScriptPack;
+import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
+import com.tkisor.nekojs.core.pack.ScriptPackScope;
+import com.tkisor.nekojs.core.state.CandidateStatePlan;
+import com.tkisor.nekojs.core.state.GenerationGlobals;
+import com.tkisor.nekojs.core.state.GlobalStateException;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * Core lifecycle scheduler for the NekoJS script engine.
@@ -159,7 +181,7 @@ public final class ScriptManager implements AutoCloseable {
     private final ScriptExecutor scriptExecutor;
     private final ScriptEnvironmentFactory environmentFactory;
     /** Candidate domain collector owned by the root (consumed in the TICKET 39 DOMAIN_PLAN phase; shared by reference with the root). */
-    private final List<com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector> domainCollectors;
+    private final List<CandidateDomainCollector> domainCollectors;
     /**
      * Prepared module cache, injected explicitly: production passes the root-owned instance through
      * {@code NekoRuntimeRoot}, which owns the module session lifetime. The other constructor creates its
@@ -183,7 +205,7 @@ public final class ScriptManager implements AutoCloseable {
      */
     private record RuntimeEnvironment(Context context, NekoNodeRuntime nodeRuntime,
                                       LoggerStream outStream, LoggerStream errStream,
-                                      com.tkisor.nekojs.core.state.GenerationGlobals globals,
+                                      GenerationGlobals globals,
                                       NekoModulePipelineCache moduleSession) {
         static final RuntimeEnvironment EMPTY = new RuntimeEnvironment(null, null, null, null, null, null);
 
@@ -194,30 +216,30 @@ public final class ScriptManager implements AutoCloseable {
 
     private volatile RuntimeEnvironment runtime = RuntimeEnvironment.EMPTY;
     private List<ScriptContainer> scripts;
-    private volatile java.util.Map<String, Path> mixinCandidateSources = java.util.Map.of();
-    private final java.util.Map<String, com.tkisor.nekojs.core.pack.PackScriptView> executionEntries =
-            new java.util.LinkedHashMap<>();
+    private volatile Map<String, Path> mixinCandidateSources = Map.of();
+    private final Map<String, PackScriptView> executionEntries =
+            new LinkedHashMap<>();
 
     /** Reads completed active entry outcomes without entering a Context or rescanning sources. */
-    public synchronized com.tkisor.nekojs.core.pack.PackRuntimeView packRuntimeView() {
-        return new com.tkisor.nekojs.core.pack.PackRuntimeView(scriptType, generation,
+    public synchronized PackRuntimeView packRuntimeView() {
+        return new PackRuntimeView(scriptType, generation,
                 isActiveFailed(), List.copyOf(executionEntries.values()));
     }
 
     /** Builds a read-only file plan; preload diagnostics do not replace active errors or outcomes. */
-    public synchronized com.tkisor.nekojs.core.pack.PackExecutionPlan packExecutionPlan() {
-        com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().refreshLocalPacks();
-        List<ScriptContainer> planned = com.tkisor.nekojs.core.ScriptLocator.discover(scriptType, scriptProperties, preparationCache.filePolicy());
+    public synchronized PackExecutionPlan packExecutionPlan() {
+        ScriptPackRegistry.get().refreshLocalPacks();
+        List<ScriptContainer> planned = ScriptLocator.discover(scriptType, scriptProperties, preparationCache.filePolicy());
         for (ScriptContainer script : planned) script.preload();
         var order = ScriptLoadOrderSorter.applyAfterOrder(planned, ScriptContainer::shouldRun);
-        return new com.tkisor.nekojs.core.pack.PackExecutionPlan(scriptType,
-                planned.stream().map(script -> com.tkisor.nekojs.core.pack.PackScriptView.of(script, false)).toList(),
+        return new PackExecutionPlan(scriptType,
+                planned.stream().map(script -> PackScriptView.of(script, false)).toList(),
                 order.hasProblems() ? order.describe() : "",
-                com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().dependencyPlan().blocked());
+                ScriptPackRegistry.get().dependencyPlan().blocked());
     }
 
     private void recordExecution(ScriptContainer script) {
-        var entry = com.tkisor.nekojs.core.pack.PackScriptView.of(script, true);
+        var entry = PackScriptView.of(script, true);
         executionEntries.put(entry.scriptId(), entry);
     }
 
@@ -266,9 +288,9 @@ public final class ScriptManager implements AutoCloseable {
      * holds the instance lock during a reload, and are all activated at the commit point; on failure they
      * are discarded with the candidate.
      */
-    private final List<com.tkisor.nekojs.api.event.EventBusJS.PendingListener> pendingListeners = new ArrayList<>();
-    private final java.util.concurrent.CopyOnWriteArrayList<EventBusJS.PendingListener> activePackListeners =
-            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final List<EventBusJS.PendingListener> pendingListeners = new ArrayList<>();
+    private final CopyOnWriteArrayList<EventBusJS.PendingListener> activePackListeners =
+            new CopyOnWriteArrayList<>();
 
     /** One-shot flag: the non-transactional semantics of a STARTUP reload are warned about only once (one
      * instance per ScriptType). */
@@ -294,7 +316,7 @@ public final class ScriptManager implements AutoCloseable {
      * Constructor that takes the root-owned prepared cache: {@code NekoRuntimeRoot.createScriptManager}
      * passes the same instance the execution side shares (sandbox factory, module host and filesystem).
      */
-    public ScriptManager(ScriptType scriptType, ScriptEventBridge scriptEventBridge, IPluginRuntime pluginRuntime, ScriptPropertyRegistry scriptProperties, ErrorTracker errorTracker, NekoJSPaths paths, SandboxConfig sandboxConfig, ScriptEnvironmentFactory environmentFactory, List<com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector> domainCollectors, NekoModulePipelineCache preparationCache) {
+    public ScriptManager(ScriptType scriptType, ScriptEventBridge scriptEventBridge, IPluginRuntime pluginRuntime, ScriptPropertyRegistry scriptProperties, ErrorTracker errorTracker, NekoJSPaths paths, SandboxConfig sandboxConfig, ScriptEnvironmentFactory environmentFactory, List<CandidateDomainCollector> domainCollectors, NekoModulePipelineCache preparationCache) {
         this.scriptType = scriptType;
         this.scriptEventBridge = scriptEventBridge;
         this.pluginRuntime = pluginRuntime;
@@ -316,10 +338,10 @@ public final class ScriptManager implements AutoCloseable {
 
     private String packInstance;
     private Path packModuleRoot;
-    private volatile java.util.function.BooleanSupplier packActivationAllowed = () -> true;
-    private java.util.function.Supplier<List<ScriptContainer>> packDiscovery;
+    private volatile BooleanSupplier packActivationAllowed = () -> true;
+    private Supplier<List<ScriptContainer>> packDiscovery;
 
-    public java.util.Collection<ScriptError> packErrors() { return errorTracker.getAllErrors(); }
+    public Collection<ScriptError> packErrors() { return errorTracker.getAllErrors(); }
     public Context activeContextForPackOwner() { return runtime.context(); }
     public List<EventBusJS.PendingListener> activeListenersForPackOwner() { return List.copyOf(activePackListeners); }
     public void restrictPackModules(Path root) { packModuleRoot = root; }
@@ -333,15 +355,15 @@ public final class ScriptManager implements AutoCloseable {
 
     /** Root configures a partition before its first evaluation. */
     public void configurePackPartition(String instance,
-            java.util.function.Supplier<List<ScriptContainer>> discovery) {
+            Supplier<List<ScriptContainer>> discovery) {
         if (!runtime.isEmpty()) throw new IllegalStateException("[NEKO-1017] Cannot repartition an active script manager");
         packInstance = instance;
-        packDiscovery = java.util.Objects.requireNonNull(discovery);
+        packDiscovery = Objects.requireNonNull(discovery);
     }
 
     /** A prepared unit stays inert until its root publishes the entire batch. */
     public synchronized PreparedPack preparePackCandidate(List<ScriptContainer> entries,
-            java.util.function.Consumer<Context> initialize) {
+            Consumer<Context> initialize) {
         entries = new ArrayList<>(entries);
         var decision = lifecycleGate.tryEnter(ScriptLifecycleGate.Operation.RELOAD);
         if (decision != ScriptLifecycleGate.Decision.EXECUTED) throw reloadRejected(decision, "pack-prepare");
@@ -370,11 +392,11 @@ public final class ScriptManager implements AutoCloseable {
         private final RuntimeEnvironment previous;
         private final List<ScriptContainer> entries;
         private ScriptBindingSchema.Snapshot previousSchema;
-        private java.util.Map<com.tkisor.nekojs.api.data.ScriptId, ScriptError> previousErrors;
+        private Map<ScriptId, ScriptError> previousErrors;
         private boolean metadataPublished;
         private boolean committed;
         private boolean finished;
-        private java.util.function.BooleanSupplier activationAllowed = () -> true;
+        private BooleanSupplier activationAllowed = () -> true;
 
         private PreparedPack(RuntimeEnvironment candidate, RuntimeEnvironment previous, List<ScriptContainer> entries) {
             this.candidate = candidate;
@@ -384,10 +406,10 @@ public final class ScriptManager implements AutoCloseable {
 
         public Context context() { return candidate.context(); }
         public Context previousContext() { return previous.context(); }
-        public com.tkisor.nekojs.core.state.GenerationGlobals globals() { return candidate.globals(); }
-        public List<com.tkisor.nekojs.api.event.EventBusJS.PendingListener> listeners() { return List.copyOf(pendingListeners); }
+        public GenerationGlobals globals() { return candidate.globals(); }
+        public List<EventBusJS.PendingListener> listeners() { return List.copyOf(pendingListeners); }
         public CandidateDomainCollector.Handle collectionHandle() { return new CandidateCollectionHandleImpl(context()); }
-        public void activationGuard(java.util.function.BooleanSupplier guard) { activationAllowed = java.util.Objects.requireNonNull(guard); }
+        public void activationGuard(BooleanSupplier guard) { activationAllowed = Objects.requireNonNull(guard); }
 
         public void assertCanCommit() {
             if (lifecycleGate.isCloseRequested() || lifecycleGate.isClosed() || candidateKilled) {
@@ -399,7 +421,7 @@ public final class ScriptManager implements AutoCloseable {
         public void publishMetadata() {
             assertCanCommit();
             previousSchema = candidate.moduleSession().snapshotBindingSchema(scriptType);
-            previousErrors = defaultErrorTracker() == null ? java.util.Map.of() : defaultErrorTracker().snapshotType(scriptType);
+            previousErrors = defaultErrorTracker() == null ? Map.of() : defaultErrorTracker().snapshotType(scriptType);
             metadataPublished = true;
             environmentFactory.publishEnvironmentBindings(context(), candidate.moduleSession());
             if (defaultErrorTracker() != null) defaultErrorTracker().publishCandidateErrors(scriptType, context());
@@ -415,7 +437,7 @@ public final class ScriptManager implements AutoCloseable {
             generation++;
             executionEntries.clear();
             for (var script : entries) {
-                var view = com.tkisor.nekojs.core.pack.PackScriptView.of(script, true);
+                var view = PackScriptView.of(script, true);
                 executionEntries.put(view.scriptId(), view);
             }
             candidateContext = null;
@@ -461,7 +483,7 @@ public final class ScriptManager implements AutoCloseable {
      * which holds the instance lock, so there are no concurrent writes. The full owner-thread queue and
      * reentrant scheduling are handled elsewhere.
      */
-    public static boolean collectPendingListener(Context context, com.tkisor.nekojs.api.event.EventBusJS.PendingListener pending) {
+    public static boolean collectPendingListener(Context context, EventBusJS.PendingListener pending) {
         if (context == null || pending == null) return false;
         ScriptManager manager = CONTEXT_TO_MANAGER.get(context);
         if (manager == null) return false;
@@ -509,7 +531,7 @@ public final class ScriptManager implements AutoCloseable {
      * semantics never reach the global owner.
      */
     public static boolean registerCandidatePlan(Context context,
-            com.tkisor.nekojs.core.state.CandidateStatePlan plan) {
+            CandidateStatePlan plan) {
         if (context == null || plan == null) return false;
         ScriptManager manager = CONTEXT_TO_MANAGER.get(context);
         if (manager == null) return false;
@@ -534,7 +556,7 @@ public final class ScriptManager implements AutoCloseable {
      * creation explicitly instead of attaching to any global registry.
      */
     public static UiRootBinding registerUiRoot(Context context,
-            com.tkisor.nekojs.core.state.GenerationGlobals.UiRoot root) {
+            GenerationGlobals.UiRoot root) {
         if (context == null || root == null) return null;
         ScriptManager manager = CONTEXT_TO_MANAGER.get(context);
         if (manager == null) return null;
@@ -555,7 +577,7 @@ public final class ScriptManager implements AutoCloseable {
 
     /** Generation binding result for a UI root: when the root attaches to a candidate, the number is the
      * next generation, still in flight. */
-    public record UiRootBinding(com.tkisor.nekojs.core.state.GenerationGlobals globals,
+    public record UiRootBinding(GenerationGlobals globals,
                                 boolean candidate, long generation) {}
 
     // ---- Candidate collection handles: built by the DOMAIN_PLAN stage, alive only inside the collect
@@ -588,8 +610,8 @@ public final class ScriptManager implements AutoCloseable {
         }
 
         @Override
-        public List<com.tkisor.nekojs.api.event.EventBusJS.PendingListener> listenersOf(
-                com.tkisor.nekojs.api.event.EventBusJS<?, ?> bus) {
+        public List<EventBusJS.PendingListener> listenersOf(
+                EventBusJS<?, ?> bus) {
             if (bus.canDispatch()) {
                 // A key-dispatched bus needs a key to decide its delivery subset, and collection dispatch has no
                 // key context. Reject it explicitly instead of silently degrading to a full dispatch that
@@ -597,8 +619,8 @@ public final class ScriptManager implements AutoCloseable {
                 throw new UnsupportedOperationException(
                         "domain collection dispatch does not support key-dispatched buses: " + bus);
             }
-            List<com.tkisor.nekojs.api.event.EventBusJS.PendingListener> ofBus = new ArrayList<>();
-            for (com.tkisor.nekojs.api.event.EventBusJS.PendingListener pending : pendingListeners) {
+            List<EventBusJS.PendingListener> ofBus = new ArrayList<>();
+            for (EventBusJS.PendingListener pending : pendingListeners) {
                 if (pending.owner() == bus) {
                     ofBus.add(pending);
                 }
@@ -610,12 +632,12 @@ public final class ScriptManager implements AutoCloseable {
         }
 
         @Override
-        public void execute(com.tkisor.nekojs.api.event.EventBusJS.PendingListener listener, Object event) {
+        public void execute(EventBusJS.PendingListener listener, Object event) {
             listener.executeForCollection(event);
         }
 
         @Override
-        public void registerPlan(com.tkisor.nekojs.core.state.CandidateStatePlan plan) {
+        public void registerPlan(CandidateStatePlan plan) {
             if (!registerCandidatePlan(candidate, plan)) {
                 throw new IllegalStateException("candidate plan registration failed for " + plan.domain()
                         + ": source context is not the candidate being built");
@@ -752,7 +774,7 @@ public final class ScriptManager implements AutoCloseable {
                     preparationCache.activeBindingSchemaView(scriptType));
             ScriptEnvironmentFactory.Environment env;
             RuntimeEnvironment created = null;
-            com.tkisor.nekojs.core.state.GenerationGlobals generation =
+            GenerationGlobals generation =
                     environmentFactory.newGeneration(scriptType, false);
             try {
                 env = environmentFactory.createContext(scriptType, generation, moduleSession);
@@ -799,7 +821,7 @@ public final class ScriptManager implements AutoCloseable {
     public void discoverScripts() {
         List<ScriptContainer> discovered = discoverWithPacks();
         this.scripts = discovered;
-        com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).info("发现了 {} 个 {} 脚本 — scripts discovered", discovered.size(), scriptType.name());
+        ScriptTypeEnv.logger(scriptType).info("发现了 {} 个 {} 脚本 — scripts discovered", discovered.size(), scriptType.name());
     }
 
     /**
@@ -807,7 +829,7 @@ public final class ScriptManager implements AutoCloseable {
      */
     private List<ScriptContainer> discoverWithPacks() {
         if (packDiscovery != null) return new ArrayList<>(packDiscovery.get());
-        com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().refreshLocalPacks();
+        ScriptPackRegistry.get().refreshLocalPacks();
         return ScriptLocator.discover(scriptType, scriptProperties, preparationCache.filePolicy());
     }
 
@@ -817,9 +839,9 @@ public final class ScriptManager implements AutoCloseable {
      * its timers. Platform hooks call this on serverStopped and on disconnect. It is not a full
      * reload; the Context and the flat/global pack scripts stay alive.
      */
-    public synchronized void clearWorldPackListeners(List<com.tkisor.nekojs.core.pack.ScriptPack> packs) {
-        for (com.tkisor.nekojs.core.pack.ScriptPack pack : packs) {
-            if (pack.scope() != com.tkisor.nekojs.core.pack.ScriptPackScope.WORLD) continue;
+    public synchronized void clearWorldPackListeners(List<ScriptPack> packs) {
+        for (ScriptPack pack : packs) {
+            if (pack.scope() != ScriptPackScope.WORLD) continue;
             String prefix = pack.scriptIdPrefix(scriptType);
             scriptEventBridge.clearListenersByPrefix(scriptType, prefix);
             NekoNodeRuntime nodeRuntime = this.runtime.nodeRuntime();
@@ -918,7 +940,7 @@ public final class ScriptManager implements AutoCloseable {
 
     private boolean prepareScriptsForLoad(List<ScriptContainer> scriptsToLoad, Context context) {
         if (scriptsToLoad == null || scriptsToLoad.isEmpty()) {
-            com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).info("没有需要加载的 {} 脚本 — no scripts to load", scriptType.name());
+            ScriptTypeEnv.logger(scriptType).info("没有需要加载的 {} 脚本 — no scripts to load", scriptType.name());
             return false;
         }
         for (var script : scriptsToLoad) {
@@ -928,7 +950,7 @@ public final class ScriptManager implements AutoCloseable {
         ScriptLoadOrderSorter.Result orderResult =
                 ScriptLoadOrderSorter.applyAfterOrder(scriptsToLoad, ScriptContainer::shouldRun);
         if (orderResult.hasProblems()) {
-            com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).warn("[NEKO-1004] {} 脚本 after 依赖排序存在问题：{} — problem in after dependency order", scriptType.name(), orderResult.describe());
+            ScriptTypeEnv.logger(scriptType).warn("[NEKO-1004] {} 脚本 after 依赖排序存在问题：{} — problem in after dependency order", scriptType.name(), orderResult.describe());
         }
         return true;
     }
@@ -947,7 +969,7 @@ public final class ScriptManager implements AutoCloseable {
     private void reportPreloadFailure(ScriptContainer script, Context context) {
         if (script.disabled && script.lastError != null) {
             errorTracker.record(context, script, script.lastError);
-            com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).error("[NEKO-1005] 无法读取脚本 {}，已跳过：{} — script unreadable, skipped", script.path, script.lastError.toString());
+            ScriptTypeEnv.logger(scriptType).error("[NEKO-1005] 无法读取脚本 {}，已跳过：{} — script unreadable, skipped", script.path, script.lastError.toString());
         }
     }
 
@@ -974,11 +996,11 @@ public final class ScriptManager implements AutoCloseable {
             ReloadProgressTracker.begin(scriptType.name, scriptType == ScriptType.STARTUP ? 3 : 5);
             boolean progressSuccess = false;
             try {
-                com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).info("正在重载 {} 脚本... — reloading scripts", scriptType.name());
+                ScriptTypeEnv.logger(scriptType).info("正在重载 {} 脚本... — reloading scripts", scriptType.name());
                 if (scriptType == ScriptType.STARTUP) {
                     if (!warnedStartupReloadNonTransactional) {
                         warnedStartupReloadNonTransactional = true;
-                        com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).warn(
+                        ScriptTypeEnv.logger(scriptType).warn(
                                 "[NEKO-1006] {} 脚本重载为非事务式语义（STARTUP 涉及物品/方块/实体等不可逆注册，无法安全回滚）；"
                                         + "若重载期间脚本出错，已注册内容不会回退 — startup reload is not transactional",
                                 scriptType.name());
@@ -995,7 +1017,7 @@ public final class ScriptManager implements AutoCloseable {
                     reloadScriptsTransactional();
                 }
                 progressSuccess = true;
-                com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).info("{} 脚本重载完毕 — script reload finished", scriptType.name());
+                ScriptTypeEnv.logger(scriptType).info("{} 脚本重载完毕 — script reload finished", scriptType.name());
             } finally {
                 ReloadProgressTracker.finish(scriptType.name, progressSuccess);
             }
@@ -1040,7 +1062,7 @@ public final class ScriptManager implements AutoCloseable {
             ReloadProgressTracker.begin(scriptType.name, 7);
             boolean progressSuccess = false;
             try {
-                com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).info("正在重载 {} 脚本... — reloading scripts", scriptType.name());
+                ScriptTypeEnv.logger(scriptType).info("正在重载 {} 脚本... — reloading scripts", scriptType.name());
                 long candidateGeneration = this.generation + 1;
                 RuntimeEnvironment oldEnvironment = this.runtime;
                 RuntimeEnvironment candidateEnvironment = null;
@@ -1072,7 +1094,7 @@ public final class ScriptManager implements AutoCloseable {
                     List<ScriptContainer> candidateScripts;
                     try {
                         candidateScripts = discoverWithPacks();
-                        com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).info("发现了 {} 个 {} 脚本 — scripts discovered", candidateScripts.size(), scriptType.name());
+                        ScriptTypeEnv.logger(scriptType).info("发现了 {} 个 {} 脚本 — scripts discovered", candidateScripts.size(), scriptType.name());
                         ReloadProgressTracker.step(scriptType.name, "discovered " + candidateScripts.size() + " scripts");
 
                         this.candidateKilled = false;
@@ -1143,7 +1165,7 @@ public final class ScriptManager implements AutoCloseable {
                     // from a collector or from a listener callback propagates from here, fails the
                     // candidate and keeps the old active; collection order is collector
                     // registration order.
-                    for (com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector collector : List.copyOf(domainCollectors)) {
+                    for (CandidateDomainCollector collector : List.copyOf(domainCollectors)) {
                         if (collector.scriptType() != scriptType) continue;
                         try {
                             collector.collect(new CandidateCollectionHandleImpl(candidateEnvironment.context()));
@@ -1170,7 +1192,7 @@ public final class ScriptManager implements AutoCloseable {
                     // work.
                     try {
                         candidateEnvironment.globals().preflightJoint();
-                    } catch (com.tkisor.nekojs.core.state.GlobalStateException e) {
+                    } catch (GlobalStateException e) {
                         throw reloadFailure(candidateGeneration, ReloadPhase.STATE_PLAN, null, e.domain(), e);
                     } catch (Throwable t) {
                         throw reloadFailure(candidateGeneration, ReloadPhase.STATE_PLAN, null,
@@ -1194,11 +1216,11 @@ public final class ScriptManager implements AutoCloseable {
                     commitGeneration(candidateGeneration, candidateEnvironment, candidateScripts, oldEnvironment);
                     ReloadProgressTracker.step(scriptType.name, "committed");
                     progressSuccess = true;
-                    com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).info("{} 脚本重载完毕 — script reload finished", scriptType.name());
+                    ScriptTypeEnv.logger(scriptType).info("{} 脚本重载完毕 — script reload finished", scriptType.name());
                 } catch (NekoReloadException f) {
                     try { discardCandidate(candidateEnvironment); }
                     catch (Throwable cleanup) { f.addSuppressed(cleanup); }
-                    com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).error("[NEKO-1008] {} 脚本事务重载失败，候选 generation 已关闭，active 环境保持不变 — transactional script reload failed",
+                    ScriptTypeEnv.logger(scriptType).error("[NEKO-1008] {} 脚本事务重载失败，候选 generation 已关闭，active 环境保持不变 — transactional script reload failed",
                             scriptType.name(), f);
                     throw f;
                 }
@@ -1216,7 +1238,7 @@ public final class ScriptManager implements AutoCloseable {
          * separately so the stage split stays as it is.
          */
         private RuntimeEnvironment createCandidateEnvironment (long candidateGeneration) {
-            com.tkisor.nekojs.core.state.GenerationGlobals candidateGlobals =
+            GenerationGlobals candidateGlobals =
                     packInstance == null ? environmentFactory.newGeneration(scriptType, true)
                             : environmentFactory.globalStores().newPackGeneration(scriptType, packInstance, true);
             NekoModulePipelineCache moduleSession = preparationCache.openSession(scriptType, ScriptBindingSchema.emptyView());
@@ -1290,15 +1312,15 @@ public final class ScriptManager implements AutoCloseable {
         private void commitGeneration (long candidateGeneration, RuntimeEnvironment candidateEnvironment,
                 List<ScriptContainer> candidateScripts, RuntimeEnvironment oldEnvironment) {
             var candidateEntries = candidateScripts.stream()
-                    .map(script -> com.tkisor.nekojs.core.pack.PackScriptView.of(script, true)).toList();
+                    .map(script -> PackScriptView.of(script, true)).toList();
             DefaultErrorTracker defaultTracker = defaultErrorTracker();
             ScriptBindingSchema.Snapshot oldSchema =
                     candidateEnvironment.moduleSession().snapshotBindingSchema(scriptType);
-            java.util.Map<com.tkisor.nekojs.api.data.ScriptId, ScriptError> oldErrors =
-                    defaultTracker == null ? java.util.Map.of() : defaultTracker.snapshotType(scriptType);
-            List<com.tkisor.nekojs.api.event.EventBusJS.PendingListener> activation =
+            Map<ScriptId, ScriptError> oldErrors =
+                    defaultTracker == null ? Map.of() : defaultTracker.snapshotType(scriptType);
+            List<EventBusJS.PendingListener> activation =
                     List.copyOf(this.pendingListeners);
-            com.tkisor.nekojs.core.ScriptEventBridge.ListenerBatch listenerBatch = null;
+            ScriptEventBridge.ListenerBatch listenerBatch = null;
             try {
                 environmentFactory.publishEnvironmentBindings(
                         candidateEnvironment.context(), candidateEnvironment.moduleSession());
@@ -1312,7 +1334,7 @@ public final class ScriptManager implements AutoCloseable {
                 listenerBatch = scriptEventBridge.prepareCandidateListeners(scriptType, activation);
                 try {
                     candidateEnvironment.globals().publishJoint();
-                } catch (com.tkisor.nekojs.core.state.GlobalStateException e) {
+                } catch (GlobalStateException e) {
                     throw reloadFailure(candidateGeneration, ReloadPhase.STATE_PLAN, null, e.domain(), e);
                 } catch (Throwable stateFailure) {
                         throw reloadFailure(candidateGeneration, ReloadPhase.STATE_PLAN, null,
@@ -1411,7 +1433,7 @@ public final class ScriptManager implements AutoCloseable {
          * is recorded and used as the source location of the failure result.
          */
         private void loadCandidateScripts (List<ScriptContainer> scriptsToLoad, Context context, NekoNodeRuntime nodeRuntime) {
-            mixinCandidateSources = scriptsToLoad.stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
+            mixinCandidateSources = scriptsToLoad.stream().collect(Collectors.toUnmodifiableMap(
                     script -> String.valueOf(script.id), script -> script.path));
             if (!prepareScriptsForLoad(scriptsToLoad, context)) {
                 return;
@@ -1548,7 +1570,7 @@ public final class ScriptManager implements AutoCloseable {
                     throw new IOException("No loaded STARTUP entry matches " + displayScriptPath(target)
                             + ". Reload the whole STARTUP environment first if this file has not been loaded yet.");
                 }
-                com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).info("正在重载 STARTUP 脚本文件 {}：STARTUP 注册不可逆，退化为完整 STARTUP 重载 — startup file reload falls back to full reload", displayScriptPath(target));
+                ScriptTypeEnv.logger(scriptType).info("正在重载 STARTUP 脚本文件 {}：STARTUP 注册不可逆，退化为完整 STARTUP 重载 — startup file reload falls back to full reload", displayScriptPath(target));
                 // Already inside the RELOAD gate: run the body directly instead of passing the
                 // gate again, since a nested RELOAD would be rejected.
                 doReloadScripts();
@@ -1562,7 +1584,7 @@ public final class ScriptManager implements AutoCloseable {
             if (targets.isEmpty()) {
                 throw new IOException("No loaded entry depends on " + displayScriptPath(target) + ". Reload the whole " + scriptType.name() + " environment first if this dependency has not been loaded yet.");
             }
-            com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).info("正在重载 {} 脚本文件 {}，受影响入口 {} 个... — reloading one script file", scriptType.name(), displayScriptPath(target), targets.size());
+            ScriptTypeEnv.logger(scriptType).info("正在重载 {} 脚本文件 {}，受影响入口 {} 个... — reloading one script file", scriptType.name(), displayScriptPath(target), targets.size());
 
             currentModuleSession().invalidate(target);
             Context ctx = getOrCreateContext();
@@ -1600,7 +1622,7 @@ public final class ScriptManager implements AutoCloseable {
                 }
             }
 
-            com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).info("{} 脚本文件 {} 重载完毕 — script file reload finished", scriptType.name(), displayScriptPath(target));
+            ScriptTypeEnv.logger(scriptType).info("{} 脚本文件 {} 重载完毕 — script file reload finished", scriptType.name(), displayScriptPath(target));
             return targets;
         }
 
@@ -1778,14 +1800,14 @@ public final class ScriptManager implements AutoCloseable {
         }
 
         private void doRunTestScripts () {
-            com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).info("正在运行 TEST 脚本... — running test scripts");
+            ScriptTypeEnv.logger(scriptType).info("正在运行 TEST 脚本... — running test scripts");
 
             // TEST also goes through the transactional reload: on failure it keeps the previous
             // TEST Context instead of destroying it and then trying to load.
             reloadScriptsTransactional();
             flushTestTimers();
 
-            com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).info("TEST 脚本运行完毕 — test scripts finished");
+            ScriptTypeEnv.logger(scriptType).info("TEST 脚本运行完毕 — test scripts finished");
         }
 
         private void flushTestTimers () {
@@ -1853,7 +1875,7 @@ public final class ScriptManager implements AutoCloseable {
 
         private void closeBindings() {
             if (packInstance != null) return;
-            java.util.Set<com.tkisor.nekojs.api.data.Binding> bindings = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            Set<Binding> bindings = Collections.newSetFromMap(new IdentityHashMap<>());
             bindings.addAll(pluginRuntime.bindings(scriptType).values());
             pluginRuntime.moduleBindings(scriptType).forEach(export -> bindings.add(export.binding()));
             releaseAll(bindings.stream().<Runnable>map(binding -> () -> binding.close(scriptType)).toArray(Runnable[]::new));
@@ -1864,7 +1886,7 @@ public final class ScriptManager implements AutoCloseable {
             for (Runnable release : releases) {
                 try { release.run(); }
                 catch (Throwable failure) {
-                    com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).error(
+                    ScriptTypeEnv.logger(scriptType).error(
                             "[NEKO-1017] Script resource release failed; remaining resources continue closing: type={}", scriptType.name, failure);
                     if (first == null) first = failure;
                     else if (first != failure) first.addSuppressed(failure);
@@ -1906,7 +1928,7 @@ public final class ScriptManager implements AutoCloseable {
                     // already set (the in-flight operation will fail at its cancellation point), so
                     // teardown is not inlined here. The caller can close again once that operation
                     // ends.
-                    com.tkisor.nekojs.script.ScriptTypeEnv.logger(scriptType).warn(
+                    ScriptTypeEnv.logger(scriptType).warn(
                             "{} close deferred: another lifecycle operation is running on this thread; "
                                     + "it will fail at its cancellation point", scriptType.name);
                     return;

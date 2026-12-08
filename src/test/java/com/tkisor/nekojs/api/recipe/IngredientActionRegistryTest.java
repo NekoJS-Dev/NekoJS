@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -38,8 +39,8 @@ class IngredientActionRegistryTest {
     static void requireVanillaRegistries() {
         // In 26.x, Item construction and ItemStack components both reach
         // DataComponents -> BuiltInRegistries; plain JUnit skips them, see VanillaRegistryProbe.
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                com.tkisor.nekojs.testfixture.VanillaRegistryProbe.available(),
+        Assumptions.assumeTrue(
+                VanillaRegistryProbe.available(),
                 "item stack components need vanilla registries (no FML loader in bare JUnit)");
     }
 
@@ -104,7 +105,7 @@ class IngredientActionRegistryTest {
 
     @Test
     void keepActionReturnsFreshCopyAndUnmatchedSlotsKeepVanillaRemainder() {
-        Assumptions.assumeTrue(com.tkisor.nekojs.testfixture.VanillaRegistryProbe.available(),
+        Assumptions.assumeTrue(VanillaRegistryProbe.available(),
                 "water bucket remainder needs vanilla registries (no FML loader in bare JUnit)");
         // A water bucket has a vanilla remainder, the empty bucket: unmatched slots must keep that
         // behavior.

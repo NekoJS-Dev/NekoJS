@@ -24,6 +24,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
+import java.io.InputStream;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.security.MessageDigest;
+import java.util.Locale;
+import java.util.function.Predicate;
 
 /**
  * One non-assets data generation batch: collect candidates, validate them, publish atomically.
@@ -74,7 +79,7 @@ public class DataGenerationBatch {
     private final Map<String, String> writeOwners = new LinkedHashMap<>();
     private final List<String> overwriteTrace = new ArrayList<>();
     /** Test-only fault injection: when set, a publish move whose TARGET matches fails. */
-    private java.util.function.Predicate<Path> moveFailure;
+    private Predicate<Path> moveFailure;
 
     private DataGenerationBatch(Path activeRoot, String stage) {
         this.activeRoot = activeRoot;
@@ -160,7 +165,7 @@ public class DataGenerationBatch {
                 violations.add(relative + ": unreadable (" + e.getMessage() + ")");
                 continue;
             }
-            if (relative.toLowerCase(java.util.Locale.ROOT).endsWith(".json")) {
+            if (relative.toLowerCase(Locale.ROOT).endsWith(".json")) {
                 violations.addAll(strictJsonViolations(relative, content));
             }
         }
@@ -418,7 +423,7 @@ public class DataGenerationBatch {
             Files.writeString(temp, json.toString(), StandardCharsets.UTF_8);
             try {
                 Files.move(temp, manifestFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            } catch (AtomicMoveNotSupportedException e) {
                 Files.move(temp, manifestFile, StandardCopyOption.REPLACE_EXISTING);
             }
         } finally {
@@ -429,8 +434,8 @@ public class DataGenerationBatch {
     /** Hex sha256 of a regular file; {@code null} when unreadable (treated as user-owned). */
     private static String sha256Of(Path file) {
         try {
-            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
-            try (java.io.InputStream in = Files.newInputStream(file)) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (InputStream in = Files.newInputStream(file)) {
                 byte[] buffer = new byte[8192];
                 int read;
                 while ((read = in.read(buffer)) != -1) {
@@ -457,13 +462,13 @@ public class DataGenerationBatch {
         }
         try {
             Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+        } catch (AtomicMoveNotSupportedException e) {
             Files.move(source, target);
         }
     }
 
     /** Test-only fault injection into {@link #moveForPublish} (see field). */
-    void setMoveFailureForTest(java.util.function.Predicate<Path> failWhenTargetMatches) {
+    void setMoveFailureForTest(Predicate<Path> failWhenTargetMatches) {
         this.moveFailure = failWhenTargetMatches;
     }
 

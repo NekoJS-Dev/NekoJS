@@ -33,6 +33,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.tkisor.nekojs.probe.backend.typescript.BindingDeclarationGenerator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -113,7 +114,7 @@ class ProbeEventsSurfaceGoldenTest {
         TypeAliasRegistry aliases = new TypeAliasRegistry();
         String moduleId = "nekojs:event/versioned";
         assertEquals(PROBE_ONLY_MEMBERS, registry.moduleGroups().getFirst().events());
-        String actual = new com.tkisor.nekojs.probe.backend.typescript.BindingDeclarationGenerator().generateModules(
+        String actual = new BindingDeclarationGenerator().generateModules(
                 Map.of(moduleId, List.of()), Map.of(moduleId,
                         new EventDeclarationGenerator(aliases, new AdapterAliasGenerator(aliases))
                                 .generateModuleNamespaces(serverEntries)));

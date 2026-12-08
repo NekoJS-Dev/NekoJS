@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.LinkedHashSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -73,7 +74,7 @@ class PostEffectGenerationInvalidationTest {
     }
 
     private static Set<String> strings(Set<?> ids) {
-        Set<String> out = new java.util.LinkedHashSet<>();
+        Set<String> out = new LinkedHashSet<>();
         for (Object value : ids) {
             out.add(String.valueOf(value));
         }
@@ -138,7 +139,7 @@ class PostEffectGenerationInvalidationTest {
         Set<String> redefined = strings(PostEffectManager.redefinedIds(first, second));
         assertEquals(Set.of("nekojs:b"), removed, "an undeclared id is removed");
         assertEquals(Set.of("nekojs:a"), redefined, "a re-declared id is invalidated, not removed");
-        Set<String> overlap = new java.util.LinkedHashSet<>(removed);
+        Set<String> overlap = new LinkedHashSet<>(removed);
         overlap.retainAll(redefined);
         assertTrue(overlap.isEmpty(), "the removal and invalidation sets must not overlap");
         PostEffectDeclarationHarness.resetDeclarations();

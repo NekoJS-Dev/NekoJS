@@ -8,6 +8,7 @@ import graal.graalvm.polyglot.proxy.ProxyObject;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
+import java.util.LinkedHashMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -37,7 +38,7 @@ class RecordJSTypeAdapterTest {
     static class NonRecord {}
 
     private static Value literal(Context context, Object... kv) {
-        var map = new java.util.LinkedHashMap<String, Object>();
+        var map = new LinkedHashMap<String, Object>();
         for (int i = 0; i < kv.length; i += 2) map.put((String) kv[i], kv[i + 1]);
         return context.asValue(ProxyObject.fromMap(map));
     }

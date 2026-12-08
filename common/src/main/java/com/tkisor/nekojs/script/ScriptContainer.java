@@ -12,6 +12,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import com.tkisor.nekojs.core.pack.ScriptPack;
+import java.util.List;
 
 public final class ScriptContainer {
     public final ScriptId id;
@@ -32,9 +34,9 @@ public final class ScriptContainer {
     /** Manifest version captured at discovery; runtime queries must not read newer metadata. */
     public final String packVersion;
     /** Immutable source snapshot attached by package discovery. */
-    public com.tkisor.nekojs.core.pack.ScriptPack pack;
+    public ScriptPack pack;
     /** Resolved package prerequisites; file priority cannot invert these edges. */
-    public java.util.List<String> packDependencies = java.util.List.of();
+    public List<String> packDependencies = List.of();
 
     public boolean disabled = false;
     public Throwable lastError;

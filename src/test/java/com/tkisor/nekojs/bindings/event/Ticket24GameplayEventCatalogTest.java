@@ -61,6 +61,21 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import com.tkisor.nekojs.TestGameDirs;
+import com.tkisor.nekojs.api.JSTypeAdapter;
+import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
+import com.tkisor.nekojs.api.catalog.RegistryBuilderSurfaceEntry;
+import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
+import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
+import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
+import com.tkisor.nekojs.api.surface.ApiRuntimeView;
+import com.tkisor.nekojs.api.surface.ApiSymbolId;
+import com.tkisor.nekojs.api.surface.EnvironmentKey;
+import com.tkisor.nekojs.platform.IModInfo;
+import com.tkisor.nekojs.platform.IPlatform;
+import com.tkisor.nekojs.platform.Platform;
+import java.nio.file.Path;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -101,22 +116,22 @@ class Ticket24GameplayEventCatalogTest {
         EventGroupRegistry registry = new EventGroupRegistry.Impl().scopedTo("nekojs");
         new NekoJSCorePlugin().registerEvents(registry);
         new NekoJSCorePlugin().registerClientEvents(registry);
-        return registry.view().values().stream().collect(java.util.stream.Collectors.toMap(
-                EventGroup::name, java.util.function.Function.identity()));
+        return registry.view().values().stream().collect(Collectors.toMap(
+                EventGroup::name, Function.identity()));
     }
 
     @BeforeAll
     static void initPlatformStub() {
         try {
-            com.tkisor.nekojs.platform.Platform.init(new com.tkisor.nekojs.platform.IPlatform() {
+            Platform.init(new IPlatform() {
                 @Override public boolean isClient() { return false; }
                 @Override public boolean isDevelopment() { return true; }
                 @Override public String getMcVersion() { return "test"; }
-                @Override public java.nio.file.Path getGameDir() {
-                    return com.tkisor.nekojs.TestGameDirs.unique("nekojs-ticket24-catalog");
+                @Override public Path getGameDir() {
+                    return TestGameDirs.unique("nekojs-ticket24-catalog");
                 }
-                @Override public Map<String, com.tkisor.nekojs.platform.IModInfo> getMods() { return Map.of(); }
-                @Override public com.tkisor.nekojs.platform.IModInfo getInfo(String modID) { return null; }
+                @Override public Map<String, IModInfo> getMods() { return Map.of(); }
+                @Override public IModInfo getInfo(String modID) { return null; }
                 @Override public String getLoaderId() { return "test"; }
                 @Override public String getLoaderVersion() { return "0"; }
             });
@@ -339,21 +354,21 @@ class Ticket24GameplayEventCatalogTest {
 
         @Override public Map<String, Binding> bindings(ScriptType type) { return Map.of(); }
         @Override public Map<String, EventGroup> eventGroups() { return eventGroups; }
-        @Override public List<com.tkisor.nekojs.api.JSTypeAdapter<?>> adapters() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry> typeDocs() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.RegistryBuilderSurfaceEntry> registryBuilderSurfaces() { return List.of(); }
+        @Override public List<JSTypeAdapter<?>> adapters() { return List.of(); }
+        @Override public List<TypeDocCatalogEntry> typeDocs() { return List.of(); }
+        @Override public List<ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
+        @Override public List<RegistryBuilderSurfaceEntry> registryBuilderSurfaces() { return List.of(); }
         @Override public Map<String, String> nodeModules() { return Map.of(); }
-        @Override public Map<String, com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
-        @Override public void beforeRecipeLoading(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
-        @Override public void afterRecipes(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
+        @Override public Map<String, RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
+        @Override public void beforeRecipeLoading(RecipeLifecycleContext context) {}
+        @Override public void afterRecipes(RecipeLifecycleContext context) {}
         @Override public void fireInit() {}
         @Override public void fireInitStartup() {}
         @Override public void fireAfterInit() {}
         @Override public void fireBeforeScriptsLoaded(ScriptType type) {}
         @Override public void fireAfterScriptsLoaded(ScriptType type) {}
-        @Override public com.tkisor.nekojs.api.surface.ApiRuntimeView apiRuntime(com.tkisor.nekojs.api.surface.EnvironmentKey environment) { return null; }
-        @Override public Object managedApiImplementation(com.tkisor.nekojs.api.surface.ApiSymbolId globalId) { return null; }
+        @Override public ApiRuntimeView apiRuntime(EnvironmentKey environment) { return null; }
+        @Override public Object managedApiImplementation(ApiSymbolId globalId) { return null; }
     }
 }
 //?}

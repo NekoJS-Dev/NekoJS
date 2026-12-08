@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import com.google.gson.JsonParser;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.objectweb.asm.Opcodes.*;
@@ -129,7 +130,7 @@ class ProbePublicSurfaceTest {
                         "MixinJS declaration completion unavailable for " + target + ": java.lang.NoClassDefFoundError: ")
                         && warning.replace('/', '.').endsWith(MISSING)), tsWarnings::toString);
             }
-            var dependencies = com.google.gson.JsonParser.parseString(Files.readString(directory.resolve(
+            var dependencies = JsonParser.parseString(Files.readString(directory.resolve(
                     ".neko_probe/typescript/@special/dependencies.json"))).getAsJsonObject();
             assertTrue(dependencies.get("complete").getAsBoolean(), dependencies::toString);
             assertTrue(dependencies.getAsJsonObject("unavailable").isEmpty(), dependencies::toString);

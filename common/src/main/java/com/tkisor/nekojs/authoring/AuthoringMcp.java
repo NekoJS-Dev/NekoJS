@@ -7,6 +7,7 @@ import java.util.*;
 import java.util.function.BiFunction;
 import java.util.function.BiConsumer;
 import java.util.function.Predicate;
+import java.util.ArrayList;
 
 /** Shared MCP dispatch with read-only discovery and optional live controls, scoped to each transport lifecycle. */
 final class AuthoringMcp implements AutoCloseable {
@@ -154,7 +155,7 @@ final class AuthoringMcp implements AutoCloseable {
     }
     private JsonObject tools() {
         JsonArray tools = new JsonArray();
-        List<String> reads = new java.util.ArrayList<>(READ_OPERATIONS);
+        List<String> reads = new ArrayList<>(READ_OPERATIONS);
         LIVE_READ_OPERATIONS.stream().filter(liveQueryAvailability).forEach(reads::add);
         for (String operation : reads) {
             tools.add(AuthoringJson.obj("name", "nekojs_" + operation, "description", description(operation),

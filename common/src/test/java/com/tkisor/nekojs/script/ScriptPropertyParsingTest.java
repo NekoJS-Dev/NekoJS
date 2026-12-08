@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -206,7 +207,7 @@ class ScriptPropertyParsingTest {
                     case "isStopped" -> false;
                     case "hashCode" -> System.identityHashCode(proxy);
                     case "equals" -> proxy == arguments[0];
-                    case "getState" -> java.util.Arrays.stream(method.getReturnType().getEnumConstants())
+                    case "getState" -> Arrays.stream(method.getReturnType().getEnumConstants())
                             .filter(value -> value.toString().equals("STARTED")).findFirst().orElseThrow();
                     default -> null;
                 };

@@ -20,6 +20,16 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.lang.reflect.Modifier;
+import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.core.ScriptFilePolicy;
+import com.tkisor.nekojs.core.compiler.NekoModuleMode;
+import com.tkisor.nekojs.core.module.cjs.CjsModuleRecord;
+import com.tkisor.nekojs.core.module.esm.NekoEsmModuleAst;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -144,19 +154,19 @@ class ModulePipelineIsolationTest {
         List<String> violations = new ArrayList<>();
         for (String className : pureClasses) {
             Class<?> type = Class.forName(className);
-            for (java.lang.reflect.Field field : type.getDeclaredFields()) {
+            for (Field field : type.getDeclaredFields()) {
                 if (!field.isSynthetic() && hits(field.getType(), contextType, hostAccessType)) {
                     violations.add(className + " field " + field.getName() + ": " + field.getType());
                 }
             }
-            for (java.lang.reflect.Constructor<?> ctor : type.getDeclaredConstructors()) {
+            for (Constructor<?> ctor : type.getDeclaredConstructors()) {
                 for (Class<?> parameter : ctor.getParameterTypes()) {
                     if (hits(parameter, contextType, hostAccessType)) {
                         violations.add(className + " ctor param: " + parameter);
                     }
                 }
             }
-            for (java.lang.reflect.Method method : type.getDeclaredMethods()) {
+            for (Method method : type.getDeclaredMethods()) {
                 if (hits(method.getReturnType(), contextType, hostAccessType)) {
                     violations.add(className + "#" + method.getName() + " return: " + method.getReturnType());
                 }
@@ -219,7 +229,7 @@ class ModulePipelineIsolationTest {
                     file + " must not retain a hidden default preparation cache");
         }
 
-        for (java.lang.reflect.Constructor<?> constructor : NekoScriptModuleLoaderHost.class.getDeclaredConstructors()) {
+        for (Constructor<?> constructor : NekoScriptModuleLoaderHost.class.getDeclaredConstructors()) {
             for (Class<?> parameter : constructor.getParameterTypes()) {
                 assertTrue(!parameter.getName().equals("com.tkisor.nekojs.core.fs.NekoJSPaths"),
                         "module loader host must receive pure resolution/cache dependencies, not platform paths");
@@ -237,7 +247,7 @@ class ModulePipelineIsolationTest {
         assertNoConstructorParameterCount(NekoJSFileSystem.class, 2);
         assertNoConstructorParameterCount(NekoJSFileSystem.class, 3);
 
-        for (java.lang.reflect.Method method : NekoNodeModuleInstaller.class.getDeclaredMethods()) {
+        for (Method method : NekoNodeModuleInstaller.class.getDeclaredMethods()) {
             if (method.getName().equals("install")) {
                 assertTrue(method.getParameterCount() == 7,
                         "NekoNodeModuleInstaller.install must receive the explicit cache: " + method);
@@ -248,11 +258,11 @@ class ModulePipelineIsolationTest {
     @Test
     void contextCreationRequiresAnExplicitModuleSession() throws Exception {
         assertThrows(NoSuchMethodException.class,
-                () -> NekoSandboxFactory.class.getDeclaredMethod("build", com.tkisor.nekojs.api.ScriptType.class));
+                () -> NekoSandboxFactory.class.getDeclaredMethod("build", ScriptType.class));
         assertThrows(NoSuchMethodException.class,
-                () -> ScriptEnvironmentFactory.class.getDeclaredMethod("createContext", com.tkisor.nekojs.api.ScriptType.class));
+                () -> ScriptEnvironmentFactory.class.getDeclaredMethod("createContext", ScriptType.class));
         assertThrows(NoSuchMethodException.class,
-                () -> ScriptEnvironmentFactory.class.getDeclaredMethod("create", com.tkisor.nekojs.api.ScriptType.class));
+                () -> ScriptEnvironmentFactory.class.getDeclaredMethod("create", ScriptType.class));
     }
 
     @Test
@@ -288,7 +298,7 @@ class ModulePipelineIsolationTest {
             }
         }
         var resolverConstructor = NekoModuleResolver.class.getConstructor(
-                Path.class, Path.class, Path.class, com.tkisor.nekojs.core.ScriptFilePolicy.class);
+                Path.class, Path.class, Path.class, ScriptFilePolicy.class);
         assertTrue(resolverConstructor != null, "resolver must expose the plain Path constructor");
     }
 
@@ -296,14 +306,14 @@ class ModulePipelineIsolationTest {
     void implementationParserAndApprovalSurfaceIsPackagePrivate() throws Exception {
         assertTrue(!Modifier.isPublic(NekoModuleIdentity.class.getModifiers()));
         assertTrue(!Modifier.isPublic(NekoPreparedModule.class.getDeclaredMethod(
-                "stableCacheKey", String.class, String.class, com.tkisor.nekojs.core.compiler.NekoModuleMode.class,
+                "stableCacheKey", String.class, String.class, NekoModuleMode.class,
                 String.class, String.class).getModifiers()));
         assertTrue(!Modifier.isPublic(NekoPreparedModule.class.getDeclaredMethod(
                 "commonJs", String.class, String.class, String.class, String.class,
-                com.tkisor.nekojs.core.module.cjs.CjsModuleRecord.class).getModifiers()));
+                CjsModuleRecord.class).getModifiers()));
         assertTrue(!Modifier.isPublic(NekoPreparedModule.class.getDeclaredMethod(
                 "esm", String.class, String.class, String.class, String.class,
-                com.tkisor.nekojs.core.module.esm.NekoEsmModuleAst.class).getModifiers()));
+                NekoEsmModuleAst.class).getModifiers()));
         assertTrue(!Modifier.isPublic(NekoModulePipeline.class.getDeclaredMethod("identify", Path.class).getModifiers()));
         assertTrue(!Modifier.isPublic(NekoModulePipeline.class.getDeclaredMethod(
                 "prepare", Path.class, String.class).getModifiers()));
@@ -336,10 +346,10 @@ class ModulePipelineIsolationTest {
         Class<?> reporter = Class.forName("com.tkisor.nekojs.api.event.ScriptErrorReporter");
         assertTrue(!Modifier.isPublic(reporter.getDeclaredMethod("recordCallbackError",
                         Class.forName("graal.graalvm.polyglot.Context"),
-                        com.tkisor.nekojs.api.ScriptType.class, String.class, Throwable.class).getModifiers()));
+                        ScriptType.class, String.class, Throwable.class).getModifiers()));
         assertTrue(!Modifier.isPublic(reporter.getDeclaredMethod("recordEventError",
                         Class.forName("graal.graalvm.polyglot.Context"),
-                        com.tkisor.nekojs.api.ScriptType.class,
+                        ScriptType.class,
                         Class.forName("graal.graalvm.polyglot.PolyglotException")).getModifiers()));
         for (var method : ScriptErrorReporter.Reporter.class.getDeclaredMethods()) {
             for (Class<?> parameter : method.getParameterTypes()) {
@@ -371,8 +381,8 @@ class ModulePipelineIsolationTest {
         assertTrue(!Modifier.isPublic(store.getModifiers()),
                 "mutable binding schema store must remain package-private");
         assertTrue(!Modifier.isPublic(NekoModulePipelineCache.class.getDeclaredMethod(
-                "installActiveBindingSchema", com.tkisor.nekojs.api.ScriptType.class, java.util.Map.class,
-                java.util.Set.class).getModifiers()),
+                "installActiveBindingSchema", ScriptType.class, Map.class,
+                Set.class).getModifiers()),
                 "installActiveBindingSchema is a package-private owner seam");
 
         Class<?> layout = Class.forName("com.tkisor.nekojs.core.fs.ScriptPathLayout");
@@ -380,14 +390,14 @@ class ModulePipelineIsolationTest {
     }
 
     private static void assertNoZeroArgumentConstructor(Class<?> type) {
-        for (java.lang.reflect.Constructor<?> constructor : type.getDeclaredConstructors()) {
+        for (Constructor<?> constructor : type.getDeclaredConstructors()) {
             assertTrue(constructor.getParameterCount() != 0,
                     type.getName() + " must require explicit path/registry dependencies");
         }
     }
 
     private static void assertNoConstructorParameterCount(Class<?> type, int parameterCount) {
-        for (java.lang.reflect.Constructor<?> constructor : type.getDeclaredConstructors()) {
+        for (Constructor<?> constructor : type.getDeclaredConstructors()) {
             assertTrue(constructor.getParameterCount() != parameterCount,
                     type.getName() + " must not retain an implicit constructor with "
                             + parameterCount + " parameters: " + constructor);
@@ -395,7 +405,7 @@ class ModulePipelineIsolationTest {
     }
 
     private static void assertNoConstructorParameterType(Class<?> type, String parameterTypeName) {
-        for (java.lang.reflect.Constructor<?> constructor : type.getDeclaredConstructors()) {
+        for (Constructor<?> constructor : type.getDeclaredConstructors()) {
             for (Class<?> parameter : constructor.getParameterTypes()) {
                 assertTrue(!parameter.getName().equals(parameterTypeName),
                         type.getName() + " must not receive platform-owned " + parameterTypeName);
@@ -404,7 +414,7 @@ class ModulePipelineIsolationTest {
     }
 
     private static void assertNoConstructor(Class<?> type, String parameterTypeName) {
-        for (java.lang.reflect.Constructor<?> constructor : type.getDeclaredConstructors()) {
+        for (Constructor<?> constructor : type.getDeclaredConstructors()) {
             for (Class<?> parameter : constructor.getParameterTypes()) {
                 assertTrue(!parameter.getName().equals(parameterTypeName)
                                 || constructor.getParameterCount() != 1,

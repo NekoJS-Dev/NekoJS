@@ -21,6 +21,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
+import java.nio.charset.StandardCharsets;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.Objects;
+import java.util.Set;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.font.FontOption;
+import net.minecraft.client.gui.font.providers.GlyphProviderDefinition;
 
 /**
  * Resolves the existing Minecraft resource stack and owns one generation's uploaded UI textures.
@@ -36,7 +46,7 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
     private final ResourceManager resources;
     private final UiTextureBackend backend;
     private final Supplier<?> revision;
-    private final Supplier<java.util.Set<net.minecraft.client.gui.font.FontOption>> fontOptions;
+    private final Supplier<Set<FontOption>> fontOptions;
     private final Thread ownerThread;
     private final String slotPrefix = "ui/" + UUID.randomUUID().toString().replace("-", "") + "/";
     private final Map<String, Texture> textures = new HashMap<>();
@@ -55,11 +65,11 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
 
     /** Headless test constructor: no client exists, so conditional providers filter against an empty option set. */
     MinecraftUiResourceResolver(ResourceManager resources, UiTextureBackend backend, Supplier<?> revision) {
-        this(resources, backend, revision, () -> java.util.Set.of());
+        this(resources, backend, revision, () -> Set.of());
     }
 
     MinecraftUiResourceResolver(ResourceManager resources, UiTextureBackend backend, Supplier<?> revision,
-            Supplier<java.util.Set<net.minecraft.client.gui.font.FontOption>> fontOptions) {
+            Supplier<Set<FontOption>> fontOptions) {
         this.resources = resources;
         this.backend = backend;
         this.revision = revision;
@@ -109,14 +119,14 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
                         UiErrorCodes.INVALID_RESOURCE_SIZE, "UI font definition exceeds the encoded byte limit: " + id);
             }
             try {
-                var json = com.google.gson.JsonParser.parseString(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+                var json = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8));
                 if (!json.isJsonObject() || !json.getAsJsonObject().has("providers")) {
                     throw new IllegalArgumentException("Font definition requires a providers array");
                 }
-                var providers = net.minecraft.client.gui.font.providers.GlyphProviderDefinition.Conditional.CODEC.listOf()
-                        .parse(com.mojang.serialization.JsonOps.INSTANCE, json.getAsJsonObject().get("providers"))
+                var providers = GlyphProviderDefinition.Conditional.CODEC.listOf()
+                        .parse(JsonOps.INSTANCE, json.getAsJsonObject().get("providers"))
                         .getOrThrow();
-                loadNativeProviders(providers, new java.util.HashSet<>());
+                loadNativeProviders(providers, new HashSet<>());
                 return ResourceStatus.resolved(id.toString(), location.toString());
             } catch (NativeProviderLoadFailure failure) {
                 fontFailures.put(id.toString(), failure.getCause());
@@ -131,8 +141,8 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
     }
 
     private void loadNativeProviders(
-            List<net.minecraft.client.gui.font.providers.GlyphProviderDefinition.Conditional> providers,
-            java.util.Set<Identifier> resolving) {
+            List<GlyphProviderDefinition.Conditional> providers,
+            Set<Identifier> resolving) {
         for (var conditional : providers) {
             if (!conditional.filter().apply(fontOptions.get())) continue;
             var definition = conditional.definition();
@@ -165,13 +175,13 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
                 if (bytes.length > MAX_FONT_BYTES) {
                     throw new IOException("Referenced font definition exceeds the encoded byte limit: " + location);
                 }
-                var json = com.google.gson.JsonParser.parseString(
-                        new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+                var json = JsonParser.parseString(
+                        new String(bytes, StandardCharsets.UTF_8));
                 if (!json.isJsonObject() || !json.getAsJsonObject().has("providers")) {
                     throw new IOException("Referenced font definition requires a providers array: " + location);
                 }
-                var referenced = net.minecraft.client.gui.font.providers.GlyphProviderDefinition.Conditional.CODEC.listOf()
-                        .parse(com.mojang.serialization.JsonOps.INSTANCE, json.getAsJsonObject().get("providers"))
+                var referenced = GlyphProviderDefinition.Conditional.CODEC.listOf()
+                        .parse(JsonOps.INSTANCE, json.getAsJsonObject().get("providers"))
                         .getOrThrow();
                 loadNativeProviders(referenced, resolving);
             } catch (IOException | RuntimeException failure) {
@@ -183,17 +193,17 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
     }
 
     /** The host adapter is created only from a running client, so the option set is always queryable. */
-    private static java.util.Set<net.minecraft.client.gui.font.FontOption> gameFontOptions() {
-        net.minecraft.client.Minecraft minecraft = net.minecraft.client.Minecraft.getInstance();
-        java.util.EnumSet<net.minecraft.client.gui.font.FontOption> options =
-                java.util.EnumSet.noneOf(net.minecraft.client.gui.font.FontOption.class);
+    private static Set<FontOption> gameFontOptions() {
+        Minecraft minecraft = Minecraft.getInstance();
+        EnumSet<FontOption> options =
+                EnumSet.noneOf(FontOption.class);
         if (minecraft.options.forceUnicodeFont().get()) {
-            options.add(net.minecraft.client.gui.font.FontOption.UNIFORM);
+            options.add(FontOption.UNIFORM);
         }
         if (minecraft.options.japaneseGlyphVariants().get()) {
-            options.add(net.minecraft.client.gui.font.FontOption.JAPANESE_VARIANTS);
+            options.add(FontOption.JAPANESE_VARIANTS);
         }
-        return java.util.Set.copyOf(options);
+        return Set.copyOf(options);
     }
 
     private static final class NativeProviderLoadFailure extends RuntimeException {
@@ -208,7 +218,7 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
     public boolean refresh() {
         requireOpen();
         Object nextRevision = revision.get();
-        if (java.util.Objects.equals(currentRevision, nextRevision)) return false;
+        if (Objects.equals(currentRevision, nextRevision)) return false;
         invalidate();
         currentRevision = nextRevision;
         return true;

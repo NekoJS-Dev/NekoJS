@@ -6,6 +6,8 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Collects event sources and their explicit per-event module publications during plugin bootstrap.
@@ -24,20 +26,20 @@ public interface EventGroupRegistry {
     Map<String, EventGroup> view();
 
     /** Returns the explicit stable/versioned event module publications. */
-    default java.util.List<ModuleEventGroup> moduleGroups() { return java.util.List.of(); }
+    default List<ModuleEventGroup> moduleGroups() { return List.of(); }
     /** Returns the original source groups retained for lifecycle cleanup and freezing. */
-    default java.util.List<EventGroup> sources() { return java.util.List.copyOf(view().values()); }
+    default List<EventGroup> sources() { return List.copyOf(view().values()); }
 
     @ApiStatus.Internal
     final class Impl implements EventGroupRegistry {
         private final Map<String, EventGroup> groups;
         private final Map<String, ModuleEventGroup> modules;
-        private final java.util.List<EventGroup> sources;
+        private final List<EventGroup> sources;
         private final String owner;
 
-        public Impl() { this(new LinkedHashMap<>(), new LinkedHashMap<>(), new java.util.ArrayList<>(), null); }
+        public Impl() { this(new LinkedHashMap<>(), new LinkedHashMap<>(), new ArrayList<>(), null); }
         private Impl(Map<String, EventGroup> groups, Map<String, ModuleEventGroup> modules,
-                     java.util.List<EventGroup> sources, String owner) {
+                     List<EventGroup> sources, String owner) {
             this.groups = groups;
             this.modules = modules;
             this.sources = sources;
@@ -47,8 +49,8 @@ public interface EventGroupRegistry {
         private void addSource(EventGroup group) {
             if (sources.stream().noneMatch(source -> source == group)) sources.add(group);
         }
-        @Override public java.util.List<ModuleEventGroup> moduleGroups() { return java.util.List.copyOf(modules.values()); }
-        @Override public java.util.List<EventGroup> sources() { return java.util.List.copyOf(sources); }
+        @Override public List<ModuleEventGroup> moduleGroups() { return List.copyOf(modules.values()); }
+        @Override public List<EventGroup> sources() { return List.copyOf(sources); }
 
         public void inherit(EventGroupRegistry registry) {
             registry.view().forEach((name, group) -> {

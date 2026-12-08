@@ -1,5 +1,9 @@
 package com.tkisor.nekojs.core.lifecycle;
 
+import com.tkisor.nekojs.NekoJS;
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Owner-thread lifecycle scheduling gate for one ScriptType.
  *
@@ -61,7 +65,7 @@ public final class ScriptLifecycleGate {
     private volatile boolean activeFailed;
 
     private static final ThreadLocal<Integer> CALLBACK_DEPTH = ThreadLocal.withInitial(() -> 0);
-    private static final ThreadLocal<java.util.List<Runnable>> CALLBACK_RELEASES = new ThreadLocal<>();
+    private static final ThreadLocal<List<Runnable>> CALLBACK_RELEASES = new ThreadLocal<>();
     private static final ThreadLocal<CallbackToken> CALLBACK_TOKEN = new ThreadLocal<>();
 
     private record CallbackToken(int depth, CallbackToken parent) {}
@@ -87,7 +91,7 @@ public final class ScriptLifecycleGate {
         if (!isInCallback()) throw new IllegalStateException("[NEKO-1017] No callback owns deferred teardown");
         var releases = CALLBACK_RELEASES.get();
         if (releases == null) {
-            releases = new java.util.ArrayList<>();
+            releases = new ArrayList<>();
             CALLBACK_RELEASES.set(releases);
         }
         releases.add(release);
@@ -119,7 +123,7 @@ public final class ScriptLifecycleGate {
                 for (Runnable release : releases) {
                     try { release.run(); }
                     catch (Throwable failure) {
-                        com.tkisor.nekojs.NekoJS.LOGGER.error("[NEKO-1017] Deferred callback teardown failed", failure);
+                        NekoJS.LOGGER.error("[NEKO-1017] Deferred callback teardown failed", failure);
                     }
                 }
             }

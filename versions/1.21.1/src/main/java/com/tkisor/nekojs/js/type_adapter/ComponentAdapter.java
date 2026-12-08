@@ -21,6 +21,7 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
+import java.util.Optional;
 
 public class ComponentAdapter extends BaseJsTypeAdapter<Component> {
     public ComponentAdapter() {
@@ -89,7 +90,7 @@ public class ComponentAdapter extends BaseJsTypeAdapter<Component> {
             // 26.x (MC 1.21.6+): Component.selector takes a ParsedSelector, and building a ParsedSelector from a
             // pattern needs a CommandBuildContext. The adapter layer has no such context, so the selector
             // degrades to a literal here. On 1.21.1 and 1.12.2 the selector still renders normally.
-            return Component.selector(selector.pattern(), java.util.Optional.empty());
+            return Component.selector(selector.pattern(), Optional.empty());
         }
         MutableComponent result = Component.empty();
         for (TextValue child : ((TextValue.Sequence) value).values()) {

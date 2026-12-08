@@ -19,6 +19,7 @@ import net.neoforged.neoforge.capabilities.NekoCapabilityTestEvent;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.atomic.AtomicInteger;
+import net.minecraft.core.registries.BuiltInRegistries;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -98,9 +99,9 @@ class NativeCapabilityRegistrationTest {
         event.registerEntityNative("minecraft:player", capability, (entity, context) -> entity);
         event.apply(nativeEvent);
         assertTrue(nativeEvent.isEntityRegistered(capability,
-                net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.parse("minecraft:player")).orElseThrow()));
+                BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.parse("minecraft:player")).orElseThrow()));
         assertTrue(!nativeEvent.isEntityRegistered(capability,
-                net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.parse("minecraft:pig")).orElseThrow()));
+                BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.parse("minecraft:pig")).orElseThrow()));
     }
 }
 //?}

@@ -19,6 +19,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import com.tkisor.nekojs.probe.ir.TypeDecl;
+import com.tkisor.nekojs.probe.ir.TypeReflector;
+import com.tkisor.nekojs.probe.testfixture.callback.CallbackValue;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -62,7 +65,7 @@ class CommunityProbeTypeScriptFixtureTest {
                 CommunityProbeTypes.Mode.class, Enum.class,
                 com.tkisor.nekojs.probe.testfixture.samebase.PersistentData.class,
                 com.tkisor.nekojs.probe.testfixture.sameother.PersistentData.class,
-                com.tkisor.nekojs.probe.testfixture.callback.CallbackValue.class);
+                CallbackValue.class);
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("com.tkisor.nekojs.probe.testfixture"), List.of(), List.of(), List.of(), 3, "SMART"));
         var context = new ProbeContext.Of(snapshot, classes, config, NekoJSPaths.fromGameDir(gameDir),
@@ -81,8 +84,8 @@ class CommunityProbeTypeScriptFixtureTest {
         assertTrue(module.contains("$CommunityProbeTypes$Mapper_"), module);
     }
 
-    private static com.tkisor.nekojs.probe.ir.TypeDecl renamed(Class<?> type, String name) {
-        var declaration = new com.tkisor.nekojs.probe.ir.TypeReflector().reflect(type);
+    private static TypeDecl renamed(Class<?> type, String name) {
+        var declaration = new TypeReflector().reflect(type);
         declaration.renameTo = name;
         declaration.mutated = true;
         return declaration;

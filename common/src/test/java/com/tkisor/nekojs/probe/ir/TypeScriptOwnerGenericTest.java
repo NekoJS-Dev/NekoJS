@@ -24,6 +24,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import com.tkisor.nekojs.probe.ProbeEventFixtures;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -90,7 +92,7 @@ class TypeScriptOwnerGenericTest {
             assertFalse(ProbeCoordinator.collectClasses(snapshot, config).contains(Tail.class));
             var excluded = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                     List.of(getClass().getPackageName()), List.of(),
-                    List.of("re:" + java.util.regex.Pattern.quote(Bound.class.getName()) + "$"), List.of(), 1, "SMART"));
+                    List.of("re:" + Pattern.quote(Bound.class.getName()) + "$"), List.of(), 1, "SMART"));
             assertFalse(ProbeCoordinator.collectClasses(snapshot, excluded).contains(Bound.class));
             var deeper = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                     List.of(getClass().getPackageName()), List.of(), List.of(), List.of(), 2, "SMART"));
@@ -111,7 +113,7 @@ class TypeScriptOwnerGenericTest {
                 null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(getClass().getPackageName()), List.of(), List.of(), List.of(), 1, "SMART"));
-        var context = new ProbeContext.Of(com.tkisor.nekojs.probe.ProbeEventFixtures.publishVersioned(snapshot), types, config, NekoJSPaths.fromGameDir(output),
+        var context = new ProbeContext.Of(ProbeEventFixtures.publishVersioned(snapshot), types, config, NekoJSPaths.fromGameDir(output),
                 "typescript", output, List.of());
         var files = new TypeScriptProbeBackend().render(context);
         for (var entry : files.entrySet()) {
@@ -236,7 +238,7 @@ class TypeScriptOwnerGenericTest {
                 null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("unrelated.primary"), List.of(), List.of(), List.of(), 1, "SMART"));
-        var context = new ProbeContext.Of(com.tkisor.nekojs.probe.ProbeEventFixtures.publishVersioned(snapshot),
+        var context = new ProbeContext.Of(ProbeEventFixtures.publishVersioned(snapshot),
                 List.of(), config, NekoJSPaths.fromGameDir(output), "typescript", output, List.of());
         var files = new TypeScriptProbeBackend().render(context);
         for (var entry : files.entrySet()) {

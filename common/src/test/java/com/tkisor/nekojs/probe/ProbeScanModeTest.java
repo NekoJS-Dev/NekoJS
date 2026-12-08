@@ -15,6 +15,10 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.awt.Color;
+import java.net.URI;
+import java.nio.file.LinkOption;
+import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -34,7 +38,7 @@ class ProbeScanModeTest {
 
     @Test
     void smartModeSkipsClassesOutsideWhitelist() {
-        NekoScriptCatalogSnapshot snapshot = snapshotWithEvent(java.util.ArrayList.class);
+        NekoScriptCatalogSnapshot snapshot = snapshotWithEvent(ArrayList.class);
         ProbeConfig smart = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("com.tkisor.nekojs.probe"), List.of(), List.of(), List.of(), 5, "SMART"));
         Set<Class<?>> collected = ProbeCoordinator.collectClasses(snapshot, smart);
@@ -43,18 +47,18 @@ class ProbeScanModeTest {
 
     @Test
     void fullModeCollectsTypesOutsideWhitelist() {
-        NekoScriptCatalogSnapshot snapshot = snapshotWithEvent(java.util.ArrayList.class);
+        NekoScriptCatalogSnapshot snapshot = snapshotWithEvent(ArrayList.class);
         ProbeConfig full = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("com.tkisor.nekojs.probe"), List.of(), List.of(), List.of(), 5, "FULL"));
         Set<Class<?>> collected = ProbeCoordinator.collectClasses(snapshot, full);
-        assertTrue(collected.contains(java.util.ArrayList.class), "FULL 应收集白名单外的种子类");
-        assertTrue(collected.contains(java.util.List.class), "FULL 应沿 BFS 闭包收集到 java.util.List（ArrayList 的直接父接口）");
+        assertTrue(collected.contains(ArrayList.class), "FULL 应收集白名单外的种子类");
+        assertTrue(collected.contains(List.class), "FULL 应沿 BFS 闭包收集到 java.util.List（ArrayList 的直接父接口）");
         assertFalse(collected.contains(Object.class), "Object 始终不收集");
     }
 
     @Test
     void fullModeStillHonorsExcludePackages() {
-        NekoScriptCatalogSnapshot snapshot = snapshotWithEvent(java.util.ArrayList.class);
+        NekoScriptCatalogSnapshot snapshot = snapshotWithEvent(ArrayList.class);
         ProbeConfig fullExcluded = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("com.tkisor.nekojs.probe"), List.of(), List.of("java.util"), List.of(), 5, "FULL"));
         Set<Class<?>> collected = ProbeCoordinator.collectClasses(snapshot, fullExcluded);
@@ -90,23 +94,23 @@ class ProbeScanModeTest {
         assertTrue(collected.contains(ArrayRoot.class));
         assertTrue(collected.contains(ArrayComponent.class));
         assertTrue(collected.contains(GenericArrayComponent.class));
-        assertTrue(collected.contains(java.nio.file.LinkOption.class));
+        assertTrue(collected.contains(LinkOption.class));
         assertFalse(collected.contains(ArrayComponent[][].class));
         assertFalse(collected.contains(ArrayBeyondDepth.class), "component members still obey maxDepth");
-        assertFalse(collected.contains(java.awt.Color.class), "array components still obey excludes");
-        assertFalse(collected.contains(java.net.URI.class), "array components still obey includes");
+        assertFalse(collected.contains(Color.class), "array components still obey excludes");
+        assertFalse(collected.contains(URI.class), "array components still obey includes");
         assertFalse(collected.contains(int.class));
     }
 
     public static class ArrayRoot {
         public ArrayComponent[][] components;
-        public java.awt.Color[] excluded;
-        public java.net.URI[] outsideIncludes;
+        public Color[] excluded;
+        public URI[] outsideIncludes;
         public int[] primitives;
         public GenericArrayComponent<String>[] genericComponents;
 
         public ArrayComponent[] values(ArrayComponent... values) { return values; }
-        public void links(java.nio.file.LinkOption... options) {}
+        public void links(LinkOption... options) {}
     }
 
     public static class ArrayComponent {
@@ -128,7 +132,7 @@ class ProbeScanModeTest {
         assertTrue(collected.contains(ProbeCoordinator.class), "强制前缀应纳入种子类");
         assertTrue(collected.contains(ProbeConfig.class),
                 "强制前缀应作用于 BFS 闭包（ProbeCoordinator 公开签名引用 ProbeConfig）");
-        assertFalse(collected.contains(com.tkisor.nekojs.api.catalog.NekoScriptCatalogSnapshot.class),
+        assertFalse(collected.contains(NekoScriptCatalogSnapshot.class),
                 "未命中白名单/强制前缀的类不得收集");
     }
 

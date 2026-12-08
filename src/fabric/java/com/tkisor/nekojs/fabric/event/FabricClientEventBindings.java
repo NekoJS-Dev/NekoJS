@@ -44,6 +44,10 @@ import net.minecraft.world.entity.player.Player;
 import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
+import com.tkisor.nekojs.bindings.event.ItemEvents;
+import com.tkisor.nekojs.bindings.event.StableCommandBridge;
+import com.tkisor.nekojs.fabric.NekoJSFabricMod;
+import com.tkisor.nekojs.wrapper.event.item.ItemTooltipEventJS;
 
 /// Fabric client event bridge: tick events, Painter HUD/screen events, asset/lang generation,
 /// network/command/input/player client events, setup stages, item tooltips, and the client script
@@ -276,7 +280,7 @@ public final class FabricClientEventBindings {
                 VanillaHudElements.BOSS_BAR, HUD_ELEMENT_ID, FabricClientEventBindings::dispatchHud);
         // Flush CLIENT-side node timers on the client tick.
         ClientTickEvents.END_CLIENT_TICK.register(client ->
-                com.tkisor.nekojs.fabric.NekoJSFabricMod.flushClientNodeTimers());
+                NekoJSFabricMod.flushClientNodeTimers());
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) ->
                 installScreenPainter(ScreenEvents.afterExtract(screen)));
@@ -284,22 +288,22 @@ public final class FabricClientEventBindings {
         // Item tooltips (the twin of ItemEvents.TOOLTIP, dispatched by item id). Stage tooltips are
         // appended first so script tooltip listeners observe and can customize them.
         bridge.bindDispatched(
-                com.tkisor.nekojs.bindings.event.ItemEvents.TOOLTIP,
+                ItemEvents.TOOLTIP,
                 listener -> ItemTooltipCallback.EVENT.register((stack, ctx, flag, lines) -> {
                     StageGateEnforcer.appendClientItemStageTooltip(stack, lines);
                     listener.accept(
-                            new com.tkisor.nekojs.wrapper.event.item.ItemTooltipEventJS(stack, lines),
+                            new ItemTooltipEventJS(stack, lines),
                             stack.getItem());
                 }));
     }
 
     public static void postClientCommandTree(ClientPacketListener listener) {
         var dispatcher = ClientCommands.getActiveDispatcher();
-        com.tkisor.nekojs.bindings.event.StableCommandBridge.deactivateClient();
+        StableCommandBridge.deactivateClient();
         if (dispatcher == null) {
             return;
         }
-        com.tkisor.nekojs.bindings.event.StableCommandBridge.deactivateDispatcher(dispatcher);
+        StableCommandBridge.deactivateDispatcher(dispatcher);
         if (!COMMAND_REGISTRY.hasStableModuleListeners(ScriptType.CLIENT)) {
             return;
         }

@@ -15,6 +15,9 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Comparator;
+import java.util.Optional;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -22,10 +25,10 @@ import static org.junit.jupiter.api.Assertions.*;
 class ProbeWildcardOptionalCaptureTest {
     public static class ConstDesc { public String label; }
     public static class DynamicDesc extends ConstDesc { public int code; }
-    public interface ConstableLike { java.util.Optional<? extends ConstDesc> describeConstable(); }
+    public interface ConstableLike { Optional<? extends ConstDesc> describeConstable(); }
     public static class BooleanLike implements ConstableLike {
         @Override
-        public java.util.Optional<DynamicDesc> describeConstable() { return java.util.Optional.empty(); }
+        public Optional<DynamicDesc> describeConstable() { return Optional.empty(); }
     }
 
     @BeforeAll
@@ -44,7 +47,7 @@ class ProbeWildcardOptionalCaptureTest {
         Path output = Path.of("build/probe-ts-wildcard-optional");
         if (Files.exists(output)) {
             try (var walk = Files.walk(output)) {
-                for (var entry : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                for (var entry : walk.sorted(Comparator.reverseOrder()).toList()) {
                     Files.deleteIfExists(entry);
                 }
             }
@@ -170,7 +173,7 @@ class ProbeWildcardOptionalCaptureTest {
         assertTrue(streamView.contains("collect<R>"), "the three-argument collect overload stays available");
         assertTrue(streamView.contains("reduce<U>"), "the three-argument reduce overload keeps its method parameter");
         assertTrue(streamView.contains("sorted(): $StreamView<B>;"), "natural sorting stays callable");
-        assertTrue(java.util.regex.Pattern.compile("sorted\\(\\s*arg0:").matcher(streamView).find(),
+        assertTrue(Pattern.compile("sorted\\(\\s*arg0:").matcher(streamView).find(),
                 "comparator sorting stays callable");
     }
 

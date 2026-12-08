@@ -23,6 +23,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import com.tkisor.nekojs.api.testing.TestRunReport;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -532,12 +533,12 @@ class AuthoringControlTest {
     }
 
     @Test void testReportsDoNotConfuseCommitExecutionAssertionsOrNoAssertions() {
-        List<com.tkisor.nekojs.api.testing.TestRunReport> reports = List.of(
-                new com.tkisor.nekojs.api.testing.TestRunReport(false, false, 0, 0),
-                new com.tkisor.nekojs.api.testing.TestRunReport(true, false, 0, 0),
-                new com.tkisor.nekojs.api.testing.TestRunReport(true, true, 0, 1),
-                new com.tkisor.nekojs.api.testing.TestRunReport(true, true, 0, 0),
-                new com.tkisor.nekojs.api.testing.TestRunReport(true, true, 1, 0));
+        List<TestRunReport> reports = List.of(
+                new TestRunReport(false, false, 0, 0),
+                new TestRunReport(true, false, 0, 0),
+                new TestRunReport(true, true, 0, 1),
+                new TestRunReport(true, true, 0, 0),
+                new TestRunReport(true, true, 1, 0));
         List<String> codes = List.of("TEST_EXECUTION_INCOMPLETE", "TEST_EXECUTION_FAILED", "TEST_ASSERTIONS_FAILED", "OK", "OK");
         TypedHost host = new TypedHost();
         try (AuthoringControl control = new AuthoringControl(ENABLED, host)) {

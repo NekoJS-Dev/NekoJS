@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -98,7 +99,7 @@ class NbtFileStoreTest {
 
     @Test
     void rejectsWindowsJunctionParents() throws Exception {
-        assumeTrue(System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).contains("win"),
+        assumeTrue(System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win"),
                 "junctions are a Windows filesystem feature");
         NbtFileStore store = store(new FixtureCodec());
         Path outside = tempDir.resolve("outside");

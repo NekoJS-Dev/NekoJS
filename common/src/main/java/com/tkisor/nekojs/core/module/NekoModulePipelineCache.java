@@ -34,6 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
+import com.tkisor.nekojs.core.error.NekoSourceMapView;
 
 /**
  * Prepared module cache (prepared layer for Script Preparation and Module Resolution/Cache).
@@ -504,7 +505,7 @@ public final class NekoModulePipelineCache implements AutoCloseable {
      * mapping immediately before the replacement.
      */
     String composeRewrittenSourceMap(NekoPreparedModule prepared, String generatedSource,
-                                     java.util.List<RewriteSpan> rewriteSpans) {
+                                     List<RewriteSpan> rewriteSpans) {
         if (prepared == null || prepared.sourceMap() == null || prepared.sourceMap().isBlank()) {
             return null;
         }
@@ -735,7 +736,7 @@ public final class NekoModulePipelineCache implements AutoCloseable {
     }
 
     /** Controlled read-only view for execution-side diagnostics. */
-    public com.tkisor.nekojs.core.error.NekoSourceMapView sourceMapView() {
+    public NekoSourceMapView sourceMapView() {
         return sourceMaps;
     }
 

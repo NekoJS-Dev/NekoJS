@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.ScriptOptionSchema;
 import graal.graalvm.polyglot.Context;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import java.util.LinkedHashMap;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RenderOptionsTest {
@@ -40,7 +41,7 @@ class RenderOptionsTest {
     @Test
     void sourceMapsAreDetachedAndInvalidEntriesAreNotFiltered() {
         ScriptOptionSchema shaders = new ScriptOptionSchema(ScriptOptionSchema.strings("sources"));
-        Map<String, String> source = new java.util.LinkedHashMap<>(Map.of("nekojs:shader", "source"));
+        Map<String, String> source = new LinkedHashMap<>(Map.of("nekojs:shader", "source"));
         Map<String, Object> result = shaders.validate(Map.of("sources", source));
         source.clear();
         assertEquals(Map.of("nekojs:shader", "source"), result.get("sources"));

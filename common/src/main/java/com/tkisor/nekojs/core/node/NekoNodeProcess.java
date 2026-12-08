@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import com.sun.management.OperatingSystemMXBean;
 
 public final class NekoNodeProcess {
     private final NekoNodeFS fs;
@@ -80,8 +81,8 @@ public final class NekoNodeProcess {
     }
 
     public CpuUsage cpuUsage() {
-        com.sun.management.OperatingSystemMXBean osBean =
-                (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
+        OperatingSystemMXBean osBean =
+                (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
         // getProcessCpuTime: CPU time accumulated since process start, in nanoseconds (-1 when unavailable).
         // Node reports accumulated user+system microseconds; the JVM cannot split the two, so the total
         // goes into user and system stays 0.

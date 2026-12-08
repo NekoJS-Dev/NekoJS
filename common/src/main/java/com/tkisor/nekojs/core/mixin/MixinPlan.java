@@ -2,6 +2,8 @@ package com.tkisor.nekojs.core.mixin;
 
 import java.util.List;
 import java.util.Set;
+import java.util.ArrayList;
+import java.util.HashSet;
 
 /** Immutable, versioned carrier ABI. Class names use the selected runtime namespace. */
 public record MixinPlan(int abi, Profile profile, String hash, List<Hook> hooks) {
@@ -31,7 +33,7 @@ public record MixinPlan(int abi, Profile profile, String hash, List<Hook> hooks)
     public MixinPlan {
         if (abi != ABI || profile == null || hash == null || !hash.matches("[0-9a-f]{64}")) throw invalid("Invalid carrier ABI or hash");
         hooks = List.copyOf(hooks);
-        Set<String> ids = new java.util.HashSet<>();
+        Set<String> ids = new HashSet<>();
         for (Hook hook : hooks) {
             if (hook == null || !ids.add(hook.id())) throw invalid("Duplicate or null hook ID");
             if (profile.side().equals("server") && hook.scriptType().equals("CLIENT")) throw invalid("Client hook in a dedicated-server carrier");
@@ -46,7 +48,7 @@ public record MixinPlan(int abi, Profile profile, String hash, List<Hook> hooks)
         public static Descriptor parse(String input) {
             if (input == null || !input.startsWith("(")) throw invalid("Expected an exact method descriptor");
             int[] cursor = {1};
-            var args = new java.util.ArrayList<String>();
+            var args = new ArrayList<String>();
             while (cursor[0] < input.length() && input.charAt(cursor[0]) != ')') args.add(type(input, cursor, false));
             if (cursor[0] >= input.length() || input.charAt(cursor[0]++) != ')') throw invalid("Unclosed method descriptor");
             String result = type(input, cursor, true);

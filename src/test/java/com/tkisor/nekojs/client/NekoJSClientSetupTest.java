@@ -35,6 +35,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import com.tkisor.nekojs.TestGameDirs;
+import com.tkisor.nekojs.api.JSTypeAdapter;
+import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
+import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
+import com.tkisor.nekojs.api.event.EventGroupRegistry;
+import com.tkisor.nekojs.api.event.ModuleEventGroup;
+import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
+import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
+import com.tkisor.nekojs.api.surface.ApiRuntimeView;
+import com.tkisor.nekojs.api.surface.ApiSymbolId;
+import com.tkisor.nekojs.api.surface.EnvironmentKey;
+import com.tkisor.nekojs.core.DefaultScriptEventBridge;
+import com.tkisor.nekojs.platform.IModInfo;
+import com.tkisor.nekojs.platform.IPlatform;
+import com.tkisor.nekojs.platform.Platform;
+import com.tkisor.nekojs.platform.PlatformCapability;
+import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
+import java.lang.reflect.Field;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -49,19 +67,19 @@ class NekoJSClientSetupTest {
 
     @BeforeAll
     static void initPlatform() throws Exception {
-        java.lang.reflect.Field instance = com.tkisor.nekojs.platform.Platform.class.getDeclaredField("INSTANCE");
+        Field instance = Platform.class.getDeclaredField("INSTANCE");
         instance.setAccessible(true);
         if (instance.get(null) == null) {
-            Path gameDir = com.tkisor.nekojs.TestGameDirs.unique("nekojs-client-setup");
+            Path gameDir = TestGameDirs.unique("nekojs-client-setup");
             gameDir.toFile().mkdirs();
-            com.tkisor.nekojs.platform.Platform.init(new com.tkisor.nekojs.platform.IPlatform() {
+            Platform.init(new IPlatform() {
                 @Override public boolean isClient() { return true; }
                 @Override public boolean isDevelopment() { return true; }
                 @Override public String getMcVersion() { return "0.0.0"; }
                 @Override public Path getGameDir() { return gameDir; }
-                @Override public Map<String, com.tkisor.nekojs.platform.IModInfo> getMods() { return Map.of(); }
-                @Override public com.tkisor.nekojs.platform.IModInfo getInfo(String modID) { return null; }
-                @Override public Set<com.tkisor.nekojs.platform.PlatformCapability> capabilities() { return Set.of(); }
+                @Override public Map<String, IModInfo> getMods() { return Map.of(); }
+                @Override public IModInfo getInfo(String modID) { return null; }
+                @Override public Set<PlatformCapability> capabilities() { return Set.of(); }
                 @Override public String getLoaderId() { return "test"; }
                 @Override public String getLoaderVersion() { return "0"; }
             });
@@ -75,7 +93,7 @@ class NekoJSClientSetupTest {
 
         Map<String, EventGroup> groups = new LinkedHashMap<>();
         groups.put("ClientEvents", ClientEvents.GROUP);
-        var bridge = new com.tkisor.nekojs.core.DefaultScriptEventBridge(null);
+        var bridge = new DefaultScriptEventBridge(null);
         var pluginRuntime = new StubPluginRuntime(groups);
         bridge.setPluginRuntime(pluginRuntime);
 
@@ -85,7 +103,7 @@ class NekoJSClientSetupTest {
         engine = Engine.newBuilder().build();
         NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        var cache = com.tkisor.nekojs.testfixture.NekoModuleTestFixtures.newCache(paths, compilers, config);
+        var cache = NekoModuleTestFixtures.newCache(paths, compilers, config);
         NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, compilers, pluginRuntime, cache);
 
         owner = new PostEffectDomainOwner();
@@ -185,26 +203,26 @@ class NekoJSClientSetupTest {
         @Override public Map<String, EventGroup> eventGroups() { return groups; }
 
         @Override
-        public List<com.tkisor.nekojs.api.event.ModuleEventGroup> moduleEventGroups() {
-            var registry = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl().scopedTo("nekojs");
+        public List<ModuleEventGroup> moduleEventGroups() {
+            var registry = new EventGroupRegistry.Impl().scopedTo("nekojs");
             groups.values().forEach(registry::register);
             return registry.moduleGroups();
         }
 
-        @Override public List<com.tkisor.nekojs.api.JSTypeAdapter<?>> adapters() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry> typeDocs() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
+        @Override public List<JSTypeAdapter<?>> adapters() { return List.of(); }
+        @Override public List<TypeDocCatalogEntry> typeDocs() { return List.of(); }
+        @Override public List<ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
         @Override public Map<String, String> nodeModules() { return Map.of(); }
-        @Override public Map<String, com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
-        @Override public void beforeRecipeLoading(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
-        @Override public void afterRecipes(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
+        @Override public Map<String, RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
+        @Override public void beforeRecipeLoading(RecipeLifecycleContext context) {}
+        @Override public void afterRecipes(RecipeLifecycleContext context) {}
         @Override public void fireInit() {}
         @Override public void fireInitStartup() {}
         @Override public void fireAfterInit() {}
         @Override public void fireBeforeScriptsLoaded(ScriptType type) {}
         @Override public void fireAfterScriptsLoaded(ScriptType type) {}
-        @Override public com.tkisor.nekojs.api.surface.ApiRuntimeView apiRuntime(com.tkisor.nekojs.api.surface.EnvironmentKey environment) { return null; }
-        @Override public Object managedApiImplementation(com.tkisor.nekojs.api.surface.ApiSymbolId globalId) { return null; }
+        @Override public ApiRuntimeView apiRuntime(EnvironmentKey environment) { return null; }
+        @Override public Object managedApiImplementation(ApiSymbolId globalId) { return null; }
     }
 }
 //?}

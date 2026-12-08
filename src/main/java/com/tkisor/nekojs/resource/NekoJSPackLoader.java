@@ -15,6 +15,8 @@ import net.neoforged.neoforge.event.AddPackFindersEvent;
 import org.jspecify.annotations.NonNull;
 
 import java.util.Optional;
+import com.tkisor.nekojs.listener.RegistryEventAdapter;
+import com.tkisor.nekojs.wrapper.RegisteredItemAssets;
 
 @EventBusSubscriber(modid = NekoJS.MODID
 //? if <26 {
@@ -26,9 +28,9 @@ public class NekoJSPackLoader {
     /** Runs before resource enumeration and model parsing, including the initial load. */
     public static void prepareItemAssets(PackType type) {
         if (type != PackType.CLIENT_RESOURCES) return;
-        var runtime = com.tkisor.nekojs.listener.RegistryEventAdapter.runtime();
+        var runtime = RegistryEventAdapter.runtime();
         if (!runtime.itemRegistrationComplete()) return;
-        new com.tkisor.nekojs.wrapper.RegisteredItemAssets().generate(
+        new RegisteredItemAssets().generate(
                 NekoJSPaths.get().assets(), runtime.itemAssetDefinitions(),
                 NekoJSPathPackResources.usesClientItemDefinitions(), NekoJS.LOGGER::warn);
     }

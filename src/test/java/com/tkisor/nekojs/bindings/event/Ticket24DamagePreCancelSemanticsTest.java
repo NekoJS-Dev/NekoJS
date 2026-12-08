@@ -17,6 +17,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.TestGameDirs;
+import net.neoforged.bus.api.ICancellableEvent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -51,7 +53,7 @@ class Ticket24DamagePreCancelSemanticsTest {
         // production init order: the predicate precedes any family class-init; with the D4
         // fix the damagePre bus is cancellable regardless (explicit EventBusJS.of(type, true))
         EventBusJS.setExternalCancellabilityPredicate(
-                net.neoforged.bus.api.ICancellableEvent.class::isAssignableFrom);
+                ICancellableEvent.class::isAssignableFrom);
     }
 
     @Test
@@ -94,7 +96,7 @@ class Ticket24DamagePreCancelSemanticsTest {
         @Override public boolean isClient() { return false; }
         @Override public boolean isDevelopment() { return true; }
         @Override public String getMcVersion() { return "test"; }
-        @Override public Path getGameDir() { return com.tkisor.nekojs.TestGameDirs.unique("nekojs-ticket24-damagepre"); }
+        @Override public Path getGameDir() { return TestGameDirs.unique("nekojs-ticket24-damagepre"); }
         @Override public Map<String, IModInfo> getMods() { return Map.of(); }
         @Override public IModInfo getInfo(String modID) { return null; }
         @Override public String getLoaderId() { return "test"; }

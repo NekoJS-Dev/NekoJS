@@ -10,6 +10,14 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import com.tkisor.nekojs.core.NekoSharedHostAccess;
+import graal.graalvm.polyglot.Context;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.stream.Collectors;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import org.junit.jupiter.api.Assertions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -50,30 +58,30 @@ class RegistryBuilderSurfaceGoldenTest {
     /** The same registry list and order as production NekoRegistryPointsPlugin.registerRegistryTypes. */
     private static RegistryTypesPoint.RegistryTypes productionShapeTypes() {
         RegistryTypesPoint.RegistryTypesCollector collector = new RegistryTypesPoint.RegistryTypesCollector();
-        collector.registerType(net.minecraft.core.registries.Registries.SOUND_EVENT, "basic", SoundEventBuilder.class, SoundEventBuilder::new);
-        collector.setDefault(net.minecraft.core.registries.Registries.SOUND_EVENT, "basic");
-        collector.registerType(net.minecraft.core.registries.Registries.MOB_EFFECT, "basic", MobEffectBuilder.class, MobEffectBuilder::new);
-        collector.setDefault(net.minecraft.core.registries.Registries.MOB_EFFECT, "basic");
-        collector.registerType(net.minecraft.core.registries.Registries.POTION, "basic", PotionBuilder.class, PotionBuilder::new);
-        collector.setDefault(net.minecraft.core.registries.Registries.POTION, "basic");
-        collector.registerType(net.minecraft.core.registries.Registries.VILLAGER_TYPE, "basic", VillagerTypeBuilder.class, VillagerTypeBuilder::new);
-        collector.setDefault(net.minecraft.core.registries.Registries.VILLAGER_TYPE, "basic");
-        collector.registerType(net.minecraft.core.registries.Registries.ITEM, "basic", ItemBuilder.class, ItemBuilder::new);
-        collector.setDefault(net.minecraft.core.registries.Registries.ITEM, "basic");
-        collector.registerType(net.minecraft.core.registries.Registries.BLOCK, "basic", BlockBuilder.class, BlockBuilder::new);
-        collector.setDefault(net.minecraft.core.registries.Registries.BLOCK, "basic");
+        collector.registerType(Registries.SOUND_EVENT, "basic", SoundEventBuilder.class, SoundEventBuilder::new);
+        collector.setDefault(Registries.SOUND_EVENT, "basic");
+        collector.registerType(Registries.MOB_EFFECT, "basic", MobEffectBuilder.class, MobEffectBuilder::new);
+        collector.setDefault(Registries.MOB_EFFECT, "basic");
+        collector.registerType(Registries.POTION, "basic", PotionBuilder.class, PotionBuilder::new);
+        collector.setDefault(Registries.POTION, "basic");
+        collector.registerType(Registries.VILLAGER_TYPE, "basic", VillagerTypeBuilder.class, VillagerTypeBuilder::new);
+        collector.setDefault(Registries.VILLAGER_TYPE, "basic");
+        collector.registerType(Registries.ITEM, "basic", ItemBuilder.class, ItemBuilder::new);
+        collector.setDefault(Registries.ITEM, "basic");
+        collector.registerType(Registries.BLOCK, "basic", BlockBuilder.class, BlockBuilder::new);
+        collector.setDefault(Registries.BLOCK, "basic");
 //? if neoforge {
         collector.registerType(net.minecraft.core.registries.Registries.FLUID, "basic", FluidBuilder.class, FluidBuilder::new);
         collector.setDefault(net.minecraft.core.registries.Registries.FLUID, "basic");
 //?}
-        collector.registerType(net.minecraft.core.registries.Registries.ENTITY_TYPE, "basic", EntityTypeBuilder.class, EntityTypeBuilder::new);
-        collector.setDefault(net.minecraft.core.registries.Registries.ENTITY_TYPE, "basic");
-        collector.registerType(net.minecraft.core.registries.Registries.ENCHANTMENT, "basic", EnchantmentBuilder.class, EnchantmentBuilder::new);
-        collector.setDefault(net.minecraft.core.registries.Registries.ENCHANTMENT, "basic");
-        collector.registerType(net.minecraft.core.registries.Registries.PARTICLE_TYPE, "basic", ParticleTypeBuilder.class, ParticleTypeBuilder::new);
-        collector.setDefault(net.minecraft.core.registries.Registries.PARTICLE_TYPE, "basic");
-        collector.registerType(net.minecraft.core.registries.Registries.CREATIVE_MODE_TAB, "basic", CreativeTabBuilder.class, CreativeTabBuilder::new);
-        collector.setDefault(net.minecraft.core.registries.Registries.CREATIVE_MODE_TAB, "basic");
+        collector.registerType(Registries.ENTITY_TYPE, "basic", EntityTypeBuilder.class, EntityTypeBuilder::new);
+        collector.setDefault(Registries.ENTITY_TYPE, "basic");
+        collector.registerType(Registries.ENCHANTMENT, "basic", EnchantmentBuilder.class, EnchantmentBuilder::new);
+        collector.setDefault(Registries.ENCHANTMENT, "basic");
+        collector.registerType(Registries.PARTICLE_TYPE, "basic", ParticleTypeBuilder.class, ParticleTypeBuilder::new);
+        collector.setDefault(Registries.PARTICLE_TYPE, "basic");
+        collector.registerType(Registries.CREATIVE_MODE_TAB, "basic", CreativeTabBuilder.class, CreativeTabBuilder::new);
+        collector.setDefault(Registries.CREATIVE_MODE_TAB, "basic");
         return new RegistryTypesPoint.RegistryTypes(collector.byRegistry, collector.defaults, collector.builderClasses);
     }
 
@@ -100,11 +108,11 @@ class RegistryBuilderSurfaceGoldenTest {
         // diff, which makes the difference easier to locate.
         String golden = readGolden().replace("\r\n", "\n");
         if (!golden.equals(first)) {
-            java.nio.file.Path report = java.nio.file.Path.of("build", "nekojs-gates",
-                    java.nio.file.Path.of(GOLDEN).getFileName().toString());
-            java.nio.file.Files.createDirectories(report.getParent());
-            java.nio.file.Files.writeString(report, first, StandardCharsets.UTF_8);
-            org.junit.jupiter.api.Assertions.fail(byteLevelMismatch(golden, first)
+            Path report = Path.of("build", "nekojs-gates",
+                    Path.of(GOLDEN).getFileName().toString());
+            Files.createDirectories(report.getParent());
+            Files.writeString(report, first, StandardCharsets.UTF_8);
+            Assertions.fail(byteLevelMismatch(golden, first)
                     + " Generated declaration for review: " + report.toAbsolutePath());
         }
     }
@@ -151,15 +159,15 @@ class RegistryBuilderSurfaceGoldenTest {
         assertTrue(python.contains("def setFixedRange(self, fixedRange: float | None) -> None: ..."), python);
         assertEquals("number", RegistryBuilderContract.tsTypeOf(float.class));
         assertEquals("float", RegistryBuilderContract.pyTypeOf(float.class));
-        SoundEventBuilder builder = new SoundEventBuilder(net.minecraft.resources.Identifier.parse("test:nullable_sound"));
-        try (graal.graalvm.polyglot.Context context = graal.graalvm.polyglot.Context.newBuilder("js")
-                .allowHostAccess(new com.tkisor.nekojs.core.NekoSharedHostAccess(List.of()).get())
+        SoundEventBuilder builder = new SoundEventBuilder(Identifier.parse("test:nullable_sound"));
+        try (Context context = Context.newBuilder("js")
+                .allowHostAccess(new NekoSharedHostAccess(List.of()).get())
                 .allowHostClassLookup(name -> false).build()) {
             context.getBindings("js").putMember("build", BuilderSurface.of(builder));
             context.eval("js", "build.fixedRange = 16; build.fixedRange = null;");
-            org.junit.jupiter.api.Assertions.assertNull(builder.getFixedRange());
+            Assertions.assertNull(builder.getFixedRange());
             context.eval("js", "build.setFixedRange(32); build.setFixedRange(null);");
-            org.junit.jupiter.api.Assertions.assertNull(builder.getFixedRange());
+            Assertions.assertNull(builder.getFixedRange());
         }
     }
 
@@ -204,7 +212,7 @@ class RegistryBuilderSurfaceGoldenTest {
     private static String normalize(String value) {
         return value.lines().map(String::trim)
                 .filter(line -> !line.isEmpty() && !line.startsWith("//") && !line.startsWith("#"))
-                .collect(java.util.stream.Collectors.joining("\n"));
+                .collect(Collectors.joining("\n"));
     }
 
     private static String readGolden() throws IOException {

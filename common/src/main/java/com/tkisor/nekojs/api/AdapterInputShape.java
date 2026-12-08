@@ -1,6 +1,9 @@
 package com.tkisor.nekojs.api;
 
 import java.util.List;
+import java.util.HashSet;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * Declaratively describes an input shape accepted by a {@link JSTypeAdapter}.
@@ -160,14 +163,14 @@ public sealed interface AdapterInputShape permits
     record CallableValue(List<Slot> parameters, AdapterInputShape result) implements AdapterInputShape {
         public CallableValue {
             parameters = List.copyOf(parameters);
-            java.util.Objects.requireNonNull(result, "result");
-            java.util.Set<String> names = new java.util.HashSet<>();
+            Objects.requireNonNull(result, "result");
+            Set<String> names = new HashSet<>();
             for (Slot parameter : parameters) {
                 if (!parameter.required() || parameter.name() == null || !parameter.name().matches("[A-Za-z_$][A-Za-z0-9_$]*")
                         || !names.add(parameter.name())) {
                     throw new IllegalArgumentException("[NEKO-4063] Callable input shapes require uniquely named, required parameters.");
                 }
-                java.util.Objects.requireNonNull(parameter.shape(), "parameter shape");
+                Objects.requireNonNull(parameter.shape(), "parameter shape");
             }
         }
     }
@@ -182,7 +185,7 @@ public sealed interface AdapterInputShape permits
             if (suffix == null || !suffix.matches("[A-Za-z_$][A-Za-z0-9_$]*")) {
                 throw new IllegalArgumentException("[NEKO-4063] Named input shapes require an identifier suffix.");
             }
-            java.util.Objects.requireNonNull(shape, "shape");
+            Objects.requireNonNull(shape, "shape");
         }
     }
 

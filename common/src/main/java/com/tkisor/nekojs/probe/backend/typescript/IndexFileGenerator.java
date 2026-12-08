@@ -9,6 +9,11 @@ import com.tkisor.nekojs.probe.types.TypeAliasRegistry;
 
 import java.lang.reflect.*;
 import java.util.*;
+import com.tkisor.nekojs.api.surface.ApiTypeRef;
+import com.tkisor.nekojs.core.reflect.JavaGenericTypes;
+import com.tkisor.nekojs.probe.ir.TypeReflector;
+import com.tkisor.nekojs.probe.ir.TypeScriptAuthoringEmission;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Generates the index.d.ts files: one module declaration file per package.
@@ -29,17 +34,17 @@ public final class IndexFileGenerator {
     private final FunctionalInterfaceAliasGenerator functionalInterfaceAliasGenerator;
 
     // Caches used for performance. They are thread-safe, so generation can run in parallel.
-    private final java.util.concurrent.ConcurrentHashMap<String, Class<?>> classCache = new java.util.concurrent.ConcurrentHashMap<>();
-    private final java.util.concurrent.ConcurrentHashMap<String, String> declCache = new java.util.concurrent.ConcurrentHashMap<>();
-    private final java.util.concurrent.ConcurrentHashMap<String, Set<String>> importCache = new java.util.concurrent.ConcurrentHashMap<>();
-    private final java.util.concurrent.ConcurrentHashMap<String, TypeDecl> irCache = new java.util.concurrent.ConcurrentHashMap<>();
-    private final java.util.concurrent.ConcurrentHashMap<String, Set<String>> referenceCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Class<?>> classCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, String> declCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Set<String>> importCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, TypeDecl> irCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Set<String>> referenceCache = new ConcurrentHashMap<>();
     /** fqn → "host->exportedName" rendering references; drives view-name imports precisely. */
-    private final java.util.concurrent.ConcurrentHashMap<String, Set<String>> nameReferenceCache = new java.util.concurrent.ConcurrentHashMap<>();
-    private final Set<String> registryShapeClasses = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<String, Set<String>> nameReferenceCache = new ConcurrentHashMap<>();
+    private final Set<String> registryShapeClasses = ConcurrentHashMap.newKeySet();
     private boolean authoringIndexEnabled;
-    private final java.util.concurrent.ConcurrentHashMap<String, com.tkisor.nekojs.probe.ir.TypeScriptAuthoringEmission.Declaration> authoringDeclarations = new java.util.concurrent.ConcurrentHashMap<>();
-    private final Set<String> authoredClasses = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<String, TypeScriptAuthoringEmission.Declaration> authoringDeclarations = new ConcurrentHashMap<>();
+    private final Set<String> authoredClasses = ConcurrentHashMap.newKeySet();
     /**
      * Cache of enum input aliases: FQN to the alias name plus the declaration line emitted next to the
      * enum. predeclareClass computes an entry from the {@link TypeDecl}, and generate() emits it inside
@@ -48,7 +53,7 @@ public final class IndexFileGenerator {
      * {@link com.tkisor.nekojs.probe.types.TypeAliasRegistry} performs for enum FQNs, the same path
      * adapter aliases take through registerClassAlias.
      */
-    private final java.util.concurrent.ConcurrentHashMap<String, EnumAlias> enumAliasCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, EnumAlias> enumAliasCache = new ConcurrentHashMap<>();
 
     /**
      * One enum input alias: the alias name (such as {@code $DyeColor_}) plus the complete declaration
@@ -366,8 +371,8 @@ public final class IndexFileGenerator {
                 return;
             }
             // Primitive TS mappings (including String and boxed scalars) never reference a Java symbol.
-            if (com.tkisor.nekojs.probe.ir.TypeReflector.toRef(cls).kind()
-                    == com.tkisor.nekojs.api.surface.ApiTypeRef.Kind.SYMBOL
+            if (TypeReflector.toRef(cls).kind()
+                    == ApiTypeRef.Kind.SYMBOL
                     && !inSamePackage(cls, currentPackage)) {
                 imports.add(cls.getName());
             }
@@ -377,7 +382,7 @@ public final class IndexFileGenerator {
                     imports.add(rawCls.getName());
                 }
             }
-            for (Type arg : com.tkisor.nekojs.core.reflect.JavaGenericTypes.arguments(pt)) {
+            for (Type arg : JavaGenericTypes.arguments(pt)) {
                 collectTypeImports(arg, imports, currentPackage);
             }
         } else if (type instanceof GenericArrayType gat) {
@@ -668,7 +673,7 @@ public final class IndexFileGenerator {
     void enableAuthoringIndex() { authoringIndexEnabled = true; }
 
     /** Transfers member records to their sole owner after all package rendering has joined. */
-    Map<String, com.tkisor.nekojs.probe.ir.TypeScriptAuthoringEmission.Declaration> takeAuthoringDeclarations() {
+    Map<String, TypeScriptAuthoringEmission.Declaration> takeAuthoringDeclarations() {
         var result = Map.copyOf(authoringDeclarations);
         authoringDeclarations.clear();
         return result;

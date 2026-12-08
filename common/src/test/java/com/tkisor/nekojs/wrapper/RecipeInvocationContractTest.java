@@ -22,6 +22,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
+import com.tkisor.nekojs.api.recipe.RecipeJsonValue;
+import com.tkisor.nekojs.api.recipe.definition.RecipeFieldDefinition;
+import com.tkisor.nekojs.api.recipe.definition.RecipeFieldRole;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -49,7 +52,7 @@ class RecipeInvocationContractTest {
         int calls;
         public Object recipe(Map<?, ?> value) { calls++; throw failure; }
         public Object recipe(Object value) { calls++; throw failure; }
-        @Override public RecipeBuilder setPath(String path, com.tkisor.nekojs.api.recipe.RecipeJsonValue value) { return this; }
+        @Override public RecipeBuilder setPath(String path, RecipeJsonValue value) { return this; }
     }
 
     public static class Overloads implements RecipeBuilder {
@@ -66,7 +69,7 @@ class RecipeInvocationContractTest {
         public String primitive(double value) { calls++; return "primitive"; }
         public Object pair(int first, int second) { calls++; return "pair"; }
         public Object fluent(String value, Optional<?> suffix) { calls++; return suffix.isEmpty() ? this : suffix.get(); }
-        @Override public RecipeBuilder setPath(String path, com.tkisor.nekojs.api.recipe.RecipeJsonValue value) { return this; }
+        @Override public RecipeBuilder setPath(String path, RecipeJsonValue value) { return this; }
     }
 
     public static class FailingDelegate extends Overloads {
@@ -396,9 +399,9 @@ class RecipeInvocationContractTest {
             // Update registry behind the supplier; the existing cached proxy must pick it up immediately.
             RecipeTypeDefinition schema = new RecipeTypeDefinition("coolmod", "crusher", "coolmod:crusher", "coolmod_crusher",
                     List.of(List.of("value")),
-                    Map.of("value", new com.tkisor.nekojs.api.recipe.definition.RecipeFieldDefinition(
+                    Map.of("value", new RecipeFieldDefinition(
                             "value", "value", RecipeFieldKind.JSON, false, false, null,
-                            com.tkisor.nekojs.api.recipe.definition.RecipeFieldRole.OTHER)),
+                            RecipeFieldRole.OTHER)),
                     List.of());
             definitions.set(RecipeTypeDefinitionRegistry.builder().add(schema).build());
 

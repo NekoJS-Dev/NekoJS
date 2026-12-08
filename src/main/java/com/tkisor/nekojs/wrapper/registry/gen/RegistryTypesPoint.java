@@ -14,6 +14,9 @@ import java.util.function.Function;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import java.util.Collections;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * Built-in extension point {@code nekojs:registry_types}: named builder types grouped by registry,
@@ -80,7 +83,7 @@ public final class RegistryTypesPoint {
         public <B extends RegistryObjectBuilder<?>> void registerType(
                 ResourceKey<? extends Registry<?>> registry, String name,
                 Class<B> builderType, Function<Identifier, B> factory) {
-            java.util.Objects.requireNonNull(factory);
+            Objects.requireNonNull(factory);
             var factories = byRegistry.computeIfAbsent(registry, k -> new LinkedHashMap<>());
             if (factories.containsKey(name) && !POLICY.resolveDuplicate(ID + "(" + registry.identifier() + ")",
                     currentContributor, name, LOGGER)) {
@@ -118,7 +121,7 @@ public final class RegistryTypesPoint {
             for (var entry : source.entrySet()) {
                 copy.put(entry.getKey(), Map.copyOf(entry.getValue()));
             }
-            return java.util.Collections.unmodifiableMap(copy);
+            return Collections.unmodifiableMap(copy);
         }
 
         /** Returns the named type factory of a registry, or null when it has none. */
@@ -135,9 +138,9 @@ public final class RegistryTypesPoint {
         }
 
         /** Names of every type registered under one registry. Used for error messages and for listings. */
-        public java.util.Set<String> typeNames(ResourceKey<? extends Registry<?>> registry) {
+        public Set<String> typeNames(ResourceKey<? extends Registry<?>> registry) {
             Map<String, Function<Identifier, ?>> names = byRegistry.get(registry);
-            return names == null ? java.util.Set.of() : java.util.Collections.unmodifiableSet(names.keySet());
+            return names == null ? Set.of() : Collections.unmodifiableSet(names.keySet());
         }
 
         /**
@@ -146,7 +149,7 @@ public final class RegistryTypesPoint {
          */
         public Map<String, Class<? extends RegistryObjectBuilder<?>>> builderClassesOf(
                 ResourceKey<? extends Registry<?>> registry) {
-            return java.util.Collections.unmodifiableMap(builderClasses.getOrDefault(registry, Map.of()));
+            return Collections.unmodifiableMap(builderClasses.getOrDefault(registry, Map.of()));
         }
     }
 

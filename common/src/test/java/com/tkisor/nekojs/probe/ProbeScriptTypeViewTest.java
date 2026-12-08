@@ -33,6 +33,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import com.google.gson.JsonParser;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -231,7 +233,7 @@ class ProbeScriptTypeViewTest {
         assertTrue(ts.contains("query(): $VillagerTradeQuery;"), ts);
         assertTrue(ts.contains("$VillagerTradeQuery[]"), ts);
         assertTrue(python.contains("def query(self) -> VillagerTradeQuery:"), python);
-        var dependencies = com.google.gson.JsonParser.parseString(Files.readString(directory.resolve(
+        var dependencies = JsonParser.parseString(Files.readString(directory.resolve(
                 ".neko_probe/typescript/@special/dependencies.json"))).getAsJsonObject();
         assertTrue(dependencies.get("complete").getAsBoolean(), dependencies::toString);
         assertTrue(dependencies.getAsJsonObject("unavailable").isEmpty(), dependencies::toString);
@@ -259,7 +261,7 @@ class ProbeScriptTypeViewTest {
     }
 
     private static List<EventCatalogEntry> nativeEvents() {
-        return java.util.stream.IntStream.range(0, NATIVE_TYPES.size())
+        return IntStream.range(0, NATIVE_TYPES.size())
                 .mapToObj(index -> EventCatalogEntry.of("TradeEvents", "event" + index,
                         ScriptType.SERVER, NATIVE_TYPES.get(index), null, false, false)).toList();
     }

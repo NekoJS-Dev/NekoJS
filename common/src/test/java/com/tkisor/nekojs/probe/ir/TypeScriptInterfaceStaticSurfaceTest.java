@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -36,7 +37,7 @@ class TypeScriptInterfaceStaticSurfaceTest {
         var declaration = new TypeReflector().reflect(ChildApi.class);
         var renderer = new TypeScriptClassRenderer(new TypeAliasRegistry());
         assertFalse(renderer.render(declaration).contains("export const"));
-        renderer.setInterfaceClassBindings(java.util.Set.of(ChildApi.class.getName()));
+        renderer.setInterfaceClassBindings(Set.of(ChildApi.class.getName()));
         String output = renderer.render(declaration);
         assertTrue(output.contains("export const $TypeScriptInterfaceStaticSurfaceTest$ChildApi: {\n    };"), output);
         assertFalse(output.contains("of<R>"), output);
@@ -45,7 +46,7 @@ class TypeScriptInterfaceStaticSurfaceTest {
         declaration.hidden = true;
         assertEquals("", renderer.render(declaration));
         declaration.hidden = false;
-        renderer.setInterfaceClassBindings(java.util.Set.of());
+        renderer.setInterfaceClassBindings(Set.of());
         assertFalse(renderer.render(declaration).contains("export const"));
     }
 

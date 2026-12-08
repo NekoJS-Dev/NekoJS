@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.concurrent.*;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
+import com.tkisor.nekojs.NekoJS;
+import java.time.Clock;
 
 /** Authenticated loopback JSON HTTP and MCP with bounded work and owner-controlled shutdown. */
 public final class AuthoringHttpServer implements AutoCloseable {
@@ -42,7 +44,7 @@ public final class AuthoringHttpServer implements AutoCloseable {
         this.httpEnabled = http;
         this.mcpEnabled = enableMcp;
         this.query = query;
-        this.mcp = new AuthoringMcp(bundle, query, java.time.Clock.systemUTC(), (message, error) -> com.tkisor.nekojs.NekoJS.LOGGER.warn(message, error), availability, liveQueryAvailability);
+        this.mcp = new AuthoringMcp(bundle, query, Clock.systemUTC(), (message, error) -> NekoJS.LOGGER.warn(message, error), availability, liveQueryAvailability);
         this.workers = new ThreadPoolExecutor(4, 4, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(16),
                 runnable -> { Thread thread = new Thread(runnable, "NekoJS authoring HTTP"); thread.setDaemon(true); return thread; });
         this.deadlines = new ScheduledThreadPoolExecutor(1, runnable -> {
@@ -93,7 +95,7 @@ public final class AuthoringHttpServer implements AutoCloseable {
             send(exchange, 200, query.apply(operation, get ? new JsonObject() : body(exchange)));
         } catch (AuthoringException e) { send(exchange, e.status(), AuthoringQuery.error(e)); }
         catch (RuntimeException e) {
-            com.tkisor.nekojs.NekoJS.LOGGER.warn("[NEKO-1019] Authoring request failed; operation outcome may be unknown (failureType={})", e.getClass().getSimpleName());
+            NekoJS.LOGGER.warn("[NEKO-1019] Authoring request failed; operation outcome may be unknown (failureType={})", e.getClass().getSimpleName());
             send(exchange, 500, AuthoringJson.obj("code", "INTERNAL_ERROR", "message", "Authoring request failed."));
         } finally {
             if (permit) admitted.release();

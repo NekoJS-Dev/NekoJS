@@ -15,6 +15,7 @@ import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.lang.reflect.InvocationTargetException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -168,8 +169,8 @@ class EntitySelectorsQueryBindingTest {
     void typeTagNullErrorCarriesDomainAndEntry() throws Exception {
         Method resolve = EntitySelectorsJS.class.getDeclaredMethod("resolveEntityTypeTag", String.class);
         resolve.setAccessible(true);
-        java.lang.reflect.InvocationTargetException thrown = assertThrows(
-                java.lang.reflect.InvocationTargetException.class, () -> resolve.invoke(null, (Object) null));
+        InvocationTargetException thrown = assertThrows(
+                InvocationTargetException.class, () -> resolve.invoke(null, (Object) null));
 
         assertTrue(thrown.getCause() instanceof IllegalArgumentException,
                 "null tag must be a labeled IllegalArgumentException, not a bare NPE; got "

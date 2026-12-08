@@ -6,6 +6,9 @@ import com.tkisor.nekojs.api.event.EventGroupRegistry;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 
 import java.util.Map;
+import com.tkisor.nekojs.api.event.ModuleEventGroup;
+import java.util.List;
+import java.util.function.Function;
 
 /**
  * The built-in {@code nekojs:client_events} extension point; a self-contained Point file
@@ -46,7 +49,7 @@ public final class ClientEventsPoint {
             point(plugin -> PluginOwnerIds.resolve(null, plugin));
 
     static NekoExtensionPoint<Map<String, EventGroup>> point(
-            java.util.function.Function<NekoJSPlugin, String> ownerResolver) {
+            Function<NekoJSPlugin, String> ownerResolver) {
         return NekoExtensionPoint.builder(ID)
                 .clientOnly()
                 .dependsOn(EventsPoint.POINT)
@@ -58,8 +61,8 @@ public final class ClientEventsPoint {
                             merged.inherit(new EventGroupRegistry() {
                                 public void register(EventGroup group) { throw new UnsupportedOperationException(); }
                                 public Map<String, EventGroup> view() { return earlier; }
-                                public java.util.List<com.tkisor.nekojs.api.event.ModuleEventGroup> moduleGroups() { return snapshot.modules(); }
-                                public java.util.List<EventGroup> sources() { return snapshot.sources(); }
+                                public List<ModuleEventGroup> moduleGroups() { return snapshot.modules(); }
+                                public List<EventGroup> sources() { return snapshot.sources(); }
                             });
                         } else {
                             earlier.values().forEach(merged::register);

@@ -10,6 +10,14 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Map;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.NoSuchFileException;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import java.util.regex.Pattern;
 
 /** Small optional editor roles; API and scripting rules remain in the versioned handbook. */
 public final class AgentTemplateGenerator {
@@ -34,10 +42,10 @@ public final class AgentTemplateGenerator {
         Path root = authoringDirectory.toAbsolutePath().normalize();
         String relative = directory.relativize(root.resolve("current.json")).toString().replace('\\', '/');
         String pointer;
-        try { pointer = new java.net.URI(null, null, relative, null).toASCIIString(); }
-        catch (java.net.URISyntaxException invalidPath) { throw new IOException("Invalid authoring document URI.", invalidPath); }
+        try { pointer = new URI(null, null, relative, null).toASCIIString(); }
+        catch (URISyntaxException invalidPath) { throw new IOException("Invalid authoring document URI.", invalidPath); }
         Files.createDirectories(directory);
-        for (String name : java.util.List.of("nekojs-explore.agent.md", "nekojs-planner.agent.md", "nekojs-survey.agent.md")) {
+        for (String name : List.of("nekojs-explore.agent.md", "nekojs-planner.agent.md", "nekojs-survey.agent.md")) {
             write(directory, name, template(name, pointer));
         }
     }
@@ -132,9 +140,9 @@ public final class AgentTemplateGenerator {
         if (existing.equals(text)) return;
         String hash = sha256(existing);
         if (hash.equals(LEGACY_HASHES.get(name))) { write(directory, name, text, hash); return; }
-        var link = java.util.regex.Pattern.compile(
-                java.util.regex.Pattern.quote("Read the [current documentation pointer](<")
-                        + "([^<>\r\n]+)" + java.util.regex.Pattern.quote(">)")).matcher(existing);
+        var link = Pattern.compile(
+                Pattern.quote("Read the [current documentation pointer](<")
+                        + "([^<>\r\n]+)" + Pattern.quote(">)")).matcher(existing);
         if (link.find() && (template(name, link.group(1)).equals(existing)
                 || templateV2(name, link.group(1)).equals(existing))) {
             write(directory, name, text, hash, false);
@@ -150,7 +158,7 @@ public final class AgentTemplateGenerator {
         if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             try {
                 Files.writeString(target, text, StandardOpenOption.CREATE_NEW);
-            } catch (java.nio.file.FileAlreadyExistsException racedCreation) {
+            } catch (FileAlreadyExistsException racedCreation) {
                 // Another writer owns the newly created file.
             }
             return;
@@ -158,25 +166,25 @@ public final class AgentTemplateGenerator {
         if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) return;
         byte[] bytes = readLegacy(target);
         if (bytes == null || !sha256(new String(bytes, StandardCharsets.UTF_8).replace("\r\n", "\n")).equals(legacyHash)) return;
-        Path backup = directory.resolve(name + (legacy ? ".pre-handbook" : ".previous-" + java.util.UUID.randomUUID()));
+        Path backup = directory.resolve(name + (legacy ? ".pre-handbook" : ".previous-" + UUID.randomUUID()));
         try {
             // Move rather than overwrite: concurrent custom content remains recoverable.
             Files.move(target, backup);
-        } catch (java.nio.file.FileAlreadyExistsException | java.nio.file.NoSuchFileException racedMove) {
+        } catch (FileAlreadyExistsException | NoSuchFileException racedMove) {
             return;
         }
         boolean installed = false;
         try {
             byte[] moved = readLegacy(backup);
-            if (moved == null || !java.util.Arrays.equals(bytes, moved)) return;
+            if (moved == null || !Arrays.equals(bytes, moved)) return;
             Files.writeString(target, text, StandardOpenOption.CREATE_NEW);
             installed = true;
-        } catch (java.nio.file.FileAlreadyExistsException racedCreation) {
+        } catch (FileAlreadyExistsException racedCreation) {
             // Keep both the new owner's file and the recovery copy.
         } finally {
             if (!installed && !Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
                 try { Files.move(backup, target); }
-                catch (java.nio.file.FileAlreadyExistsException racedRestore) {
+                catch (FileAlreadyExistsException racedRestore) {
                     // The recovery copy remains available without replacing the new owner's file.
                 }
             }

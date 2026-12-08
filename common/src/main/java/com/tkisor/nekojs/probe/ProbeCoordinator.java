@@ -27,6 +27,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import com.tkisor.nekojs.script.WorkspaceGenerator;
 
 /**
  * Probe coordinator: Orchestrates the **workflow** of a probe run—configuration → shared collection → shared IR → override events →
@@ -186,7 +187,7 @@ public final class ProbeCoordinator {
                         backend.languageId(), backend.name(), e);
             }
         }
-        com.tkisor.nekojs.script.WorkspaceGenerator.createWorkspaceConfigs();
+        WorkspaceGenerator.createWorkspaceConfigs();
         return reset;
     }
 

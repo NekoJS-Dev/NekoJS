@@ -19,6 +19,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -82,11 +84,11 @@ class EventCallbackSourceValidatorTest {
 
     /** Binding class for builder callback signature inference: plain methods that take a callback. */
     public static class RegistryLikeBinding {
-        public Object item(String id, java.util.function.Consumer<ItemBuilderLike> config) {
+        public Object item(String id, Consumer<ItemBuilderLike> config) {
             return null;
         }
 
-        public Object soundEvent(String id, java.util.function.Consumer<SoundBuilderLike> config) {
+        public Object soundEvent(String id, Consumer<SoundBuilderLike> config) {
             return null;
         }
 
@@ -159,7 +161,7 @@ class EventCallbackSourceValidatorTest {
     }
 
     private static Path serverScript(String name) {
-        return com.tkisor.nekojs.script.ScriptTypeEnv.scriptsDir(ScriptType.SERVER).resolve(name + ".js");
+        return ScriptTypeEnv.scriptsDir(ScriptType.SERVER).resolve(name + ".js");
     }
 
     private void validate(Path file, String source) {

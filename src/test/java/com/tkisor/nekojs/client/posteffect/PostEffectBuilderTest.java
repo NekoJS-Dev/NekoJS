@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import java.util.function.Consumer;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PostEffectBuilderTest {
@@ -210,7 +211,7 @@ class PostEffectBuilderTest {
     void javaBuilderIsDetachedAndCannotChangeCollectedDeclarations() {
         var plan = plan();
         PostEffectBuilder[] captured = new PostEffectBuilder[1];
-        assertTrue(new PostEffectEventJS(plan).register("nekojs:java", (java.util.function.Consumer<PostEffectBuilder>) builder -> {
+        assertTrue(new PostEffectEventJS(plan).register("nekojs:java", (Consumer<PostEffectBuilder>) builder -> {
             captured[0] = builder;
             builder.setChainJson("{}");
         }));

@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.surface.ApiTypeRef;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * A language-neutral type declaration node (mutable). {@code TypeReflector} builds it by
@@ -94,7 +95,7 @@ public final class TypeDecl {
         public List<TypeSlot> bounds() {
             if (bound == null) return List.of();
             if (additionalBounds.isEmpty() || bound != originalBound || bound.overridden
-                    || !java.util.Objects.equals(bound.ref, originalBoundRef)) return List.of(bound);
+                    || !Objects.equals(bound.ref, originalBoundRef)) return List.of(bound);
             List<TypeSlot> bounds = new ArrayList<>();
             bounds.add(bound);
             bounds.addAll(additionalBounds);

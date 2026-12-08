@@ -24,6 +24,8 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import com.tkisor.nekojs.platform.IModInfo;
+import com.tkisor.nekojs.platform.IPlatform;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -316,13 +318,13 @@ class ManagedDeclarationCoverageGateTest {
 
     /** Minimal platform implementation with no side effects (same as
      *  ManagedSurfaceDerivationDeterminismTest.EmptyPlatform). */
-    private static final class EmptyPlatform implements com.tkisor.nekojs.platform.IPlatform {
+    private static final class EmptyPlatform implements IPlatform {
         @Override public boolean isClient() { return false; }
         @Override public boolean isDevelopment() { return true; }
         @Override public String getMcVersion() { return "1.21.1"; }
-        @Override public java.nio.file.Path getGameDir() { return java.nio.file.Path.of("."); }
-        @Override public Map<String, com.tkisor.nekojs.platform.IModInfo> getMods() { return Map.of(); }
-        @Override public com.tkisor.nekojs.platform.IModInfo getInfo(String modID) { return null; }
+        @Override public Path getGameDir() { return Path.of("."); }
+        @Override public Map<String, IModInfo> getMods() { return Map.of(); }
+        @Override public IModInfo getInfo(String modID) { return null; }
         @Override public String getLoaderId() { return "test"; }
         @Override public String getLoaderVersion() { return "0.0.0"; }
     }

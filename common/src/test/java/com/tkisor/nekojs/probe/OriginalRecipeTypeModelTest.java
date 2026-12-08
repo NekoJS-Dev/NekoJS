@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import static com.tkisor.nekojs.api.AdapterInputShape.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -57,10 +58,10 @@ class OriginalRecipeTypeModelTest {
         var aliases = aliases();
         String holder = "net.minecraft.core.Holder";
         aliases.registerAdapterAlias(holder, "$Holder_", 1);
-        aliases.registerAdapterAlias(java.util.function.Function.class.getName(), "$Function_", 2);
+        aliases.registerAdapterAlias(Function.class.getName(), "$Function_", 2);
         var payload = symbol(Date.class);
         var holderType = ApiTypeRef.symbol(new ApiSymbolId("java", holder), List.of(payload));
-        var function = ApiTypeRef.symbol(new ApiSymbolId("java", java.util.function.Function.class.getName()),
+        var function = ApiTypeRef.symbol(new ApiSymbolId("java", Function.class.getName()),
                 List.of(payload, symbol(Duration.class)));
         for (ApiTypeRef type : List.of(holderType, function)) {
             String output = new RecipeEventDeclarationGenerator(aliases).generate(List.of(namespace(type)), ScriptType.SERVER);

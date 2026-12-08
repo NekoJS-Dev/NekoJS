@@ -26,6 +26,9 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.net.URI;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /** Rewrites ESM module sources and their specifiers into virtual {@code .mjs} modules for GraalJS native ESM execution. */
 public final class NekoNativeEsmSourceRewriter {
@@ -34,13 +37,13 @@ public final class NekoNativeEsmSourceRewriter {
     /** Preparation cache shared with transitive dependencies; the caller injects it, as in {@link NekoEsmLinker}. */
     private final NekoModulePipelineCache preparationCache;
     private final SourceMapRegistry sourceMaps;
-    private final java.util.Map<String, Set<String>> apiExports = new java.util.LinkedHashMap<>();
+    private final Map<String, Set<String>> apiExports = new LinkedHashMap<>();
 
     public void registerApiModule(String id, String... names) {
         apiExports.put(id, Set.of(names));
     }
 
-    public java.net.URI apiModuleUri(String id) {
+    public URI apiModuleUri(String id) {
         Set<String> names = apiExports.get(id);
         if (names == null) throw new IllegalArgumentException("[NEKO-4057] API module is unavailable: " + id);
         return syntheticNamedModuleUri(id, names.stream().sorted().toArray(String[]::new));
@@ -55,11 +58,11 @@ public final class NekoNativeEsmSourceRewriter {
         this.sourceMaps = sourceMaps;
     }
 
-    public java.net.URI registerModule(Path file, String moduleId, NekoPreparedModule prepared) throws IOException {
+    public URI registerModule(Path file, String moduleId, NekoPreparedModule prepared) throws IOException {
         return registerModule(file, moduleId, prepared, new HashSet<>());
     }
 
-    private java.net.URI registerModule(Path file, String moduleId, NekoPreparedModule prepared, Set<String> visiting) throws IOException {
+    private URI registerModule(Path file, String moduleId, NekoPreparedModule prepared, Set<String> visiting) throws IOException {
         virtualModules.reserve(moduleId);
         if (visiting.contains(moduleId)) {
             return virtualModules.uri(moduleId);
@@ -69,7 +72,7 @@ public final class NekoNativeEsmSourceRewriter {
         try {
             RewriteResult rewritten = rewrite(file, moduleId, prepared, visiting);
             String source = rewritten.code();
-            java.net.URI uri = virtualModules.register(moduleId, source);
+            URI uri = virtualModules.register(moduleId, source);
             String sourceMap = preparationCache.composeRewrittenSourceMap(prepared, source, rewritten.spans());
             if (sourceMap != null && !sourceMap.isBlank()) {
                 Path virtualPath = Path.of(uri);
@@ -209,7 +212,7 @@ public final class NekoNativeEsmSourceRewriter {
             throw new IllegalArgumentException("Missing ESM module specifier span in " + file + ": " + oneLine(code.substring(statement.span().start(), statement.span().end())));
         }
 
-        private java.net.URI syntheticObjectModule(NekoEsmStatement statement, String specifier) {
+        private URI syntheticObjectModule(NekoEsmStatement statement, String specifier) {
             Set<String> namedExports = statement == null ? Set.of() : requestedExportNames(statement);
             if (ApiModuleNamespace.isReserved(specifier)) {
                 Set<String> available = apiExports.get(specifier);
@@ -234,11 +237,11 @@ public final class NekoNativeEsmSourceRewriter {
             return virtualModules.register(specifier + namedExports, source.toString());
         }
 
-        private java.net.URI syntheticJsonModule(Path path) throws IOException {
+        private URI syntheticJsonModule(Path path) throws IOException {
             return syntheticJsonModuleUri(path);
         }
 
-        private java.net.URI syntheticCjsModule(String parentModuleId, String specifier, String resolvedModuleId, NekoEsmStatement statement) {
+        private URI syntheticCjsModule(String parentModuleId, String specifier, String resolvedModuleId, NekoEsmStatement statement) {
             StringBuilder source = new StringBuilder("const __neko_exports = globalThis.__nekoScriptModuleLoaderHost.nativeImport(" + jsString(parentModuleId) + ", " + jsString(specifier) + ");\n"
                     + "export default __neko_exports;\n"
                     + "export const namespace = __neko_exports;\n");
@@ -290,7 +293,7 @@ public final class NekoNativeEsmSourceRewriter {
 
     private record RewriteResult(String code, List<NekoModulePipelineCache.RewriteSpan> spans) {}
 
-    public java.net.URI syntheticObjectModuleUri(String specifier) {
+    public URI syntheticObjectModuleUri(String specifier) {
         String source = "const __neko_module = globalThis.__nekoNodeResolve(" + jsString(specifier) + ");\n"
                 + "if (__neko_module === globalThis.__nekoNodeNoModule) throw new Error('Cannot resolve module: " + escapeForSingleQuoted(specifier) + "');\n"
                 + "export default __neko_module;\n"
@@ -304,7 +307,7 @@ public final class NekoNativeEsmSourceRewriter {
      * names because GraalJS resolves them at parse time, while syntheticObjectModuleUri only
      * provides default and namespace.
      */
-    public java.net.URI syntheticNamedModuleUri(String specifier, String... exportNames) {
+    public URI syntheticNamedModuleUri(String specifier, String... exportNames) {
         StringBuilder source = new StringBuilder();
         source.append("const __neko_module = globalThis.__nekoNodeResolve(").append(jsString(specifier)).append(");\n");
         source.append("if (__neko_module === globalThis.__nekoNodeNoModule) throw new Error('Cannot resolve module: ")
@@ -317,14 +320,14 @@ public final class NekoNativeEsmSourceRewriter {
         return virtualModules.register(specifier + "#dynamic", source.toString());
     }
 
-    public java.net.URI syntheticCjsModuleUri(String resolvedModuleId, String parentModuleId, String specifier) {
+    public URI syntheticCjsModuleUri(String resolvedModuleId, String parentModuleId, String specifier) {
         String source = "const __neko_exports = globalThis.__nekoScriptModuleLoaderHost.nativeImport(" + jsString(parentModuleId) + ", " + jsString(specifier) + ");\n"
                 + "export default __neko_exports;\n"
                 + "export const namespace = __neko_exports;\n";
         return virtualModules.register(resolvedModuleId + "#cjs-interop-dynamic", source);
     }
 
-    public java.net.URI syntheticJsonModuleUri(Path path) throws IOException {
+    public URI syntheticJsonModuleUri(Path path) throws IOException {
         String json = preparationCache.prepareJson(path);
         String source = "const __neko_json = JSON.parse(" + jsString(json) + ");\nexport default __neko_json;\n";
         return virtualModules.register(moduleId(path), source);

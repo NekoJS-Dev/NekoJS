@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.api.data;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Assertions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -35,7 +36,7 @@ class NekoIdTest {
         for (String value : new String[]{null, "", ":stone", "minecraft:", "a:b:c", "Minecraft:stone",
                 "a:Stone", " a:b", "a:b ", "a:b\\c", "a:b?", "a:é"}) {
             var failure = assertThrows(IllegalArgumentException.class, () -> NekoId.resource(value));
-            org.junit.jupiter.api.Assertions.assertTrue(failure.getMessage().startsWith("[NEKO-4056]"));
+            Assertions.assertTrue(failure.getMessage().startsWith("[NEKO-4056]"));
         }
         assertThrows(IllegalArgumentException.class, () -> NekoId.resource(null, "stone"));
         assertThrows(IllegalArgumentException.class, () -> NekoId.resource("a", null));

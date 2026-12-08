@@ -6,6 +6,9 @@ import graal.graalvm.polyglot.proxy.ProxyExecutable;
 import graal.graalvm.polyglot.proxy.ProxyObject;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /** A callback-scoped declaration builder; its detached values become inert candidate data. */
 public final class PostEffectBuilder implements ProxyObject {
@@ -56,7 +59,7 @@ public final class PostEffectBuilder implements ProxyObject {
         for (var entry : ((Map<?, ?>) read(name)).entrySet()) {
             shaders.put((String) entry.getKey(), (String) entry.getValue());
         }
-        return java.util.Collections.unmodifiableMap(shaders);
+        return Collections.unmodifiableMap(shaders);
     }
 
     private void set(String name, Object value) {
@@ -104,7 +107,7 @@ public final class PostEffectBuilder implements ProxyObject {
     @HideFromJS
     @Override
     public Object getMemberKeys() {
-        java.util.List<String> names = new java.util.ArrayList<>();
+        List<String> names = new ArrayList<>();
         for (String name : PostEffectOptions.SCHEMA.fieldNames()) {
             names.add(name);
             String suffix = Character.toUpperCase(name.charAt(0)) + name.substring(1);

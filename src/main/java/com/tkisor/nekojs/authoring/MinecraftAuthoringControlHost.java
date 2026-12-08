@@ -21,6 +21,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import com.tkisor.nekojs.core.lifecycle.RuntimeCommandResultFormatter;
 
 /** Owner-thread bridge for the separately authorized live authoring controls. */
 public final class MinecraftAuthoringControlHost implements AuthoringControlHost {
@@ -84,7 +85,7 @@ public final class MinecraftAuthoringControlHost implements AuthoringControlHost
         try {
             root.scriptManagerOf(ScriptType.TEST);
             var result = root.runTests();
-            output.accept(com.tkisor.nekojs.core.lifecycle.RuntimeCommandResultFormatter.testResult(result));
+            output.accept(RuntimeCommandResultFormatter.testResult(result));
             boolean completed = result.isConfigured() && result.isCompleted();
             return new ReloadResult(completed, completed, result.testRunReport());
         } catch (RuntimeException failure) {

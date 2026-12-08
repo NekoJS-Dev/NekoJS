@@ -4,6 +4,9 @@ import com.tkisor.nekojs.api.annotation.ScriptTypeView;
 import com.tkisor.nekojs.api.villager.VillagerTradeQuery;
 
 import java.util.List;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Read-only, generation-bound query result of the {@code VillagerTrades.query()} binding.
@@ -29,12 +32,12 @@ public final class VillagerTradeQuerySurface implements VillagerTradeQuery {
     private final String adapterId;
     private final int total;
     private final List<String> tradeSetIds;
-    private final java.util.Map<String, Integer> counts;
+    private final Map<String, Integer> counts;
     private final List<String> unrestoredKeys;
     private final List<String> retiredKeys;
 
     private VillagerTradeQuerySurface(Status status, String reason, long generation, String adapterId,
-            int total, List<String> tradeSetIds, java.util.Map<String, Integer> counts,
+            int total, List<String> tradeSetIds, Map<String, Integer> counts,
             List<String> unrestoredKeys, List<String> retiredKeys) {
         this.status = status;
         this.reason = reason;
@@ -42,14 +45,14 @@ public final class VillagerTradeQuerySurface implements VillagerTradeQuery {
         this.adapterId = adapterId;
         this.total = total;
         this.tradeSetIds = List.copyOf(tradeSetIds);
-        this.counts = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(counts));
+        this.counts = Collections.unmodifiableMap(new LinkedHashMap<>(counts));
         this.unrestoredKeys = List.copyOf(unrestoredKeys);
         this.retiredKeys = List.copyOf(retiredKeys);
     }
 
     static VillagerTradeQuerySurface stale(String reason, long generation) {
         return new VillagerTradeQuerySurface(Status.STALE, reason, generation, null, 0,
-                List.of(), java.util.Map.of(), List.of(), List.of());
+                List.of(), Map.of(), List.of(), List.of());
     }
 
     static VillagerTradeQuerySurface active(long generation, String adapterId, VillagerTradeSetSnapshot snapshot,
@@ -61,7 +64,7 @@ public final class VillagerTradeQuerySurface implements VillagerTradeQuery {
     /** Explicit "no villager trade adapter on this node" result (never a silent empty snapshot). */
     public static VillagerTradeQuerySurface unavailable(String reason) {
         return new VillagerTradeQuerySurface(Status.STALE, "unavailable:" + reason, -1L, null, 0,
-                List.of(), java.util.Map.of(), List.of(), List.of());
+                List.of(), Map.of(), List.of(), List.of());
     }
 
     /** {@code ACTIVE} when the calling generation still is the active one, {@code STALE} otherwise. */

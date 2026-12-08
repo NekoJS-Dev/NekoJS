@@ -8,6 +8,8 @@ import net.minecraft.world.item.Rarity;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import graal.graalvm.polyglot.Value;
+import graal.graalvm.polyglot.proxy.ProxyObject;
 
 /**
  * Mutable property view handed to {@code ItemEvents.modification} callbacks.
@@ -38,7 +40,7 @@ import java.util.Map;
  * {@code null} (food, tool) request removal of the corresponding component.
  * The food/tool/attribute mappings live in {@link ItemModificationComponents}.
  */
-public class ItemModificationJS implements graal.graalvm.polyglot.proxy.ProxyObject {
+public class ItemModificationJS implements ProxyObject {
 
     private ModificationViewSurface surface;
 
@@ -66,7 +68,7 @@ public class ItemModificationJS implements graal.graalvm.polyglot.proxy.ProxyObj
     }
 
     @Override
-    public void putMember(String name, graal.graalvm.polyglot.Value value) {
+    public void putMember(String name, Value value) {
         surface().putMember(name, value);
     }
 

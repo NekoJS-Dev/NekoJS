@@ -13,6 +13,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -163,8 +164,8 @@ class NativeDialogModalTest {
     void aModalScopeWithoutDialogsPreservesExistingFocusAndCapture() {
         JsxHostTree tree = new JsxHostTree();
         JsxHostTree.Transaction transaction = tree.begin();
-        Object disabled = transaction.create("input", "disabled", java.util.Map.of("id", "disabled", "disabled", true));
-        Object captured = transaction.create("button", "captured", java.util.Map.of("id", "captured"));
+        Object disabled = transaction.create("input", "disabled", Map.of("id", "disabled", "disabled", true));
+        Object captured = transaction.create("button", "captured", Map.of("id", "captured"));
         transaction.order(null, List.of(disabled, captured));
         transaction.commit(List.of(disabled, captured));
         JsxModalScope scope = new JsxModalScope();
@@ -182,9 +183,9 @@ class NativeDialogModalTest {
 
     @Test
     void rawDialogValidationRejectsInvalidNativeDescriptors() {
-        for (var props : List.of(java.util.Map.<String, Object>of(), java.util.Map.<String, Object>of("id", ""),
-                java.util.Map.<String, Object>of("id", "modal", "title", 2),
-                java.util.Map.<String, Object>of("id", "modal", "closeOnEscape", "false"))) {
+        for (var props : List.of(Map.<String, Object>of(), Map.<String, Object>of("id", ""),
+                Map.<String, Object>of("id", "modal", "title", 2),
+                Map.<String, Object>of("id", "modal", "closeOnEscape", "false"))) {
             IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                     () -> new JsxHostTree().begin().create("dialog", "dialog", props));
             assertTrue(error.getMessage().startsWith("[NEKO-7012]"));

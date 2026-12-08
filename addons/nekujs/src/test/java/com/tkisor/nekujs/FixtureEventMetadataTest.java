@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test;
 
 import java.net.URLClassLoader;
 import java.nio.file.Path;
+import com.tkisor.nekojs.api.event.EventGroupRegistry;
+import java.net.URL;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -24,13 +26,13 @@ class FixtureEventMetadataTest {
     void originalPayloadTypesReachTheNativeBusAndGuestCallback() throws Exception {
         Path jar = Path.of(System.getProperty("nekujs.fixtures.dir"))
                 .resolve("kubejsadditions-neoforge-1.21.1-6.0.0.jar");
-        try (var loader = new URLClassLoader(new java.net.URL[]{jar.toUri().toURL()}, getClass().getClassLoader())) {
+        try (var loader = new URLClassLoader(new URL[]{jar.toUri().toURL()}, getClass().getClassLoader())) {
             Class<?> definitions = Class.forName("pie.ilikepiefoo.events.AdditionalEvents", true, loader);
             assertSame(loader, definitions.getClassLoader());
             assertEquals(jar.toUri().toURL(), definitions.getProtectionDomain().getCodeSource().getLocation());
             EventGroup common = (EventGroup) definitions.getField("GROUP").get(null);
             EventGroup arch = (EventGroup) definitions.getField("ARCH_EVENTS").get(null);
-            var registry = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl();
+            var registry = new EventGroupRegistry.Impl();
             common.register(registry, false);
             arch.register(registry, false);
             Class<?> registryPayload = Class.forName("pie.ilikepiefoo.events.custom.ArchEventRegisterEventJS", false, loader);

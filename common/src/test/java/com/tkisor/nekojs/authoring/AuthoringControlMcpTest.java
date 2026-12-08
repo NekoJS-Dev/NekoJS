@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 import java.util.function.Consumer;
+import com.tkisor.nekojs.api.ScriptType;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -92,23 +94,23 @@ class AuthoringControlMcpTest {
     }
 
     @Test void mcpPreservesSelectedReloadTypeAndDoesNotTreatStartupAsReload() throws Exception {
-        var selected = new AtomicReference<com.tkisor.nekojs.api.ScriptType>();
+        var selected = new AtomicReference<ScriptType>();
         AuthoringControlHost host = new AuthoringControlHost() {
             @Override public long epoch() { return 1; }
-            @Override public long epoch(com.tkisor.nekojs.api.ScriptType type) { return 1; }
+            @Override public long epoch(ScriptType type) { return 1; }
             @Override public void enqueue(Runnable operation) { fail("The selected owner must be forwarded."); }
-            @Override public void enqueue(com.tkisor.nekojs.api.ScriptType type, Runnable operation) { operation.run(); }
+            @Override public void enqueue(ScriptType type, Runnable operation) { operation.run(); }
             @Override public CompletionStage<CommandResult> executeCommand(String command, Consumer<String> output) {
                 throw new AssertionError("Reload must not execute a command.");
             }
             @Override public CompletionStage<ReloadResult> reloadServer(Consumer<String> output) {
                 throw new AssertionError("The selected type must be forwarded.");
             }
-            @Override public CompletionStage<ReloadResult> reload(com.tkisor.nekojs.api.ScriptType type, Consumer<String> output) {
+            @Override public CompletionStage<ReloadResult> reload(ScriptType type, Consumer<String> output) {
                 selected.set(type); return CompletableFuture.completedFuture(new ReloadResult(true, true));
             }
         };
-        try (var controls = new AuthoringControl(new AuthoringControl.Policy(false, true, java.util.Set.of()), host);
+        try (var controls = new AuthoringControl(new AuthoringControl.Policy(false, true, Set.of()), host);
              var mcp = new AuthoringMcp(AuthoringBundle.load(), controls::execute, controls::available)) {
             ready(mcp);
             for (String type : List.of("server", "client", "test")) {
@@ -123,7 +125,7 @@ class AuthoringControlMcpTest {
             JsonObject rejected = mcp.handleStdio(call("reload_scripts", AuthoringJson.obj("type", "startup"))).getAsJsonObject("result");
             assertTrue(rejected.get("isError").getAsBoolean());
             assertTrue(rejected.toString().contains("RESTART_REQUIRED"));
-            assertEquals(com.tkisor.nekojs.api.ScriptType.TEST, selected.get());
+            assertEquals(ScriptType.TEST, selected.get());
         }
     }
 

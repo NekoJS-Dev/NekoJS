@@ -8,6 +8,11 @@ import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 import com.tkisor.nekojs.script.ScriptTypedValue;
 
 import java.util.Map;
+import com.tkisor.nekojs.api.data.ModuleBinding;
+import java.util.AbstractMap;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
 
 /**
  * The built-in {@code nekojs:bindings} extension point; a self-contained Point file (ADR-0001).
@@ -42,22 +47,22 @@ public final class BindingsPoint {
     }
 
     /** Keeps the historical map product while retaining module exports in the same frozen collection. */
-    static final class Snapshot extends java.util.AbstractMap<ScriptType, Map<String, Binding>> {
+    static final class Snapshot extends AbstractMap<ScriptType, Map<String, Binding>> {
         private final Map<ScriptType, Map<String, Binding>> globals;
-        private final java.util.List<com.tkisor.nekojs.api.data.ModuleBinding> modules;
+        private final List<ModuleBinding> modules;
 
         Snapshot(Map<ScriptType, Map<String, Binding>> globals,
-                 java.util.List<com.tkisor.nekojs.api.data.ModuleBinding> modules) {
+                 List<ModuleBinding> modules) {
             this.globals = Map.copyOf(globals);
-            this.modules = java.util.List.copyOf(modules);
+            this.modules = List.copyOf(modules);
         }
 
-        java.util.List<com.tkisor.nekojs.api.data.ModuleBinding> modules() {
+        List<ModuleBinding> modules() {
             return modules;
         }
 
         @Override
-        public java.util.Set<Entry<ScriptType, Map<String, Binding>>> entrySet() {
+        public Set<Entry<ScriptType, Map<String, Binding>>> entrySet() {
             return globals.entrySet();
         }
     }
@@ -70,7 +75,7 @@ public final class BindingsPoint {
     }
 
     static NekoExtensionPoint<Map<ScriptType, Map<String, Binding>>> point(
-            boolean client, java.util.function.Function<NekoJSPlugin, String> ownerResolver) {
+            boolean client, Function<NekoJSPlugin, String> ownerResolver) {
         var predicate = NekoPluginBootstrap.bindingPredicate(client);
         return NekoExtensionPoint.builder(ID)
                 .initializer(context -> ScriptTypedValue.of(BindingRegistry.BindingRegistryImpl::new))

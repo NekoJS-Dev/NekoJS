@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.tkisor.nekojs.wrapper.DataGeneratorJS;
 import com.tkisor.nekojs.wrapper.registry.gen.EntityTypeBuilder;
 import net.minecraft.resources.Identifier;
+import com.tkisor.nekojs.wrapper.registry.gen.BlockBuilder;
 
 /**
  * Generates default block models for 26.x during the client asset generation phase.
@@ -27,7 +28,7 @@ public final class BlockModelGenerator {
 
     /** Generates a default model for every block that declared a renderType, only when the script wrote none. */
     public static void generateDefaultModels(DataGeneratorJS generator) {
-        for (var entry : com.tkisor.nekojs.wrapper.registry.gen.BlockBuilder.RENDER_TYPES.entrySet()) {
+        for (var entry : BlockBuilder.RENDER_TYPES.entrySet()) {
             String namespace = entry.getKey().getNamespace();
             String path = entry.getKey().getPath();
             boolean translucent = "translucent".equals(entry.getValue());

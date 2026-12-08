@@ -19,6 +19,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.regex.Pattern;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
+import java.nio.file.AtomicMoveNotSupportedException;
 
 /**
  * Typed asset generation binding (bound name {@code Assets}).
@@ -295,7 +296,7 @@ public final class AssetGeneratorJS {
                 Files.write(temp, bytes);
                 try {
                     Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (java.nio.file.AtomicMoveNotSupportedException error) {
+                } catch (AtomicMoveNotSupportedException error) {
                     Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
                 }
             } finally {

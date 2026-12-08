@@ -31,6 +31,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import com.tkisor.nekojs.TestGameDirs;
+import org.junit.jupiter.api.BeforeAll;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -106,7 +108,7 @@ class DeclaredEventSurfaceGoldenTest {
     private static final String PRESENCE_FIXTURE = "/nekojs/platform-gates/event-surface-domains.txt";
     private static final String REPORT_DIR = "build/nekojs-gates";
 
-    @org.junit.jupiter.api.BeforeAll
+    @BeforeAll
     static void initPlatformStub() {
         // EventDeclarationGenerator's import filter (ProbeConfigLoader.isRelevantClassDefault) reads
         // Platform.defaultScanPackages(), so a bare JVM needs a minimal Platform stub installed first
@@ -119,15 +121,15 @@ class DeclaredEventSurfaceGoldenTest {
                 ? List.of("net.minecraft")
                 : List.of("net.minecraft", "net.neoforged", "com.mojang");
         try {
-            com.tkisor.nekojs.platform.Platform.init(new com.tkisor.nekojs.platform.IPlatform() {
+            Platform.init(new IPlatform() {
                 @Override public boolean isClient() { return false; }
                 @Override public boolean isDevelopment() { return true; }
                 @Override public String getMcVersion() { return "test"; }
-                @Override public java.nio.file.Path getGameDir() {
-                    return com.tkisor.nekojs.TestGameDirs.unique("nekojs-declared-events-golden");
+                @Override public Path getGameDir() {
+                    return TestGameDirs.unique("nekojs-declared-events-golden");
                 }
-                @Override public Map<String, com.tkisor.nekojs.platform.IModInfo> getMods() { return Map.of(); }
-                @Override public com.tkisor.nekojs.platform.IModInfo getInfo(String modID) { return null; }
+                @Override public Map<String, IModInfo> getMods() { return Map.of(); }
+                @Override public IModInfo getInfo(String modID) { return null; }
                 @Override public String getLoaderId() { return "test"; }
                 @Override public String getLoaderVersion() { return "0"; }
                 @Override public List<String> defaultScanPackages() { return scanPackages; }

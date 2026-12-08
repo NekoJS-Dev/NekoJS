@@ -23,6 +23,38 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import com.tkisor.nekojs.NekoJS;
+import com.tkisor.nekojs.api.authoring.AuthoringControlHost;
+import com.tkisor.nekojs.api.event.EventBusJS;
+import com.tkisor.nekojs.api.event.ScriptEventRegistrar;
+import com.tkisor.nekojs.api.event.ScriptEvents;
+import com.tkisor.nekojs.api.testing.TestRunReport;
+import com.tkisor.nekojs.authoring.AuthoringRuntime;
+import com.tkisor.nekojs.bindings.static_access.TestJS;
+import com.tkisor.nekojs.core.ScriptLocator;
+import com.tkisor.nekojs.core.error.DefaultErrorTracker;
+import com.tkisor.nekojs.core.mixin.MixinRuntime;
+import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
+import com.tkisor.nekojs.core.pack.PackActivationCoordinator;
+import com.tkisor.nekojs.core.pack.PackExecutionPlan;
+import com.tkisor.nekojs.core.pack.PackRuntimeView;
+import com.tkisor.nekojs.core.pack.PackScriptView;
+import com.tkisor.nekojs.core.pack.PackToolResult;
+import com.tkisor.nekojs.core.pack.ScriptPack;
+import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
+import com.tkisor.nekojs.core.pack.ScriptPackScope;
+import com.tkisor.nekojs.core.pack.tool.PackTools;
+import com.tkisor.nekojs.core.state.GlobalStateStores;
+import com.tkisor.nekojs.core.ui.BuiltinUiRuntime;
+import com.tkisor.nekojs.probe.ProbeBackendSelector;
+import com.tkisor.nekojs.probe.ProbeCoordinator;
+import graal.graalvm.polyglot.Value;
+import java.io.IOException;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * Platform composition root, held by the platform entry point (mod entry).
@@ -45,7 +77,7 @@ public final class NekoRuntimeRoot implements AutoCloseable {
 
     private final NekoCoreContext core;
     private final IPluginRuntime pluginRuntime;
-    private final com.tkisor.nekojs.probe.ProbeBackendSelector probeBackends;
+    private final ProbeBackendSelector probeBackends;
     private final ScriptEventBridge eventBridge;
     private final ScriptPropertyRegistry scriptProperties;
     private final ScriptEnvironmentFactory environmentFactory;
@@ -53,9 +85,9 @@ public final class NekoRuntimeRoot implements AutoCloseable {
     private final ResourceTracker resources;
     private boolean authoringInitialized;
     private volatile boolean authoringStopping;
-    private volatile com.tkisor.nekojs.api.testing.TestRunReport latestTestRunReport;
-    private volatile com.tkisor.nekojs.authoring.AuthoringRuntime authoringRuntime;
-    private com.tkisor.nekojs.core.ui.BuiltinUiRuntime builtinUi;
+    private volatile TestRunReport latestTestRunReport;
+    private volatile AuthoringRuntime authoringRuntime;
+    private BuiltinUiRuntime builtinUi;
     /**
      * Root-owned prepared module cache that owns the module cache and session lifetime. It is the
      * same instance the sandbox factory uses (module host and filesystem) and survives normal
@@ -63,13 +95,13 @@ public final class NekoRuntimeRoot implements AutoCloseable {
      * completely cleared and released by {@link #closeSilently()}. It holds no static state; new,
      * independent roots and test runners start from an empty state and are invisible to each other.
      */
-    private final com.tkisor.nekojs.core.module.NekoModulePipelineCache preparationCache;
+    private final NekoModulePipelineCache preparationCache;
     private final NekoTrustContext trustContext;
-    private final com.tkisor.nekojs.core.pack.PackActivationCoordinator packs;
+    private final PackActivationCoordinator packs;
     private volatile boolean packClosePending;
     private volatile boolean closed;
-    private final java.util.concurrent.atomic.AtomicBoolean closeInProgress = new java.util.concurrent.atomic.AtomicBoolean();
-    private final java.util.Set<ScriptType> packTypes = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean closeInProgress = new AtomicBoolean();
+    private final Set<ScriptType> packTypes = ConcurrentHashMap.newKeySet();
     /**
      * Root-owned managed global and shared state: a private backing store per {@link ScriptType} plus
      * an explicitly shared store (named shared). It survives normal reloads, server stops and world
@@ -77,8 +109,8 @@ public final class NekoRuntimeRoot implements AutoCloseable {
      * guest values of that generation. It holds no static state; new, independent roots and test
      * runners start from an empty state and are invisible to each other.
      */
-    private final com.tkisor.nekojs.core.state.GlobalStateStores globalState =
-            new com.tkisor.nekojs.core.state.GlobalStateStores();
+    private final GlobalStateStores globalState =
+            new GlobalStateStores();
     /**
      * Root-owned registry of candidate domain collectors. The platform assembles the domain collectors
      * (for example the owner of Item/Block modification) and registers them into the root. The
@@ -88,8 +120,8 @@ public final class NekoRuntimeRoot implements AutoCloseable {
      * critical section. When the root closes, it closes each AutoCloseable collector individually, so
      * baseline restoration works and independent test roots do not pollute each other.
      */
-    private final java.util.List<com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector> domainCollectors =
-            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final List<CandidateDomainCollector> domainCollectors =
+            new CopyOnWriteArrayList<>();
 
     /**
      * Production assembly entry point. It shares the same prepared cache instance with the sandbox
@@ -101,7 +133,7 @@ public final class NekoRuntimeRoot implements AutoCloseable {
             ScriptEventBridge eventBridge,
             ScriptPropertyRegistry scriptProperties,
             NekoSandboxFactory sandboxFactory,
-            com.tkisor.nekojs.core.module.NekoModulePipelineCache preparationCache
+            NekoModulePipelineCache preparationCache
     ) {
         this(core, pluginRuntime, eventBridge, scriptProperties, sandboxFactory, preparationCache,
                 NekoTrustContext.local());
@@ -113,7 +145,7 @@ public final class NekoRuntimeRoot implements AutoCloseable {
             ScriptEventBridge eventBridge,
             ScriptPropertyRegistry scriptProperties,
             NekoSandboxFactory sandboxFactory,
-            com.tkisor.nekojs.core.module.NekoModulePipelineCache preparationCache,
+            NekoModulePipelineCache preparationCache,
             NekoTrustContext trustContext
     ) {
         this(core, pluginRuntime, eventBridge, scriptProperties, sandboxFactory, preparationCache, trustContext, null);
@@ -125,9 +157,9 @@ public final class NekoRuntimeRoot implements AutoCloseable {
             ScriptEventBridge eventBridge,
             ScriptPropertyRegistry scriptProperties,
             NekoSandboxFactory sandboxFactory,
-            com.tkisor.nekojs.core.module.NekoModulePipelineCache preparationCache,
+            NekoModulePipelineCache preparationCache,
             NekoTrustContext trustContext,
-            com.tkisor.nekojs.probe.ProbeBackendSelector probeBackends
+            ProbeBackendSelector probeBackends
     ) {
         Objects.requireNonNull(sandboxFactory, "sandboxFactory");
         Objects.requireNonNull(preparationCache, "preparationCache");
@@ -140,7 +172,7 @@ public final class NekoRuntimeRoot implements AutoCloseable {
         this.core = core;
         this.pluginRuntime = pluginRuntime;
         this.probeBackends = probeBackends;
-        this.mixins = new com.tkisor.nekojs.core.mixin.MixinRuntime(trustContext, getClass().getClassLoader());
+        this.mixins = new MixinRuntime(trustContext, getClass().getClassLoader());
         this.eventBridge = mixins.wrap(eventBridge);
         this.scriptProperties = scriptProperties;
         this.environmentFactory = new ScriptEnvironmentFactory(this.eventBridge, pluginRuntime, sandboxFactory, globalState);
@@ -148,17 +180,17 @@ public final class NekoRuntimeRoot implements AutoCloseable {
         this.resources = new ResourceTracker();
         this.preparationCache = preparationCache;
         this.trustContext = trustContext;
-        this.packs = new com.tkisor.nekojs.core.pack.PackActivationCoordinator(this::createPackManager,
-                this::scriptManagerOf, type -> com.tkisor.nekojs.core.ScriptLocator.discover(type, scriptProperties, preparationCache.filePolicy()),
+        this.packs = new PackActivationCoordinator(this::createPackManager,
+                this::scriptManagerOf, type -> ScriptLocator.discover(type, scriptProperties, preparationCache.filePolicy()),
                 this.eventBridge, pluginRuntime, domainCollectors);
     }
 
-    private final com.tkisor.nekojs.core.mixin.MixinRuntime mixins;
+    private final MixinRuntime mixins;
 
-    public com.tkisor.nekojs.core.mixin.MixinRuntime mixins() { return mixins; }
+    public MixinRuntime mixins() { return mixins; }
 
-    public com.tkisor.nekojs.probe.ProbeBackendSelector probeBackends() {
-        return probeBackends != null ? probeBackends : com.tkisor.nekojs.probe.ProbeBackendSelector.legacy();
+    public ProbeBackendSelector probeBackends() {
+        return probeBackends != null ? probeBackends : ProbeBackendSelector.legacy();
     }
 
     /** Starts optional authoring access once; ordinary script reloads retain the same root-owned service. */
@@ -166,8 +198,8 @@ public final class NekoRuntimeRoot implements AutoCloseable {
         if (authoringInitialized || closed || authoringStopping) return;
         authoringInitialized = true;
         try {
-            var runtime = com.tkisor.nekojs.authoring.AuthoringRuntime.open(
-                    com.tkisor.nekojs.core.fs.NekoJSPaths.get(), com.tkisor.nekojs.probe.ProbeCoordinator.config());
+            var runtime = AuthoringRuntime.open(
+                    NekoJSPaths.get(), ProbeCoordinator.config());
             if (closed || authoringStopping) {
                 closeQuietly(runtime);
                 return;
@@ -179,14 +211,14 @@ public final class NekoRuntimeRoot implements AutoCloseable {
                 return;
             }
             authoringRuntime = runtime;
-        } catch (java.io.IOException | RuntimeException | LinkageError failure) {
-            com.tkisor.nekojs.NekoJS.LOGGER.warn("[NEKO-1019] Authoring initialization failed; game startup continues", failure);
+        } catch (IOException | RuntimeException | LinkageError failure) {
+            NekoJS.LOGGER.warn("[NEKO-1019] Authoring initialization failed; game startup continues", failure);
         }
     }
 
     /** Opens bundled diagnostic UI without joining a user CLIENT reload transaction. */
-    public synchronized com.tkisor.nekojs.core.ui.BuiltinUiRuntime.Session openBuiltinUiSession(
-            java.util.function.Consumer<Runnable> ownerQueue) {
+    public synchronized BuiltinUiRuntime.Session openBuiltinUiSession(
+            Consumer<Runnable> ownerQueue) {
         if (closed || authoringStopping) throw new IllegalStateException("[NEKO-7015] Runtime shutdown rejected built-in UI creation");
         if (builtinUi == null) {
             var created = environmentFactory.createBuiltinUiRuntime();
@@ -213,7 +245,7 @@ public final class NekoRuntimeRoot implements AutoCloseable {
     }
 
     /** Binds the platform live adapter only when optional authoring initialization succeeded. */
-    public void installAuthoringControlHost(com.tkisor.nekojs.api.authoring.AuthoringControlHost host) {
+    public void installAuthoringControlHost(AuthoringControlHost host) {
         var runtime = authoringRuntime;
         if (runtime != null && !authoringStopping) runtime.installHost(host);
     }
@@ -222,7 +254,7 @@ public final class NekoRuntimeRoot implements AutoCloseable {
     public boolean isAuthoringControlActive() { return !authoringStopping; }
 
     /** Prepared cache for this root, for lifecycle diagnosis within the same package; reload/invalidation goes through each manager entry point. */
-    com.tkisor.nekojs.core.module.NekoModulePipelineCache preparationCache() {
+    NekoModulePipelineCache preparationCache() {
         return preparationCache;
     }
 
@@ -231,8 +263,8 @@ public final class NekoRuntimeRoot implements AutoCloseable {
     }
 
     /** Pack activation owner injects verified remote sources and their protected cache root. */
-    public void authorizeRemoteSources(java.util.Collection<NekoTrustContext.RemoteSource> sources,
-                                       java.nio.file.Path remoteRoot) {
+    public void authorizeRemoteSources(Collection<NekoTrustContext.RemoteSource> sources,
+                                       Path remoteRoot) {
         if (!(trustContext instanceof NekoRuntimeTrustContext runtimeTrust)) {
             throw new IllegalStateException("Runtime was assembled without a mutable trust context");
         }
@@ -240,9 +272,9 @@ public final class NekoRuntimeRoot implements AutoCloseable {
     }
 
     /** Connection teardown revokes credentials while retaining protection for the cache root. */
-    public void revokeRemoteSources(java.nio.file.Path remoteRoot) {
+    public void revokeRemoteSources(Path remoteRoot) {
         try {
-            packs.sourcesRevoked(com.tkisor.nekojs.core.pack.ScriptPackScope.SERVER_CACHE);
+            packs.sourcesRevoked(ScriptPackScope.SERVER_CACHE);
             globalState.releasePackScope("SERVER_CACHE");
             if (trustContext instanceof NekoRuntimeTrustContext runtimeTrust) {
                 runtimeTrust.revokeRemoteSources(remoteRoot);
@@ -254,7 +286,7 @@ public final class NekoRuntimeRoot implements AutoCloseable {
      * Managed global and shared state for this root. Java-side code can write through it and tests
      * can observe it.
      */
-    public com.tkisor.nekojs.core.state.GlobalStateStores globalState() {
+    public GlobalStateStores globalState() {
         return globalState;
     }
 
@@ -264,7 +296,7 @@ public final class NekoRuntimeRoot implements AutoCloseable {
      * The root owns it and groups it by lifecycle; it is not a new runtime owner and does not add a
      * public Modification Runtime. Registering the same collector twice throws.
      */
-    public void registerDomainCollector(com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector collector) {
+    public void registerDomainCollector(CandidateDomainCollector collector) {
         if (collector == null) throw new NullPointerException("collector");
         if (domainCollectors.contains(collector)) {
             throw new IllegalStateException("domain collector '" + collector.domain() + "' already registered");
@@ -273,12 +305,12 @@ public final class NekoRuntimeRoot implements AutoCloseable {
     }
 
     /** Registered candidate domain collectors, as a read-only view for diagnosis and tests. */
-    public java.util.List<com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector> domainCollectors() {
-        return java.util.List.copyOf(domainCollectors);
+    public List<CandidateDomainCollector> domainCollectors() {
+        return List.copyOf(domainCollectors);
     }
 
     /** Find a collector by domain identifier (platform-side entry point: server startup collection, etc.; returns null if not found). */
-    public com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector domainCollector(String domain) {
+    public CandidateDomainCollector domainCollector(String domain) {
         for (var collector : domainCollectors) {
             if (collector.domain().equals(domain)) return collector;
         }
@@ -305,17 +337,17 @@ public final class NekoRuntimeRoot implements AutoCloseable {
     }
 
     /** Completed active entry outcomes; querying an absent type does not initialize it. */
-    public com.tkisor.nekojs.core.pack.PackRuntimeView packRuntimeView(ScriptType type) {
+    public PackRuntimeView packRuntimeView(ScriptType type) {
         ScriptManager manager = scriptManagers.get(type);
-        var previous = manager == null ? new com.tkisor.nekojs.core.pack.PackRuntimeView(type, 0, false, List.of())
+        var previous = manager == null ? new PackRuntimeView(type, 0, false, List.of())
                 : manager.packRuntimeView();
-        List<com.tkisor.nekojs.core.pack.PackScriptView> entries = new ArrayList<>(previous.entries());
+        List<PackScriptView> entries = new ArrayList<>(previous.entries());
         entries.addAll(packs.entryViews(type));
-        return new com.tkisor.nekojs.core.pack.PackRuntimeView(type, previous.generation(), previous.activeFailed(), entries);
+        return new PackRuntimeView(type, previous.generation(), previous.activeFailed(), entries);
     }
 
     /** Plans the current sources without evaluating entries or altering the active generation. */
-    public com.tkisor.nekojs.core.pack.PackExecutionPlan packExecutionPlan(ScriptType type) {
+    public PackExecutionPlan packExecutionPlan(ScriptType type) {
         return scriptManagerOf(type).packExecutionPlan();
     }
 
@@ -330,53 +362,53 @@ public final class NekoRuntimeRoot implements AutoCloseable {
         ScriptManager[] owner = new ScriptManager[1];
         ScriptEventBridge partition = new ScriptEventBridge() {
             public boolean requiresTransactionalLoad(ScriptType scriptType) { return eventBridge.requiresTransactionalLoad(scriptType); }
-            public void bindEvents(graal.graalvm.polyglot.Value bindings, ScriptType scriptType) { eventBridge.bindEvents(bindings, scriptType); }
+            public void bindEvents(Value bindings, ScriptType scriptType) { eventBridge.bindEvents(bindings, scriptType); }
             public void clearListeners(ScriptType scriptType) {
                 if (!packTypes.contains(scriptType)) { eventBridge.clearListeners(scriptType); return; }
                 var context = owner[0] == null ? null : owner[0].activeContextForPackOwner();
-                if (context != null) eventBridge.preparePackListeners(scriptType, List.of(), java.util.Set.of(context)).finish();
+                if (context != null) eventBridge.preparePackListeners(scriptType, List.of(), Set.of(context)).finish();
             }
             public ListenerBatch prepareCandidateListeners(ScriptType scriptType,
-                    List<com.tkisor.nekojs.api.event.EventBusJS.PendingListener> pending) {
+                    List<EventBusJS.PendingListener> pending) {
                 if (!packTypes.contains(scriptType)) return eventBridge.prepareCandidateListeners(scriptType, pending);
                 var context = owner[0].activeContextForPackOwner();
-                return eventBridge.preparePackListeners(scriptType, pending, context == null ? java.util.Set.of() : java.util.Set.of(context));
+                return eventBridge.preparePackListeners(scriptType, pending, context == null ? Set.of() : Set.of(context));
             }
             public void clearListeners(ScriptType scriptType, String scriptId) { eventBridge.clearListeners(scriptType, scriptId); }
             public void clearListenersByPrefix(ScriptType scriptType, String prefix) { eventBridge.clearListenersByPrefix(scriptType, prefix); }
-            public com.tkisor.nekojs.api.event.ScriptEventRegistrar scriptEventRegistrar() { return eventBridge.scriptEventRegistrar(); }
+            public ScriptEventRegistrar scriptEventRegistrar() { return eventBridge.scriptEventRegistrar(); }
         };
         ScriptManager manager = new ScriptManager(type, partition, pluginRuntime, scriptProperties, core.errorTracker(), NekoJSPaths.get(), core.sandboxConfig(), environmentFactory, domainCollectors, preparationCache);
         owner[0] = manager;
         manager.configurePackPartition(null, () -> {
-            com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().refreshLocalPacks();
-            return com.tkisor.nekojs.core.ScriptLocator.discover(type, scriptProperties, preparationCache.filePolicy()).stream()
+            ScriptPackRegistry.get().refreshLocalPacks();
+            return ScriptLocator.discover(type, scriptProperties, preparationCache.filePolicy()).stream()
                     .filter(script -> script.pack == null || script.pack.manifest().descriptor() == null).toList();
         });
         scriptManagers.put(type, manager);
         return manager;
     }
 
-    private ScriptManager createPackManager(ScriptType type, com.tkisor.nekojs.core.pack.ScriptPack pack) {
+    private ScriptManager createPackManager(ScriptType type, ScriptPack pack) {
         ScriptManager[] owner = new ScriptManager[1];
         ScriptEventBridge scoped = new ScriptEventBridge() {
-            public void bindEvents(graal.graalvm.polyglot.Value bindings, ScriptType scriptType) {
+            public void bindEvents(Value bindings, ScriptType scriptType) {
                 eventBridge.bindEvents(bindings, scriptType);
             }
             public void clearListeners(ScriptType scriptType) {
                 var context = owner[0] == null ? null : owner[0].activeContextForPackOwner();
-                if (context != null) eventBridge.preparePackListeners(scriptType, List.of(), java.util.Set.of(context)).finish();
+                if (context != null) eventBridge.preparePackListeners(scriptType, List.of(), Set.of(context)).finish();
             }
             public void clearListeners(ScriptType scriptType, String scriptId) { eventBridge.clearListeners(scriptType, scriptId); }
             public void clearListenersByPrefix(ScriptType scriptType, String prefix) { eventBridge.clearListenersByPrefix(scriptType, prefix); }
         };
         ScriptManager manager = new ScriptManager(type, scoped, pluginRuntime, scriptProperties,
-                new com.tkisor.nekojs.core.error.DefaultErrorTracker(NekoJSPaths.get(), core.sandboxConfig()),
+                new DefaultErrorTracker(NekoJSPaths.get(), core.sandboxConfig()),
                 NekoJSPaths.get(), core.sandboxConfig(), environmentFactory, List.of(), preparationCache);
         owner[0] = manager;
         manager.restrictPackModules(pack.root());
-        manager.configurePackPartition(com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().instanceKey(pack),
-                () -> com.tkisor.nekojs.core.ScriptLocator.discover(type, scriptProperties, preparationCache.filePolicy()).stream()
+        manager.configurePackPartition(ScriptPackRegistry.get().instanceKey(pack),
+                () -> ScriptLocator.discover(type, scriptProperties, preparationCache.filePolicy()).stream()
                         .filter(script -> script.pack != null && script.pack.selector().equals(pack.selector())).toList());
         return manager;
     }
@@ -389,19 +421,19 @@ public final class NekoRuntimeRoot implements AutoCloseable {
                 if (!result.success()) throw new IllegalStateException("[NEKO-1017] Package loading failed: " + result.failure());
                 if (type == ScriptType.STARTUP) {
                     flushReadyNodeTimers(type);
-                    com.tkisor.nekojs.api.event.ScriptEvents.post(eventBridge.scriptEventRegistrar());
+                    ScriptEvents.post(eventBridge.scriptEventRegistrar());
                 }
             } else scriptManagerOf(type).loadScripts();
         } finally { if (type == ScriptType.STARTUP) packs.sealStartup(); }
     }
 
-    public com.tkisor.nekojs.core.pack.PackActivationCoordinator.Result reloadPack(ScriptType type, String selector) {
+    public PackActivationCoordinator.Result reloadPack(ScriptType type, String selector) {
         packTypes.add(type);
         try { return packs.reload(type, selector); }
         finally { if (packClosePending) closeSilently(); }
     }
 
-    public com.tkisor.nekojs.core.pack.PackActivationCoordinator.PreparedReload prepareServerResourceScripts() {
+    public PackActivationCoordinator.PreparedReload prepareServerResourceScripts() {
         packTypes.add(ScriptType.SERVER);
         try {
             return packs.prepareReload(ScriptType.SERVER, null);
@@ -410,8 +442,8 @@ public final class NekoRuntimeRoot implements AutoCloseable {
         }
     }
 
-    public com.tkisor.nekojs.core.pack.PackActivationCoordinator.Result commitServerResourceScripts(
-            com.tkisor.nekojs.core.pack.PackActivationCoordinator.PreparedReload pending) {
+    public PackActivationCoordinator.Result commitServerResourceScripts(
+            PackActivationCoordinator.PreparedReload pending) {
         try {
             return pending.commit();
         } finally {
@@ -419,40 +451,40 @@ public final class NekoRuntimeRoot implements AutoCloseable {
         }
     }
 
-    public List<com.tkisor.nekojs.core.pack.PackActivationCoordinator.View> packActivations(ScriptType type) {
+    public List<PackActivationCoordinator.View> packActivations(ScriptType type) {
         return packs.views(type);
     }
 
     /** Author operations share source selection and never rewrite protected cache content. */
-    public com.tkisor.nekojs.core.pack.PackToolResult packTool(String action, String selector,
+    public PackToolResult packTool(String action, String selector,
             ScriptType type, String loader, String minecraft) {
         try {
             if (globalState.isClosed()) throw new IllegalStateException("[NEKO-1018] Package author operation rejected: runtime is closed");
-            if (action == null) return new com.tkisor.nekojs.core.pack.PackToolResult(false, selector, null, "Unknown author operation: null");
-            if (selector == null) return new com.tkisor.nekojs.core.pack.PackToolResult(false, null, null, "source selector is missing or ambiguous");
-            var registry = com.tkisor.nekojs.core.pack.ScriptPackRegistry.get(); registry.refreshLocalPacks();
+            if (action == null) return new PackToolResult(false, selector, null, "Unknown author operation: null");
+            if (selector == null) return new PackToolResult(false, null, null, "source selector is missing or ambiguous");
+            var registry = ScriptPackRegistry.get(); registry.refreshLocalPacks();
             if (action.equals("create")) {
-                Path created = com.tkisor.nekojs.core.pack.tool.PackTools.create(NekoJSPaths.get().packsRoot(), selector, List.of(type));
+                Path created = PackTools.create(NekoJSPaths.get().packsRoot(), selector, List.of(type));
                 registry.refreshLocalPacks();
-                return new com.tkisor.nekojs.core.pack.PackToolResult(true, "GLOBAL:" + selector, created, "created");
+                return new PackToolResult(true, "GLOBAL:" + selector, created, "created");
             }
             var matches = registry.allPacks().stream().filter(pack -> pack.selector().equalsIgnoreCase(selector)
                     || !selector.contains(":") && pack.id().equals(selector)).toList();
-            if (matches.size() != 1) return new com.tkisor.nekojs.core.pack.PackToolResult(false, selector, null, "source selector is missing or ambiguous");
+            if (matches.size() != 1) return new PackToolResult(false, selector, null, "source selector is missing or ambiguous");
             var pack = matches.getFirst();
-            var content = com.tkisor.nekojs.core.pack.tool.PackTools.validate(pack.root());
-            if (action.equals("validate")) return new com.tkisor.nekojs.core.pack.PackToolResult(true, pack.selector(), null, content.hash());
+            var content = PackTools.validate(pack.root());
+            if (action.equals("validate")) return new PackToolResult(true, pack.selector(), null, content.hash());
             Path exports = NekoJSPaths.get().verifyInsideNekoRootForCreate(NekoJSPaths.get().root().resolve("exports"));
             String name = pack.id() + "-" + pack.version();
             Path output = switch (action) {
-                case "archive" -> com.tkisor.nekojs.core.pack.tool.PackTools.archive(pack.root(), exports.resolve(name + ".nekopack"));
-                case "jar" -> com.tkisor.nekojs.core.pack.tool.PackTools.modJar(pack.root(),
+                case "archive" -> PackTools.archive(pack.root(), exports.resolve(name + ".nekopack"));
+                case "jar" -> PackTools.modJar(pack.root(),
                         exports.resolve(name + "-" + loader + "-" + minecraft + ".jar"), loader, minecraft);
                 default -> throw new IllegalArgumentException("[NEKO-1018] Unknown author operation: " + action);
             };
-            return new com.tkisor.nekojs.core.pack.PackToolResult(true, pack.selector(), output, "written");
+            return new PackToolResult(true, pack.selector(), output, "written");
         } catch (Exception failure) {
-            return new com.tkisor.nekojs.core.pack.PackToolResult(false, selector, null, failure.getMessage());
+            return new PackToolResult(false, selector, null, failure.getMessage());
         }
     }
 
@@ -465,9 +497,9 @@ public final class NekoRuntimeRoot implements AutoCloseable {
     }
 
     /** Revokes world-scoped packs and clears their registered listeners for {@code type}. */
-    public void clearWorldPackListeners(ScriptType type, List<com.tkisor.nekojs.core.pack.ScriptPack> removed) {
+    public void clearWorldPackListeners(ScriptType type, List<ScriptPack> removed) {
         try {
-            packs.sourcesRevoked(com.tkisor.nekojs.core.pack.ScriptPackScope.WORLD);
+            packs.sourcesRevoked(ScriptPackScope.WORLD);
             globalState.releasePackScope("WORLD");
             ScriptManager manager = scriptManagers.get(type);
             if (manager != null) manager.clearWorldPackListeners(removed);
@@ -505,8 +537,8 @@ public final class NekoRuntimeRoot implements AutoCloseable {
     /** Reloads a single non-pack script file in the active environment for {@code type}. */
     public ReloadResult reloadFile(ScriptType type, Path file) {
         Objects.requireNonNull(file, "file");
-        var source = com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().allPacks().stream()
-                .filter(pack -> pack.manifest().descriptor() != null && com.tkisor.nekojs.core.fs.NekoJSPaths.isInside(file, pack.root()))
+        var source = ScriptPackRegistry.get().allPacks().stream()
+                .filter(pack -> pack.manifest().descriptor() != null && NekoJSPaths.isInside(file, pack.root()))
                 .findFirst();
         if (source.isPresent()) return ReloadResult.failure(type, 0, ReloadPhase.FILE, file.toString(),
                 new IllegalStateException("[NEKO-1017] Versioned package files require package reload: " + source.get().selector()));
@@ -546,7 +578,7 @@ public final class NekoRuntimeRoot implements AutoCloseable {
     }
 
     /** Latest finished TEST attempt, including a failed candidate; never reads a guest Context. */
-    public com.tkisor.nekojs.api.testing.TestRunReport latestTestRunReport() {
+    public TestRunReport latestTestRunReport() {
         return latestTestRunReport;
     }
 
@@ -557,7 +589,7 @@ public final class NekoRuntimeRoot implements AutoCloseable {
         if (!packageRun && testManager == null) return TestRunResult.notConfigured();
         // The plugin binding is a host object shared across generations. Hold it before
         // execution so failed candidate cleanup cannot invalidate counter observation.
-        com.tkisor.nekojs.bindings.static_access.TestJS assertions = testAssertions();
+        TestJS assertions = testAssertions();
         int passedBefore = assertions == null ? 0 : assertions.passed();
         int failedBefore = assertions == null ? 0 : assertions.failed();
         boolean executionSucceeded = false;
@@ -571,17 +603,17 @@ public final class NekoRuntimeRoot implements AutoCloseable {
             }
             executionSucceeded = true;
         } finally {
-            latestTestRunReport = new com.tkisor.nekojs.api.testing.TestRunReport(true, executionSucceeded,
+            latestTestRunReport = new TestRunReport(true, executionSucceeded,
                     assertions == null ? 0 : assertions.passed() - passedBefore,
                     assertions == null ? 0 : assertions.failed() - failedBefore);
         }
         return new TestRunResult(true, true, latestTestRunReport);
     }
 
-    private com.tkisor.nekojs.bindings.static_access.TestJS testAssertions() {
+    private TestJS testAssertions() {
         var binding = pluginRuntime.bindings(ScriptType.TEST).get("Test");
         Object value = binding == null ? null : binding.value();
-        return value instanceof com.tkisor.nekojs.bindings.static_access.TestJS assertions ? assertions : null;
+        return value instanceof TestJS assertions ? assertions : null;
     }
 
     /** Returns an immutable snapshot of all errors from the core tracker and active packs. */
@@ -673,7 +705,7 @@ public final class NekoRuntimeRoot implements AutoCloseable {
             }
             // Close each root-owned candidate domain collector separately. This restores Item/Block
             // modification baselines, so independent test roots each start clean and do not pollute one another.
-            for (com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector collector : domainCollectors) {
+            for (CandidateDomainCollector collector : domainCollectors) {
                 if (!(collector instanceof AutoCloseable closeable)) continue;
                 try {
                     closeable.close();
@@ -697,7 +729,7 @@ public final class NekoRuntimeRoot implements AutoCloseable {
         try {
             manager.flushReadyNodeTimers();
         } catch (Throwable ignored) {
-            com.tkisor.nekojs.NekoJS.LOGGER.warn("[NEKO-1017] Pending timer flush failed before runtime teardown; type={}", type.name(), ignored);
+            NekoJS.LOGGER.warn("[NEKO-1017] Pending timer flush failed before runtime teardown; type={}", type.name(), ignored);
         }
         manager.close();
     }
@@ -769,7 +801,7 @@ public final class NekoRuntimeRoot implements AutoCloseable {
 
     /** Outcome of a {@link #runTests()} invocation, including optional assertion statistics. */
     public record TestRunResult(boolean isConfigured, boolean isCompleted,
-                                com.tkisor.nekojs.api.testing.TestRunReport testRunReport) {
+                                TestRunReport testRunReport) {
         public TestRunResult(boolean isConfigured, boolean isCompleted) {
             this(isConfigured, isCompleted, null);
         }

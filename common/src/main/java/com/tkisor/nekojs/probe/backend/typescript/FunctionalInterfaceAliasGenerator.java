@@ -26,6 +26,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.tkisor.nekojs.api.surface.ApiSymbolId;
+import com.tkisor.nekojs.probe.types.TypeScriptTypeExpressions;
 
 /** Prepares host inputs and supported callable/object conversions for generated interface aliases. */
 public final class FunctionalInterfaceAliasGenerator {
@@ -211,7 +213,7 @@ public final class FunctionalInterfaceAliasGenerator {
 
     /** Separates the existing host and callback renderings for capture-bound input constraints. */
     public record InputShape(String hostName, List<String> hostArguments, List<String> callbackArguments,
-                             String result, java.lang.reflect.Method method, boolean sealed, boolean returnsVoid) {
+                             String result, Method method, boolean sealed, boolean returnsVoid) {
         public InputShape {
             hostArguments = List.copyOf(hostArguments);
             callbackArguments = List.copyOf(callbackArguments);
@@ -360,11 +362,11 @@ public final class FunctionalInterfaceAliasGenerator {
                     TypeReflector.toRef(declared), registry, true, expanding);
         }
         if (declared instanceof GenericArrayType array) {
-            return com.tkisor.nekojs.probe.types.TypeScriptTypeExpressions.arrayOf(
+            return TypeScriptTypeExpressions.arrayOf(
                     renderJavaTypeInput(array.getGenericComponentType(), registry, expanding));
         }
         if (declared instanceof Class<?> cls && cls.isArray()) {
-            return com.tkisor.nekojs.probe.types.TypeScriptTypeExpressions.arrayOf(
+            return TypeScriptTypeExpressions.arrayOf(
                     renderJavaTypeInput(cls.getComponentType(), registry, expanding));
         }
 
@@ -487,7 +489,7 @@ public final class FunctionalInterfaceAliasGenerator {
                     .map(argument -> toRef(argument, interfaceClass, false, false,
                             substitutions, generatedTypes, samMethod))
                     .toList();
-            return ApiTypeRef.symbol(new com.tkisor.nekojs.api.surface.ApiSymbolId("java", raw.getName()), arguments);
+            return ApiTypeRef.symbol(new ApiSymbolId("java", raw.getName()), arguments);
         }
         if (type instanceof GenericArrayType array) {
             return ApiTypeRef.array(toRef(array.getGenericComponentType(), interfaceClass,
@@ -508,7 +510,7 @@ public final class FunctionalInterfaceAliasGenerator {
             if (cls.isArray()) {
                 collectClasses(cls.getComponentType(), imports);
             } else if (!cls.isPrimitive() && cls != Object.class) {
-                ApiTypeRef ref = com.tkisor.nekojs.probe.ir.TypeReflector.toRef(cls);
+                ApiTypeRef ref = TypeReflector.toRef(cls);
                 if (ref.kind() == ApiTypeRef.Kind.SYMBOL) imports.add(cls.getName());
             }
         } else if (type instanceof ParameterizedType parameterized) {

@@ -10,6 +10,7 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.function.BiConsumer;
 import java.util.jar.*;
+import java.nio.charset.StandardCharsets;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MixinCarriersTest {
@@ -60,7 +61,7 @@ class MixinCarriersTest {
         var plan = plan("c"); Path jar = root.resolve("carrier.jar");
         try (var output = new JarOutputStream(Files.newOutputStream(jar))) {
             output.putNextEntry(new JarEntry("META-INF/nekojs/mixin-plan.json"));
-            output.write(new Gson().toJson(plan).getBytes(java.nio.charset.StandardCharsets.UTF_8)); output.closeEntry();
+            output.write(new Gson().toJson(plan).getBytes(StandardCharsets.UTF_8)); output.closeEntry();
         }
         URI filesystem = URI.create("jar:" + jar.toUri());
         URI uri = URI.create(filesystem + "!/META-INF/nekojs/mixin-plan.json");

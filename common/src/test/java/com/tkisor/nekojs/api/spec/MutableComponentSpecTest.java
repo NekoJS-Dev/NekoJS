@@ -2,6 +2,7 @@ package com.tkisor.nekojs.api.spec;
 
 import com.tkisor.nekojs.api.spec.inject.MutableComponentSpec;
 import org.junit.jupiter.api.Test;
+import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -68,7 +69,7 @@ class MutableComponentSpecTest {
         }
     }
 
-    private static void invokeDefault(java.lang.reflect.Method m, Object instance) throws Throwable {
+    private static void invokeDefault(Method m, Object instance) throws Throwable {
         // Reflective call of a default method: build the argument array with the right types
         Object[] args = new Object[m.getParameterCount()];
         for (int i = 0; i < args.length; i++) {

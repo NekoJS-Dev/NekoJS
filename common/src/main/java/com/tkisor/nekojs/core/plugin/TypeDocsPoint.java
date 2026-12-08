@@ -14,6 +14,7 @@ import com.tkisor.nekojs.api.plugin.Sealable;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 
 /// Built-in extension point `nekojs:type_docs`. Collects lists of documentation and declaration
 /// entries without keyed conflicts.
@@ -80,37 +81,37 @@ public final class TypeDocsPoint {
         @Override
         public void register(TypeDocCatalogEntry entry) {
             checkSealed();
-            docs.add(java.util.Objects.requireNonNull(entry, "entry"));
+            docs.add(Objects.requireNonNull(entry, "entry"));
         }
 
         @Override
         public void registerManualDeclaration(ManualDeclarationCatalogEntry entry) {
             checkSealed();
-            manualDeclarations.add(java.util.Objects.requireNonNull(entry, "entry"));
+            manualDeclarations.add(Objects.requireNonNull(entry, "entry"));
         }
 
         @Override
         public void registerClassDeclaration(ClassDeclarationCatalogEntry entry) {
             checkSealed();
-            classDeclarations.add(java.util.Objects.requireNonNull(entry, "entry"));
+            classDeclarations.add(Objects.requireNonNull(entry, "entry"));
         }
 
         @Override
         public void registerBeanAliasExclusion(BeanAliasExclusionCatalogEntry entry) {
             checkSealed();
-            beanAliasExclusions.add(java.util.Objects.requireNonNull(entry, "entry"));
+            beanAliasExclusions.add(Objects.requireNonNull(entry, "entry"));
         }
 
         @Override
         public void registerBeanMethodProjection(BeanMethodProjectionCatalogEntry entry) {
             checkSealed();
-            beanMethodProjections.add(java.util.Objects.requireNonNull(entry, "entry"));
+            beanMethodProjections.add(Objects.requireNonNull(entry, "entry"));
         }
 
         @Override
         public void registerRegistryBuilderSurface(RegistryBuilderSurfaceEntry entry) {
             checkSealed();
-            registryBuilderSurfaces.add(java.util.Objects.requireNonNull(entry, "entry"));
+            registryBuilderSurfaces.add(Objects.requireNonNull(entry, "entry"));
         }
 
         TypeDocsSnapshot snapshot() {

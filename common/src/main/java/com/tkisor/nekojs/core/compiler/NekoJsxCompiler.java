@@ -5,6 +5,10 @@ import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.util.Comparator;
 
 /** Transpiler that compiles JSX/TSX element syntax into {@code h(...)} calls with source maps. */
 public final class NekoJsxCompiler {
@@ -403,13 +407,13 @@ public final class NekoJsxCompiler {
                         generatedStart + genOffset, originalStart + srcOffset));
             }
             // Maintains ascending generated offsets (appendMapped requires ascending input).
-            mappings.sort(java.util.Comparator.comparingInt(NekoSourceMapBuilder.MappingPoint::generatedOffset));
+            mappings.sort(Comparator.comparingInt(NekoSourceMapBuilder.MappingPoint::generatedOffset));
             return mappings;
         }
 
         /** Line start offset table: lineStarts[i] is the offset of the first character of line i in the text (line 0 is always 0). */
         private static int[] lineStartOffsets(String text) {
-            java.util.List<Integer> starts = new ArrayList<>();
+            List<Integer> starts = new ArrayList<>();
             starts.add(0);
             for (int i = 0; i < text.length(); i++) {
                 if (text.charAt(i) == '\n') {
@@ -436,18 +440,18 @@ public final class NekoJsxCompiler {
          * Rows and columns are restored to absolute values via cumulative increments.
          */
         private static int[][] decodeSourceMapMappings(String sourceMapJson) {
-            com.google.gson.JsonObject root;
+            JsonObject root;
             try {
-                root = com.google.gson.JsonParser.parseString(sourceMapJson).getAsJsonObject();
+                root = JsonParser.parseString(sourceMapJson).getAsJsonObject();
             } catch (Exception ignored) {
                 return new int[0][];
             }
-            com.google.gson.JsonElement mappingsEl = root.get("mappings");
+            JsonElement mappingsEl = root.get("mappings");
             if (mappingsEl == null) {
                 return new int[0][];
             }
             String mappings = mappingsEl.getAsString();
-            java.util.List<int[]> out = new ArrayList<>();
+            List<int[]> out = new ArrayList<>();
             int genLine = 0;
             int genCol = 0;
             int srcLine = 0;

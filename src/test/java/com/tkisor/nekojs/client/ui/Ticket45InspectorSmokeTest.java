@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -67,10 +68,10 @@ class Ticket45InspectorSmokeTest {
         JsxHostTree.Node focused = tree.roots().getFirst().children.get(1);
         focused.focused = true;
 
-        assertEquals(java.util.Set.of(), JsxHostAdapter.focusedIds(tree.roots()),
+        assertEquals(Set.of(), JsxHostAdapter.focusedIds(tree.roots()),
                 "a focused node without an id is not locatable by the inspector");
         tree.roots().getFirst().children.getFirst().focused = true;
-        assertEquals(java.util.Set.of("name"), JsxHostAdapter.focusedIds(tree.roots()),
+        assertEquals(Set.of("name"), JsxHostAdapter.focusedIds(tree.roots()),
                 "the focused node with an id is collected");
     }
 
@@ -82,7 +83,7 @@ class Ticket45InspectorSmokeTest {
         DiskPackUiResourceResolver resources = new DiskPackUiResourceResolver(packRoot);
 
         InspectorSnapshot base = InspectorSnapshots.read("smoke-root", "neoforge-host", snapshotMap(240, 120));
-        InspectorSnapshot decorated = InspectorSnapshots.decorate(base, java.util.Set.of("act"),
+        InspectorSnapshot decorated = InspectorSnapshots.decorate(base, Set.of("act"),
                 resources::resolveTexture, List.of(new InspectorSnapshot.PhaseError(
                         "layout", "smoke-root", "width min must not exceed max")), null);
 
@@ -98,7 +99,7 @@ class Ticket45InspectorSmokeTest {
 
         InspectorSnapshot drifted = InspectorSnapshots.decorate(
                 InspectorSnapshots.read("smoke-root", "neoforge-host", snapshotMap(360, 120)),
-                java.util.Set.of(), resources::resolveTexture, List.of(), null);
+                Set.of(), resources::resolveTexture, List.of(), null);
         SnapshotDiff diff = SnapshotDiffer.diff(decorated, drifted, "references/smoke.png");
         assertEquals(false, diff.matches());
         SnapshotDiff.Entry largest = diff.largest().orElseThrow();

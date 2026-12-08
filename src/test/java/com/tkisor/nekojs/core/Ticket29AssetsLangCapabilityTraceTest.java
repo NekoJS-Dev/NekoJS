@@ -25,6 +25,10 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import com.tkisor.nekojs.TestGameDirs;
+import com.tkisor.nekojs.platform.IModInfo;
+import com.tkisor.nekojs.platform.PlatformCapability;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -342,7 +346,7 @@ class Ticket29AssetsLangCapabilityTraceTest {
 
         @Override
         public Path getGameDir() {
-            return com.tkisor.nekojs.TestGameDirs.unique("nekojs-ticket29-capability");
+            return TestGameDirs.unique("nekojs-ticket29-capability");
         }
 
         @Override
@@ -356,18 +360,18 @@ class Ticket29AssetsLangCapabilityTraceTest {
         }
 
         @Override
-        public java.util.Map<String, com.tkisor.nekojs.platform.IModInfo> getMods() {
-            return java.util.Map.of();
+        public Map<String, IModInfo> getMods() {
+            return Map.of();
         }
 
         @Override
-        public com.tkisor.nekojs.platform.IModInfo getInfo(String modID) {
+        public IModInfo getInfo(String modID) {
             return null;
         }
 
         @Override
-        public java.util.Set<com.tkisor.nekojs.platform.PlatformCapability> capabilities() {
-            return java.util.Set.of();
+        public Set<PlatformCapability> capabilities() {
+            return Set.of();
         }
     }
 }

@@ -6,6 +6,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Python tokenizer producing NEWLINE / INDENT / DEDENT tokens (CPython-style off-side rule).
@@ -281,8 +282,8 @@ public final class PythonLexer {
     }
 
     // operator tables
-    private static final java.util.Set<String> OP3 = java.util.Set.of("**=", "//=", ">>=", "<<=");
-    private static final java.util.Set<String> OP2 = java.util.Set.of(
+    private static final Set<String> OP3 = Set.of("**=", "//=", ">>=", "<<=");
+    private static final Set<String> OP2 = Set.of(
             "**", "//", "<<", ">>", "<=", ">=", "==", "!=", "+=", "-=", "*=", "/=", "%=", "@=",
             "->", "&=", "|=", "^=", ":=");
     private static final String SINGLE_OPS = "+-*/%@=<>!&|^~()[]{},:.;";

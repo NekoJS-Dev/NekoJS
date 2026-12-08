@@ -14,6 +14,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
+import java.util.Set;
 
 /**
  * Registry of script HUD and world renderers: callbacks registered through
@@ -77,7 +79,7 @@ public final class ClientRenderRegistry {
 
     /** Context of the generation that owns the production tables; the non-transactional path checks
      * it to decide when to swap the tables. */
-    private static final java.util.Set<Context> activeContexts = ConcurrentHashMap.newKeySet();
+    private static final Set<Context> activeContexts = ConcurrentHashMap.newKeySet();
 
     /** Domain id of the candidate batch, shared by the collector and the candidate plan and used for
      * domain attribution in candidate failures. */
@@ -215,7 +217,7 @@ public final class ClientRenderRegistry {
      * instance was already registered during candidate execution, it is not registered again.
      */
     static void registerCandidateBatch(Context context,
-            com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector.Handle handle) {
+            CandidateDomainCollector.Handle handle) {
         if (context == null) {
             return;
         }
@@ -232,7 +234,7 @@ public final class ClientRenderRegistry {
     }
 
     /** Whole-table domains publish once for all contexts, including empty participants. */
-    static void registerCandidateBatches(com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector.Handle handle) {
+    static void registerCandidateBatches(CandidateDomainCollector.Handle handle) {
         List<Context> contexts = handle.candidateContexts();
         if (contexts.size() == 1) {
             registerCandidateBatch(contexts.getFirst(), handle);

@@ -8,6 +8,8 @@ import org.objectweb.asm.ClassWriter;
 import java.nio.file.*;
 import java.util.*;
 import java.util.jar.JarFile;
+import com.google.gson.JsonParser;
+import java.nio.charset.StandardCharsets;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.objectweb.asm.Opcodes.*;
 
@@ -129,16 +131,16 @@ class MixinPreparationTest {
                 assertNull(jar.getEntry("META-INF/neoforge.mods.toml"));
                 assertNotNull(jar.getEntry("nekojs/generated/mixins/p" + firstHash + "/BootstrapPlugin.class"));
 
-                var fabricMeta = com.google.gson.JsonParser.parseString(
+                var fabricMeta = JsonParser.parseString(
                         new String(jar.getInputStream(jar.getJarEntry("fabric.mod.json")).readAllBytes(),
-                                java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+                                StandardCharsets.UTF_8)).getAsJsonObject();
                 assertEquals("nekojs_mixins_" + firstHash.substring(0, 16), fabricMeta.get("id").getAsString());
                 assertEquals(profile.side(), fabricMeta.get("environment").getAsString());
                 assertFalse(fabricMeta.has("depends"), "managed Fabric auto-jar must omit depends");
 
                 firstPlan = MixinCarrierWriter.JSON.fromJson(
                         new String(jar.getInputStream(jar.getJarEntry("META-INF/nekojs/mixin-plan.json")).readAllBytes(),
-                                java.nio.charset.StandardCharsets.UTF_8), MixinPlan.class);
+                                StandardCharsets.UTF_8), MixinPlan.class);
             }
             assertEquals(profile, firstPlan.profile());
             assertFalse(MixinPreparation.prepare(isolated, profile, true, List.of(firstPlan), name -> target()));
@@ -156,7 +158,7 @@ class MixinPreparationTest {
             try (var jar = new JarFile(MixinPreparation.cache(isolated, secondHash).toFile());
                  var input = jar.getInputStream(jar.getJarEntry("META-INF/nekojs/mixin-plan.json"))) {
                 secondPlan = MixinCarrierWriter.JSON.fromJson(
-                        new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8), MixinPlan.class);
+                        new String(input.readAllBytes(), StandardCharsets.UTF_8), MixinPlan.class);
             }
             assertTrue(MixinPreparation.prepare(isolated, upgraded, true, List.of(secondPlan), name -> target()));
             assertNull(MixinLibrarySelection.selected(isolated));
@@ -185,7 +187,7 @@ class MixinPreparationTest {
     }
     private MixinPlan cached() throws Exception {
         try (var jar = new JarFile(cache().toFile()); var input = jar.getInputStream(jar.getJarEntry("META-INF/nekojs/mixin-plan.json"))) {
-            return MixinCarrierWriter.JSON.fromJson(new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8), MixinPlan.class);
+            return MixinCarrierWriter.JSON.fromJson(new String(input.readAllBytes(), StandardCharsets.UTF_8), MixinPlan.class);
         }
     }
     static byte[] target() {

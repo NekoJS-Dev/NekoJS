@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import com.tkisor.nekojs.api.NekoJSPlugin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -216,10 +217,10 @@ class QueryToolCapabilityMatrixTest {
 
     // ---- helpers ----
 
-    private static com.tkisor.nekojs.api.NekoJSPlugin newInstance(Class<?> pluginClass) {
+    private static NekoJSPlugin newInstance(Class<?> pluginClass) {
         try {
             Object instance = pluginClass.getDeclaredConstructor().newInstance();
-            return (com.tkisor.nekojs.api.NekoJSPlugin) instance;
+            return (NekoJSPlugin) instance;
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("cannot instantiate plugin " + pluginClass, error);
         }

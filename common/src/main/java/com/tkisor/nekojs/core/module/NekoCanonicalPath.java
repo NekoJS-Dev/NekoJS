@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.FileSystem;
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.Locale;
 
 /** Shared canonical identity for module cache keys and trust boundaries. */
 final class NekoCanonicalPath {
@@ -13,7 +14,7 @@ final class NekoCanonicalPath {
         Objects.requireNonNull(path, "path");
         Path canonical = pathOf(path);
         String normalized = canonical.toString().replace('\\', '/');
-        return isCaseInsensitive(canonical) ? normalized.toLowerCase(java.util.Locale.ROOT) : normalized;
+        return isCaseInsensitive(canonical) ? normalized.toLowerCase(Locale.ROOT) : normalized;
     }
 
     /** Preserve the injected provider when a canonical path is used as a map key. */

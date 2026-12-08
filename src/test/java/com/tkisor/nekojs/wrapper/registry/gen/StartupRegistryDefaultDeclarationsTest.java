@@ -26,6 +26,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import com.tkisor.nekojs.core.NekoSharedHostAccess;
+import graal.graalvm.polyglot.Context;
+import net.minecraft.sounds.SoundEvent;
 
 import static com.tkisor.nekojs.wrapper.registry.gen.StartupRegistryScriptFixture.bootstrap;
 import static com.tkisor.nekojs.wrapper.registry.gen.StartupRegistryScriptFixture.initializePlatform;
@@ -76,8 +79,8 @@ class StartupRegistryDefaultDeclarationsTest {
     void nestedItemCallbackPropertyAndNullWritesUseTheRestrictedRuntimeSurface() {
         initializePlatform();
         var block = new BlockBuilder(Identifier.parse("test:manual_item"));
-        try (var context = graal.graalvm.polyglot.Context.newBuilder("js")
-                .allowHostAccess(new com.tkisor.nekojs.core.NekoSharedHostAccess(List.of()).get())
+        try (var context = Context.newBuilder("js")
+                .allowHostAccess(new NekoSharedHostAccess(List.of()).get())
                 .allowHostClassLookup(name -> false).build()) {
             context.getBindings("js").putMember("block", BuilderSurface.of(block));
             assertTrue(context.eval("js", """
@@ -98,8 +101,8 @@ class StartupRegistryDefaultDeclarationsTest {
     void nestedFoodCallbackAcceptsDeclaredStringIdsWithoutANodeSpecificAdapter() {
         initializePlatform();
         var item = new ItemBuilder(Identifier.parse("test:food_callback"));
-        try (var context = graal.graalvm.polyglot.Context.newBuilder("js")
-                .allowHostAccess(new com.tkisor.nekojs.core.NekoSharedHostAccess(List.of()).get())
+        try (var context = Context.newBuilder("js")
+                .allowHostAccess(new NekoSharedHostAccess(List.of()).get())
                 .allowHostClassLookup(name -> false).build()) {
             context.getBindings("js").putMember("item", BuilderSurface.of(item));
             assertTrue(context.eval("js", """
@@ -146,8 +149,8 @@ class StartupRegistryDefaultDeclarationsTest {
         bootstrap(new NekoRegistryPointsPlugin());
         var event = new RegistryEventJS(new RegistryRepository(), "restricted-startup-test", Registries.SOUND_EVENT,
                 NekoRegistryPointsPlugin.registryTypes());
-        try (var context = graal.graalvm.polyglot.Context.newBuilder("js")
-                .allowHostAccess(new com.tkisor.nekojs.core.NekoSharedHostAccess(List.of()).get())
+        try (var context = Context.newBuilder("js")
+                .allowHostAccess(new NekoSharedHostAccess(List.of()).get())
                 .allowHostClassLookup(name -> false).build()) {
             context.getBindings("js").putMember("event", event);
             assertTrue(context.eval("js", """
@@ -166,11 +169,11 @@ class StartupRegistryDefaultDeclarationsTest {
         }
     }
 
-    public static final class VariantSoundBuilder extends RegistryObjectBuilder<net.minecraft.sounds.SoundEvent> {
+    public static final class VariantSoundBuilder extends RegistryObjectBuilder<SoundEvent> {
         public VariantSoundBuilder(Identifier id) { super(id); }
         public int getVolume() { return 1; }
         public void setVolume(int volume) {}
-        @Override public net.minecraft.sounds.SoundEvent build() { return new SoundEventBuilder(id).build(); }
+        @Override public SoundEvent build() { return new SoundEventBuilder(id).build(); }
     }
 
     @Test

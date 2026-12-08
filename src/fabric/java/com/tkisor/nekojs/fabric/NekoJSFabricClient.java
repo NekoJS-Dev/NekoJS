@@ -17,6 +17,10 @@ import net.fabricmc.api.ClientModInitializer;
 import net.minecraft.client.renderer.entity.EntityRenderers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.tkisor.nekojs.bindings.event.client.KeyBindEvents;
+import com.tkisor.nekojs.client.gui.ErrorDashboardScreens;
+import com.tkisor.nekojs.fabric.resource.FabricClientPackResources;
+import com.tkisor.nekojs.platform.compat.McClientCompat;
 
 /// Fabric client entry: wires client event bridges, registers client domain collectors, and hooks
 /// `CLIENT` script loading and asset/language generation into client startup and F3+T reloads.
@@ -33,16 +37,16 @@ public final class NekoJSFabricClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        com.tkisor.nekojs.client.gui.ErrorDashboardScreens.install(
+        ErrorDashboardScreens.install(
                 () -> {
                     var root = NekoJSFabricMod.runtimeRootOrNull();
                     if (root == null) {
                         throw new IllegalStateException("[NEKO-7015] Fabric runtime root is not assembled");
                     }
                     return root.openBuiltinUiSession(
-                            com.tkisor.nekojs.platform.compat.McClientCompat.get()::scheduleClientTask);
+                            McClientCompat.get()::scheduleClientTask);
                 },
-                com.tkisor.nekojs.platform.compat.McClientCompat.get());
+                McClientCompat.get());
         // Keep the local utility off /nekojs so it cannot shadow the server command tree.
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
                 dispatcher.register(ClientCommands.literal("nekojs-browse")
@@ -51,7 +55,7 @@ public final class NekoJSFabricClient implements ClientModInitializer {
         registerScriptEntityRenderers();
         var clientResourceReload = new FabricClientResourceReload(NekoJSFabricMod::runtimeRootOrNull);
         FabricDirectoryPackSource.setClientOpenFullHook(clientResourceReload::onOpenFull);
-        Runnable refreshPackResources = com.tkisor.nekojs.fabric.resource.FabricClientPackResources.register(
+        Runnable refreshPackResources = FabricClientPackResources.register(
                 NekoJSFabricMod::runtimeRootOrNull,
                 clientResourceReload::runWithoutScriptReload);
         FabricPackSync.registerClient(refreshPackResources);
@@ -59,7 +63,7 @@ public final class NekoJSFabricClient implements ClientModInitializer {
         FabricPDataSync.registerClient();
         // Script key bindings: the register entry plus pressed/released/tick polling through
         // ClientTickEvents.
-        com.tkisor.nekojs.bindings.event.client.KeyBindEvents.register();
+        KeyBindEvents.register();
         var initialRoot = NekoJSFabricMod.runtimeRootOrNull();
         if (initialRoot != null) {
             registerClientDomainCollectors(initialRoot);

@@ -26,6 +26,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -108,7 +109,7 @@ class PlatformConcurrencyTest {
                 }
                 start.countDown();
 
-                Set<NekoJSPaths> results = java.util.concurrent.ConcurrentHashMap.newKeySet();
+                Set<NekoJSPaths> results = ConcurrentHashMap.newKeySet();
                 for (Future<NekoJSPaths> future : futures) {
                     results.add(future.get(30, TimeUnit.SECONDS));
                 }

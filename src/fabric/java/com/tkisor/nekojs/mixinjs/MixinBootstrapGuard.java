@@ -1,10 +1,13 @@
 package com.tkisor.nekojs.mixinjs;
 
 import net.fabricmc.loader.api.FabricLoader;
+import com.tkisor.nekojs.core.config.SandboxConfigLoader;
+import com.tkisor.nekojs.core.mixin.MixinLibrarySelection;
+import java.io.IOException;
 
 /** Fabric metadata gate available before normal mod initialization. */
 public final class MixinBootstrapGuard {
-    private static final boolean ENABLED = com.tkisor.nekojs.core.config.SandboxConfigLoader
+    private static final boolean ENABLED = SandboxConfigLoader
             .readMixinJsEnabled(FabricLoader.getInstance().getGameDir());
 
     private MixinBootstrapGuard() {}
@@ -17,10 +20,10 @@ public final class MixinBootstrapGuard {
         var fabric = FabricLoader.getInstance();
         if (managed) {
             try {
-                if (!hash.equals(com.tkisor.nekojs.core.mixin.MixinLibrarySelection.selected(fabric.getGameDir()))) {
+                if (!hash.equals(MixinLibrarySelection.selected(fabric.getGameDir()))) {
                     return false;
                 }
-            } catch (java.io.IOException invalidSelection) {
+            } catch (IOException invalidSelection) {
                 return false; // Workspace preparation reports invalid selection data before root creation.
             }
         }

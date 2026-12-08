@@ -24,6 +24,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.StringJoiner;
+import com.tkisor.nekojs.NekoJS;
+import graal.graalvm.polyglot.proxy.ProxyObject;
 
 public final class EventCallbackSourceValidator {
 
@@ -46,7 +48,7 @@ public final class EventCallbackSourceValidator {
             // ValParser is a simplified parser: static checking is not possible if the script
             // contains unsupported syntax. Do not silent—log at least one warning so the user
             // knows this file is not protected by preflight.
-            com.tkisor.nekojs.NekoJS.LOGGER.warn(
+            NekoJS.LOGGER.warn(
                     "Event preflight skipped for {}: source not parseable by ValParser ({}: {})",
                     file, e.getClass().getSimpleName(), e.getMessage());
             return;
@@ -403,7 +405,7 @@ public final class EventCallbackSourceValidator {
         // report); a runtime getMember failure carries its own member catalog, so message quality
         // does not drop.
         if (context.eventClass != null
-                && graal.graalvm.polyglot.proxy.ProxyObject.class.isAssignableFrom(context.eventClass)) {
+                && ProxyObject.class.isAssignableFrom(context.eventClass)) {
             return new ResolvedValue.Unknown();
         }
         Set<Class<?>> classes = new LinkedHashSet<>();
@@ -572,7 +574,7 @@ public final class EventCallbackSourceValidator {
                 context.schemaView.report(type, "event-cb-preflight", error);
             }
         } catch (Exception ignored) {
-            com.tkisor.nekojs.NekoJS.LOGGER.warn("Event callback preflight report failed", ignored);
+            NekoJS.LOGGER.warn("Event callback preflight report failed", ignored);
         }
     }
 

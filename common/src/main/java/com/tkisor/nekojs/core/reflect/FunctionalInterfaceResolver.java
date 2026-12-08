@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.ArrayList;
 
 /** Resolves functional methods and contextual generic signatures through class and interface hierarchies. */
 public final class FunctionalInterfaceResolver {
@@ -66,7 +67,7 @@ public final class FunctionalInterfaceResolver {
         }
         Set<String> usedNames = new HashSet<>(classNames);
         for (TypeVariable<?> variable : method.getTypeParameters()) usedNames.add(variable.getName());
-        List<TypeVariable<?>> variables = new java.util.ArrayList<>();
+        List<TypeVariable<?>> variables = new ArrayList<>();
         for (TypeVariable<?> variable : method.getTypeParameters()) {
             String name = variableNames.getOrDefault(variable, variable.getName());
             if (!variableNames.containsKey(variable) && classNames.contains(name)) {
@@ -191,7 +192,7 @@ public final class FunctionalInterfaceResolver {
         }
         if (declared instanceof GenericArrayType array) {
             Type component = substitute(array.getGenericComponentType(), arguments, new HashSet<>(visited));
-            if (component instanceof Class<?> cls) return java.lang.reflect.Array.newInstance(cls, 0).getClass();
+            if (component instanceof Class<?> cls) return Array.newInstance(cls, 0).getClass();
             return new ResolvedGenericArrayType(component);
         }
         if (declared instanceof WildcardType wildcard) {

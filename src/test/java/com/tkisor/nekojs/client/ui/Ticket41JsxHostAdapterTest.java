@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -16,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class Ticket41JsxHostAdapterTest {
     @Test
     void inputEditingDeletesByCodePointAndReplacesSelection() {
-        JsxHostTree.Node input = new JsxHostTree.Node(1, "input", null, new java.util.LinkedHashMap<>(Map.of("value", "a😀c")));
+        JsxHostTree.Node input = new JsxHostTree.Node(1, "input", null, new LinkedHashMap<>(Map.of("value", "a😀c")));
         assertTrue(input.deleteBackward());
         assertEquals("a😀", input.inputValue);
         assertTrue(input.deleteBackward());
@@ -29,7 +30,7 @@ class Ticket41JsxHostAdapterTest {
         assertEquals("aZ", input.inputValue);
         assertEquals(2, input.cursor);
         assertTrue(input.deleteForward() == false);
-        input = new JsxHostTree.Node(2, "input", null, new java.util.LinkedHashMap<>());
+        input = new JsxHostTree.Node(2, "input", null, new LinkedHashMap<>());
         input.insertText("😀", 1);
         assertEquals("😀", input.inputValue);
         input.insertText("x", 1);
@@ -39,7 +40,7 @@ class Ticket41JsxHostAdapterTest {
     @Test
     void fullInputRejectsInsertionWithoutDiscardingTheExistingSuffix() {
         JsxHostTree.Node input = new JsxHostTree.Node(1, "input", null,
-                new java.util.LinkedHashMap<>(Map.of("value", "abc")));
+                new LinkedHashMap<>(Map.of("value", "abc")));
         input.collapseSelection(1);
         input.insertText("Z", 3);
         assertEquals("abc", input.inputValue);
@@ -78,7 +79,7 @@ class Ticket41JsxHostAdapterTest {
     @Test
     void controlledUnicodeValueKeepsTheCursorAtACodePointBoundary() {
         JsxHostTree.Node input = new JsxHostTree.Node(1, "input", null,
-                new java.util.LinkedHashMap<>(Map.of("value", "ab")));
+                new LinkedHashMap<>(Map.of("value", "ab")));
         input.collapseSelection(1);
         input.setInputValue("😀");
         assertEquals(0, input.cursor);
@@ -148,8 +149,8 @@ class Ticket41JsxHostAdapterTest {
     @Test
     void shortenedScrollContentClampsOffsetAndRestoresVisibleChildPositions() {
         JsxHostTree.Node scroll = new JsxHostTree.Node(1, "scroll", null,
-                new java.util.LinkedHashMap<>(Map.of("scrollOffset", 100.0)));
-        JsxHostTree.Node child = new JsxHostTree.Node(2, "label", null, new java.util.LinkedHashMap<>());
+                new LinkedHashMap<>(Map.of("scrollOffset", 100.0)));
+        JsxHostTree.Node child = new JsxHostTree.Node(2, "label", null, new LinkedHashMap<>());
         child.y = -100;
         scroll.children.add(child);
         scroll.updateScrollRange(20);
@@ -159,8 +160,8 @@ class Ticket41JsxHostAdapterTest {
 
     @Test
     void scrollHitPrefersTheScrollableAncestorOverItsContent() {
-        JsxHostTree.Node scroll = new JsxHostTree.Node(1, "scroll", null, new java.util.LinkedHashMap<>());
-        JsxHostTree.Node child = new JsxHostTree.Node(2, "label", null, new java.util.LinkedHashMap<>());
+        JsxHostTree.Node scroll = new JsxHostTree.Node(1, "scroll", null, new LinkedHashMap<>());
+        JsxHostTree.Node child = new JsxHostTree.Node(2, "label", null, new LinkedHashMap<>());
         scroll.x = 10;
         scroll.y = 10;
         scroll.width = 100;
@@ -171,7 +172,7 @@ class Ticket41JsxHostAdapterTest {
         child.height = 20;
         scroll.children.add(child);
         assertEquals(scroll, JsxHostAdapter.scrollHit(List.of(scroll), 20, 20));
-        JsxHostTree.Node nested = new JsxHostTree.Node(3, "scroll", null, new java.util.LinkedHashMap<>());
+        JsxHostTree.Node nested = new JsxHostTree.Node(3, "scroll", null, new LinkedHashMap<>());
         nested.x = 20;
         nested.y = 20;
         nested.width = 40;

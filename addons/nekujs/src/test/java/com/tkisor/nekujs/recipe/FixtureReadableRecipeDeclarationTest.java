@@ -35,6 +35,9 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import dev.latvian.mods.kubejs.util.TickDuration;
+import java.util.Objects;
+import net.neoforged.neoforge.fluids.FluidStack;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Renders a fresh preview from unchanged addon jars, their real codecs, and the canonical generator. */
@@ -121,12 +124,12 @@ class FixtureReadableRecipeDeclarationTest {
                     .findFirst().orElseThrow();
             assertTrue(processing.shapes().isEmpty(), "Opaque converters must not acquire guessed declarations");
             assertNull(inputAliases.getAlias(processing.targetType().getName()));
-            String fluidInput = inputAliases.getAlias(net.neoforged.neoforge.fluids.FluidStack.class.getName()).union();
+            String fluidInput = inputAliases.getAlias(FluidStack.class.getName()).union();
             assertTrue(fluidInput.contains("amount?: number"), fluidInput);
-            String timeInput = inputAliases.getAlias(dev.latvian.mods.kubejs.util.TickDuration.class.getName()).union();
+            String timeInput = inputAliases.getAlias(TickDuration.class.getName()).union();
             assertTrue(timeInput.contains("string") && timeInput.contains("$Duration"), timeInput);
             String canonicalInputs = catalog.stream().map(entry -> inputAliases.getAlias(entry.targetType().getName()))
-                    .filter(java.util.Objects::nonNull).map(alias -> "export type " + alias.aliasName()
+                    .filter(Objects::nonNull).map(alias -> "export type " + alias.aliasName()
                             + alias.typeParameters() + " = " + alias.union() + ";")
                     .collect(Collectors.joining("\n"));
             Files.writeString(preview.resolveSibling("input-aliases.txt"), canonicalInputs + "\n");

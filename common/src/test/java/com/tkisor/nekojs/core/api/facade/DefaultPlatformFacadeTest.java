@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -34,8 +35,8 @@ class DefaultPlatformFacadeTest {
 
     @Test
     void sortsModAndCapabilityIds() {
-        assertEquals(java.util.List.of("alpha", "nekojs"), facade.getList());
-        assertEquals(java.util.List.of("network-custom-channel", "recipe-hot-reload"), facade.capabilities());
+        assertEquals(List.of("alpha", "nekojs"), facade.getList());
+        assertEquals(List.of("network-custom-channel", "recipe-hot-reload"), facade.capabilities());
     }
 
     private static final class FixturePlatform implements IPlatform {

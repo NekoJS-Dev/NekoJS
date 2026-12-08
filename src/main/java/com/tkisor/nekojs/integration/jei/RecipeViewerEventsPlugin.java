@@ -4,6 +4,8 @@ import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
 import com.tkisor.nekojs.bindings.event.RecipeViewerEvents;
+import com.tkisor.nekojs.core.plugin.ClientEventsPoint;
+import com.tkisor.nekojs.core.plugin.EventsPoint;
 
 /**
  * Registers the {@link RecipeViewerEvents} group only when the client runs and JEI is
@@ -16,7 +18,7 @@ import com.tkisor.nekojs.bindings.event.RecipeViewerEvents;
  * that would never fire.
  */
 @RegisterNekoJSPlugin(clientOnly = true, requiredMods = "jei")
-public class RecipeViewerEventsPlugin implements NekoJSPlugin, com.tkisor.nekojs.core.plugin.EventsPoint.Contributor, com.tkisor.nekojs.core.plugin.ClientEventsPoint.Contributor {
+public class RecipeViewerEventsPlugin implements NekoJSPlugin, EventsPoint.Contributor, ClientEventsPoint.Contributor {
 
     @Override
     public void registerClientEvents(EventGroupRegistry registry) {

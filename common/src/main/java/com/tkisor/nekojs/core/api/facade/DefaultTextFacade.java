@@ -12,6 +12,7 @@ import com.tkisor.nekojs.api.facade.TextFacade;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 public final class DefaultTextFacade implements TextFacade {
     @Override
@@ -154,7 +155,7 @@ public final class DefaultTextFacade implements TextFacade {
         return applyStyle(receiver, b -> b.hover(new TextHoverEvent.ShowText(text)));
     }
 
-    private static TextValue applyStyle(TextValue receiver, java.util.function.Consumer<TextStyle.Builder> mutator) {
+    private static TextValue applyStyle(TextValue receiver, Consumer<TextStyle.Builder> mutator) {
         TextValue inner = receiver;
         TextStyle.Builder builder;
         if (receiver instanceof TextValue.Styled styled) {

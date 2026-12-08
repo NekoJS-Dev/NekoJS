@@ -53,6 +53,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.jar.JarFile;
 import java.util.stream.Collectors;
+import net.neoforged.fml.loading.LoadingModList;
+import net.neoforged.neoforge.registries.NekuJSRecipeRegistryTestFixture;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -77,11 +79,11 @@ class FixtureRecipeCodecPipelineTest {
             @Override public String getLoaderVersion() { return "0"; }
         });
         // Genuine empty loading services for isolated native codec tests; this does not launch the mod loader.
-        net.neoforged.fml.loading.LoadingModList.of(java.util.List.of(), java.util.List.of(),
-                java.util.List.of(), java.util.List.of(), java.util.Map.of());
+        LoadingModList.of(List.of(), List.of(),
+                List.of(), List.of(), Map.of());
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
-        net.neoforged.neoforge.registries.NekuJSRecipeRegistryTestFixture.registerFluidIngredientTypes();
+        NekuJSRecipeRegistryTestFixture.registerFluidIngredientTypes();
         nativeServicesInitialized = true;
     }
 

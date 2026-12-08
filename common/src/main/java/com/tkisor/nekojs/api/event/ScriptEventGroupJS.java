@@ -4,12 +4,13 @@ import graal.graalvm.polyglot.Value;
 import graal.graalvm.polyglot.proxy.ProxyObject;
 
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class ScriptEventGroupJS implements ProxyObject {
     private final String groupName;
     private final Map<String, ScriptEventDefinition> definitions;
     /** Event handles are cached by name: creating a new one on each getMember would make {@code G.n !== G.n}. */
-    private final Map<String, ScriptEventBusJS> handles = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, ScriptEventBusJS> handles = new ConcurrentHashMap<>();
 
     public ScriptEventGroupJS(String groupName, Map<String, ScriptEventDefinition> definitions) {
         this.groupName = groupName;

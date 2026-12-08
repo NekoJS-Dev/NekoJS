@@ -21,6 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -55,7 +56,7 @@ class BeanAliasExclusionTest {
     @Test
     void exactRuleRetainsRealMethodsOtherAliasesAndSharedIrAcrossBackendReuse(@TempDir Path temp) {
         List<TypeDecl> ir = TYPES.stream().map(type -> new TypeReflector().reflect(type)).toList();
-        var python = new PythonClassRenderer(new ApiTypeRefPyRenderer(java.util.Set.of()));
+        var python = new PythonClassRenderer(new ApiTypeRefPyRenderer(Set.of()));
         List<String> beforePython = ir.stream().map(python::render).toList();
         var backend = new TypeScriptProbeBackend();
         String before = backend.render(context(List.of(), ir, temp)).get(MODULE);

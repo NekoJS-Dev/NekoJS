@@ -82,7 +82,7 @@ public final class ScriptExecutor {
             ScriptError scriptError = errorTracker.record(ctx, script, t);
             // The log line reuses the same frozen record: the attribution line is appended after the existing
             // detail text, so the body format stays unchanged.
-            com.tkisor.nekojs.script.ScriptTypeEnv.logger(script.type).error("[NEKO-1003] 脚本执行失败: {}\n{}\n{} — script execution failed",
+            ScriptTypeEnv.logger(script.type).error("[NEKO-1003] 脚本执行失败: {}\n{}\n{} — script execution failed",
                     script.id.toString(), scriptError.getLogDetailText(sandboxConfig.conciseScriptErrorLogs()),
                     scriptError.diagnostic().describe());
         }

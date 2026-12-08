@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.nio.file.Files;
 
 /**
  * Loads {@code <game>/nekojs/config/probe.toml} the same way {@code SandboxConfigLoader} does:
@@ -71,7 +72,7 @@ public final class ProbeConfigLoader {
                     new ProbeConfig.ScanConfig(includePackages, extraIncludePackages, excludePackages, forceScanMods, maxDepth, mode),
                     languages);
         } catch (Exception e) {
-            if (java.nio.file.Files.exists(probeConfig)) {
+            if (Files.exists(probeConfig)) {
                 // The file exists but does not parse, so probe.toml is corrupt and the user gets an explicit warning.
                 // A missing file falling back to the defaults silently is normal.
                 NekoJS.LOGGER.warn("probe.toml is corrupt ({}); falling back to the default probe config. "

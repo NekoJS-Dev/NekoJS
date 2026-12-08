@@ -7,6 +7,7 @@ import net.minecraft.core.Vec3i;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import graal.graalvm.polyglot.PolyglotException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -26,7 +27,7 @@ class SectionPosDeclarationProjectionTest {
                       [section.getX(), section.getY(), section.getZ()].join(',') ].join('|')
                     """).asString());
             for (String axis : List.of("x", "y", "z")) {
-                var failure = assertThrows(graal.graalvm.polyglot.PolyglotException.class,
+                var failure = assertThrows(PolyglotException.class,
                         () -> context.eval("js", "section['" + axis + "()']()"));
                 assertTrue(failure.getMessage().contains("not a function"), failure.getMessage());
             }

@@ -16,6 +16,8 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.api.data.CompoundBuilder;
+import com.tkisor.nekojs.wrapper.nbt.CompoundTagBuilderJS;
 
 public final class DefaultNbtFacade implements NbtFacade {
     private final NbtFileStore fileStore;
@@ -25,7 +27,7 @@ public final class DefaultNbtFacade implements NbtFacade {
     }
 
     @Override public NbtValue of(NbtValue value) { return value; }
-    @Override public com.tkisor.nekojs.api.data.CompoundBuilder compound() { return new com.tkisor.nekojs.wrapper.nbt.CompoundTagBuilderJS(); }
+    @Override public CompoundBuilder compound() { return new CompoundTagBuilderJS(); }
     @Override public NbtValue byteValue(Number value) { return NbtValue.byteValue((byte) requireIntegral(value, Byte.MIN_VALUE, Byte.MAX_VALUE, "byte")); }
     @Override public NbtValue shortValue(Number value) { return NbtValue.shortValue((short) requireIntegral(value, Short.MIN_VALUE, Short.MAX_VALUE, "short")); }
     @Override public NbtValue intValue(Number value) { return NbtValue.intValue((int) requireIntegral(value, Integer.MIN_VALUE, Integer.MAX_VALUE, "int")); }

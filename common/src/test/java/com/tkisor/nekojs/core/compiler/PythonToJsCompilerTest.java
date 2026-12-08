@@ -4,6 +4,11 @@ import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import com.google.gson.JsonParser;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -1962,7 +1967,7 @@ class PythonToJsCompilerTest {
         // The generated inline `} else if` line has a source map entry that points back to the Python line of the elif header.
         var result = compiler.compileDetailed(Path.of("test.py"),
                 "x = 1\nif x:\n    y = 1\nelif x == 2:\n    y = 2\ny\n");
-        var obj = com.google.gson.JsonParser.parseString(result.sourceMap()).getAsJsonObject();
+        var obj = JsonParser.parseString(result.sourceMap()).getAsJsonObject();
         String[] jsLines = result.code().split("\n", -1);
         int elseIfLine = -1;
         for (int i = 0; i < jsLines.length; i++) {
@@ -1984,7 +1989,7 @@ class PythonToJsCompilerTest {
     void sourceMapIsEmittedAndWellFormed() throws Exception {
         var result = compiler.compileDetailed(Path.of("test.py"), "x = 1\n");
         assertNotNull(result.sourceMap(), "compileDetailed must emit a source map");
-        var obj = com.google.gson.JsonParser.parseString(result.sourceMap()).getAsJsonObject();
+        var obj = JsonParser.parseString(result.sourceMap()).getAsJsonObject();
         assertEquals(3, obj.get("version").getAsInt());
         assertTrue(obj.get("sources").getAsJsonArray().get(0).getAsString().contains("test.py"));
         assertFalse(obj.get("mappings").getAsString().isEmpty(), "mappings must be non-empty");
@@ -1995,7 +2000,7 @@ class PythonToJsCompilerTest {
     void sourceMapMapsStatementsToPythonLines() throws Exception {
         // Two top-level statements on Python lines 1 and 2 → JS lines 0 and 1, mapped back.
         var result = compiler.compileDetailed(Path.of("test.py"), "x = 1\ny = 2\n");
-        var obj = com.google.gson.JsonParser.parseString(result.sourceMap()).getAsJsonObject();
+        var obj = JsonParser.parseString(result.sourceMap()).getAsJsonObject();
         var genToOrig = decodeMappings(obj.get("mappings").getAsString());
         assertEquals(0, genToOrig.get(0), "JS line 0 ← Python line 1 (origLine 0)");
         assertEquals(1, genToOrig.get(1), "JS line 1 ← Python line 2 (origLine 1)");
@@ -2005,14 +2010,14 @@ class PythonToJsCompilerTest {
     void sourceMapMapsFunctionDefToItsLine() throws Exception {
         // def on line 1; the emitted `function f(...) {` (JS line 0) must map back to Python line 1.
         var result = compiler.compileDetailed(Path.of("test.py"), "def f(x):\n    return x\nf(1)\n");
-        var obj = com.google.gson.JsonParser.parseString(result.sourceMap()).getAsJsonObject();
+        var obj = JsonParser.parseString(result.sourceMap()).getAsJsonObject();
         var genToOrig = decodeMappings(obj.get("mappings").getAsString());
         assertEquals(0, genToOrig.get(0), "the function header line must map to Python line 1");
     }
 
     /** Minimal v3 source-map mappings decoder → generated line (0-based) → original line (0-based). */
-    private static java.util.Map<Integer, Integer> decodeMappings(String mappings) {
-        java.util.Map<Integer, Integer> out = new java.util.HashMap<>();
+    private static Map<Integer, Integer> decodeMappings(String mappings) {
+        Map<Integer, Integer> out = new HashMap<>();
         String[] lines = mappings.split(";", -1);
         int srcIdx = 0, origLine = 0, origCol = 0;
         for (int genLine = 0; genLine < lines.length; genLine++) {
@@ -2038,7 +2043,7 @@ class PythonToJsCompilerTest {
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
     private static int[] decodeVlqSegment(String seg) {
-        java.util.List<Integer> vals = new java.util.ArrayList<>();
+        List<Integer> vals = new ArrayList<>();
         for (int i = 0; i < seg.length(); ) {
             int shift = 0, v = 0, digit;
             do {

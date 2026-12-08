@@ -24,6 +24,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import com.tkisor.nekojs.core.reflect.FunctionalInterfaceResolver;
+import com.tkisor.nekojs.probe.backend.typescript.AdapterAliasGenerator;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.Arrays;
 
 /**
  * Renders shared declarations as TypeScript class, interface and enum blocks.
@@ -52,7 +57,7 @@ public final class TypeScriptClassRenderer {
     private Map<String, TypeDecl> selectorDeclarations = Map.of();
     private TypeScriptCaptureReturns captureReturns = new TypeScriptCaptureReturns(Map.of());
     /** Shared across scoped render copies so module generation can observe capture-view usage. */
-    private Set<String> captureViewMarks = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private Set<String> captureViewMarks = ConcurrentHashMap.newKeySet();
     private TypeScriptCaptureViews captureViews = new TypeScriptCaptureViews(Map.of(), this);
     private boolean declarationsPrepared;
     private TypeScriptAuthoringEmission authoringEmission;
@@ -137,7 +142,7 @@ public final class TypeScriptClassRenderer {
         for (var rule : beanMethodProjections) {
             if (rule.targetType() != declaration.sourceClass || !rule.methodName().equals(method.name)
                     || method.sourceMethod.getDeclaringClass() != rule.targetType() || !unchangedResult(method)) continue;
-            List<TypeDecl> lineage = new java.util.ArrayList<>();
+            List<TypeDecl> lineage = new ArrayList<>();
             lineage.add(declaration);
             lineage.addAll(staticInheritance.parents(declaration));
             for (TypeDecl owner : lineage) {
@@ -332,8 +337,8 @@ public final class TypeScriptClassRenderer {
         }
         if (d.sourceClass != null && d.constructors.stream().noneMatch(constructor -> !constructor.hidden)) {
             // A class without an extends clause otherwise acquires an implicit public zero-argument constructor.
-            boolean protectedConstructor = java.util.Arrays.stream(d.sourceClass.getDeclaredConstructors())
-                    .anyMatch(constructor -> java.lang.reflect.Modifier.isProtected(constructor.getModifiers()));
+            boolean protectedConstructor = Arrays.stream(d.sourceClass.getDeclaredConstructors())
+                    .anyMatch(constructor -> Modifier.isProtected(constructor.getModifiers()));
             sb.append(protectedConstructor ? "        protected constructor();\n" : "        private constructor();\n");
         }
         for (FieldDecl field : d.fields) {
@@ -344,7 +349,7 @@ public final class TypeScriptClassRenderer {
         // Merging retains the instance hierarchy without requiring Java's hidden static fields to be covariant.
         sb.append("    export interface $").append(effectiveClassName(d));
         appendTypeParameters(sb, d);
-        List<TypeSlot> parents = new java.util.ArrayList<>();
+        List<TypeSlot> parents = new ArrayList<>();
         if (d.superType != null) parents.add(d.superType);
         parents.addAll(d.interfaces);
         List<String> inherited = renderHeritageEntries(parents);
@@ -481,7 +486,7 @@ public final class TypeScriptClassRenderer {
     private record NamedMethod(String name, MethodDecl method) {}
 
     private void appendProjectedMethods(StringBuilder sb, TypeDecl declaration, List<MethodDecl> methods) {
-        List<NamedMethod> entries = new java.util.ArrayList<>();
+        List<NamedMethod> entries = new ArrayList<>();
         for (MethodDecl method : methods) {
             for (String name : methodSelectors.names(declaration, method)) entries.add(new NamedMethod(name, method));
         }
@@ -600,7 +605,7 @@ public final class TypeScriptClassRenderer {
         TypeAliasRegistry enumAliases = d.effectiveTypeName() == null ? aliases
                 : aliases.withReferences((host, exported) -> host.equals(d.fqn)
                         ? name : aliases.reference(host, exported));
-        List<TypeSlot> parentSlots = new java.util.ArrayList<>();
+        List<TypeSlot> parentSlots = new ArrayList<>();
         if (d.superType != null) parentSlots.add(d.superType);
         parentSlots.addAll(d.interfaces);
         List<String> parents = parentSlots.stream()
@@ -712,7 +717,7 @@ public final class TypeScriptClassRenderer {
 
     private List<String> parameterDeclarations(List<MethodDecl.MethodParam> parameters, boolean constructor,
                                                List<String> renderedTypes) {
-        List<String> declarations = new java.util.ArrayList<>();
+        List<String> declarations = new ArrayList<>();
         for (int index = 0; index < parameters.size(); index++) {
             MethodDecl.MethodParam parameter = parameters.get(index);
             declarations.add(tsParamName(parameter.name) + (parameter.varargs || parameter.optional ? "?" : "")
@@ -723,7 +728,7 @@ public final class TypeScriptClassRenderer {
 
     private List<String> renderedParameters(List<MethodDecl.MethodParam> parameters, boolean constructor,
                                             List<String> renderedTypes) {
-        List<String> result = new java.util.ArrayList<>();
+        List<String> result = new ArrayList<>();
         for (int i = 0; i < parameters.size(); i++) result.add(renderParameterType(parameters.get(i), i, constructor, renderedTypes));
         return result;
     }
@@ -824,7 +829,7 @@ public final class TypeScriptClassRenderer {
         if (slot == null) return "any";
         if (!input && !slot.overridden && slot.outputTypeScript != null) return slot.outputTypeScript;
         if (input && !slot.overridden && slot.inputShape != null) {
-            return com.tkisor.nekojs.probe.backend.typescript.AdapterAliasGenerator
+            return AdapterAliasGenerator
                     .renderShape(slot.inputShape, aliases, true).type();
         }
         if (input && !slot.overridden && slot.sourceType != null) {
@@ -1081,7 +1086,7 @@ public final class TypeScriptClassRenderer {
                 return true;
             }
         }
-        return com.tkisor.nekojs.core.reflect.FunctionalInterfaceResolver.resolve(raw) != null;
+        return FunctionalInterfaceResolver.resolve(raw) != null;
     }
 
     private static String renderHostSymbol(ApiTypeRef ref, TypeAliasRegistry aliases, Set<String> expandingFunctionalAliases) {

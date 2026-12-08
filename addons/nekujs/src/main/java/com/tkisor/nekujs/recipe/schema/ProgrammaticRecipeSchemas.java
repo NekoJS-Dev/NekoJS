@@ -30,6 +30,14 @@ import net.minecraft.world.level.block.Block;
 import net.neoforged.neoforge.common.crafting.SizedIngredient;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
+import com.google.gson.JsonArray;
+import dev.latvian.mods.rhino.Context;
+import dev.latvian.mods.rhino.type.TypeInfo;
+import java.util.Arrays;
+import net.minecraft.core.Holder;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.tags.TagKey;
+import net.minecraft.util.StringRepresentable;
 
 /** Compiles original Java schema metadata to the same native profiles used by resource schemas. */
 public final class ProgrammaticRecipeSchemas {
@@ -107,12 +115,12 @@ public final class ProgrammaticRecipeSchemas {
 
     private static Class<?> primaryClass(RecipeComponent<?> component) {
         var info = component.typeInfo();
-        return info instanceof dev.latvian.mods.rhino.type.TypeInfo.UnionTypeInfo union
+        return info instanceof TypeInfo.UnionTypeInfo union
                 ? union.alternatives().getFirst().asClass() : info.asClass();
     }
 
     private static boolean acceptsItemStack(RecipeComponent<?> component) {
-        return component.typeInfo() instanceof dev.latvian.mods.rhino.type.TypeInfo.UnionTypeInfo union
+        return component.typeInfo() instanceof TypeInfo.UnionTypeInfo union
                 && union.alternatives().stream().anyMatch(type -> type.asClass() == ItemStack.class);
     }
 
@@ -129,15 +137,15 @@ public final class ProgrammaticRecipeSchemas {
         if (Number.class.isAssignableFrom(raw) || raw.isPrimitive() && raw != char.class) return number();
         if (raw == String.class) return string();
         if (raw.isEnum()) {
-            AdapterInputShape[] names = java.util.Arrays.stream(raw.getEnumConstants())
-                    .map(value -> literal(value instanceof net.minecraft.util.StringRepresentable named
+            AdapterInputShape[] names = Arrays.stream(raw.getEnumConstants())
+                    .map(value -> literal(value instanceof StringRepresentable named
                             ? named.getSerializedName() : ((Enum<?>) value).name()))
                     .toArray(AdapterInputShape[]::new);
             return union(host(raw), new AdapterInputShape.UnionValue(List.of(names)));
         }
         if (raw == Block.class) return union(host(raw), string());
-        if (raw == net.minecraft.tags.TagKey.class || raw == net.minecraft.resources.ResourceKey.class
-                || raw == net.minecraft.core.Holder.class) return union(host(raw), string());
+        if (raw == TagKey.class || raw == ResourceKey.class
+                || raw == Holder.class) return union(host(raw), string());
         // Unknown components accept their exact original host value, not fabricated structural coercions.
         return host(raw);
     }
@@ -175,7 +183,7 @@ public final class ProgrammaticRecipeSchemas {
             json = component.codec().encodeStart(ops, (T) object).getOrThrow(message ->
                     new IllegalArgumentException("[NEKO-5342] Programmatic component encode failed: " + message));
         } else if (component instanceof ListRecipeComponent<?> list) {
-            var array = new com.google.gson.JsonArray();
+            var array = new JsonArray();
             if (value.hasArrayElements()) {
                 for (long index = 0; index < value.getArraySize(); index++) array.add(elementCodec.encoder().encode(value.getArrayElement(index), host));
             } else if (list.canWriteSelf()) array.add(elementCodec.encoder().encode(value, host));
@@ -188,12 +196,12 @@ public final class ProgrammaticRecipeSchemas {
                 JsonElement itemJson = host.encodeField(RecipeFieldKind.ITEM_STACK, value);
                 ItemStack stack = ItemStack.CODEC.parse(ops, itemJson).getOrThrow(message ->
                         new IllegalArgumentException("[NEKO-5346] Item component decode failed: " + message));
-                T wrapped = component.wrap(() -> new dev.latvian.mods.rhino.Context(), stack);
+                T wrapped = component.wrap(() -> new Context(), stack);
                 json = component.codec().encodeStart(ops, wrapped).getOrThrow(message ->
                         new IllegalArgumentException("[NEKO-5342] Programmatic component encode failed: " + message));
             } else if (primaryClass(component) == Block.class && value.isString()) {
                 json = new JsonPrimitive(value.asString());
-            } else if (primaryClass(component) == net.minecraft.tags.TagKey.class && value.isString()) {
+            } else if (primaryClass(component) == TagKey.class && value.isString()) {
                 json = new JsonPrimitive(value.asString().replaceFirst("^#", ""));
             } else {
                 Class<?> raw = primaryClass(component);

@@ -43,6 +43,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import com.tkisor.nekojs.api.surface.ApiParameter;
+import com.tkisor.nekojs.api.surface.ApiSignature;
+import com.tkisor.nekojs.probe.backend.python.fixture.names.consumer.Color;
+import com.tkisor.nekojs.probe.backend.python.fixture.names.first.Record_;
+import com.tkisor.nekojs.probe.backend.python.fixture.names.writer.Child;
+import com.tkisor.nekojs.probe.backend.python.fixture.typing.CallableChild;
+import java.io.Closeable;
+import java.nio.channels.Channel;
+import java.nio.channels.InterruptibleChannel;
+import java.nio.channels.spi.AbstractInterruptibleChannel;
+import java.util.ArrayList;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -106,7 +118,7 @@ class PythonProbeBackendIntegrationTest {
 
     @Test
     void localCallableBaseAndEditedCallbackUseDifferentIdentities(@TempDir Path temp) throws Exception {
-        var target = new com.tkisor.nekojs.probe.backend.python.fixture.typing.CallableChild();
+        var target = new CallableChild();
         assertEquals("value!", target.apply(value -> value + "!"));
         try (Context context = Context.newBuilder("js")
                 .allowExperimentalOptions(true)
@@ -118,11 +130,11 @@ class PythonProbeBackendIntegrationTest {
             context.getBindings("js").putMember("target", target);
             assertEquals("value!", context.eval("js", "target.apply(function(value) { return value + '!'; })").asString());
         }
-        TypeDecl child = REFLECTOR.reflect(com.tkisor.nekojs.probe.backend.python.fixture.typing.CallableChild.class);
+        TypeDecl child = REFLECTOR.reflect(CallableChild.class);
         MethodDecl apply = child.methods.stream().filter(method -> method.name.equals("apply")).findFirst().orElseThrow();
         apply.params.getFirst().type.ref = ApiTypeRef.callback(
-                com.tkisor.nekojs.api.surface.ApiSignature.function(List.of(
-                        new com.tkisor.nekojs.api.surface.ApiParameter("value", ApiTypeRef.primitive("object"), false, false)),
+                ApiSignature.function(List.of(
+                        new ApiParameter("value", ApiTypeRef.primitive("object"), false, false)),
                         ApiTypeRef.primitive("object")));
         assertTrue(runGenerate(temp, emptySnapshot(), List.of(child,
                 REFLECTOR.reflect(com.tkisor.nekojs.probe.backend.python.fixture.typing.Callable.class),
@@ -141,8 +153,8 @@ class PythonProbeBackendIntegrationTest {
 
     @Test
     void editedCallbackAndUnionBasesRemainExcludedWithPrivateTypingName(@TempDir Path temp) throws Exception {
-        TypeDecl child = REFLECTOR.reflect(com.tkisor.nekojs.probe.backend.python.fixture.typing.CallableChild.class);
-        ApiTypeRef callback = ApiTypeRef.callback(com.tkisor.nekojs.api.surface.ApiSignature.function(
+        TypeDecl child = REFLECTOR.reflect(CallableChild.class);
+        ApiTypeRef callback = ApiTypeRef.callback(ApiSignature.function(
                 List.of(), ApiTypeRef.primitive("object")));
         child.interfaces.clear();
         child.interfaces.add(new TypeSlot(null, callback));
@@ -159,24 +171,24 @@ class PythonProbeBackendIntegrationTest {
     @Test
     void actualRedundantChannelBasesKeepEveryContractInConsistentOrder(@TempDir Path temp) throws Exception {
         List<TypeDecl> declarations = List.of(
-                REFLECTOR.reflect(java.nio.channels.spi.AbstractInterruptibleChannel.class),
-                REFLECTOR.reflect(java.nio.channels.Channel.class),
-                REFLECTOR.reflect(java.nio.channels.InterruptibleChannel.class),
-                REFLECTOR.reflect(java.io.Closeable.class),
+                REFLECTOR.reflect(AbstractInterruptibleChannel.class),
+                REFLECTOR.reflect(Channel.class),
+                REFLECTOR.reflect(InterruptibleChannel.class),
+                REFLECTOR.reflect(Closeable.class),
                 REFLECTOR.reflect(AutoCloseable.class));
         assertTrue(runGenerate(temp, emptySnapshot(), declarations, List.of()).success());
         Path output = temp.resolve("probe-python");
         retainGenerated(output, "probe-python-channel-heritage-order");
         String module = Files.readString(output.resolve("nekojs/_java/java/nio/channels/spi/__init__.pyi"));
         assertTrue(module.contains("class AbstractInterruptibleChannel(InterruptibleChannel, Channel):"), module);
-        assertTrue(java.nio.channels.Channel.class.isAssignableFrom(java.nio.channels.InterruptibleChannel.class));
-        assertTrue(java.nio.channels.InterruptibleChannel.class.isAssignableFrom(
-                java.nio.channels.spi.AbstractInterruptibleChannel.class));
+        assertTrue(Channel.class.isAssignableFrom(InterruptibleChannel.class));
+        assertTrue(InterruptibleChannel.class.isAssignableFrom(
+                AbstractInterruptibleChannel.class));
     }
 
     @Test
     void localPublicClassIsPreservedWhenEnumAliasUsesItsName(@TempDir Path temp) throws Exception {
-        Class<?> target = com.tkisor.nekojs.probe.backend.python.fixture.names.consumer.Color.class;
+        Class<?> target = Color.class;
         var snapshot = snapshotWith(List.of(), List.of(new EventCatalogEntry("ColorEvents", "pick",
                 ScriptType.SERVER, target, target, false, true, "")), List.of());
         assertTrue(runGenerate(temp, snapshot, List.of(REFLECTOR.reflect(target),
@@ -202,7 +214,7 @@ class PythonProbeBackendIntegrationTest {
                 List.of(new AdapterCatalogEntry(target, List.of(AdapterInputShape.string()),
                         ConversionPrecedence.HIGH, Optional.empty())));
         assertTrue(runGenerate(temp, snapshot, List.of(REFLECTOR.reflect(target),
-                REFLECTOR.reflect(com.tkisor.nekojs.probe.backend.python.fixture.names.first.Record_.class),
+                REFLECTOR.reflect(Record_.class),
                 REFLECTOR.reflect(com.tkisor.nekojs.probe.backend.python.fixture.names.second.Record.class)),
                 List.of()).success());
         Path output = temp.resolve("probe-python");
@@ -214,7 +226,7 @@ class PythonProbeBackendIntegrationTest {
         assertFalse(module.contains("\nRecord_ = Record | str"), module);
         assertTrue(module.contains("_NekoInput_Record_ = Record | str"), module);
         assertTrue(events.contains("import _NekoInput_Record_"), events);
-        assertEquals(4, new com.tkisor.nekojs.probe.backend.python.fixture.names.first.Record_().aliasNameClassOnly());
+        assertEquals(4, new Record_().aliasNameClassOnly());
     }
 
     @Test
@@ -252,7 +264,7 @@ class PythonProbeBackendIntegrationTest {
     @Test
     void enumInputAliasDoesNotReplaceImportedClass(@TempDir Path temp) throws Exception {
         assertTrue(runGenerate(temp, emptySnapshot(), List.of(
-                REFLECTOR.reflect(com.tkisor.nekojs.probe.backend.python.fixture.names.consumer.Color.class),
+                REFLECTOR.reflect(Color.class),
                 REFLECTOR.reflect(com.tkisor.nekojs.probe.backend.python.fixture.names.second.Color_.class),
                 REFLECTOR.reflect(com.tkisor.nekojs.probe.backend.python.fixture.names.consumer.Record.class),
                 REFLECTOR.reflect(com.tkisor.nekojs.probe.backend.python.fixture.names.first.Record.class),
@@ -265,7 +277,7 @@ class PythonProbeBackendIntegrationTest {
         assertTrue(module.contains("names.second import Color_ as _NekoImport_Color_"), module);
         assertTrue(module.contains("def foreignColor(self) -> _NekoImport_Color_"), module);
         assertTrue(module.contains("Color_ = Color | Literal[\"RED\"]"), module);
-        assertEquals(3, com.tkisor.nekojs.probe.backend.python.fixture.names.consumer.Color.RED
+        assertEquals(3, Color.RED
                 .foreignValue().foreignOnly());
     }
 
@@ -355,8 +367,8 @@ class PythonProbeBackendIntegrationTest {
         var declarations = List.of(
                 REFLECTOR.reflect(com.tkisor.nekojs.probe.backend.python.fixture.names.first.Record.class),
                 REFLECTOR.reflect(com.tkisor.nekojs.probe.backend.python.fixture.names.second.Record.class),
-                REFLECTOR.reflect(com.tkisor.nekojs.probe.backend.python.fixture.names.writer.Child.class));
-        var target = new com.tkisor.nekojs.probe.backend.python.fixture.names.writer.Child();
+                REFLECTOR.reflect(Child.class));
+        var target = new Child();
         var incoming = new com.tkisor.nekojs.probe.backend.python.fixture.names.second.Record();
         try (Context guest = Context.newBuilder("js").allowExperimentalOptions(true)
                 .allowHostAccess(new NekoSharedHostAccess(List.of()).get())
@@ -703,7 +715,7 @@ class PythonProbeBackendIntegrationTest {
         List<TypeDecl> ir = List.of(target);
 
         // 512 entries or more collapse to str, with the registry name in a line comment
-        List<String> entries = new java.util.ArrayList<>();
+        List<String> entries = new ArrayList<>();
         for (int i = 0; i < 512; i++) entries.add("minecraft:block_" + i);
         RegistryTypeCatalogEntry big = new RegistryTypeCatalogEntry("BigBlock", entries, List.of());
         AdapterCatalogEntry adapter = new AdapterCatalogEntry(
@@ -906,7 +918,7 @@ class PythonProbeBackendIntegrationTest {
                 new ModuleBindingCatalogEntry("nekojs/api/stable", "nekojs", BindingExposure.Category.STABLE,
                         BindingCatalogEntry.of("StaticEvent", ScriptType.SERVER, FakeProbeEvent.class, true)),
                 new ModuleBindingCatalogEntry("nekojs/api/stable", "nekojs", BindingExposure.Category.STABLE,
-                        BindingCatalogEntry.of("Uncollected", ScriptType.SERVER, java.util.UUID.class, false)),
+                        BindingCatalogEntry.of("Uncollected", ScriptType.SERVER, UUID.class, false)),
                 new ModuleBindingCatalogEntry("nekojs/plugins/my-addon/api/stable", "my-addon",
                         BindingExposure.Category.STABLE,
                         BindingCatalogEntry.of("ID", ScriptType.SERVER, IdFacade.class, false)));

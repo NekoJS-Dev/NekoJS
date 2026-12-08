@@ -38,6 +38,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import com.tkisor.nekojs.core.state.GenerationGlobals;
+import com.tkisor.nekojs.script.ScriptManager;
+import com.tkisor.nekojs.testfixture.I18nTestFacade;
+import graal.graalvm.polyglot.Context;
+import graal.graalvm.polyglot.Engine;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -117,7 +122,7 @@ class NekoRuntimeRootLifecycleTest {
             return build(NekoSharedEngine.get());
         }
 
-        NekoRuntimeRoot build(graal.graalvm.polyglot.Engine engine) {
+        NekoRuntimeRoot build(Engine engine) {
             NekoJSPaths paths = NekoJSPaths.get();
             SandboxConfig config = SandboxConfig.defaultConfig();
             DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
@@ -234,21 +239,21 @@ class NekoRuntimeRootLifecycleTest {
     @Test
     void listenerReleaseFailureStillClosesTheActiveContextAndManagerRoute() {
         RecordingBridge bridge = new RecordingBridge();
-        try (var engine = graal.graalvm.polyglot.Engine.newBuilder().build()) {
+        try (var engine = Engine.newBuilder().build()) {
             NekoRuntimeRoot root = new RootBuilder(bridge).build(engine);
             var manager = root.createScriptManager(ScriptType.SERVER);
-            graal.graalvm.polyglot.Context context;
+            Context context;
             Value callback;
             try (var candidate = manager.preparePackCandidate(List.of(), ignored -> {})) {
                 context = candidate.context();
                 callback = context.eval("js", "(() => 42)");
-                com.tkisor.nekojs.core.state.GenerationGlobals.publishBatch(List.of(candidate.globals()));
+                GenerationGlobals.publishBatch(List.of(candidate.globals()));
                 candidate.commitRoute();
             }
             bridge.throwOnClear = ScriptType.SERVER;
             assertThrows(RuntimeException.class, root::close);
             assertThrows(IllegalStateException.class, callback::execute);
-            assertThrows(IllegalStateException.class, () -> com.tkisor.nekojs.script.ScriptManager.from(context));
+            assertThrows(IllegalStateException.class, () -> ScriptManager.from(context));
             assertNull(root.scriptManagerOrNull(ScriptType.SERVER));
             assertNull(manager.activeContextForPackOwner());
             assertTrue(root.globalState().isClosed());
@@ -276,12 +281,12 @@ class NekoRuntimeRootLifecycleTest {
 
     @Test
     void builtinUiSurvivesClientReloadSuccessAndFailureButClosesWithItsRoot() {
-        try (var engine = graal.graalvm.polyglot.Engine.create("js")) {
+        try (var engine = Engine.create("js")) {
             NekoRuntimeRoot root = new RootBuilder(new RecordingBridge()).build(engine);
             var session = root.openBuiltinUiSession(Runnable::run);
             try {
                 assertSame(engine, session.context().getEngine());
-                assertTrue(session.errorDashboardFactory(new com.tkisor.nekojs.testfixture.I18nTestFacade((key, args) -> key)).canExecute());
+                assertTrue(session.errorDashboardFactory(new I18nTestFacade((key, args) -> key)).canExecute());
                 root.createScriptManager(ScriptType.CLIENT).loadScripts();
                 assertTrue(root.reload(ScriptType.CLIENT).success());
                 root.registerDomainCollector(new CandidateDomainCollector() {

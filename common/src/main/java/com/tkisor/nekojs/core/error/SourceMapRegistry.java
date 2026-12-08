@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+import java.util.logging.Logger;
 
 /**
  * Stores VLQ source maps for compiled scripts and maps generated positions back to original source locations.
@@ -29,8 +31,8 @@ public final class SourceMapRegistry implements NekoSourceMapView {
     private final Map<String, String> revisions = new ConcurrentHashMap<>();
     private final Path root;
     private final boolean caseInsensitive;
-    private static final java.util.logging.Logger LOGGER =
-            java.util.logging.Logger.getLogger(SourceMapRegistry.class.getName());
+    private static final Logger LOGGER =
+            Logger.getLogger(SourceMapRegistry.class.getName());
     // Backstop cap on cached source maps. Each entry holds decoded VLQ mappings + sourcesContent,
     // so unbounded growth under script churn could exhaust memory. Reload clears the map (CONC-2).
     private static final int CACHE_HARD_CAP = 4096;
@@ -140,7 +142,7 @@ public final class SourceMapRegistry implements NekoSourceMapView {
      * record creation could attach a stale cache revision to a path whose map is gone.
      */
     private void removeMappingsWithRevisions(
-            java.util.function.Predicate<Map.Entry<String, NormalizedSourceMap>> removal) {
+            Predicate<Map.Entry<String, NormalizedSourceMap>> removal) {
         mappings.entrySet().removeIf(entry -> {
             if (removal.test(entry)) {
                 revisions.remove(entry.getKey());

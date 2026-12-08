@@ -15,6 +15,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
+import com.tkisor.nekojs.core.compiler.NekoJsxCompiler;
+import com.tkisor.nekojs.core.compiler.NekoTypeScriptCompiler;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.Objects;
 
 /** Root-owned sessions for bundled UI code, independent of user script generations. */
 public final class BuiltinUiRuntime implements AutoCloseable {
@@ -25,13 +31,13 @@ public final class BuiltinUiRuntime implements AutoCloseable {
     private BuiltinUiModules modules;
 
     public BuiltinUiRuntime(Engine engine, HostAccess hostAccess) {
-        this.engine = java.util.Objects.requireNonNull(engine);
-        this.hostAccess = java.util.Objects.requireNonNull(hostAccess);
+        this.engine = Objects.requireNonNull(engine);
+        this.hostAccess = Objects.requireNonNull(hostAccess);
     }
 
     public synchronized Session open(Consumer<Runnable> ownerQueue) {
         if (closed) throw new IllegalStateException("[NEKO-7015] Built-in UI runtime is closed");
-        java.util.Objects.requireNonNull(ownerQueue);
+        Objects.requireNonNull(ownerQueue);
         BuiltinUiModules prepared = modules();
         Context context = Context.newBuilder("js").engine(engine)
                 .allowHostAccess(hostAccess).allowHostClassLookup(name -> false)
@@ -84,20 +90,20 @@ public final class BuiltinUiRuntime implements AutoCloseable {
         private Session(Context context, Consumer<Runnable> ownerQueue, BuiltinUiModules modules) {
             this.context = context;
             this.modules = modules;
-            this.ownerQueue = java.util.Objects.requireNonNull(ownerQueue);
+            this.ownerQueue = Objects.requireNonNull(ownerQueue);
         }
 
         public Context context() { requireOwner(); return context; }
         public GenerationGlobals globals() { requireOwner(); return globals; }
         public boolean isClosed() { return closing; }
 
-        public void beforeRelease(Runnable cleanup) { requireOwner(); beforeRelease = java.util.Objects.requireNonNull(cleanup); }
+        public void beforeRelease(Runnable cleanup) { requireOwner(); beforeRelease = Objects.requireNonNull(cleanup); }
 
         /** Loads only the canonical bundled UI and existing JSX runtime; no user filesystem or modules. */
         public Value errorDashboardFactory(I18nFacade localization) {
             requireOwner();
             if (closing) throw new IllegalStateException("[NEKO-7015] Built-in UI session is closed");
-            context.getBindings("js").putMember("I18n", java.util.Objects.requireNonNull(localization));
+            context.getBindings("js").putMember("I18n", Objects.requireNonNull(localization));
             return context.eval(Source.newBuilder("js", modules.dashboardSource(), "nekojs/builtin-ui/error-dashboard.tsx")
                     .uri(modules.dashboardUri()).mimeType("application/javascript+module").buildLiteral()).getMember("default");
         }
@@ -151,10 +157,10 @@ public final class BuiltinUiRuntime implements AutoCloseable {
 
     private synchronized BuiltinUiModules modules() {
         if (modules == null) {
-            String runtime = com.tkisor.nekojs.core.compiler.NekoTypeScriptCompiler.eraseTypescript(
-                    java.nio.file.Path.of("jsx-runtime.ts"), resource("/nekojs/node/modules/jsx-runtime.ts"));
-            String dashboard = com.tkisor.nekojs.core.compiler.NekoJsxCompiler.compileTsx(
-                    java.nio.file.Path.of("error-dashboard.tsx"), resource("/nekojs/builtin-ui/error-dashboard.tsx"), true).code();
+            String runtime = NekoTypeScriptCompiler.eraseTypescript(
+                    Path.of("jsx-runtime.ts"), resource("/nekojs/node/modules/jsx-runtime.ts"));
+            String dashboard = NekoJsxCompiler.compileTsx(
+                    Path.of("error-dashboard.tsx"), resource("/nekojs/builtin-ui/error-dashboard.tsx"), true).code();
             modules = new BuiltinUiModules(runtime, dashboard);
         }
         return modules;
@@ -163,8 +169,8 @@ public final class BuiltinUiRuntime implements AutoCloseable {
     private static String resource(String name) {
         try (var stream = BuiltinUiRuntime.class.getResourceAsStream(name)) {
             if (stream == null) throw new IllegalStateException("[NEKO-7015] Built-in UI resource is missing: " + name);
-            return new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        } catch (java.io.IOException failure) {
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException failure) {
             throw new IllegalStateException("[NEKO-7015] Built-in UI resource could not be read: " + name, failure);
         }
     }

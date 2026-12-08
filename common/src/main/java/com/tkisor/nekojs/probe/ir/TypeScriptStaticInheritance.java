@@ -10,6 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Arrays;
 
 /** Projects Java static field hiding without imposing TypeScript's static-side subtyping. */
 final class TypeScriptStaticInheritance {
@@ -82,7 +83,7 @@ final class TypeScriptStaticInheritance {
     private static MethodKey key(MethodDecl method) {
         if (method.sourceMethod != null) {
             return new MethodKey(method.sourceMethod.getName(),
-                    java.util.Arrays.stream(method.sourceMethod.getParameterTypes())
+                    Arrays.stream(method.sourceMethod.getParameterTypes())
                             .<ParameterKey>map(JavaParameterKey::new).toList());
         }
         return new MethodKey(method.name, method.params.stream().<ParameterKey>map(parameter -> {

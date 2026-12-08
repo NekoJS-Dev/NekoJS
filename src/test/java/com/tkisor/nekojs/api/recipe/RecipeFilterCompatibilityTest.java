@@ -15,6 +15,13 @@ import net.minecraft.world.item.crafting.RecipeHolder;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import com.tkisor.nekojs.api.data.ValueConversionException;
+import com.tkisor.nekojs.core.NekoSharedHostAccess;
+import graal.graalvm.polyglot.PolyglotException;
+import java.util.List;
+import java.util.regex.Pattern;
+import net.minecraft.core.HolderLookup;
+import org.junit.jupiter.api.Assumptions;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -27,7 +34,7 @@ class RecipeFilterCompatibilityTest {
         boolean metadata = VanillaRegistryProbe.registryMetadataAvailable();
         String failure = "Native filter metadata bootstrap failed: " + VanillaRegistryProbe.metadataFailure();
         if (NativeLoadingServicesTestFixture.requiresIsolatedRegistryMetadata()) assertTrue(metadata, failure);
-        else org.junit.jupiter.api.Assumptions.assumeTrue(metadata, failure);
+        else Assumptions.assumeTrue(metadata, failure);
     }
 
     @Test
@@ -91,7 +98,7 @@ class RecipeFilterCompatibilityTest {
         var holder = shaped(registries);
         try (Context context = productionContext()) {
             var adapter = new RecipeFilterAdapter();
-            for (String source : java.util.List.of("/filter_/g", "/^nekojs:/y")) {
+            for (String source : List.of("/filter_/g", "/^nekojs:/y")) {
                 var regex = context.eval("js", source);
                 regex.putMember("lastIndex", 7);
                 RecipeFilter filter = adapter.apply(regex);
@@ -99,12 +106,12 @@ class RecipeFilterCompatibilityTest {
                 assertTrue(filter.test(holder, registries), source);
                 assertEquals(7, regex.getMember("lastIndex").asInt(), "Caller-owned RegExp state must be restored");
             }
-            for (String source : java.util.List.of("({id:/FILTER_/i})", "({mod:/NEKO/i})", "({group:/GROUP/i})")) {
+            for (String source : List.of("({id:/FILTER_/i})", "({mod:/NEKO/i})", "({group:/GROUP/i})")) {
                 assertTrue(adapter.apply(context.eval("js", source)).test(holder, registries), source);
             }
             assertTrue(adapter.apply(context.asValue("/FILTER_/i")).test(holder, registries));
             assertFalse(adapter.apply(context.asValue("/no_such_recipe/")).test(holder, registries));
-            assertTrue(adapter.apply(context.asValue(java.util.regex.Pattern.compile("COMPAT", java.util.regex.Pattern.CASE_INSENSITIVE)))
+            assertTrue(adapter.apply(context.asValue(Pattern.compile("COMPAT", Pattern.CASE_INSENSITIVE)))
                     .test(holder, registries));
         }
     }
@@ -117,21 +124,21 @@ class RecipeFilterCompatibilityTest {
             var adapter = new RecipeFilterAdapter();
             RecipeFilter arity = adapter.apply(context.eval("js", "(function(match) { return arguments.length === 1; })"));
             assertTrue(arity.test(holder, registries));
-            for (String source : java.util.List.of("match => 1", "match => 'yes'", "match => undefined")) {
+            for (String source : List.of("match => 1", "match => 'yes'", "match => undefined")) {
                 RecipeFilter filter = adapter.apply(context.eval("js", source));
-                var failure = assertThrows(com.tkisor.nekojs.api.data.ValueConversionException.class,
+                var failure = assertThrows(ValueConversionException.class,
                         () -> filter.test(holder, registries), source);
                 assertTrue(failure.getMessage().contains("NEKO-4054"));
                 assertNotNull(failure.getCause());
             }
             RecipeFilter throwing = adapter.apply(context.eval("js", "match => { throw new Error('filter callback failed'); }"));
-            var failure = assertThrows(graal.graalvm.polyglot.PolyglotException.class,
+            var failure = assertThrows(PolyglotException.class,
                     () -> throwing.test(holder, registries));
             assertTrue(failure.getMessage().contains("filter callback failed"));
-            var badRegex = assertThrows(com.tkisor.nekojs.api.data.ValueConversionException.class,
+            var badRegex = assertThrows(ValueConversionException.class,
                     () -> adapter.apply(context.asValue("/[/")));
             assertNotNull(badRegex.getCause());
-            assertThrows(com.tkisor.nekojs.api.data.ValueConversionException.class,
+            assertThrows(ValueConversionException.class,
                     () -> adapter.apply(context.eval("js", "({test: value => true})")),
                     "An arbitrary object with test() is not a RegExp");
         }
@@ -140,14 +147,14 @@ class RecipeFilterCompatibilityTest {
     private static Context productionContext() {
         return Context.newBuilder("js")
                 .allowExperimentalOptions(true)
-                .allowHostAccess(new com.tkisor.nekojs.core.NekoSharedHostAccess(java.util.List.of()).get())
+                .allowHostAccess(new NekoSharedHostAccess(List.of()).get())
                 .option("js.nashorn-compat", "true")
                 .option("js.ecmascript-version", "latest")
                 .option("js.foreign-object-prototype", "true")
                 .build();
     }
 
-    private static RecipeHolder<?> shaped(net.minecraft.core.HolderLookup.Provider registries) {
+    private static RecipeHolder<?> shaped(HolderLookup.Provider registries) {
         var json = JsonParser.parseString("""
                 {"type":"minecraft:crafting_shaped","group":"compat_group","category":"misc",
                  "pattern":["A"],"key":{"A":{"item":"minecraft:stone"}},

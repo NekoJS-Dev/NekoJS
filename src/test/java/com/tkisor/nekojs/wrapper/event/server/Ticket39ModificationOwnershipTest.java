@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import com.tkisor.nekojs.core.modification.ModificationCandidatePlan;
+import com.tkisor.nekojs.core.modification.ModificationDeclaration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -127,8 +129,8 @@ class Ticket39ModificationOwnershipTest {
         assertNoNetworkReference(ItemModificationEventJS.class);
         assertNoNetworkReference(ItemModificationJS.class);
         assertNoNetworkReference(ModificationDomainOwner.class);
-        assertNoNetworkReference(com.tkisor.nekojs.core.modification.ModificationCandidatePlan.class);
-        assertNoNetworkReference(com.tkisor.nekojs.core.modification.ModificationDeclaration.class);
+        assertNoNetworkReference(ModificationCandidatePlan.class);
+        assertNoNetworkReference(ModificationDeclaration.class);
         assertNoNetworkReference(BlockModificationEventJS.class);
         assertNoNetworkReference(BlockModificationJS.class);
     }

@@ -5,6 +5,7 @@ import com.tkisor.nekojs.api.ScriptInputShapeProvider;
 import com.tkisor.nekojs.api.annotation.ScriptInput;
 
 import java.util.Map;
+import othermod.events.EventTypes;
 
 import static com.tkisor.nekojs.api.AdapterInputShape.*;
 
@@ -18,7 +19,7 @@ public final class ScriptInputFixtures {
         public AdapterInputShape inputShape() {
             return object(Slot.req("format", union(literal("fast"), literal("precise"))),
                     Slot.opt("labels", raw("Record<string, string>")),
-                    Slot.opt("target", host(othermod.events.EventTypes.Key.class)),
+                    Slot.opt("target", host(EventTypes.Key.class)),
                     Slot.opt("count", number()));
         }
     }

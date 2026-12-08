@@ -14,9 +14,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import com.tkisor.nekojs.api.annotation.ScriptNativeBridge;
 
 /** Explicit native interoperation; native members remain profile-dependent. */
-@com.tkisor.nekojs.api.annotation.ScriptNativeBridge
+@ScriptNativeBridge
 public final class NativeBridgeJS {
     private final Ids ids = new Ids();
     private final Entities entities = new Entities();

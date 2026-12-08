@@ -39,6 +39,19 @@ import com.tkisor.nekojs.platform.compat.McPlatformCompat;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import com.tkisor.nekojs.api.inject.EntityPDataStore;
+import com.tkisor.nekojs.authoring.AuthoringClientPlatform;
+import com.tkisor.nekojs.authoring.MinecraftAuthoringControlHost;
+import com.tkisor.nekojs.client.posteffect.PostEffectDomainOwner;
+import com.tkisor.nekojs.client.render.ClientRenderDomainOwner;
+import com.tkisor.nekojs.core.config.EngineConfigException;
+import com.tkisor.nekojs.core.villager.VillagerTradesFacade;
+import com.tkisor.nekojs.mixinjs.MixinPlatform;
+import com.tkisor.nekojs.mixinjs.MixinWorkspace;
+import com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner;
+import com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner;
+import net.minecraft.nbt.CompoundTag;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 /** NeoForge mod entrypoint for NekoJS, wiring lifecycle events, registries, and platform services. */
 @Mod(NekoJS.MODID)
@@ -68,19 +81,19 @@ public class NekoJSMod extends NekoJS {
         // Registration epoch for the new startup: discard and diagnose residue from the previous round
         RegistryEventAdapter.beginBoot();
         initializeWorkspace();
-        com.tkisor.nekojs.mixinjs.MixinWorkspace.prepare();
+        MixinWorkspace.prepare();
         // Root is held only by this entry's constructor (a final local) and no static fields are set.
         // Lifecycle handles are injected into other code through bind/register; there is no public
         // static root.
         NekoRuntimeRoot root;
         try {
             root = initializeScripts();
-        } catch (com.tkisor.nekojs.core.config.EngineConfigException failure) {
+        } catch (EngineConfigException failure) {
             LOGGER.error("NekoJS script initialization stopped; correct the engine configuration and restart: {}", failure.getMessage());
             return;
         }
         modEventBus.addListener(NekoJSMod::onLoadComplete);
-        com.tkisor.nekojs.mixinjs.MixinPlatform.install(root);
+        MixinPlatform.install(root);
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> NekoJSCommands.register(event, root));
         PDataSyncListener.bind(root);
         ServerEventListener.bind(root);
@@ -105,11 +118,11 @@ public class NekoJSMod extends NekoJS {
         // inside the EntityJoinLevelEvent window are not yet in the level entity index, so an id
         // lookup would silently drop script writes. Id lookups from the server are kept for the
         // bookkeeping done by the sync/mirror layer.
-        com.tkisor.nekojs.api.inject.EntityPDataStore.install(new com.tkisor.nekojs.api.inject.EntityPDataStore.Access() {
+        EntityPDataStore.install(new EntityPDataStore.Access() {
             @Override
-            public net.minecraft.nbt.CompoundTag get(int entityId, String key) {
+            public CompoundTag get(int entityId, String key) {
                 var container = pdataContainer(entityId);
-                if (container == null) return new net.minecraft.nbt.CompoundTag();
+                if (container == null) return new CompoundTag();
 //? if >=26 {
                 return container.getCompound(key).orElseGet(net.minecraft.nbt.CompoundTag::new).copy();
 //?} else {
@@ -118,7 +131,7 @@ public class NekoJSMod extends NekoJS {
             }
 
             @Override
-            public void set(int entityId, String key, net.minecraft.nbt.CompoundTag tag) {
+            public void set(int entityId, String key, CompoundTag tag) {
                 var container = pdataContainer(entityId);
                 if (container == null) return;
                 if (tag.isEmpty()) {
@@ -159,8 +172,8 @@ public class NekoJSMod extends NekoJS {
 
     /** Entity id to persistent container. On NeoForge the container lives on the entity; the id is
      * resolved by scanning all levels. Server thread only. */
-    private static net.minecraft.nbt.CompoundTag pdataContainer(int entityId) {
-        var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+    private static CompoundTag pdataContainer(int entityId) {
+        var server = ServerLifecycleHooks.getCurrentServer();
         if (server == null) return null;
         for (var level : server.getAllLevels()) {
             var entity = level.getEntity(entityId);
@@ -195,11 +208,11 @@ public class NekoJSMod extends NekoJS {
         // Registers the Item/Block modification domain owner with the root. The root lifetime holds the
         // process-level baseline; collection and application hang off the reload DOMAIN_PLAN phase
         // and the server-start collection point.
-        root.installAuthoringControlHost(new com.tkisor.nekojs.authoring.MinecraftAuthoringControlHost(
-                root, net.neoforged.neoforge.server.ServerLifecycleHooks::getCurrentServer,
+        root.installAuthoringControlHost(new MinecraftAuthoringControlHost(
+                root, ServerLifecycleHooks::getCurrentServer,
                 McPlatformCompat.get().isClientDist()
-                        ? com.tkisor.nekojs.authoring.AuthoringClientPlatform.create(root) : null));
-        root.registerDomainCollector(new com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner());
+                        ? AuthoringClientPlatform.create(root) : null));
+        root.registerDomainCollector(new ModificationDomainOwner());
         StageDomainOwner stageDomainOwner = new StageDomainOwner();
         stageDomainOwner.bindReloadRoot(root);
         root.registerDomainCollector(stageDomainOwner);
@@ -208,12 +221,12 @@ public class NekoJSMod extends NekoJS {
 // commit point both live in the Adapter, and the root lifetime holds the domain ledger. The
 // node difference is only in the implementation: 26.x uses the VILLAGER_TRADE / TRADE_SET
 // reloadable registries, and the paired owner on 1.21.1 uses the classic static trade pool.
-        com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner villagerTrades =
-                new com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner();
+        VillagerTradeDomainOwner villagerTrades =
+                new VillagerTradeDomainOwner();
         root.registerDomainCollector(villagerTrades);
         // Process-level lookup for read-only queries (the binding is stateless; install happens once,
         // during assembly)
-        com.tkisor.nekojs.core.villager.VillagerTradesFacade.install(villagerTrades.state());
+        VillagerTradesFacade.install(villagerTrades.state());
         GoalEvents.postRegister();
         return root;
     }
@@ -227,12 +240,12 @@ public class NekoJSMod extends NekoJS {
             // and at the client initial-load collection point, and a dedicated server registers no
             // entry and loads no client classes. Runtime set/clear/toggle/current still go through
             // the PostEffects binding, not this owner.
-            root.registerDomainCollector(new com.tkisor.nekojs.client.posteffect.PostEffectDomainOwner());
+            root.registerDomainCollector(new PostEffectDomainOwner());
             // Collector for the HUD / world renderer registration domain (likewise client dist only). It
             // also submits an empty batch when this generation registers no renderer, so the commit
             // point retires the previous generation's renderers. Without this collector the empty
             // batch never reaches the commit and the old table is never replaced.
-            root.registerDomainCollector(new com.tkisor.nekojs.client.render.ClientRenderDomainOwner());
+            root.registerDomainCollector(new ClientRenderDomainOwner());
             NekoJSClient.register(modEventBus, root);
         }
     }

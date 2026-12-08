@@ -19,6 +19,8 @@ import com.tkisor.nekojs.api.surface.EnvironmentKey;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import com.tkisor.nekojs.api.data.ModuleBinding;
+import com.tkisor.nekojs.api.event.ModuleEventGroup;
 
 /**
  * Minimal read-only contract that the api layer needs from the plugin runtime.
@@ -29,14 +31,14 @@ public interface IPluginRuntime {
     Map<String, Binding> bindings(ScriptType type);
 
     /** Module-only registrations; these do not appear in the legacy globals map. */
-    default List<com.tkisor.nekojs.api.data.ModuleBinding> moduleBindings(ScriptType type) {
+    default List<ModuleBinding> moduleBindings(ScriptType type) {
         return List.of();
     }
 
     /** Internal owner-qualified source index, not automatically injected Script API globals. */
     Map<String, EventGroup> eventGroups();
 
-    default List<com.tkisor.nekojs.api.event.ModuleEventGroup> moduleEventGroups() { return List.of(); }
+    default List<ModuleEventGroup> moduleEventGroups() { return List.of(); }
     default List<EventGroup> lifecycleEventGroups() { return List.copyOf(eventGroups().values()); }
 
     List<JSTypeAdapter<?>> adapters();

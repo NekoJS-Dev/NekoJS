@@ -14,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.ArrayList;
 
 /** Static ESM module linker that validates import/export bindings across the dependency graph. */
 public final class NekoEsmLinker {
@@ -170,7 +171,7 @@ public final class NekoEsmLinker {
     }
 
     private List<NekoEsmResolvedDependency> resolveDependencies(String moduleId, NekoEsmModuleAst ast) throws IOException {
-        var dependencies = new java.util.ArrayList<NekoEsmResolvedDependency>();
+        var dependencies = new ArrayList<NekoEsmResolvedDependency>();
         for (NekoEsmStatement statement : ast.staticDependencies()) {
             String specifier = specifier(statement);
             dependencies.add(new NekoEsmResolvedDependency(statement, specifier, resolveDependency(moduleId, specifier)));
@@ -312,7 +313,7 @@ public final class NekoEsmLinker {
     }
 
     private List<NekoEsmExportDecl> starExports(NekoEsmModuleAst ast) {
-        var exports = new java.util.ArrayList<NekoEsmExportDecl>();
+        var exports = new ArrayList<NekoEsmExportDecl>();
         for (NekoEsmExportDecl exportDecl : ast.exports()) {
             if (exportDecl.kind() == NekoEsmExportKind.RE_EXPORT_ALL) {
                 exports.add(exportDecl);

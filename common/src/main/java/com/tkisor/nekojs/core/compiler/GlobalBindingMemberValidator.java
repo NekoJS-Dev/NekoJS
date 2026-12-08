@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import com.tkisor.nekojs.NekoJS;
 
 /**
  * Preflight check of global binding members outside events: checks member access on schema
@@ -79,7 +80,7 @@ public final class GlobalBindingMemberValidator {
             ast = parsed.ast();
         } catch (Exception e) {
             // Same as EventCallbackSourceValidator: do not skip silently; log that this file has no preflight protection
-            com.tkisor.nekojs.NekoJS.LOGGER.warn(
+            NekoJS.LOGGER.warn(
                     "Binding preflight skipped for {}: source not parseable by ValParser ({}: {})",
                     file, e.getClass().getSimpleName(), e.getMessage());
             return;
@@ -400,7 +401,7 @@ public final class GlobalBindingMemberValidator {
                 view.report(type, "binding-preflight " + dedupKey, error);
             }
         } catch (Exception ignored) {
-            com.tkisor.nekojs.NekoJS.LOGGER.warn("Binding preflight report failed for {}", dedupKey, ignored);
+            NekoJS.LOGGER.warn("Binding preflight report failed for {}", dedupKey, ignored);
         }
     }
 

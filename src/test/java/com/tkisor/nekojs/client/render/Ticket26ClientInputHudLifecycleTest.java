@@ -14,6 +14,11 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -70,17 +75,17 @@ class Ticket26ClientInputHudLifecycleTest {
 
     @Test
     void jointPackageRenderersPublishTogetherRetainOnFailureAndRemoveDeletedContributions() throws Exception {
-        java.nio.file.Path packs = com.tkisor.nekojs.core.fs.NekoJSPaths.get().packsRoot();
-        java.nio.file.Files.createDirectories(packs);
-        List<java.nio.file.Path> created = new ArrayList<>();
+        Path packs = NekoJSPaths.get().packsRoot();
+        Files.createDirectories(packs);
+        List<Path> created = new ArrayList<>();
         try {
             for (String id : List.of("packjoint_alpha", "packjoint_beta")) {
-                java.nio.file.Path directory = packs.resolve(id);
-                java.nio.file.Files.createDirectory(directory); created.add(directory);
-                java.nio.file.Files.createDirectory(directory.resolve("client_scripts"));
-                java.nio.file.Files.writeString(directory.resolve("manifest.json"),
+                Path directory = packs.resolve(id);
+                Files.createDirectory(directory); created.add(directory);
+                Files.createDirectory(directory.resolve("client_scripts"));
+                Files.writeString(directory.resolve("manifest.json"),
                         "{\"formatVersion\":1,\"id\":\"" + id + "\",\"version\":\"1.0.0\",\"entries\":{\"client\":[\"main.js\"]}}");
-                java.nio.file.Files.writeString(directory.resolve("client_scripts/main.js"), hudScript(id));
+                Files.writeString(directory.resolve("client_scripts/main.js"), hudScript(id));
             }
             harness.root.reload(ScriptType.CLIENT);
             assertEquals(Set.of("packjoint_alpha", "packjoint_beta"), Set.copyOf(Ticket26ClientInputHudHarness.dispatchHud("normal")));
@@ -89,7 +94,7 @@ class Ticket26ClientInputHudLifecycleTest {
             assertEquals(Set.of("packjoint_alpha", "packjoint_beta"), Set.copyOf(seen.getFirst()));
             assertEquals(Set.of("packjoint_alpha", "packjoint_beta"), Set.copyOf(Ticket26ClientInputHudHarness.dispatchHud("normal")));
             assertEquals(0, ClientRenderRegistry.pendingCandidateRegistrations());
-            java.nio.file.Files.writeString(created.getFirst().resolve("client_scripts/main.js"), "global.noRenderer=true;");
+            Files.writeString(created.getFirst().resolve("client_scripts/main.js"), "global.noRenderer=true;");
             var replacement = harness.root.reloadPack(ScriptType.CLIENT, "packjoint_alpha");
             assertTrue(replacement.success(), replacement.toString());
             assertEquals(List.of("packjoint_beta"), Ticket26ClientInputHudHarness.dispatchHud("normal"));
@@ -97,12 +102,12 @@ class Ticket26ClientInputHudLifecycleTest {
             harness.root.close();
             assertTrue(Ticket26ClientInputHudHarness.dispatchHud("normal").isEmpty());
         } finally {
-            for (java.nio.file.Path directory : created) {
-                try (var files = java.nio.file.Files.walk(directory)) {
-                    for (java.nio.file.Path file : files.sorted(java.util.Comparator.reverseOrder()).toList()) java.nio.file.Files.delete(file);
+            for (Path directory : created) {
+                try (var files = Files.walk(directory)) {
+                    for (Path file : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(file);
                 }
             }
-            com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().refreshGlobalPacks();
+            ScriptPackRegistry.get().refreshGlobalPacks();
         }
     }
 

@@ -9,6 +9,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.decoration.painting.PaintingVariant;
 import java.util.Optional;
 import net.minecraft.resources.Identifier;
+import net.minecraft.network.chat.Component;
 
 /**
  * Painting variant builder: width and height in pixels, a multiple of 16, and a texture resource id
@@ -97,7 +98,7 @@ public class PaintingVariantBuilder extends RegistryObjectBuilder<PaintingVarian
     public PaintingVariant build() {
         Identifier asset = assetId == null || assetId.isBlank() ? id : Identifier.parse(assetId);
         return new PaintingVariant(width, height, asset,
-                Optional.ofNullable(title).map(net.minecraft.network.chat.Component::literal),
-                Optional.ofNullable(author).map(net.minecraft.network.chat.Component::literal));
+                Optional.ofNullable(title).map(Component::literal),
+                Optional.ofNullable(author).map(Component::literal));
     }
 }

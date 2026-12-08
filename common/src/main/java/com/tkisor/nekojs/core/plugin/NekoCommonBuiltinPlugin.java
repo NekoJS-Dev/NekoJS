@@ -17,6 +17,13 @@ import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.preflight.BuiltinJavaScriptPreflight;
 import com.tkisor.nekojs.script.prop.ScriptProperty;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
+import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
+import com.tkisor.nekojs.api.data.Binding;
+import com.tkisor.nekojs.api.facade.IdFacade;
+import com.tkisor.nekojs.core.api.facade.DefaultIdFacade;
+import java.util.List;
+import java.util.Set;
 
 /**
  * Self-registering built-in plugin for the pure-common registrations that used
@@ -35,7 +42,7 @@ import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
  * type docs are consumed after bootstrap as well.
  */
 @RegisterNekoJSPlugin
-public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, com.tkisor.nekojs.core.plugin.BindingsPoint.Contributor, com.tkisor.nekojs.core.plugin.ScriptCompilersPoint.Contributor, com.tkisor.nekojs.core.plugin.ScriptPropertiesPoint.Contributor, TypeDocsPoint.Contributor, NodeTypeDocsPoint.Contributor, ScriptPreflightsPoint.Contributor {
+public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, BindingsPoint.Contributor, ScriptCompilersPoint.Contributor, ScriptPropertiesPoint.Contributor, TypeDocsPoint.Contributor, NodeTypeDocsPoint.Contributor, ScriptPreflightsPoint.Contributor {
 
     /**
      * Platform-independent global bindings. The run-once guard ({@code once}/{@code clearOnce})
@@ -49,9 +56,9 @@ public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, com.tkisor.n
         registry.register("once", OnceJS.ONCE);
         registry.register("clearOnce", OnceJS.CLEAR_ONCE);
         registry.register("clientData", new ClientDataJS());
-        registry.register(com.tkisor.nekojs.api.data.Binding.of("ID",
-                new com.tkisor.nekojs.core.api.facade.DefaultIdFacade(),
-                com.tkisor.nekojs.api.facade.IdFacade.class), expose -> expose.stable());
+        registry.register(Binding.of("ID",
+                new DefaultIdFacade(),
+                IdFacade.class), expose -> expose.stable());
     }
 
     @Override
@@ -69,7 +76,7 @@ public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, com.tkisor.n
 
     private static FrontendSemantics typedFrontend(String dialect) {
         return new FrontendSemantics(new FrontendSemantics.Input(FrontendSemantics.SOURCE_TEXT, dialect),
-                FrontendSemantics.JAVASCRIPT_OUTPUT, java.util.Set.of(FrontendSemantics.TYPESCRIPT_AUTHORING));
+                FrontendSemantics.JAVASCRIPT_OUTPUT, Set.of(FrontendSemantics.TYPESCRIPT_AUTHORING));
     }
 
     @Override
@@ -92,12 +99,12 @@ public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, com.tkisor.n
 
     @Override
     public void registerTypeDocs(TypeDocsRegister registry) {
-        registry.register(com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry.binding(com.tkisor.nekojs.api.ScriptType.CLIENT,
+        registry.register(TypeDocCatalogEntry.binding(ScriptType.CLIENT,
                 "I18n", "{ translate(key: string, ...args: (string | number | boolean | null)[]): string; "
                         + "has(key: string): boolean; translateWithFallback(key: string, fallback: string, ...args: (string | number | boolean | null)[]): string; "
                         + "readonly languageCode: string; readonly rightToLeft: boolean }",
                 "Translates text, checks keys, formats missing-key fallbacks and reads current client language metadata. CLIENT only; metadata is read-only.",
-                java.util.List.of("I18n.translate('gui.done')", "I18n.has('example.title')",
+                List.of("I18n.translate('gui.done')", "I18n.has('example.title')",
                         "I18n.translateWithFallback('example.count', 'Saved %s times', 3)", "I18n.languageCode")));
     }
 }

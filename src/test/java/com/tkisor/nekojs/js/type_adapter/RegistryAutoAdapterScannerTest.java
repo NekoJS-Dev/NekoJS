@@ -18,6 +18,9 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import com.tkisor.nekojs.api.data.ConversionPrecedence;
+import java.util.Set;
+import net.minecraft.world.item.Item;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -34,17 +37,17 @@ class RegistryAutoAdapterScannerTest {
 
     /** Synthetic holder: covers the field shapes that must be skipped (runs on a bare JVM and touches no registry contents). */
     static class SyntheticHolders {
-        public static final java.util.Set<String> NOT_A_REGISTRY = java.util.Set.of();
+        public static final Set<String> NOT_A_REGISTRY = Set.of();
 
-        public static final net.minecraft.core.Registry<String> NULL_REGISTRY = null;
+        public static final Registry<String> NULL_REGISTRY = null;
 
         @SuppressWarnings("rawtypes")
-        public static final net.minecraft.core.Registry RAW_GENERIC = null;
+        public static final Registry RAW_GENERIC = null;
 
         @SuppressWarnings("unused")
-        public static final net.minecraft.core.Registry<String> NOT_PUBLIC_EVEN_IF_IT_WERE = null;
+        public static final Registry<String> NOT_PUBLIC_EVEN_IF_IT_WERE = null;
 
-        private final net.minecraft.core.Registry<String> instanceField = null;
+        private final Registry<String> instanceField = null;
     }
 
     @Test
@@ -65,7 +68,7 @@ class RegistryAutoAdapterScannerTest {
         RegistryAutoAdapterScanner.installInto(registry, List.of(BuiltInRegistries.class));
 
         long itemAdapters = registry.view().stream()
-                .filter(adapter -> adapter.getTargetClass() == net.minecraft.world.item.Item.class)
+                .filter(adapter -> adapter.getTargetClass() == Item.class)
                 .count();
         assertEquals(1, itemAdapters, "手写 ItemAdapter 不得被自动适配器重复");
     }
@@ -97,7 +100,7 @@ class RegistryAutoAdapterScannerTest {
 
         for (JSTypeAdapter<?> adapter : registry.view()) {
             if (adapter.getTargetClass() == Fluid.class) {
-                assertEquals(com.tkisor.nekojs.api.data.ConversionPrecedence.LOWEST, adapter.getPrecedence());
+                assertEquals(ConversionPrecedence.LOWEST, adapter.getPrecedence());
             }
         }
     }

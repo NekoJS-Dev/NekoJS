@@ -14,6 +14,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.zip.ZipFile;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -27,7 +29,7 @@ class FixtureRecipeSchemaGraphCompilerTest {
         var documents = documents();
         var result = new RecipeSchemaGraphCompiler().compile(documents, semantic);
         assertEquals(62, result.definitions().size());
-        assertEquals(documents.stream().map(SchemaDocument::id).collect(java.util.stream.Collectors.toSet()),
+        assertEquals(documents.stream().map(SchemaDocument::id).collect(Collectors.toSet()),
                 result.definitions().keySet(), "Only the unchanged owned resource IDs may be emitted");
         assertEquals(14, result.rejections().size());
         assertEquals(48, result.definitions().values().stream().filter(value -> value.unsupportedReason() == null).count());
@@ -153,7 +155,7 @@ class FixtureRecipeSchemaGraphCompilerTest {
         };
     }
 
-    private static final Set<JsonElement> SUPPORTED_EXPRESSIONS = java.util.stream.Stream.of(
+    private static final Set<JsonElement> SUPPORTED_EXPRESSIONS = Stream.of(
             "\"boolean\"", "\"create:heat_condition\"", "\"create:processing_output\"",
             "\"flat_sized_fluid_ingredient\"", "\"flat_sized_ingredient\"", "\"fluid_stack\"",
             "\"ingredient\"", "\"item_stack\"", "\"mekanism:chemical_stack\"",
@@ -182,5 +184,5 @@ class FixtureRecipeSchemaGraphCompilerTest {
             """
             {"type":"int","min":0}
             """
-    ).map(JsonParser::parseString).collect(java.util.stream.Collectors.toUnmodifiableSet());
+    ).map(JsonParser::parseString).collect(Collectors.toUnmodifiableSet());
 }

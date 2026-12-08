@@ -31,6 +31,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -139,7 +140,7 @@ class ScriptDiagnosticRecordTest {
     void prepareStageErrorClassifiesAsPrepareWithPreparationOwner() {
         NekoModuleError prepare = NekoModuleError.prepare("server_scripts/broken.ts", "typescript",
                 NekoModuleMode.ESM, 4, 7, "SyntaxError: unexpected token", null);
-        tracker.recordCallbackError(ScriptType.SERVER, "prepare", new java.io.IOException(prepare.detail(), prepare));
+        tracker.recordCallbackError(ScriptType.SERVER, "prepare", new IOException(prepare.detail(), prepare));
 
         ScriptDiagnosticRecord record = onlyError().diagnostic();
         assertEquals(DiagnosticPhase.PREPARE, record.phase());
@@ -155,7 +156,7 @@ class ScriptDiagnosticRecordTest {
     void trustDenialClassifiesAsTrustWithPackTrustOwner() {
         NekoModuleError denied = NekoModuleError.denied("packs/remote/server_scripts/entry.js", "javascript",
                 NekoModuleMode.ESM, null, "no explicit authorization for this remote source");
-        tracker.recordCallbackError(ScriptType.SERVER, "prepare", new java.io.IOException(denied.detail(), denied));
+        tracker.recordCallbackError(ScriptType.SERVER, "prepare", new IOException(denied.detail(), denied));
 
         ScriptDiagnosticRecord record = onlyError().diagnostic();
         assertEquals(DiagnosticPhase.TRUST, record.phase());
@@ -166,8 +167,8 @@ class ScriptDiagnosticRecordTest {
     @Test
     void resolveAndLinkErrorsClassifyAsResolveLinkWithResolutionOwner() {
         NekoModuleError resolve = NekoModuleError.resolve("server_scripts/entry.mjs", "./ghost.mjs",
-                new java.io.IOException("Cannot resolve module: ./ghost.mjs"));
-        tracker.recordCallbackError(ScriptType.SERVER, "prepare", new java.io.IOException(resolve.detail(), resolve));
+                new IOException("Cannot resolve module: ./ghost.mjs"));
+        tracker.recordCallbackError(ScriptType.SERVER, "prepare", new IOException(resolve.detail(), resolve));
         ScriptDiagnosticRecord record = onlyError().diagnostic();
         assertEquals(DiagnosticPhase.RESOLVE_LINK, record.phase());
         assertEquals(NekoModuleError.OWNER_RESOLUTION_CACHE, record.owner());
@@ -191,7 +192,7 @@ class ScriptDiagnosticRecordTest {
     void cacheStageErrorClassifiesAsCache() {
         NekoModuleError cache = NekoModuleError.cache("server_scripts/stale.ts",
                 "Cannot stamp module source: read failed", null);
-        tracker.recordCallbackError(ScriptType.SERVER, "prepare", new java.io.IOException(cache.detail(), cache));
+        tracker.recordCallbackError(ScriptType.SERVER, "prepare", new IOException(cache.detail(), cache));
 
         ScriptDiagnosticRecord record = onlyError().diagnostic();
         assertEquals(DiagnosticPhase.CACHE, record.phase());

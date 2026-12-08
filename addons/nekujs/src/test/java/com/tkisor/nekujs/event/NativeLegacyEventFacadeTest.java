@@ -52,6 +52,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import com.tkisor.nekojs.api.event.EventGroupRegistry;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
+import dev.latvian.mods.kubejs.event.EventExit;
+import java.lang.reflect.Method;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -73,8 +79,8 @@ class NativeLegacyEventFacadeTest {
         group.startup("startup", () -> { startupResolutions.incrementAndGet(); return Payload.class; });
         group.server("server", () -> { serverResolutions.incrementAndGet(); return Payload.class; });
         group.client("client", () -> { clientResolutions.incrementAndGet(); return Payload.class; });
-        var server = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl();
-        var client = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl();
+        var server = new EventGroupRegistry.Impl();
+        var client = new EventGroupRegistry.Impl();
         group.register(server, false);
         assertEquals(1, startupResolutions.get());
         assertEquals(1, serverResolutions.get());
@@ -99,7 +105,7 @@ class NativeLegacyEventFacadeTest {
     void concretePayloadMetadataFeedsCallbackValidationContractsAndProbeDeclarations() {
         EventGroup group = EventGroup.of("LegacyConcreteMetadataTest");
         group.startup("registry", () -> Payload.class);
-        var registry = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl();
+        var registry = new EventGroupRegistry.Impl();
         group.register(registry, false);
         var nativeGroup = registry.view().get(group.name);
         var bus = nativeGroup.getBusHolder("registry").getBus(ScriptType.STARTUP.nativeType());
@@ -116,7 +122,7 @@ class NativeLegacyEventFacadeTest {
         try {
             var view = new ScriptBindingSchema.View(Map.of(group.name,
                     new ScriptBindingSchema.BindingMembers(Set.of("registry"))), Set.of());
-            Path source = com.tkisor.nekojs.script.ScriptTypeEnv.scriptsDir(ScriptType.STARTUP.nativeType())
+            Path source = ScriptTypeEnv.scriptsDir(ScriptType.STARTUP.nativeType())
                     .resolve("legacy-concrete-metadata.js");
             EventCallbackSourceValidator.validate(source,
                     "LegacyConcreteMetadataTest.registry(event => { event.register('entry', 'kind'); event.getLabel(); });", view);
@@ -143,13 +149,13 @@ class NativeLegacyEventFacadeTest {
     @Test
     @SuppressWarnings({"rawtypes", "unchecked"})
     void invalidPayloadMetadataFailsPublicationAndLinkageErrorsPropagateUnchanged() {
-        var registry = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl();
+        var registry = new EventGroupRegistry.Impl();
         EventGroup missing = EventGroup.of("LegacyNullMetadataTest");
         missing.startup("missing", () -> null);
         assertEquals("[NEKO-4215] Invalid legacy event payload type: LegacyNullMetadataTest.missing, actual=null",
                 assertThrows(IllegalArgumentException.class, () -> missing.register(registry, false)).getMessage());
         EventGroup wrong = EventGroup.of("LegacyWrongMetadataTest");
-        java.util.function.Supplier invalidSupplier = () -> String.class;
+        Supplier invalidSupplier = () -> String.class;
         wrong.startup("wrong", invalidSupplier);
         assertEquals("[NEKO-4215] Invalid legacy event payload type: LegacyWrongMetadataTest.wrong, actual=java.lang.String",
                 assertThrows(IllegalArgumentException.class, () -> wrong.register(registry, false)).getMessage());
@@ -164,7 +170,7 @@ class NativeLegacyEventFacadeTest {
     void emptyOrOppositeSideGroupsDoNotCreateNativeNamespaces() {
         EventGroup group = EventGroup.of("ClientOnlyLegacyTest");
         group.client("client", () -> KubeEvent.class);
-        var registry = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl();
+        var registry = new EventGroupRegistry.Impl();
         group.register(registry, false);
         assertTrue(registry.view().isEmpty());
     }
@@ -177,7 +183,7 @@ class NativeLegacyEventFacadeTest {
             resolutions.incrementAndGet();
             return Payload.class;
         });
-        var registry = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl();
+        var registry = new EventGroupRegistry.Impl();
         group.register(registry, false);
         var nativeGroup = registry.view().get(group.name);
         EventBusJS<?, ?> bus = (EventBusJS<?, ?>) new EventGroupJS(nativeGroup, ScriptType.SERVER.nativeType()).getMember("respawn");
@@ -215,7 +221,7 @@ class NativeLegacyEventFacadeTest {
     void nativeBooleanCancellationProducesLegacyInterruptFalse() {
         EventGroup group = EventGroup.of("LegacyCancelTest");
         EventHandler handler = group.server("cancel", () -> Payload.class).hasResult();
-        var registry = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl();
+        var registry = new EventGroupRegistry.Impl();
         group.register(registry, false);
         var nativeGroup = registry.view().get(group.name);
         try (Context context = context()) {
@@ -244,7 +250,7 @@ class NativeLegacyEventFacadeTest {
             throw new AssertionError("unsupported optional target payload must remain unresolved");
         })
                 .requiredTarget(EventTargetType.STRING).hasResult();
-        var registry = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl();
+        var registry = new EventGroupRegistry.Impl();
         group.register(registry, false);
         EventBusJS<?, ?> bus = (EventBusJS<?, ?>) new EventGroupJS(registry.view().get(group.name), ScriptType.SERVER.nativeType())
                 .getMember("targeted");
@@ -282,14 +288,14 @@ class NativeLegacyEventFacadeTest {
         assertEquals(TargetedEventHandler.class, EventHandler.class.getMethod("requiredTarget", EventTargetType.class).getReturnType());
         assertEquals(Set.of(Player.class, LivingEntity.class, Entity.class),
                 Arrays.stream(KubePlayerEvent.class.getDeclaredMethods()).filter(method -> method.getName().equals("getEntity"))
-                        .map(java.lang.reflect.Method::getReturnType).collect(java.util.stream.Collectors.toSet()));
+                        .map(Method::getReturnType).collect(Collectors.toSet()));
         assertTrue(KubeEntityEvent.class.isAssignableFrom(KubeLivingEntityEvent.class));
         assertTrue(KubeLivingEntityEvent.class.isAssignableFrom(KubePlayerEvent.class));
         assertEquals(ScriptType.STARTUP, ScriptType.STARTUP.kjs$getScriptType());
         assertEquals(Object.class, KubeEvent.class.getMethod("cancel", dev.latvian.mods.rhino.Context.class).getReturnType());
         assertEquals(Object.class, KubeEvent.class.getMethod("cancel", dev.latvian.mods.rhino.Context.class, Object.class).getReturnType());
         assertEquals(dev.latvian.mods.rhino.Context.class, EventResult.class.getMethod("cx").getReturnType());
-        assertEquals(dev.latvian.mods.kubejs.event.EventExit.class, EventResult.Type.class
+        assertEquals(EventExit.class, EventResult.Type.class
                 .getMethod("exit", dev.latvian.mods.rhino.Context.class, Object.class).getReturnType());
     }
 

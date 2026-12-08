@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.probe.backend.typescript.TypeScriptProbeBackend;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -171,8 +172,8 @@ class PythonDeclarationAttributionTest {
     @Test
     void pythonBackendKeepsItsOwnLanguageIdAndOutputDirectory() {
         PythonProbeBackend python = new PythonProbeBackend();
-        com.tkisor.nekojs.probe.backend.typescript.TypeScriptProbeBackend typescript =
-                new com.tkisor.nekojs.probe.backend.typescript.TypeScriptProbeBackend();
+        TypeScriptProbeBackend typescript =
+                new TypeScriptProbeBackend();
 
         assertEquals("python", python.languageId(), "Python probe must keep its own language id");
         assertEquals("builtin", python.name());

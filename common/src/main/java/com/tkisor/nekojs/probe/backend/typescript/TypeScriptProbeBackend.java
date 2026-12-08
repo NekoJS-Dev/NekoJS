@@ -30,6 +30,18 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import com.tkisor.nekojs.api.catalog.ApiModuleBaseline;
+import com.tkisor.nekojs.api.catalog.ModuleBindingCatalogEntry;
+import com.tkisor.nekojs.api.catalog.ModuleEventCatalogEntry;
+import com.tkisor.nekojs.api.compiler.FrontendSemantics;
+import com.tkisor.nekojs.authoring.AuthoringSnapshotFiles;
+import com.tkisor.nekojs.core.error.Diagnostics;
+import com.tkisor.nekojs.core.mixin.MixinCarriers;
+import com.tkisor.nekojs.probe.events.Snippet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Renders catalog and shared IR as TypeScript, completing referenced declarations after the primary scan. */
 public final class TypeScriptProbeBackend implements ProbeBackend {
@@ -60,7 +72,7 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
     /** Built-in getter override applied only once (instance is a registry singleton, render called every round). */
     private volatile boolean builtinOverridesApplied;
     private boolean generatingAuthoringIndex;
-    private com.google.gson.JsonObject pendingAuthoringSnapshot;
+    private JsonObject pendingAuthoringSnapshot;
 
     @Override
     public String languageId() {
@@ -74,7 +86,7 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
 
     @Override
     public Set<String> authoringCapabilities() {
-        return Set.of(com.tkisor.nekojs.api.compiler.FrontendSemantics.TYPESCRIPT_AUTHORING);
+        return Set.of(FrontendSemantics.TYPESCRIPT_AUTHORING);
     }
 
     /**
@@ -96,7 +108,7 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
             if (result.success() && pendingAuthoringSnapshot != null) {
                 try {
                     var authoringPaths = ctx.authoringPaths();
-                    com.tkisor.nekojs.authoring.AuthoringSnapshotFiles.publish(
+                    AuthoringSnapshotFiles.publish(
                             authoringPaths.verify(authoringPaths.snapshots()), pendingAuthoringSnapshot);
                 } catch (IOException | RuntimeException failure) {
                     NekoJS.LOGGER.warn("[NEKO-1019] Authoring snapshot publication failed; the previous snapshot remains current", failure);
@@ -142,8 +154,8 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
         if (!snapshot.moduleBindings().isEmpty() || !snapshot.moduleEvents().isEmpty()) {
             String profile = snapshot.managedApis().values().stream().map(api -> api.environmentKey())
                     .map(key -> key.loaderId() + "@" + key.loaderVersionRaw() + "/" + key.minecraftVersion() + "/" + key.dist())
-                    .distinct().sorted().collect(java.util.stream.Collectors.joining(","));
-            files.put("@special/api-modules.json", com.tkisor.nekojs.api.catalog.ApiModuleBaseline
+                    .distinct().sorted().collect(Collectors.joining(","));
+            files.put("@special/api-modules.json", ApiModuleBaseline
                     .capture(profile.isEmpty() ? "unresolved" : profile, snapshot).toJson());
         }
         try {
@@ -175,8 +187,8 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
                     .filter(BindingCatalogEntry::emit).toList())) {
                 declarations.includeReference(classesToGenerate, dependency);
             }
-            for (String dependency : eventGenerator.referencedClasses(java.util.stream.Stream.concat(snapshot.events().stream(),
-                    snapshot.moduleEvents().stream().map(com.tkisor.nekojs.api.catalog.ModuleEventCatalogEntry::event)).toList(), snapshot.registryBuilderSurfaces())) {
+            for (String dependency : eventGenerator.referencedClasses(Stream.concat(snapshot.events().stream(),
+                    snapshot.moduleEvents().stream().map(ModuleEventCatalogEntry::event)).toList(), snapshot.registryBuilderSurfaces())) {
                 declarations.includeReference(classesToGenerate, dependency);
             }
             for (String dependency : recipeEventGenerator.referencedClasses(snapshot.recipeNamespaces())) {
@@ -217,7 +229,7 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
             dependencyReport.put("referencedClassCount", classesToGenerate.size());
             dependencyReport.put("unavailable", unavailable);
             dependencyReport.put("incompleteMembers", incompleteMembers);
-            files.put("@special/dependencies.json", new com.google.gson.GsonBuilder().setPrettyPrinting().create()
+            files.put("@special/dependencies.json", new GsonBuilder().setPrettyPrinting().create()
                     .toJson(dependencyReport) + "\n");
             if (!unavailable.isEmpty()) {
                 NekoJS.LOGGER.warn("[NEKO-4048] Probe TypeScript dependency closure incomplete: {} unavailable types; "
@@ -315,9 +327,9 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
         } catch (ClassNotFoundException e) {
             // RecipeEventJS in common module: missing indicates classpath exception; override not taking effect will silently provide wrong
             // event.recipes type
-            com.tkisor.nekojs.core.error.Diagnostics.report(
+            Diagnostics.report(
                     "probe-typescript",
-                    com.tkisor.nekojs.core.error.Diagnostics.Severity.WARN,
+                    Diagnostics.Severity.WARN,
                     "RecipeEventJS not on classpath, event.recipes type override not effective (completion shape may be inaccurate)", e);
         }
     }
@@ -412,7 +424,7 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
         contributeMixinDirJsconfig(contributor, paths.root().resolve("mixins"), tsOut);
 
         // probe.snippets → nekojs/.vscode/nekojs.code-snippets（TS-only，merge）
-        List<com.tkisor.nekojs.probe.events.Snippet> snippets = ctx.overrides().snippets();
+        List<Snippet> snippets = ctx.overrides().snippets();
         if (snippets != null && !snippets.isEmpty()) {
             contributor.mergeVscodeSnippets(paths.root().resolve(".vscode").resolve("nekojs.code-snippets"), snippets);
         }
@@ -493,7 +505,7 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
         try {
             Files.deleteIfExists(file);
         } catch (IOException e) {
-            com.tkisor.nekojs.core.error.Diagnostics.report("probe-editor-config", com.tkisor.nekojs.core.error.Diagnostics.Severity.WARN,
+            Diagnostics.report("probe-editor-config", Diagnostics.Severity.WARN,
                     "Failed to delete probe-managed editor files (" + file + "): reset may be incomplete", e);
         }
     }
@@ -571,12 +583,12 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
     }
 
     private static List<BindingCatalogEntry> allBindings(NekoScriptCatalogSnapshot snapshot) {
-        return java.util.stream.Stream.concat(snapshot.bindings().stream(),
-                snapshot.moduleBindings().stream().map(com.tkisor.nekojs.api.catalog.ModuleBindingCatalogEntry::binding)).toList();
+        return Stream.concat(snapshot.bindings().stream(),
+                snapshot.moduleBindings().stream().map(ModuleBindingCatalogEntry::binding)).toList();
     }
 
     private void renderBindingDeclarations(NekoScriptCatalogSnapshot snapshot, Map<String, String> files) {
-        var mixinPlans = com.tkisor.nekojs.core.mixin.MixinCarriers.discover();
+        var mixinPlans = MixinCarriers.discover();
         for (ScriptType type : ScriptType.all()) {
             List<BindingCatalogEntry> bindings = snapshot.bindings().stream()
                     .filter(b -> b.scriptType() == type && b.emit())
@@ -729,8 +741,8 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
         if (!legacyBuilders.isEmpty()) {
             files.put("@registry-builders/index.d.ts", legacyBuilders);
         }
-        var payloads = EventPayloadDeclarations.resolve(java.util.stream.Stream.concat(snapshot.events().stream(),
-                snapshot.moduleEvents().stream().map(com.tkisor.nekojs.api.catalog.ModuleEventCatalogEntry::event)).toList(), entries);
+        var payloads = EventPayloadDeclarations.resolve(Stream.concat(snapshot.events().stream(),
+                snapshot.moduleEvents().stream().map(ModuleEventCatalogEntry::event)).toList(), entries);
         var eventBuilders = EventPayloadDeclarations.associatedBuilders(payloads, entries).stream().distinct().toList();
         if (!eventBuilders.isEmpty()) {
             files.put("@event-builders/index.d.ts", RegistryBuilderTsRenderer.renderEventDependencies(eventBuilders));

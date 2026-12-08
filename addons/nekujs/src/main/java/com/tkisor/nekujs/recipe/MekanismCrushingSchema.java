@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.jar.JarFile;
+import java.util.Collections;
 
 /** Imports one explicitly supported data schema; it never loads the source addon's Java plugin. */
 public final class MekanismCrushingSchema {
@@ -44,7 +45,7 @@ public final class MekanismCrushingSchema {
         fields.put("input", new RecipeFieldDefinition("input", "input", RecipeFieldKind.JSON,
                 false, false, null, RecipeFieldRole.INPUT));
         return new RecipeTypeDefinition("mekanism", "crushing", "mekanism:crushing", null,
-                List.of(List.of("output", "input")), java.util.Collections.unmodifiableMap(fields), List.of("output"));
+                List.of(List.of("output", "input")), Collections.unmodifiableMap(fields), List.of("output"));
     }
 
     private static void requireProfile(JarFile jar, String name, String expected) throws IOException {

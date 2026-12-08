@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.stream.IntStream;
+import com.tkisor.nekojs.js.type_adapter.ItemStackStrings;
 
 /** Read-only item exports and live registry tag queries shared by all supported loaders. */
 public final class InformationCommands {
@@ -133,7 +134,7 @@ public final class InformationCommands {
 
     static String itemString(HolderLookup.Provider registries, ItemStack stack) throws CommandSyntaxException {
         try {
-            return com.tkisor.nekojs.js.type_adapter.ItemStackStrings.format(stack, registries);
+            return ItemStackStrings.format(stack, registries);
         } catch (RuntimeException exception) {
             throw failure("nekojs.command.info.encode_failed", exception.getMessage());
         }

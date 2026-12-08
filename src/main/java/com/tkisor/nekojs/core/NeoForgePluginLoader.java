@@ -5,6 +5,7 @@ package com.tkisor.nekojs.core;
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
 import com.tkisor.nekojs.utils.ReflectionUtils;
+import net.neoforged.fml.ModList;
 
 /**
  * Platform plugin loader. It only discovers classes marked with {@link RegisterNekoJSPlugin};
@@ -15,7 +16,7 @@ public final class NeoForgePluginLoader {
     private NeoForgePluginLoader() {}
 
     private static void registerOwnedClass(Class<?> plugin) {
-        var owners = net.neoforged.fml.ModList.get().getAllScanData().stream()
+        var owners = ModList.get().getAllScanData().stream()
                 .filter(data -> data.getClasses().stream().anyMatch(entry ->
                         entry.clazz().getClassName().equals(plugin.getName())))
                 .flatMap(data -> data.getIModInfoData().stream())

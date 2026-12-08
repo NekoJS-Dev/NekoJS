@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.Collections;
 
 /**
  * Immutable snapshot of the trade-set state a commit published: container data only,
@@ -19,7 +20,7 @@ public record VillagerTradeSetSnapshot(long registryEpoch, Map<String, Integer> 
     public static final VillagerTradeSetSnapshot EMPTY = new VillagerTradeSetSnapshot(-1L, Map.of());
 
     public VillagerTradeSetSnapshot {
-        countsByTradeSet = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(countsByTradeSet));
+        countsByTradeSet = Collections.unmodifiableMap(new LinkedHashMap<>(countsByTradeSet));
     }
 
     public static VillagerTradeSetSnapshot of(long registryEpoch, Map<String, Integer> counts) {

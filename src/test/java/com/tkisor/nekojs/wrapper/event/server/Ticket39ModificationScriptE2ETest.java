@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
+import net.minecraft.world.item.Rarity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -110,7 +112,7 @@ class Ticket39ModificationScriptE2ETest {
         // after the real owner, so it sees the live value with this round's declarations already
         // collected but not yet applied.
         List<Integer> seenDuringCandidate = new ArrayList<>();
-        harness.root.registerDomainCollector(new com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector() {
+        harness.root.registerDomainCollector(new CandidateDomainCollector() {
             @Override public String domain() { return "e2e-probe"; }
             @Override public ScriptType scriptType() { return ScriptType.SERVER; }
             @Override public void collect(Handle handle) {
@@ -233,7 +235,7 @@ class Ticket39ModificationScriptE2ETest {
         harness.applyInitialPlan();
         int viaProperty = maxStackSizeOfDiamond();
         String viaPropertyRarity = Items.DIAMOND.components()
-                .getOrDefault(DataComponents.RARITY, net.minecraft.world.item.Rarity.COMMON).getSerializedName();
+                .getOrDefault(DataComponents.RARITY, Rarity.COMMON).getSerializedName();
 
         // Reset to the baseline, then replay the same modifications through explicit setters.
         harness.close();
@@ -251,7 +253,7 @@ class Ticket39ModificationScriptE2ETest {
         harness.applyInitialPlan();
         int viaSetter = maxStackSizeOfDiamond();
         String viaSetterRarity = Items.DIAMOND.components()
-                .getOrDefault(DataComponents.RARITY, net.minecraft.world.item.Rarity.COMMON).getSerializedName();
+                .getOrDefault(DataComponents.RARITY, Rarity.COMMON).getSerializedName();
 
         assertEquals(24, viaProperty, "property write form applies through the same setter");
         assertEquals(24, viaSetter, "explicit setter form applies through the same setter");

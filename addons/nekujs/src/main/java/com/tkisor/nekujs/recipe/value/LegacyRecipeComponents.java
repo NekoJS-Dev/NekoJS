@@ -32,6 +32,9 @@ import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.neoforged.neoforge.common.crafting.SizedIngredient;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
+import com.tkisor.nekojs.api.data.ValueConversionException;
+import dev.latvian.mods.kubejs.recipe.RecipeScriptContext;
+import dev.latvian.mods.rhino.Context;
 
 /**
  * Finite value bindings for the supplied 1.21.1 schema graph, not a KubeJS schema engine.
@@ -66,7 +69,7 @@ public final class LegacyRecipeComponents implements SemanticComponents {
                 case "pattern" -> TypeInfo.of(Map.class).withParams(TypeInfo.of(String.class), inputType(object.get("component")));
                 case "list" -> {
                     TypeInfo child = inputType(object.get("component"));
-                    TypeInfo list = TypeInfo.of(java.util.List.class).withParams(child);
+                    TypeInfo list = TypeInfo.of(List.class).withParams(child);
                     yield object.has("can_write_self") && object.get("can_write_self").getAsBoolean() ? list.or(child) : list;
                 }
                 default -> throw error(5283, "Unsupported dynamic component: " + expression);
@@ -350,7 +353,7 @@ public final class LegacyRecipeComponents implements SemanticComponents {
             }
             if (name.equals("create:processing_output") || name.equals("create:sized_fluid_ingredient")) {
                 validateRuntimeCustomNumbers(name, value);
-                dev.latvian.mods.kubejs.recipe.RecipeScriptContext context = dev.latvian.mods.rhino.Context::new;
+                RecipeScriptContext context = Context::new;
                 T converted = component.wrap(context, value);
                 JsonElement encoded = encode(component.codec(), converted);
                 validateCustomNumbers(name, encoded);
@@ -397,7 +400,7 @@ public final class LegacyRecipeComponents implements SemanticComponents {
             if (value.isHostObject()) return (fluidValue(value) ? first : second).encode(value, host);
             try {
                 return first.encode(value, host);
-            } catch (com.tkisor.nekojs.api.data.ValueConversionException | IllegalArgumentException firstFailure) {
+            } catch (ValueConversionException | IllegalArgumentException firstFailure) {
                 try {
                     return second.encode(value, host);
                 } catch (RuntimeException secondFailure) {

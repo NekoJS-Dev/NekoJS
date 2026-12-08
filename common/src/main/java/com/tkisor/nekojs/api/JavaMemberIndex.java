@@ -16,6 +16,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.TypeVariable;
+import java.lang.reflect.WildcardType;
+import java.util.TreeMap;
 
 /**
  * Centralizes member reflection for Java objects exposed to JS, including name collection, spelling suggestions, and annotation-driven name remapping.
@@ -71,7 +76,7 @@ public final class JavaMemberIndex {
         public List<Type> callReturnTypes(String name, int argCount) {
             List<Method> candidates = methods.get(name);
             if (candidates == null) return List.of();
-            List<Type> returns = new java.util.ArrayList<>();
+            List<Type> returns = new ArrayList<>();
             for (Method m : candidates) {
                 int fixed = m.getParameterCount();
                 boolean varargs = m.isVarArgs();
@@ -84,7 +89,7 @@ public final class JavaMemberIndex {
 
         /** Return property access candidates: types from getter properties and public instance fields with the same name. */
         public List<Type> propertyTypes(String name) {
-            List<Type> types = new java.util.ArrayList<>();
+            List<Type> types = new ArrayList<>();
             List<Method> getters = propertyGetters.get(name);
             if (getters != null) {
                 for (Method g : getters) types.add(g.getGenericReturnType());
@@ -102,14 +107,14 @@ public final class JavaMemberIndex {
     }
 
     private static ExposedMembers collectExposedMembers(Class<?> clazz) {
-        Map<String, List<Method>> methods = new java.util.TreeMap<>();
-        Map<String, List<Method>> propertyGetters = new java.util.TreeMap<>();
-        Map<String, List<Field>> fields = new java.util.TreeMap<>();
+        Map<String, List<Method>> methods = new TreeMap<>();
+        Map<String, List<Method>> propertyGetters = new TreeMap<>();
+        Map<String, List<Field>> fields = new TreeMap<>();
         for (Method m : clazz.getMethods()) {
             if (isHiddenOrInternal(m)) continue;
             String jsName = remapName(m, HIDE_MARKER, m.getName());
             if (!isExposedName(m, jsName)) continue;
-            methods.computeIfAbsent(jsName, ignored -> new java.util.ArrayList<>()).add(m);
+            methods.computeIfAbsent(jsName, ignored -> new ArrayList<>()).add(m);
             if (m.getParameterCount() == 0) {
                 String remappedProp = propertyName(jsName);
                 String originalProp = propertyName(m.getName());
@@ -117,16 +122,16 @@ public final class JavaMemberIndex {
                         ? remappedProp
                         : originalProp == null ? null : remapName(m, HIDE_MARKER, originalProp);
                 if (jsProp != null && !HIDE_MARKER.equals(jsProp)) {
-                    propertyGetters.computeIfAbsent(jsProp, ignored -> new java.util.ArrayList<>()).add(m);
+                    propertyGetters.computeIfAbsent(jsProp, ignored -> new ArrayList<>()).add(m);
                 }
             }
         }
         for (Field f : clazz.getFields()) {
-            if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+            if (Modifier.isStatic(f.getModifiers())) continue;
             if (f.getDeclaringClass() == Object.class) continue;
             String jsName = remapName(f, HIDE_MARKER, f.getName());
             if (!isExposedName(f, jsName)) continue;
-            fields.computeIfAbsent(jsName, ignored -> new java.util.ArrayList<>()).add(f);
+            fields.computeIfAbsent(jsName, ignored -> new ArrayList<>()).add(f);
         }
         return new ExposedMembers(methods, propertyGetters, fields);
     }
@@ -153,18 +158,18 @@ public final class JavaMemberIndex {
 
     /** Resolve return {@code Type} into a set of classes for member lookup; return empty when indeterminate (caller marks as unknown). */
     public static List<Class<?>> typeClasses(Type type) {
-        List<Class<?>> result = new java.util.ArrayList<>();
+        List<Class<?>> result = new ArrayList<>();
         if (type instanceof Class<?> c) {
             if (c == void.class || c.isPrimitive()) return List.of();
             result.add(c);
-        } else if (type instanceof java.lang.reflect.ParameterizedType pt
+        } else if (type instanceof ParameterizedType pt
                 && pt.getRawType() instanceof Class<?> c) {
             result.add(c);
-        } else if (type instanceof java.lang.reflect.TypeVariable<?> tv) {
+        } else if (type instanceof TypeVariable<?> tv) {
             for (Type bound : tv.getBounds()) {
                 result.addAll(typeClasses(bound));
             }
-        } else if (type instanceof java.lang.reflect.WildcardType wt) {
+        } else if (type instanceof WildcardType wt) {
             for (Type upper : wt.getUpperBounds()) {
                 result.addAll(typeClasses(upper));
             }

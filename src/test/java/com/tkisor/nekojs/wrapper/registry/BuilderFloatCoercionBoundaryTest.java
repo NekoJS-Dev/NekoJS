@@ -4,6 +4,7 @@ import com.tkisor.nekojs.wrapper.registry.gen.BlockBuilder;
 import com.tkisor.nekojs.wrapper.registry.gen.BuilderSurface;
 import graal.graalvm.polyglot.Context;
 import org.junit.jupiter.api.Test;
+import net.minecraft.resources.Identifier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -27,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BuilderFloatCoercionBoundaryTest {
 
     private static BlockBuilder blockBuilder(String id) {
-        return new BlockBuilder(net.minecraft.resources.Identifier.parse(id));
+        return new BlockBuilder(Identifier.parse(id));
     }
 
     /** Executes a script against the surface-wrapped builder. */

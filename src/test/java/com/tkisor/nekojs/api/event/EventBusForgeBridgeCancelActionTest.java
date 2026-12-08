@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.function.Predicate;
+import com.tkisor.nekojs.TestGameDirs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -90,7 +91,7 @@ class EventBusForgeBridgeCancelActionTest {
         @Override public boolean isClient() { return false; }
         @Override public boolean isDevelopment() { return true; }
         @Override public String getMcVersion() { return "test"; }
-        @Override public Path getGameDir() { return com.tkisor.nekojs.TestGameDirs.unique("nekojs-bridge-cancel"); }
+        @Override public Path getGameDir() { return TestGameDirs.unique("nekojs-bridge-cancel"); }
         @Override public Map<String, IModInfo> getMods() { return Map.of(); }
         @Override public IModInfo getInfo(String modID) { return null; }
         @Override public String getLoaderId() { return "test"; }

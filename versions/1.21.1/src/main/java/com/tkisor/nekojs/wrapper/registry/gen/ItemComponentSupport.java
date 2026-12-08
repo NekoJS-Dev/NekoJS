@@ -11,6 +11,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.Item;
+import net.minecraft.SharedConstants;
 
 /** Decodes frozen JSON during native item construction; codecs requiring registry operations fail explicitly. */
 final class ItemComponentSupport {
@@ -44,6 +45,6 @@ final class ItemComponentSupport {
     private static IllegalArgumentException failure(ResourceLocation item, String id, String reason, Throwable cause) {
         String detail = cause == null || cause.getMessage() == null ? reason : reason + ": " + cause.getMessage();
         return new IllegalArgumentException("[NEKO-4036] Item '" + item + "' component '" + id
-                + "' rejected on " + net.minecraft.SharedConstants.getCurrentVersion().getName() + ": " + detail, cause);
+                + "' rejected on " + SharedConstants.getCurrentVersion().getName() + ": " + detail, cause);
     }
 }

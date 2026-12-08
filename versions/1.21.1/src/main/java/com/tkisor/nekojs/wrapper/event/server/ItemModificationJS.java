@@ -4,6 +4,8 @@ import net.minecraft.world.item.Rarity;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import graal.graalvm.polyglot.Value;
+import graal.graalvm.polyglot.proxy.ProxyObject;
 
 /**
  * Mutable property view handed to {@code ItemEvents.modification} callbacks. It is a pure
@@ -27,7 +29,7 @@ import java.util.Map;
  * resolves the target during the preflight (STATE_PLAN). The 1.21.1 side only has these four
  * basic properties; the 26.x food/tool/attack properties do not exist here.
  */
-public class ItemModificationJS implements graal.graalvm.polyglot.proxy.ProxyObject {
+public class ItemModificationJS implements ProxyObject {
 
     private ModificationViewSurface surface;
 
@@ -55,7 +57,7 @@ public class ItemModificationJS implements graal.graalvm.polyglot.proxy.ProxyObj
     }
 
     @Override
-    public void putMember(String name, graal.graalvm.polyglot.Value value) {
+    public void putMember(String name, Value value) {
         surface().putMember(name, value);
     }
 

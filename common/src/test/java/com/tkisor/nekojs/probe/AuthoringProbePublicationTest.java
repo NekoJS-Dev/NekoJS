@@ -15,6 +15,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.*;
 import java.util.List;
+import com.google.gson.JsonElement;
+import java.io.IOException;
+import java.util.Map;
+import org.junit.jupiter.api.Assumptions;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -37,10 +41,10 @@ class AuthoringProbePublicationTest {
         assertNotNull(index);
         var events = index.getAsJsonObject("resources").getAsJsonArray("events");
         assertFalse(events.isEmpty());
-        assertTrue(events.asList().stream().map(com.google.gson.JsonElement::getAsJsonObject)
+        assertTrue(events.asList().stream().map(JsonElement::getAsJsonObject)
                 .allMatch(event -> event.get("moduleId").getAsString().equals("nekojs:event/versioned")));
         assertTrue(index.getAsJsonObject("resources").getAsJsonArray("symbols").asList().stream()
-                .map(com.google.gson.JsonElement::getAsJsonObject)
+                .map(JsonElement::getAsJsonObject)
                 .noneMatch(symbol -> symbol.get("kind").getAsString().equals("binding")
                         && symbol.get("name").getAsString().equals("SampleEvents")));
         JsonObject scope = AuthoringJson.obj("environmentId", environment, "snapshotId", index.get("snapshotId"), "scriptType", "SERVER", "language", "typescript", "memberView", "declared");
@@ -78,7 +82,7 @@ class AuthoringProbePublicationTest {
                 List.of(ScriptType.SERVER), bindings, List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                 new TypeOutputLayout(Path.of("probe-types"), Path.of("snippets")),
-                java.util.Map.of());
+                Map.of());
         var config = ProbeConfig.defaultConfig();
         var context = new ProbeContext.Of(catalog, List.of(helper, LegacyProbeFixture.SampleContext.class), config,
                 NekoJSPaths.fromGameDir(directory), "typescript", directory.resolve("typescript"), null);
@@ -129,8 +133,8 @@ class AuthoringProbePublicationTest {
         Path link = directory.resolve("selected-ai");
         try {
             try { Files.createSymbolicLink(link, outside); }
-            catch (java.io.IOException | UnsupportedOperationException | SecurityException unavailable) {
-                org.junit.jupiter.api.Assumptions.assumeTrue(false, "Symbolic links are unavailable: " + unavailable);
+            catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
+                Assumptions.assumeTrue(false, "Symbolic links are unavailable: " + unavailable);
             }
             Path output = directory.resolve("typescript");
             var context = new ProbeContext.Of(LegacyProbeFixture.snapshot(),

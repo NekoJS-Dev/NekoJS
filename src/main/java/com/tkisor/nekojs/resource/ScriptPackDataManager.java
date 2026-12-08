@@ -29,6 +29,9 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
+import com.tkisor.nekojs.core.pack.ScriptPackResourceState;
+import com.tkisor.nekojs.core.pack.ScriptPackScope;
+import sun.misc.Unsafe;
 
 /**
  * Mounts {@code data/} directories of enabled script packs as synthetic server data packs
@@ -57,14 +60,14 @@ public final class ScriptPackDataManager {
         GLOBAL, WORLD;
 
         static ScriptPackScopeName of(ScriptPack pack) {
-            return pack.scope() == com.tkisor.nekojs.core.pack.ScriptPackScope.WORLD ? WORLD : GLOBAL;
+            return pack.scope() == ScriptPackScope.WORLD ? WORLD : GLOBAL;
         }
     }
 
     private static volatile PackRepository installedRepository;
     private static volatile List<DataEntry> activeEntries = List.of();
-    private static final com.tkisor.nekojs.core.pack.ScriptPackResourceState RESOURCE_STATE =
-            new com.tkisor.nekojs.core.pack.ScriptPackResourceState();
+    private static final ScriptPackResourceState RESOURCE_STATE =
+            new ScriptPackResourceState();
 
     private static final RepositorySource REPOSITORY_SOURCE = output -> {
         for (DataEntry entry : activeEntries) {
@@ -78,7 +81,7 @@ public final class ScriptPackDataManager {
     /** True when at least one of the packs carries a {@code data/} directory worth mounting. */
     public static boolean hasDataPacks(List<ScriptPack> packs) {
         for (ScriptPack pack : packs) {
-            if (pack.scope() != com.tkisor.nekojs.core.pack.ScriptPackScope.MOD && Files.isDirectory(pack.root().resolve("data"))) {
+            if (pack.scope() != ScriptPackScope.MOD && Files.isDirectory(pack.root().resolve("data"))) {
                 return true;
             }
         }
@@ -282,7 +285,7 @@ public final class ScriptPackDataManager {
     private static DataEntry createEntry(ScriptPack pack) {
         // Content mods expose data at the JAR root through the loader's native pack.
         // Mounting their materialized script copy would duplicate resources and reload startup.
-        if (pack.scope() == com.tkisor.nekojs.core.pack.ScriptPackScope.MOD) return null;
+        if (pack.scope() == ScriptPackScope.MOD) return null;
         Path dataDir = pack.root().resolve("data");
         if (!Files.isDirectory(dataDir)) {
             return null;
@@ -413,10 +416,10 @@ public final class ScriptPackDataManager {
     }
 
     @SuppressWarnings("removal")
-    private static sun.misc.Unsafe theUnsafe() throws Exception {
-        Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+    private static Unsafe theUnsafe() throws Exception {
+        Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
         unsafeField.setAccessible(true);
-        return (sun.misc.Unsafe) unsafeField.get(null);
+        return (Unsafe) unsafeField.get(null);
     }
 
     @SuppressWarnings("removal")

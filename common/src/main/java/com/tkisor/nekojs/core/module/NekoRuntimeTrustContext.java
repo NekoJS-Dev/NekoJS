@@ -5,6 +5,8 @@ import java.util.Collection;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 
 /**
  * Runtime-owned trust context used by the production assembly.
@@ -34,8 +36,8 @@ public final class NekoRuntimeTrustContext implements NekoTrustContext {
             throw new IllegalArgumentException("remoteRoot");
         }
         String root = NekoCanonicalPath.of(remoteRoot);
-        Map<String, NekoTrustApprovedSource> replacement = new java.util.LinkedHashMap<>();
-        for (RemoteSource source : sources == null ? java.util.List.<RemoteSource>of() : sources) {
+        Map<String, NekoTrustApprovedSource> replacement = new LinkedHashMap<>();
+        for (RemoteSource source : sources == null ? List.<RemoteSource>of() : sources) {
             String subject = NekoCanonicalPath.of(source.file());
             if (!NekoCanonicalPath.isWithin(subject, root)) {
                 throw new IllegalArgumentException("Remote source is outside the active cache root: " + source.file());

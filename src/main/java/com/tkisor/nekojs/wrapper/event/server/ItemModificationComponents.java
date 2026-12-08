@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.LinkedHashMap;
 
 /**
  * Maps the {@code food}, {@code tool}, {@code attackDamage}, and {@code attackSpeed} properties on
@@ -74,7 +75,7 @@ public final class ItemModificationComponents {
 
         /** Converts this spec into a normalized plain-Java map for {@code ModificationCandidatePlan}. */
         public Map<String, Object> toNormalized() {
-            Map<String, Object> map = new java.util.LinkedHashMap<>();
+            Map<String, Object> map = new LinkedHashMap<>();
             map.put("nutrition", nutrition);
             map.put("saturation", saturation);
             map.put("canAlwaysEat", canAlwaysEat);
@@ -109,7 +110,7 @@ public final class ItemModificationComponents {
 
         /** Converts this spec into a normalized plain-Java map for {@code ModificationCandidatePlan}. */
         public Map<String, Object> toNormalized() {
-            Map<String, Object> map = new java.util.LinkedHashMap<>();
+            Map<String, Object> map = new LinkedHashMap<>();
             map.put("miningSpeed", miningSpeed);
             map.put("damagePerBlock", damagePerBlock);
             map.put("canDestroyBlocksInCreative", canDestroyBlocksInCreative);

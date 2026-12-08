@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import graal.graalvm.polyglot.PolyglotException;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LegacyTickDurationTest {
@@ -91,7 +92,7 @@ class LegacyTickDurationTest {
                 var failure = assertThrows(IllegalArgumentException.class, () -> adapter.apply(context.asValue(input)), input);
                 assertTrue(failure.getMessage().contains("NEKO-4284"), input);
             }
-            var failure = assertThrows(graal.graalvm.polyglot.PolyglotException.class,
+            var failure = assertThrows(PolyglotException.class,
                     () -> context.eval("js", "durations.ticks('executed = true')"));
             assertTrue(failure.getMessage().contains("NEKO-4284"));
             assertFalse(context.eval("js", "executed").asBoolean());

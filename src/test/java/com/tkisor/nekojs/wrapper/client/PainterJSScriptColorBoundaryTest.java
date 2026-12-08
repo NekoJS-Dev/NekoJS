@@ -8,6 +8,8 @@ import net.minecraft.client.gui.Font;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.lang.reflect.Field;
+import sun.misc.Unsafe;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -224,9 +226,9 @@ class PainterJSScriptColorBoundaryTest {
     @SuppressWarnings("removal")
     private static RecordingGraphics allocateRecordingGraphics() {
         try {
-            java.lang.reflect.Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+            Field field = Unsafe.class.getDeclaredField("theUnsafe");
             field.setAccessible(true);
-            sun.misc.Unsafe unsafe = (sun.misc.Unsafe) field.get(null);
+            Unsafe unsafe = (Unsafe) field.get(null);
             return (RecordingGraphics) unsafe.allocateInstance(RecordingGraphics.class);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Failed to allocate the recording graphics fake", e);

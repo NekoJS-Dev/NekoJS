@@ -25,6 +25,8 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
+import com.tkisor.nekojs.TestGameDirs;
+import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -73,7 +75,7 @@ class Ticket08LoaderDiscoveryTest {
 
             @Override
             public Path getGameDir() {
-                return com.tkisor.nekojs.TestGameDirs.unique("nekojs-t08-discovery");
+                return TestGameDirs.unique("nekojs-t08-discovery");
             }
 
             @Override
@@ -210,7 +212,7 @@ class Ticket08LoaderDiscoveryTest {
         try (JarFile jar = new JarFile(jarPath().toFile());
              InputStream in = jar.getInputStream(jar.getJarEntry("fabric.mod.json"))) {
             JsonObject metadata = JsonParser.parseString(
-                    new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+                    new String(in.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
             JsonArray nekojs = metadata.getAsJsonObject("entrypoints").getAsJsonArray("nekojs");
             List<String> classes = new ArrayList<>();
             nekojs.forEach(element -> classes.add(element.getAsString()));

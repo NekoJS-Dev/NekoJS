@@ -11,6 +11,8 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.Holder;
 
 /** Decodes frozen JSON with the registry provider supplied by native component initialization. */
 final class ItemComponentSupport {
@@ -27,7 +29,7 @@ final class ItemComponentSupport {
                 throw failure(item, id, "native item identity components cannot be overridden", null);
             }
             DataComponentType<?> type = BuiltInRegistries.DATA_COMPONENT_TYPE.get(Identifier.parse(id))
-                    .map(net.minecraft.core.Holder::value).orElse(null);
+                    .map(Holder::value).orElse(null);
             if (type == null || type.codec() == null) throw failure(item, id, "unknown or non-serializable component", null);
             install(properties, item, id, type, JSON.toJsonTree(value));
         });
@@ -50,6 +52,6 @@ final class ItemComponentSupport {
     private static IllegalArgumentException failure(Identifier item, String id, String reason, Throwable cause) {
         String detail = cause == null || cause.getMessage() == null ? reason : reason + ": " + cause.getMessage();
         return new IllegalArgumentException("[NEKO-4036] Item '" + item + "' component '" + id
-                + "' rejected on " + net.minecraft.SharedConstants.getCurrentVersion().name() + ": " + detail, cause);
+                + "' rejected on " + SharedConstants.getCurrentVersion().name() + ": " + detail, cause);
     }
 }

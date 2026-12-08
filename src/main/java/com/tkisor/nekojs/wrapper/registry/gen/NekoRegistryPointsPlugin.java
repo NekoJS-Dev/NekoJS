@@ -10,6 +10,7 @@ import com.tkisor.nekojs.core.plugin.EventsPoint;
 import com.tkisor.nekojs.core.plugin.TypeDocsPoint;
 
 import net.minecraft.core.registries.Registries;
+import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
 
 /**
  * Plugin that defines the extension points for the common registries. It registers the two
@@ -43,7 +44,7 @@ public final class NekoRegistryPointsPlugin
     }
 
     @Override
-    public void registerTypeDocs(com.tkisor.nekojs.api.catalog.TypeDocsRegister registry) {
+    public void registerTypeDocs(TypeDocsRegister registry) {
         // Runtime factories and builder contracts also supply the event payload and both declaration backends.
         RegistryBuilderSurfaces.register(registry, registryInfos(), registryTypes());
     }

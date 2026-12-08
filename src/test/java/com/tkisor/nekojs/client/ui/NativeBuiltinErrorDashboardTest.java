@@ -15,6 +15,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import com.tkisor.nekojs.bindings.static_access.I18nJS;
+import com.tkisor.nekojs.client.gui.AbstractErrorDashboardScreen;
+import com.tkisor.nekojs.client.gui.ErrorDashboardScreens;
+import com.tkisor.nekojs.client.gui.NekoErrorDashboardScreen;
+import com.tkisor.nekojs.core.error.ErrorDashboardModel;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.input.KeyEvent;
+import org.lwjgl.glfw.GLFW;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -35,7 +43,7 @@ class NativeBuiltinErrorDashboardTest {
                     new ErrorSummaryDTO("a", "server_scripts/a.js", 14, 1, "Error A", indentedRaw),
                     new ErrorSummaryDTO("b", "server_scripts/b.js", 3, 2, "Error B", "body B"));
             Value parse = session.context().eval("js", "JSON.parse");
-            Value factory = session.errorDashboardFactory(new com.tkisor.nekojs.bindings.static_access.I18nJS());
+            Value factory = session.errorDashboardFactory(new I18nJS());
             Value view = factory.execute(BuiltinUiHostBridge.host(host), bridge(new AtomicReference<>(twoErrors),
                     new AtomicReference<>(), new ArrayList<>()), parse.execute(JSON.toJson(twoErrors)));
             host.bindRoot(view.getMember("root"));
@@ -90,13 +98,13 @@ class NativeBuiltinErrorDashboardTest {
              BuiltinUiRuntime runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get())) {
             fixture.installDashboardScreens();
             AtomicReference<BuiltinUiRuntime.Session> session = new AtomicReference<>();
-            com.tkisor.nekojs.client.gui.ErrorDashboardScreens.install(() -> {
-                var created = runtime.open(net.minecraft.client.Minecraft.getInstance()::schedule);
+            ErrorDashboardScreens.install(() -> {
+                var created = runtime.open(Minecraft.getInstance()::schedule);
                 session.set(created); return created;
             }, fixture.dashboardScreens);
             String raw = "original\r\n\t§a\0literal";
             var errors = List.of(new ErrorSummaryDTO("real", "server_scripts/real.js", 1, 1, "Real error", raw));
-            com.tkisor.nekojs.client.gui.ErrorDashboardScreens.showOrUpdate(errors, true);
+            ErrorDashboardScreens.showOrUpdate(errors, true);
             assertInstanceOf(BuiltinErrorDashboard.class, fixture.dashboardScreens.currentScreen());
             var screen = (BuiltinErrorDashboard) fixture.dashboardScreens.currentScreen();
             var host = host(screen);
@@ -115,26 +123,26 @@ class NativeBuiltinErrorDashboardTest {
             });
             host.dispatchAt(button.x + 2, button.y + 2, "click", 0, 0);
             assertNotNull(find(host.roots(), "dashboard-dialog"));
-            screen.keyPressed(new net.minecraft.client.input.KeyEvent(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0));
+            screen.keyPressed(new KeyEvent(GLFW.GLFW_KEY_ESCAPE, 0, 0));
             assertNull(find(host.roots(), "dashboard-dialog"));
             assertSame(screen, fixture.dashboardScreens.currentScreen());
             screen.onClose();
             assertNull(fixture.dashboardScreens.currentScreen());
             assertTrue(session.get().isClosed());
             assertTrue(host.roots().isEmpty());
-            com.tkisor.nekojs.client.gui.ErrorDashboardScreens.showOrUpdate(errors, false);
+            ErrorDashboardScreens.showOrUpdate(errors, false);
             assertNull(fixture.dashboardScreens.currentScreen());
             fixture.flushClientTasks();
             assertNull(fixture.dashboardScreens.currentScreen());
-            com.tkisor.nekojs.client.gui.ErrorDashboardScreens.showOrUpdate(List.of(), false);
+            ErrorDashboardScreens.showOrUpdate(List.of(), false);
             assertNull(fixture.dashboardScreens.currentScreen());
-            com.tkisor.nekojs.client.gui.ErrorDashboardScreens.showOrUpdate(List.of(), true);
+            ErrorDashboardScreens.showOrUpdate(List.of(), true);
             var emptyScreen = assertInstanceOf(BuiltinErrorDashboard.class, fixture.dashboardScreens.currentScreen());
             var emptyHost = host(emptyScreen);
             assertNotNull(find(emptyHost.roots(), "dashboard-empty"));
             assertNotNull(find(emptyHost.roots(), "dashboard-search"));
             assertNull(find(emptyHost.roots(), "dashboard-copy-full"));
-            emptyScreen.keyPressed(new net.minecraft.client.input.KeyEvent(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0));
+            emptyScreen.keyPressed(new KeyEvent(GLFW.GLFW_KEY_ESCAPE, 0, 0));
             fixture.flushClientTasks();
             assertNull(fixture.dashboardScreens.currentScreen());
             assertTrue(session.get().isClosed());
@@ -148,32 +156,32 @@ class NativeBuiltinErrorDashboardTest {
              BuiltinUiRuntime runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get())) {
             fixture.installDashboardScreens();
             AtomicReference<BuiltinUiRuntime.Session> session = new AtomicReference<>();
-            com.tkisor.nekojs.client.gui.ErrorDashboardScreens.install(() -> {
-                var created = runtime.open(net.minecraft.client.Minecraft.getInstance()::schedule);
+            ErrorDashboardScreens.install(() -> {
+                var created = runtime.open(Minecraft.getInstance()::schedule);
                 session.set(created); return created;
             }, fixture.dashboardScreens);
             var errors = List.of(new ErrorSummaryDTO("failure", "virtual", -1, 1, "Error", "Original"));
-            com.tkisor.nekojs.client.gui.ErrorDashboardScreens.showOrUpdate(errors, true);
+            ErrorDashboardScreens.showOrUpdate(errors, true);
             var screen = (BuiltinErrorDashboard) fixture.dashboardScreens.currentScreen();
             var host = host(screen);
             session.get().context().close(true);
             var button = find(host.roots(), "dashboard-copy-full");
             host.dispatchAt(button.x + 2, button.y + 2, "click", 0, 0);
-            com.tkisor.nekojs.client.gui.ErrorDashboardScreens.showOrUpdate(
+            ErrorDashboardScreens.showOrUpdate(
                     List.of(new ErrorSummaryDTO("latest", "virtual", -1, 2, "Latest error", "Latest details")), false);
             fixture.flushClientTasks();
             var fallback = fixture.dashboardScreens.currentScreen();
-            assertInstanceOf(com.tkisor.nekojs.client.gui.NekoErrorDashboardScreen.class, fallback);
-            var modelField = com.tkisor.nekojs.client.gui.AbstractErrorDashboardScreen.class.getDeclaredField("model");
+            assertInstanceOf(NekoErrorDashboardScreen.class, fallback);
+            var modelField = AbstractErrorDashboardScreen.class.getDeclaredField("model");
             modelField.setAccessible(true);
-            var fallbackModel = (com.tkisor.nekojs.core.error.ErrorDashboardModel) modelField.get(fallback);
+            var fallbackModel = (ErrorDashboardModel) modelField.get(fallback);
             assertEquals("Latest details", fallbackModel.visibleErrors().getFirst().fullDetails());
             assertTrue(session.get().isClosed());
             assertTrue(host.roots().isEmpty());
-            com.tkisor.nekojs.client.gui.ErrorDashboardScreens.showOrUpdate(List.of(), false);
+            ErrorDashboardScreens.showOrUpdate(List.of(), false);
             assertSame(fallback, fixture.dashboardScreens.currentScreen());
             fixture.dashboardScreens.showScreen(null);
-            com.tkisor.nekojs.client.gui.ErrorDashboardScreens.showOrUpdate(errors, true);
+            ErrorDashboardScreens.showOrUpdate(errors, true);
             var next = (BuiltinErrorDashboard) fixture.dashboardScreens.currentScreen();
             runtime.close();
             next.mouseScrolled(2, 2, 0, -1);
@@ -198,7 +206,7 @@ class NativeBuiltinErrorDashboardTest {
             AtomicReference<List<ErrorSummaryDTO>> errors = new AtomicReference<>(List.of(
                     new ErrorSummaryDTO("a", "server_scripts/a.js", 42, 1, "Error A", raw),
                     new ErrorSummaryDTO("b", "server_scripts/b.js", 3, 2, "Error B", "body B")));
-            var factory = session.errorDashboardFactory(new com.tkisor.nekojs.bindings.static_access.I18nJS());
+            var factory = session.errorDashboardFactory(new I18nJS());
             Value parse = session.context().eval("js", "JSON.parse");
             Value view = factory.execute(BuiltinUiHostBridge.host(host), bridge(errors, copied, actions), parse.execute(JSON.toJson(errors.get())));
             host.bindRoot(view.getMember("root"));

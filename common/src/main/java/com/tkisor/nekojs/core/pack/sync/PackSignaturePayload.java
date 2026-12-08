@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Base64;
+import java.util.List;
 
 /**
  * Builds the pack signature payload and canonicalizes the manifest, shared by signing and
@@ -24,7 +25,7 @@ final class PackSignaturePayload {
 
     private PackSignaturePayload() {}
 
-    static byte[] build(String syncId, String scopeName, String manifestJson, java.util.List<PackContentFile> files) {
+    static byte[] build(String syncId, String scopeName, String manifestJson, List<PackContentFile> files) {
         MessageDigest digest = PackHasher.sha256();
         digest.update(DOMAIN.getBytes(StandardCharsets.UTF_8));
         digest.update((byte) 0);

@@ -12,6 +12,10 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
+import net.minecraft.server.network.ConfigurationTask;
+import net.minecraft.world.entity.player.Player;
+import net.neoforged.neoforge.common.extensions.ICommonPacketListener;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -42,12 +46,12 @@ class ClientDataReceiveHandlerTest {
         int enqueueWorkCalls;
 
         @Override
-        public net.neoforged.neoforge.common.extensions.ICommonPacketListener listener() {
+        public ICommonPacketListener listener() {
             throw new UnsupportedOperationException("not used by the client data handler");
         }
 
         @Override
-        public net.minecraft.world.entity.player.Player player() {
+        public Player player() {
             return null;
         }
 
@@ -59,7 +63,7 @@ class ClientDataReceiveHandlerTest {
         }
 
         @Override
-        public <T> CompletableFuture<T> enqueueWork(java.util.function.Supplier<T> work) {
+        public <T> CompletableFuture<T> enqueueWork(Supplier<T> work) {
             return CompletableFuture.completedFuture(work.get());
         }
 
@@ -74,7 +78,7 @@ class ClientDataReceiveHandlerTest {
         }
 
         @Override
-        public void finishCurrentTask(net.minecraft.server.network.ConfigurationTask.Type type) {
+        public void finishCurrentTask(ConfigurationTask.Type type) {
             throw new UnsupportedOperationException("not used by the client data handler");
         }
     }

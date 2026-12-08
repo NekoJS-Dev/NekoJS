@@ -21,6 +21,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.stream.Collectors;
 
 public final class ApiFacadeProxy implements ProxyObject, ProxyIterable {
 
@@ -123,7 +126,7 @@ public final class ApiFacadeProxy implements ProxyObject, ProxyIterable {
                     })
                     .filter(Optional::isPresent)
                     .map(Optional::get)
-                    .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+                    .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
             return new MemberLayout(Set.copyOf(names), Map.copyOf(symbols));
         });
     }
@@ -201,7 +204,7 @@ public final class ApiFacadeProxy implements ProxyObject, ProxyIterable {
     }
 
     private ApiRuntimeException normalize(ApiInvocationException error, ApiSymbolId memberId) {
-        Map<String, String> details = new java.util.LinkedHashMap<>(error.details());
+        Map<String, String> details = new LinkedHashMap<>(error.details());
         String requiredCapability = details.remove("requiredCapability");
         String replacement = details.remove("replacement");
         details.remove("symbolId");
@@ -246,7 +249,7 @@ public final class ApiFacadeProxy implements ProxyObject, ProxyIterable {
         if (!(implementation instanceof Iterable<?> iterable)) {
             return null;
         }
-        java.util.Iterator<?> iterator = iterable.iterator();
+        Iterator<?> iterator = iterable.iterator();
         return new ProxyIterator() {
             @Override
             public boolean hasNext() {

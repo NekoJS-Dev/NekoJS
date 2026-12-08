@@ -4,6 +4,7 @@ import com.tkisor.nekojs.core.mixin.MixinPlan;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.*;
+import java.nio.charset.StandardCharsets;
 
 /** Compiles declarations against exact target bytes without loading target classes. */
 public final class MixinCompiler {
@@ -21,10 +22,10 @@ public final class MixinCompiler {
             declarations.loadAll();
             declarations.hooks.sort(Comparator.comparing(MixinPlan.Hook::id));
             var digest = MessageDigest.getInstance("SHA-256");
-            digest.update(MixinCarrierWriter.JSON.toJson(profile).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            digest.update(MixinCarrierWriter.JSON.toJson(declarations.hooks).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            digest.update(MixinCarrierWriter.JSON.toJson(profile).getBytes(StandardCharsets.UTF_8));
+            digest.update(MixinCarrierWriter.JSON.toJson(declarations.hooks).getBytes(StandardCharsets.UTF_8));
             for (var entry : declarations.sources.entrySet()) {
-                digest.update(entry.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                digest.update(entry.getKey().getBytes(StandardCharsets.UTF_8));
                 digest.update(entry.getValue());
             }
             for (var hook : declarations.hooks) {

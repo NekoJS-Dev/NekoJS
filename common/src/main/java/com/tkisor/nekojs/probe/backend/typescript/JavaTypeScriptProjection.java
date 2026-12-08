@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Comparator;
 
 /** Projects Java values and raw uses while retaining source identities until their conversion boundary. */
 public final class JavaTypeScriptProjection {
@@ -44,7 +45,7 @@ public final class JavaTypeScriptProjection {
         }
         Map<String, List<ApiTypeRef>> result = new LinkedHashMap<>();
         alternatives.forEach((name, values) -> result.put(name,
-                values.stream().sorted(java.util.Comparator.comparing(ApiTypeRef::compatibilityKey)).toList()));
+                values.stream().sorted(Comparator.comparing(ApiTypeRef::compatibilityKey)).toList()));
         return Map.copyOf(result);
     }
 

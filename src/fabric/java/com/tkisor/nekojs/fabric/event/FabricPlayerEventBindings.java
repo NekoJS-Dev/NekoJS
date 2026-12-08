@@ -24,6 +24,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Fabric bridge v1 for the mixin-driven player events: container open/close
@@ -185,13 +187,13 @@ public final class FabricPlayerEventBindings {
         }
     }
 
-    public static <T> T captureDestroyed(ServerPlayer player, ItemStack stack, java.util.function.Supplier<T> operation,
-                                         java.util.function.Predicate<T> consumed) {
+    public static <T> T captureDestroyed(ServerPlayer player, ItemStack stack, Supplier<T> operation,
+                                         Predicate<T> consumed) {
         return captureDestroyed(player, stack, operation, consumed, false);
     }
 
     public static InteractionResult captureUseOnDestruction(ServerPlayer player, ItemStack stack,
-                                                          java.util.function.Supplier<InteractionResult> operation) {
+                                                          Supplier<InteractionResult> operation) {
         return captureDestroyed(player, stack, operation, result -> true, true);
     }
 
@@ -216,7 +218,7 @@ public final class FabricPlayerEventBindings {
         }
     }
 
-    public static boolean captureMiningDestruction(ServerPlayer player, java.util.function.Supplier<Boolean> operation) {
+    public static boolean captureMiningDestruction(ServerPlayer player, Supplier<Boolean> operation) {
         if (!PlayerEvents.DESTROYED.hasListeners()) return operation.get();
         return captureDestroyed(new DestroyCapture(player, true), operation, result -> true);
     }
@@ -228,16 +230,16 @@ public final class FabricPlayerEventBindings {
         }
     }
 
-    private static <T> T captureDestroyed(ServerPlayer player, ItemStack stack, java.util.function.Supplier<T> operation,
-                                          java.util.function.Predicate<T> consumed, boolean stableAtEnd) {
+    private static <T> T captureDestroyed(ServerPlayer player, ItemStack stack, Supplier<T> operation,
+                                          Predicate<T> consumed, boolean stableAtEnd) {
         if (!PlayerEvents.DESTROYED.hasListeners() || stack.isEmpty()) return operation.get();
         var capture = new DestroyCapture(player, stableAtEnd);
         capture.track(stack, stack.copy());
         return captureDestroyed(capture, operation, consumed);
     }
 
-    private static <T> T captureDestroyed(DestroyCapture capture, java.util.function.Supplier<T> operation,
-                                          java.util.function.Predicate<T> consumed) {
+    private static <T> T captureDestroyed(DestroyCapture capture, Supplier<T> operation,
+                                          Predicate<T> consumed) {
         T result = withDestroyCapture(capture, operation);
         if (capture.original != null && capture.original.isEmpty() && !capture.snapshot.isEmpty()) {
             if (capture.stableAtEnd) {
@@ -249,7 +251,7 @@ public final class FabricPlayerEventBindings {
         return result;
     }
 
-    private static <T> T withDestroyCapture(DestroyCapture capture, java.util.function.Supplier<T> operation) {
+    private static <T> T withDestroyCapture(DestroyCapture capture, Supplier<T> operation) {
         var parent = DESTROYED_CAPTURE.get();
         DESTROYED_CAPTURE.set(capture);
         try {

@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
 import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
+import java.util.function.Function;
 
 /// Registers all 15 built-in extension points through the same [NekoExtensionProvider] path that
 /// third-party plugins use. This manifest is the explicit index of built-in points: adding one
@@ -19,14 +20,14 @@ public final class NekoBuiltinPointsPlugin implements NekoJSPlugin, NekoExtensio
 
     private final ScriptPropertyRegistry scriptProperties;
     private final boolean client;
-    private final java.util.function.Function<NekoJSPlugin, String> owners;
+    private final Function<NekoJSPlugin, String> owners;
 
     public NekoBuiltinPointsPlugin(ScriptPropertyRegistry scriptProperties, boolean client) {
         this(scriptProperties, client, plugin -> PluginOwnerIds.resolve(null, plugin));
     }
 
     NekoBuiltinPointsPlugin(ScriptPropertyRegistry scriptProperties, boolean client,
-                            java.util.function.Function<NekoJSPlugin, String> owners) {
+                            Function<NekoJSPlugin, String> owners) {
         this.scriptProperties = scriptProperties;
         this.client = client;
         this.owners = owners;

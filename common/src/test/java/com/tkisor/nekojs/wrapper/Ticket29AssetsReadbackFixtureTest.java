@@ -24,6 +24,10 @@ import java.util.List;
 import java.util.zip.CRC32;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
+import java.nio.charset.StandardCharsets;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -235,19 +239,19 @@ class Ticket29AssetsReadbackFixtureTest {
     private static void assertPlaceholderIdentity(Path file) throws IOException {
         assertTrue(Files.isRegularFile(file), "expected placeholder texture at " + file);
         byte[] bytes = Files.readAllBytes(file);
-        assertArrayEquals(PNG_SIGNATURE, java.util.Arrays.copyOfRange(bytes, 0, 8), "PNG signature");
+        assertArrayEquals(PNG_SIGNATURE, Arrays.copyOfRange(bytes, 0, 8), "PNG signature");
 
         // Chunk walk: length(4) type(4) data(length) crc(4); every CRC must match type+data.
-        java.util.List<String> chunkOrder = new java.util.ArrayList<>();
+        List<String> chunkOrder = new ArrayList<>();
         byte[] idat = null;
         boolean idatSeen = false;
         int offset = 8;
         while (offset < bytes.length) {
             assertTrue(offset + 8 <= bytes.length, "truncated chunk header at " + offset);
             int length = readInt(bytes, offset);
-            String type = new String(bytes, offset + 4, 4, java.nio.charset.StandardCharsets.US_ASCII);
+            String type = new String(bytes, offset + 4, 4, StandardCharsets.US_ASCII);
             assertTrue(offset + 12 + length <= bytes.length, "truncated chunk " + type);
-            byte[] data = java.util.Arrays.copyOfRange(bytes, offset + 8, offset + 8 + length);
+            byte[] data = Arrays.copyOfRange(bytes, offset + 8, offset + 8 + length);
             CRC32 crc = new CRC32();
             crc.update(bytes, offset + 4, 4 + length);
             assertEquals(readInt(bytes, offset + 8 + length), (int) crc.getValue(),
@@ -272,7 +276,7 @@ class Ticket29AssetsReadbackFixtureTest {
             offset += 12 + length;
         }
         assertEquals(offset, bytes.length, "no trailing garbage after IEND");
-        assertEquals(java.util.List.of("IHDR", "IDAT", "IEND"), chunkOrder, "chunk order");
+        assertEquals(List.of("IHDR", "IDAT", "IEND"), chunkOrder, "chunk order");
         assertNotNull(idat, "IDAT chunk present");
 
         // Decompressed payload: exact scanline bytes (filter 0 + magenta pixels), then the content hash.
@@ -328,7 +332,7 @@ class Ticket29AssetsReadbackFixtureTest {
     private static String sha256Hex(byte[] data) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
-        } catch (java.security.NoSuchAlgorithmException error) {
+        } catch (NoSuchAlgorithmException error) {
             throw new IllegalStateException("SHA-256 unavailable", error);
         }
     }

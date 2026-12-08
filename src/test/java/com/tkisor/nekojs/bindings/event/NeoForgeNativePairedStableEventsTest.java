@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import net.neoforged.bus.api.ICancellableEvent;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -67,7 +68,7 @@ class NeoForgeNativePairedStableEventsTest {
 
     private static EventGroupRegistry buildRegistry() {
         EventBusJS.setExternalCancellabilityPredicate(
-                net.neoforged.bus.api.ICancellableEvent.class::isAssignableFrom);
+                ICancellableEvent.class::isAssignableFrom);
         try {
             Platform.init(new IPlatform() {
                 @Override public boolean isClient() { return false; }

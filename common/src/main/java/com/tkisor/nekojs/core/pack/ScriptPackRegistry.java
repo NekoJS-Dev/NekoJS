@@ -14,6 +14,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
+import com.tkisor.nekojs.core.ScriptFilePolicy;
+import com.tkisor.nekojs.platform.Platform;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * Registry of script packs. It holds three scanned sets: GLOBAL ({@code nekojs/packs/}), WORLD
@@ -138,8 +142,8 @@ public final class ScriptPackRegistry {
     /** Loader-owned content is materialized once before STARTUP and remains read-only. */
     public synchronized void discoverLoadedModPacks() {
         List<ScriptPack> discovered = new ArrayList<>();
-        com.tkisor.nekojs.platform.Platform.instance().visitLoadedPackRoots((mod, path) -> discovered.addAll(
-                LoadedModPackSource.discover(java.util.Map.of(mod, path), NekoJSPaths.get().root().resolve("mod_packs"))));
+        Platform.instance().visitLoadedPackRoots((mod, path) -> discovered.addAll(
+                LoadedModPackSource.discover(Map.of(mod, path), NekoJSPaths.get().root().resolve("mod_packs"))));
         modPacks = List.copyOf(discovered);
     }
 
@@ -242,7 +246,7 @@ public final class ScriptPackRegistry {
 
     private void updateCacheSession(Path root) {
         Path normalized = root == null ? null : root.toAbsolutePath().normalize();
-        if (!java.util.Objects.equals(cacheRoot, normalized)) cacheSession++;
+        if (!Objects.equals(cacheRoot, normalized)) cacheSession++;
         cacheRoot = normalized;
     }
 
@@ -297,7 +301,7 @@ public final class ScriptPackRegistry {
             if (manifest == null) continue; // No manifest (not a pack) or a corrupt one (already warned about)
             if (manifest.descriptor() != null) {
                 try {
-                    manifest.descriptor().validateFiles(dir, com.tkisor.nekojs.core.ScriptFilePolicy.legacyRuntime());
+                    manifest.descriptor().validateFiles(dir, ScriptFilePolicy.legacyRuntime());
                 } catch (IllegalArgumentException invalid) {
                     NekoJS.LOGGER.warn("[NEKO-1016] Pack entries rejected; pack skipped: {}", dir, invalid);
                     continue;

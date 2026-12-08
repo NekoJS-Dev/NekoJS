@@ -10,6 +10,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Filters Java class access in the GraalVM sandbox and supports fine-grained permissions.
@@ -106,8 +107,8 @@ public class ClassFilter implements Predicate<String> {
     }
 
     /** Caches allow/deny per class name; test() runs on every class load, so 40 prefix streams are too expensive. */
-    private final java.util.concurrent.ConcurrentHashMap<String, Boolean> decisionCache =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Boolean> decisionCache =
+            new ConcurrentHashMap<>();
 
     private boolean isAllowed(String className) {
         Boolean cached = decisionCache.get(className);

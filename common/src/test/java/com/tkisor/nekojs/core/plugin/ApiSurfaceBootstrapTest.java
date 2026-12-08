@@ -24,6 +24,7 @@ import java.net.URI;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import com.tkisor.nekojs.api.plugin.NekoRuntimeAccess;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -53,7 +54,7 @@ class ApiSurfaceBootstrapTest {
         current.setAccessible(true);
         current.set(null, null);
 
-        Field runtime = com.tkisor.nekojs.api.plugin.NekoRuntimeAccess.class.getDeclaredField("runtime");
+        Field runtime = NekoRuntimeAccess.class.getDeclaredField("runtime");
         runtime.setAccessible(true);
         runtime.set(null, null);
     }

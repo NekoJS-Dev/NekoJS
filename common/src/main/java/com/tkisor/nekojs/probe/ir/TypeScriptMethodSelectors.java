@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiPredicate;
+import java.util.stream.Collectors;
 
 /**
  * Separates real instance fields from same-name methods using Graal's existing signature selectors.
@@ -123,7 +124,7 @@ final class TypeScriptMethodSelectors {
     }
 
     Set<String> affectedTypes() {
-        Set<String> types = affected.stream().map(Member::owner).collect(java.util.stream.Collectors.toSet());
+        Set<String> types = affected.stream().map(Member::owner).collect(Collectors.toSet());
         methods.forEach((name, projected) -> {
             if (!projected.equals(declarations.get(name).methods)) types.add(name);
         });

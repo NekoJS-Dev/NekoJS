@@ -25,12 +25,13 @@ import com.tkisor.nekojs.wrapper.event.server.LootTableEventJS;
 import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
 import com.tkisor.nekojs.wrapper.event.server.TagEventJS;
 import net.minecraft.resources.Identifier;
+import com.tkisor.nekojs.fabric.event.FabricServerEventBindings;
 
 /// Server script events (SERVER side): bus names match `ServerEvents` on NeoForge so scripts look
 /// the same on both loaders.
 public interface ServerEvents {
     static boolean hasStableLootTableLoadListeners() {
-        return com.tkisor.nekojs.fabric.event.FabricServerEventBindings.LOOT_TABLE_LOAD.hasStableModuleListeners(ScriptType.SERVER);
+        return FabricServerEventBindings.LOOT_TABLE_LOAD.hasStableModuleListeners(ScriptType.SERVER);
     }
 
     EventGroup GROUP = EventGroup.of("ServerEvents");

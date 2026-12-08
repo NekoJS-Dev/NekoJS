@@ -29,6 +29,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import com.tkisor.nekojs.TestGameDirs;
+import com.tkisor.nekojs.api.catalog.RegistryBuilderSurfaceEntry;
+import com.tkisor.nekojs.api.event.ScriptEventRegistry;
+import com.tkisor.nekojs.platform.IModInfo;
+import com.tkisor.nekojs.platform.IPlatform;
+import com.tkisor.nekojs.platform.Platform;
+import java.nio.file.Path;
+import java.util.function.Function;
+import net.neoforged.bus.api.ICancellableEvent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -63,17 +72,17 @@ class EventSurfaceOwnershipTest {
         //    and installs NeoForgePlatform, whose gameDir needs a real FML launch, so every later
         //    test that asks scriptsDir for a harness would NPE.
         EventBusJS.setExternalCancellabilityPredicate(
-                net.neoforged.bus.api.ICancellableEvent.class::isAssignableFrom);
+                ICancellableEvent.class::isAssignableFrom);
         try {
-            com.tkisor.nekojs.platform.Platform.init(new com.tkisor.nekojs.platform.IPlatform() {
+            Platform.init(new IPlatform() {
                 @Override public boolean isClient() { return false; }
                 @Override public boolean isDevelopment() { return true; }
                 @Override public String getMcVersion() { return "test"; }
-                @Override public java.nio.file.Path getGameDir() {
-                    return com.tkisor.nekojs.TestGameDirs.unique("nekojs-event-surface-ownership");
+                @Override public Path getGameDir() {
+                    return TestGameDirs.unique("nekojs-event-surface-ownership");
                 }
-                @Override public Map<String, com.tkisor.nekojs.platform.IModInfo> getMods() { return Map.of(); }
-                @Override public com.tkisor.nekojs.platform.IModInfo getInfo(String modID) { return null; }
+                @Override public Map<String, IModInfo> getMods() { return Map.of(); }
+                @Override public IModInfo getInfo(String modID) { return null; }
                 @Override public String getLoaderId() { return "test"; }
                 @Override public String getLoaderVersion() { return "0"; }
             });
@@ -83,8 +92,8 @@ class EventSurfaceOwnershipTest {
         EventGroupRegistry registry = new EventGroupRegistry.Impl().scopedTo("nekojs");
         new NekoJSCorePlugin().registerEvents(registry);
         new NekoJSCorePlugin().registerClientEvents(registry);
-        return registry.view().values().stream().collect(java.util.stream.Collectors.toMap(
-                EventGroup::name, java.util.function.Function.identity()));
+        return registry.view().values().stream().collect(Collectors.toMap(
+                EventGroup::name, Function.identity()));
     }
 
     @Test
@@ -182,7 +191,7 @@ class EventSurfaceOwnershipTest {
         List<String> conflicts = new ArrayList<>();
         for (String builtin : List.of("ServerEvents", "ProbeEvents")) {
             try {
-                com.tkisor.nekojs.api.event.ScriptEventRegistry.validateAvailable(
+                ScriptEventRegistry.validateAvailable(
                         new StubRuntime(groups), ScriptType.SERVER, builtin, "anything");
                 conflicts.add(builtin);
             } catch (IllegalArgumentException expected) {
@@ -205,7 +214,7 @@ class EventSurfaceOwnershipTest {
         @Override public List<JSTypeAdapter<?>> adapters() { return List.of(); }
         @Override public List<TypeDocCatalogEntry> typeDocs() { return List.of(); }
         @Override public List<ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.RegistryBuilderSurfaceEntry> registryBuilderSurfaces() { return List.of(); }
+        @Override public List<RegistryBuilderSurfaceEntry> registryBuilderSurfaces() { return List.of(); }
         @Override public Map<String, String> nodeModules() { return Map.of(); }
         @Override public Map<String, RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
         @Override public void beforeRecipeLoading(RecipeLifecycleContext context) {}

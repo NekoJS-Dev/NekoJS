@@ -30,6 +30,12 @@ import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
+import com.google.gson.JsonArray;
+import com.tkisor.nekojs.core.pack.PackVersion;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Author tooling shares the manifest parser, content hash, limits and transactional installer. */
 public final class PackTools {
@@ -56,7 +62,7 @@ public final class PackTools {
             manifest.addProperty("id", id); manifest.addProperty("name", id); manifest.addProperty("version", "1.0.0");
             JsonObject entries = new JsonObject();
             for (var type : types) {
-                var paths = new com.google.gson.JsonArray(); paths.add("main.js"); entries.add(type.name, paths);
+                var paths = new JsonArray(); paths.add("main.js"); entries.add(type.name, paths);
                 Path directory = stage.resolve(type.scriptsDirectoryName()); Files.createDirectory(directory);
                 Files.writeString(directory.resolve("main.js"), type.defaultMainScript(), StandardCharsets.UTF_8);
                 try (var declaration = PackTools.class.getResourceAsStream("/nekojs/pack/pack-api.d.ts")) {
@@ -81,7 +87,7 @@ public final class PackTools {
             manifest.descriptor().validateFiles(root, FILES);
         } catch (RuntimeException failure) { throw new IOException("[NEKO-1018] Package validation failed: " + root + ": " + failure.getMessage(), failure); }
         List<PackContentFile> files = new ArrayList<>(); long total = manifestBytes.length;
-        java.util.Set<String> portablePaths = new java.util.HashSet<>();
+        Set<String> portablePaths = new HashSet<>();
         for (String directory : PackHasher.CONTENT_DIRS) {
             Path content = root.resolve(directory);
             if (!Files.exists(content, LinkOption.NOFOLLOW_LINKS)) continue;
@@ -103,7 +109,7 @@ public final class PackTools {
                 }
             }
         }
-        files.sort(java.util.Comparator.comparing(PackContentFile::relativePath));
+        files.sort(Comparator.comparing(PackContentFile::relativePath));
         return new Content(manifest, manifestBytes, files, PackHasher.hash(manifestBytes, files));
     }
 
@@ -112,7 +118,7 @@ public final class PackTools {
         Map<String, byte[]> entries = contentEntries(content, "");
         JsonObject inventory = new JsonObject(); inventory.addProperty("formatVersion", 1);
         inventory.addProperty("id", content.manifest().id()); inventory.addProperty("hash", content.hash());
-        var paths = new com.google.gson.JsonArray(); entries.keySet().stream().sorted().forEach(paths::add);
+        var paths = new JsonArray(); entries.keySet().stream().sorted().forEach(paths::add);
         inventory.add("files", paths); entries.put(INVENTORY, JSON.toJson(inventory).getBytes(StandardCharsets.UTF_8));
         if (entries.get(INVENTORY).length > PackSyncClient.MAX_MANIFEST_BYTES) {
             throw new IOException("[NEKO-1018] Package archive inventory exceeds its size limit");
@@ -161,7 +167,7 @@ public final class PackTools {
         }
         var descriptor = content.manifest().descriptor();
         if (!descriptor.loaders().isEmpty() && !descriptor.loaders().contains(loader)
-                || !com.tkisor.nekojs.core.pack.PackVersion.satisfies(minecraft, descriptor.minecraft())) {
+                || !PackVersion.satisfies(minecraft, descriptor.minecraft())) {
             throw new IOException("[NEKO-1018] Content mod target conflicts with manifest environment conditions");
         }
         Map<String, byte[]> entries = contentEntries(content, "nekojs/packs/" + id + "/");
@@ -228,7 +234,7 @@ public final class PackTools {
     }
 
     private static Map<String, byte[]> readArchive(Path archive) throws IOException {
-        Map<String, byte[]> result = new LinkedHashMap<>(); java.util.Set<String> portableNames = new java.util.HashSet<>(); long total = 0;
+        Map<String, byte[]> result = new LinkedHashMap<>(); Set<String> portableNames = new HashSet<>(); long total = 0;
         try (ZipFile zip = new ZipFile(archive.toFile(), StandardCharsets.UTF_8)) {
             var entries = zip.entries();
             while (entries.hasMoreElements()) {
@@ -276,14 +282,14 @@ public final class PackTools {
 
     private static void rejectLink(Path path, Path root) throws IOException {
         if (Files.isSymbolicLink(path) || !NekoJSPaths.isInside(path, root)
-                || Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isOther()) {
+                || Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isOther()) {
             throw new IOException("[NEKO-1018] Package link or reparse path rejected: " + path);
         }
     }
 
     private static void deleteStage(Path stage) throws IOException {
         try (var walk = Files.walk(stage)) {
-            for (Path path : walk.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(path);
+            for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
         }
     }
 }

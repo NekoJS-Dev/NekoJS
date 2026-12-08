@@ -17,6 +17,10 @@ import net.neoforged.neoforge.fluids.BaseFlowingFluid;
 import net.neoforged.neoforge.fluids.FluidType;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import java.util.function.Supplier;
+import com.tkisor.nekojs.api.annotation.ScriptNullable;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.material.FlowingFluid;
 
 /**
  * Fluid builder: one {@code event.fluid(id, cb)} call registers four side objects.
@@ -92,7 +96,7 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
     /** {@link TaggableBuilder}: the fluid tag (such as {@code minecraft:water}) belongs to the FLUID
      * registry. */
     @Override
-    public net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> getTagRegistry() {
+    public ResourceKey<? extends Registry<?>> getTagRegistry() {
         return Registries.FLUID;
     }
 
@@ -115,12 +119,12 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
 
     /** Display name. Normalized: blank means undeclared, which follows the same branch at build time
      * anyway. */
-    @com.tkisor.nekojs.api.annotation.ScriptNullable
+    @ScriptNullable
     public String getDisplayName() {
         return displayName;
     }
 
-    public void setDisplayName(@com.tkisor.nekojs.api.annotation.ScriptNullable String displayName) {
+    public void setDisplayName(@ScriptNullable String displayName) {
         this.displayName = displayName == null || displayName.isBlank() ? null : displayName;
     }
 
@@ -306,18 +310,18 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
      * no loot table (the same setup as vanilla water and lava). */
     private LiquidBlock createLiquidBlock() {
         BlockBehaviour.Properties props = BlockBehaviour.Properties.of()
-                .setId(net.minecraft.resources.ResourceKey.create(Registries.BLOCK, id))
+                .setId(ResourceKey.create(Registries.BLOCK, id))
                 .noCollision()
                 .strength(100.0F)
                 .noLootTable();
-        LiquidBlock liquid = new LiquidBlock((net.minecraft.world.level.material.FlowingFluid) get(), props);
+        LiquidBlock liquid = new LiquidBlock((FlowingFluid) get(), props);
         return liquid;
     }
 
     /** The bucket item: it uses the source fluid and is limited to one per stack. */
     private BucketItem createBucketItem() {
-        net.minecraft.resources.ResourceKey<Item> key =
-                net.minecraft.resources.ResourceKey.create(Registries.ITEM, getBucketId());
+        ResourceKey<Item> key =
+                ResourceKey.create(Registries.ITEM, getBucketId());
         Item.Properties props = new Item.Properties().setId(key).stacksTo(1);
         return new BucketItem(get(), props);
     }

@@ -3,6 +3,8 @@ package com.tkisor.nekojs.core.state;
 import com.tkisor.nekojs.api.ScriptType;
 
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Managed global/shared state domains owned by the root; replaces the process-wide static maps
@@ -37,7 +39,7 @@ public final class GlobalStateStores {
     final Object lock = new Object();
 
     private final EnumMap<ScriptType, GlobalStore> privateStores = new EnumMap<>(ScriptType.class);
-    private final java.util.Map<String, GlobalStore> packStores = new java.util.LinkedHashMap<>();
+    private final Map<String, GlobalStore> packStores = new LinkedHashMap<>();
     private final GlobalStore sharedStore = new GlobalStore(this, "shared");
     private volatile boolean closed;
 

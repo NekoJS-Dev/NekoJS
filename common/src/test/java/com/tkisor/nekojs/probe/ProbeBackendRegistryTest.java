@@ -3,6 +3,7 @@ package com.tkisor.nekojs.probe;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -92,8 +93,8 @@ class ProbeBackendRegistryTest {
             @Override public String name() { return name; }
             @Override public int priority() { return priority; }
             @Override
-            public java.util.Map<String, String> render(ProbeContext ctx) {
-                return java.util.Map.of();
+            public Map<String, String> render(ProbeContext ctx) {
+                return Map.of();
             }
         };
     }

@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 
 /** Allocates private import names by Java identity while preserving public module declarations. */
 final class TypeScriptImportNames {
@@ -60,7 +61,7 @@ final class TypeScriptImportNames {
         // only on the same quote kind — the other quote is content, as in import { "a'b" as $X }.
         String decoded = UNICODE_ESCAPE.matcher(statement).replaceAll(match -> {
             int codePoint = Integer.parseInt(match.group(1) != null ? match.group(1) : match.group(2), 16);
-            return java.util.regex.Matcher.quoteReplacement(Character.isValidCodePoint(codePoint)
+            return Matcher.quoteReplacement(Character.isValidCodePoint(codePoint)
                     ? new String(Character.toChars(codePoint)) : match.group());
         });
         StringBuilder identifier = new StringBuilder();

@@ -28,6 +28,18 @@ import net.minecraft.commands.synchronization.SingletonArgumentInfo;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.catalog.NekoScriptCatalog;
+import com.tkisor.nekojs.authoring.AuthoringClientPlatform;
+import com.tkisor.nekojs.authoring.MinecraftAuthoringControlHost;
+import com.tkisor.nekojs.bindings.event.CapabilityEvents;
+import com.tkisor.nekojs.bindings.event.GoalEvents;
+import com.tkisor.nekojs.core.config.EngineConfigException;
+import com.tkisor.nekojs.core.villager.VillagerTradesFacade;
+import com.tkisor.nekojs.mixinjs.MixinPlatform;
+import com.tkisor.nekojs.mixinjs.MixinWorkspace;
+import com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner;
+import com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner;
 
 /**
  * Fabric entry: brings up the script runtime.
@@ -64,7 +76,7 @@ public final class NekoJSFabricMod extends NekoJS implements ModInitializer {
     /** Flushes CLIENT-side node timers on the client tick; same role as NekoJSClient on other loaders. */
     public static void flushClientNodeTimers() {
         if (runtimeRoot != null) {
-            runtimeRoot.flushReadyNodeTimers(com.tkisor.nekojs.api.ScriptType.CLIENT);
+            runtimeRoot.flushReadyNodeTimers(ScriptType.CLIENT);
         }
     }
 
@@ -74,7 +86,7 @@ public final class NekoJSFabricMod extends NekoJS implements ModInitializer {
         // Platform data source for the probe/workspace catalog (registry types, host extensions,
         // snippets). Runtime member remapping is shared; without this only typings and docs are
         // missing (see docs/fabric-port-status.md).
-        com.tkisor.nekojs.api.catalog.NekoScriptCatalog.setPlatformProvider(new FabricCatalogPlatformProvider());
+        NekoScriptCatalog.setPlatformProvider(new FabricCatalogPlatformProvider());
     }
 
     private final ScriptEventsJS scriptEventsRegistrar;
@@ -108,7 +120,7 @@ public final class NekoJSFabricMod extends NekoJS implements ModInitializer {
         FabricPlayerEventBindings.registerLifecycle();
         FabricServerEventBindings.register(() -> {
             if (runtimeRoot != null) {
-                runtimeRoot.reload(com.tkisor.nekojs.api.ScriptType.SERVER);
+                runtimeRoot.reload(ScriptType.SERVER);
             }
         }, () -> runtimeRoot);
         FabricPackSync.registerServer();
@@ -127,15 +139,15 @@ public final class NekoJSFabricMod extends NekoJS implements ModInitializer {
         // behavior as the command surface in the shared tree.
         FabricNekoJSCommands.registerCallback(NekoJSFabricMod::runtimeRootOrNull);
         initializeWorkspace();
-        com.tkisor.nekojs.mixinjs.MixinWorkspace.prepare();
+        MixinWorkspace.prepare();
         try {
             initializeScripts();
-        } catch (com.tkisor.nekojs.core.config.EngineConfigException failure) {
+        } catch (EngineConfigException failure) {
             LOGGER.error("NekoJS script initialization stopped; correct the engine configuration and restart: {}", failure.getMessage());
             return;
         }
         FabricRegistryAdapter.onInitialize();
-        com.tkisor.nekojs.bindings.event.CapabilityEvents.postAndApply();
+        CapabilityEvents.postAndApply();
         // The final step once every registration and load is done. On Fabric,
         // FabricRegistryAdapter.onInitialize has already drained the registries, so this sits at the
         // same completion point.
@@ -167,26 +179,26 @@ public final class NekoJSFabricMod extends NekoJS implements ModInitializer {
                     ((DefaultScriptEventBridge) this.scriptEventBridge).setPluginRuntime(pluginRuntime);
                     this.scriptEventsRegistrar.bindRuntime(pluginRuntime);
                 }).root();
-        com.tkisor.nekojs.mixinjs.MixinPlatform.install(runtimeRoot);
+        MixinPlatform.install(runtimeRoot);
         // Registers the Item/Block modification domain owner into the root, the same way NekoJSMod does.
-        runtimeRoot.installAuthoringControlHost(new com.tkisor.nekojs.authoring.MinecraftAuthoringControlHost(
-                runtimeRoot, com.tkisor.nekojs.fabric.event.FabricServerEventBindings::currentServer,
+        runtimeRoot.installAuthoringControlHost(new MinecraftAuthoringControlHost(
+                runtimeRoot, FabricServerEventBindings::currentServer,
                 Platform.instance().isClient()
-                        ? com.tkisor.nekojs.authoring.AuthoringClientPlatform.create(runtimeRoot) : null));
-        runtimeRoot.registerDomainCollector(new com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner());
+                        ? AuthoringClientPlatform.create(runtimeRoot) : null));
+        runtimeRoot.registerDomainCollector(new ModificationDomainOwner());
         StageDomainOwner stageDomainOwner = new StageDomainOwner();
         stageDomainOwner.bindReloadRoot(runtimeRoot);
         runtimeRoot.registerDomainCollector(stageDomainOwner);
         // Villager trades domain owner: event collection and reloadable trade registry mutation at
         // the legal commit point both live in the shared 26.x owner, and the root lifetime holds
         // the domain ledger.
-        com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner villagerTrades =
-                new com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner();
+        VillagerTradeDomainOwner villagerTrades =
+                new VillagerTradeDomainOwner();
         runtimeRoot.registerDomainCollector(villagerTrades);
-        com.tkisor.nekojs.core.villager.VillagerTradesFacade.install(villagerTrades.state());
+        VillagerTradesFacade.install(villagerTrades.state());
         // Fires goal registration after the STARTUP scripts load, mirroring NekoJSMod: the script
         // listeners only exist by then. GoalEvents on the node side provides the registration API, and
         // FabricEntityEventBindings already consumes it.
-        com.tkisor.nekojs.bindings.event.GoalEvents.postRegister();
+        GoalEvents.postRegister();
     }
 }

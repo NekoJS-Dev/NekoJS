@@ -2,37 +2,45 @@ package com.tkisor.nekujs;
 
 import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
 import com.tkisor.nekojs.api.recipe.RecipeSchemaRegister;
+import com.tkisor.nekojs.api.NekoJSPlugin;
+import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.data.BindingRegistry;
+import com.tkisor.nekojs.api.data.JSTypeAdapterRegistry;
+import com.tkisor.nekojs.api.event.EventGroupRegistry;
+import com.tkisor.nekujs.bridge.LegacyItemPredicateAdapter;
+import com.tkisor.nekujs.bridge.LegacyRuntimeBridge;
+import com.tkisor.nekujs.bridge.LegacyTickDurationAdapter;
 
 
 /** Publishes legacy plugin contributions through the existing NekoJS collection and lifecycle hooks. */
 @RegisterNekoJSPlugin
-public final class NekuJSPlugin implements com.tkisor.nekojs.api.NekoJSPlugin {
-    private com.tkisor.nekujs.bridge.LegacyRuntimeBridge legacy;
+public final class NekuJSPlugin implements NekoJSPlugin {
+    private LegacyRuntimeBridge legacy;
 
-    private com.tkisor.nekujs.bridge.LegacyRuntimeBridge legacy() {
-        if (legacy == null) legacy = new com.tkisor.nekujs.bridge.LegacyRuntimeBridge();
+    private LegacyRuntimeBridge legacy() {
+        if (legacy == null) legacy = new LegacyRuntimeBridge();
         return legacy;
     }
 
     @Override
-    public void registerEvents(com.tkisor.nekojs.api.event.EventGroupRegistry registry) {
+    public void registerEvents(EventGroupRegistry registry) {
         legacy().registerEvents(registry, false);
     }
 
     @Override
-    public void registerClientEvents(com.tkisor.nekojs.api.event.EventGroupRegistry registry) {
+    public void registerClientEvents(EventGroupRegistry registry) {
         legacy().registerEvents(registry, true);
     }
 
     @Override
-    public void registerBinding(com.tkisor.nekojs.api.data.BindingRegistry registry) {
-        if (registry.scriptType() != com.tkisor.nekojs.api.ScriptType.TEST) legacy().registerBindings(registry);
+    public void registerBinding(BindingRegistry registry) {
+        if (registry.scriptType() != ScriptType.TEST) legacy().registerBindings(registry);
     }
 
     @Override
-    public void registerAdapters(com.tkisor.nekojs.api.data.JSTypeAdapterRegistry registry) {
-        registry.register(new com.tkisor.nekujs.bridge.LegacyItemPredicateAdapter());
-        registry.register(new com.tkisor.nekujs.bridge.LegacyTickDurationAdapter());
+    public void registerAdapters(JSTypeAdapterRegistry registry) {
+        registry.register(new LegacyItemPredicateAdapter());
+        registry.register(new LegacyTickDurationAdapter());
         legacy().registerAdapters(registry);
     }
 

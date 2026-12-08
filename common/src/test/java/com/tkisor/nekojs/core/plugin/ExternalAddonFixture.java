@@ -19,6 +19,9 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
+import java.lang.reflect.InvocationTargetException;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Test harness that drives the real external addon fixture jar through
@@ -104,7 +107,7 @@ final class ExternalAddonFixture {
     static List<String> fabricNekojsEntrypoints() throws Exception {
         try (JarFile jar = new JarFile(jarPath().toFile());
              InputStream in = jar.getInputStream(jar.getJarEntry("fabric.mod.json"))) {
-            String json = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            String json = new String(in.readAllBytes(), StandardCharsets.UTF_8);
             JsonObject metadata = JsonParser.parseString(json).getAsJsonObject();
             JsonObject entrypoints = metadata.getAsJsonObject("entrypoints");
             if (entrypoints == null) {
@@ -123,7 +126,7 @@ final class ExternalAddonFixture {
     static String neoforgeModsToml() throws Exception {
         try (JarFile jar = new JarFile(jarPath().toFile());
              InputStream in = jar.getInputStream(jar.getJarEntry("META-INF/neoforge.mods.toml"))) {
-            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 
@@ -153,7 +156,7 @@ final class ExternalAddonFixture {
         }
         try {
             return found.invoke(target, args);
-        } catch (java.lang.reflect.InvocationTargetException e) {
+        } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();
             if (cause instanceof RuntimeException runtime) throw runtime;
             if (cause instanceof Error error) throw error;
@@ -173,7 +176,7 @@ final class ExternalAddonFixture {
                 this.previousEntries = entriesField().get(null);
                 this.previousSorted = field("sortedView").get(null);
                 this.previousOwned = field("ownedView").get(null);
-                entriesField().set(null, new java.util.concurrent.CopyOnWriteArrayList<>());
+                entriesField().set(null, new CopyOnWriteArrayList<>());
                 field("sortedView").set(null, null);
                 field("ownedView").set(null, null);
             }

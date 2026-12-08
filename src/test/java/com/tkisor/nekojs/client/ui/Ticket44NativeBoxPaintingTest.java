@@ -14,6 +14,10 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.google.gson.Gson;
+import com.tkisor.nekojs.core.state.GenerationGlobals;
+import net.minecraft.client.gui.Gui;
+import net.minecraft.resources.Identifier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -150,7 +154,7 @@ class Ticket44NativeBoxPaintingTest {
         private final Field clientField;
         private final Minecraft previous;
         private final Context context = Context.create("js");
-        private final com.tkisor.nekojs.core.state.GenerationGlobals globals =
+        private final GenerationGlobals globals =
                 new GlobalStateStores().newGeneration(ScriptType.CLIENT, false);
         private final JsxHostAdapter adapter;
         private final JsxScreen screen;
@@ -161,7 +165,7 @@ class Ticket44NativeBoxPaintingTest {
             clientField.setAccessible(true);
             previous = (Minecraft) clientField.get(null);
             Minecraft minecraft = allocate(Minecraft.class);
-            setField(minecraft, "gui", allocate(net.minecraft.client.gui.Gui.class));
+            setField(minecraft, "gui", allocate(Gui.class));
             adapter = allocate(JsxHostAdapter.class);
             setField(adapter, "minecraft", minecraft);
             setField(adapter, "ownerThread", Thread.currentThread());
@@ -175,13 +179,13 @@ class Ticket44NativeBoxPaintingTest {
             setField(adapter, "viewportHeight", 100);
             setField(adapter, "resources", new MinecraftUiResourceResolver(null, new UiTextureBackend() {
                 @Override
-                public Size upload(net.minecraft.resources.Identifier slot,
-                                   net.minecraft.resources.Identifier resource, byte[] bytes) {
+                public Size upload(Identifier slot,
+                                   Identifier resource, byte[] bytes) {
                     throw new AssertionError("Panel fixture owns no images");
                 }
 
                 @Override
-                public void release(net.minecraft.resources.Identifier slot) {
+                public void release(Identifier slot) {
                     throw new AssertionError("Panel fixture owns no images");
                 }
             }, List::of));
@@ -209,7 +213,7 @@ class Ticket44NativeBoxPaintingTest {
             Map<String, Object> viewport = Map.of("width", 100, "height", 100, "contentWidth", 100,
                     "contentHeight", 100, "profile", 1, "designScale", 1,
                     "safeArea", Map.of("left", 0, "top", 0, "right", 0, "bottom", 0));
-            String snapshot = new com.google.gson.Gson().toJson(Map.of("rootId", "panel-test", "viewport", viewport,
+            String snapshot = new Gson().toJson(Map.of("rootId", "panel-test", "viewport", viewport,
                     "nodes", List.of(node), "diagnostics", List.of()));
             adapter.layout(null, null, context.eval("js", "(" + snapshot + ")"));
             JsxHostAdapter.JsxHostTransaction transaction = adapter.begin();

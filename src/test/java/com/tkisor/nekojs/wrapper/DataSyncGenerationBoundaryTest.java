@@ -47,6 +47,28 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import com.google.gson.JsonParser;
+import com.tkisor.nekojs.TestGameDirs;
+import com.tkisor.nekojs.api.JSTypeAdapter;
+import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
+import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
+import com.tkisor.nekojs.api.event.EventGroup;
+import com.tkisor.nekojs.api.event.EventGroupRegistry;
+import com.tkisor.nekojs.api.event.ModuleEventGroup;
+import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
+import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
+import com.tkisor.nekojs.api.surface.ApiRuntimeView;
+import com.tkisor.nekojs.api.surface.ApiSymbolId;
+import com.tkisor.nekojs.api.surface.EnvironmentKey;
+import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
+import com.tkisor.nekojs.core.state.GlobalStateStores;
+import com.tkisor.nekojs.network.PDataSyncPacket;
+import com.tkisor.nekojs.platform.IModInfo;
+import com.tkisor.nekojs.platform.IPlatform;
+import com.tkisor.nekojs.platform.Platform;
+import com.tkisor.nekojs.platform.PlatformCapability;
+import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -164,31 +186,31 @@ class DataSyncGenerationBoundaryTest {
         }
 
         @Override
-        public Map<String, com.tkisor.nekojs.api.event.EventGroup> eventGroups() {
+        public Map<String, EventGroup> eventGroups() {
             return Map.of("nekojs:NetworkEvents", NetworkEvents.GROUP);
         }
 
         @Override
-        public List<com.tkisor.nekojs.api.event.ModuleEventGroup> moduleEventGroups() {
-            var registry = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl().scopedTo("nekojs");
+        public List<ModuleEventGroup> moduleEventGroups() {
+            var registry = new EventGroupRegistry.Impl().scopedTo("nekojs");
             registry.register(NetworkEvents.GROUP);
             return registry.moduleGroups();
         }
 
-        @Override public List<com.tkisor.nekojs.api.JSTypeAdapter<?>> adapters() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry> typeDocs() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
+        @Override public List<JSTypeAdapter<?>> adapters() { return List.of(); }
+        @Override public List<TypeDocCatalogEntry> typeDocs() { return List.of(); }
+        @Override public List<ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
         @Override public Map<String, String> nodeModules() { return Map.of(); }
-        @Override public Map<String, com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
-        @Override public void beforeRecipeLoading(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
-        @Override public void afterRecipes(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
+        @Override public Map<String, RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
+        @Override public void beforeRecipeLoading(RecipeLifecycleContext context) {}
+        @Override public void afterRecipes(RecipeLifecycleContext context) {}
         @Override public void fireInit() {}
         @Override public void fireInitStartup() {}
         @Override public void fireAfterInit() {}
         @Override public void fireBeforeScriptsLoaded(ScriptType type) {}
         @Override public void fireAfterScriptsLoaded(ScriptType type) {}
-        @Override public com.tkisor.nekojs.api.surface.ApiRuntimeView apiRuntime(com.tkisor.nekojs.api.surface.EnvironmentKey environment) { return null; }
-        @Override public Object managedApiImplementation(com.tkisor.nekojs.api.surface.ApiSymbolId globalId) { return null; }
+        @Override public ApiRuntimeView apiRuntime(EnvironmentKey environment) { return null; }
+        @Override public Object managedApiImplementation(ApiSymbolId globalId) { return null; }
     }
 
     // ---- Assembly (same shape as the NetworkGenerationRoutingTest harness) ----
@@ -196,21 +218,21 @@ class DataSyncGenerationBoundaryTest {
     @BeforeAll
     static void initPlatform() {
         try {
-            Field instance = com.tkisor.nekojs.platform.Platform.class.getDeclaredField("INSTANCE");
+            Field instance = Platform.class.getDeclaredField("INSTANCE");
             instance.setAccessible(true);
             if (instance.get(null) == null) {
                 String dirId = "nekojs-datasynctest-" + Integer.toHexString(
                         Path.of("").toAbsolutePath().toRealPath().hashCode());
-                Path gameDir = com.tkisor.nekojs.TestGameDirs.unique(dirId);
+                Path gameDir = TestGameDirs.unique(dirId);
                 gameDir.toFile().mkdirs();
-                com.tkisor.nekojs.platform.Platform.init(new com.tkisor.nekojs.platform.IPlatform() {
+                Platform.init(new IPlatform() {
                     @Override public boolean isClient() { return false; }
                     @Override public boolean isDevelopment() { return true; }
                     @Override public String getMcVersion() { return "0.0.0"; }
                     @Override public Path getGameDir() { return gameDir; }
-                    @Override public Map<String, com.tkisor.nekojs.platform.IModInfo> getMods() { return Map.of(); }
-                    @Override public com.tkisor.nekojs.platform.IModInfo getInfo(String modID) { return null; }
-                    @Override public java.util.Set<com.tkisor.nekojs.platform.PlatformCapability> capabilities() { return java.util.Set.of(); }
+                    @Override public Map<String, IModInfo> getMods() { return Map.of(); }
+                    @Override public IModInfo getInfo(String modID) { return null; }
+                    @Override public Set<PlatformCapability> capabilities() { return Set.of(); }
                     @Override public String getLoaderId() { return "test"; }
                     @Override public String getLoaderVersion() { return "0"; }
                 });
@@ -303,8 +325,8 @@ class DataSyncGenerationBoundaryTest {
             DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
             NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
             ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-            com.tkisor.nekojs.core.module.NekoModulePipelineCache cache =
-                    com.tkisor.nekojs.testfixture.NekoModuleTestFixtures.newCache(paths,
+            NekoModulePipelineCache cache =
+                    NekoModuleTestFixtures.newCache(paths,
                             compilers, config);
             NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths,
                     compilers, pluginRuntime, cache);
@@ -312,7 +334,7 @@ class DataSyncGenerationBoundaryTest {
                     // Since ScriptEnvironmentFactory takes the root-owned state domains (4-arg constructor).
                     // This test does not cover the global/shared side, so pass a separate empty store.
                     new ScriptEnvironmentFactory(bridge, pluginRuntime, sandboxFactory,
-                            new com.tkisor.nekojs.core.state.GlobalStateStores());
+                            new GlobalStateStores());
             this.manager = new ScriptManager(scriptType, bridge, pluginRuntime,
                     newPropertyRegistry(), tracker, paths, config, environmentFactory, List.of(), cache);
         }
@@ -386,7 +408,7 @@ class DataSyncGenerationBoundaryTest {
     }
 
     private static void pushClientData(String key, String json) {
-        ClientDataStore.SHARED.accept(key, com.google.gson.JsonParser.parseString(json));
+        ClientDataStore.SHARED.accept(key, JsonParser.parseString(json));
     }
 
     // ---- fixture ----
@@ -501,7 +523,7 @@ class DataSyncGenerationBoundaryTest {
             CompoundTag mirrorTag = new CompoundTag();
             mirrorTag.putInt("mana", 9);
             assertDoesNotThrow(() -> PDataSyncService.acceptClientSync(
-                    new com.tkisor.nekojs.network.PDataSyncPacket(7, 1, mirrorTag)));
+                    new PDataSyncPacket(7, 1, mirrorTag)));
             assertDoesNotThrow(() -> pushClientData("late:key", "1"));
             assertTrue(PDataSyncService.hasPendingClientData(7), "mirror write after close is safe");
             assertEquals(1L, ClientDataStore.SHARED.get("late:key"), "client data write after close is safe");
@@ -557,7 +579,7 @@ class DataSyncGenerationBoundaryTest {
             // The server pushes a packet that arrives here (PData and ClientData in the same batch)
             CompoundTag mirrorTag = new CompoundTag();
             mirrorTag.putInt("mana", 12);
-            PDataSyncService.acceptClientSync(new com.tkisor.nekojs.network.PDataSyncPacket(7, 2, mirrorTag));
+            PDataSyncService.acceptClientSync(new PDataSyncPacket(7, 2, mirrorTag));
             pushClientData("hud:mana", "12");
 
             harness.writeScript("entry.js", """
@@ -570,7 +592,7 @@ class DataSyncGenerationBoundaryTest {
             // on the generation
             CompoundTag staleTag = new CompoundTag();
             staleTag.putInt("mana", 99);
-            PDataSyncService.acceptClientSync(new com.tkisor.nekojs.network.PDataSyncPacket(7, 1, staleTag));
+            PDataSyncService.acceptClientSync(new PDataSyncPacket(7, 1, staleTag));
             assertEquals(mirrorTag, PDataSyncService.clientMirrorById(7),
                     "stale revision must stay rejected regardless of generation changes");
         }

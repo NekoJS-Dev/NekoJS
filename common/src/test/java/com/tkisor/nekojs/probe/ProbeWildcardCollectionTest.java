@@ -15,6 +15,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.awt.Color;
+import java.net.URI;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -25,8 +27,8 @@ class ProbeWildcardCollectionTest {
     public static class LowerOnly {}
     public static class Root { public Box<? extends Value[][]> values; }
     public static class FilteredRoot {
-        public Box<? extends java.net.URI> outsideIncludes;
-        public Box<? extends java.awt.Color> excluded;
+        public Box<? extends URI> outsideIncludes;
+        public Box<? extends Color> excluded;
         public Box<? super LowerOnly> lowerOnly;
         public Box<?> unbounded;
     }
@@ -45,8 +47,8 @@ class ProbeWildcardCollectionTest {
     @Test
     void ordinaryWildcardsRetainIncludesExcludesAndUpperOnlyProjection() {
         Set<Class<?>> collected = ProbeCoordinator.collectClasses(snapshot(FilteredRoot.class), config());
-        assertFalse(collected.contains(java.net.URI.class));
-        assertFalse(collected.contains(java.awt.Color.class));
+        assertFalse(collected.contains(URI.class));
+        assertFalse(collected.contains(Color.class));
         assertFalse(collected.contains(LowerOnly.class), "An ordinary lower wildcard renders as any");
         assertFalse(collected.contains(Object.class));
     }

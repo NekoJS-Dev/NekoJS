@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
+import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -77,7 +78,7 @@ class PackToolsTest {
             try (var zip = new ZipFile(output.toFile())) {
                 assertNotNull(zip.getEntry("assets/demopack/fixture.json"));
                 assertNotNull(zip.getEntry("nekojs/packs/demopack/assets/demopack/fixture.json"));
-                String metadata = new String(zip.getInputStream(zip.getEntry(parts[0].equals("fabric") ? "fabric.mod.json" : "META-INF/neoforge.mods.toml")).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                String metadata = new String(zip.getInputStream(zip.getEntry(parts[0].equals("fabric") ? "fabric.mod.json" : "META-INF/neoforge.mods.toml")).readAllBytes(), StandardCharsets.UTF_8);
                 assertTrue(metadata.contains("nekojs"));
                 if (parts[0].equals("neoforge")) assertEquals(parts[1].equals("1.21.1"), metadata.contains("lowcodefml"));
             }

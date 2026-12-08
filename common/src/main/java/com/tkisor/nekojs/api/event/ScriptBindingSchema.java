@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /**
  * Public read-only binding-schema contract. The mutable active/candidate store lives in
@@ -122,7 +123,7 @@ public final class ScriptBindingSchema {
                             ? qn.substring(typeId.qualifiedName().length() + 1, dot)
                             : qn.substring(typeId.qualifiedName().length() + 1);
                 })
-                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+                .collect(Collectors.toUnmodifiableSet());
         return new BindingMembers(members);
     }
 }

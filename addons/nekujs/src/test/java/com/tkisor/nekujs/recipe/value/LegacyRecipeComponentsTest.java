@@ -42,17 +42,21 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.common.crafting.SizedIngredient;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import dev.latvian.mods.kubejs.recipe.RecipeScriptContext;
+import java.util.Map;
+import net.neoforged.fml.loading.LoadingModList;
+import net.neoforged.neoforge.registries.NekuJSRecipeRegistryTestFixture;
 
 class LegacyRecipeComponentsTest {
     private static RegistryAccessContainer registries;
 
     @BeforeAll static void bootstrap() {
         // Genuine empty loading services for isolated native codec tests; this does not launch the mod loader.
-        net.neoforged.fml.loading.LoadingModList.of(java.util.List.of(), java.util.List.of(),
-                java.util.List.of(), java.util.List.of(), java.util.Map.of());
+        LoadingModList.of(List.of(), List.of(),
+                List.of(), List.of(), Map.of());
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
-        net.neoforged.neoforge.registries.NekuJSRecipeRegistryTestFixture.registerIngredientTypes();
+        NekuJSRecipeRegistryTestFixture.registerIngredientTypes();
         registries = new RegistryAccessContainer(RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY));
     }
 
@@ -387,7 +391,7 @@ class LegacyRecipeComponentsTest {
     /** Local codec fixtures explicitly implement wrapping; they do not replace the real registered-addon regression. */
     private static <T> RecipeComponent<T> wrappedComponent(RecipeComponentType<?> type, Codec<T> codec, TypeInfo info) {
         return new SimpleRecipeComponent<>(type, codec, info) {
-            @Override public T wrap(dev.latvian.mods.kubejs.recipe.RecipeScriptContext context, Object input) {
+            @Override public T wrap(RecipeScriptContext context, Object input) {
                 Value value = (Value) input;
                 String serialized = value.getContext().eval("js", "JSON.stringify").execute(value).asString();
                 return codec.parse(registries.json(), json(serialized)).getOrThrow(IllegalArgumentException::new);

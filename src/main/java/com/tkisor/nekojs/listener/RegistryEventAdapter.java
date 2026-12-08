@@ -19,6 +19,8 @@ import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.registries.RegisterEvent;
 
 import java.util.function.Supplier;
+import com.tkisor.nekojs.platform.Platform;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * NeoForge adapter for the general-purpose registries. It is a thin wiring layer over
@@ -100,14 +102,14 @@ public final class RegistryEventAdapter {
         /*Item item = BuiltInRegistries.ITEM.get(itemId);
 *///?}
         if (item != null && item != Items.AIR) {
-            event.accept(new net.minecraft.world.item.ItemStack(item),
+            event.accept(new ItemStack(item),
                     CreativeModeTab.TabVisibility.PARENT_AND_SEARCH_TABS);
         }
     }
 
     private static String nodeLabel() {
         try {
-            return com.tkisor.nekojs.platform.Platform.getLoaderId() + ":" + com.tkisor.nekojs.platform.Platform.getMcVersion();
+            return Platform.getLoaderId() + ":" + Platform.getMcVersion();
         } catch (IllegalStateException notBootstrapped) {
             return "neoforge:?";
         }

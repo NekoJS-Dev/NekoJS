@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 public final class ManagedCallbackSchemaRegistry {
 
@@ -128,7 +129,7 @@ public final class ManagedCallbackSchemaRegistry {
                                                     ? qn.substring(payloadId.qualifiedName().length() + 1, dot)
                                                     : qn.substring(payloadId.qualifiedName().length() + 1);
                                         })
-                                        .collect(java.util.stream.Collectors.toUnmodifiableSet());
+                                        .collect(Collectors.toUnmodifiableSet());
                                 String displayName = payloadId.qualifiedName();
                                 Map<String, CallbackSchema> events = target.computeIfAbsent(globalName, k -> new HashMap<>());
                                 events.put(displayName, new CallbackSchema(displayName, members));

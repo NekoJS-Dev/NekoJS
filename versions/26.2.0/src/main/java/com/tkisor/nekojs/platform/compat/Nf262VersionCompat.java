@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.platform.compat;
 
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.EntityType;
 
 /**
  * 26.2 implementation of {@link McVersionCompat.Impl}. The {@code LIGHTNING_BOLT} constant moved to
@@ -10,7 +11,7 @@ import net.minecraft.world.entity.EntityTypes;
 public final class Nf262VersionCompat implements McVersionCompat.Impl {
 
     @Override
-    public net.minecraft.world.entity.EntityType<?> lightningBoltType() {
+    public EntityType<?> lightningBoltType() {
         return EntityTypes.LIGHTNING_BOLT;
     }
 }

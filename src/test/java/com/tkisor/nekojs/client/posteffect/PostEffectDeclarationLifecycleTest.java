@@ -12,6 +12,10 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
+import com.tkisor.nekojs.core.state.CandidateStatePlan;
+import java.lang.reflect.Method;
+import java.util.HashSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -109,7 +113,7 @@ class PostEffectDeclarationLifecycleTest {
         // The probe collector is registered after the real owner, so it sees the live state where this
         // round's declarations are collected but not yet installed.
         List<List<String>> seenDuringCandidate = new ArrayList<>();
-        harness.root.registerDomainCollector(new com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector() {
+        harness.root.registerDomainCollector(new CandidateDomainCollector() {
             @Override public String domain() { return "post-effect-e2e-probe"; }
             @Override public ScriptType scriptType() { return ScriptType.CLIENT; }
             @Override public void collect(Handle handle) {
@@ -294,11 +298,11 @@ class PostEffectDeclarationLifecycleTest {
 
         // Another domain fails the STATE_PLAN preflight: this domain passes its own preflight first, but
         // the batch is not committed.
-        harness.root.registerDomainCollector(new com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector() {
+        harness.root.registerDomainCollector(new CandidateDomainCollector() {
             @Override public String domain() { return "post-effect-failing-peer"; }
             @Override public ScriptType scriptType() { return ScriptType.CLIENT; }
             @Override public void collect(Handle handle) {
-                handle.registerPlan(new com.tkisor.nekojs.core.state.CandidateStatePlan() {
+                handle.registerPlan(new CandidateStatePlan() {
                     @Override public String domain() { return "post-effect-failing-peer"; }
                     @Override public void preflight() { throw new IllegalStateException("peer domain rejected"); }
                     @Override public void publish() { }
@@ -325,7 +329,7 @@ class PostEffectDeclarationLifecycleTest {
         // The assertion here is that the binding does NOT override close: the only cleanup path is the
         // default no-op of Binding, so reload teardown cannot clear the screen as a visible side effect.
         // The render state itself needs a real client, so a headless JVM cannot assert it.
-        java.lang.reflect.Method close;
+        Method close;
         try {
             close = PostEffectsJS.class.getDeclaredMethod("close", ScriptType.class);
         } catch (NoSuchMethodException absent) {
@@ -341,7 +345,7 @@ class PostEffectDeclarationLifecycleTest {
         // set/clear/toggle/current are still runtime binding members; the declaration event does not
         // provide them. The members are read by reflection rather than asserted against a literal set,
         // which would always pass and prove nothing.
-        Set<String> bindingMembers = new java.util.HashSet<>();
+        Set<String> bindingMembers = new HashSet<>();
         for (var method : PostEffectsJS.class.getMethods()) {
             bindingMembers.add(method.getName());
         }

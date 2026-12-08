@@ -14,16 +14,21 @@ import graal.graalvm.polyglot.proxy.ProxyExecutable;
 import graal.graalvm.polyglot.proxy.ProxyObject;
 import java.util.*;
 import java.util.function.Predicate;
+import com.tkisor.nekojs.NekoJS;
+import com.tkisor.nekojs.api.event.ScriptEventRegistrar;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Hook listeners owned by the root. They commit together with the existing event generation. */
 public final class MixinRuntime implements AutoCloseable, MixinNativeBridge.Sink {
     public interface ThreadGate { boolean allows(String thread); }
     private record Slot(MixinPlan plan, MixinPlan.Hook hook, HookBus bus) {}
-    private final Map<String, Slot> slots = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, Slot> slots = new ConcurrentHashMap<>();
     private final NekoTrustContext trust;
     private final ClassLoader loader;
     private final ThreadLocal<Set<String>> entered = ThreadLocal.withInitial(HashSet::new);
-    private final Set<String> diagnostics = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final Set<String> diagnostics = ConcurrentHashMap.newKeySet();
     private volatile ThreadGate gate = thread -> false;
     private MixinNativeBridge.Lease lease;
     private volatile boolean closed;
@@ -81,12 +86,12 @@ public final class MixinRuntime implements AutoCloseable, MixinNativeBridge.Sink
             }
             Value callback = args[1];
             var location = callback.getSourceLocation();
-            java.nio.file.Path callbackSource = null;
+            Path callbackSource = null;
             try {
                 if (location != null && "file".equals(location.getSource().getURI().getScheme())) {
-                    callbackSource = java.nio.file.Path.of(location.getSource().getURI()).toRealPath();
+                    callbackSource = Path.of(location.getSource().getURI()).toRealPath();
                 }
-            } catch (java.io.IOException | IllegalArgumentException unavailable) {
+            } catch (IOException | IllegalArgumentException unavailable) {
                 // Unknown or virtual provenance is not sufficient for native hook authority.
             }
             var callbackApproval = callbackSource == null ? null : trust.approvalFor(callbackSource);
@@ -113,7 +118,7 @@ public final class MixinRuntime implements AutoCloseable, MixinNativeBridge.Sink
             public void clearListeners(ScriptType type) { delegate.clearListeners(type); slots.values().forEach(s -> s.bus.clearTokens(type)); }
             public void clearListeners(ScriptType type, String id) { delegate.clearListeners(type, id); slots.values().forEach(s -> s.bus.clearTokens(type, id)); }
             public void clearListenersByPrefix(ScriptType type, String prefix) { delegate.clearListenersByPrefix(type, prefix); slots.values().forEach(s -> s.bus.clearTokensByPrefix(type, prefix)); }
-            public com.tkisor.nekojs.api.event.ScriptEventRegistrar scriptEventRegistrar() { return delegate.scriptEventRegistrar(); }
+            public ScriptEventRegistrar scriptEventRegistrar() { return delegate.scriptEventRegistrar(); }
             public ListenerBatch prepareCandidateListeners(ScriptType type, List<EventBusJS.PendingListener> pending) {
                 return prepare(delegate.prepareCandidateListeners(type, pending), type, pending, c -> true);
             }
@@ -133,7 +138,7 @@ public final class MixinRuntime implements AutoCloseable, MixinNativeBridge.Sink
         };
     }
     private void diagnose(String id, String outcome, Throwable failure) {
-        if (diagnostics.add(id + ":" + outcome)) com.tkisor.nekojs.NekoJS.LOGGER.warn(
+        if (diagnostics.add(id + ":" + outcome)) NekoJS.LOGGER.warn(
                 "[NEKO-4092] Mixin callback bypassed; hook={} outcome={}", id, outcome, failure);
     }
     /** World teardown revokes native callback values without removing process-lifetime injection slots. */

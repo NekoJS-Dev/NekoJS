@@ -11,6 +11,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import com.google.gson.Gson;
+import com.tkisor.nekojs.api.annotation.ScriptNullable;
+import com.tkisor.nekojs.wrapper.registry.FoodBuilderJS;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 
 /**
  * Public member contract of a typed Builder. The member catalog is <b>reflected</b> from the Builder
@@ -93,7 +100,7 @@ public final class RegistryBuilderContract {
         }
 
         private boolean nullable() {
-            return getter != null && getter.isAnnotationPresent(com.tkisor.nekojs.api.annotation.ScriptNullable.class);
+            return getter != null && getter.isAnnotationPresent(ScriptNullable.class);
         }
     }
 
@@ -233,7 +240,7 @@ public final class RegistryBuilderContract {
      * distinguishable.
      */
     public List<String> normalizedPropertyReadings(Object builder) {
-        return normalizedReadingsOf(builder, java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+        return normalizedReadingsOf(builder, Collections.newSetFromMap(new IdentityHashMap<>()));
     }
 
     private List<String> normalizedReadingsOf(Object builder, Set<Object> seen) {
@@ -254,7 +261,7 @@ public final class RegistryBuilderContract {
             return "null";
         }
         if (value instanceof Map<?, ?> || value instanceof List<?>) {
-            return new com.google.gson.Gson().toJson(value);
+            return new Gson().toJson(value);
         }
         if (value instanceof RegistryObjectBuilder<?> nested) {
             if (!seen.add(nested)) {
@@ -290,7 +297,7 @@ public final class RegistryBuilderContract {
 
     /** Maps Java types to TypeScript; boxed Float retains the nullable sound-range contract. */
     public static String tsTypeOf(Class<?> type) {
-        if (type == com.tkisor.nekojs.wrapper.registry.FoodBuilderJS.class) {
+        if (type == FoodBuilderJS.class) {
             return "FoodBuilder";
         }
         if (type == Float.class) {
@@ -310,15 +317,15 @@ public final class RegistryBuilderContract {
     }
 
     /** Preserves JSON and texture map value types in reflected builder declarations. */
-    public static String tsTypeOf(java.lang.reflect.Type type) {
-        if (type instanceof java.lang.reflect.ParameterizedType map && map.getRawType() == Map.class) {
+    public static String tsTypeOf(Type type) {
+        if (type instanceof ParameterizedType map && map.getRawType() == Map.class) {
             return "Record<string, " + tsTypeOf(map.getActualTypeArguments()[1]) + ">";
         }
         return type instanceof Class<?> value ? tsTypeOf(value) : "any";
     }
 
-    public static String pyTypeOf(java.lang.reflect.Type type) {
-        if (type instanceof java.lang.reflect.ParameterizedType map && map.getRawType() == Map.class) {
+    public static String pyTypeOf(Type type) {
+        if (type instanceof ParameterizedType map && map.getRawType() == Map.class) {
             return "dict[str, " + pyTypeOf(map.getActualTypeArguments()[1]) + "]";
         }
         return type instanceof Class<?> value ? pyTypeOf(value) : "Any";
@@ -326,7 +333,7 @@ public final class RegistryBuilderContract {
 
     /** Maps the same Java types to Python, preserving nullable boxed Float independently of primitive float. */
     public static String pyTypeOf(Class<?> type) {
-        if (type == com.tkisor.nekojs.wrapper.registry.FoodBuilderJS.class) {
+        if (type == FoodBuilderJS.class) {
             return "FoodBuilder";
         }
         if (type == Float.class) {

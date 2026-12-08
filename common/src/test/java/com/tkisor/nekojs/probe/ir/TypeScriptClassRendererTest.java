@@ -9,6 +9,18 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Set;
+import com.tkisor.nekojs.api.annotation.DeprecatedNekojs;
+import com.tkisor.nekojs.api.annotation.Doc;
+import com.tkisor.nekojs.api.annotation.Overload;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -27,15 +39,15 @@ class TypeScriptClassRendererTest {
     private static final TypeReflector REFLECTOR = new TypeReflector();
 
     private static final List<Class<?>> SAMPLES = List.of(
-            java.util.ArrayList.class,        // generic class
+            ArrayList.class,        // generic class
             java.lang.String.class,           // final class with many methods
-            java.util.List.class,             // generic interface
-            java.lang.Runnable.class,         // simple interface
-            java.util.Map.class,              // generic interface
-            java.util.concurrent.TimeUnit.class, // enum
-            java.io.File.class,               // many getters and setters
-            java.util.Date.class,             // getters such as getTime
-            java.util.HashMap.class,          // generic class
+            List.class,             // generic interface
+            Runnable.class,         // simple interface
+            Map.class,              // generic interface
+            TimeUnit.class, // enum
+            File.class,               // many getters and setters
+            Date.class,             // getters such as getTime
+            HashMap.class,          // generic class
             java.lang.Number.class            // abstract class
     );
 
@@ -51,7 +63,7 @@ class TypeScriptClassRendererTest {
             aliases.clear();
             assertEquals(name, TypeScriptClassRenderer.renderTypeRef(symbol(fqn), aliases, true));
         }
-        String file = new TypeScriptClassRenderer(aliases).render(REFLECTOR.reflect(java.io.File.class));
+        String file = new TypeScriptClassRenderer(aliases).render(REFLECTOR.reflect(File.class));
         assertTrue(file.contains("implements $Serializable, $Comparable<$File>"), file);
         assertTrue(file.contains("compareTo(arg0: $File): number;"), file);
         assertFalse(file.contains("compareTo(arg0: string)"), file);
@@ -83,7 +95,7 @@ class TypeScriptClassRendererTest {
     void iterableConsumerWildcardUsesIterableElementAsCallbackArgument() {
         TypeAliasRegistry aliases = new TypeAliasRegistry();
         new FunctionalInterfaceAliasGenerator(aliases).prepare(
-                Set.of(Iterable.class.getName(), java.util.function.Consumer.class.getName()), Set.of());
+                Set.of(Iterable.class.getName(), Consumer.class.getName()), Set.of());
 
         TypeDecl iterable = REFLECTOR.reflect(Iterable.class);
         String output = new TypeScriptClassRenderer(aliases).render(iterable);
@@ -95,10 +107,10 @@ class TypeScriptClassRendererTest {
     void functionAndThenRetainsCallerClassAndMethodVariables() {
         TypeAliasRegistry aliases = new TypeAliasRegistry();
         new FunctionalInterfaceAliasGenerator(aliases).prepare(
-                Set.of(java.util.function.Function.class.getName()), Set.of());
+                Set.of(Function.class.getName()), Set.of());
 
         String output = new TypeScriptClassRenderer(aliases)
-                .render(REFLECTOR.reflect(java.util.function.Function.class));
+                .render(REFLECTOR.reflect(Function.class));
 
         assertTrue(output.contains("andThen<V>("), output);
         assertTrue(output.contains("$Function_<R, V, R, V>"), output);
@@ -193,7 +205,7 @@ class TypeScriptClassRendererTest {
 
     @Test
     void nonPrimitiveSuperClassStillRendersExtends() {
-        TypeDecl decl = REFLECTOR.reflect(java.util.ArrayList.class);
+        TypeDecl decl = REFLECTOR.reflect(ArrayList.class);
         String out = render(decl);
         // Preserve superclass arguments instead of reducing ArrayList's parent to raw AbstractList.
         assertTrue(out.contains("export class $ArrayList<E> extends $AbstractList<E> implements"),
@@ -326,7 +338,7 @@ class TypeScriptClassRendererTest {
     public static class MemoryModuleType<T> {}
 
     public static class IdentifierSample {
-        public java.util.Date get2DigitYearStart() { return null; }
+        public Date get2DigitYearStart() { return null; }
         public void apply(String function, int class_) {}
         public void addPair(Pair<MemoryModuleType<?>[], MemoryModuleType<?>[]> pair) {}
     }
@@ -387,25 +399,25 @@ class TypeScriptClassRendererTest {
     /** Sample with hand-written overloads and deprecation marks: a method with two overloads, one with
      * a doc and returns, one that inherits its return type. */
     public static class OverloadDeprecatedSample {
-        @com.tkisor.nekojs.api.annotation.Doc("Creates a stack.")
-        @com.tkisor.nekojs.api.annotation.Overload({"id: string"})
-        @com.tkisor.nekojs.api.annotation.Overload(
+        @Doc("Creates a stack.")
+        @Overload({"id: string"})
+        @Overload(
                 value = {"item: $ItemStack", "count?: number"},
                 returns = "string",
                 doc = "Copy with a count.")
-        public static java.util.List<String> of(java.util.function.Supplier<?> input, int flags) {
-            return java.util.List.of();
+        public static List<String> of(Supplier<?> input, int flags) {
+            return List.of();
         }
 
-        @com.tkisor.nekojs.api.annotation.DeprecatedNekojs(
+        @DeprecatedNekojs(
                 value = "Moved to matchTag.",
                 replacedBy = "matchTag")
         public void anyTag(String tag) { }
 
-        @com.tkisor.nekojs.api.annotation.DeprecatedNekojs(replacedBy = "ACTIVE_FLAGS")
+        @DeprecatedNekojs(replacedBy = "ACTIVE_FLAGS")
         public static final int LEGACY_FLAG = 1;
 
-        @com.tkisor.nekojs.api.annotation.Overload({"count?: number"})
+        @Overload({"count?: number"})
         public OverloadDeprecatedSample(String id, int extra) { }
     }
 

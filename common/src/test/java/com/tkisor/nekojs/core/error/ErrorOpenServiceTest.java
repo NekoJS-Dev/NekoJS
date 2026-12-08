@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Locale;
+import java.util.concurrent.RejectedExecutionException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -82,7 +84,7 @@ class ErrorOpenServiceTest {
 
         ErrorOpenService.Result result = service.openAsync(
                 dto(relative(file), -1), true,
-                command -> { throw new java.util.concurrent.RejectedExecutionException("closed"); }
+                command -> { throw new RejectedExecutionException("closed"); }
         ).join();
 
         assertEquals(ErrorOpenService.Outcome.DISPATCH_FAILED, result.outcome());
@@ -213,7 +215,7 @@ class ErrorOpenServiceTest {
     }
 
     private static boolean isWindows() {
-        return System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows");
+        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
     }
 
     private static final class RecordingOpener implements ErrorLocationOpener {

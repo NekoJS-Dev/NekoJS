@@ -11,6 +11,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
+import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
 
 /**
  * Client-side trust store for multi-player pack distribution:
@@ -124,12 +126,12 @@ public final class PackSyncTrustStore {
     }
 
     /** Capture the persisted trust file before a bundle transaction mutates key pinning. */
-    synchronized byte[] snapshotBytes() throws java.io.IOException {
+    synchronized byte[] snapshotBytes() throws IOException {
         return Files.isRegularFile(file) ? Files.readAllBytes(file) : null;
     }
 
     /** Restore the persisted trust file after a rejected physical/runtime replacement. */
-    synchronized void restoreBytes(byte[] snapshot) throws java.io.IOException {
+    synchronized void restoreBytes(byte[] snapshot) throws IOException {
         if (snapshot == null) {
             Files.deleteIfExists(file);
             return;
@@ -140,7 +142,7 @@ public final class PackSyncTrustStore {
             Files.write(temp, snapshot);
             try {
                 Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+            } catch (AtomicMoveNotSupportedException ignored) {
                 Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
             }
         } finally {
@@ -176,7 +178,7 @@ public final class PackSyncTrustStore {
             Files.writeString(temp, root.toString(), StandardCharsets.UTF_8);
             try {
                 Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+            } catch (AtomicMoveNotSupportedException ignored) {
                 Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (Exception e) {

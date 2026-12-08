@@ -18,6 +18,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.tkisor.nekojs.api.ScriptType;
+import java.util.stream.Collectors;
 
 /**
  * Owns the post-effect declaration lifecycle and adapts it for the client. It is a
@@ -61,8 +63,8 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
 
     /** CLIENT-only domain: the collector never runs in SERVER/STARTUP/TEST candidates. */
     @Override
-    public com.tkisor.nekojs.api.ScriptType scriptType() {
-        return com.tkisor.nekojs.api.ScriptType.CLIENT;
+    public ScriptType scriptType() {
+        return ScriptType.CLIENT;
     }
 
     @Override
@@ -200,7 +202,7 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
             PostEffectManager.installGeneration(generation, installed, retired);
             activeGeneration = generation;
             activeIds = installed.keySet().stream().map(ResourceLocation::toString)
-                    .collect(java.util.stream.Collectors.toUnmodifiableSet());
+                    .collect(Collectors.toUnmodifiableSet());
             lastDiagnostics = new Diagnostics(Outcome.APPLIED, "commit", generation,
                     installed.size(), retired.size(), List.copyOf(released), null);
         } catch (Throwable failure) {

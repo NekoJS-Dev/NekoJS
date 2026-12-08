@@ -21,6 +21,8 @@ import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import graal.graalvm.polyglot.HostAccess;
+import graal.graalvm.polyglot.PolyglotException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -135,7 +137,7 @@ class ApiFacadeProxyTest {
     void rawReturnFailsAtBoundary() {
         try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
             context.getBindings("js").putMember("Stable", proxyForRawReturn());
-            assertThrows(graal.graalvm.polyglot.PolyglotException.class,
+            assertThrows(PolyglotException.class,
                     () -> context.eval("js", "Stable.rawReturn()"));
         }
     }
@@ -161,8 +163,8 @@ class ApiFacadeProxyTest {
 
         try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
             context.getBindings("js").putMember("Stable", proxy);
-            graal.graalvm.polyglot.PolyglotException thrown = assertThrows(
-                    graal.graalvm.polyglot.PolyglotException.class,
+            PolyglotException thrown = assertThrows(
+                    PolyglotException.class,
                     () -> context.eval("js", "Stable.declared('value')"));
             ApiRuntimeException error = assertInstanceOf(ApiRuntimeException.class, thrown.asHostException());
             assertEquals(ApiErrorCodes.INVALID_REFERENCE, error.code());
@@ -187,7 +189,7 @@ class ApiFacadeProxyTest {
                         }));
 
         try (Context context = Context.newBuilder("js")
-                .allowHostAccess(graal.graalvm.polyglot.HostAccess.NONE)
+                .allowHostAccess(HostAccess.NONE)
                 .allowHostClassLookup(name -> false)
                 .build()) {
             ApiFacadeProxy proxy = ApiFacadeProxy.global(

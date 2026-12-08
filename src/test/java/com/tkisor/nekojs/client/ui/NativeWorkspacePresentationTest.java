@@ -7,6 +7,7 @@ import org.lwjgl.glfw.GLFW;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
+import com.tkisor.nekojs.core.compiler.NekoTypeScriptCompiler;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -171,7 +172,7 @@ class NativeWorkspacePresentationTest {
                 """);
         try (var source = getClass().getResourceAsStream("/nekojs/node/modules/jsx-workspace.ts")) {
             assertNotNull(source, "Canonical workspace runtime must be present");
-            fixture.context.eval("js", com.tkisor.nekojs.core.compiler.NekoTypeScriptCompiler.eraseTypescript(
+            fixture.context.eval("js", NekoTypeScriptCompiler.eraseTypescript(
                     Path.of("jsx-workspace.ts"), new String(source.readAllBytes(), StandardCharsets.UTF_8)));
         }
     }

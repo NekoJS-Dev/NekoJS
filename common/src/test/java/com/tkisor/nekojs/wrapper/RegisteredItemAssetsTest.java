@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Comparator;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RegisteredItemAssetsTest {
@@ -25,7 +26,7 @@ class RegisteredItemAssetsTest {
     }
     private static void delete(Path root) throws IOException {
         try (var files = Files.walk(root.getParent())) {
-            for (Path path : files.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
+            for (Path path : files.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
         }
     }
 

@@ -48,6 +48,10 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import com.tkisor.nekojs.core.lifecycle.NekoReloadException;
+import com.tkisor.nekojs.core.lifecycle.ReloadPhase;
+import com.tkisor.nekojs.core.state.GlobalStateStores;
+import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -274,12 +278,12 @@ class ScriptReloadGenerationTest {
             this.tracker = new DefaultErrorTracker(paths, config);
             ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
             NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
-            this.cache = com.tkisor.nekojs.testfixture.NekoModuleTestFixtures
+            this.cache = NekoModuleTestFixtures
                     .newCache(paths, compilers, config);
             NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, compilers, pluginRuntime, cache);
             ScriptEnvironmentFactory environmentFactory =
                     new ScriptEnvironmentFactory(bridge, pluginRuntime, sandboxFactory,
-                        new com.tkisor.nekojs.core.state.GlobalStateStores());
+                        new GlobalStateStores());
             this.manager = new ScriptManager(scriptType, bridge, pluginRuntime,
                     newPropertyRegistry(), tracker, paths, config, environmentFactory, List.of(), cache);
             this.bridge.manager = this.manager;
@@ -421,9 +425,9 @@ class ScriptReloadGenerationTest {
                     "active listener must keep receiving events after candidate failure (ticket 06 AC2)");
             // The failure is visible outside with its generation, phase, owner and domain; it carries no fix-up
             // hints
-            assertInstanceOf(com.tkisor.nekojs.core.lifecycle.NekoReloadException.class, failure);
-            var report = ((com.tkisor.nekojs.core.lifecycle.NekoReloadException) failure).report();
-            assertEquals(com.tkisor.nekojs.core.lifecycle.ReloadPhase.EXECUTION, report.phase());
+            assertInstanceOf(NekoReloadException.class, failure);
+            var report = ((NekoReloadException) failure).report();
+            assertEquals(ReloadPhase.EXECUTION, report.phase());
             assertTrue(report.generation() >= 1, "failure report must carry the candidate generation");
             assertEquals("ScriptManager[server]", report.owner());
             assertTrue(report.describe().contains("phase=EXECUTION"),
@@ -445,9 +449,9 @@ class ScriptReloadGenerationTest {
                 long generation = harness.manager.generationId();
                 harness.writeScript("entry.js", candidate);
 
-                var failure = assertThrows(com.tkisor.nekojs.core.lifecycle.NekoReloadException.class,
+                var failure = assertThrows(NekoReloadException.class,
                         harness::reload);
-                assertEquals(com.tkisor.nekojs.core.lifecycle.ReloadPhase.EXECUTION, failure.report().phase());
+                assertEquals(ReloadPhase.EXECUTION, failure.report().phase());
                 assertEquals("script-execution", failure.report().domain());
                 assertTrue(failure.report().sourceLocation().endsWith("entry.js"));
                 assertSame(active, currentContext(harness.manager));
@@ -471,9 +475,9 @@ class ScriptReloadGenerationTest {
             Files.write(ScriptTypeEnv.scriptsDir(ScriptType.SERVER).resolve("entry.js"),
                     new byte[] { (byte) 0xC3, (byte) 0x28 });
 
-            var failure = assertThrows(com.tkisor.nekojs.core.lifecycle.NekoReloadException.class,
+            var failure = assertThrows(NekoReloadException.class,
                     harness::reload);
-            assertEquals(com.tkisor.nekojs.core.lifecycle.ReloadPhase.PREPARATION, failure.report().phase());
+            assertEquals(ReloadPhase.PREPARATION, failure.report().phase());
             assertEquals("script-preload", failure.report().domain());
             assertSame(active, currentContext(harness.manager));
             assertEquals(generation, harness.manager.generationId());
@@ -490,7 +494,7 @@ class ScriptReloadGenerationTest {
             long generation = harness.manager.generationId();
             harness.writeScript("client-retention.js", "throw new Error('candidate failed');");
 
-            assertThrows(com.tkisor.nekojs.core.lifecycle.NekoReloadException.class, harness::reload);
+            assertThrows(NekoReloadException.class, harness::reload);
             assertSame(active, currentContext(harness.manager));
             assertEquals(generation, harness.manager.generationId());
             assertEquals("typed input", active.eval("js", "globalThis.keptState").asString());
@@ -844,10 +848,10 @@ class ScriptReloadGenerationTest {
 
             RuntimeException failure = assertThrows(RuntimeException.class, harness::reload,
                     "an illegal dispatch key must fail the candidate plan, not half-activate the commit");
-            assertInstanceOf(com.tkisor.nekojs.core.lifecycle.NekoReloadException.class, failure,
+            assertInstanceOf(NekoReloadException.class, failure,
                     "candidate-phase failure must be reported as a structured reload failure");
-            var report = ((com.tkisor.nekojs.core.lifecycle.NekoReloadException) failure).report();
-            assertEquals(com.tkisor.nekojs.core.lifecycle.ReloadPhase.EVENT_PLAN, report.phase(),
+            var report = ((NekoReloadException) failure).report();
+            assertEquals(ReloadPhase.EVENT_PLAN, report.phase(),
                     "the key conversion must be moved to the candidate event-plan phase (review A1)");
             assertEquals("ScriptManager[server]", report.owner());
             assertEquals("candidate-listener-plan", report.domain());

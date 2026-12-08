@@ -15,6 +15,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.google.gson.JsonArray;
+import java.math.BigDecimal;
+import java.util.Collections;
 
 /** Opt-in versioned author contract; legacy manifests have no descriptor. */
 public record PackDescriptor(Map<ScriptType, List<String>> entries, Map<String, String> dependencies,
@@ -28,21 +31,21 @@ public record PackDescriptor(Map<ScriptType, List<String>> entries, Map<String, 
     public PackDescriptor {
         EnumMap<ScriptType, List<String>> copied = new EnumMap<>(ScriptType.class);
         entries.forEach((type, paths) -> copied.put(type, List.copyOf(paths)));
-        entries = java.util.Collections.unmodifiableMap(copied);
-        dependencies = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(dependencies));
-        mods = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(mods));
+        entries = Collections.unmodifiableMap(copied);
+        dependencies = Collections.unmodifiableMap(new LinkedHashMap<>(dependencies));
+        mods = Collections.unmodifiableMap(new LinkedHashMap<>(mods));
         loaders = List.copyOf(loaders);
         provides = List.copyOf(provides);
         Map<String, List<String>> requirements = new LinkedHashMap<>();
         requires.forEach((key, names) -> requirements.put(key, List.copyOf(names)));
-        requires = java.util.Collections.unmodifiableMap(requirements);
+        requires = Collections.unmodifiableMap(requirements);
     }
 
     public static PackDescriptor parse(JsonObject root) {
         if (!root.has("formatVersion")) return null;
         JsonElement format = root.get("formatVersion");
         require(format.isJsonPrimitive() && format.getAsJsonPrimitive().isNumber()
-                && format.getAsBigDecimal().compareTo(java.math.BigDecimal.ONE) == 0, "formatVersion", "expected 1");
+                && format.getAsBigDecimal().compareTo(BigDecimal.ONE) == 0, "formatVersion", "expected 1");
         for (String key : root.keySet()) require(FIELDS.contains(key), key, "unknown field");
         require(string(root.get("id"), "id").matches(ID_PATTERN), "id", "invalid identifier");
         String version = string(root.get("version"), "version");
@@ -121,7 +124,7 @@ public record PackDescriptor(Map<ScriptType, List<String>> entries, Map<String, 
         schema.addProperty("$schema", "https://json-schema.org/draft/2020-12/schema");
         schema.addProperty("$id", "urn:nekojs:script-pack:1");
         schema.addProperty("additionalProperties", false);
-        var required = new com.google.gson.JsonArray();
+        var required = new JsonArray();
         for (String field : List.of("formatVersion", "id", "version", "entries")) required.add(field);
         schema.add("required", required);
         JsonObject properties = new JsonObject();

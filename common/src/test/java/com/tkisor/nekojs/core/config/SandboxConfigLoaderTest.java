@@ -11,6 +11,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.RecordComponent;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -96,14 +101,14 @@ class SandboxConfigLoaderTest {
 
     @Test
     void currentModelExposesOnlyRetainedComponentsAndConstructors() {
-        var components = java.util.Arrays.stream(SandboxConfig.class.getRecordComponents())
-                .map(java.lang.reflect.RecordComponent::getName).collect(java.util.stream.Collectors.toSet());
-        assertEquals(java.util.Set.of("allowThreads", "allowReflection", "allowAsm", "allowFsWriteOutsideNekojs",
+        var components = Arrays.stream(SandboxConfig.class.getRecordComponents())
+                .map(RecordComponent::getName).collect(Collectors.toSet());
+        assertEquals(Set.of("allowThreads", "allowReflection", "allowAsm", "allowFsWriteOutsideNekojs",
                 "enableEsmAuthoring", "conciseScriptErrorLogs", "jsxAutomaticRuntime", "scriptMemberValidation",
                 "packSyncMode", "packSyncAllowUnsigned", "mixinJsEnabled", "languagePipelines"), components);
-        var arities = java.util.Arrays.stream(SandboxConfig.class.getConstructors())
-                .map(java.lang.reflect.Constructor::getParameterCount).collect(java.util.stream.Collectors.toSet());
-        assertEquals(java.util.Set.of(8, 10, 11, 12), arities);
+        var arities = Arrays.stream(SandboxConfig.class.getConstructors())
+                .map(Constructor::getParameterCount).collect(Collectors.toSet());
+        assertEquals(Set.of(8, 10, 11, 12), arities);
     }
 
     @Test

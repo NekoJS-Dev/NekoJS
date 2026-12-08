@@ -16,6 +16,8 @@ import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.util.regex.Pattern;
 
 /**
  * Event object for {@code ClientEvents.lang}.
@@ -32,8 +34,8 @@ public final class LangGeneratorJS {
     public static final int MAX_GENERATED_FILE_BYTES = 16 * 1024 * 1024;
 
     /** Valid language code: letters, digits and underscore, 1 to 64 characters. */
-    private static final java.util.regex.Pattern VALID_LANG_CODE =
-            java.util.regex.Pattern.compile("^[A-Za-z0-9_]{1,64}$");
+    private static final Pattern VALID_LANG_CODE =
+            Pattern.compile("^[A-Za-z0-9_]{1,64}$");
 
     /**
      * Tells whether a language code is valid ({@code [A-Za-z0-9_]{1,64}}). Platforms use it to
@@ -136,7 +138,7 @@ public final class LangGeneratorJS {
                 Files.writeString(temp, content, StandardCharsets.UTF_8);
                 try {
                     Files.move(temp, verified, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (java.nio.file.AtomicMoveNotSupportedException error) {
+                } catch (AtomicMoveNotSupportedException error) {
                     Files.move(temp, verified, StandardCopyOption.REPLACE_EXISTING);
                 }
             } finally {

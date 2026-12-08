@@ -54,6 +54,17 @@ import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicReference;
+import com.tkisor.nekojs.NekoJS;
+import com.tkisor.nekojs.api.recipe.IRecipeManagerExtension;
+import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
+import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
+import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
+import com.tkisor.nekojs.fabric.FabricClientReloadExecutor;
+import com.tkisor.nekojs.platform.Platform;
+import com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner;
+import java.util.function.Supplier;
+import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
+import net.minecraft.world.level.storage.LevelResource;
 
 
 /**
@@ -296,7 +307,7 @@ public final class FabricServerEventBindings {
     /// while [#refreshGeneratedData] triggers a server datapack reload for just-published files.
     private static final ThreadLocal<Integer> SUPPRESS_RELOAD_GENERATE_DATA_DEPTH = ThreadLocal.withInitial(() -> 0);
 
-    private static java.util.function.Supplier<com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot> runtimeRoot = () -> null;
+    private static Supplier<NekoRuntimeRoot> runtimeRoot = () -> null;
 
     /**
      * Current server instance (set on SERVER_STARTING, cleared on SERVER_STOPPED).
@@ -354,14 +365,14 @@ public final class FabricServerEventBindings {
     public static void postStableStarted(MinecraftServer server) {
         var rootSupplier = runtimeRoot;
         if (resolveStageDomainOwner(rootSupplier) == null
-                && server.getRecipeManager() instanceof com.tkisor.nekojs.api.recipe.IRecipeManagerExtension recipes) {
+                && server.getRecipeManager() instanceof IRecipeManagerExtension recipes) {
             try {
                 recipes.nekojs$applyScripts();
             } catch (Exception failure) {
-                com.tkisor.nekojs.NekoJS.LOGGER.error("[NEKO-1017] WORLD recipe replay failed after server startup", failure);
+                NekoJS.LOGGER.error("[NEKO-1017] WORLD recipe replay failed after server startup", failure);
                 var root = rootSupplier.get();
                 if (root != null) root.errorTracker().recordCallbackError(
-                        com.tkisor.nekojs.api.ScriptType.SERVER, "world_pack_recipes", failure);
+                        ScriptType.SERVER, "world_pack_recipes", failure);
             }
         }
         if (STARTED.hasStableModuleListeners(ScriptType.SERVER)) {
@@ -412,16 +423,16 @@ public final class FabricServerEventBindings {
     }
 
     private static void clearStoppedServerAccess(
-            java.util.function.Supplier<com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot> rootSupplier) {
+            Supplier<NekoRuntimeRoot> rootSupplier) {
         // Logins not yet posted are not carried into the next server instance (e.g., singleplayer exiting and re-entering the world).
         PENDING_LOGINS.clear();
         currentServer = null;
         // Domain-specific server bindings expire when the server instance does (baseline is process-level exception, kept until root close).
-        com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot root = rootSupplier.get();
+        NekoRuntimeRoot root = rootSupplier.get();
         if (root != null) {
-            com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector collector =
-                    root.domainCollector(com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner.DOMAIN);
-            if (collector instanceof com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner owner) {
+            CandidateDomainCollector collector =
+                    root.domainCollector(ModificationDomainOwner.DOMAIN);
+            if (collector instanceof ModificationDomainOwner owner) {
                 owner.clearServer();
             }
         }
@@ -432,21 +443,21 @@ public final class FabricServerEventBindings {
     }
 
     private static void releaseStoppedScripts(
-            java.util.function.Supplier<com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot> rootSupplier) {
+            Supplier<NekoRuntimeRoot> rootSupplier) {
         var root = rootSupplier.get();
         StageDomainOwner stageOwner = resolveStageDomainOwner(rootSupplier);
         if (stageOwner != null) {
             stageOwner.onServerStopped();
         }
         if (root != null) root.mixins().clearCallbacks();
-        var removed = com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().deactivateWorldPacks();
+        var removed = ScriptPackRegistry.get().deactivateWorldPacks();
         if (root != null) {
-            root.clearWorldPackListeners(com.tkisor.nekojs.api.ScriptType.SERVER, removed);
-            if (com.tkisor.nekojs.platform.Platform.isClient()) {
-                com.tkisor.nekojs.fabric.FabricClientReloadExecutor.execute(() -> {
+            root.clearWorldPackListeners(ScriptType.SERVER, removed);
+            if (Platform.isClient()) {
+                FabricClientReloadExecutor.execute(() -> {
                     // A delayed teardown must not revoke the next world's client generation.
-                    if (com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().worldPacks().isEmpty()) {
-                        root.clearWorldPackListeners(com.tkisor.nekojs.api.ScriptType.CLIENT, removed);
+                    if (ScriptPackRegistry.get().worldPacks().isEmpty()) {
+                        root.clearWorldPackListeners(ScriptType.CLIENT, removed);
                     }
                 });
             }
@@ -460,10 +471,10 @@ public final class FabricServerEventBindings {
     }
 
     private static StageDomainOwner resolveStageDomainOwner(
-            java.util.function.Supplier<com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot> rootSupplier) {
-        com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot root = rootSupplier.get();
+            Supplier<NekoRuntimeRoot> rootSupplier) {
+        NekoRuntimeRoot root = rootSupplier.get();
         if (root != null) {
-            com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector collector =
+            CandidateDomainCollector collector =
                     root.domainCollector(StageCandidatePlan.DOMAIN);
             if (collector instanceof StageDomainOwner owner) {
                 return owner;
@@ -473,12 +484,12 @@ public final class FabricServerEventBindings {
     }
 
     private static VillagerTradeDomainOwner resolveVillagerTradeDomainOwner(
-            java.util.function.Supplier<com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot> rootSupplier) {
-        com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot root = rootSupplier.get();
+            Supplier<NekoRuntimeRoot> rootSupplier) {
+        NekoRuntimeRoot root = rootSupplier.get();
         if (root == null) {
             return null;
         }
-        com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector collector =
+        CandidateDomainCollector collector =
                 root.domainCollector(VillagerTradeDomainOwner.DOMAIN);
         return collector instanceof VillagerTradeDomainOwner owner ? owner : null;
     }
@@ -534,21 +545,21 @@ public final class FabricServerEventBindings {
      * @param loadServerScripts Action for initial SERVER script loading ({@code NekoRuntimeRoot.reload(SERVER)}).
      */
     public static void register(Runnable loadServerScripts,
-            java.util.function.Supplier<com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot> rootSupplier) {
+            Supplier<NekoRuntimeRoot> rootSupplier) {
         runtimeRoot = rootSupplier;
         FabricEventBusBridge bridge = FabricEventBusBridge.create();
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
-            com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot root = rootSupplier.get();
-            com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector collector = root == null ? null
-                    : root.domainCollector(com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner.DOMAIN);
-            if (collector instanceof com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner owner) {
+            NekoRuntimeRoot root = rootSupplier.get();
+            CandidateDomainCollector collector = root == null ? null
+                    : root.domainCollector(ModificationDomainOwner.DOMAIN);
+            if (collector instanceof ModificationDomainOwner owner) {
                 owner.syncTo(handler.getPlayer());
             }
         });
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             currentServer = server;
-            com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().activateWorldPacks(
-                    server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT));
+            ScriptPackRegistry.get().activateWorldPacks(
+                    server.getWorldPath(LevelResource.ROOT));
             StageDomainOwner stageOwner = resolveStageDomainOwner(rootSupplier);
             if (stageOwner != null) stageOwner.bindServer(server);
             loadServerScripts.run();
@@ -558,11 +569,11 @@ public final class FabricServerEventBindings {
             // Collect and apply item and block property modifications after aboutToStart and before starting.
             // The first collection happens at generation; transaction reload replays are applied together
             // in the DOMAIN_PLAN phase.
-            com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot root = rootSupplier.get();
-            com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector modificationCollector =
+            NekoRuntimeRoot root = rootSupplier.get();
+            CandidateDomainCollector modificationCollector =
                     root == null ? null
-                            : root.domainCollector(com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner.DOMAIN);
-            if (modificationCollector instanceof com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner owner) {
+                            : root.domainCollector(ModificationDomainOwner.DOMAIN);
+            if (modificationCollector instanceof ModificationDomainOwner owner) {
                 owner.applyInitialPlan(server);
             }
             VillagerTradeDomainOwner villagerTradeDomain = resolveVillagerTradeDomainOwner(rootSupplier);
@@ -672,7 +683,7 @@ public final class FabricServerEventBindings {
                 ((LootTableCancellation) tableBuilder).nekojs$omitLootTable();
             }
         });
-        net.fabricmc.fabric.api.message.v1.ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message, sender, params) -> {
+        ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message, sender, params) -> {
             if (!CHAT.hasListeners()) {
                 return true;
             }

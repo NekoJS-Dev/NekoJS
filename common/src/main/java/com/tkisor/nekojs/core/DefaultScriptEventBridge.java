@@ -6,6 +6,15 @@ import com.tkisor.nekojs.api.event.ScriptEventRegistry;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
 import com.tkisor.nekojs.api.ScriptType;
 import graal.graalvm.polyglot.Value;
+import com.tkisor.nekojs.api.event.EventBusJS;
+import com.tkisor.nekojs.api.event.EventGroup;
+import graal.graalvm.polyglot.Context;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
 
 public class DefaultScriptEventBridge implements ScriptEventBridge {
     private final ScriptEventRegistrar scriptEventRegistrar;
@@ -27,17 +36,17 @@ public class DefaultScriptEventBridge implements ScriptEventBridge {
         return rt;
     }
 
-    private java.util.List<com.tkisor.nekojs.api.event.EventGroup> lifecycleEventGroups() {
+    private List<EventGroup> lifecycleEventGroups() {
         var runtime = pluginRuntime();
         var groups = runtime.lifecycleEventGroups();
         // Older runtime adapters may not dispatch newly added default methods.
-        return groups.isEmpty() ? java.util.List.copyOf(runtime.eventGroups().values()) : groups;
+        return groups.isEmpty() ? List.copyOf(runtime.eventGroups().values()) : groups;
     }
 
-    private java.util.List<com.tkisor.nekojs.api.event.EventBusJS<?, ?>> lifecycleBuses(ScriptType type) {
-        var seen = java.util.Collections.newSetFromMap(
-                new java.util.IdentityHashMap<com.tkisor.nekojs.api.event.EventBusJS<?, ?>, Boolean>());
-        var result = new java.util.ArrayList<com.tkisor.nekojs.api.event.EventBusJS<?, ?>>();
+    private List<EventBusJS<?, ?>> lifecycleBuses(ScriptType type) {
+        var seen = Collections.newSetFromMap(
+                new IdentityHashMap<EventBusJS<?, ?>, Boolean>());
+        var result = new ArrayList<EventBusJS<?, ?>>();
         for (var group : lifecycleEventGroups()) {
             for (var holder : group.viewBuses().values()) {
                 if (holder.canApplyOn(type) && seen.add(holder.getBus(type))) result.add(holder.getBus(type));
@@ -78,22 +87,22 @@ public class DefaultScriptEventBridge implements ScriptEventBridge {
 
     @Override
     public ListenerBatch prepareCandidateListeners(ScriptType type,
-            java.util.List<com.tkisor.nekojs.api.event.EventBusJS.PendingListener> pending) {
+            List<EventBusJS.PendingListener> pending) {
         return prepareListeners(type, pending, context -> true);
     }
 
     @Override
     public ListenerBatch preparePackListeners(ScriptType type,
-            java.util.List<com.tkisor.nekojs.api.event.EventBusJS.PendingListener> pending,
-            java.util.Set<graal.graalvm.polyglot.Context> replaced) {
+            List<EventBusJS.PendingListener> pending,
+            Set<Context> replaced) {
         return prepareListeners(type, pending, replaced::contains);
     }
 
     private ListenerBatch prepareListeners(ScriptType type,
-            java.util.List<com.tkisor.nekojs.api.event.EventBusJS.PendingListener> pending,
-            java.util.function.Predicate<graal.graalvm.polyglot.Context> replaced) {
-        java.util.List<com.tkisor.nekojs.api.event.EventBusJS.PendingCommit> commits =
-                new java.util.ArrayList<>();
+            List<EventBusJS.PendingListener> pending,
+            Predicate<Context> replaced) {
+        List<EventBusJS.PendingCommit> commits =
+                new ArrayList<>();
         try {
             for (var bus : lifecycleBuses(type)) {
                 commits.add(bus.preparePendingListeners(type, pending, replaced));
@@ -128,7 +137,7 @@ public class DefaultScriptEventBridge implements ScriptEventBridge {
 
     @Override
     public void commitCandidateListeners(ScriptType type,
-            java.util.List<com.tkisor.nekojs.api.event.EventBusJS.PendingListener> pending) {
+            List<EventBusJS.PendingListener> pending) {
         ListenerBatch batch = prepareCandidateListeners(type, pending);
         try {
             batch.finish();

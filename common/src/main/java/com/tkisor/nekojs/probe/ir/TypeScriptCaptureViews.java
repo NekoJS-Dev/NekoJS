@@ -19,6 +19,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
 
 /** Projects capture navigation while inheriting the complete, edited native instance surface. */
 final class TypeScriptCaptureViews {
@@ -298,7 +300,7 @@ final class TypeScriptCaptureViews {
         for (MethodDecl method : source.methods) {
             if (method.isStatic || method.isConstructor || method.sourceMethod == null) continue;
             if (method.sourceMethod.getDeclaringClass() != source.sourceClass && !method.explicitlyEdited) continue;
-            String key = method.sourceMethod.getName() + java.util.Arrays.toString(method.sourceMethod.getParameterTypes());
+            String key = method.sourceMethod.getName() + Arrays.toString(method.sourceMethod.getParameterTypes());
             if (!seen.add(key) || method.hidden) continue;
             for (String name : renderer.captureMethodNames(source, method)) output.add(new Member(source, method, bindings, name));
         }
@@ -322,7 +324,7 @@ final class TypeScriptCaptureViews {
         return !method.overloads.isEmpty() || method.returnType == null || method.returnType.overridden
                 || method.params.stream().anyMatch(parameter -> parameter.type.overridden)
                 || method.sourceMethod != null && (method.params.size() != method.sourceMethod.getParameterCount()
-                || java.lang.reflect.Modifier.isStatic(method.sourceMethod.getModifiers()) != method.isStatic
+                || Modifier.isStatic(method.sourceMethod.getModifiers()) != method.isStatic
                 || !method.sourceMethod.isVarArgs() && method.params.stream().anyMatch(parameter -> parameter.varargs));
     }
     private static boolean containsVariable(String value, String variable) {

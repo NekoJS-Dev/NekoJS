@@ -31,6 +31,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import com.tkisor.nekojs.api.ui.InspectorNode;
+import com.tkisor.nekojs.api.ui.ResourceStatus;
+import com.tkisor.nekojs.api.ui.UiResourceId;
+import com.tkisor.nekojs.core.ui.BuiltinUiRuntime;
+import graal.graalvm.polyglot.proxy.ProxyObject;
+import java.util.LinkedHashSet;
+import java.util.Objects;
+import java.util.function.Consumer;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.resources.Identifier;
+import org.lwjgl.glfw.GLFW;
 
 /**
  * Retained host transaction and owner-thread bridge for the common JSX runtime. One adapter
@@ -61,8 +74,8 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     private final ScriptManager manager;
     private final GenerationGlobals globals;
     private final UiRootLifecycle lifecycle;
-    private final com.tkisor.nekojs.core.ui.BuiltinUiRuntime.Session builtinSession;
-    private java.util.function.Consumer<RuntimeException> builtinFailure;
+    private final BuiltinUiRuntime.Session builtinSession;
+    private Consumer<RuntimeException> builtinFailure;
     private final McFontAdapter fontAdapter;
     private final UiTextLayoutCache textLayouts = new UiTextLayoutCache();
     private final MinecraftUiResourceResolver resources;
@@ -98,7 +111,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
 
     void setFramebufferCaptureBackend(FramebufferCaptureBackend backend) {
         requireUsable("configure the framebuffer capture backend");
-        this.framebufferCaptureBackend = java.util.Objects.requireNonNull(backend, "backend");
+        this.framebufferCaptureBackend = Objects.requireNonNull(backend, "backend");
     }
 
     private FramebufferCaptureBackend framebufferCaptureBackend() {
@@ -121,14 +134,14 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
 
     void itemResolver(JsxItemVisual.Resolver resolver) {
         requireUsable("configure the item visual resolver");
-        itemResolver = java.util.Objects.requireNonNull(resolver);
+        itemResolver = Objects.requireNonNull(resolver);
     }
 
     private JsxItemVisual.Resolved prepareItem(String type, Map<String, Object> props) {
         if (!"item".equals(type)) return null;
         JsxItemVisual.Descriptor descriptor = JsxItemVisual.parse(props);
         if (itemResolver == null) itemResolver = JsxItemVisual.minecraft();
-        return java.util.Objects.requireNonNull(itemResolver.resolve(descriptor), "Item visual resolver returned null");
+        return Objects.requireNonNull(itemResolver.resolve(descriptor), "Item visual resolver returned null");
     }
 
     private List<JsxHostTree.Node> inputRoots() {
@@ -171,7 +184,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
 
     void clipboard(Clipboard clipboard) {
         requireUsable("configure the clipboard adapter");
-        this.clipboard = java.util.Objects.requireNonNull(clipboard);
+        this.clipboard = Objects.requireNonNull(clipboard);
     }
 
     private Clipboard clipboard() {
@@ -201,8 +214,8 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         return new JsxHostAdapter("", false, true, x, y, width, height, null);
     }
 
-    static JsxHostAdapter builtin(com.tkisor.nekojs.core.ui.BuiltinUiRuntime.Session session,
-            int width, int height, java.util.function.Consumer<RuntimeException> failure) {
+    static JsxHostAdapter builtin(BuiltinUiRuntime.Session session,
+            int width, int height, Consumer<RuntimeException> failure) {
         session.requireOwner();
         JsxHostAdapter adapter = new JsxHostAdapter("", false, true, 0, 0, Math.max(1, width), Math.max(1, height), session);
         adapter.builtinFailure = failure;
@@ -210,7 +223,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     }
 
     private JsxHostAdapter(String title, boolean pausesGame, boolean regionMount, int x, int y, int width, int height,
-            com.tkisor.nekojs.core.ui.BuiltinUiRuntime.Session builtinSession) {
+            BuiltinUiRuntime.Session builtinSession) {
         minecraft = Minecraft.getInstance();
         ownerThread = Thread.currentThread();
         this.regionMount = regionMount;
@@ -304,11 +317,11 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         if (rawFont == null) return fontAdapter;
         VisualSpec spec = VisualStyleResolver.resolve(Map.of("font", rawFont),
                 new UiDiagnostic.Location(rootId == null ? "unknown" : rootId, "label", null, lifecycle.generation()));
-        if (spec.font() == null || resources.resolveFont(rawFont).state() != com.tkisor.nekojs.api.ui.ResourceStatus.State.RESOLVED) {
+        if (spec.font() == null || resources.resolveFont(rawFont).state() != ResourceStatus.State.RESOLVED) {
             return fontAdapter;
         }
-        net.minecraft.network.chat.Style style = UiPlatform.withFont(
-                net.minecraft.resources.Identifier.parse(spec.font().toString()));
+        Style style = UiPlatform.withFont(
+                Identifier.parse(spec.font().toString()));
         return new McFontAdapter(minecraft.font, style);
     }
 
@@ -419,7 +432,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     /// pixel payload is available.
     public CompletableFuture<Path> saveScreenshot(Path outputPath) {
         requireUsable("save a UI screenshot");
-        java.util.Objects.requireNonNull(outputPath, "outputPath");
+        Objects.requireNonNull(outputPath, "outputPath");
         return captureScreenshot().thenApply(screenshot -> {
             if (screenshot == null || !screenshot.hasPixels()) {
                 throw new IllegalStateException("No pixel screenshot is available to write to " + outputPath);
@@ -443,7 +456,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         Value envelope = Value.asValue(snapshot);
         String candidateRootId = envelope.hasMember("rootId") && envelope.getMember("rootId").isString()
                 ? envelope.getMember("rootId").asString() : rootId;
-        if (root != null && !java.util.Objects.equals(rootId, candidateRootId)) {
+        if (root != null && !Objects.equals(rootId, candidateRootId)) {
             throw new IllegalStateException("[NEKO-7014] JSX host adapter rejected: layout belongs to another root");
         }
         layoutCount++;
@@ -473,7 +486,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     }
 
     private InspectorSnapshot projected(InspectorSnapshot candidate, List<JsxHostTree.Node> nodes) {
-        List<com.tkisor.nekojs.api.ui.InspectorNode> measured = JsxHostLayout.project(nodes, candidate.nodes(),
+        List<InspectorNode> measured = JsxHostLayout.project(nodes, candidate.nodes(),
                 candidate.viewport().designScale());
         Map<String, Object> liveViewport = viewport();
         prepareVisuals(nodes, candidate.viewport().designScale(),
@@ -503,7 +516,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                             clipX, clipY, (int) Math.max(0, clipRight - clipX), (int) Math.max(0, clipBottom - clipY));
                 }
                 if ("image".equals(node.type)) {
-                    com.tkisor.nekojs.api.ui.UiResourceId resource = node.visual.image() == null
+                    UiResourceId resource = node.visual.image() == null
                             ? node.visual.icon() : node.visual.image();
                     if (resource != null) {
                         UiTextureBlitPlan.Result result = UiTextureBlitPlan.prepare(resources.texture(resource.toString()),
@@ -684,7 +697,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
 
     /// Paints the committed tree; region hosts restore the caller's pose and scissor stack
     /// before emitting any deferred tooltip so 1.21.1 tooltips are never clipped or shifted.
-    public void render(net.minecraft.client.gui.GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+    public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         if (!productionRouting() || tree.roots().isEmpty()) return;
         if (!regionMount) {
             paintNodes(graphics, mouseX, mouseY);
@@ -755,11 +768,11 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
 
     public boolean keyPressed(int key, int modifiers) {
         if (!isFocused()) return false;
-        if (regionMount && key == org.lwjgl.glfw.GLFW.GLFW_KEY_TAB && !modalActive()) {
+        if (regionMount && key == GLFW.GLFW_KEY_TAB && !modalActive()) {
             List<JsxHostTree.Node> values = new ArrayList<>();
             collectFocusable(inputRoots(), values);
             JsxHostTree.Node current = focused(inputRoots());
-            boolean reverse = (modifiers & org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT) != 0;
+            boolean reverse = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
             int index = values.indexOf(current);
             if (values.isEmpty() || current != null && (reverse ? index <= 0 : index >= values.size() - 1)) {
                 setFocused(false);
@@ -783,7 +796,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         if (root != null) {
             try {
                 if (builtinSession == null) root.invokeMember("resize", viewport());
-                else root.invokeMember("resize", graal.graalvm.polyglot.proxy.ProxyObject.fromMap(viewport()));
+                else root.invokeMember("resize", ProxyObject.fromMap(viewport()));
             } catch (RuntimeException failure) {
                 reportHostFailure("resize", failure);
             }
@@ -859,7 +872,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         return node != null && bool(node.props.get("disabled"));
     }
 
-    void paintNodes(net.minecraft.client.gui.GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+    void paintNodes(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         Runnable previousTooltip = pendingTooltip;
         pendingTooltip = null;
         try {
@@ -872,7 +885,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         }
     }
 
-    private void paintNodesInternal(net.minecraft.client.gui.GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+    private void paintNodesInternal(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         inputRoots();
         JsxHostTree.Node hoveredWindow = JsxWorkspaceScope.chromeAt(tree.roots(), mouseX, mouseY);
         String resizeEdge = null;
@@ -905,7 +918,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         }
     }
 
-    void paintNode(net.minecraft.client.gui.GuiGraphicsExtractor graphics, JsxHostTree.Node node, int mouseX, int mouseY) {
+    void paintNode(GuiGraphicsExtractor graphics, JsxHostTree.Node node, int mouseX, int mouseY) {
         if (node.removed || !visible(node) || "dialog".equals(node.type)) return;
         if (node.hasClip && (node.clipWidth <= 0 || node.clipHeight <= 0)) return;
         if (node.hasClip) {
@@ -918,7 +931,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         }
     }
 
-    private void paintNodeContents(net.minecraft.client.gui.GuiGraphicsExtractor graphics, JsxHostTree.Node node, int mouseX, int mouseY) {
+    private void paintNodeContents(GuiGraphicsExtractor graphics, JsxHostTree.Node node, int mouseX, int mouseY) {
         int x = node.x;
         int y = node.y;
         int width = node.width;
@@ -1024,8 +1037,8 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             }
         }
         if (contains(node, mouseX, mouseY) && node.props.get("tooltip") != null) {
-            net.minecraft.network.chat.Component tooltipText =
-                    net.minecraft.network.chat.Component.literal(text(node.props.get("tooltip")));
+            Component tooltipText =
+                    Component.literal(text(node.props.get("tooltip")));
             int tooltipX = mouseX + tooltipOffsetX;
             int tooltipY = mouseY + tooltipOffsetY;
             pendingTooltip = () -> UiPlatform.showTooltip(graphics, Minecraft.getInstance().font, tooltipText, tooltipX, tooltipY);
@@ -1038,7 +1051,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         }
     }
 
-    private void paintControl(net.minecraft.client.gui.GuiGraphicsExtractor graphics, JsxHostTree.Node node,
+    private void paintControl(GuiGraphicsExtractor graphics, JsxHostTree.Node node,
                               int mouseX, int mouseY) {
         int x = node.x;
         int y = node.y;
@@ -1062,7 +1075,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         }
     }
 
-    private void paintControlContents(net.minecraft.client.gui.GuiGraphicsExtractor graphics, JsxHostTree.Node node,
+    private void paintControlContents(GuiGraphicsExtractor graphics, JsxHostTree.Node node,
                                       int mouseX, int mouseY, int x, int y, int width, int height) {
         if ("button".equals(node.type)) {
             boolean disabled = bool(node.props.get("disabled"));
@@ -1093,7 +1106,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         }
     }
 
-    private void paintWindowOutline(net.minecraft.client.gui.GuiGraphicsExtractor graphics, JsxHostTree.Node node) {
+    private void paintWindowOutline(GuiGraphicsExtractor graphics, JsxHostTree.Node node) {
         if (node.width <= 0 || node.height <= 0) return;
         int scale = UiPlatform.guiScale(minecraft);
         // Cancel GUI scaling locally so the passive outline stays one framebuffer pixel wide.
@@ -1113,7 +1126,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         return color == null ? fallback : color.argb();
     }
 
-    private void paintInput(net.minecraft.client.gui.GuiGraphicsExtractor graphics, JsxHostTree.Node node,
+    private void paintInput(GuiGraphicsExtractor graphics, JsxHostTree.Node node,
             int mouseX, int mouseY, int x, int y, int width, int height) {
         Map<String, UiColor> colors = node.appearance.resolve(contains(node, mouseX, mouseY),
                 node.focused, node.pressed, bool(node.props.get("disabled")));
@@ -1170,7 +1183,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         return node.visual;
     }
 
-    private void paintTextLines(net.minecraft.client.gui.GuiGraphicsExtractor graphics, JsxHostTree.Node node,
+    private void paintTextLines(GuiGraphicsExtractor graphics, JsxHostTree.Node node,
             int x, int y, int argbColor) {
         if (node.textLayout == null || node.textLayout.lineHeight() <= 0 || node.textScale <= 0) return;
         int firstLine = 0;
@@ -1200,7 +1213,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         }
     }
 
-    private static int argb(com.tkisor.nekojs.api.ui.UiColor color, int fallback) {
+    private static int argb(UiColor color, int fallback) {
         return color == null ? fallback : color.argb();
     }
 
@@ -1304,7 +1317,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             tree.capture(node, button);
             if ("input".equals(node.type)) {
                 node.moveCursor(inputPosition(node, mouseX),
-                        (modifiers & org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT) != 0);
+                        (modifiers & GLFW.GLFW_MOD_SHIFT) != 0);
             }
             if (isFocusable(node)) focus(node);
             node = tree.captured(button);
@@ -1448,17 +1461,17 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         requireUsable("route a key event");
         List<JsxHostTree.Node> scope = inputRoots();
         JsxHostTree.Node modal = JsxModalScope.active(tree.roots());
-        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && modal != null) {
+        if (key == GLFW.GLFW_KEY_ESCAPE && modal != null) {
             if (!Boolean.FALSE.equals(modal.props.get("closeOnEscape"))) dismiss(modal, "escape");
             return true;
         }
-        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && closeOnEscape()) {
+        if (key == GLFW.GLFW_KEY_ESCAPE && closeOnEscape()) {
             if (screen == null) close();
             else screen.onClose();
             return true;
         }
-        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_TAB) {
-            focusNext((modifiers & org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT) != 0);
+        if (key == GLFW.GLFW_KEY_TAB) {
+            focusNext((modifiers & GLFW.GLFW_MOD_SHIFT) != 0);
             return true;
         }
         JsxHostTree.Node focused = focused(scope);
@@ -1474,13 +1487,13 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             dispatch(focused, "key", Map.of("key", keyName));
             return true;
         }
-        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER) {
+        if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
             dispatch(focused, "key", Map.of("key", keyName));
             if ("input".equals(focused.type)) dispatch(focused, "submit", Map.of("key", keyName));
             else dispatch(focused, "click", Map.of("key", keyName));
             return true;
         }
-        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE && "button".equals(focused.type)) {
+        if (key == GLFW.GLFW_KEY_SPACE && "button".equals(focused.type)) {
             dispatch(focused, "key", Map.of("key", keyName));
             dispatch(focused, "click", Map.of("key", keyName));
             return true;
@@ -1500,21 +1513,21 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     }
 
     private boolean editSlider(JsxHostTree.Node node, int key) {
-        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_HOME) updateSlider(node, node.sliderRange.min(), false);
-        else if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_END) updateSlider(node, node.sliderRange.max(), false);
-        else if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT || key == org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN) {
+        if (key == GLFW.GLFW_KEY_HOME) updateSlider(node, node.sliderRange.min(), false);
+        else if (key == GLFW.GLFW_KEY_END) updateSlider(node, node.sliderRange.max(), false);
+        else if (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_DOWN) {
             updateSlider(node, node.sliderValue - node.sliderRange.step(), true);
-        } else if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT || key == org.lwjgl.glfw.GLFW.GLFW_KEY_UP) {
+        } else if (key == GLFW.GLFW_KEY_RIGHT || key == GLFW.GLFW_KEY_UP) {
             updateSlider(node, node.sliderValue + node.sliderRange.step(), true);
         } else return false;
         return true;
     }
 
     private boolean editInput(JsxHostTree.Node node, int key, int modifiers) {
-        boolean shift = (modifiers & org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT) != 0;
-        boolean control = (modifiers & (org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL
-                | org.lwjgl.glfw.GLFW.GLFW_MOD_SUPER)) != 0;
-        if (control && (key == org.lwjgl.glfw.GLFW.GLFW_KEY_C || key == org.lwjgl.glfw.GLFW.GLFW_KEY_X)) {
+        boolean shift = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
+        boolean control = (modifiers & (GLFW.GLFW_MOD_CONTROL
+                | GLFW.GLFW_MOD_SUPER)) != 0;
+        if (control && (key == GLFW.GLFW_KEY_C || key == GLFW.GLFW_KEY_X)) {
             if (!node.hasSelection()) return true;
             try {
                 clipboard().write(node.inputValue.substring(node.selectionStart(), node.selectionEnd()));
@@ -1522,13 +1535,13 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                 reportHostFailure("clipboard-write", failure);
                 return true;
             }
-            if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_X) {
+            if (key == GLFW.GLFW_KEY_X) {
                 node.replaceSelection("");
                 publishInput(node);
             }
             return true;
         }
-        if (control && key == org.lwjgl.glfw.GLFW.GLFW_KEY_V) {
+        if (control && key == GLFW.GLFW_KEY_V) {
             String pasted;
             try {
                 pasted = clipboard().read();
@@ -1541,29 +1554,29 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             if (!previous.equals(node.inputValue)) publishInput(node);
             return true;
         }
-        if (control && key == org.lwjgl.glfw.GLFW.GLFW_KEY_A) {
+        if (control && key == GLFW.GLFW_KEY_A) {
             node.selectAll();
             return true;
         }
-        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE) {
+        if (key == GLFW.GLFW_KEY_BACKSPACE) {
             if (!node.deleteBackward()) return true;
-        } else if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_DELETE) {
+        } else if (key == GLFW.GLFW_KEY_DELETE) {
             if (!node.deleteForward()) return true;
-        } else if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT) {
+        } else if (key == GLFW.GLFW_KEY_LEFT) {
             int position = node.hasSelection() && !shift ? node.selectionStart()
                     : node.cursor == 0 ? 0 : node.inputValue.offsetByCodePoints(node.cursor, -1);
             node.moveCursor(position, shift);
             return true;
-        } else if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT) {
+        } else if (key == GLFW.GLFW_KEY_RIGHT) {
             int position = node.hasSelection() && !shift ? node.selectionEnd()
                     : node.cursor >= node.inputValue.length() ? node.inputValue.length()
                     : node.inputValue.offsetByCodePoints(node.cursor, 1);
             node.moveCursor(position, shift);
             return true;
-        } else if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_HOME) {
+        } else if (key == GLFW.GLFW_KEY_HOME) {
             node.moveCursor(0, shift);
             return true;
-        } else if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_END) {
+        } else if (key == GLFW.GLFW_KEY_END) {
             node.moveCursor(node.inputValue.length(), shift);
             return true;
         } else {
@@ -1737,7 +1750,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         if (modal != null && !JsxModalScope.contains(modal, node)) return false;
         try {
             Object eventInput = builtinSession == null ? input
-                    : graal.graalvm.polyglot.proxy.ProxyObject.fromMap(new LinkedHashMap<>(input));
+                    : ProxyObject.fromMap(new LinkedHashMap<>(input));
             Value result = root.invokeMember("dispatch", text(node.props.get("id")), eventName, eventInput);
             return result.isBoolean() && result.asBoolean() || result.isString() && "queued".equals(result.asString());
         } catch (RuntimeException failure) {
@@ -1802,7 +1815,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
 
     /** Ids of focused host nodes that carry a script id; the inspector locates nodes by id. */
     static Set<String> focusedIds(List<JsxHostTree.Node> values) {
-        Set<String> ids = new java.util.LinkedHashSet<>();
+        Set<String> ids = new LinkedHashSet<>();
         collectFocusedIds(values, ids);
         return ids;
     }
@@ -1882,14 +1895,14 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     private static String text(Object value) { return value == null ? "" : String.valueOf(value); }
     private static String keyName(int key) {
         return switch (key) {
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT -> "left";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT -> "right";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_UP -> "up";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN -> "down";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_HOME -> "home";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_END -> "end";
+            case GLFW.GLFW_KEY_LEFT -> "left";
+            case GLFW.GLFW_KEY_RIGHT -> "right";
+            case GLFW.GLFW_KEY_UP -> "up";
+            case GLFW.GLFW_KEY_DOWN -> "down";
+            case GLFW.GLFW_KEY_HOME -> "home";
+            case GLFW.GLFW_KEY_END -> "end";
             default -> {
-                String name = org.lwjgl.glfw.GLFW.glfwGetKeyName(key, 0);
+                String name = GLFW.glfwGetKeyName(key, 0);
                 yield name == null ? Integer.toString(key) : name;
             }
         };

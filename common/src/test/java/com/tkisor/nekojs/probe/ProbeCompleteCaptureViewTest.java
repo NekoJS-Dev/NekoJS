@@ -18,12 +18,20 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import com.google.gson.JsonParser;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Optional;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Exercises the complete inherited capture surface through the public backend and strict consumers. */
 class ProbeCompleteCaptureViewTest {
     public static class SameBound implements ProbeWildcardOptionalCaptureTest.ConstableLike {
-        @Override public java.util.Optional<ProbeWildcardOptionalCaptureTest.ConstDesc> describeConstable() {
-            return java.util.Optional.empty();
+        @Override public Optional<ProbeWildcardOptionalCaptureTest.ConstDesc> describeConstable() {
+            return Optional.empty();
         }
     }
     @BeforeAll
@@ -176,7 +184,7 @@ class ProbeCompleteCaptureViewTest {
     @Test
     void generateEditedCaptureConsumer(@TempDir Path temp) throws Exception {
         TypeReflector reflector = new TypeReflector();
-        TypeDecl optional = reflector.reflect(java.util.Optional.class);
+        TypeDecl optional = reflector.reflect(Optional.class);
         optional.mutated = true;
         for (MethodDecl method : optional.methods) {
             if (method.name.equals("filter")) { method.renameTo = "keep"; method.explicitlyEdited = true; }
@@ -187,19 +195,19 @@ class ProbeCompleteCaptureViewTest {
             }
             if (method.name.equals("or")) method.overloads.add(new MethodDecl.Overload(List.of("arg0: \"custom\""), "boolean", List.of()));
         }
-        TypeDecl stream = reflector.reflect(java.util.stream.Stream.class);
+        TypeDecl stream = reflector.reflect(Stream.class);
         stream.mutated = true;
         stream.methods.stream().filter(method -> method.name.equals("toList")).forEach(method -> method.hidden = true);
-        TypeDecl map = reflector.reflect(java.util.HashMap.class);
+        TypeDecl map = reflector.reflect(HashMap.class);
         map.mutated = true;
         map.renameTo = "OptionalView";
-        TypeDecl predicate = reflector.reflect(java.util.function.Predicate.class);
+        TypeDecl predicate = reflector.reflect(Predicate.class);
         predicate.mutated = true;
         predicate.methods.stream().filter(method -> method.name.equals("test")).forEach(method -> {
             method.renameTo = "testRenamed";
             method.explicitlyEdited = true;
         });
-        TypeDecl list = reflector.reflect(java.util.ArrayList.class);
+        TypeDecl list = reflector.reflect(ArrayList.class);
         list.mutated = true;
         list.renameTo = "NekoCaptureOptionalInput";
         writeConsumer(context(temp, List.of(optional, stream, map, list, predicate)), Path.of("build/probe-ts-complete-capture-edited"), """
@@ -237,7 +245,7 @@ class ProbeCompleteCaptureViewTest {
 
     @Test
     void generateAuthoredCaptureConsumers(@TempDir Path temp) throws Exception {
-        var optional = ClassDeclarationCatalogEntry.of(java.util.Optional.class,
+        var optional = ClassDeclarationCatalogEntry.of(Optional.class,
                 "export class $Optional<T> { authoredOnly(): string; }");
         writeConsumer(context(temp, List.of(), List.of(optional), List.of("java.time")),
                 Path.of("build/probe-ts-complete-capture-authored-optional"), """
@@ -249,7 +257,7 @@ class ProbeCompleteCaptureViewTest {
                 // @ts-expect-error Native Bean aliases must not be restored either.
                 parent.describeConstable().present;
                 """);
-        var stream = ClassDeclarationCatalogEntry.of(java.util.stream.Stream.class,
+        var stream = ClassDeclarationCatalogEntry.of(Stream.class,
                 "export interface $Stream<T> { authoredStream(): string; }");
         writeConsumer(context(temp, List.of(), List.of(stream), List.of("java.time")),
                 Path.of("build/probe-ts-complete-capture-authored-stream"), """
@@ -263,34 +271,34 @@ class ProbeCompleteCaptureViewTest {
 
     @Test
     void unavailableCaptureSourcesRemainUnavailable(@TempDir Path temp) throws Exception {
-        for (Class<?> source : List.of(java.util.Optional.class, java.util.stream.Stream.class)) {
+        for (Class<?> source : List.of(Optional.class, Stream.class)) {
             TypeDecl hidden = new TypeReflector().reflect(source);
             hidden.hidden = true;
             var files = new TypeScriptProbeBackend().render(context(temp, List.of(hidden)));
-            String helper = source == java.util.Optional.class ? "$OptionalView" : "$StreamView";
+            String helper = source == Optional.class ? "$OptionalView" : "$StreamView";
             assertTrue(files.values().stream().noneMatch(text -> text.contains("export interface " + helper)),
                     "A hidden capture source must not be reflected again: " + source.getName());
-            var report = com.google.gson.JsonParser.parseString(files.get("@special/dependencies.json")).getAsJsonObject();
+            var report = JsonParser.parseString(files.get("@special/dependencies.json")).getAsJsonObject();
             assertFalse(report.get("complete").getAsBoolean());
             assertEquals("hidden", report.getAsJsonObject("unavailable").get(source.getName()).getAsString());
         }
         var files = new TypeScriptProbeBackend().render(context(temp, List.of(), List.of(),
                 List.of("java.time", "java.util.stream")));
         assertTrue(files.values().stream().noneMatch(text -> text.contains("export interface $StreamView")));
-        var report = com.google.gson.JsonParser.parseString(files.get("@special/dependencies.json")).getAsJsonObject();
+        var report = JsonParser.parseString(files.get("@special/dependencies.json")).getAsJsonObject();
         assertFalse(report.get("complete").getAsBoolean());
         assertEquals("excluded", report.getAsJsonObject("unavailable").get("java.util.stream.Stream").getAsString());
     }
 
     @Test
     void generateReusedBackendConsumer(@TempDir Path temp) throws Exception {
-        TypeDecl optional = new TypeReflector().reflect(java.util.Optional.class);
+        TypeDecl optional = new TypeReflector().reflect(Optional.class);
         optional.mutated = true;
         optional.methods.stream().filter(method -> method.name.equals("isPresent")).forEach(method -> {
             method.returnType.overridden = true;
             method.returnType.ref = ApiTypeRef.primitive("string");
         });
-        TypeDecl renamed = new TypeReflector().reflect(java.util.HashMap.class);
+        TypeDecl renamed = new TypeReflector().reflect(HashMap.class);
         renamed.mutated = true;
         renamed.renameTo = "OptionalView";
         TypeScriptProbeBackend backend = new TypeScriptProbeBackend();
@@ -319,8 +327,8 @@ class ProbeCompleteCaptureViewTest {
                 null, Map.of(), List.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of(ProbeCompleteCaptureViewTest.class.getPackageName()), List.of(), excluded, List.of(), 1, "SMART"));
-        List<Class<?>> classes = new java.util.ArrayList<>(List.of(ProbeWildcardOptionalCaptureTest.ConstableLike.class,
-                ProbeWildcardOptionalCaptureTest.BooleanLike.class, SameBound.class, java.util.stream.Collectors.class));
+        List<Class<?>> classes = new ArrayList<>(List.of(ProbeWildcardOptionalCaptureTest.ConstableLike.class,
+                ProbeWildcardOptionalCaptureTest.BooleanLike.class, SameBound.class, Collectors.class));
         edited.forEach(type -> classes.add(type.sourceClass));
         return new ProbeContext.Of(snapshot, classes.stream().distinct().toList(), config,
                 NekoJSPaths.fromGameDir(temp), "typescript", temp.resolve("typescript"), edited);
@@ -335,7 +343,7 @@ class ProbeCompleteCaptureViewTest {
         var files = backend.render(context);
         if (Files.exists(output)) {
             try (var entries = Files.walk(output)) {
-                for (Path entry : entries.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(entry);
+                for (Path entry : entries.sorted(Comparator.reverseOrder()).toList()) Files.delete(entry);
             }
         }
         for (var file : files.entrySet()) {

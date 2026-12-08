@@ -4,6 +4,8 @@ package com.tkisor.nekojs.wrapper.registry.gen;
 import java.util.function.Supplier;
 
 import net.minecraft.resources.Identifier;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.ResourceKey;
 
 /**
  * Base class for builders of registry objects. A setter is the single write path:
@@ -68,7 +70,7 @@ public abstract class RegistryObjectBuilder<T> implements Supplier<T> {
          * is delivered during the target registry's <b>own</b> platform pass and the target registry
          * may not exist yet while entries are being collected.
          */
-        void additional(net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> registry,
+        void additional(ResourceKey<? extends Registry<?>> registry,
                 Identifier id, Supplier<?> supplier);
     }
 }

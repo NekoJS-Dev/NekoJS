@@ -40,6 +40,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.stream.Collectors;
+import com.tkisor.nekojs.wrapper.nbt.CompoundTagBuilderJS;
+import java.util.ArrayList;
+import java.util.function.Function;
 
 public final class CoreManagedApiBootstrap {
     public static final ApiSymbolId ID_GLOBAL = ApiSymbolId.parse("global:ID");
@@ -176,7 +179,7 @@ public final class CoreManagedApiBootstrap {
                 text.color((TextValue) receiver, (String) args.getFirst()));
         // 16 KubeJS-style colour shortcuts: no arguments, each delegates to the matching named colour
         // method on the facade
-        var colorMethods = new java.util.LinkedHashMap<String, java.util.function.Function<TextValue, TextValue>>();
+        var colorMethods = new LinkedHashMap<String, Function<TextValue, TextValue>>();
         colorMethods.put("black", t -> text.black(t));
         colorMethods.put("darkBlue", t -> text.darkBlue(t));
         colorMethods.put("darkGreen", t -> text.darkGreen(t));
@@ -226,7 +229,7 @@ public final class CoreManagedApiBootstrap {
 
         register(contributions, symbols, "global:NBT", (receiver, args) -> nbt);
         register(contributions, symbols, "member:NBT.compound", (receiver, args) ->
-                new com.tkisor.nekojs.wrapper.nbt.CompoundTagBuilderJS());
+                new CompoundTagBuilderJS());
         register(contributions, symbols, "member:NBT.of", (receiver, args) -> nbt.of((NbtValue) args.getFirst()));
         register(contributions, symbols, "member:NBT.byte", (receiver, args) -> nbt.byteValue((Number) args.getFirst()));
         register(contributions, symbols, "member:NBT.short", (receiver, args) -> nbt.shortValue((Number) args.getFirst()));
@@ -315,7 +318,7 @@ public final class CoreManagedApiBootstrap {
     /// - Common-side event registration classes via [ContractReflector#reflectEventRegistrationSymbols]
     ///   (`ScriptEventRegistrationEvent`).
     public static List<ApiSymbol> buildContractSymbols() {
-        List<ApiSymbol> symbols = new java.util.ArrayList<>();
+        List<ApiSymbol> symbols = new ArrayList<>();
         // The 7 facades: each yields the global, member and receiver symbols
         symbols.addAll(ContractReflector.extractSymbols("ID", IdFacade.class));
         symbols.addAll(ContractReflector.extractSymbols("Platform", PlatformFacade.class));

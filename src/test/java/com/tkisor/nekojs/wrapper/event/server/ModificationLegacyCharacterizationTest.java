@@ -29,6 +29,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -51,7 +53,7 @@ class ModificationLegacyCharacterizationTest {
     private ModificationDomainOwner owner;
 
     private void requireItemsRegistry() {
-        Assumptions.assumeTrue(com.tkisor.nekojs.testfixture.VanillaRegistryProbe.available(),
+        Assumptions.assumeTrue(VanillaRegistryProbe.available(),
                 "vanilla registries unavailable in this JVM (no FML loader?)");
         owner = new ModificationDomainOwner();
     }
@@ -64,7 +66,7 @@ class ModificationLegacyCharacterizationTest {
     }
 
     /** Collects one plan and runs it through the Adapter's preflight and apply. */
-    private ModificationCandidatePlan collect(java.util.function.Consumer<ItemModificationEventJS> collector) {
+    private ModificationCandidatePlan collect(Consumer<ItemModificationEventJS> collector) {
         ModificationCandidatePlan plan = new ModificationCandidatePlan(owner);
         ItemModificationEventJS event = new ItemModificationEventJS(plan);
         collector.accept(event);

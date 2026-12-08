@@ -14,6 +14,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
 import java.util.Map;
+import java.util.List;
+import org.junit.jupiter.api.Assumptions;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -96,7 +98,7 @@ class ProbeOutputCommitterTest {
 
         // firstIllegalRelativePath is the first check; commitInPlace rejects an illegal path again itself.
         assertEquals("../evil.d.ts",
-                ProbeOutputCommitter.firstIllegalRelativePath(java.util.List.of("ok.d.ts", "../evil.d.ts")));
+                ProbeOutputCommitter.firstIllegalRelativePath(List.of("ok.d.ts", "../evil.d.ts")));
         assertThrows(IOException.class,
                 () -> ProbeOutputCommitter.commitInPlace(out, Map.of("../evil.d.ts", "boom")));
         assertFalse(Files.exists(tmp.resolve("evil.d.ts")));
@@ -105,9 +107,9 @@ class ProbeOutputCommitterTest {
     @Test
     void illegalRelativePathsAreDetected() {
         assertNull(ProbeOutputCommitter.firstIllegalRelativePath(
-                java.util.List.of("a.d.ts", "@package/net/index.d.ts")));
-        assertEquals("", ProbeOutputCommitter.firstIllegalRelativePath(java.util.List.of("")));
-        assertEquals("a/../../b", ProbeOutputCommitter.firstIllegalRelativePath(java.util.List.of("a/../../b")));
+                List.of("a.d.ts", "@package/net/index.d.ts")));
+        assertEquals("", ProbeOutputCommitter.firstIllegalRelativePath(List.of("")));
+        assertEquals("a/../../b", ProbeOutputCommitter.firstIllegalRelativePath(List.of("a/../../b")));
     }
 
     @Test
@@ -173,7 +175,7 @@ class ProbeOutputCommitterTest {
 
     @Test
     void lockedWriteFailsWithActionableMessageAfterRetries(@TempDir Path tmp) throws Exception {
-        org.junit.jupiter.api.Assumptions.assumeTrue(windows(), "mapped-file locking is Windows semantics");
+        Assumptions.assumeTrue(windows(), "mapped-file locking is Windows semantics");
 
         Path out = tmp.resolve("typescript");
         Path locked = out.resolve("locked.d.ts");

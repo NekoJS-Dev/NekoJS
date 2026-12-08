@@ -8,13 +8,15 @@ import com.tkisor.nekojs.api.data.BindingRegistry;
 import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
 import com.tkisor.nekojs.bindings.static_access.VillagerTradesJS;
 import java.util.List;
+import com.tkisor.nekojs.core.plugin.BindingsPoint;
+import com.tkisor.nekojs.core.plugin.TypeDocsPoint;
 
 /**
  * Registers the {@code VillagerTrades} binding for SERVER scripts (runtime villager trade
  * modification). Standalone plugin so NekoJSCorePlugin stays untouched.
  */
 @RegisterNekoJSPlugin
-public class VillagerTradesPlugin implements NekoJSPlugin, com.tkisor.nekojs.core.plugin.BindingsPoint.Contributor, com.tkisor.nekojs.core.plugin.TypeDocsPoint.Contributor {
+public class VillagerTradesPlugin implements NekoJSPlugin, BindingsPoint.Contributor, TypeDocsPoint.Contributor {
 
     @Override
     public void registerBinding(BindingRegistry registry) {

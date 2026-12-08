@@ -237,7 +237,7 @@ public final class ApiValueMarshaller {
             for (long i = 0; i < graalValue.getArraySize(); i++) {
                 values.add(convertValue(graalValue.getArrayElement(i), elementType, symbolIdStr));
             }
-            return java.util.Collections.unmodifiableList(values);
+            return Collections.unmodifiableList(values);
         }
 
         if (paramType.kind() == ApiTypeRef.Kind.SYMBOL && graalValue.isProxyObject()) {

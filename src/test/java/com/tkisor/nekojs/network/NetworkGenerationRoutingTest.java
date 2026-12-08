@@ -34,6 +34,27 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import com.tkisor.nekojs.TestGameDirs;
+import com.tkisor.nekojs.api.JSTypeAdapter;
+import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
+import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
+import com.tkisor.nekojs.api.event.EventGroup;
+import com.tkisor.nekojs.api.event.EventGroupRegistry;
+import com.tkisor.nekojs.api.event.ModuleEventGroup;
+import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
+import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
+import com.tkisor.nekojs.api.surface.ApiRuntimeView;
+import com.tkisor.nekojs.api.surface.ApiSymbolId;
+import com.tkisor.nekojs.api.surface.EnvironmentKey;
+import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
+import com.tkisor.nekojs.core.state.GlobalStateStores;
+import com.tkisor.nekojs.platform.IModInfo;
+import com.tkisor.nekojs.platform.IPlatform;
+import com.tkisor.nekojs.platform.Platform;
+import com.tkisor.nekojs.platform.PlatformCapability;
+import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
+import java.util.Set;
+import net.minecraft.nbt.CompoundTag;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -73,7 +94,7 @@ class NetworkGenerationRoutingTest {
 
         public void cancelContext() throws ReflectiveOperationException {
             var borrowed = Context.getCurrent();
-            var field = com.tkisor.nekojs.script.ScriptManager.class.getDeclaredField("CONTEXT_TO_MANAGER");
+            var field = ScriptManager.class.getDeclaredField("CONTEXT_TO_MANAGER");
             field.setAccessible(true);
             // Only the registered creator wrapper owns the right to cancel its Context.
             for (Object key : ((Map<?, ?>) field.get(null)).keySet()) {
@@ -147,32 +168,32 @@ class NetworkGenerationRoutingTest {
         }
 
         @Override
-        public Map<String, com.tkisor.nekojs.api.event.EventGroup> eventGroups() {
+        public Map<String, EventGroup> eventGroups() {
             // Module subscriptions and lifecycle cleanup share the same source group.
             return Map.of("nekojs:NetworkEvents", NetworkEvents.GROUP);
         }
 
         @Override
-        public List<com.tkisor.nekojs.api.event.ModuleEventGroup> moduleEventGroups() {
-            var registry = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl().scopedTo("nekojs");
+        public List<ModuleEventGroup> moduleEventGroups() {
+            var registry = new EventGroupRegistry.Impl().scopedTo("nekojs");
             registry.register(NetworkEvents.GROUP);
             return registry.moduleGroups();
         }
 
-        @Override public List<com.tkisor.nekojs.api.JSTypeAdapter<?>> adapters() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry> typeDocs() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
+        @Override public List<JSTypeAdapter<?>> adapters() { return List.of(); }
+        @Override public List<TypeDocCatalogEntry> typeDocs() { return List.of(); }
+        @Override public List<ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
         @Override public Map<String, String> nodeModules() { return Map.of(); }
-        @Override public Map<String, com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
-        @Override public void beforeRecipeLoading(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
-        @Override public void afterRecipes(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
+        @Override public Map<String, RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
+        @Override public void beforeRecipeLoading(RecipeLifecycleContext context) {}
+        @Override public void afterRecipes(RecipeLifecycleContext context) {}
         @Override public void fireInit() {}
         @Override public void fireInitStartup() {}
         @Override public void fireAfterInit() {}
         @Override public void fireBeforeScriptsLoaded(ScriptType type) {}
         @Override public void fireAfterScriptsLoaded(ScriptType type) {}
-        @Override public com.tkisor.nekojs.api.surface.ApiRuntimeView apiRuntime(com.tkisor.nekojs.api.surface.EnvironmentKey environment) { return null; }
-        @Override public Object managedApiImplementation(com.tkisor.nekojs.api.surface.ApiSymbolId globalId) { return null; }
+        @Override public ApiRuntimeView apiRuntime(EnvironmentKey environment) { return null; }
+        @Override public Object managedApiImplementation(ApiSymbolId globalId) { return null; }
     }
 
     // ---- Wiring ----
@@ -183,7 +204,7 @@ class NetworkGenerationRoutingTest {
         // reference common test fixtures). Skipped when already initialized so other test classes
         // in the same JVM are not disturbed.
         try {
-            Field instance = com.tkisor.nekojs.platform.Platform.class.getDeclaredField("INSTANCE");
+            Field instance = Platform.class.getDeclaredField("INSTANCE");
             instance.setAccessible(true);
             if (instance.get(null) == null) {
                 // gameDir is unique per test JVM (see TestGameDirs): a fixed-name tmp dir shared by parallel
@@ -192,16 +213,16 @@ class NetworkGenerationRoutingTest {
                 // attach to a directory an earlier test class in the same JVM already initialized.
                 String dirId = "nekojs-nettest-" + Integer.toHexString(
                         Path.of("").toAbsolutePath().toRealPath().hashCode());
-                Path gameDir = com.tkisor.nekojs.TestGameDirs.unique(dirId);
+                Path gameDir = TestGameDirs.unique(dirId);
                 gameDir.toFile().mkdirs();
-                com.tkisor.nekojs.platform.Platform.init(new com.tkisor.nekojs.platform.IPlatform() {
+                Platform.init(new IPlatform() {
                     @Override public boolean isClient() { return false; }
                     @Override public boolean isDevelopment() { return true; }
                     @Override public String getMcVersion() { return "0.0.0"; }
                     @Override public Path getGameDir() { return gameDir; }
-                    @Override public Map<String, com.tkisor.nekojs.platform.IModInfo> getMods() { return Map.of(); }
-                    @Override public com.tkisor.nekojs.platform.IModInfo getInfo(String modID) { return null; }
-                    @Override public java.util.Set<com.tkisor.nekojs.platform.PlatformCapability> capabilities() { return java.util.Set.of(); }
+                    @Override public Map<String, IModInfo> getMods() { return Map.of(); }
+                    @Override public IModInfo getInfo(String modID) { return null; }
+                    @Override public Set<PlatformCapability> capabilities() { return Set.of(); }
                     @Override public String getLoaderId() { return "test"; }
                     @Override public String getLoaderVersion() { return "0"; }
                 });
@@ -266,18 +287,18 @@ class NetworkGenerationRoutingTest {
             DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
             NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
             ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-            com.tkisor.nekojs.core.module.NekoModulePipelineCache cache =
-                    com.tkisor.nekojs.testfixture.NekoModuleTestFixtures.newCache(paths,
+            NekoModulePipelineCache cache =
+                    NekoModuleTestFixtures.newCache(paths,
                             compilers, config);
             NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths,
                     compilers, pluginRuntime, cache);
             ScriptEnvironmentFactory environmentFactory =
                     new ScriptEnvironmentFactory(bridge, pluginRuntime, sandboxFactory,
-                            new com.tkisor.nekojs.core.state.GlobalStateStores());
+                            new GlobalStateStores());
             this.manager = new ScriptManager(scriptType, bridge, pluginRuntime,
                     newPropertyRegistry(), tracker, paths, config, environmentFactory, List.of(), cache);
             this.trigger.bind(() -> NetworkMessageHandler.postServerEvent(
-                    new NekoScriptPayload("ch", new net.minecraft.nbt.CompoundTag()), null));
+                    new NekoScriptPayload("ch", new CompoundTag()), null));
         }
 
         void writeScript(String fileName, String source) throws Exception {
@@ -295,12 +316,12 @@ class NetworkGenerationRoutingTest {
 
         void postServerPacket() {
             NetworkMessageHandler.postServerEvent(
-                    new NekoScriptPayload("ch", new net.minecraft.nbt.CompoundTag()), null);
+                    new NekoScriptPayload("ch", new CompoundTag()), null);
         }
 
         void postClientPacket() {
             NetworkMessageHandler.postClientEvent(
-                    new NekoScriptPayload("ch", new net.minecraft.nbt.CompoundTag()));
+                    new NekoScriptPayload("ch", new CompoundTag()));
         }
 
         @Override
@@ -344,7 +365,7 @@ class NetworkGenerationRoutingTest {
             // A packet on an illegal or unknown channel keeps the "no listener, drop it" behavior: nothing
             // throws, so the caller (the platform main thread) stays up.
             assertDoesNotThrow(() -> NetworkMessageHandler.postServerEvent(
-                    new NekoScriptPayload("unknown_channel", new net.minecraft.nbt.CompoundTag()), null));
+                    new NekoScriptPayload("unknown_channel", new CompoundTag()), null));
             assertEquals(0, harness.recorder.hitsOf("v1-other"));
         }
     }

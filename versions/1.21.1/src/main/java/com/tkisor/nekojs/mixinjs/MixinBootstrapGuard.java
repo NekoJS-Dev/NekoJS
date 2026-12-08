@@ -1,11 +1,13 @@
 package com.tkisor.nekojs.mixinjs;
 
 import net.neoforged.fml.loading.FMLLoader;
+import com.tkisor.nekojs.core.config.SandboxConfigLoader;
+import net.neoforged.fml.loading.FMLPaths;
 
 /** Early metadata-only gate for the legacy loader. */
 public final class MixinBootstrapGuard {
-    private static final boolean ENABLED = com.tkisor.nekojs.core.config.SandboxConfigLoader
-            .readMixinJsEnabled(net.neoforged.fml.loading.FMLPaths.GAMEDIR.get());
+    private static final boolean ENABLED = SandboxConfigLoader
+            .readMixinJsEnabled(FMLPaths.GAMEDIR.get());
 
     private MixinBootstrapGuard() {}
 

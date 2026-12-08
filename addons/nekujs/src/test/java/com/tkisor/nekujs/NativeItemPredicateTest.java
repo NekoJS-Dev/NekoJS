@@ -19,12 +19,16 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import graal.graalvm.polyglot.PolyglotException;
+import java.util.Set;
+import java.util.stream.Collectors;
+import net.neoforged.fml.loading.LoadingModList;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NativeItemPredicateTest {
     @BeforeAll
     static void bootstrap() {
-        net.neoforged.fml.loading.LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
+        LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
     }
@@ -51,7 +55,7 @@ class NativeItemPredicateTest {
             assertTrue(predicate.test(new ItemStack(Items.IRON_INGOT)));
             assertTrue(predicate.test(new ItemStack(Items.GOLD_INGOT)));
             assertFalse(predicate.test(new ItemStack(Items.DIAMOND)));
-            assertEquals(java.util.Set.of(Items.IRON_INGOT, Items.GOLD_INGOT), predicate.kjs$getItemStream().collect(java.util.stream.Collectors.toSet()));
+            assertEquals(Set.of(Items.IRON_INGOT, Items.GOLD_INGOT), predicate.kjs$getItemStream().collect(Collectors.toSet()));
             assertTrue(adapter.test(context.asValue(predicate)));
             assertSame(predicate, adapter.apply(context.asValue(predicate)));
             assertTrue(adapter.test(null));
@@ -82,7 +86,7 @@ class NativeItemPredicateTest {
                 assertFalse(callable.test(new ItemStack(Items.IRON_INGOT)));
                 assertEquals(List.of(Items.GOLD_INGOT), callable.kjs$getItemStream().toList());
                 ItemPredicate throwing = context.eval("js", "stack => { throw new Error('predicate failure'); }").as(ItemPredicate.class);
-                assertThrows(graal.graalvm.polyglot.PolyglotException.class, () -> throwing.test(new ItemStack(Items.DIAMOND)));
+                assertThrows(PolyglotException.class, () -> throwing.test(new ItemStack(Items.DIAMOND)));
             } finally {
                 context.leave();
                 ScriptContextRegistry.unbind(context);

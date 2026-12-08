@@ -24,6 +24,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
+import com.tkisor.nekojs.NekoJS;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
+import java.util.HashMap;
 
 /**
  * Default {@link ErrorTracker} implementation: it keeps script error state in instance fields.
@@ -182,7 +185,7 @@ public final class DefaultErrorTracker implements ErrorTracker {
 
     /** Save one script type's errors before candidate execution can replace same-id entries. */
     public Map<ScriptId, ScriptError> snapshotType(ScriptType type) {
-        Map<ScriptId, ScriptError> snapshot = new java.util.HashMap<>();
+        Map<ScriptId, ScriptError> snapshot = new HashMap<>();
         errors.forEach((id, error) -> {
             if (error.getScriptType() == type) {
                 snapshot.put(id, error);
@@ -291,7 +294,7 @@ public final class DefaultErrorTracker implements ErrorTracker {
             // High-frequency repeated errors are throttled by milestone: a new error is always
             // recorded, and from then on it is recorded only when the count crosses 1→2, 4→5, 24→25,
             // …, 99→100, 199→200, so a 20Hz tick callback cannot flood the log.
-            com.tkisor.nekojs.script.ScriptTypeEnv.logger(currentType).error("Script {} callback exception:\n{}", kind, detail);
+            ScriptTypeEnv.logger(currentType).error("Script {} callback exception:\n{}", kind, detail);
         }
     }
 
@@ -464,7 +467,7 @@ public final class DefaultErrorTracker implements ErrorTracker {
             }
         } catch (Exception ignored) {
             // file read error → return approximate mapped line
-            com.tkisor.nekojs.NekoJS.LOGGER.debug("DefaultErrorTracker: failed to read source file for real code line lookup: " + pathStr, ignored);
+            NekoJS.LOGGER.debug("DefaultErrorTracker: failed to read source file for real code line lookup: " + pathStr, ignored);
         }
         return mappedLine;
     }

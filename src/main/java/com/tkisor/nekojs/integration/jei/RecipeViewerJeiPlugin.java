@@ -39,6 +39,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
 
 /**
  * JEI integration plugin: posts the {@link RecipeViewerEvents} script events when the JEI
@@ -470,7 +471,7 @@ public class RecipeViewerJeiPlugin implements IModPlugin {
         if (entry instanceof String id) {
             return ItemStackAdapter.stringToItemStack(id);
         }
-        com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.CLIENT).warn("Unsupported item entry type: {}", entry.getClass().getName());
+        ScriptTypeEnv.logger(ScriptType.CLIENT).warn("Unsupported item entry type: {}", entry.getClass().getName());
         return null;
     }
 
@@ -485,7 +486,7 @@ public class RecipeViewerJeiPlugin implements IModPlugin {
         if (entry instanceof String id) {
             return FluidResolver.stackFromString(id);
         }
-        com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.CLIENT).warn("Unsupported fluid entry type: {}", entry.getClass().getName());
+        ScriptTypeEnv.logger(ScriptType.CLIENT).warn("Unsupported fluid entry type: {}", entry.getClass().getName());
         return null;
     }
 }

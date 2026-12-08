@@ -52,9 +52,11 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Tag;
 import static org.junit.jupiter.api.Assertions.*;
 
-@org.junit.jupiter.api.Tag("native-recipe-probe")
+@Tag("native-recipe-probe")
 class MinecraftRecipeSchemaScannerTest {
     @BeforeAll
     static void requireVanillaRegistry() {
@@ -62,7 +64,7 @@ class MinecraftRecipeSchemaScannerTest {
         boolean metadata = VanillaRegistryProbe.registryMetadataAvailable();
         String failure = "Vanilla recipe metadata bootstrap failed: " + VanillaRegistryProbe.metadataFailure();
         if (NativeLoadingServicesTestFixture.requiresIsolatedRegistryMetadata()) assertTrue(metadata, failure);
-        else org.junit.jupiter.api.Assumptions.assumeTrue(metadata, failure);
+        else Assumptions.assumeTrue(metadata, failure);
     }
 
     @Test

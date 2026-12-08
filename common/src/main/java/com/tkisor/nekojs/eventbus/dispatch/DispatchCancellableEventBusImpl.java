@@ -9,6 +9,7 @@ import com.tkisor.nekojs.eventbus.CancellableEventBusImpl;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import org.jetbrains.annotations.ApiStatus;
 
 /**
  * Default implementation of {@link DispatchCancellableEventBus}.
@@ -58,14 +59,14 @@ public final class DispatchCancellableEventBusImpl<E, K> extends DispatchEventBu
         super(eventType, dispatchKey, dispatched);
     }
 
-    @org.jetbrains.annotations.ApiStatus.Internal
+    @ApiStatus.Internal
     public boolean postSelected(E event, K key, Set<EventListenerToken<E>> selected) {
         if (mainBus.postSelected(event, selected)) return true;
         var keyedBus = key == null ? null : dispatched.get(key);
         return keyedBus != null && keyedBus.postSelected(event, selected);
     }
 
-    @org.jetbrains.annotations.ApiStatus.Internal
+    @ApiStatus.Internal
     public void postIgnoringCancellation(E event, K key) {
         mainBus.postWithCancellationFrom(event, Set.of());
         var keyedBus = key == null ? null : dispatched.get(key);

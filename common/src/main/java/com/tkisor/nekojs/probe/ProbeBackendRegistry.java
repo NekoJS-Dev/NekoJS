@@ -8,6 +8,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.Collections;
+import java.util.TreeSet;
 
 /**
  * Registry of probe backends, keyed by {@code (languageId, name)}.
@@ -38,7 +40,7 @@ public final class ProbeBackendRegistry {
      * replaces the old singleton with the new registry instead of throwing, because reload can re-enter.
      */
     public static synchronized void setInstance(ProbeBackendRegistry registry) {
-        INSTANCE = java.util.Objects.requireNonNull(registry, "registry");
+        INSTANCE = Objects.requireNonNull(registry, "registry");
     }
 
     private final Map<String, Map<String, ProbeBackend>> byLanguage = new LinkedHashMap<>();
@@ -120,7 +122,7 @@ public final class ProbeBackendRegistry {
 
     /** Returns the language ids that have backends, sorted, for command completion. */
     public synchronized Set<String> languages() {
-        return java.util.Collections.unmodifiableSet(new java.util.TreeSet<>(byLanguage.keySet()));
+        return Collections.unmodifiableSet(new TreeSet<>(byLanguage.keySet()));
     }
 
     /** Returns every backend in language registration order, for cross-language walks such as

@@ -9,6 +9,7 @@ import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import com.tkisor.nekojs.core.pack.ScriptPackScope;
 
 /**
  * Server side of pack distribution, independent of the platform. {@link #collectSyncPacks()}
@@ -53,8 +54,8 @@ public final class PackSyncServer {
     public static List<SyncedPack> collectSyncPacks() {
         List<SyncedPack> out = new ArrayList<>();
         for (ScriptPack pack : ScriptPackRegistry.get().enabledPacks()) {
-            if (pack.scope() != com.tkisor.nekojs.core.pack.ScriptPackScope.GLOBAL
-                    && pack.scope() != com.tkisor.nekojs.core.pack.ScriptPackScope.WORLD) continue;
+            if (pack.scope() != ScriptPackScope.GLOBAL
+                    && pack.scope() != ScriptPackScope.WORLD) continue;
             if (!pack.manifest().clientSync()) continue;
             try {
                 byte[] manifestBytes = PackHasher.readManifestBytes(pack.root());

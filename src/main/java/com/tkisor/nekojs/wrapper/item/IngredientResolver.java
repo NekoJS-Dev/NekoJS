@@ -37,6 +37,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 public final class IngredientResolver {
     private IngredientResolver() {}
@@ -285,7 +286,7 @@ public final class IngredientResolver {
     /** Intersection of the match sets of two ingredients (a snapshot; the neoforge side uses IntersectionIngredient, see intersection). */
     @SuppressWarnings("deprecation")
     private static Ingredient intersectItems(Ingredient a, Ingredient b) {
-        var set = b.items().map(Holder::value).collect(java.util.stream.Collectors.toSet());
+        var set = b.items().map(Holder::value).collect(Collectors.toSet());
         return Ingredient.of(a.items().map(Holder::value).filter(set::contains).toArray(Item[]::new));
     }
 

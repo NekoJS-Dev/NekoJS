@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.core.NekoJSBasePluginManager;
 import com.tkisor.nekojs.api.data.AttachedData;
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
 
 /**
  * Platform mixins call this helper on the first access to {@code host.data}. It walks every
@@ -22,7 +23,7 @@ public final class AttachedDataHooks {
             try {
                 plugin.attachServerData(data);
             } catch (Exception e) {
-                com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.SERVER).error("attachServerData hook failed for " + plugin.getClass().getName(), e);
+                ScriptTypeEnv.logger(ScriptType.SERVER).error("attachServerData hook failed for " + plugin.getClass().getName(), e);
             }
         }
     }
@@ -32,7 +33,7 @@ public final class AttachedDataHooks {
             try {
                 plugin.attachLevelData(data);
             } catch (Exception e) {
-                com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.SERVER).error("attachLevelData hook failed for " + plugin.getClass().getName(), e);
+                ScriptTypeEnv.logger(ScriptType.SERVER).error("attachLevelData hook failed for " + plugin.getClass().getName(), e);
             }
         }
     }
@@ -42,7 +43,7 @@ public final class AttachedDataHooks {
             try {
                 plugin.attachPlayerData(data);
             } catch (Exception e) {
-                com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.SERVER).error("attachPlayerData hook failed for " + plugin.getClass().getName(), e);
+                ScriptTypeEnv.logger(ScriptType.SERVER).error("attachPlayerData hook failed for " + plugin.getClass().getName(), e);
             }
         }
     }

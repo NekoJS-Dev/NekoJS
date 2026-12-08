@@ -17,6 +17,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import com.google.gson.Gson;
+import graal.graalvm.polyglot.PolyglotException;
+import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -197,7 +200,7 @@ class TypeScriptStaticShadowingTest {
         var context = new ProbeContext.Of(snapshot, roots, config, NekoJSPaths.fromGameDir(output),
                 "typescript", output, declarations);
         var files = backend.render(context);
-        List<String> modules = new java.util.ArrayList<>();
+        List<String> modules = new ArrayList<>();
         for (var entry : files.entrySet()) {
             if (!entry.getKey().startsWith("@package/") || !entry.getValue().contains("declare module ")) continue;
             Path path = output.resolve(entry.getKey());
@@ -207,7 +210,7 @@ class TypeScriptStaticShadowingTest {
         }
         modules.sort(String::compareTo);
         modules.add("exercise.ts");
-        Files.writeString(output.resolve("tsconfig.json"), new com.google.gson.Gson().toJson(Map.of(
+        Files.writeString(output.resolve("tsconfig.json"), new Gson().toJson(Map.of(
                 "compilerOptions", Map.of("strict", true, "noEmit", true, "skipLibCheck", false,
                         "target", "ES2022", "module", "ESNext", "moduleResolution", "Bundler", "types", List.of(),
                         "baseUrl", ".", "paths", Map.of("java:*", List.of("./@package/*"))),
@@ -275,7 +278,7 @@ class TypeScriptStaticShadowingTest {
             assertFalse(context.eval("js", "Leaf.choose(false)").asBoolean());
             assertEquals(7, context.eval("js", "Leaf.choose(7)").asInt());
             assertEquals("value", context.eval("js", "Leaf.choose('value')").asString());
-            assertThrows(graal.graalvm.polyglot.PolyglotException.class,
+            assertThrows(PolyglotException.class,
                     () -> context.eval("js", "new (Java.type('" + PrivateChild.class.getName() + "'))()"));
         }
     }

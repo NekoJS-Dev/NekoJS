@@ -6,6 +6,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
+import com.tkisor.nekojs.client.ItemStackClientRegistries;
 
 /** Resolves live registries per call so world changes cannot retain old holders. */
 final class ItemStackStringRegistries {
@@ -15,7 +16,7 @@ final class ItemStackStringRegistries {
         var server = ServerLifecycleHooks.getCurrentServer();
         if (server != null) return server.registryAccess();
         if (Platform.isClient()) {
-            var client = com.tkisor.nekojs.client.ItemStackClientRegistries.current();
+            var client = ItemStackClientRegistries.current();
             if (client != null) return client;
         }
         return RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);

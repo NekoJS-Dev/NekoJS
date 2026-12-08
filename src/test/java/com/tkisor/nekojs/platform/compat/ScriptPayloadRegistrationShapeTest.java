@@ -24,6 +24,12 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import com.tkisor.nekojs.api.event.DispatchEventBus;
+import com.tkisor.nekojs.api.event.EventListenerToken;
+import java.util.function.Supplier;
+import net.minecraft.server.network.ConfigurationTask;
+import net.minecraft.world.entity.player.Player;
+import net.neoforged.neoforge.common.extensions.ICommonPacketListener;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -74,12 +80,12 @@ class ScriptPayloadRegistrationShapeTest {
         int enqueueWorkCalls;
 
         @Override
-        public net.neoforged.neoforge.common.extensions.ICommonPacketListener listener() {
+        public ICommonPacketListener listener() {
             throw new UnsupportedOperationException("not used by the script payload handler");
         }
 
         @Override
-        public net.minecraft.world.entity.player.Player player() {
+        public Player player() {
             return null;
         }
 
@@ -91,7 +97,7 @@ class ScriptPayloadRegistrationShapeTest {
         }
 
         @Override
-        public <T> CompletableFuture<T> enqueueWork(java.util.function.Supplier<T> work) {
+        public <T> CompletableFuture<T> enqueueWork(Supplier<T> work) {
             return CompletableFuture.completedFuture(work.get());
         }
 
@@ -106,13 +112,13 @@ class ScriptPayloadRegistrationShapeTest {
         }
 
         @Override
-        public void finishCurrentTask(net.minecraft.server.network.ConfigurationTask.Type type) {
+        public void finishCurrentTask(ConfigurationTask.Type type) {
             throw new UnsupportedOperationException("not used by the script payload handler");
         }
     }
 
-    private com.tkisor.nekojs.api.event.DispatchEventBus<NetworkDataEventJS, String> serverBus;
-    private final List<com.tkisor.nekojs.api.event.EventListenerToken<NetworkDataEventJS>> tokens =
+    private DispatchEventBus<NetworkDataEventJS, String> serverBus;
+    private final List<EventListenerToken<NetworkDataEventJS>> tokens =
             new CopyOnWriteArrayList<>();
 
     @AfterEach
@@ -125,7 +131,7 @@ class ScriptPayloadRegistrationShapeTest {
 
     @SuppressWarnings("unchecked")
     private void listenOnServerBus(String channel, Runnable onEvent) {
-        serverBus = (com.tkisor.nekojs.api.event.DispatchEventBus<NetworkDataEventJS, String>) NetworkEvents.SERVER.bus();
+        serverBus = (DispatchEventBus<NetworkDataEventJS, String>) NetworkEvents.SERVER.bus();
         tokens.add(serverBus.listen(channel, event -> onEvent.run()));
     }
 

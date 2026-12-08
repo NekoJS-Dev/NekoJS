@@ -31,6 +31,8 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.world.damagesource.DamageSource;
+import sun.misc.Unsafe;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -237,15 +239,15 @@ class FabricPDataPersistenceTest {
         @Override public Level level() { return fixtureLevel; }
         @Override public CompoundTag neko$getPDataRoot() { return persistence.neko$getPDataRoot(); }
         @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {}
-        @Override public boolean hurtServer(ServerLevel level, net.minecraft.world.damagesource.DamageSource source, float amount) { return false; }
+        @Override public boolean hurtServer(ServerLevel level, DamageSource source, float amount) { return false; }
         @Override protected void readAdditionalSaveData(ValueInput input) {}
         @Override protected void addAdditionalSaveData(ValueOutput output) {}
     }
 
     @SuppressWarnings("removal")
     private static <T> T allocate(Class<T> type) throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        Field field = Unsafe.class.getDeclaredField("theUnsafe");
         field.setAccessible(true);
-        return type.cast(((sun.misc.Unsafe) field.get(null)).allocateInstance(type));
+        return type.cast(((Unsafe) field.get(null)).allocateInstance(type));
     }
 }

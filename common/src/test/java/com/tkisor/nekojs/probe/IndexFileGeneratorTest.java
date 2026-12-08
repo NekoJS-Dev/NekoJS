@@ -15,6 +15,12 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Set;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.DayOfWeek;
+import java.util.concurrent.Executor;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -27,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class IndexFileGeneratorTest {
 
     public static class ExecutorUser {
-        public void schedule(java.util.concurrent.Executor executor) {}
+        public void schedule(Executor executor) {}
     }
 
     public static class ScalarUser {
@@ -45,13 +51,13 @@ class IndexFileGeneratorTest {
     }
 
     @Test
-    void contextualCallbackArgumentsImportTheirHostTypes() throws java.io.IOException {
+    void contextualCallbackArgumentsImportTheirHostTypes() throws IOException {
         TypeAliasRegistry registry = new TypeAliasRegistry();
         IndexFileGenerator gen = generator(registry);
         Set<String> classes = Set.of(ExecutorUser.class.getName(),
-                java.util.concurrent.Executor.class.getName(), Runnable.class.getName());
+                Executor.class.getName(), Runnable.class.getName());
         gen.prepareFunctionalInterfaceAliases(classes, Set.of());
-        for (Class<?> type : List.of(ExecutorUser.class, java.util.concurrent.Executor.class, Runnable.class)) {
+        for (Class<?> type : List.of(ExecutorUser.class, Executor.class, Runnable.class)) {
             gen.predeclareClass(type.getName(), new TypeReflector().reflect(type), Set.of());
         }
         String output = gen.generate(ExecutorUser.class.getPackageName(),
@@ -61,13 +67,13 @@ class IndexFileGeneratorTest {
         assertTrue(output.contains("import { $Runnable"), output);
         String capture = System.getenv("NEKO_SAM_MODULE_CAPTURE");
         if (capture != null) {
-            for (Class<?> type : List.of(ExecutorUser.class, java.util.concurrent.Executor.class, Runnable.class)) {
+            for (Class<?> type : List.of(ExecutorUser.class, Executor.class, Runnable.class)) {
                 String packageName = type.getPackageName();
                 String className = type.getName().substring(packageName.length() + 1);
-                java.nio.file.Path path = java.nio.file.Path.of(capture, "@package",
+                Path path = Path.of(capture, "@package",
                         packageName.replace('.', '/'), "index.d.ts");
-                java.nio.file.Files.createDirectories(path.getParent());
-                java.nio.file.Files.writeString(path,
+                Files.createDirectories(path.getParent());
+                Files.writeString(path,
                         gen.generate(packageName, List.of(className), List.of(), classes));
             }
         }
@@ -158,10 +164,10 @@ class IndexFileGeneratorTest {
         assertFalse(registry.hasAlias("java.util.ArrayList"));
 
         // Alias use: only input (parameter) positions widen; return values keep the full type through the renderer
-        assertEquals("$DayOfWeek_", com.tkisor.nekojs.probe.ir.TypeScriptClassRenderer.renderTypeRef(
-                com.tkisor.nekojs.probe.ir.TypeReflector.toRef(java.time.DayOfWeek.class), registry, true));
-        assertEquals("$DayOfWeek", com.tkisor.nekojs.probe.ir.TypeScriptClassRenderer.renderTypeRef(
-                com.tkisor.nekojs.probe.ir.TypeReflector.toRef(java.time.DayOfWeek.class), registry, false));
+        assertEquals("$DayOfWeek_", TypeScriptClassRenderer.renderTypeRef(
+                TypeReflector.toRef(DayOfWeek.class), registry, true));
+        assertEquals("$DayOfWeek", TypeScriptClassRenderer.renderTypeRef(
+                TypeReflector.toRef(DayOfWeek.class), registry, false));
 
         // An explicitly registered alias wins over the lazy enum alias (both come out of the same registry)
         registry.registerClassAlias("java.time.DayOfWeek", "string");
@@ -172,7 +178,7 @@ class IndexFileGeneratorTest {
     void functionalAliasRetainsHostInterfaceType() {
         TypeAliasRegistry registry = new TypeAliasRegistry();
         IndexFileGenerator gen = generator(registry);
-        TypeDecl function = new TypeReflector().reflect(java.util.function.Function.class);
+        TypeDecl function = new TypeReflector().reflect(Function.class);
         gen.prepareFunctionalInterfaceAliases(Set.of(function.fqn), Set.of());
         gen.predeclareClass(function.fqn, function, Set.of());
 

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -94,7 +95,7 @@ class QueryToolContractClassificationTest {
     @Test
     void entitySelectorsFactoryAndQueryMembersExistAtRuntime() throws Exception {
         // Factory side.
-        assertNotNull(EntitySelectorsJS.class.getMethod("create", java.util.function.Consumer.class));
+        assertNotNull(EntitySelectorsJS.class.getMethod("create", Consumer.class));
         assertNotNull(EntitySelectorsJS.class.getMethod("builder"));
         for (String preset : List.of("allPlayers", "allEntities", "nearestPlayer",
                 "nearestEntity", "randomPlayer", "randomEntity")) {

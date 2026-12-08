@@ -32,6 +32,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
+import com.tkisor.nekojs.eventbus.EventBusBase;
+import graal.graalvm.polyglot.PolyglotException;
+import org.jetbrains.annotations.ApiStatus;
 
 /**
  * JavaScript event bus handle that wraps {@link EventBus} and implements {@link ProxyExecutable}.
@@ -145,10 +148,10 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         }
         if (bus instanceof DispatchEventBusImpl<?, ?> dispatch) return !dispatch.isEmpty();
         if (bus instanceof DispatchCancellableEventBusImpl<?, ?> dispatch) return !dispatch.isEmpty();
-        return bus instanceof com.tkisor.nekojs.eventbus.EventBusBase<?, ?> base && !base.isEmpty();
+        return bus instanceof EventBusBase<?, ?> base && !base.isEmpty();
     }
 
-    @org.jetbrains.annotations.ApiStatus.Internal
+    @ApiStatus.Internal
     public final boolean hasStableModuleListeners(ScriptType type) {
         var listeners = tokensByType.get(type);
         if (listeners == null) return false;
@@ -159,7 +162,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         return false;
     }
 
-    @org.jetbrains.annotations.ApiStatus.Internal
+    @ApiStatus.Internal
     public final void postStableModuleNotification(EVENT event, ScriptType type) {
         if (!(bus instanceof EventBusImpl<EVENT> simple)) {
             throw new IllegalStateException("[NEKO-4057] Stable notification selection requires a non-cancellable, non-dispatch bus");
@@ -172,7 +175,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         });
     }
 
-    @org.jetbrains.annotations.ApiStatus.Internal
+    @ApiStatus.Internal
     @SuppressWarnings("unchecked")
     public final void postStableModuleNotification(EVENT event, KEY key, ScriptType type) {
         if (!(bus instanceof DispatchEventBusImpl<?, ?>)) {
@@ -187,7 +190,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         });
     }
 
-    @org.jetbrains.annotations.ApiStatus.Internal
+    @ApiStatus.Internal
     public final boolean postStableModuleCancellable(EVENT event, ScriptType type) {
         if (!(bus instanceof CancellableEventBusImpl<EVENT> cancellable)) {
             throw new IllegalStateException("[NEKO-4057] Stable cancellation selection requires a non-dispatch cancellable bus");
@@ -196,7 +199,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         return !selected.isEmpty() && postSelected(() -> cancellable.postSelected(event, selected));
     }
 
-    @org.jetbrains.annotations.ApiStatus.Internal
+    @ApiStatus.Internal
     @SuppressWarnings("unchecked")
     public final boolean postStableModuleCancellable(EVENT event, KEY key, ScriptType type) {
         if (!(bus instanceof DispatchCancellableEventBusImpl<?, ?>)) {
@@ -207,7 +210,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         return !selected.isEmpty() && postSelected(() -> cancellable.postSelected(event, key, selected));
     }
 
-    @org.jetbrains.annotations.ApiStatus.Internal
+    @ApiStatus.Internal
     public final boolean postWithStableModuleCancellation(EVENT event, ScriptType type) {
         if (!(bus instanceof CancellableEventBusImpl<EVENT> cancellable)) {
             throw new IllegalStateException("[NEKO-4057] Stable cancellation requires a non-dispatch cancellable bus");
@@ -216,7 +219,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         return postSelected(() -> cancellable.postWithCancellationFrom(event, cancellers));
     }
 
-    @org.jetbrains.annotations.ApiStatus.Internal
+    @ApiStatus.Internal
     @SuppressWarnings("unchecked")
     public final void postIgnoringCancellation(EVENT event, KEY key) {
         if (!(bus instanceof DispatchCancellableEventBusImpl<?, ?>)) {
@@ -478,7 +481,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         return executeFiltered(args, filter, false);
     }
 
-    @org.jetbrains.annotations.ApiStatus.Internal
+    @ApiStatus.Internal
     public final Object executeStableModule(Value[] args, @Nullable Predicate<Object> filter) {
         return executeFiltered(args, filter, true);
     }
@@ -658,7 +661,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
 
     /** Select old activation owners rather than a source name reused by a newer activation. */
     public PendingCommit preparePendingListeners(ScriptType type, List<PendingListener> pending,
-            java.util.function.Predicate<Context> replaced) {
+            Predicate<Context> replaced) {
         if (type == null) return null;
         List<ScriptEventListenerToken<EVENT>> old = tokensByType.get(type) == null
                 ? List.of() : tokensByType.get(type).stream().filter(token -> replaced.test(token.context())).toList();
@@ -689,7 +692,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
     }
 
     /** Counts active listeners retained by an owner-selective replacement. */
-    protected final long retainedListenerCount(ScriptType type, java.util.function.Predicate<Context> replaced) {
+    protected final long retainedListenerCount(ScriptType type, Predicate<Context> replaced) {
         var tokens = tokensByType.get(type);
         return tokens == null ? 0 : tokens.stream().filter(token -> !replaced.test(token.context())).count();
     }
@@ -840,7 +843,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
 
     private void propagateCollectionFailure(Throwable failure) {
         Throwable hostFailure = failure;
-        if (failure instanceof graal.graalvm.polyglot.PolyglotException polyglotFailure
+        if (failure instanceof PolyglotException polyglotFailure
                 && polyglotFailure.isHostException()) {
             hostFailure = polyglotFailure.asHostException();
         }

@@ -14,6 +14,7 @@ import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import graal.graalvm.polyglot.Value;
 
 public record ListRecipeComponent<T>(RecipeComponent<T> component, boolean canWriteSelf, TypeInfo listTypeInfo,
         Codec<List<T>> listCodec, boolean conditional, IntBounds bounds,
@@ -63,7 +64,7 @@ public record ListRecipeComponent<T>(RecipeComponent<T> component, boolean canWr
     public static <T> List<T> wrap0(RecipeScriptContext cx, RecipeComponent<T> component, Object from) {
         from = NativeComponentValues.scalar(from);
         List<T> values = new ArrayList<>();
-        if (from instanceof graal.graalvm.polyglot.Value value && value.hasArrayElements()) {
+        if (from instanceof Value value && value.hasArrayElements()) {
             long length = value.getArraySize();
             for (long i = 0; i < length; i++) values.add(component.wrap(cx, value.getArrayElement(i)));
         } else if (from instanceof Iterable<?> iterable) {

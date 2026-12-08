@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.api.ScriptType;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -74,7 +75,7 @@ class RecipeExecutionFactoryTest {
         assertEquals(Map.of(), schema.fieldFunctions());
         assertEquals(Target.class, schema.executionType());
         var namespace = new RecipeNamespaceCatalogEntry("test", null, List.of("process"), true, List.of(), List.of(), List.of(schema));
-        String declaration = new RecipeEventDeclarationGenerator(new TypeAliasRegistry()).generate(List.of(namespace), com.tkisor.nekojs.api.ScriptType.SERVER);
+        String declaration = new RecipeEventDeclarationGenerator(new TypeAliasRegistry()).generate(List.of(namespace), ScriptType.SERVER);
         assertTrue(declaration.contains("boost("));
         assertTrue(declaration.contains(": number): this;"));
         assertFalse(declaration.contains("count(count:"));

@@ -6,6 +6,7 @@ import com.tkisor.nekojs.api.ScriptType;
 import java.lang.reflect.*;
 import java.util.*;
 import java.util.regex.Pattern;
+import java.util.Collections;
 
 /**
  * Generates TypeScript global binding declarations from BindingCatalogEntry.
@@ -48,7 +49,7 @@ public final class BindingDeclarationGenerator {
             // Sort the symbol names in a package: reflection order is unspecified and output must be the
             // same across JVM runs
             List<String> names = new ArrayList<>(new java.util.LinkedHashSet<>(entry.getValue()));
-            java.util.Collections.sort(names);
+            Collections.sort(names);
             sb.append("import { ").append(String.join(", ", names));
             sb.append(" } from \"").append(importPath).append("\";\n");
         }

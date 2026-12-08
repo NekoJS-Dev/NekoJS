@@ -23,6 +23,10 @@ import net.minecraft.resources.Identifier;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.Arrays;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.minecraft.client.Minecraft;
 
 /**
  * Script-friendly key bindings (Fabric form; the script surface matches the NeoForge version).
@@ -69,7 +73,7 @@ public final class KeyBindEvents {
     /** Called at client init: hooks state polling on END_CLIENT_TICK, the same place as
      * ClientTickEvent.Post in the NeoForge version. */
     public static void register() {
-        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK
+        ClientTickEvents.END_CLIENT_TICK
                 .register(client -> dispatchStateTransitions());
     }
 
@@ -99,13 +103,13 @@ public final class KeyBindEvents {
      */
     private static void installIntoGame(KeyMapping mapping, Identifier id) {
         try {
-            net.minecraft.client.Minecraft minecraft = net.minecraft.client.Minecraft.getInstance();
+            Minecraft minecraft = Minecraft.getInstance();
             if (minecraft == null || minecraft.options == null) {
-                net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping(mapping);
+                KeyMappingHelper.registerKeyMapping(mapping);
                 return;   // stay pending and retry on the next tick (dispatchStateTransitions flushes it along the way)
             }
-            net.minecraft.client.KeyMapping[] current = minecraft.options.keyMappings;
-            net.minecraft.client.KeyMapping[] grown = java.util.Arrays.copyOf(current, current.length + 1);
+            KeyMapping[] current = minecraft.options.keyMappings;
+            KeyMapping[] grown = Arrays.copyOf(current, current.length + 1);
             grown[current.length] = mapping;
             minecraft.options.keyMappings = grown;
         } catch (Throwable t) {

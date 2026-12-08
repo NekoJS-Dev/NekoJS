@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
+import com.tkisor.nekojs.api.event.EventGroupRegistry;
 
 /** Root-persistent definitions published through Neko's event collection Point. */
 public final class EventGroup {
@@ -62,7 +63,7 @@ public final class EventGroup {
     }
 
     /** Collection only: native ScriptManager generations own all callback resources. */
-    public void register(com.tkisor.nekojs.api.event.EventGroupRegistry registry, boolean client) {
+    public void register(EventGroupRegistry registry, boolean client) {
         Objects.requireNonNull(registry, "registry");
         frozen = true;
         var nativeGroup = com.tkisor.nekojs.api.event.EventGroup.of(name);

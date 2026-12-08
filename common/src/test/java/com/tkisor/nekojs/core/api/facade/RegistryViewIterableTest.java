@@ -5,6 +5,7 @@ import com.tkisor.nekojs.api.registry.RegistryQueryService;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -41,7 +42,7 @@ class RegistryViewIterableTest {
     @Test
     void defaultIteratorWalksAllEntryIds() {
         var view = new DefaultRegistryView(STUB, "minecraft:item");
-        var collected = new java.util.ArrayList<String>();
+        var collected = new ArrayList<String>();
         for (String id : view) collected.add(id);
         assertEquals(List.of("minecraft:stone", "minecraft:dirt", "minecraft:sand"), collected);
     }

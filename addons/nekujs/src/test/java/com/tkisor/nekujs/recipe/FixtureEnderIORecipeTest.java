@@ -23,6 +23,15 @@ import java.net.URLClassLoader;
 import java.nio.file.*;
 import java.util.*;
 import java.util.jar.JarFile;
+import com.tkisor.nekojs.api.AdapterInputShape;
+import com.tkisor.nekojs.api.event.EventGroupRegistry;
+import com.tkisor.nekojs.core.api.EventContractReflector;
+import dev.latvian.mods.kubejs.error.KubeRuntimeException;
+import dev.latvian.mods.kubejs.event.EventGroup;
+import dev.latvian.mods.kubejs.plugin.KubeJSPlugin;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Original EnderIO schemas and fluent targets mutate the native event's recipe JSON. */
@@ -43,9 +52,9 @@ class FixtureEnderIORecipeTest {
         assertEquals("test", Platform.getLoaderId());
         assertEquals("0", Platform.getLoaderVersion());
         assertTrue(Platform.getMods().isEmpty());
-        assertTrue(net.neoforged.neoforge.registries.NeoForgeRegistries.FLUID_INGREDIENT_TYPES
+        assertTrue(NeoForgeRegistries.FLUID_INGREDIENT_TYPES
                 .containsKey(ResourceLocation.parse("neoforge:single")));
-        assertTrue(net.neoforged.neoforge.registries.NeoForgeRegistries.FLUID_INGREDIENT_TYPES
+        assertTrue(NeoForgeRegistries.FLUID_INGREDIENT_TYPES
                 .containsKey(ResourceLocation.parse("neoforge:tag")));
     }
 
@@ -58,12 +67,12 @@ class FixtureEnderIORecipeTest {
             var schema = (RecipeSchema) original.getField("SCHEMA").get(null);
             var registries = new RegistryAccessContainer(RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY));
             var storage = new RecipeSchemaStorage(registries);
-            var plugin = (dev.latvian.mods.kubejs.plugin.KubeJSPlugin) Class.forName("com.almostreliable.kubeio.KubePlugin", true, loader).getConstructor().newInstance();
-            var groups = new ArrayList<dev.latvian.mods.kubejs.event.EventGroup>();
+            var plugin = (KubeJSPlugin) Class.forName("com.almostreliable.kubeio.KubePlugin", true, loader).getConstructor().newInstance();
+            var groups = new ArrayList<EventGroup>();
             plugin.registerEvents(groups::add);
-            var nativeEvents = new com.tkisor.nekojs.api.event.EventGroupRegistry.Impl();
+            var nativeEvents = new EventGroupRegistry.Impl();
             groups.forEach(group -> group.register(nativeEvents, false));
-            assertFalse(com.tkisor.nekojs.core.api.EventContractReflector.extractEvents(nativeEvents.view().values()).isEmpty(),
+            assertFalse(EventContractReflector.extractEvents(nativeEvents.view().values()).isEmpty(),
                     "Original public payload signatures must survive the same bootstrap reflection used in game");
             plugin.registerRecipeComponents(storage);
             storage.freezeComponents();
@@ -73,10 +82,10 @@ class FixtureEnderIORecipeTest {
             assertEquals(3, storage.recipeFactories().size());
             var compiled = ProgrammaticRecipeSchemas.compile(storage);
             var definition = compiled.get("enderio:tank");
-            var listShape = (com.tkisor.nekojs.api.AdapterInputShape.ArrayOfValue) compiled.get("enderio:alloy_smelting").fields().get("inputs").valueCodec().inputShape();
-            var elementShape = (com.tkisor.nekojs.api.AdapterInputShape.UnionValue) listShape.element();
-            assertTrue(elementShape.members().stream().anyMatch(shape -> shape instanceof com.tkisor.nekojs.api.AdapterInputShape.HostValue host
-                    && host.cls() == net.minecraft.world.item.ItemStack.class));
+            var listShape = (AdapterInputShape.ArrayOfValue) compiled.get("enderio:alloy_smelting").fields().get("inputs").valueCodec().inputShape();
+            var elementShape = (AdapterInputShape.UnionValue) listShape.element();
+            assertTrue(elementShape.members().stream().anyMatch(shape -> shape instanceof AdapterInputShape.HostValue host
+                    && host.cls() == ItemStack.class));
             var forced = new RecipeSchemaStorage(registries);
             forced.registerSchema(ResourceLocation.parse("test:forced"), new RecipeSchema(
                     Map.of(schema.keys.getFirst(), RecipeOptional.unit(null)), schema.keys));
@@ -105,7 +114,7 @@ class FixtureEnderIORecipeTest {
                 assertThrows(PolyglotException.class, () -> context.eval("js", "tank.mode('fill')"));
                 assertThrows(PolyglotException.class, () -> context.eval("js", "recipes.enderio.tank('minecraft:bucket','minecraft:water_bucket',{type:'neoforge:single',fluid:'minecraft:water',amount:0})"));
                 assertEquals(1, event.count(), "invalid arguments must not publish a recipe");
-                context.getBindings("js").putMember("stone", net.minecraft.world.level.block.Blocks.STONE);
+                context.getBindings("js").putMember("stone", Blocks.STONE);
                 context.eval("js", "recipes.enderio.fire_crafting(['minecraft:coal']).block(stone).id('nekujs:original_fire')");
                 event.prepareRecipesForDecode();
                 var fire = JsonParser.parseString(event.getJson("nekujs:original_fire")).getAsJsonObject();
@@ -113,7 +122,7 @@ class FixtureEnderIORecipeTest {
                 var invalid = new RecipeEventJS(new HashMap<>(), registries.access(), definitions.build());
                 context.getBindings("js").putMember("invalid", invalid);
                 context.eval("js", "invalid.getRecipes().enderio.fire_crafting(['minecraft:coal'])");
-                var failure = assertThrows(dev.latvian.mods.kubejs.error.KubeRuntimeException.class, invalid::prepareRecipesForDecode);
+                var failure = assertThrows(KubeRuntimeException.class, invalid::prepareRecipesForDecode);
                 assertTrue(failure.getMessage().contains("at least one base block or tag"));
             }
         }

@@ -93,7 +93,7 @@ public class FabricCatalogPlatformProvider implements NekoCatalogPlatformProvide
 
     /** Same meaning as the NeoForge version: 26.x uses getTags(); the stream is empty while tags are not
      * loaded, so the probe side falls back to a string. */
-    private static <T> List<String> tagIds(net.minecraft.core.Registry<T> registry) {
+    private static <T> List<String> tagIds(Registry<T> registry) {
         return registry.getTags()
                 .map(named -> named.key().location().toString())
                 .sorted()

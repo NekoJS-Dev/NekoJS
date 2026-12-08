@@ -21,6 +21,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -84,7 +85,7 @@ class ManagedEventCallbackSourceValidatorTest {
                 Map.of("Events", eventsMembers), Set.of());
 
         ScriptType type = ScriptType.SERVER;
-        Path filePath = com.tkisor.nekojs.script.ScriptTypeEnv.scriptsDir(type).resolve("test.js");
+        Path filePath = ScriptTypeEnv.scriptsDir(type).resolve("test.js");
         String source = "Events.onMessage((event) => { event.message })";
 
         assertDoesNotThrow(() -> EventCallbackSourceValidator.validate(filePath, source, view));
@@ -101,7 +102,7 @@ class ManagedEventCallbackSourceValidatorTest {
                 Map.of("Events", eventsMembers), Set.of());
 
         ScriptType type = ScriptType.SERVER;
-        Path filePath = com.tkisor.nekojs.script.ScriptTypeEnv.scriptsDir(type).resolve("test.js");
+        Path filePath = ScriptTypeEnv.scriptsDir(type).resolve("test.js");
         String source = "Events.onMessage((event) => { event.internalHelper })";
 
         assertDoesNotThrow(() -> EventCallbackSourceValidator.validate(filePath, source, view));

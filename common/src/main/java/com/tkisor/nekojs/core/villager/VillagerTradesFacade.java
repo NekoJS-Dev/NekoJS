@@ -1,5 +1,7 @@
 package com.tkisor.nekojs.core.villager;
 
+import graal.graalvm.polyglot.Context;
+
 /// Process-level facade for the `VillagerTrades` query binding.
 ///
 /// The platform assembly creates the domain owner, registers it into `NekoRuntimeRoot`
@@ -42,7 +44,7 @@ public final class VillagerTradesFacade {
      * installed domain state, or answers with an explicit unavailable result when this node has
      * no adapter at all. Never returns a live registry view and never silently succeeds.
      */
-    public static VillagerTradeQuerySurface query(graal.graalvm.polyglot.Context context) {
+    public static VillagerTradeQuerySurface query(Context context) {
         VillagerTradeDomainState installed = state;
         if (installed == null) {
             return VillagerTradeQuerySurface.unavailable(unavailableReason());

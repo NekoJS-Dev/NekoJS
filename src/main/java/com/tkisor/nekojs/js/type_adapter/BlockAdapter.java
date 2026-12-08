@@ -14,6 +14,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import com.tkisor.nekojs.api.data.ValueConversionException;
 
 public class BlockAdapter extends AbstractJSTypeAdapter<Block> {
 
@@ -55,7 +56,7 @@ public class BlockAdapter extends AbstractJSTypeAdapter<Block> {
 
     private Block blockFromId(Identifier id) {
         return BuiltInRegistries.BLOCK.getOptional(id)
-            .orElseThrow(() -> new com.tkisor.nekojs.api.data.ValueConversionException(
+            .orElseThrow(() -> new ValueConversionException(
                 Block.class, "registered block id", id, "block not found: " + id));
     }
 }

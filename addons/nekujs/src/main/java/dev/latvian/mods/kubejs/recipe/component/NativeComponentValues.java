@@ -8,6 +8,7 @@ import graal.graalvm.polyglot.proxy.ProxyArray;
 import graal.graalvm.polyglot.proxy.ProxyObject;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import graal.graalvm.polyglot.Context;
 
 /** Shared bridge from legacy input representations to existing native value converters. */
 public final class NativeComponentValues {
@@ -40,9 +41,9 @@ public final class NativeComponentValues {
         Object structured = structured(input);
         if (structured instanceof ProxyObject || structured instanceof ProxyArray) {
             // Proxy members require the caller's entered context; a context-free Value is only a host wrapper.
-            graal.graalvm.polyglot.Context context;
+            Context context;
             try {
-                context = graal.graalvm.polyglot.Context.getCurrent();
+                context = Context.getCurrent();
             } catch (IllegalStateException failure) {
                 throw new IllegalStateException("[NEKO-5367] Structured recipe conversion requires the caller's active Graal context", failure);
             }

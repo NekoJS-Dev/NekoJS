@@ -39,6 +39,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import com.google.gson.JsonObject;
+import java.io.IOException;
+import net.neoforged.fml.loading.LoadingModList;
+import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
+import net.neoforged.neoforge.registries.NekuJSRecipeRegistryTestFixture;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises unchanged Create wrapper registration through managed native conversion, not a DTO substitute. */
@@ -46,10 +51,10 @@ import static org.junit.jupiter.api.Assertions.*;
 class OriginalCreateInputConversionTest {
     @BeforeAll
     static void bootstrap() {
-        net.neoforged.fml.loading.LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
+        LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
-        net.neoforged.neoforge.registries.NekuJSRecipeRegistryTestFixture.registerFluidIngredientTypes();
+        NekuJSRecipeRegistryTestFixture.registerFluidIngredientTypes();
     }
 
     @Test
@@ -104,7 +109,7 @@ class OriginalCreateInputConversionTest {
                         .encode(context.asValue("3s"), fixture.host()).getAsLong());
                 var sized = fixture.components().resolve(json("\"create:sized_fluid_ingredient\""));
                 JsonElement sizedJson = sized.encoder().encode(context.eval("js", "({fluid:'minecraft:water'})"), fixture.host());
-                assertEquals(1000, net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient.FLAT_CODEC
+                assertEquals(1000, SizedFluidIngredient.FLAT_CODEC
                         .parse(fixture.registries().json(), sizedJson).getOrThrow().amount());
             });
         }
@@ -132,7 +137,7 @@ class OriginalCreateInputConversionTest {
 
     private record Fixture(URLClassLoader loader, RegistryAccessContainer registries, RecipeComponent<?> output,
                            LegacyRecipeComponents components, JSTypeAdapterRegistry adapters, RecipeSchemaHost host) implements AutoCloseable {
-        @Override public void close() throws java.io.IOException { loader.close(); }
+        @Override public void close() throws IOException { loader.close(); }
     }
 
     private static Fixture fixture(Path directory) throws Exception {
@@ -167,7 +172,7 @@ class OriginalCreateInputConversionTest {
         RecipeEventJS event = new RecipeEventJS(Map.of(), registries.access());
         RecipeSchemaHost host = new RecipeSchemaHost() {
             @Override public RecipeBuilder builder(String type, String prefix) { throw new AssertionError("No recipe publication"); }
-            @Override public Object custom(com.google.gson.JsonObject json) { throw new AssertionError("No recipe publication"); }
+            @Override public Object custom(JsonObject json) { throw new AssertionError("No recipe publication"); }
             @Override public JsonElement toJson(Value value) { throw new AssertionError("No untyped fallback"); }
             @Override public JsonElement encodeField(RecipeFieldKind kind, Value value) {
                 return switch (kind) {

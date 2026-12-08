@@ -6,6 +6,7 @@ import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 import java.util.List;
+import com.tkisor.nekojs.core.pack.sync.SyncedPack;
 
 /**
  * Client-side receive handler for pack distribution payloads (shared by NeoForge 26.x and 1.21.1;
@@ -56,7 +57,7 @@ public final class PackSyncMessageHandler {
      */
     public static void handleBundleOnClient(PackBundlePayload payload, IPayloadContext context) {
         if (context.connection().isMemoryConnection()) return;
-        List<com.tkisor.nekojs.core.pack.sync.SyncedPack> packs = payload.toSyncedPacks();
+        List<SyncedPack> packs = payload.toSyncedPacks();
         PackSyncClient.prepareMainThreadWork();
         context.enqueueWork(() -> {
             try {

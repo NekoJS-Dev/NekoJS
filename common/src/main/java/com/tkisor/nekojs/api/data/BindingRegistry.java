@@ -6,6 +6,11 @@ import org.jetbrains.annotations.VisibleForTesting;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Consumer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * @author ZZZank
@@ -15,12 +20,12 @@ public interface BindingRegistry {
     boolean register(Binding binding);
 
     /** Registers a module-only export; legacy registrations remain globals. */
-    default boolean register(Binding binding, java.util.function.Consumer<BindingExposure> configure) {
+    default boolean register(Binding binding, Consumer<BindingExposure> configure) {
         throw new UnsupportedOperationException("[NEKO-4057] This binding registry does not support API modules");
     }
 
-    default java.util.List<ModuleBinding> moduleBindings() {
-        return java.util.List.of();
+    default List<ModuleBinding> moduleBindings() {
+        return List.of();
     }
 
     default boolean register(String name, Object value) {
@@ -37,8 +42,8 @@ public interface BindingRegistry {
 
     @VisibleForTesting
     final class BindingRegistryImpl implements BindingRegistry {
-        private static final org.slf4j.Logger LOGGER =
-                org.slf4j.LoggerFactory.getLogger("nekojs.bootstrap");
+        private static final Logger LOGGER =
+                LoggerFactory.getLogger("nekojs.bootstrap");
 
         private final ScriptType scriptType;
         private final Map<String, Binding> bindings;
@@ -62,8 +67,8 @@ public interface BindingRegistry {
         }
 
         @Override
-        public boolean register(Binding binding, java.util.function.Consumer<BindingExposure> configure) {
-            java.util.Objects.requireNonNull(configure, "configure");
+        public boolean register(Binding binding, Consumer<BindingExposure> configure) {
+            Objects.requireNonNull(configure, "configure");
             BindingExposure exposure = new BindingExposure();
             configure.accept(exposure);
             var category = exposure.freeze();
@@ -82,8 +87,8 @@ public interface BindingRegistry {
         }
 
         @Override
-        public java.util.List<ModuleBinding> moduleBindings() {
-            return java.util.List.copyOf(modules.values());
+        public List<ModuleBinding> moduleBindings() {
+            return List.copyOf(modules.values());
         }
 
         @Override

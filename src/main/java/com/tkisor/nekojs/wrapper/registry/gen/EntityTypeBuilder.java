@@ -29,6 +29,9 @@ import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.Collections;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Entity type builder. {@link #handleAdditionalObjects} registers the spawn egg in the ITEM pass
@@ -49,7 +52,7 @@ public class EntityTypeBuilder extends RegistryObjectBuilder<EntityType<?>>
      * lookups. */
     private static final Map<Identifier, EntityTypeBuilder> REGISTERED = new HashMap<>();
     /** Item ids of the registered spawn eggs, kept across reloads for client model generation. */
-    private static final java.util.Set<Identifier> SPAWN_EGGS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final Set<Identifier> SPAWN_EGGS = ConcurrentHashMap.newKeySet();
 
     /** Mob category name: monster/ambient/water_creature/water_ambient/underground_water_creature/axolotls/
      * misc (default creature). */
@@ -464,8 +467,8 @@ public class EntityTypeBuilder extends RegistryObjectBuilder<EntityType<?>>
     }
 
     /** Item ids of the registered spawn eggs, kept across reloads for client model generation. */
-    public static java.util.Set<Identifier> registeredSpawnEggs() {
-        return java.util.Collections.unmodifiableSet(SPAWN_EGGS);
+    public static Set<Identifier> registeredSpawnEggs() {
+        return Collections.unmodifiableSet(SPAWN_EGGS);
     }
 
     /** The built entity type, used by the attribute event listener to resolve entity instances. */

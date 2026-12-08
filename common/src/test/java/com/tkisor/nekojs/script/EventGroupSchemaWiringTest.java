@@ -78,7 +78,7 @@ class EventGroupSchemaWiringTest {
         ScriptEnvironmentFactory.addScriptEventGroupSchema(schema, Map.of("ServerEvents", Map.of("recipes", definition())));
         ScriptBindingSchema.View view = new ScriptBindingSchema.View(schema, Set.of());
 
-        Path file = com.tkisor.nekojs.script.ScriptTypeEnv.scriptsDir(ScriptType.SERVER).resolve("main.js");
+        Path file = ScriptTypeEnv.scriptsDir(ScriptType.SERVER).resolve("main.js");
         // Matches the file from the real incident: CRLF line endings and a dangling member access written as
         // an expression statement
         String source = "ServerEvents.recipes(event => {\r\n    event.rec\r\n})\r\n";
@@ -95,7 +95,7 @@ class EventGroupSchemaWiringTest {
         ScriptEnvironmentFactory.addScriptEventGroupSchema(schema, Map.of("ServerEvents", Map.of("recipes", definition())));
         ScriptBindingSchema.View view = new ScriptBindingSchema.View(schema, Set.of());
 
-        Path file = com.tkisor.nekojs.script.ScriptTypeEnv.scriptsDir(ScriptType.SERVER).resolve("ok.js");
+        Path file = ScriptTypeEnv.scriptsDir(ScriptType.SERVER).resolve("ok.js");
         EventCallbackSourceValidator.validate(file,
                 "ServerEvents.recipes(event => {\r\n    event.getLevel()\r\n})\r\n",
                 view);

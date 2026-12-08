@@ -18,6 +18,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
+import com.tkisor.nekojs.core.error.Diagnostics;
+import java.util.function.Predicate;
 
 /**
  * File implementation of {@link EditorConfigContributor}: it reads the existing configuration
@@ -41,8 +46,8 @@ import java.util.Set;
  */
 public final class FileEditorConfigContributor implements EditorConfigContributor {
 
-    private static final com.google.gson.Gson GSON =
-            new com.google.gson.GsonBuilder().setPrettyPrinting().create();
+    private static final Gson GSON =
+            new GsonBuilder().setPrettyPrinting().create();
 
     @Override
     public void mergeJsConfigPaths(Path jsconfigFile, Map<String, List<String>> pathAliases) {
@@ -59,7 +64,7 @@ public final class FileEditorConfigContributor implements EditorConfigContributo
             root.add("compilerOptions", compilerOptions);
             writeJson(jsconfigFile, root);
         } catch (Exception ex) {
-            com.tkisor.nekojs.core.error.Diagnostics.report("probe-editor-config", com.tkisor.nekojs.core.error.Diagnostics.Severity.WARN,
+            Diagnostics.report("probe-editor-config", Diagnostics.Severity.WARN,
                     "jsconfig 合并失败（" + jsconfigFile + "）：编辑器可能读不到 probe 生成的类型配置", ex);
         }
     }
@@ -74,7 +79,7 @@ public final class FileEditorConfigContributor implements EditorConfigContributo
             reconcileJsxRuntime(asObject(root, "compilerOptions"));
             writeJson(jsconfigFile, root);
         } catch (Exception ex) {
-            com.tkisor.nekojs.core.error.Diagnostics.report("probe-editor-config", com.tkisor.nekojs.core.error.Diagnostics.Severity.WARN,
+            Diagnostics.report("probe-editor-config", Diagnostics.Severity.WARN,
                     "jsconfig include 合并失败（" + jsconfigFile + "）：编辑器可能不扫描 probe 输出目录", ex);
         }
     }
@@ -91,7 +96,7 @@ public final class FileEditorConfigContributor implements EditorConfigContributo
             root.add("compilerOptions", compilerOptions);
             writeJson(jsconfigFile, root);
         } catch (Exception ex) {
-            com.tkisor.nekojs.core.error.Diagnostics.report("probe-editor-config", com.tkisor.nekojs.core.error.Diagnostics.Severity.WARN,
+            Diagnostics.report("probe-editor-config", Diagnostics.Severity.WARN,
                     "jsconfig typeRoots 合并失败（" + jsconfigFile + "）", ex);
         }
     }
@@ -108,7 +113,7 @@ public final class FileEditorConfigContributor implements EditorConfigContributo
             reconcileJsxRuntime(asObject(root, "compilerOptions"));
             writeJson(jsconfigFile, root);
         } catch (Exception ex) {
-            com.tkisor.nekojs.core.error.Diagnostics.report("probe-editor-config", com.tkisor.nekojs.core.error.Diagnostics.Severity.WARN,
+            Diagnostics.report("probe-editor-config", Diagnostics.Severity.WARN,
                     "jsconfig typeAcquisition 合并失败（" + jsconfigFile + "）：ATA 可能重新联网拉 @types", ex);
         }
     }
@@ -137,7 +142,7 @@ public final class FileEditorConfigContributor implements EditorConfigContributo
             root.add("extraPaths", arr);
             writeJson(pyrightFile, root);
         } catch (Exception ex) {
-            com.tkisor.nekojs.core.error.Diagnostics.report("probe-editor-config", com.tkisor.nekojs.core.error.Diagnostics.Severity.WARN,
+            Diagnostics.report("probe-editor-config", Diagnostics.Severity.WARN,
                     "pyrightconfig 合并失败（" + pyrightFile + "）：Pylance 可能不认识 probe 输出目录", ex);
         }
     }
@@ -166,7 +171,7 @@ public final class FileEditorConfigContributor implements EditorConfigContributo
         } catch (IllegalArgumentException ex) {
             throw ex;
         } catch (Exception ex) {
-            com.tkisor.nekojs.core.error.Diagnostics.report("probe-editor-config", com.tkisor.nekojs.core.error.Diagnostics.Severity.WARN,
+            Diagnostics.report("probe-editor-config", Diagnostics.Severity.WARN,
                     "vscode settings 合并失败（" + settingsFile + "）", ex);
         }
     }
@@ -276,7 +281,7 @@ public final class FileEditorConfigContributor implements EditorConfigContributo
             }
             writeJson(snippetsFile, root);
         } catch (Exception ex) {
-            com.tkisor.nekojs.core.error.Diagnostics.report("probe-editor-config", com.tkisor.nekojs.core.error.Diagnostics.Severity.WARN,
+            Diagnostics.report("probe-editor-config", Diagnostics.Severity.WARN,
                     "代码片段合并失败（" + snippetsFile + "）", ex);
         }
     }
@@ -297,7 +302,7 @@ public final class FileEditorConfigContributor implements EditorConfigContributo
      * rather than dropped, and a repeated run deduplicates it.
      */
     private static List<String> refreshManagedEntries(List<String> existing, List<String> contributed,
-                                                      java.util.function.Predicate<String> managed) {
+                                                      Predicate<String> managed) {
         List<String> out = new ArrayList<>(contributed);
         for (String entry : existing) {
             if (managed.test(entry) || out.contains(entry)) continue;
@@ -369,7 +374,7 @@ public final class FileEditorConfigContributor implements EditorConfigContributo
         try (var reader = Files.newBufferedReader(file)) {
             JsonElement el = JsonParser.parseReader(reader);
             return (el != null && el.isJsonObject()) ? el.getAsJsonObject() : new JsonObject();
-        } catch (com.google.gson.JsonParseException | IllegalStateException e) {
+        } catch (JsonParseException | IllegalStateException e) {
             // Corrupt configuration file: rebuild from empty instead of throwing, so one bad edit
             // does not permanently block probe
             return new JsonObject();

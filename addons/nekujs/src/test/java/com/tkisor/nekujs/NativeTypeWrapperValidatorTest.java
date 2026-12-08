@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.Map;
+import dev.latvian.mods.rhino.Context;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -45,7 +46,7 @@ class NativeTypeWrapperValidatorTest {
         var registry = new TypeWrapperRegistry(ScriptType.SERVER);
         var hasWrapper = TypeWrapperRegistry.class.getMethod("hasTypeWrapper", Class.class);
         assertEquals(false, hasWrapper.invoke(registry, String.class));
-        registry.register(String.class, (dev.latvian.mods.rhino.Context context, Object value) -> value.toString());
+        registry.register(String.class, (Context context, Object value) -> value.toString());
         assertEquals(true, hasWrapper.invoke(registry, String.class));
         assertEquals(false, hasWrapper.invoke(new TypeWrapperRegistry(ScriptType.CLIENT), String.class));
     }

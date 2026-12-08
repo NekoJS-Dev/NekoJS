@@ -23,6 +23,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.Arrays;
+import java.util.Queue;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -86,7 +89,7 @@ class PackResourceStabilityTest {
             }
             // Match the existing reload memory test's allowance for one-time Graal/JIT growth.
             assertTrue(heapWindows[4] <= heapWindows[0] + 32L * 1024 * 1024,
-                    "Retained Java heap exceeded the existing 32 MiB reload allowance: " + java.util.Arrays.toString(heapWindows));
+                    "Retained Java heap exceeded the existing 32 MiB reload allowance: " + Arrays.toString(heapWindows));
             fixture.root.close();
             assertReleased(current);
             assertEquals(baselineContexts, registeredContexts());
@@ -170,12 +173,12 @@ class PackResourceStabilityTest {
             int packs, boolean expectedPending) throws Exception {
         // Wait for each scheduled immediate to reach the ready queue, without running guest code on its worker.
         if (expectedPending) {
-            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
             for (Resources resource : active) {
                 if (!resource.context().getBindings("js").hasMember("privateOwner")) continue;
-                while (((java.util.Queue<?>) field(NekoNodeTimers.class, "ready").get(resource.timers())).isEmpty()
+                while (((Queue<?>) field(NekoNodeTimers.class, "ready").get(resource.timers())).isEmpty()
                         && System.nanoTime() < deadline) Thread.sleep(1);
-                assertFalse(((java.util.Queue<?>) field(NekoNodeTimers.class, "ready").get(resource.timers())).isEmpty());
+                assertFalse(((Queue<?>) field(NekoNodeTimers.class, "ready").get(resource.timers())).isEmpty());
             }
         }
         int[] before = new int[packs];
@@ -211,7 +214,7 @@ class PackResourceStabilityTest {
             assertFalse(resource.timers().hasPendingCallbacks());
             assertDoesNotThrow(resource.timers()::flushReadyCallbacks);
             assertTrue(((Map<?, ?>) field(NekoNodeTimers.class, "tasks").get(resource.timers())).isEmpty());
-            assertTrue(((java.util.Queue<?>) field(NekoNodeTimers.class, "ready").get(resource.timers())).isEmpty());
+            assertTrue(((Queue<?>) field(NekoNodeTimers.class, "ready").get(resource.timers())).isEmpty());
         }
     }
 

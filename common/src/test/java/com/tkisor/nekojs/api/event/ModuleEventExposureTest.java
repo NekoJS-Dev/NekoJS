@@ -26,20 +26,23 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.IntSupplier;
+import net.minecraft.nekojstest.NativeToken;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ModuleEventExposureTest {
     public interface View { int getCount(); }
     public record Payload(int value) { public int secret() { return 99; } }
-    public record KeyedPayload(int value, net.minecraft.nekojstest.NativeToken target) { public int secret() { return 99; } }
+    public record KeyedPayload(int value, NativeToken target) { public int secret() { return 99; } }
     public record PublicPayload(int count) implements View { public int getCount() { return count; } }
     public interface DeclaredPayload { int getCount(); }
-    public static final class WiderPayload implements DeclaredPayload, java.util.function.IntSupplier {
+    public static final class WiderPayload implements DeclaredPayload, IntSupplier {
         @Override public int getCount() { return 9; }
         @Override public int getAsInt() { return 9; }
         public int secret() { return 99; }
-        public net.minecraft.nekojstest.NativeToken nativeToken() { return new net.minecraft.nekojstest.NativeToken(); }
+        public NativeToken nativeToken() { return new NativeToken(); }
     }
 
     @BeforeAll static void initialize() { TestPlatformInit.ensureInitialized(); }
@@ -79,7 +82,7 @@ class ModuleEventExposureTest {
         group.server("changed", Payload.class, api -> api.stable());
         group.add("privateEvent", ScriptType.SERVER, EventBusJS.of(Payload.class));
         registry.register(group);
-        assertEquals(java.util.Set.of("changed"), root.moduleGroups().getFirst().events());
+        assertEquals(Set.of("changed"), root.moduleGroups().getFirst().events());
         assertEquals(1, root.sources().size());
         assertSame(group, root.sources().getFirst());
         assertThrows(IllegalArgumentException.class, () -> registry.register(group));
@@ -107,7 +110,7 @@ class ModuleEventExposureTest {
         assertTrue(group.getBusHolder("tick").canApplyOn(ScriptType.STARTUP));
         registry.register(group);
         var publication = registry.moduleGroups().getFirst();
-        assertEquals(java.util.Set.of(ScriptType.SERVER), publication.scriptTypes());
+        assertEquals(Set.of(ScriptType.SERVER), publication.scriptTypes());
         assertTrue(publication.available(ScriptType.SERVER));
         assertFalse(publication.available(ScriptType.STARTUP));
         assertFalse(publication.available(ScriptType.TEST));
@@ -158,7 +161,7 @@ class ModuleEventExposureTest {
         var registry = new EventGroupRegistry.Impl().scopedTo("example");
         var group = EventGroup.of("NativeKeyEvents");
         group.server("changed", Payload.class,
-                DispatchKey.<Payload, net.minecraft.nekojstest.NativeToken>of(net.minecraft.nekojstest.NativeToken.class),
+                DispatchKey.<Payload, NativeToken>of(NativeToken.class),
                 api -> api.stable());
 
         var failure = assertThrows(IllegalArgumentException.class, () -> registry.register(group));
@@ -169,7 +172,7 @@ class ModuleEventExposureTest {
     @Test void configuredStableProjectionRejectsNativeSelectorsButVersionKeepsThem() {
         var registry = new EventGroupRegistry.Impl().scopedTo("example");
         var group = EventGroup.of("ProjectedNativeKeyEvents");
-        var key = DispatchKey.<Payload, net.minecraft.nekojstest.NativeToken>of(net.minecraft.nekojstest.NativeToken.class);
+        var key = DispatchKey.<Payload, NativeToken>of(NativeToken.class);
         var bus = group.server("changed", Payload.class, key,
                 api -> api.stable().view(View.class, event -> new PublicPayload(event.value())));
         var failure = assertThrows(IllegalArgumentException.class, () -> registry.register(group));
@@ -186,10 +189,10 @@ class ModuleEventExposureTest {
     }
 
     @Test void stablePortableSelectorProjectsNativeDispatchKeysAndCatalogMetadata() {
-        var stone = new net.minecraft.nekojstest.NativeToken();
-        var dirt = new net.minecraft.nekojstest.NativeToken();
+        var stone = new NativeToken();
+        var dirt = new NativeToken();
         var tokens = Map.of("minecraft:stone", stone, "minecraft:dirt", dirt);
-        var key = DispatchKey.of(net.minecraft.nekojstest.NativeToken.class, KeyedPayload::target);
+        var key = DispatchKey.of(NativeToken.class, KeyedPayload::target);
         var root = new EventGroupRegistry.Impl();
         var registry = root.scopedTo("nekojs");
         var group = EventGroup.of("BlockEvents");
@@ -286,7 +289,7 @@ class ModuleEventExposureTest {
     @Test void stableIdentityAlsoNarrowsJavaInterfacePayloads() {
         var registry = new EventGroupRegistry.Impl().scopedTo("example");
         var group = EventGroup.of("JavaInterfaceEvents");
-        var bus = group.server("changed", java.util.function.IntSupplier.class, api -> api.stable());
+        var bus = group.server("changed", IntSupplier.class, api -> api.stable());
         registry.register(group);
         try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
             ScriptContextRegistry.bind(context, ScriptType.SERVER);

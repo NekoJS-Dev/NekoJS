@@ -21,6 +21,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Collections;
 
 /**
  * Schema-driven fluent recipe builder exposed to GraalJS.
@@ -156,7 +157,7 @@ final class SchemaRecipeBuilder implements ProxyObject {
         if (def.executionFactory() != null) {
             Map<String, JsonElement> validationFields = new LinkedHashMap<>();
             prepared.forEach((name, value) -> validationFields.put(name, value.deepCopy()));
-            def.executionFactory().validatePreparedFields(java.util.Collections.unmodifiableMap(validationFields));
+            def.executionFactory().validatePreparedFields(Collections.unmodifiableMap(validationFields));
         }
         RecipeBuilder builder = host.builder(def.type(), def.prefix());
         return new SchemaRecipeBuilder(builder, def, host, Map.of(), prepared);

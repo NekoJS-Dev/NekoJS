@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.tkisor.nekojs.probe.testfixture.CommunityProbeTypes;
+import com.tkisor.nekojs.probe.testfixture.callback.CallbackValue;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -31,9 +33,9 @@ class ProbeDeclarationCollectionTest {
     @Test
     void functionalWildcardBoundsEnterCollectionWithoutAnExplicitSeed() {
         var snapshot = snapshot(List.of(BindingCatalogEntry.of("Api", ScriptType.SERVER,
-                com.tkisor.nekojs.probe.testfixture.CommunityProbeTypes.Api.class, false)), List.of());
+                CommunityProbeTypes.Api.class, false)), List.of());
         Set<Class<?>> classes = ProbeCoordinator.collectClasses(snapshot, config(List.of()));
-        assertTrue(classes.contains(com.tkisor.nekojs.probe.testfixture.callback.CallbackValue.class),
+        assertTrue(classes.contains(CallbackValue.class),
                 classes.toString());
     }
 

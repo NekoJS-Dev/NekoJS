@@ -24,6 +24,11 @@ import java.lang.reflect.Field;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.List;
+import com.tkisor.nekojs.testfixture.IsolatedNativeLoaderMetadata;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -43,9 +48,9 @@ class StableBlockPlacementTest {
         BlockState state;
         BlockItem standardItem;
         BlockItem customSubclassItem;
-        try (var metadata = com.tkisor.nekojs.testfixture.IsolatedNativeLoaderMetadata.open()) {
-            net.minecraft.SharedConstants.tryDetectVersion();
-            net.minecraft.server.Bootstrap.bootStrap();
+        try (var metadata = IsolatedNativeLoaderMetadata.open()) {
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
             level = allocate(ServerLevel.class);
             actor = allocate(ServerPlayer.class);
             block = allocate(Block.class);
@@ -133,8 +138,8 @@ class StableBlockPlacementTest {
         setField(useOnContext, context, "level", level);
         setField(useOnContext, context, "player", actor);
         setField(useOnContext, context, "hitResult",
-                new net.minecraft.world.phys.BlockHitResult(
-                        net.minecraft.world.phys.Vec3.atCenterOf(pos), face, pos, false));
+                new BlockHitResult(
+                        Vec3.atCenterOf(pos), face, pos, false));
         setField(BlockPlaceContext.class, context, "relativePos", pos);
         setField(BlockPlaceContext.class, context, "replaceClicked", true);
         return context;

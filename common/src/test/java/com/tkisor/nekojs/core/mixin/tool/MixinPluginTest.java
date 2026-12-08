@@ -7,6 +7,8 @@ import org.objectweb.asm.*;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.jar.JarFile;
+import com.google.gson.JsonParser;
+import java.nio.charset.StandardCharsets;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.objectweb.asm.Opcodes.*;
 
@@ -48,7 +50,7 @@ class MixinPluginTest {
                     assertTrue(toml.contains("modId=\"nekojs\"\ntype=\"required\""));
                     assertTrue(toml.contains("versionRange=\"[1.21.1]\""));
                 } else {
-                    var metadata = com.google.gson.JsonParser.parseString(text(jar, "fabric.mod.json")).getAsJsonObject();
+                    var metadata = JsonParser.parseString(text(jar, "fabric.mod.json")).getAsJsonObject();
                     assertEquals("*", metadata.getAsJsonObject("depends").get("nekojs").getAsString());
                 }
             }
@@ -64,7 +66,7 @@ class MixinPluginTest {
             assertEquals(plan.hash(), jar.getManifest().getMainAttributes().getValue("NekoJS-Mixin-Managed"));
             assertNull(jar.getManifest().getMainAttributes().getValue("FMLModType"));
             assertNotNull(jar.getEntry("nekojs/generated/mixins/p" + plan.hash() + "/BootstrapPlugin.class"));
-            var metadata = com.google.gson.JsonParser.parseString(text(jar, "fabric.mod.json")).getAsJsonObject();
+            var metadata = JsonParser.parseString(text(jar, "fabric.mod.json")).getAsJsonObject();
             assertFalse(metadata.has("depends"), "managed Fabric auto-jar must not declare Fabric Loader depends");
             assertEquals("nekojs_mixins_" + plan.hash().substring(0, 16), metadata.get("id").getAsString());
         }
@@ -72,7 +74,7 @@ class MixinPluginTest {
 
     private static String text(JarFile jar, String name) throws Exception {
         try (var input = jar.getInputStream(jar.getEntry(name))) {
-            return new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
     private static boolean applies(Object plugin) throws Exception {

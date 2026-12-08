@@ -68,6 +68,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.phys.Vec3;
+import com.tkisor.nekojs.bindings.event.StableCommandBridge;
 
 /**
  * Dedicated-server-safe projections from Fabric and loader-neutral wrapper events to portable
@@ -299,7 +300,7 @@ public final class FabricStableEventProjections {
                 e == null || e.getCommandSelection() == null ? "" : e.getCommandSelection(),
                 e == null || e.getDispatcher() == null
                         ? null
-                        : com.tkisor.nekojs.bindings.event.StableCommandBridge.serverRegistrar(e.getDispatcher()));
+                        : StableCommandBridge.serverRegistrar(e.getDispatcher()));
     }
 
     /** Projects Brigadier parse results and optional raw command text into a {@link StableCommandExecuteEvent}. */

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -16,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class DefaultNbtFacadeTest {
     private final DefaultNbtFacade nbt = new DefaultNbtFacade(
-            java.nio.file.Path.of("."), NbtBinaryCodec.unsupported());
+            Path.of("."), NbtBinaryCodec.unsupported());
 
     @Test
     void rendersDeterministicSnbtAndPreservesExplicitWidths() {

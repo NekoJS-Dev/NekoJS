@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Block;
 
 /**
  * Loader-neutral payload for the block-broken event ({@code BlockEvents.broken}).
@@ -52,7 +53,7 @@ public class BlockBrokenEventJS {
     }
 
     @Doc("The block that was broken.")
-    public net.minecraft.world.level.block.Block getBlock() {
+    public Block getBlock() {
         return state.getBlock();
     }
 }

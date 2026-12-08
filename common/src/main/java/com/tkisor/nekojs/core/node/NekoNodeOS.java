@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.sun.management.OperatingSystemMXBean;
 
 /**
  * Host bridge backing the Node.js {@code os} built-in module.
@@ -33,7 +34,7 @@ public final class NekoNodeOS {
         for (int i = 0; i < processors; i++) {
             long speed = 0;
             try {
-                var osBean = (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
+                var osBean = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
                 speed = osBean.getProcessCpuLoad() > 0 ? 1000 : 2000; // rough estimate
             } catch (Exception ignored) {} // OS bean unavailable → use default speed estimate
             var times = new CpuTimes(0, 0, 0, 0);

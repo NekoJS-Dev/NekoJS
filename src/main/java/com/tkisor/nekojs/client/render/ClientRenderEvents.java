@@ -11,6 +11,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Dispatch hooks for script renderers (26.x): RenderGuiEvent.Pre/Post drives the HUD layers and
@@ -76,7 +77,7 @@ public class ClientRenderEvents {
         }
         var cameraState = event.getLevelRenderState().cameraRenderState;
         WorldRenderContextJS ctx = new WorldRenderContextJS(
-                cameraState != null ? cameraState.pos : net.minecraft.world.phys.Vec3.ZERO,
+                cameraState != null ? cameraState.pos : Vec3.ZERO,
                 Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false));
         ClientRenderRegistry.dispatchWorld(layer, ctx);
     }

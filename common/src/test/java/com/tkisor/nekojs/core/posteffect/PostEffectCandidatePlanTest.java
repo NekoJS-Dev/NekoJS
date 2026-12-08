@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -61,7 +63,7 @@ class PostEffectCandidatePlanTest {
         RecordingApplier applier = new RecordingApplier();
         PostEffectCandidatePlan plan = batch(applier, Set.of());
 
-        plan.install(PostEffectDeclaration.install("nekojs:gray", "{}", java.util.Map.of(), java.util.Map.of()));
+        plan.install(PostEffectDeclaration.install("nekojs:gray", "{}", Map.of(), Map.of()));
         plan.finish();
 
         assertTrue(applier.preflighted.isEmpty(), "collection must not preflight on the Adapter");
@@ -81,7 +83,7 @@ class PostEffectCandidatePlanTest {
     void collectionFailureFailsTheWholeBatchBeforeTheAdapter() {
         RecordingApplier applier = new RecordingApplier();
         PostEffectCandidatePlan plan = batch(applier, Set.of());
-        plan.install(PostEffectDeclaration.install("nekojs:gray", "{}", java.util.Map.of(), java.util.Map.of()));
+        plan.install(PostEffectDeclaration.install("nekojs:gray", "{}", Map.of(), Map.of()));
         plan.fail("invalid effect id: not a resource id");
         plan.finish();
 
@@ -97,7 +99,7 @@ class PostEffectCandidatePlanTest {
         RecordingApplier applier = new RecordingApplier();
         applier.rejectReason = "Invalid post-effect chain JSON for nekojs:gray";
         PostEffectCandidatePlan plan = batch(applier, Set.of());
-        plan.install(PostEffectDeclaration.install("nekojs:gray", "not json", java.util.Map.of(), java.util.Map.of()));
+        plan.install(PostEffectDeclaration.install("nekojs:gray", "not json", Map.of(), Map.of()));
         plan.finish();
 
         assertThrows(IllegalArgumentException.class, plan::preflight);
@@ -108,7 +110,7 @@ class PostEffectCandidatePlanTest {
     void previousGenerationIdsAreRetiredWhenNotRedeclared() {
         RecordingApplier applier = new RecordingApplier();
         PostEffectCandidatePlan plan = batch(applier, Set.of("nekojs:old", "nekojs:kept"));
-        plan.install(PostEffectDeclaration.install("nekojs:kept", "{}", java.util.Map.of(), java.util.Map.of()));
+        plan.install(PostEffectDeclaration.install("nekojs:kept", "{}", Map.of(), Map.of()));
         plan.finish();
 
         List<PostEffectDeclaration> declarations = plan.declarations();
@@ -124,7 +126,7 @@ class PostEffectCandidatePlanTest {
     void explicitUnregisterRetiresWithoutDoubleListing() {
         RecordingApplier applier = new RecordingApplier();
         PostEffectCandidatePlan plan = batch(applier, Set.of("nekojs:old"));
-        plan.install(PostEffectDeclaration.install("nekojs:gray", "{}", java.util.Map.of(), java.util.Map.of()));
+        plan.install(PostEffectDeclaration.install("nekojs:gray", "{}", Map.of(), Map.of()));
         plan.retireDeclared("nekojs:gray");
         plan.retireDeclared("nekojs:old");
         plan.finish();
@@ -143,21 +145,21 @@ class PostEffectCandidatePlanTest {
     void fingerprintIsStableAcrossShaderMapOrderAndChangesWithContent() {
         PostEffectCandidatePlan first = batch(new RecordingApplier(), Set.of());
         first.install(PostEffectDeclaration.install("nekojs:gray", "{}",
-                java.util.Map.of("a:one", "x", "a:two", "y"), java.util.Map.of()));
+                Map.of("a:one", "x", "a:two", "y"), Map.of()));
         first.finish();
 
-        java.util.Map<String, String> reordered = new java.util.LinkedHashMap<>();
+        Map<String, String> reordered = new LinkedHashMap<>();
         reordered.put("a:two", "y");
         reordered.put("a:one", "x");
         PostEffectCandidatePlan second = batch(new RecordingApplier(), Set.of());
-        second.install(PostEffectDeclaration.install("nekojs:gray", "{}", reordered, java.util.Map.of()));
+        second.install(PostEffectDeclaration.install("nekojs:gray", "{}", reordered, Map.of()));
         second.finish();
 
         assertEquals(first.fingerprint(), second.fingerprint(),
                 "shader map iteration order must not change the declaration identity");
 
         PostEffectCandidatePlan third = batch(new RecordingApplier(), Set.of());
-        third.install(PostEffectDeclaration.install("nekojs:gray", "{\"a\":1}", java.util.Map.of(), java.util.Map.of()));
+        third.install(PostEffectDeclaration.install("nekojs:gray", "{\"a\":1}", Map.of(), Map.of()));
         third.finish();
         assertFalse(third.fingerprint().equals(first.fingerprint()), "different chain JSON is a different plan");
     }
@@ -174,9 +176,9 @@ class PostEffectCandidatePlanTest {
         RecordingApplier applier = new RecordingApplier();
         PostEffectCandidatePlan plan = batch(applier, Set.of());
         plan.install(PostEffectDeclaration.install("nekojs:gray", "{\"v\":1}",
-                java.util.Map.of(), java.util.Map.of()));
+                Map.of(), Map.of()));
         plan.install(PostEffectDeclaration.install("nekojs:gray", "{\"v\":2}",
-                java.util.Map.of(), java.util.Map.of()));
+                Map.of(), Map.of()));
         plan.finish();
 
         assertEquals(1, plan.installCount(), "one id is one declaration");
@@ -190,7 +192,7 @@ class PostEffectCandidatePlanTest {
     void unfrozenBatchCannotPassPreflight() {
         RecordingApplier applier = new RecordingApplier();
         PostEffectCandidatePlan plan = batch(applier, Set.of());
-        plan.install(PostEffectDeclaration.install("nekojs:gray", "{}", java.util.Map.of(), java.util.Map.of()));
+        plan.install(PostEffectDeclaration.install("nekojs:gray", "{}", Map.of(), Map.of()));
 
         IllegalStateException failure = assertThrows(IllegalStateException.class, plan::preflight);
         assertTrue(failure.getMessage().contains("never finished"), failure.getMessage());

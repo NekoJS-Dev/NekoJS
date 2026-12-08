@@ -52,6 +52,8 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import com.google.gson.Gson;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -521,7 +523,7 @@ class Legacy1211NativeUiTest {
             Map<String, Object> viewport = Map.of("width", 200, "height", 120, "contentWidth", 200,
                     "contentHeight", 120, "profile", 1, "designScale", 1,
                     "safeArea", Map.of("left", 0, "top", 0, "right", 0, "bottom", 0));
-            String snapshot = new com.google.gson.Gson().toJson(Map.of("rootId", "legacy-test", "viewport", viewport,
+            String snapshot = new Gson().toJson(Map.of("rootId", "legacy-test", "viewport", viewport,
                     "nodes", List.of(node), "diagnostics", List.of()));
             target.layout(null, null, context.eval("js", "(" + snapshot + ")"));
             JsxHostAdapter.JsxHostTransaction tx = target.begin();
@@ -577,7 +579,7 @@ class Legacy1211NativeUiTest {
                 @Override public void scheduleClientTask(Runnable task) {
                     clientTasks.add(task);
                 }
-                @Override public com.mojang.blaze3d.pipeline.RenderTarget mainRenderTarget(Minecraft minecraft) {
+                @Override public RenderTarget mainRenderTarget(Minecraft minecraft) {
                     return null;
                 }
             };

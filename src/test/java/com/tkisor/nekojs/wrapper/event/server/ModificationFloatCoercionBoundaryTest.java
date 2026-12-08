@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.function.Consumer;
+import graal.graalvm.polyglot.proxy.ProxyObject;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -159,7 +160,7 @@ class ModificationFloatCoercionBoundaryTest {
      * reflection, so no Minecraft classes are needed to exercise the exact coercion path the
      * trial hit.
      */
-    public static final class FloatPropertyView implements graal.graalvm.polyglot.proxy.ProxyObject {
+    public static final class FloatPropertyView implements ProxyObject {
 
         final ModificationViewSurface surface = ModificationViewSurface.of(this);
 

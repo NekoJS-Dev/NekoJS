@@ -25,6 +25,8 @@ import net.minecraft.world.level.block.Block;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.Locale;
 
 /// Collects, validates, and applies item and block property modifications on the server; the
 /// 1.21.1 twin of the 26.x file, carrying the same shared semantics. This node differs in:
@@ -44,9 +46,9 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
     private static final int MAX_STACK_SIZE_LIMIT = 99;
 
     /// Original item default components captured before first modification, held per runtime root.
-    private final Map<String, DataComponentMap> itemBaselines = new java.util.LinkedHashMap<>();
+    private final Map<String, DataComponentMap> itemBaselines = new LinkedHashMap<>();
     /// Original block property snapshots, including the original light-emission functions.
-    private final Map<String, BlockModificationJS.PropertySnapshot> blockBaselines = new java.util.LinkedHashMap<>();
+    private final Map<String, BlockModificationJS.PropertySnapshot> blockBaselines = new LinkedHashMap<>();
     /// Server bound at about-to-start, used to sync committed plans to connected clients.
     private volatile MinecraftServer boundServer;
     /// Most recent collection/application outcome exposed for diagnostics.
@@ -297,7 +299,7 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
         }
         if (properties.containsKey("rarity")) {
             builder.set(DataComponents.RARITY,
-                    Rarity.valueOf(String.valueOf(properties.get("rarity")).toUpperCase(java.util.Locale.ROOT)));
+                    Rarity.valueOf(String.valueOf(properties.get("rarity")).toUpperCase(Locale.ROOT)));
         }
         if (properties.containsKey("fireResistant")) {
             boolean fireResistant = Boolean.TRUE.equals(properties.get("fireResistant"));

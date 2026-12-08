@@ -6,6 +6,10 @@ import com.tkisor.nekojs.api.annotation.Return;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import net.minecraft.core.Holder;
+import net.minecraft.world.entity.ai.attributes.Attribute;
 
 /**
  * Entity attribute supplier builder: sets the common attributes in a fluent style, then {@code build()}.
@@ -13,8 +17,8 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 @Doc("Builder for a mob's attribute supplier, covering the common vanilla attributes.")
 @Doc("Every setter defaults to the vanilla mob baseline (health 20, speed 0.25, and so on).")
 public class EntityAttributeBuilderJS {
-    private final java.util.Map<net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute>, Double>
-            configured = new java.util.LinkedHashMap<>();
+    private final Map<Holder<Attribute>, Double>
+            configured = new LinkedHashMap<>();
 
     /** Max health (default 20). */
     @Doc("Sets the max health.")

@@ -6,6 +6,8 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ItemBuilderIssue36Test {
@@ -80,7 +82,7 @@ class ItemBuilderIssue36Test {
         StartupRegistryRuntime runtime = new StartupRegistryRuntime("fabric:26.1.2");
         ItemBuilder builder = item(); builder.texture("test:item/gem");
         runtime.repository().add(Registries.ITEM, builder);
-        var supplier = new java.util.concurrent.atomic.AtomicReference<java.util.function.Supplier<?>>();
+        var supplier = new AtomicReference<Supplier<?>>();
         var result = runtime.drainFor(Registries.ITEM, (registry, id, pending) -> supplier.set(pending));
         assertTrue(result.errors().isEmpty(), result.errors().toString());
         assertNotNull(supplier.get());

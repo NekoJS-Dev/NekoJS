@@ -38,6 +38,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import com.tkisor.nekojs.script.ScriptContextRegistry;
+import java.util.Collection;
+import java.util.Locale;
 
 /**
  * CJS/ESM module loading host (delegation layer for module resolution and caching).
@@ -67,9 +70,9 @@ public final class NekoScriptModuleLoaderHost {
     private final Map<String, ModuleState> moduleCache;
     private final Map<String, Long> moduleRevisions;
     private final Map<String, String> modulePreparedKeys;
-    private final Map<String, java.nio.file.Path> modulePaths;
+    private final Map<String, Path> modulePaths;
     private final Set<String> registeredSpecialModules = ConcurrentHashMap.newKeySet();
-    private final BiConsumer<java.nio.file.Path, String> preparationObserver;
+    private final BiConsumer<Path, String> preparationObserver;
     private final ModuleReloadCoordinator reloadCoordinator;
     private final EsmModuleLifecycle esmLifecycle;
     /** Graal proxy calls cannot reliably preserve checked Java causes; retain staged nested failures per host thread. */
@@ -145,7 +148,7 @@ public final class NekoScriptModuleLoaderHost {
     }
 
     /** Install the Java-side allow-list for plugin-defined special module ids. */
-    public void registerSpecialModules(java.util.Collection<String> moduleIds) {
+    public void registerSpecialModules(Collection<String> moduleIds) {
         if (moduleIds != null) {
             registeredSpecialModules.addAll(moduleIds);
         }
@@ -249,8 +252,8 @@ public final class NekoScriptModuleLoaderHost {
 
     /** Clear this runtime owner's prepared/source-map/virtual-module entries for this context type. */
     private void clearSharedCachesForOwnType() {
-        com.tkisor.nekojs.api.ScriptType type =
-                com.tkisor.nekojs.script.ScriptContextRegistry.scriptTypeOf(context);
+        ScriptType type =
+                ScriptContextRegistry.scriptTypeOf(context);
         preparationCache.clear(type);
     }
 
@@ -288,7 +291,7 @@ public final class NekoScriptModuleLoaderHost {
     }
 
     @CalledByDynamicCode
-    public java.util.List<String> affectedEntries(String modulePath) throws IOException {
+    public List<String> affectedEntries(String modulePath) throws IOException {
         NekoResolvedModule resolved = resolveEntryPath(modulePath);
         return dependencyGraph.affectedEntries(resolved.id());
     }
@@ -383,7 +386,7 @@ public final class NekoScriptModuleLoaderHost {
         reloadCoordinator.invalidateModules(moduleIds, removeGraphNodes);
         for (String moduleId : moduleIds) {
             modulePreparedKeys.remove(moduleId);
-            java.nio.file.Path path = modulePaths.get(moduleId);
+            Path path = modulePaths.get(moduleId);
             if (path != null) {
                 preparationCache.invalidate(path);
             }
@@ -1015,17 +1018,17 @@ public final class NekoScriptModuleLoaderHost {
         return prepared;
     }
 
-    private void observePrepared(String moduleId, java.nio.file.Path path, NekoPreparedModule prepared) {
+    private void observePrepared(String moduleId, Path path, NekoPreparedModule prepared) {
         observeExecutionKey(moduleId, path, prepared.cacheKey());
     }
 
-    private void observePreparedCacheEntry(java.nio.file.Path path, String executionKey) {
+    private void observePreparedCacheEntry(Path path, String executionKey) {
         String moduleId = moduleIdForPath(path);
-        java.nio.file.Path knownPath = modulePaths.putIfAbsent(moduleId, path);
+        Path knownPath = modulePaths.putIfAbsent(moduleId, path);
         observeExecutionKey(moduleId, knownPath == null ? path : knownPath, executionKey);
     }
 
-    private String moduleIdForPath(java.nio.file.Path path) {
+    private String moduleIdForPath(Path path) {
         try {
             return preparationCache.sourceMaps().root().relativize(path)
                     .toString().replace('\\', '/');
@@ -1034,7 +1037,7 @@ public final class NekoScriptModuleLoaderHost {
         }
     }
 
-    private void observeExecutionKey(String moduleId, java.nio.file.Path path, String executionKey) {
+    private void observeExecutionKey(String moduleId, Path path, String executionKey) {
         modulePaths.put(moduleId, path);
         String previous = modulePreparedKeys.put(moduleId, executionKey);
         if (previous != null && !previous.equals(executionKey)) {
@@ -1052,10 +1055,10 @@ public final class NekoScriptModuleLoaderHost {
     private void refreshPreparedExecutionTree(String entryId) throws IOException {
         for (String moduleId : dependencyGraph.dependencyModules(entryId)) {
             if (moduleId.equals(entryId)) continue;
-            java.nio.file.Path path = modulePaths.get(moduleId);
+            Path path = modulePaths.get(moduleId);
             if (path != null) {
                 String fileName = path.getFileName() == null ? "" : path.getFileName().toString();
-                if (fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".json")) {
+                if (fileName.toLowerCase(Locale.ROOT).endsWith(".json")) {
                     observeExecutionKey(moduleId, path,
                             preparationCache.jsonExecutionKey(path, preparationCache.prepareJson(path)));
                 } else {

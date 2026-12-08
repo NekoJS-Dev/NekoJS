@@ -43,6 +43,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import com.tkisor.nekojs.core.lifecycle.NekoReloadException;
+import com.tkisor.nekojs.core.lifecycle.ReloadPhase;
+import java.util.Comparator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -90,9 +93,9 @@ class EventModuleRuntimeTest {
             assertEquals(1, harness.counter.hits("active"));
 
             harness.write(commonJsListener("discarded") + "throw new Error('candidate rejected');");
-            var failure = assertThrows(com.tkisor.nekojs.core.lifecycle.NekoReloadException.class,
+            var failure = assertThrows(NekoReloadException.class,
                     () -> harness.root.reload(ScriptType.SERVER));
-            assertEquals(com.tkisor.nekojs.core.lifecycle.ReloadPhase.EXECUTION, failure.report().phase());
+            assertEquals(ReloadPhase.EXECUTION, failure.report().phase());
             bus.post("payload");
             assertEquals(2, harness.counter.hits("active"), "failed candidate must retain the active subscription");
             assertEquals(0, harness.counter.hits("discarded"), "discarded candidate must never receive events");
@@ -216,7 +219,7 @@ class EventModuleRuntimeTest {
                 try { root.close(); } finally { engine.close(); }
             } finally {
                 try (var files = Files.walk(scriptDir)) {
-                    for (Path path : files.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(path);
+                    for (Path path : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
                 }
             }
         }

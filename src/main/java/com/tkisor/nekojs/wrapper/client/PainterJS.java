@@ -11,6 +11,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
+import java.util.List;
 
 /**
  * Event object for {@code ClientEvents.hud}: draws the HUD after each frame's GUI render, using
@@ -228,7 +229,7 @@ public class PainterJS {
      * Wraps text into lines that each fit {@code maxWidth}, sharing the JSX UI layout
      * algorithm ({@code TextLayouter}). Explicit {@code \n} also breaks lines.
      */
-    public java.util.List<String> wrapText(String text, int maxWidth) {
+    public List<String> wrapText(String text, int maxWidth) {
         return TextLayouter.layout(fontAdapter, text, maxWidth, true, TextLayouter.Truncation.OFF).lines();
     }
 

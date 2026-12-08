@@ -4,6 +4,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.api.ui.TextLayout;
+import com.tkisor.nekojs.api.ui.UiControlAppearance;
+import com.tkisor.nekojs.api.ui.VisualSpec;
+import com.tkisor.nekojs.wrapper.client.McFontAdapter;
+import java.util.function.Consumer;
+import java.util.function.ToIntFunction;
 
 /** Retained host nodes, prepared visual references, and an atomic reconciliation transaction. */
 final class JsxHostTree {
@@ -145,7 +151,7 @@ final class JsxHostTree {
             commit(requestedRoots, ignored -> { });
         }
 
-        void commit(List<?> requestedRoots, java.util.function.Consumer<List<Node>> beforePublish) {
+        void commit(List<?> requestedRoots, Consumer<List<Node>> beforePublish) {
             requireOpen();
             List<Node> ordered = new ArrayList<>();
             for (Object root : requestedRoots) ordered.add(node(root));
@@ -182,7 +188,7 @@ final class JsxHostTree {
         int inputScroll;
         double sliderValue;
         SliderRange sliderRange;
-        com.tkisor.nekojs.api.ui.UiControlAppearance appearance;
+        UiControlAppearance appearance;
         int cursor;
         int selectionStart;
         int selectionEnd;
@@ -199,12 +205,12 @@ final class JsxHostTree {
         int clipHeight;
         boolean hasClip;
         double scrollRange;
-        com.tkisor.nekojs.api.ui.VisualSpec visual;
+        VisualSpec visual;
         JsxItemVisual.Resolved itemVisual;
         UiTextureBlitPlan texturePlan;
         UiBoxPaintPlan boxPlan;
-        com.tkisor.nekojs.api.ui.TextLayout textLayout;
-        com.tkisor.nekojs.wrapper.client.McFontAdapter textFont;
+        TextLayout textLayout;
+        McFontAdapter textFont;
         double textScale = 1;
         double coordinateScale = 1;
 
@@ -227,7 +233,7 @@ final class JsxHostTree {
             if (props.containsKey("appearance") && props.get("appearance") == null) {
                 throw new IllegalArgumentException("[NEKO-7008] appearance invalid: expected a map");
             }
-            appearance = com.tkisor.nekojs.api.ui.UiControlAppearance.parse(props.get("appearance"));
+            appearance = UiControlAppearance.parse(props.get("appearance"));
         }
 
         void configureSlider() {
@@ -262,7 +268,7 @@ final class JsxHostTree {
             return sliderRange.min + ratio * (sliderRange.max - sliderRange.min);
         }
 
-        void followInputCursor(java.util.function.ToIntFunction<String> measure) {
+        void followInputCursor(ToIntFunction<String> measure) {
             int viewport = Math.max(0, controlWidth() - 9);
             int caret = measure.applyAsInt(inputValue.substring(0, cursor));
             if (caret < inputScroll) inputScroll = caret;

@@ -3,6 +3,10 @@ package com.tkisor.nekojs.core;
 import com.tkisor.nekojs.api.event.ScriptEventRegistrar;
 import com.tkisor.nekojs.api.ScriptType;
 import graal.graalvm.polyglot.Value;
+import com.tkisor.nekojs.api.event.EventBusJS;
+import graal.graalvm.polyglot.Context;
+import java.util.List;
+import java.util.Set;
 
 public interface ScriptEventBridge {
     ScriptEventBridge EMPTY = new ScriptEventBridge() {
@@ -24,8 +28,8 @@ public interface ScriptEventBridge {
 
     /** Scoped activation requires a bridge that can retain sibling owners. */
     default ListenerBatch preparePackListeners(ScriptType type,
-            java.util.List<com.tkisor.nekojs.api.event.EventBusJS.PendingListener> pending,
-            java.util.Set<graal.graalvm.polyglot.Context> replaced) {
+            List<EventBusJS.PendingListener> pending,
+            Set<Context> replaced) {
         if (this == EMPTY) return new ListenerBatch() {
             public void finish() {}
             public void rollback() {}
@@ -42,7 +46,7 @@ public interface ScriptEventBridge {
 
     /** Prepare candidate activation while retaining the old route. */
     default ListenerBatch prepareCandidateListeners(ScriptType type,
-            java.util.List<com.tkisor.nekojs.api.event.EventBusJS.PendingListener> pending) {
+            List<EventBusJS.PendingListener> pending) {
         return new ListenerBatch() {
             @Override
             public void finish() {
@@ -60,7 +64,7 @@ public interface ScriptEventBridge {
      * fallback; the default production bridge overrides this with an EventBus batch.
      */
     default void commitCandidateListeners(ScriptType type,
-                                          java.util.List<com.tkisor.nekojs.api.event.EventBusJS.PendingListener> pending) {
+                                          List<EventBusJS.PendingListener> pending) {
         clearListeners(type);
         for (var listener : pending) {
             listener.deactivate();

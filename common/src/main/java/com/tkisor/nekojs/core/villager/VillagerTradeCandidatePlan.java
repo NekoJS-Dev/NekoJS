@@ -7,6 +7,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.ArrayList;
+import java.util.Objects;
+import java.util.TreeSet;
 
 /**
  * Generation-scoped candidate plan for villager trade declarations. It holds data only and never
@@ -36,8 +39,8 @@ public final class VillagerTradeCandidatePlan implements CandidateStatePlan {
     private volatile boolean published;
 
     public VillagerTradeCandidatePlan(VillagerTradeApplier applier, VillagerTradeDomainState state) {
-        this.applier = java.util.Objects.requireNonNull(applier, "applier");
-        this.state = java.util.Objects.requireNonNull(state, "state");
+        this.applier = Objects.requireNonNull(applier, "applier");
+        this.state = Objects.requireNonNull(state, "state");
     }
 
     @Override
@@ -91,7 +94,7 @@ public final class VillagerTradeCandidatePlan implements CandidateStatePlan {
     public synchronized Map<String, List<String>> declaredKeysByTradeSet() {
         Map<String, List<String>> bySet = new LinkedHashMap<>();
         for (VillagerTradeDeclaration declaration : declarations.values()) {
-            bySet.computeIfAbsent(declaration.tradeSetId(), key -> new java.util.ArrayList<>())
+            bySet.computeIfAbsent(declaration.tradeSetId(), key -> new ArrayList<>())
                     .add(declaration.key());
         }
         return bySet;
@@ -101,7 +104,7 @@ public final class VillagerTradeCandidatePlan implements CandidateStatePlan {
     public synchronized String fingerprint() {
         StringBuilder builder = new StringBuilder("villager-trade-plan[v1]:").append(applier.adapterId()).append(';');
         declarations.values().forEach(declaration -> builder.append(declaration.key()).append(';'));
-        new java.util.TreeSet<>(obsoleteTradeSets).forEach(set -> builder.append("obsolete:").append(set).append(';'));
+        new TreeSet<>(obsoleteTradeSets).forEach(set -> builder.append("obsolete:").append(set).append(';'));
         if (collectionFailure != null) {
             builder.append("failed(").append(collectionFailure).append(')');
         }

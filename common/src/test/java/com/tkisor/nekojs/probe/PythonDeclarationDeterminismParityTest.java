@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Stream;
+import com.tkisor.nekojs.api.catalog.TypeOutputLayout;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -140,7 +141,7 @@ class PythonDeclarationDeterminismParityTest {
                 ScriptType.all(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                new com.tkisor.nekojs.api.catalog.TypeOutputLayout(Path.of("probe-types"), Path.of("snippets")),
+                new TypeOutputLayout(Path.of("probe-types"), Path.of("snippets")),
                 Map.of());
     }
 }

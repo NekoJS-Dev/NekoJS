@@ -3,6 +3,7 @@ package com.tkisor.nekojs.core.pack;
 import com.tkisor.nekojs.api.ScriptType;
 
 import java.nio.file.Path;
+import java.util.List;
 
 /**
  * A scanned script pack: manifest metadata, scope and enabled state (the state file wins over the
@@ -23,7 +24,7 @@ public record ScriptPack(
     public String selector() {
         if (scope == ScriptPackScope.SERVER_CACHE && manifest.descriptor() != null) {
             String directory = root.getFileName().toString();
-            for (String origin : java.util.List.of("packs", "worldpacks")) {
+            for (String origin : List.of("packs", "worldpacks")) {
                 if (directory.equals(origin + "_" + id)) return scope.name() + ":" + origin + ":" + id;
             }
         }

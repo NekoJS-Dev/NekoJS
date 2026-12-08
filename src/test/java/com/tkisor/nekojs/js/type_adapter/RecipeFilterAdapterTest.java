@@ -26,6 +26,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.tkisor.nekojs.api.data.ValueConversionException;
+import com.google.gson.JsonParser;
+import com.tkisor.nekojs.core.NekoSharedHostAccess;
+import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
+import graal.graalvm.polyglot.PolyglotException;
+import java.util.List;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.BuiltInRegistries;
+import org.junit.jupiter.api.Assumptions;
 
 /**
  * Smoke test for {@link RecipeFilterAdapter}: pure logic with no MC objects; it only asserts the
@@ -127,7 +135,7 @@ class RecipeFilterAdapterTest {
     @Test
     void explicitGroupArraysStillRejectUnknownChildKeysAndIgnoreNullChildren() {
         try (Context context = Context.newBuilder().build()) {
-            for (String group : java.util.List.of("and", "or")) {
+            for (String group : List.of("and", "or")) {
                 Value invalid = context.asValue(ProxyObject.fromMap(Map.of(group,
                         ProxyArray.fromArray(ProxyObject.fromMap(Map.of("imput", "minecraft:stone"))))));
                 assertThrows(ValueConversionException.class, () -> adapter.apply(invalid));
@@ -149,7 +157,7 @@ class RecipeFilterAdapterTest {
             boolean metadata = VanillaRegistryProbe.registryMetadataAvailable();
             String failure = "Native recipe-holder metadata bootstrap failed: " + VanillaRegistryProbe.metadataFailure();
             if (NativeLoadingServicesTestFixture.requiresIsolatedRegistryMetadata()) assertTrue(metadata, failure);
-            else org.junit.jupiter.api.Assumptions.assumeTrue(metadata, failure);
+            else Assumptions.assumeTrue(metadata, failure);
         }
 
         @Test
@@ -161,7 +169,7 @@ class RecipeFilterAdapterTest {
                 assertFalse(conjunction.test(holder("minecraft:stone"), null), "A mod-only match must not be selected");
                 assertFalse(conjunction.test(holder("create:chest"), null), "An id-only match must not be selected");
                 assertFalse(conjunction.test(holder("create:stone"), null));
-                for (String expression : java.util.List.of(
+                for (String expression : List.of(
                         "[{mod:'minecraft'},{idContains:'chest'}]",
                         "({or:[{mod:'minecraft'},{idContains:'chest'}]})")) {
                     RecipeFilter disjunction = adapter.apply(context.eval("js", expression));
@@ -169,7 +177,7 @@ class RecipeFilterAdapterTest {
                     assertTrue(disjunction.test(holder("create:chest"), null), expression);
                     assertFalse(disjunction.test(holder("create:stone"), null), expression);
                 }
-                for (String expression : java.util.List.of(
+                for (String expression : List.of(
                         "({mod:'minecraft',idContains:'chest'})",
                         "({and:{mod:'minecraft',idContains:'chest'}})",
                         "({and:[{mod:'minecraft'},{not:{idContains:'stone'}}]})")) {
@@ -203,25 +211,25 @@ class RecipeFilterAdapterTest {
             NativeLoadingServicesTestFixture.initialize();
             boolean metadata = VanillaRegistryProbe.registryMetadataAvailable();
             if (NativeLoadingServicesTestFixture.requiresIsolatedRegistryMetadata()) assertTrue(metadata);
-            else org.junit.jupiter.api.Assumptions.assumeTrue(metadata);
+            else Assumptions.assumeTrue(metadata);
         }
 
         @Test
         void callbackFailuresPropagateThroughTheActualEventRatherThanBecomingNonMatches() {
-            var registries = net.minecraft.core.RegistryAccess.fromRegistryOfRegistries(
-                    net.minecraft.core.registries.BuiltInRegistries.REGISTRY);
-            var recipe = com.google.gson.JsonParser.parseString("""
+            var registries = RegistryAccess.fromRegistryOfRegistries(
+                    BuiltInRegistries.REGISTRY);
+            var recipe = JsonParser.parseString("""
                     {"type":"minecraft:crafting_shaped","pattern":["A"],
                      "key":{"A":{"item":"minecraft:stone"}},"result":{"id":"minecraft:stone"}}
                     """);
-            var event = new com.tkisor.nekojs.wrapper.event.server.RecipeEventJS(
+            var event = new RecipeEventJS(
                     Map.of(Identifier.parse("nekojs:callback_failure"), recipe), registries);
             try (var context = Context.newBuilder("js").allowExperimentalOptions(true).allowHostAccess(
-                    new com.tkisor.nekojs.core.NekoSharedHostAccess(java.util.List.of(new RecipeFilterAdapter())).get())
+                    new NekoSharedHostAccess(List.of(new RecipeFilterAdapter())).get())
                     .option("js.nashorn-compat", "true").option("js.ecmascript-version", "latest").build()) {
                 var throwing = new RecipeFilterAdapter().apply(context.eval("js",
                         "match => { throw new Error('visible callback failure'); }"));
-                var failure = assertThrows(graal.graalvm.polyglot.PolyglotException.class, () -> event.count(throwing));
+                var failure = assertThrows(PolyglotException.class, () -> event.count(throwing));
                 assertTrue(failure.getMessage().contains("visible callback failure"));
                 assertEquals(0, event.count(new RecipeFilterAdapter().apply(context.eval("js", "match => false"))));
                 assertEquals(1, event.count(new RecipeFilterAdapter().apply(context.asValue("*"))));
@@ -235,7 +243,7 @@ class RecipeFilterAdapterTest {
                             && match.recipe.group === ''
                             && match.recipe.getOrCreateId() === 'nekojs:callback_failure')
                         """).asInt(), "The real host boundary must use the native context adapter, not the two-argument SAM");
-                var hostFailure = assertThrows(graal.graalvm.polyglot.PolyglotException.class, () -> context.eval("js",
+                var hostFailure = assertThrows(PolyglotException.class, () -> context.eval("js",
                         "event.count(match => { throw Error('host callback failure'); })"));
                 assertTrue(hostFailure.getMessage().contains("host callback failure"));
             }

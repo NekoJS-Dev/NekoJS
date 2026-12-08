@@ -3,6 +3,7 @@ package com.tkisor.nekojs.api.catalog;
 import com.tkisor.nekojs.api.ScriptTypePredicate;
 
 import java.util.List;
+import com.tkisor.nekojs.api.ScriptTypeViews;
 
 public record EventCatalogEntry(
         String group,
@@ -17,7 +18,7 @@ public record EventCatalogEntry(
         boolean selectorRequired
 ) {
     public EventCatalogEntry {
-        eventType = com.tkisor.nekojs.api.ScriptTypeViews.outputClass(eventType);
+        eventType = ScriptTypeViews.outputClass(eventType);
         callSignatures = List.copyOf(callSignatures);
     }
 

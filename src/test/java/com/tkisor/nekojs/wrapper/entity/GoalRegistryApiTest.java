@@ -1,6 +1,13 @@
 package com.tkisor.nekojs.wrapper.entity;
 
 import org.junit.jupiter.api.Test;
+import graal.graalvm.polyglot.Context;
+import graal.graalvm.polyglot.PolyglotException;
+import java.lang.reflect.Field;
+import java.util.List;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.goal.Goal;
+import org.junit.jupiter.api.Assertions;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -36,14 +43,14 @@ class GoalRegistryApiTest {
 
     @Test
     void guestGoalFactoriesAreRejectedBeforeTheyCanOutliveTheirContext() {
-        try (graal.graalvm.polyglot.Context context = graal.graalvm.polyglot.Context.newBuilder("js")
+        try (Context context = Context.newBuilder("js")
                 .allowAllAccess(true).build()) {
             context.getBindings("js").putMember("builder", GoalRegistry.builder());
-            graal.graalvm.polyglot.PolyglotException failure = assertThrows(
-                    graal.graalvm.polyglot.PolyglotException.class,
+            PolyglotException failure = assertThrows(
+                    PolyglotException.class,
                     () -> context.eval("js", "builder.custom(2, mob => null)"));
-            org.junit.jupiter.api.Assertions.assertTrue(failure.isHostException());
-            org.junit.jupiter.api.Assertions.assertTrue(failure.asHostException().getMessage().contains("NEKO-4017"));
+            Assertions.assertTrue(failure.isHostException());
+            Assertions.assertTrue(failure.asHostException().getMessage().contains("NEKO-4017"));
         }
     }
 
@@ -51,20 +58,20 @@ class GoalRegistryApiTest {
     @SuppressWarnings("unchecked")
     void nativeGoalClassRemainsUsableAfterTheDeclaringScriptContextCloses() throws Exception {
         GoalRegistry.GoalBuilderJS builder = GoalRegistry.builder();
-        try (graal.graalvm.polyglot.Context context = graal.graalvm.polyglot.Context.newBuilder("js")
+        try (Context context = Context.newBuilder("js")
                 .allowAllAccess(true).build()) {
             context.getBindings("js").putMember("builder", builder);
             context.eval("js", "builder.customClass(2, Java.type('"
                     + StableGoal.class.getName() + "'))");
         }
-        java.lang.reflect.Field collection = GoalRegistry.GoalBuilderJS.class.getDeclaredField("goals");
+        Field collection = GoalRegistry.GoalBuilderJS.class.getDeclaredField("goals");
         collection.setAccessible(true);
-        var factories = (java.util.List<GoalRegistry.GoalFactory>) collection.get(builder);
-        org.junit.jupiter.api.Assertions.assertTrue(factories.get(0).create(null).canUse());
+        var factories = (List<GoalRegistry.GoalFactory>) collection.get(builder);
+        Assertions.assertTrue(factories.get(0).create(null).canUse());
     }
 
-    public static final class StableGoal extends net.minecraft.world.entity.ai.goal.Goal {
-        public StableGoal(net.minecraft.world.entity.Mob owner) {}
+    public static final class StableGoal extends Goal {
+        public StableGoal(Mob owner) {}
 
         @Override
         public boolean canUse() {

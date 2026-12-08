@@ -9,6 +9,7 @@ import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
+import java.util.Locale;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RegistryAbiTest {
@@ -16,7 +17,7 @@ class RegistryAbiTest {
     public static final class TextBuilder extends BuilderBase<String> {
         public TextBuilder(ResourceLocation id) { super(id); }
         @Override public String createObject() { return "created"; }
-        @Override public String transformObject(String value) { return value.toUpperCase(java.util.Locale.ROOT); }
+        @Override public String transformObject(String value) { return value.toUpperCase(Locale.ROOT); }
     }
 
     @Test void storageOfIsCanonicalAndCodecUsesActualRegistryKey() {

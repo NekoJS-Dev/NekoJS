@@ -6,6 +6,10 @@ import com.tkisor.nekojs.api.data.BindingExposure.Category;
 
 import java.lang.reflect.Modifier;
 import java.util.*;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import java.lang.reflect.Type;
+import java.util.stream.Collectors;
 
 /** Generated module observations for release comparison, not verified managed contracts. */
 public record ApiModuleBaseline(String profile, Map<String, Entry> exports) {
@@ -68,11 +72,11 @@ public record ApiModuleBaseline(String profile, Map<String, Entry> exports) {
 
     /** Deterministic JSON suitable for checked-in, per-profile release observations. */
     public String toJson() {
-        return new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(this) + "\n";
+        return new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(this) + "\n";
     }
 
     public static ApiModuleBaseline fromJson(String json) {
-        return new com.google.gson.Gson().fromJson(json, ApiModuleBaseline.class);
+        return new Gson().fromJson(json, ApiModuleBaseline.class);
     }
 
     private static void collect(Class<?> type, boolean statics, String path, Set<String> facets, Set<Class<?>> seen) {
@@ -83,7 +87,7 @@ public record ApiModuleBaseline(String profile, Map<String, Entry> exports) {
         members.methods().forEach((name, methods) -> methods.stream()
                 .filter(method -> Modifier.isStatic(method.getModifiers()) == statics).forEach(method -> {
                     String signature = Arrays.stream(method.getGenericParameterTypes())
-                            .map(java.lang.reflect.Type::getTypeName).collect(java.util.stream.Collectors.joining(","));
+                            .map(Type::getTypeName).collect(Collectors.joining(","));
                     facets.add(path + "call:" + name + "(" + signature + "):" + method.getGenericReturnType().getTypeName()
                             + ":varargs=" + method.isVarArgs() + ":annotations=" + Arrays.stream(method.getAnnotations()).map(Object::toString).sorted().toList());
                     collect(method.getReturnType(), false, "type:" + method.getReturnType().getName() + ".", facets, seen);

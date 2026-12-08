@@ -8,6 +8,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import com.tkisor.nekojs.NekoJS;
+import java.util.Locale;
 
 /** Legacy manifests are permissive; formatVersion 1 opts into a strict pack descriptor. */
 public record ScriptPackManifest(
@@ -37,7 +39,7 @@ public record ScriptPackManifest(
      * other character becomes {@code _}.
      */
     public static String sanitizeId(String dirName) {
-        String cleaned = dirName == null ? "" : dirName.trim().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9_-]", "_");
+        String cleaned = dirName == null ? "" : dirName.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_-]", "_");
         return cleaned.isBlank() ? "pack" : cleaned;
     }
 
@@ -56,17 +58,17 @@ public record ScriptPackManifest(
                 root = el != null && el.isJsonObject() ? el.getAsJsonObject() : null;
             }
         } catch (Exception e) {
-            com.tkisor.nekojs.NekoJS.LOGGER.warn("Script pack manifest is unreadable, skipping pack {}: {}", packDir, e.toString());
+            NekoJS.LOGGER.warn("Script pack manifest is unreadable, skipping pack {}: {}", packDir, e.toString());
             return null;
         }
         if (root == null) {
-            com.tkisor.nekojs.NekoJS.LOGGER.warn("Script pack manifest is not a JSON object, skipping pack {}", packDir);
+            NekoJS.LOGGER.warn("Script pack manifest is not a JSON object, skipping pack {}", packDir);
             return null;
         }
         try {
             return parse(root, fallbackId);
         } catch (IllegalArgumentException invalid) {
-            com.tkisor.nekojs.NekoJS.LOGGER.warn("[NEKO-1016] Pack manifest rejected; pack skipped: {}", packDir, invalid);
+            NekoJS.LOGGER.warn("[NEKO-1016] Pack manifest rejected; pack skipped: {}", packDir, invalid);
             return null;
         }
     }

@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.core.state.CandidateStatePlan;
 import graal.graalvm.polyglot.Context;
+import java.util.List;
 
 /// Collects domain contributions for a candidate generation. It is a domain collection mount point
 /// owned by [NekoRuntimeRoot]. A reload transaction calls each collector once for the
@@ -71,8 +72,8 @@ public interface CandidateDomainCollector {
         Context candidateContext();
 
         /** All participants in a joint replacement, in deterministic initialization order. */
-        default java.util.List<Context> candidateContexts() {
-            return java.util.List.of(candidateContext());
+        default List<Context> candidateContexts() {
+            return List.of(candidateContext());
         }
 
         ScriptType scriptType();
@@ -90,7 +91,7 @@ public interface CandidateDomainCollector {
          * {@code UnsupportedOperationException}; there is no silent fallback that dispatches
          * everything and ignores the key.
          */
-        java.util.List<EventBusJS.PendingListener> listenersOf(EventBusJS<?, ?> bus);
+        List<EventBusJS.PendingListener> listenersOf(EventBusJS<?, ?> bus);
 
         /**
          * Runs one candidate listener in the candidate Context on the same owner thread.

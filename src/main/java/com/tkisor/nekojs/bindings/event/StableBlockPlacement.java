@@ -24,6 +24,8 @@ import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.SmallDripleafBlock;
 import net.minecraft.world.level.block.TallFlowerBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 public final class StableBlockPlacement {
     private StableBlockPlacement() {}
@@ -45,8 +47,8 @@ public final class StableBlockPlacement {
             BlockState state,
             Object itemId,
             Object blockId,
-            java.util.function.BooleanSupplier hasListeners,
-            java.util.function.Predicate<Attempt> poster) {
+            BooleanSupplier hasListeners,
+            Predicate<Attempt> poster) {
         Level level = context.getLevel();
         if (level.isClientSide() || level.isDebug() || !hasListeners.getAsBoolean()) return false;
 

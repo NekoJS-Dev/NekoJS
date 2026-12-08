@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -113,7 +114,7 @@ class PythonBeanMemberCollisionTest {
                 REFLECTOR.reflect(PreciseFieldParent.class), REFLECTOR.reflect(BroaderGetterMiddle.class),
                 REFLECTOR.reflect(PreciseGetterChild.class));
         var available = declarations.stream().map(declaration -> declaration.fqn)
-                .collect(java.util.stream.Collectors.toSet());
+                .collect(Collectors.toSet());
         var renderer = new PythonClassRenderer(new ApiTypeRefPyRenderer(available), declarations);
         var target = new PreciseGetterChild();
         var incoming = new PreciseValue();
@@ -173,7 +174,7 @@ class PythonBeanMemberCollisionTest {
         var declarations = List.of(REFLECTOR.reflect(BooleanFieldParent.class),
                 REFLECTOR.reflect(StringGetterChild.class));
         var available = declarations.stream().map(declaration -> declaration.fqn)
-                .collect(java.util.stream.Collectors.toSet());
+                .collect(Collectors.toSet());
         var renderer = new PythonClassRenderer(new ApiTypeRefPyRenderer(available), declarations);
         var target = new StringGetterChild();
         try (Context context = Context.newBuilder("js")
@@ -229,7 +230,7 @@ class PythonBeanMemberCollisionTest {
         var inherited = REFLECTOR.reflect(InheritedFieldAndNestedGetter.class);
         var declarations = List.of(parent, combined, inherited);
         var available = declarations.stream().map(declaration -> declaration.fqn)
-                .collect(java.util.stream.Collectors.toSet());
+                .collect(Collectors.toSet());
         var renderer = new PythonClassRenderer(new ApiTypeRefPyRenderer(available), declarations);
         try (Context context = Context.newBuilder("js")
                 .allowExperimentalOptions(true)
@@ -284,7 +285,7 @@ class PythonBeanMemberCollisionTest {
                 REFLECTOR.reflect(NestedGetterChild.class), REFLECTOR.reflect(GetterNamedField.class),
                 REFLECTOR.reflect(FieldAndNestedGetter.class), REFLECTOR.reflect(InheritedFieldAndNestedGetter.class));
         var available = declarations.stream().map(declaration -> declaration.fqn)
-                .collect(java.util.stream.Collectors.toSet());
+                .collect(Collectors.toSet());
         var renderer = new PythonClassRenderer(new ApiTypeRefPyRenderer(available), declarations);
         StringBuilder generated = new StringBuilder();
         declarations.forEach(declaration -> generated.append(renderer.render(declaration)).append("\n"));
@@ -318,7 +319,7 @@ class PythonBeanMemberCollisionTest {
         var declarations = List.of(REFLECTOR.reflect(ReadWrite.class), REFLECTOR.reflect(GenericBean.class),
                 REFLECTOR.reflect(GetterChild.class));
         var available = declarations.stream().map(declaration -> declaration.fqn)
-                .collect(java.util.stream.Collectors.toSet());
+                .collect(Collectors.toSet());
         var renderer = new PythonClassRenderer(new ApiTypeRefPyRenderer(available), declarations);
         StringBuilder generated = new StringBuilder("from typing import Any\n\n");
         declarations.forEach(declaration -> generated.append(renderer.render(declaration)).append("\n"));

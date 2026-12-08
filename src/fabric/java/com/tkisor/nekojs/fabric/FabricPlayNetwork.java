@@ -25,6 +25,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import com.tkisor.nekojs.client.gui.ErrorDashboardScreens;
+import com.tkisor.nekojs.network.NekoScriptPayload;
+import com.tkisor.nekojs.network.NetworkMessageHandler;
 
 /// Fabric bridge for play-phase networking: sets up the [PlayPacketDispatcher] send side and
 /// registers the play payload types (the S2C sync packets and the bidirectional script channel) with
@@ -52,12 +55,12 @@ public final class FabricPlayNetwork {
         // main thread first and posts the event neutrally (script callbacks that touch MC objects must
         // run on the main thread).
         PayloadTypeRegistry.serverboundPlay().register(
-                com.tkisor.nekojs.network.NekoScriptPayload.TYPE, com.tkisor.nekojs.network.NekoScriptPayload.CODEC);
+                NekoScriptPayload.TYPE, NekoScriptPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(
-                com.tkisor.nekojs.network.NekoScriptPayload.TYPE, com.tkisor.nekojs.network.NekoScriptPayload.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(com.tkisor.nekojs.network.NekoScriptPayload.TYPE,
+                NekoScriptPayload.TYPE, NekoScriptPayload.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(NekoScriptPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
-                        com.tkisor.nekojs.network.NetworkMessageHandler.postServerEvent(payload, context.player())));
+                        NetworkMessageHandler.postServerEvent(payload, context.player())));
         ServerLifecycleEvents.SERVER_STARTING.register(FabricPlayNetwork::bindServer);
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             if (!FabricServerEventBindings.isStopDeferred(server)) releaseServer(server);
@@ -95,13 +98,13 @@ public final class FabricPlayNetwork {
             });
             ClientPlayNetworking.registerGlobalReceiver(ShowErrorListPacket.TYPE, (payload, context) ->
                     context.client().execute(() ->
-                            com.tkisor.nekojs.client.gui.ErrorDashboardScreens.showOrUpdate(
+                            ErrorDashboardScreens.showOrUpdate(
                                     payload.errors(), payload.openIfMissing())));
             // Script channel client receiver: hops to the client main thread first, then posts the event
             // neutrally
-            ClientPlayNetworking.registerGlobalReceiver(com.tkisor.nekojs.network.NekoScriptPayload.TYPE,
+            ClientPlayNetworking.registerGlobalReceiver(NekoScriptPayload.TYPE,
                     (payload, context) -> context.client().execute(() ->
-                            com.tkisor.nekojs.network.NetworkMessageHandler.postClientEvent(payload)));
+                            NetworkMessageHandler.postClientEvent(payload)));
             ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
                 if (stageClientSession != null && stageClientSession.connection() != handler) clearClientStages();
                 stageClientSession = new StageClientSession(handler, sender);

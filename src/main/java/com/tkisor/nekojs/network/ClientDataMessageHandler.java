@@ -7,6 +7,7 @@ import com.tkisor.nekojs.core.stage.ClientStageMirror;
 import com.tkisor.nekojs.core.stage.gate.StageWireProtocol;
 import com.tkisor.nekojs.wrapper.clientdata.ClientDataStore;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
+import com.tkisor.nekojs.NekoJS;
 
 /**
  * Client-side handler for {@link ClientDataSyncPacket}. NeoForge receives the packet on the network
@@ -34,7 +35,7 @@ public final class ClientDataMessageHandler {
             } catch (Exception e) {
                 // Invalid JSON and the like: drop the packet and log it, so a bad packet cannot take down the
                 // client network thread.
-                com.tkisor.nekojs.NekoJS.LOGGER.warn(
+                NekoJS.LOGGER.warn(
                         "Discarding malformed client data sync for key '{}': {}", payload.key(), e.getMessage());
             }
         });

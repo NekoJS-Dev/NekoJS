@@ -10,6 +10,7 @@ import net.minecraft.world.item.component.Consumable;
 import net.minecraft.world.item.consume_effects.ApplyStatusEffectsConsumeEffect;
 import java.util.ArrayList;
 import java.util.List;
+import com.tkisor.nekojs.api.annotation.HideFromJS;
 
 public class FoodBuilderJS {
     private int nutrition = 1;
@@ -23,7 +24,7 @@ public class FoodBuilderJS {
     public FoodBuilderJS() {}
 
     /** Detaches collected food configuration from a callback-retained builder. */
-    @com.tkisor.nekojs.api.annotation.HideFromJS
+    @HideFromJS
     public FoodBuilderJS snapshot() {
         FoodBuilderJS copy = new FoodBuilderJS();
         copy.nutrition = nutrition;

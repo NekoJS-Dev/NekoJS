@@ -2,6 +2,7 @@ package com.tkisor.nekojs.probe.ir;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.lang.reflect.Field;
 
 /**
  * Field declaration IR (mutable). Covers regular fields, static constants and enum constants
@@ -9,7 +10,7 @@ import java.util.List;
  */
 public final class FieldDecl {
     /** Distinguishes reflected fields from authored synthetic properties during backend projection. */
-    java.lang.reflect.Field sourceField;
+    Field sourceField;
     public String name;
     public String renameTo;        // null = use name
     public TypeSlot type;

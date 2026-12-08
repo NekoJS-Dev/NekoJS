@@ -33,6 +33,7 @@ import net.neoforged.neoforge.event.level.BlockEvent.BreakEvent;
 *///?}
 
 import java.util.concurrent.atomic.AtomicBoolean;
+import com.tkisor.nekojs.bindings.event.NeoForgeContainerEvents;
 
 /**
  * Deterministic NeoForge gameplay gate subscriber and player stage lifecycle listener.
@@ -276,7 +277,7 @@ public final class NeoForgeStageGateSubscriber {
     private static void onContainerOpen(PlayerContainerEvent.Open event) {
         if (event.getEntity() instanceof ServerPlayer sp
                 && !StageGateEnforcer.allowOpenContainer(sp, event.getContainer())) {
-            com.tkisor.nekojs.bindings.event.NeoForgeContainerEvents.closeDeniedOpen(sp);
+            NeoForgeContainerEvents.closeDeniedOpen(sp);
         }
     }
 

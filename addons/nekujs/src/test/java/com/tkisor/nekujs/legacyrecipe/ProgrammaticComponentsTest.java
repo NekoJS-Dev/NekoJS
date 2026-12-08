@@ -29,12 +29,15 @@ import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.common.crafting.SizedIngredient;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import dev.latvian.mods.kubejs.plugin.builtin.wrapper.IngredientWrapper;
+import dev.latvian.mods.kubejs.plugin.builtin.wrapper.SizedIngredientWrapper;
+import net.neoforged.fml.loading.LoadingModList;
 
 class ProgrammaticComponentsTest {
     private static RegistryAccessContainer registries;
 
     @BeforeAll static void bootstrap() {
-        net.neoforged.fml.loading.LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
+        LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         registries = new RegistryAccessContainer(RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY));
@@ -61,14 +64,14 @@ class ProgrammaticComponentsTest {
         assertEquals(RecipeComponentType.class, ItemStackComponent.class.getField("ITEM_STACK").getType());
         assertSame(ItemStack.STRICT_CODEC, ItemStackComponent.ITEM_STACK.instance().codec());
         assertSame(SizedIngredient.FLAT_CODEC, SizedIngredientComponent.FLAT.instance().codec());
-        assertEquals(SizedIngredient.class, dev.latvian.mods.kubejs.plugin.builtin.wrapper.SizedIngredientWrapper.TYPE_INFO.asClass());
-        assertEquals(Ingredient.class, dev.latvian.mods.kubejs.plugin.builtin.wrapper.IngredientWrapper.TYPE_INFO.asClass());
+        assertEquals(SizedIngredient.class, SizedIngredientWrapper.TYPE_INFO.asClass());
+        assertEquals(Ingredient.class, IngredientWrapper.TYPE_INFO.asClass());
         Ingredient plainIngredient = Ingredient.of(Items.IRON_INGOT);
-        assertSame(plainIngredient, dev.latvian.mods.kubejs.plugin.builtin.wrapper.IngredientWrapper.wrap(null, plainIngredient));
-        assertTrue(dev.latvian.mods.kubejs.plugin.builtin.wrapper.IngredientWrapper.wrap(null, "minecraft:iron_ingot").test(new ItemStack(Items.IRON_INGOT)));
+        assertSame(plainIngredient, IngredientWrapper.wrap(null, plainIngredient));
+        assertTrue(IngredientWrapper.wrap(null, "minecraft:iron_ingot").test(new ItemStack(Items.IRON_INGOT)));
         SizedIngredient nativeIngredient = new SizedIngredient(Ingredient.of(Items.IRON_INGOT), 3);
-        assertSame(nativeIngredient, dev.latvian.mods.kubejs.plugin.builtin.wrapper.SizedIngredientWrapper.wrap(null, nativeIngredient));
-        assertEquals(2, dev.latvian.mods.kubejs.plugin.builtin.wrapper.SizedIngredientWrapper.wrap(null, new ItemStack(Items.IRON_INGOT, 2)).count());
+        assertSame(nativeIngredient, SizedIngredientWrapper.wrap(null, nativeIngredient));
+        assertEquals(2, SizedIngredientWrapper.wrap(null, new ItemStack(Items.IRON_INGOT, 2)).count());
     }
 
     @Test void itemAndIngredientWrappingReuseNativeConvertersAndKeepNativeCodecs() {

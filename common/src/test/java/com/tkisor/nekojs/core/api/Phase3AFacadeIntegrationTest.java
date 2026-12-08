@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -306,7 +307,7 @@ class Phase3AFacadeIntegrationTest {
         @Override
         public NbtValue.CompoundValue decodeCompressed(byte[] compressed, NbtBinaryLimits limits)
                 throws NbtBinaryException {
-            if (!java.util.Arrays.equals(COMPRESSED, compressed)) {
+            if (!Arrays.equals(COMPRESSED, compressed)) {
                 throw new NbtBinaryException(NbtBinaryException.Reason.INVALID, "Unexpected fixture bytes");
             }
             return value();

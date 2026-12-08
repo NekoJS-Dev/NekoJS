@@ -13,6 +13,7 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.sounds.SoundEvent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -107,7 +108,7 @@ class StartupRegistryRuntimeEndToEndTest {
         assertEquals(64, record.fingerprint().length(), "SHA-256 hex 指纹");
         Object built = sink.built.get("minecraft:sound_event|mymod:boom");
         assertNotNull(built, "sink 立即执行 supplier（fabric 直注同款形状）");
-        assertTrue(built instanceof net.minecraft.sounds.SoundEvent, "构建产物是注册表元素类型");
+        assertTrue(built instanceof SoundEvent, "构建产物是注册表元素类型");
     }
 
     private static Map<String, List<String>> keepIds(StartupRegistryRuntime runtime) {

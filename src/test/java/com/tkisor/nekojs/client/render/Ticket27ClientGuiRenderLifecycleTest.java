@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import com.tkisor.nekojs.platform.Platform;
+import java.lang.reflect.Field;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -59,13 +61,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
     }
 
     private static Object platformInstance() throws Exception {
-        java.lang.reflect.Field instance = platformInstanceField();
+        Field instance = platformInstanceField();
         instance.setAccessible(true);
         return instance.get(null);
     }
 
-    private static java.lang.reflect.Field platformInstanceField() throws Exception {
-        return com.tkisor.nekojs.platform.Platform.class.getDeclaredField("INSTANCE");
+    private static Field platformInstanceField() throws Exception {
+        return Platform.class.getDeclaredField("INSTANCE");
     }
 
     @BeforeEach

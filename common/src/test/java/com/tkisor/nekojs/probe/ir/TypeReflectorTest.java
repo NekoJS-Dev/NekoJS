@@ -6,6 +6,9 @@ import com.tkisor.nekojs.probe.types.TypeAliasRegistry;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.lang.reflect.ParameterizedType;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -42,9 +45,9 @@ class TypeReflectorTest {
         String output = renderer.render(child);
         assertTrue(output.contains("decode(value: U): U;"), output);
         assertTrue(output.contains("decode(value: string, marker: number): U;"), output);
-        java.nio.file.Path generated = java.nio.file.Path.of("build/probe-ts-interface-overloads/types.d.ts");
-        java.nio.file.Files.createDirectories(generated.getParent());
-        java.nio.file.Files.writeString(generated, "declare module 'probe-overload-fixture' {\n"
+        Path generated = Path.of("build/probe-ts-interface-overloads/types.d.ts");
+        Files.createDirectories(generated.getParent());
+        Files.writeString(generated, "declare module 'probe-overload-fixture' {\n"
                 + renderer.render(new TypeReflector().reflect(OverloadParent.class)) + output + "}\n");
     }
 
@@ -143,7 +146,7 @@ class TypeReflectorTest {
     void genericSuperclassKeepsResolvedArguments() {
         TypeDecl decl = new TypeReflector().reflect(StringChild.class);
 
-        assertTrue(decl.superType.sourceType instanceof java.lang.reflect.ParameterizedType,
+        assertTrue(decl.superType.sourceType instanceof ParameterizedType,
                 "generic superclass reflection must keep its actual type arguments");
         assertEquals("string", decl.superType.ref.arguments().get(0).name(),
                 "generic superclass IR must retain the inherited argument");

@@ -8,6 +8,7 @@ import com.tkisor.nekojs.platform.PlatformCapability;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Set;
 
 public final class TestPlatformInit {
 
@@ -88,8 +89,8 @@ public final class TestPlatformInit {
         }
 
         @Override
-        public java.util.Set<PlatformCapability> capabilities() {
-            return java.util.Set.of();
+        public Set<PlatformCapability> capabilities() {
+            return Set.of();
         }
 
         @Override

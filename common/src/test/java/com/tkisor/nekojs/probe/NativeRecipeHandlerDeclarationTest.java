@@ -25,6 +25,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import java.util.Arrays;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 public class NativeRecipeHandlerDeclarationTest {
     public static final class Payload {
@@ -72,7 +75,7 @@ public class NativeRecipeHandlerDeclarationTest {
     @Test void collectionRetainsEveryNativeOverloadAndItsOptionalTail() {
         var methods = namespace().handlerMethods().stream().filter(method -> method.methodName().equals("crafting_shaped")).toList();
         assertEquals(2, methods.size(), "Reflection must not replace overloads with the largest method");
-        assertEquals(Set.of(2, 3), methods.stream().map(RecipeHandlerMethodEntry::minArgs).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(Set.of(2, 3), methods.stream().map(RecipeHandlerMethodEntry::minArgs).collect(Collectors.toSet()));
         for (var method : methods) {
             assertTrue(method.params().getLast().optional());
             assertEquals("java.lang.String", method.params().getLast().genericType());
@@ -102,7 +105,7 @@ public class NativeRecipeHandlerDeclarationTest {
         var generator = new RecipeEventDeclarationGenerator(fixture.aliases());
         String output = generator.generate(List.of(namespace()), ScriptType.SERVER);
         for (String name : List.of("crafting_shaped", "unrelated", "history", "indexed", "boxed")) {
-            Method method = java.util.Arrays.stream(Handler.class.getMethods()).filter(value -> value.getName().equals(name)).findFirst().orElseThrow();
+            Method method = Arrays.stream(Handler.class.getMethods()).filter(value -> value.getName().equals(name)).findFirst().orElseThrow();
             String expected = TypeScriptClassRenderer.renderTypeRef(TypeReflector.toRef(method.getGenericReturnType()), fixture.aliases(), false);
             assertTrue(output.contains("): " + expected + ";"), "Native return projection is missing: " + name + " -> " + expected + "\n" + output);
         }
@@ -147,7 +150,7 @@ public class NativeRecipeHandlerDeclarationTest {
 
     @Test void nativeGenericMethodsEraseUnboundVariablesToTheirRealNumericBounds() {
         var namespace = RecipeHandlerCatalogReflector.withHandlerMethods("genericfixture", GenericMethodHandler.class, List.of(), true, List.of());
-        var methods = namespace.handlerMethods().stream().collect(java.util.stream.Collectors.toMap(RecipeHandlerMethodEntry::methodName, value -> value));
+        var methods = namespace.handlerMethods().stream().collect(Collectors.toMap(RecipeHandlerMethodEntry::methodName, value -> value));
         ApiTypeRef number = ApiTypeRef.primitive("int");
         assertEquals(number, methods.get("pick").params().getFirst().typeRef());
         assertEquals(number, methods.get("pick").returnType());
@@ -156,12 +159,12 @@ public class NativeRecipeHandlerDeclarationTest {
         assertNoUnboundVariables(namespace);
         String output = render(namespace, new TypeAliasRegistry());
         assertTrue(output.contains("pick(value: number): number;"), output);
-        assertFalse(java.util.regex.Pattern.compile("(?<![A-Za-z0-9_$])T(?![A-Za-z0-9_$])").matcher(output).find(), output);
+        assertFalse(Pattern.compile("(?<![A-Za-z0-9_$])T(?![A-Za-z0-9_$])").matcher(output).find(), output);
     }
 
     @Test void recursiveBoundsAndRawGenericUsesKeepFiniteDeclaredArity() {
         var namespace = RecipeHandlerCatalogReflector.withHandlerMethods("genericfixture", GenericMethodHandler.class, List.of(), true, List.of());
-        var methods = namespace.handlerMethods().stream().collect(java.util.stream.Collectors.toMap(RecipeHandlerMethodEntry::methodName, value -> value));
+        var methods = namespace.handlerMethods().stream().collect(Collectors.toMap(RecipeHandlerMethodEntry::methodName, value -> value));
         ApiTypeRef any = ApiTypeRef.primitive("any");
         ApiTypeRef comparable = nominal(Comparable.class, any);
         assertEquals(comparable, methods.get("recursive").params().getFirst().typeRef());
@@ -179,7 +182,7 @@ public class NativeRecipeHandlerDeclarationTest {
 
     @Test void inheritedGenericHandlerMethodsRetainTheirJvmBoundInsteadOfDanglingOwnerVariables() {
         var namespace = RecipeHandlerCatalogReflector.withHandlerMethods("inheritedfixture", InheritedGenericHandler.class, List.of(), true, List.of());
-        var methods = namespace.handlerMethods().stream().collect(java.util.stream.Collectors.toMap(RecipeHandlerMethodEntry::methodName, value -> value));
+        var methods = namespace.handlerMethods().stream().collect(Collectors.toMap(RecipeHandlerMethodEntry::methodName, value -> value));
         ApiTypeRef number = ApiTypeRef.primitive("int");
         assertEquals(Set.of("inherited", "inherited_list"), methods.keySet());
         assertEquals(number, methods.get("inherited").params().getFirst().typeRef());
@@ -195,7 +198,7 @@ public class NativeRecipeHandlerDeclarationTest {
         assertNoUnboundVariables(unbounded);
         String output = render(namespace, new TypeAliasRegistry());
         assertTrue(output.contains("inherited(value: number): number;"), output);
-        assertFalse(java.util.regex.Pattern.compile("(?<![A-Za-z0-9_$])T(?![A-Za-z0-9_$])").matcher(output).find(), output);
+        assertFalse(Pattern.compile("(?<![A-Za-z0-9_$])T(?![A-Za-z0-9_$])").matcher(output).find(), output);
     }
 
     private static ApiTypeRef nominal(Class<?> type, ApiTypeRef... arguments) {

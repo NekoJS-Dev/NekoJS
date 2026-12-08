@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import com.tkisor.nekojs.api.event.EventBusJS;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -66,7 +67,7 @@ class Ticket24GameplayEventReloadLifecycleTest {
     private static List<String> post(Object bus) {
         List<String> probe = new ArrayList<>();
         @SuppressWarnings("unchecked")
-        var eventBus = (com.tkisor.nekojs.api.event.EventBusJS<List<String>, ?>) bus;
+        var eventBus = (EventBusJS<List<String>, ?>) bus;
         eventBus.post(probe);
         return probe;
     }
@@ -74,7 +75,7 @@ class Ticket24GameplayEventReloadLifecycleTest {
     private static List<String> postCommand() {
         List<String> probe = new ArrayList<>();
         @SuppressWarnings("unchecked")
-        var bus = (com.tkisor.nekojs.api.event.EventBusJS<List<String>, ?>) (Object) CommandEvents.COMMAND;
+        var bus = (EventBusJS<List<String>, ?>) (Object) CommandEvents.COMMAND;
         bus.post(probe);
         return probe;
     }
@@ -199,7 +200,7 @@ class Ticket24GameplayEventReloadLifecycleTest {
 
         List<String> probe = new ArrayList<>();
         @SuppressWarnings("unchecked")
-        var bus = (com.tkisor.nekojs.api.event.EventBusJS<List<String>, ?>) (Object) CommandEvents.COMMAND;
+        var bus = (EventBusJS<List<String>, ?>) (Object) CommandEvents.COMMAND;
         assertTrue(bus.post(probe), "a cancelling script listener makes the family post report true");
 
         harness.writeScript(ScriptType.SERVER, "cancel.js", """
@@ -253,7 +254,7 @@ class Ticket24GameplayEventReloadLifecycleTest {
 
         List<String> first = new ArrayList<>();
         @SuppressWarnings("unchecked")
-        var bus = (com.tkisor.nekojs.api.event.EventBusJS<List<String>, ?>) (Object) GoalEvents.REGISTER;
+        var bus = (EventBusJS<List<String>, ?>) (Object) GoalEvents.REGISTER;
         bus.post(first);
         assertEquals(List.of("goal"), first,
                 "the startup family delivers the script listener through the script registration path");

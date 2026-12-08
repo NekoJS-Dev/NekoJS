@@ -4,6 +4,8 @@ import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import org.junit.jupiter.api.Test;
+import com.tkisor.nekojs.probe.types.TypeAliasRegistry;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -39,14 +41,14 @@ class AnnotatedDocsTest {
     void typeAndFieldAndMethodDocsFlowIntoIr() {
         TypeDecl decl = new TypeReflector().reflect(Fixture.class);
 
-        assertEquals(java.util.List.of("Fixture type for annotation doc tests."), decl.docs);
+        assertEquals(List.of("Fixture type for annotation doc tests."), decl.docs);
 
         var ticks = decl.fields.stream().filter(f -> f.name.equals("TICKS")).findFirst().orElseThrow();
-        assertEquals(java.util.List.of("Tick count in game ticks."), ticks.docs);
+        assertEquals(List.of("Tick count in game ticks."), ticks.docs);
 
         var of = decl.methods.stream()
                 .filter(m -> m.name.equals("of")).findFirst().orElseThrow();
-        assertEquals(java.util.List.of(
+        assertEquals(List.of(
                 "Resolves an id to an item stack.",
                 "Accepts plain ids and '#tag' selectors.",
                 "@param id item id, tag, or item-like object",
@@ -61,7 +63,7 @@ class AnnotatedDocsTest {
     @Test
     void rendererEmitsJsdocForAnnotatedMembersOnly() {
         TypeScriptClassRenderer renderer = new TypeScriptClassRenderer(
-                new com.tkisor.nekojs.probe.types.TypeAliasRegistry());
+                new TypeAliasRegistry());
         String out = renderer.render(new TypeReflector().reflect(Fixture.class));
 
         assertTrue(out.contains("/** Fixture type for annotation doc tests. */"), "类级 JSDoc 应输出:\n" + out);

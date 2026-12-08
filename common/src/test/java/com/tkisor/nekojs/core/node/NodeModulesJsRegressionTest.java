@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import graal.graalvm.polyglot.Engine;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -93,7 +94,7 @@ class NodeModulesJsRegressionTest {
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
         NekoModuleResolver resolver = new NekoModuleResolver(paths.gameDir(), paths.root(),
                 paths.nodeModules(), new ScriptFilePolicy(compilers));
-        try (graal.graalvm.polyglot.Engine engine = graal.graalvm.polyglot.Engine.create();
+        try (Engine engine = Engine.create();
              NekoModulePipelineCache cache = new NekoModulePipelineCache(
                      new NekoModulePipeline(new NekoCompilationPipeline(), compilers, config),
                      new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),

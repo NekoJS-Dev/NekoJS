@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Collections;
 
 /** Resolves every configured extension against the frozen plugin products before script discovery. */
 public final class LanguagePipelineSelection {
@@ -23,7 +24,7 @@ public final class LanguagePipelineSelection {
     private final ScriptPreflightCatalog checks;
 
     private LanguagePipelineSelection(Map<String, Effective> configured, ScriptPreflightCatalog checks) {
-        this.configured = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(configured));
+        this.configured = Collections.unmodifiableMap(new LinkedHashMap<>(configured));
         this.checks = checks;
     }
 
@@ -119,7 +120,7 @@ public final class LanguagePipelineSelection {
             var frontend = effective.capture().frontend();
             if (frontend != null) result.put(extension, frontend);
         });
-        return java.util.Collections.unmodifiableMap(result);
+        return Collections.unmodifiableMap(result);
     }
 
     ScriptPreflightCatalog checks() {

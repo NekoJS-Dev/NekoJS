@@ -29,6 +29,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import com.tkisor.nekojs.api.ScriptTypeViews;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
+import java.lang.reflect.Parameter;
+import java.util.LinkedHashMap;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * Reflects script-visible Java members into {@link TypeDecl}, retaining remapping and Bean accessor pairing.
@@ -65,7 +72,7 @@ public final class TypeReflector {
                 @SuppressWarnings("unchecked")
                 Class<? extends ScriptInputShapeProvider> providerClass =
                         (Class<? extends ScriptInputShapeProvider>) type;
-                return java.util.Objects.requireNonNull(
+                return Objects.requireNonNull(
                         providerClass.getConstructor().newInstance().inputShape(), "inputShape");
             } catch (ReflectiveOperationException exception) {
                 throw new InputShapeResolutionException(exception);
@@ -310,7 +317,7 @@ public final class TypeReflector {
     }
 
     /** Public constructors shared by declaration reflection and signature dependency traversal. */
-    public static List<java.lang.reflect.Constructor<?>> declarationConstructors(Class<?> cls) {
+    public static List<Constructor<?>> declarationConstructors(Class<?> cls) {
         return Arrays.stream(cls.getConstructors())
                 .filter(constructor -> !constructor.isSynthetic()
                         && !constructor.isAnnotationPresent(ScriptInternalConstructor.class))
@@ -358,14 +365,14 @@ public final class TypeReflector {
             // Re-emit actual inherited instance overloads with contextual types.
             Set<String> names = methods.stream()
                     .filter(method -> Modifier.isPublic(method.getModifiers()) && !Modifier.isStatic(method.getModifiers()))
-                    .map(TypeReflector::jsName).filter(name -> name != null).collect(java.util.stream.Collectors.toSet());
+                    .map(TypeReflector::jsName).filter(name -> name != null).collect(Collectors.toSet());
             // TypeScript also requires an explicit member when multiple parents inherit different contracts.
             Set<String> inheritedNames = new HashSet<>();
             for (Class<?> parent : cls.getInterfaces()) {
                 Set<String> parentNames = Arrays.stream(parent.getMethods())
                         .filter(method -> !Modifier.isStatic(method.getModifiers()))
                         .map(TypeReflector::jsName).filter(name -> name != null)
-                        .collect(java.util.stream.Collectors.toSet());
+                        .collect(Collectors.toSet());
                 for (String name : parentNames) {
                     if (!inheritedNames.add(name)) names.add(name);
                 }
@@ -399,7 +406,7 @@ public final class TypeReflector {
             if (fieldsOut != null) fieldsOut[0] = declaredFields;
             Set<String> fieldNames = Arrays.stream(declaredFields)
                     .filter(field -> Modifier.isPublic(field.getModifiers()) && !Modifier.isStatic(field.getModifiers()))
-                    .map(Field::getName).collect(java.util.stream.Collectors.toSet());
+                    .map(Field::getName).collect(Collectors.toSet());
             methods.stream().filter(method -> Modifier.isPublic(method.getModifiers())
                             && Modifier.isStatic(method.getModifiers()))
                     .map(TypeReflector::jsName).filter(name -> name != null).forEach(staticNames::add);
@@ -450,7 +457,7 @@ public final class TypeReflector {
 
     /** Keeps actual overloads while selecting the most specific inherited covariant result. */
     private static List<Method> covariantInterfaceMethods(Class<?> cls, List<Method> candidates) {
-        var groups = new java.util.LinkedHashMap<InterfaceMethodKey, List<Method>>();
+        var groups = new LinkedHashMap<InterfaceMethodKey, List<Method>>();
         for (Method candidate : candidates) {
             var signature = inheritedSignature(cls, candidate);
             // Retain Java identities: distinct remapped methods and method variables with different
@@ -519,7 +526,7 @@ public final class TypeReflector {
     /** Projects direct returned objects only; container arguments and mutable arrays retain native acceptance. */
     public static ApiTypeRef outputRef(Type type) {
         if (type instanceof Class<?> cls && !cls.isArray()) {
-            return toRef(com.tkisor.nekojs.api.ScriptTypeViews.outputClass(cls));
+            return toRef(ScriptTypeViews.outputClass(cls));
         }
         return toRef(type);
     }
@@ -684,7 +691,7 @@ public final class TypeReflector {
         return sb.toString();
     }
 
-    private MethodDecl reflectConstructor(java.lang.reflect.Constructor<?> ctor) {
+    private MethodDecl reflectConstructor(Constructor<?> ctor) {
         MethodDecl m = new MethodDecl(ctor.getName());
         m.isConstructor = true;
         reflectParamsInto(m, ctor);
@@ -693,7 +700,7 @@ public final class TypeReflector {
         return m;
     }
 
-    private MethodDecl reflectMethod(java.lang.reflect.Method method) {
+    private MethodDecl reflectMethod(Method method) {
         MethodDecl m = new MethodDecl(method.getName());
         m.sourceMethod = method;
         // JS-side method name from @Remap or @RemapByPrefix, matching the runtime Graal remapper.
@@ -743,7 +750,7 @@ public final class TypeReflector {
      * hideMarker makes a {@code @HideFromJS} hit return null, and the caller then skips the
      * member. Without a remap match the original name is returned.
      */
-    private static String jsName(java.lang.reflect.Method method) {
+    private static String jsName(Method method) {
         ConcurrentHashMap<Method, String> classCache = JS_NAME_CACHE.get(method.getDeclaringClass());
         String cached = classCache.get(method);
         if (cached == null) {
@@ -755,7 +762,7 @@ public final class TypeReflector {
         return cached == HIDDEN_JS_NAME ? null : cached;
     }
 
-    private void reflectParamsInto(MethodDecl m, java.lang.reflect.Executable exec) {
+    private void reflectParamsInto(MethodDecl m, Executable exec) {
         boolean varArgs = exec.isVarArgs();
         var params = exec.getParameters();
         for (int i = 0; i < params.length; i++) {
@@ -780,7 +787,7 @@ public final class TypeReflector {
         }
     }
 
-    private static TypeSlot parameterSlot(Type type, java.lang.reflect.Parameter parameter) {
+    private static TypeSlot parameterSlot(Type type, Parameter parameter) {
         TypeSlot slot = TypeSlot.of(type, toRef(type));
         ScriptInput annotation = parameter.getAnnotation(ScriptInput.class);
         if (annotation != null) {

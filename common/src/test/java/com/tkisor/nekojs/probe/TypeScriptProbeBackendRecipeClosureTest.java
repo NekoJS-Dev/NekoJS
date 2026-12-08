@@ -17,6 +17,9 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import com.tkisor.nekojs.api.surface.ApiSymbolId;
+import com.tkisor.nekojs.api.surface.ApiTypeRef;
+import java.util.regex.Pattern;
 
 import static com.tkisor.nekojs.api.AdapterInputShape.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -56,7 +59,7 @@ class TypeScriptProbeBackendRecipeClosureTest {
     @Test
     void excludedRecipeDependencyStaysUnavailableInsteadOfReceivingAFakeDeclaration(@TempDir Path temp) {
         ProbeContext context = context(temp,
-                List.of("re:" + java.util.regex.Pattern.quote(TickDuration.class.getName())), List.of(), null);
+                List.of("re:" + Pattern.quote(TickDuration.class.getName())), List.of(), null);
         assertTrue(context.config().isExcluded(TickDuration.class.getName()));
         assertFalse(context.config().isExcluded(HeatCondition.class.getName()));
         Map<String, String> files = new TypeScriptProbeBackend().render(context);
@@ -112,8 +115,8 @@ class TypeScriptProbeBackendRecipeClosureTest {
         var schema = new RecipeSchemaTypeEntry("fixture", "processing", "processing", List.of(
                 new RecipeSchemaTypeEntry.SchemaField("duration", "JSON", true, false, "duration",
                         nominalOnly ? literal("fallback-only") : union(number(), host(TickDuration.class)),
-                        nominalOnly ? com.tkisor.nekojs.api.surface.ApiTypeRef.symbol(
-                                new com.tkisor.nekojs.api.surface.ApiSymbolId("java", TickDuration.class.getName())) : null),
+                        nominalOnly ? ApiTypeRef.symbol(
+                                new ApiSymbolId("java", TickDuration.class.getName())) : null),
                 new RecipeSchemaTypeEntry.SchemaField("heat", "JSON", true, false, "heat",
                         arrayOf(object(Slot.req("value", union(host(HeatCondition.class), literal("none"))))))),
                 List.of(List.of("duration", "heat")), Map.of(), List.of(), unsupported);

@@ -10,6 +10,10 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.lang.reflect.Field;
 import java.util.function.Consumer;
 import java.util.function.ToIntFunction;
+import graal.graalvm.polyglot.Value;
+import graal.graalvm.polyglot.proxy.ProxyObject;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Mutable property view handed to {@code BlockEvents.modification} callbacks.
@@ -60,7 +64,7 @@ import java.util.function.ToIntFunction;
  * {@code accesstransformer.cfg} ({@code public-f} on these fields); not used here
  * because that file is outside the touched file set.
  */
-public class BlockModificationJS implements graal.graalvm.polyglot.proxy.ProxyObject {
+public class BlockModificationJS implements ProxyObject {
 
     /** Dispatches script property accesses and method calls to the same Java accessors. */
     private final ModificationViewSurface surface = ModificationViewSurface.of(this);
@@ -83,7 +87,7 @@ public class BlockModificationJS implements graal.graalvm.polyglot.proxy.ProxyOb
     }
 
     @Override
-    public void putMember(String name, graal.graalvm.polyglot.Value value) {
+    public void putMember(String name, Value value) {
         surface.putMember(name, value);
     }
 
@@ -227,8 +231,8 @@ public class BlockModificationJS implements graal.graalvm.polyglot.proxy.ProxyOb
      * {@code ModificationDomainOwner} validates value ranges during {@code STATE_PLAN} preflight,
      * and {@link #applyTo(Block)} repeats {@link #validate()} before mutating the block.
      */
-    java.util.Map<String, Object> normalizedProperties() {
-        java.util.Map<String, Object> properties = new java.util.LinkedHashMap<>();
+    Map<String, Object> normalizedProperties() {
+        Map<String, Object> properties = new LinkedHashMap<>();
         if (hardness != null) properties.put("hardness", hardness);
         if (resistance != null) properties.put("resistance", resistance);
         if (lightLevel != null) properties.put("lightLevel", lightLevel);

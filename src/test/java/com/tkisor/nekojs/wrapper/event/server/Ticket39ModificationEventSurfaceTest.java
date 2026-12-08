@@ -13,6 +13,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import com.tkisor.nekojs.api.JSTypeAdapter;
+import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
+import com.tkisor.nekojs.api.catalog.NekoScriptCatalog;
+import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
+import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
+import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
+import com.tkisor.nekojs.api.surface.ApiRuntimeView;
+import com.tkisor.nekojs.api.surface.ApiSymbolId;
+import com.tkisor.nekojs.api.surface.EnvironmentKey;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -57,7 +67,7 @@ class Ticket39ModificationEventSurfaceTest {
         Map<String, EventGroup> groups = new LinkedHashMap<>();
         groups.put("ItemEvents", ItemEvents.GROUP);
         groups.put("BlockEvents", BlockEvents.GROUP);
-        List<EventCatalogEntry> entries = com.tkisor.nekojs.api.catalog.NekoScriptCatalog.events(runtimeWith(groups));
+        List<EventCatalogEntry> entries = NekoScriptCatalog.events(runtimeWith(groups));
 
         EventCatalogEntry item = entryOf(entries, "ItemEvents", "modification").orElseThrow(
                 () -> new AssertionError("ItemEvents.modification missing from the catalog"));
@@ -75,10 +85,10 @@ class Ticket39ModificationEventSurfaceTest {
     void payloadSurfaceKeepsTheScriptVisibleDeclarationEntryPoint() throws Exception {
         // The members exposed to scripts stay the same: modify(id, callback) and getModifiedCount()
         assertEquals(void.class, ItemModificationEventJS.class
-                .getMethod("modify", String.class, java.util.function.Consumer.class).getReturnType());
+                .getMethod("modify", String.class, Consumer.class).getReturnType());
         assertTrue(ItemModificationEventJS.class.getMethod("getModifiedCount").getReturnType() == int.class);
         assertEquals(void.class, BlockModificationEventJS.class
-                .getMethod("modify", String.class, java.util.function.Consumer.class).getReturnType());
+                .getMethod("modify", String.class, Consumer.class).getReturnType());
         assertTrue(BlockModificationEventJS.class.getMethod("getModifiedCount").getReturnType() == int.class);
     }
 
@@ -91,19 +101,19 @@ class Ticket39ModificationEventSurfaceTest {
 
         @Override public Map<String, Binding> bindings(ScriptType type) { return Map.of(); }
         @Override public Map<String, EventGroup> eventGroups() { return groups; }
-        @Override public List<com.tkisor.nekojs.api.JSTypeAdapter<?>> adapters() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry> typeDocs() { return List.of(); }
-        @Override public List<com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
+        @Override public List<JSTypeAdapter<?>> adapters() { return List.of(); }
+        @Override public List<TypeDocCatalogEntry> typeDocs() { return List.of(); }
+        @Override public List<ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
         @Override public Map<String, String> nodeModules() { return Map.of(); }
-        @Override public Map<String, com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
-        @Override public void beforeRecipeLoading(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
-        @Override public void afterRecipes(com.tkisor.nekojs.api.recipe.RecipeLifecycleContext context) {}
+        @Override public Map<String, RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
+        @Override public void beforeRecipeLoading(RecipeLifecycleContext context) {}
+        @Override public void afterRecipes(RecipeLifecycleContext context) {}
         @Override public void fireInit() {}
         @Override public void fireInitStartup() {}
         @Override public void fireAfterInit() {}
         @Override public void fireBeforeScriptsLoaded(ScriptType type) {}
         @Override public void fireAfterScriptsLoaded(ScriptType type) {}
-        @Override public com.tkisor.nekojs.api.surface.ApiRuntimeView apiRuntime(com.tkisor.nekojs.api.surface.EnvironmentKey environment) { return null; }
-        @Override public Object managedApiImplementation(com.tkisor.nekojs.api.surface.ApiSymbolId globalId) { return null; }
+        @Override public ApiRuntimeView apiRuntime(EnvironmentKey environment) { return null; }
+        @Override public Object managedApiImplementation(ApiSymbolId globalId) { return null; }
     }
 }

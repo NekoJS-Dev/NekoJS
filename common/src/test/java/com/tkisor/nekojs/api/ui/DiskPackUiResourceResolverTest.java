@@ -6,6 +6,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -81,7 +82,7 @@ class DiskPackUiResourceResolverTest {
         ResourceStatus status = resolver.resolveFont("mymod:custom.json.json");
         assertEquals(ResourceStatus.State.RESOLVED, status.state());
         assertEquals(definition.toString(), status.resolvedPath());
-        VisualSpec spec = VisualStyleResolver.resolve(java.util.Map.of("font", "mymod:custom.json.json"),
+        VisualSpec spec = VisualStyleResolver.resolve(Map.of("font", "mymod:custom.json.json"),
                 new UiDiagnostic.Location("font-root", "label", "heading", 1), resolver);
         assertEquals("mymod:custom.json", spec.font().toString());
         assertTrue(spec.diagnostics().isEmpty());

@@ -5,6 +5,7 @@ import com.tkisor.nekojs.api.surface.ApiTypeRef;
 import java.util.Set;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.LinkedHashMap;
 
 /**
  * Renders an {@link ApiTypeRef} as a Python type string (PEP 484). Used by
@@ -34,7 +35,7 @@ public final class ApiTypeRefPyRenderer {
     }
 
     ApiTypeRefPyRenderer withSymbolNames(Map<String, String> names) {
-        Map<String, String> merged = new java.util.LinkedHashMap<>(symbolNames);
+        Map<String, String> merged = new LinkedHashMap<>(symbolNames);
         merged.putAll(names);
         return new ApiTypeRefPyRenderer(availableFqns, merged, callableName);
     }

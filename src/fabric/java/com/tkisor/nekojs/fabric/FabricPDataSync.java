@@ -17,6 +17,8 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Entity;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.minecraft.server.level.ServerPlayer;
 
 /**
  * The Fabric side of pdata:
@@ -63,7 +65,7 @@ public final class FabricPDataSync {
         // change all count as leaving). Using only the dimension change event would miss despawned
         // entities, leaving revision and mirror data behind so that a reused entity id reads stale data
         ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
-            if (entity instanceof net.minecraft.server.level.ServerPlayer) {
+            if (entity instanceof ServerPlayer) {
                 PDataSyncService.markDirty(entity);
             }
         });
@@ -150,7 +152,7 @@ public final class FabricPDataSync {
         // A dimension change also clears (NeoForge hooks client level unload). Clear only when leaving an
         // existing world; the null-to-level change on first join does not clear, or it would wipe the
         // data just pushed down on join. The rule lives in ClientLevelWatch
-        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client ->
+        ClientTickEvents.END_CLIENT_TICK.register(client ->
                 observeClientLevel(client.level));
     }
 

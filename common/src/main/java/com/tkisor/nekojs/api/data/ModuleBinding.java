@@ -3,6 +3,7 @@ package com.tkisor.nekojs.api.data;
 import com.tkisor.nekojs.api.ScriptType;
 
 import java.util.Objects;
+import java.util.Set;
 
 /** An owner-attributed module export collected from the ordinary binding hook. */
 public record ModuleBinding(String owner, BindingExposure.Category category, ScriptType scriptType, Binding binding) {
@@ -17,7 +18,7 @@ public record ModuleBinding(String owner, BindingExposure.Category category, Scr
         }
     }
 
-    private static final java.util.Set<String> RESERVED_EXPORTS = java.util.Set.of(
+    private static final Set<String> RESERVED_EXPORTS = Set.of(
             "await", "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete",
             "do", "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "implements",
             "import", "in", "instanceof", "interface", "let", "new", "null", "package", "private", "protected",

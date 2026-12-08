@@ -8,6 +8,7 @@ import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import com.tkisor.nekojs.testfixture.TestPlatformInit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -23,7 +24,7 @@ class BeanMethodProjectionPointTest {
 
     @Test
     void mergesCommonAndNodeRulesWithoutLeakingToTheNextRuntime() {
-        com.tkisor.nekojs.testfixture.TestPlatformInit.ensureInitialized();
+        TestPlatformInit.ensureInitialized();
         var rule = new BeanMethodProjectionCatalogEntry(Coordinates.class, "x", "getX");
         class Common implements TypeDocsPoint.Contributor {
             TypeDocsRegister collector;

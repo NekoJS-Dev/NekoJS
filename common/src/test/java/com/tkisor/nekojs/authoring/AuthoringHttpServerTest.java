@@ -15,6 +15,14 @@ import java.nio.file.*;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
+import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.authoring.AuthoringControlHost;
+import com.tkisor.nekojs.api.testing.TestRunReport;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -36,14 +44,14 @@ class AuthoringHttpServerTest {
         NekoJSPaths paths = NekoJSPaths.fromGameDir(directory);
         paths.initFolders();
         Files.writeString(paths.config().resolve("ai.toml"), "[documentation]\nenabled = false\n");
-        var latest = new java.util.concurrent.atomic.AtomicReference<com.tkisor.nekojs.api.testing.TestRunReport>();
+        var latest = new AtomicReference<TestRunReport>();
         try (AuthoringRuntime runtime = AuthoringRuntime.open(paths, ProbeConfig.defaultConfig());
              AuthoringHttpServer server = new AuthoringHttpServer(0, TOKEN, true, true, AuthoringBundle.load(), runtime::execute)) {
             runtime.installDiagnostics(List::of, latest::get);
             String endpoint = "/api/v1/authoring/context";
             JsonObject before = AuthoringJson.parse(send(server.port(), endpoint, "GET", null, true, null).body());
             assertTrue(before.get("testRunReport").isJsonNull());
-            latest.set(new com.tkisor.nekojs.api.testing.TestRunReport(true, true, 0, 1));
+            latest.set(new TestRunReport(true, true, 0, 1));
             JsonObject report = AuthoringJson.parse(send(server.port(), endpoint, "GET", null, true, null).body()).getAsJsonObject("testRunReport");
             assertFalse(report.get("assertionsPassed").getAsBoolean());
             assertFalse(report.get("overallPassed").getAsBoolean());
@@ -75,20 +83,20 @@ class AuthoringHttpServerTest {
     @Test void authenticatedOperationLookupObservesLateCompletionWithoutRedispatch() throws Exception {
         AtomicLong clock = new AtomicLong();
         AtomicLong calls = new AtomicLong();
-        CompletableFuture<com.tkisor.nekojs.api.authoring.AuthoringControlHost.ReloadResult> completion = new CompletableFuture<>();
-        var host = new com.tkisor.nekojs.api.authoring.AuthoringControlHost() {
+        CompletableFuture<AuthoringControlHost.ReloadResult> completion = new CompletableFuture<>();
+        var host = new AuthoringControlHost() {
             @Override public long epoch() { return 7; }
             @Override public void enqueue(Runnable operation) { operation.run(); }
-            @Override public CompletionStage<CommandResult> executeCommand(String command, java.util.function.Consumer<String> output) {
+            @Override public CompletionStage<CommandResult> executeCommand(String command, Consumer<String> output) {
                 throw new AssertionError("A status query must never execute a command");
             }
-            @Override public CompletionStage<ReloadResult> reloadServer(java.util.function.Consumer<String> output) {
+            @Override public CompletionStage<ReloadResult> reloadServer(Consumer<String> output) {
                 calls.incrementAndGet();
                 clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(AuthoringControl.MAX_TIMEOUT_MS + 1L));
                 return completion;
             }
         };
-        try (AuthoringControl controls = new AuthoringControl(new AuthoringControl.Policy(false, true, java.util.Set.of()), host, clock::get);
+        try (AuthoringControl controls = new AuthoringControl(new AuthoringControl.Policy(false, true, Set.of()), host, clock::get);
              AuthoringHttpServer server = new AuthoringHttpServer(0, TOKEN, true, true, AuthoringBundle.load(), controls::execute)) {
             JsonObject first = controls.execute("reload_scripts", AuthoringJson.obj("type", "server"));
             assertEquals("timed_out", first.get("status").getAsString());
@@ -102,7 +110,7 @@ class AuthoringHttpServerTest {
             assertFalse(pending.get("terminal").getAsBoolean());
             assertFalse(pending.get("retryable").getAsBoolean());
             assertEquals("timed_out_pending", pending.get("state").getAsString());
-            completion.complete(new com.tkisor.nekojs.api.authoring.AuthoringControlHost.ReloadResult(true, true));
+            completion.complete(new AuthoringControlHost.ReloadResult(true, true));
             HttpResponse<String> finalResponse = send(server.port(), endpoint, "POST", lookup, true, null);
             assertEquals(200, finalResponse.statusCode(), finalResponse.body());
             JsonObject finished = AuthoringJson.parse(finalResponse.body());
@@ -143,7 +151,7 @@ class AuthoringHttpServerTest {
             assertEquals(204, send(port, "/mcp", "DELETE", null, true, session).statusCode());
             assertEquals(404, send(port, "/mcp", "POST", AuthoringJson.obj("jsonrpc", "2.0", "id", 6, "method", "ping"), true, session).statusCode());
         }
-        try (var rebound = new java.net.ServerSocket()) { rebound.bind(new InetSocketAddress("127.0.0.1", port)); }
+        try (var rebound = new ServerSocket()) { rebound.bind(new InetSocketAddress("127.0.0.1", port)); }
     }
 
     @Test void hostOriginSizeAndProtocolBoundariesAreEnforced() throws Exception {
@@ -152,10 +160,10 @@ class AuthoringHttpServerTest {
             var badOrigin = HttpRequest.newBuilder(URI.create(base + "/api/v1/authoring/context"))
                     .header("Authorization", "Bearer " + TOKEN).header("Origin", "https://attacker.invalid").GET().build();
             assertEquals(403, CLIENT.send(badOrigin, HttpResponse.BodyHandlers.ofString()).statusCode());
-            try (var socket = new java.net.Socket("127.0.0.1", server.port())) {
+            try (var socket = new Socket("127.0.0.1", server.port())) {
                 socket.setSoTimeout(5000);
-                socket.getOutputStream().write(("GET /api/v1/authoring/context HTTP/1.1\r\nHost: attacker.invalid\r\nAuthorization: Bearer " + TOKEN + "\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-                assertTrue(new String(socket.getInputStream().readNBytes(12), java.nio.charset.StandardCharsets.US_ASCII).contains("403"));
+                socket.getOutputStream().write(("GET /api/v1/authoring/context HTTP/1.1\r\nHost: attacker.invalid\r\nAuthorization: Bearer " + TOKEN + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                assertTrue(new String(socket.getInputStream().readNBytes(12), StandardCharsets.US_ASCII).contains("403"));
             }
             JsonObject huge = AuthoringJson.obj("padding", "x".repeat(70_000));
             assertEquals(413, send(server.port(), "/api/v1/authoring/query", "POST", huge, true, null).statusCode());
@@ -301,27 +309,27 @@ class AuthoringHttpServerTest {
         NekoJSPaths paths = NekoJSPaths.fromGameDir(directory); paths.initFolders();
         Files.writeString(paths.config().resolve("ai.toml"), "[documentation]\nenabled = false\n[control]\nreload = true\n");
         AtomicLong serverEpoch = new AtomicLong(-1);
-        var queued = new java.util.concurrent.atomic.AtomicReference<com.tkisor.nekojs.api.ScriptType>();
-        var reloaded = new java.util.concurrent.atomic.AtomicReference<com.tkisor.nekojs.api.ScriptType>();
+        var queued = new AtomicReference<ScriptType>();
+        var reloaded = new AtomicReference<ScriptType>();
         try (var runtime = AuthoringRuntime.open(paths, ProbeConfig.defaultConfig())) {
             assertFalse(Files.exists(paths.config().resolve("ai-location.json")));
             assertTrue(runtime.execute("capabilities", new JsonObject()).getAsJsonObject("liveControls").getAsJsonArray("reloadTypes").isEmpty());
-            runtime.installHost(new com.tkisor.nekojs.api.authoring.AuthoringControlHost() {
+            runtime.installHost(new AuthoringControlHost() {
                 @Override public long epoch() { return serverEpoch.get(); }
-                @Override public long epoch(com.tkisor.nekojs.api.ScriptType type) {
-                    return type == com.tkisor.nekojs.api.ScriptType.CLIENT ? 42 : serverEpoch.get();
+                @Override public long epoch(ScriptType type) {
+                    return type == ScriptType.CLIENT ? 42 : serverEpoch.get();
                 }
                 @Override public void enqueue(Runnable operation) { fail("The target owner must be forwarded."); }
-                @Override public void enqueue(com.tkisor.nekojs.api.ScriptType type, Runnable operation) {
+                @Override public void enqueue(ScriptType type, Runnable operation) {
                     queued.set(type); operation.run();
                 }
-                @Override public CompletionStage<CommandResult> executeCommand(String command, java.util.function.Consumer<String> output) {
+                @Override public CompletionStage<CommandResult> executeCommand(String command, Consumer<String> output) {
                     throw new AssertionError("Reload must not execute a command.");
                 }
-                @Override public CompletionStage<ReloadResult> reloadServer(java.util.function.Consumer<String> output) {
+                @Override public CompletionStage<ReloadResult> reloadServer(Consumer<String> output) {
                     throw new AssertionError("The selected type must be forwarded.");
                 }
-                @Override public CompletionStage<ReloadResult> reload(com.tkisor.nekojs.api.ScriptType type, java.util.function.Consumer<String> output) {
+                @Override public CompletionStage<ReloadResult> reload(ScriptType type, Consumer<String> output) {
                     reloaded.set(type); return CompletableFuture.completedFuture(new ReloadResult(true, true));
                 }
             });
@@ -331,8 +339,8 @@ class AuthoringHttpServerTest {
             JsonObject client = runtime.execute("reload_scripts", AuthoringJson.obj("type", "client"));
             assertEquals("succeeded", client.get("status").getAsString());
             assertEquals("client", client.get("type").getAsString());
-            assertEquals(com.tkisor.nekojs.api.ScriptType.CLIENT, queued.get());
-            assertEquals(com.tkisor.nekojs.api.ScriptType.CLIENT, reloaded.get());
+            assertEquals(ScriptType.CLIENT, queued.get());
+            assertEquals(ScriptType.CLIENT, reloaded.get());
             assertEquals("LIVE_RUNTIME_REQUIRED", assertThrows(AuthoringException.class,
                     () -> runtime.execute("reload_scripts", AuthoringJson.obj("type", "test"))).code());
             serverEpoch.set(7);
@@ -340,8 +348,8 @@ class AuthoringHttpServerTest {
                     runtime.execute("capabilities", new JsonObject()).getAsJsonObject("liveControls").get("reloadTypes"));
             JsonObject test = runtime.execute("reload_scripts", AuthoringJson.obj("type", "test"));
             assertEquals("succeeded", test.get("status").getAsString());
-            assertEquals(com.tkisor.nekojs.api.ScriptType.TEST, queued.get());
-            assertEquals(com.tkisor.nekojs.api.ScriptType.TEST, reloaded.get());
+            assertEquals(ScriptType.TEST, queued.get());
+            assertEquals(ScriptType.TEST, reloaded.get());
             runtime.stopControls();
             assertTrue(runtime.execute("context", new JsonObject()).getAsJsonObject("liveControls").getAsJsonArray("reloadTypes").isEmpty());
         }

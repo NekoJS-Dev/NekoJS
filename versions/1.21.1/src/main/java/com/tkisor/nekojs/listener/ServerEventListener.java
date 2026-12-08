@@ -27,6 +27,21 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;
+import com.tkisor.nekojs.bindings.event.NeoForgeCommandRegistration;
+import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
+import com.tkisor.nekojs.core.pack.PackActivationCoordinator;
+import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
+import com.tkisor.nekojs.platform.Platform;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
+import com.tkisor.nekojs.wrapper.DataGenerationBatch;
+import com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner;
+import com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.storage.LevelResource;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.event.TagsUpdatedEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
 /** Handles server lifecycle, reload, and tag-update events on 1.21.1. */
 @EventBusSubscriber(modid = NekoJS.MODID)
@@ -85,9 +100,9 @@ public class ServerEventListener {
     /// Sends the committed item/block modification plan to newly connected players.
     @SubscribeEvent
     public static void onModificationPlayerLoggedIn(
-            net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
-            com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner owner = modificationDomain();
+            PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            ModificationDomainOwner owner = modificationDomain();
             if (owner != null) owner.syncTo(player);
         }
     }
@@ -99,17 +114,17 @@ public class ServerEventListener {
         StageDomainOwner stageDomainOwner = stageDomain();
         if (stageDomainOwner != null) stageDomainOwner.bindServer(server);
         activateWorldPacks(server);
-        com.tkisor.nekojs.bindings.event.NeoForgeCommandRegistration.postInstalled(server);
+        NeoForgeCommandRegistration.postInstalled(server);
         mountScriptPackData(server);
         // Active item and block listeners collect the initial generation plan; the domain owner
         // preflights the full batch before restoring baselines and applying changes. Transactional
         // SERVER reload replays this plan in DOMAIN_PLAN. Dynamic registration remains absent on
         // 1.21.1.
-        com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner modificationDomain = modificationDomain();
+        ModificationDomainOwner modificationDomain = modificationDomain();
         if (modificationDomain != null) {
             modificationDomain.applyInitialPlan(server);
         }
-        com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner villagerTradeDomain = villagerTradeDomain();
+        VillagerTradeDomainOwner villagerTradeDomain = villagerTradeDomain();
         if (villagerTradeDomain != null) {
             villagerTradeDomain.applyInitialPlan(server);
         }
@@ -136,22 +151,22 @@ public class ServerEventListener {
 
     /** Modification domain owner from the domain collector the root provides; returns {@code null} when
      * no owner is registered, and the startup collection step then skips it. */
-    private static com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner modificationDomain() {
-        com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector collector =
+    private static ModificationDomainOwner modificationDomain() {
+        CandidateDomainCollector collector =
                 runtimeRoot == null ? null
-                        : runtimeRoot.domainCollector(com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner.DOMAIN);
-        return collector instanceof com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner owner
+                        : runtimeRoot.domainCollector(ModificationDomainOwner.DOMAIN);
+        return collector instanceof ModificationDomainOwner owner
                 ? owner : null;
     }
 
     /**
      * Villager Trades owner (root-authorised domain collector; absent on unsupported loader nodes).
      */
-    private static com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner villagerTradeDomain() {
-        com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector collector =
+    private static VillagerTradeDomainOwner villagerTradeDomain() {
+        CandidateDomainCollector collector =
                 runtimeRoot == null ? null
-                        : runtimeRoot.domainCollector(com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner.DOMAIN);
-        return collector instanceof com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner owner
+                        : runtimeRoot.domainCollector(VillagerTradeDomainOwner.DOMAIN);
+        return collector instanceof VillagerTradeDomainOwner owner
                 ? owner : null;
     }
 
@@ -160,16 +175,16 @@ public class ServerEventListener {
      * setSelected and server.reloadResources on the server thread, then removes the nekojs pack id
      * from the worldData config (without writing it to disk).
      */
-    private static void mountScriptPackData(net.minecraft.server.MinecraftServer server) {
+    private static void mountScriptPackData(MinecraftServer server) {
         try {
-            var packs = com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().enabledPacks();
+            var packs = ScriptPackRegistry.get().enabledPacks();
             if (!ScriptPackDataManager.hasDataPacks(packs)) return;
             boolean changed = ScriptPackDataManager.activateForServer(server, packs);
             if (changed) {
                 ScriptPackDataManager.reloadServerResources(server);
             }
         } catch (Exception e) {
-            com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.SERVER).error("Failed to mount script pack data packs: ", e);
+            ScriptTypeEnv.logger(ScriptType.SERVER).error("Failed to mount script pack data packs: ", e);
         }
     }
 
@@ -179,15 +194,15 @@ public class ServerEventListener {
      * so a full SERVER reload runs here to pick up the pack scripts when any world pack was activated.
      * With no world packs it costs nothing.
      */
-    private static void activateWorldPacks(net.minecraft.server.MinecraftServer server) {
-        var worldPacks = com.tkisor.nekojs.core.pack.ScriptPackRegistry.get()
-                .activateWorldPacks(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT));
+    private static void activateWorldPacks(MinecraftServer server) {
+        var worldPacks = ScriptPackRegistry.get()
+                .activateWorldPacks(server.getWorldPath(LevelResource.ROOT));
         if (worldPacks.isEmpty()) return;
         try {
 
             runtimeRoot.reload(ScriptType.SERVER);
         } catch (Exception e) {
-            com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.SERVER).error("SERVER reload after world pack activation failed: ", e);
+            ScriptTypeEnv.logger(ScriptType.SERVER).error("SERVER reload after world pack activation failed: ", e);
         }
     }
 
@@ -199,16 +214,16 @@ public class ServerEventListener {
      */
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
-        var removed = com.tkisor.nekojs.core.pack.ScriptPackRegistry.get().deactivateWorldPacks();
+        var removed = ScriptPackRegistry.get().deactivateWorldPacks();
         // The script pack datapack mount and the villager trade snapshot die with the server instance;
         // reset them so the next mount starts clean.
         ScriptPackDataManager.reset();
 
-        com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner modificationDomain = modificationDomain();
+        ModificationDomainOwner modificationDomain = modificationDomain();
         if (modificationDomain != null) {
             modificationDomain.clearServer();
         }
-        com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner villagerTradeDomain = villagerTradeDomain();
+        VillagerTradeDomainOwner villagerTradeDomain = villagerTradeDomain();
         if (villagerTradeDomain != null) {
             villagerTradeDomain.clearServer();
         }
@@ -219,7 +234,7 @@ public class ServerEventListener {
         if (runtimeRoot != null) runtimeRoot.mixins().clearCallbacks();
         if (runtimeRoot == null || removed.isEmpty()) return;
         runtimeRoot.clearWorldPackListeners(ScriptType.SERVER, removed);
-        if (com.tkisor.nekojs.platform.Platform.isClient()) {
+        if (Platform.isClient()) {
             runtimeRoot.clearWorldPackListeners(ScriptType.CLIENT, removed);
         }
     }
@@ -248,16 +263,16 @@ public class ServerEventListener {
     }
 
     private static void dispatchResourceScripts(
-            com.tkisor.nekojs.core.pack.PackActivationCoordinator.PreparedReload pending) {
+            PackActivationCoordinator.PreparedReload pending) {
         if (pending == null) ServerEvents.LOOT_TABLES.post(new LootTableEventJS());
         else pending.dispatch(ServerEvents.LOOT_TABLES, new LootTableEventJS(), null);
         postGenerateData(pending);
     }
 
     /** Replays villager trade modifications after server data tags finish reloading. */
-    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
-    public static void onServerDataTagsUpdated(net.neoforged.neoforge.event.TagsUpdatedEvent event) {
-        if (event.getUpdateCause() != net.neoforged.neoforge.event.TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD) return;
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onServerDataTagsUpdated(TagsUpdatedEvent event) {
+        if (event.getUpdateCause() != TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD) return;
         var owner = villagerTradeDomain();
         if (owner != null) owner.replayAfterResourceReload();
     }
@@ -272,29 +287,29 @@ public class ServerEventListener {
      * validated and published atomically, so neither writes the active root directly. A failed publish
      * keeps the previous data; see {@code DataGenerationBatch}.
      */
-    private static void postGenerateData(com.tkisor.nekojs.core.pack.PackActivationCoordinator.PreparedReload pending) {
+    private static void postGenerateData(PackActivationCoordinator.PreparedReload pending) {
         try {
-            com.tkisor.nekojs.wrapper.DataGenerationBatch.PublishResult result =
+            DataGenerationBatch.PublishResult result =
                     PluginGenerationHooks.runGenerateData(NekoJSPaths.get().data(), "after_mods",
                             generator -> {
                                 if (pending == null) ServerEvents.GENERATE_DATA.post(generator, "after_mods");
                                 else pending.dispatch(ServerEvents.GENERATE_DATA, generator, "after_mods");
                             });
             int skippedCount = result.skippedUserFiles().size();
-            com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.SERVER).info(
+            ScriptTypeEnv.logger(ScriptType.SERVER).info(
                     "generateData stage 'after_mods' published {} file(s); skipped {} user-owned file(s)",
                     result.published().size(), skippedCount);
             if (skippedCount > 0) {
                 Object skippedSummary = skippedCount > 10
                         ? result.skippedUserFiles().subList(0, 10) + " +" + (skippedCount - 10) + " more"
                         : result.skippedUserFiles();
-                com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.SERVER).warn(
+                ScriptTypeEnv.logger(ScriptType.SERVER).warn(
                         "generateData stage 'after_mods' skipped user-owned files (never overwritten): {}",
                         skippedSummary);
             }
         } catch (Exception e) {
             if (pending != null) throw new IllegalStateException("[NEKO-4071] Data generation rejected the resource script candidate", e);
-            com.tkisor.nekojs.script.ScriptTypeEnv.logger(ScriptType.SERVER)
+            ScriptTypeEnv.logger(ScriptType.SERVER)
                     .error("generateData batch failed; nothing was published and the previous active data is retained: ", e);
         }
     }
