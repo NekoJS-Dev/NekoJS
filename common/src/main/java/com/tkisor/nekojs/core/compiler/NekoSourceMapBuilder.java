@@ -18,8 +18,6 @@ import java.util.List;
  * compiler-produced map exists; only unchanged native source receives exact column identity.</p>
  */
 public final class NekoSourceMapBuilder {
-    private static final String VLQ_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
     private final Path file;
     private final String source;
     private final List<Mapping> mappings = new ArrayList<>();
@@ -148,7 +146,7 @@ public final class NekoSourceMapBuilder {
             if (!firstInLine) {
                 out.append(',');
             }
-            encodeVlq(out, mapping.generatedColumn - previousGeneratedColumn);
+            SourceMapVlq.encode(out, mapping.generatedColumn - previousGeneratedColumn);
             // This builder always emits a single source (see build(): sources has exactly one entry),
             // so every segment references source index 0 and the source-index VLQ is always the
             // delta from previousSourceIndex (0) to 0 — i.e. a constant 0. The earlier
@@ -158,9 +156,9 @@ public final class NekoSourceMapBuilder {
             if (previousSourceIndex != 0) {
                 throw new IllegalStateException("NekoSourceMapBuilder is single-source only");
             }
-            encodeVlq(out, 0);
-            encodeVlq(out, mapping.originalLine - previousOriginalLine);
-            encodeVlq(out, mapping.originalColumn - previousOriginalColumn);
+            SourceMapVlq.encode(out, 0);
+            SourceMapVlq.encode(out, mapping.originalLine - previousOriginalLine);
+            SourceMapVlq.encode(out, mapping.originalColumn - previousOriginalColumn);
 
             previousGeneratedColumn = mapping.generatedColumn;
             previousOriginalLine = mapping.originalLine;
@@ -169,18 +167,6 @@ public final class NekoSourceMapBuilder {
             previous = mapping;
         }
         return out.toString();
-    }
-
-    private static void encodeVlq(StringBuilder out, int value) {
-        int vlq = value < 0 ? ((-value) << 1) + 1 : value << 1;
-        do {
-            int digit = vlq & 31;
-            vlq >>>= 5;
-            if (vlq > 0) {
-                digit |= 32;
-            }
-            out.append(VLQ_CHARS.charAt(digit));
-        } while (vlq > 0);
     }
 
     private static String displayName(Path path) {

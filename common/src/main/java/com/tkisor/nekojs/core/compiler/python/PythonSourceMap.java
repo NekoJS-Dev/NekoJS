@@ -1,27 +1,22 @@
 package com.tkisor.nekojs.core.compiler.python;
 
+import com.tkisor.nekojs.core.compiler.SourceMapVlq;
+
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Builds a v3 source-map JSON mapping generated JS lines back to the original Python source at
- * statement granularity, for {@link PythonToJsCompiler}. Each generated line that begins a
- * statement carries one 4-field segment (genCol, sourceIdx, origLine, origCol); all other lines
- * are unmapped. VLQ-encoded per the source-map v3 spec.
- */
+/// Builds a v3 source-map JSON mapping generated JS lines back to the original Python source at
+/// statement granularity, for [PythonToJsCompiler]. Each generated line that begins a statement
+/// carries one 4-field segment (genCol, sourceIdx, origLine, origCol); all other lines are
+/// unmapped. VLQ-encoded per the source-map v3 spec.
 final class PythonSourceMap {
-
-    private static final String BASE64 =
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
     private PythonSourceMap() {}
 
-    /**
-     * @param file        the source file name (also used as the lone {@code sources} entry)
-     * @param source      the original Python source (included verbatim as {@code sourcesContent})
-     * @param mappings    {@code {generatedJsLine0Based, originalPythonLine0Based}} pairs
-     * @param totalLines  number of generated (JS) lines
-     */
+    /// @param file       the source file name (also used as the lone `sources` entry)
+    /// @param source     the original Python source (included verbatim as `sourcesContent`)
+    /// @param mappings   `{generatedJsLine0Based, originalPythonLine0Based}` pairs
+    /// @param totalLines number of generated (JS) lines
     static String build(String file, String source, List<int[]> mappings, int totalLines) {
         List<int[]> sorted = new ArrayList<>(mappings);
         sorted.sort((a, b) -> Integer.compare(a[0], b[0]));
@@ -33,10 +28,10 @@ final class PythonSourceMap {
             if (g > 0) msb.append(';');
             if (mi < sorted.size() && sorted.get(mi)[0] == g) {
                 int origLine0 = sorted.get(mi)[1];
-                msb.append(vlq(0));                              // generated column (always 0)
-                msb.append(vlq(0));                              // source index delta (single source)
-                msb.append(vlq(origLine0 - prevOrigLine));       // original line delta
-                msb.append(vlq(0));                              // original column (always 0)
+                SourceMapVlq.encode(msb, 0);                        // generated column (always 0)
+                SourceMapVlq.encode(msb, 0);                        // source index delta (single source)
+                SourceMapVlq.encode(msb, origLine0 - prevOrigLine); // original line delta
+                SourceMapVlq.encode(msb, 0);                        // original column (always 0)
                 prevOrigLine = origLine0;
                 mi++;
             }
@@ -50,19 +45,6 @@ final class PythonSourceMap {
                 + ",\"sourcesContent\":[" + jsStr(source) + "]"
                 + ",\"names\":[]"
                 + ",\"mappings\":\"" + msb + "\"}";
-    }
-
-    /** Base64 VLQ encode of a signed integer. */
-    private static String vlq(int val) {
-        int v = val < 0 ? ((-val << 1) | 1) : (val << 1);
-        StringBuilder sb = new StringBuilder();
-        do {
-            int digit = v & 0x1f;
-            v >>>= 5;
-            if (v != 0) digit |= 0x20;   // continuation bit
-            sb.append(BASE64.charAt(digit));
-        } while (v != 0);
-        return sb.toString();
     }
 
     private static String jsStr(String s) {

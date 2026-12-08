@@ -119,7 +119,7 @@ public final class ValParser {
                 continue;
             }
             if (current == '`') {
-                cursor = skipInitializerTemplate(cursor);
+                cursor = NekoSourceLexerBase.skipTemplate(src, n, cursor);
                 operandExpected = false;
                 continue;
             }
@@ -185,22 +185,6 @@ public final class ValParser {
         return n;
     }
 
-    private int skipInitializerTemplate(int start) {
-        int cursor = start + 1;
-        while (cursor < n) {
-            char current = src.charAt(cursor);
-            if (current == '\\') { cursor = Math.min(n, cursor + 2); continue; }
-            if (current == '`') return cursor + 1;
-            if (current == '$' && cursor + 1 < n && src.charAt(cursor + 1) == '{') {
-                cursor = scanInitializer(cursor + 2, false);
-                if (cursor < n && src.charAt(cursor) == '}') cursor++;
-                continue;
-            }
-            cursor++;
-        }
-        return n;
-    }
-
     private boolean containsLineBreak(int start, int end) {
         for (int cursor = start; cursor < end; cursor++) {
             if (src.charAt(cursor) == '\n' || src.charAt(cursor) == '\r') return true;
@@ -209,24 +193,13 @@ public final class ValParser {
     }
 
     private boolean continuesInitializer(int start) {
-        int cursor = start;
-        while (cursor < n) {
-            char current = src.charAt(cursor);
-            if (Character.isWhitespace(current)) { cursor++; continue; }
-            if (current == '/' && cursor + 1 < n && src.charAt(cursor + 1) == '/') {
-                cursor = NekoSourceLexerBase.skipLineComment(src, n, cursor + 2);
-                continue;
-            }
-            if (current == '/' && cursor + 1 < n && src.charAt(cursor + 1) == '*') {
-                cursor = NekoSourceLexerBase.skipBlockComment(src, n, cursor + 2);
-                continue;
-            }
-            if (current == '!') return cursor + 1 < n && src.charAt(cursor + 1) == '=';
-            if ((current == '+' || current == '-') && cursor + 1 < n
-                    && src.charAt(cursor + 1) == current) return false;
-            return ",.([`?+-*/%&|^<>=!".indexOf(current) >= 0;
-        }
-        return false;
+        int cursor = NekoSourceLexerBase.skipCommentOrWhitespace(src, n, start);
+        if (cursor >= n) return false;
+        char current = src.charAt(cursor);
+        if (current == '!') return cursor + 1 < n && src.charAt(cursor + 1) == '=';
+        if ((current == '+' || current == '-') && cursor + 1 < n
+                && src.charAt(cursor + 1) == current) return false;
+        return ",.([`?+-*/%&|^<>=!".indexOf(current) >= 0;
     }
 
     private ValNode parseFuncDecl(int start) {
@@ -491,16 +464,7 @@ public final class ValParser {
     // ---- lexer utils ----
 
     private void skipWs() { while (pos < n && Character.isWhitespace(src.charAt(pos))) pos++; }
-    private void skipWsCmt() {
-        while (pos < n) {
-            char c = src.charAt(pos);
-            if (Character.isWhitespace(c)) { pos++; continue; }
-            if (c == '/' && pos + 1 < n) { if (src.charAt(pos + 1) == '/') { skipLine(); continue; } if (src.charAt(pos + 1) == '*') { skipBlock(); continue; } }
-            break;
-        }
-    }
-    private void skipLine() { pos += 2; while (pos < n && src.charAt(pos) != '\n') pos++; }
-    private void skipBlock() { pos += 2; while (pos + 1 < n && !(src.charAt(pos) == '*' && src.charAt(pos + 1) == '/')) pos++; if (pos + 1 < n) pos += 2; }
+    private void skipWsCmt() { pos = NekoSourceLexerBase.skipCommentOrWhitespace(src, n, pos); }
     private void skipSemi() { skipWs(); if (pos < n && src.charAt(pos) == ';') pos++; }
     private void skipTpl() { pos = NekoSourceLexerBase.skipTemplate(src, n, pos); }
     private char peek() { return pos < n ? src.charAt(pos) : '\0'; }
@@ -512,7 +476,6 @@ public final class ValParser {
         pos = end; return true;
     }
     private boolean matchKw(String kw) { int saved = pos; boolean ok = match(kw); if (!ok) pos = saved; return ok; }
-    private char peekAfterKw(String kw) { int i = pos + kw.length(); while (i < n && Character.isWhitespace(src.charAt(i))) i++; return i < n ? src.charAt(i) : '\0'; }
     private String readIdent() { int s = pos; while (pos < n && isIdPart(src.charAt(pos))) pos++; return pos > s ? src.substring(s, pos) : null; }
     // Unified onto NekoSourceLexerBase (Unicode identifier rules + '$' + '_').
     private static boolean isIdStart(char c) { return NekoSourceLexerBase.isIdentifierStart(c); }

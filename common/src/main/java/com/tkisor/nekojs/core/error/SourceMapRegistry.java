@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.core.compiler.SourceMapVlq;
 import com.tkisor.nekojs.core.fs.ScriptPathProvider;
 
 import java.io.IOException;
@@ -24,7 +25,6 @@ import java.util.logging.Logger;
  * Stores VLQ source maps for compiled scripts and maps generated positions back to original source locations.
  */
 public final class SourceMapRegistry implements NekoSourceMapView {
-    private static final String VLQ_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     private static final int MAPPING_ENTRY_WIDTH = 5;
     private final Map<String, NormalizedSourceMap> mappings = new ConcurrentHashMap<>();
     /** Cache key of the prepared module that registered each source map. */
@@ -226,7 +226,7 @@ public final class SourceMapRegistry implements NekoSourceMapView {
             while (end < mappings.length() && mappings.charAt(end) != ',' && mappings.charAt(end) != ';') {
                 end++;
             }
-            int count = decodeVlq(mappings, start, end, values);
+            int count = SourceMapVlq.decodeSegmentLegacyIntWrap(mappings, start, end, values);
             if (count > 0) {
                 generatedColumn += values[0];
                 int entrySourceIndex = -1;
@@ -267,28 +267,6 @@ public final class SourceMapRegistry implements NekoSourceMapView {
             start = end + 1;
         }
         return lineMappings;
-    }
-
-    /** Retains complete fields, but rejects the whole segment if any character is invalid. */
-    private static int decodeVlq(String text, int start, int end, int[] values) {
-        int count = 0;
-        int value = 0;
-        int shift = 0;
-        for (int i = start; i < end; i++) {
-            int c = VLQ_CHARS.indexOf(text.charAt(i));
-            if (c < 0) return 0;
-            value |= (c & 31) << shift;
-            if ((c & 32) == 0) {
-                int decoded = value >> 1;
-                if (count < values.length) values[count] = (value & 1) != 0 ? -decoded : decoded;
-                count++;
-                value = 0;
-                shift = 0;
-            } else {
-                shift += 5;
-            }
-        }
-        return count;
     }
 
     private static String stringMember(JsonObject object, String member) {

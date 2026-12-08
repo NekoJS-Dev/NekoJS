@@ -3,10 +3,12 @@ package com.tkisor.nekojs.core.compiler;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -718,6 +720,93 @@ class NekoTypeScriptCompilerTest {
             "enum Rarity { Half = 0.5, Full = 1 }");
         assertTrue(out.contains("[\"Half\"] = 0.5"), out);
         assertTrue(out.contains("[\"Full\"] = 1]"), out);
+        CompilerExecutionAssertions.parse(out);
+    }
+
+    @Test
+    void doubleSlashInsideStringOrTemplateDoesNotMisclassifyFollowingTokensAsComments() {
+        // Exercises previousNonTrivia in both transformClassMemberModifiers (`obj.class`) and
+        // findTopLevelSuperCallEnd (`looksLikeRegexStart` on `/` after `"http://..."`).
+        String src = """
+            class Base { constructor() {} }
+            class Derived extends Base {
+                constructor(public label: string) {
+                    const url: string = "http://example.com"; const a = 10 / 2; super(); const b = 20 / 4;
+                    const tpl = `https://example.org/path`; const obj = { class: { public: 1 } }; const v = obj.class.public;
+                }
+            }
+            const map: Record<string, string> = { endpoint: "http://localhost:8080", backup: "https://host/api" };
+            """;
+        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("url.ts"), src);
+        assertTrue(out.contains("this.label = label;"), "derived constructor parameter property must be lowered: " + out);
+        assertTrue(out.contains("obj.class.public"), "property access named 'public' after 'obj.class' must stay intact: " + out);
+        assertTrue(out.contains("\"http://localhost:8080\""), "URL literal before colon/comma must stay intact: " + out);
+        assertFalse(out.contains("constructor(public"), "parameter property modifier must be erased: " + out);
+        CompilerExecutionAssertions.parse(out);
+    }
+
+    @Test
+    void multilineBlockCommentAndMultilineTemplatePreserveRegexAndDivisionContext() {
+        String src = """
+            namespace N {
+                export function f(): RegExp {
+                    return /* outer
+            // text */ /[}]/;
+                }
+                export const half: number = `line1
+            // not a comment
+            line3`.length / 2;
+            }
+            const after: RegExp = /ok/;
+            """;
+        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("multiline-context.ts"), src);
+        assertTrue(out.contains("N.f = f;"), "namespace must not close early on '}' inside regex after multiline block comment: " + out);
+        assertTrue(out.contains("N.half = half;"), "namespace must preserve member after multiline template with '//': " + out);
+        assertFalse(out.contains(": RegExp"), "return and variable type annotations must be erased: " + out);
+        assertFalse(out.contains(": number"), "number type annotation must be erased: " + out);
+        CompilerExecutionAssertions.parse(out);
+    }
+
+    @Test
+    void postfixUpdateAndContextualOfAreTreatedAsDivisionNotRegex() {
+        String src = """
+            namespace N {
+                let n = 4;
+                export const x = n++ / 2;
+                export const z = n-- / 2;
+            }
+            const y = /y/;
+            const of = 4;
+            const ratio: number = of / 2;
+            class Counter {
+                constructor(public initial = of++ / 2) {}
+            }
+            const tail = /tail/;
+            """;
+        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("postfix-and-of.ts"), src);
+        assertTrue(out.contains("N.x = x;"), "postfix ++ / 2 must not swallow namespace closing brace: " + out);
+        assertTrue(out.contains("N.z = z;"), "postfix -- / 2 must not swallow namespace closing brace: " + out);
+        assertTrue(out.contains("this.initial = initial;"), "constructor parameter property default with ++ / 2 must be lowered: " + out);
+        assertFalse(out.contains(": number"), "type annotation after contextual 'of' must be erased: " + out);
+        CompilerExecutionAssertions.parse(out);
+    }
+
+    @Test
+    void manyDivisionsOnSingleLineAndInsideTemplateCompleteInLinearTime() {
+        StringBuilder lineDivisions = new StringBuilder("const a = 1");
+        for (int i = 0; i < 2000; i++) {
+            lineDivisions.append(" / 2");
+        }
+        lineDivisions.append(";\nconst tpl = `${1");
+        for (int i = 0; i < 25; i++) {
+            lineDivisions.append(" / 2");
+        }
+        lineDivisions.append("}`;\nconst ok: number = 1;");
+        String src = lineDivisions.toString();
+
+        String out = assertTimeoutPreemptively(Duration.ofSeconds(2),
+                () -> NekoTypeScriptCompiler.eraseTypescript(Path.of("many-divisions.ts"), src));
+        assertFalse(out.contains(": number"), "trailing type annotation must be erased: " + out);
         CompilerExecutionAssertions.parse(out);
     }
 }

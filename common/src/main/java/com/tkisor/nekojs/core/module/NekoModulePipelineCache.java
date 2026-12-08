@@ -10,6 +10,7 @@ import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.compiler.SourceMapVlq;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.ScriptPathProvider;
@@ -576,47 +577,43 @@ public final class NekoModulePipelineCache implements AutoCloseable {
 
     private static List<MapSegment> decodeMap(String mappings) {
         List<MapSegment> result = new ArrayList<>();
+        if (mappings == null || mappings.isEmpty()) {
+            return result;
+        }
+        int[] values = new int[5];
+        int line = 0;
+        int generatedColumn = 0;
         int sourceIndex = 0;
         int originalLine = 0;
         int originalColumn = 0;
         int nameIndex = 0;
-        String[] lines = mappings == null ? new String[0] : mappings.split(";", -1);
-        for (int line = 0; line < lines.length; line++) {
-            int generatedColumn = 0;
-            if (lines[line].isEmpty()) continue;
-            for (String encoded : lines[line].split(",")) {
-                List<Integer> values = decodeVlq(encoded);
-                if (values.isEmpty()) continue;
-                generatedColumn += values.get(0);
-                if (values.size() < 4) continue;
-                sourceIndex += values.get(1);
-                originalLine += values.get(2);
-                originalColumn += values.get(3);
-                if (values.size() >= 5) nameIndex += values.get(4);
-                result.add(new MapSegment(line, generatedColumn, sourceIndex, originalLine, originalColumn,
-                        values.size() >= 5 ? nameIndex : -1));
+        int start = 0;
+        int length = mappings.length();
+        while (start <= length) {
+            int end = start;
+            while (end < length && mappings.charAt(end) != ',' && mappings.charAt(end) != ';') {
+                end++;
             }
-        }
-        return result;
-    }
-
-    private static List<Integer> decodeVlq(String encoded) {
-        List<Integer> result = new ArrayList<>();
-        int value = 0;
-        int shift = 0;
-        for (int i = 0; i < encoded.length(); i++) {
-            int digit = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-                    .indexOf(encoded.charAt(i));
-            if (digit < 0) return List.of();
-            value |= (digit & 31) << shift;
-            if ((digit & 32) == 0) {
-                int decoded = value >> 1;
-                result.add((value & 1) == 0 ? decoded : -decoded);
-                value = 0;
-                shift = 0;
-            } else {
-                shift += 5;
+            int count = SourceMapVlq.decodeSegment(mappings, start, end, values);
+            if (count > 0) {
+                generatedColumn += values[0];
+                if (count >= 4) {
+                    sourceIndex += values[1];
+                    originalLine += values[2];
+                    originalColumn += values[3];
+                    if (count >= 5) nameIndex += values[4];
+                    result.add(new MapSegment(line, generatedColumn, sourceIndex, originalLine, originalColumn,
+                            count >= 5 ? nameIndex : -1));
+                }
             }
+            if (end == length) {
+                break;
+            }
+            if (mappings.charAt(end) == ';') {
+                line++;
+                generatedColumn = 0;
+            }
+            start = end + 1;
         }
         return result;
     }
@@ -650,12 +647,12 @@ public final class NekoModulePipelineCache implements AutoCloseable {
                 firstInLine = true;
             }
             if (!firstInLine) out.append(',');
-            encodeVlq(out, segment.generatedColumn() - previousGeneratedColumn);
-            encodeVlq(out, segment.sourceIndex() - previousSource);
-            encodeVlq(out, segment.originalLine() - previousOriginalLine);
-            encodeVlq(out, segment.originalColumn() - previousOriginalColumn);
+            SourceMapVlq.encode(out, segment.generatedColumn() - previousGeneratedColumn);
+            SourceMapVlq.encode(out, segment.sourceIndex() - previousSource);
+            SourceMapVlq.encode(out, segment.originalLine() - previousOriginalLine);
+            SourceMapVlq.encode(out, segment.originalColumn() - previousOriginalColumn);
             if (segment.nameIndex() >= 0) {
-                encodeVlq(out, segment.nameIndex() - previousName);
+                SourceMapVlq.encode(out, segment.nameIndex() - previousName);
                 previousName = segment.nameIndex();
             }
             previousGeneratedColumn = segment.generatedColumn();
@@ -666,16 +663,6 @@ public final class NekoModulePipelineCache implements AutoCloseable {
             previous = segment;
         }
         return out.toString();
-    }
-
-    private static void encodeVlq(StringBuilder out, int value) {
-        int vlq = value < 0 ? ((-value) << 1) + 1 : value << 1;
-        do {
-            int digit = vlq & 31;
-            vlq >>>= 5;
-            if (vlq > 0) digit |= 32;
-            out.append("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".charAt(digit));
-        } while (vlq > 0);
     }
 
     private static MapSegment anchorAtOrBefore(List<MapSegment> segments, Position position) {

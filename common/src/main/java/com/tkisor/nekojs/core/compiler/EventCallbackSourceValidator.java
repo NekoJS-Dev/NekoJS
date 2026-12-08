@@ -564,7 +564,7 @@ public final class EventCallbackSourceValidator {
 
     private static void report(TypeContext context, int offset, String msg) {
         try {
-            int[] lc = lc(context.source, offset);
+            int[] lc = NekoSourceLexerBase.lineColumn(context.source, offset);
             ScriptType type = context.file == null ? null : ScriptPathProvider.typeOf(context.file.normalize());
             NekoEsmLinkException error = new NekoEsmLinkException(new NekoEsmDiagnostic(
                     context.file, new NekoEsmSpan(offset, offset), lc[0], lc[1], msg));
@@ -576,12 +576,5 @@ public final class EventCallbackSourceValidator {
         } catch (Exception ignored) {
             NekoJS.LOGGER.warn("Event callback preflight report failed", ignored);
         }
-    }
-
-    private static int[] lc(String src, int o) {
-        int c = Math.min(Math.max(o, 0), src.length());
-        String p = NekoSourceLexerBase.position(src, src.length(), c);
-        int col = p.indexOf(':');
-        return new int[] {Integer.parseInt(p.substring(0, col)), Integer.parseInt(p.substring(col + 1))};
     }
 }

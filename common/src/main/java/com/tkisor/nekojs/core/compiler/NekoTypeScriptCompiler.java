@@ -69,28 +69,35 @@ public final class NekoTypeScriptCompiler {
 
         private String erase() {
             int i = 0;
+            int lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
             while (i < length) {
                 char c = source.charAt(i);
                 if (c == '\'' || c == '"') {
                     i = skipString(i, c);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
                     continue;
                 }
                 if (c == '`') {
                     i = skipTemplate(i);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
                     continue;
                 }
                 if (c == '/') {
-                    int skipped = skipSlash(i);
+                    int skipped = skipSlash(i, lexState);
+                    lexState = NekoSourceLexerBase.stateAfterSlash(source, length, i, lexState, skipped);
                     if (skipped != i) {
                         i = skipped;
                         continue;
                     }
+                    i++;
+                    continue;
                 }
                 if (isIdentifierStart(c)) {
                     int end = readIdentifierEnd(i + 1);
-                   String word = source.substring(i, end);
+                    String word = source.substring(i, end);
                     if (("interface".equals(word) || "type".equals(word)) && typeDeclAfter(end)) {
                         i = eraseTypeDeclaration(i);
+                        lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
                         continue;
                     }
                     if ("abstract".equals(word)) {
@@ -106,23 +113,28 @@ public final class NekoTypeScriptCompiler {
                             eraseRange(i, memberEnd);
                             i = memberEnd;
                         }
+                        lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
                         continue;
                     }
                     // enum/namespace/module: Do not throw an exception; skip as a normal identifier and leave for the transformation stage (transformEnums/Namespaces) to handle.
                     if ("declare".equals(word)) {
                         i = eraseDeclare(i);
+                        lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
                         continue;
                     }
                     if ("import".equals(word) && typeKeywordAfter(end)) {
                         i = eraseStatement(i);
+                        lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
                         continue;
                     }
                     if ("import".equals(word) && hasInlineTypeSpecifier(end)) {
                         i = eraseInlineTypeSpecifiers(i, end);
+                        lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
                         continue;
                     }
                     if ("export".equals(word) && typeExportAfter(end)) {
                         i = eraseExportTypeDeclaration(i);
+                        lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
                         continue;
                     }
                     if ("export".equals(word) && startsWithKeyword(nextNonWhitespace(end), "declare")) {
@@ -131,18 +143,22 @@ public final class NekoTypeScriptCompiler {
                         int end2 = statementOrBlockDeclarationEnd(i);
                         eraseRange(i, end2);
                         i = end2;
+                        lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
                         continue;
                     }
                     if ("export".equals(word) && hasInlineTypeSpecifier(end)) {
                         i = eraseInlineTypeSpecifiers(i, end);
+                        lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
                         continue;
                     }
                     if ("implements".equals(word)) {
                         i = eraseImplements(i, end);
+                        lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
                         continue;
                     }
                     if ("as".equals(word) || "satisfies".equals(word)) {
                         i = eraseAssertion(i, end);
+                        lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
                         continue;
                     }
                     if ("function".equals(word)) {
@@ -150,6 +166,7 @@ public final class NekoTypeScriptCompiler {
                         if (overloadEnd > 0) {
                             eraseRange(i, overloadEnd);
                             i = overloadEnd;
+                            lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
                             continue;
                         }
                     }
@@ -157,8 +174,10 @@ public final class NekoTypeScriptCompiler {
                     if (overloadEnd > 0) {
                         eraseRange(i, overloadEnd);
                         i = overloadEnd;
+                        lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
                         continue;
                     }
+                    lexState = NekoSourceLexerBase.stateAfterIdentifier(source, i, end, lexState);
                     i = end;
                     continue;
                 }
@@ -215,6 +234,22 @@ public final class NekoTypeScriptCompiler {
                     i++;
                     continue;
                 }
+                if (c >= '0' && c <= '9') {
+                    i = readIdentifierEnd(i + 1);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isUpdateOperator(source, length, i)) {
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    i += 2;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isSpreadOperator(source, length, i)) {
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i += 3;
+                    continue;
+                }
+                lexState = NekoSourceLexerBase.stateAfterChar(c, lexState);
                 i++;
             }
             transform();
@@ -237,43 +272,87 @@ public final class NekoTypeScriptCompiler {
          */
         private void scanStructure() {
             boolean statementHead = true;
+            int lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
             int i = 0;
             while (i < length) {
                 char c = source.charAt(i);
-                if (c == '\'' || c == '"') { i = skipString(i, c); continue; }
-                if (c == '`') { i = skipTemplate(i); continue; }
-                if (c == '/') {
-                    int skipped = skipSlash(i);
-                    if (skipped != i) { i = skipped; continue; }
+                if (c == '\'' || c == '"') {
+                    i = skipString(i, c);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    statementHead = false;
+                    continue;
                 }
-                if (statementHead && isIdentifierStart(c)) {
-                    int end = readIdentifierEnd(i + 1);
-                    String word = source.substring(i, end);
-                    if (word.equals("import") || word.equals("export")) {
-                        i = markAliasClauses(end);
-                        statementHead = false;
+                if (c == '`') {
+                    i = skipTemplate(i);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    statementHead = false;
+                    continue;
+                }
+                if (c == '/') {
+                    int skipped = skipSlash(i, lexState);
+                    lexState = NekoSourceLexerBase.stateAfterSlash(source, length, i, lexState, skipped);
+                    if (skipped != i) {
+                        char next = source.charAt(i + 1);
+                        if (next != '/' && next != '*') statementHead = false;
+                        i = skipped;
                         continue;
-                    }
-                    if (word.equals("case")) {
-                        int colon = findCaseColon(end);
-                        if (colon >= 0) caseOrLabelColon[colon] = true;
-                        i = end;
-                        statementHead = false;
-                        continue;
-                    }
-                    if (word.equals("default")) {
-                        int p = nextNonWhitespace(end);
-                        if (p < length && source.charAt(p) == ':') caseOrLabelColon[p] = true;
-                        i = end;
-                        statementHead = false;
-                        continue;
-                    }
-                    int p = nextNonWhitespace(end);
-                    if (p < length && source.charAt(p) == ':' && labelStatementAfter(p + 1)) {
-                        caseOrLabelColon[p] = true;
                     }
                     statementHead = false;
+                    i++;
+                    continue;
+                }
+                if (isIdentifierStart(c)) {
+                    int end = readIdentifierEnd(i + 1);
+                    if (statementHead) {
+                        String word = source.substring(i, end);
+                        if (word.equals("import") || word.equals("export")) {
+                            i = markAliasClauses(end);
+                            statementHead = false;
+                            lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                            continue;
+                        }
+                        if (word.equals("case")) {
+                            int colon = findCaseColon(end);
+                            if (colon >= 0) caseOrLabelColon[colon] = true;
+                            i = end;
+                            statementHead = false;
+                            lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                            continue;
+                        }
+                        if (word.equals("default")) {
+                            int p = nextNonWhitespace(end);
+                            if (p < length && source.charAt(p) == ':') caseOrLabelColon[p] = true;
+                            i = end;
+                            statementHead = false;
+                            lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                            continue;
+                        }
+                        int p = nextNonWhitespace(end);
+                        if (p < length && source.charAt(p) == ':' && labelStatementAfter(p + 1)) {
+                            caseOrLabelColon[p] = true;
+                        }
+                        statementHead = false;
+                    }
+                    lexState = NekoSourceLexerBase.stateAfterIdentifier(source, i, end, lexState);
                     i = end;
+                    continue;
+                }
+                if (c >= '0' && c <= '9') {
+                    i = readIdentifierEnd(i + 1);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    statementHead = false;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isUpdateOperator(source, length, i)) {
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    statementHead = false;
+                    i += 2;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isSpreadOperator(source, length, i)) {
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    statementHead = false;
+                    i += 3;
                     continue;
                 }
                 // Reset the statement header at statement boundaries; blanks (space/Tab/\r) maintain the current state--in "{\n  case",
@@ -283,6 +362,7 @@ public final class NekoTypeScriptCompiler {
                 } else if (!Character.isWhitespace(c)) {
                     statementHead = false;
                 }
+                lexState = NekoSourceLexerBase.stateAfterChar(c, lexState);
                 i++;
             }
         }
@@ -303,27 +383,77 @@ public final class NekoTypeScriptCompiler {
          */
         private int findCaseColon(int from) {
             int parenDepth = 0, ternary = 0, i = from;
+            int lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
             while (i < length) {
                 char c = source.charAt(i);
-                if (c == '\'' || c == '"') { i = skipString(i, c); continue; }
-                if (c == '`') { i = skipTemplate(i); continue; }
-                if (c == '/') {
-                    int skipped = skipSlash(i);
-                    if (skipped != i) { i = skipped; continue; }
+                if (c == '\'' || c == '"') {
+                    i = skipString(i, c);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
                 }
-                if (c == '(' || c == '[') { parenDepth++; i++; continue; }
-                if (c == ')' || c == ']') { if (parenDepth > 0) parenDepth--; i++; continue; }
+                if (c == '`') {
+                    i = skipTemplate(i);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (c == '/') {
+                    int skipped = skipSlash(i, lexState);
+                    lexState = NekoSourceLexerBase.stateAfterSlash(source, length, i, lexState, skipped);
+                    if (skipped != i) { i = skipped; continue; }
+                    i++;
+                    continue;
+                }
+                if (c == '(' || c == '[') {
+                    parenDepth++;
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i++;
+                    continue;
+                }
+                if (c == ')' || c == ']') {
+                    if (parenDepth > 0) parenDepth--;
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    i++;
+                    continue;
+                }
                 if (c == '?' && parenDepth == 0
                         && !(i + 1 < length && (source.charAt(i + 1) == '.' || source.charAt(i + 1) == '?'))) {
                     ternary++;
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
                     i++;
                     continue;
                 }
                 if (c == ':' && parenDepth == 0) {
-                    if (ternary > 0) { ternary--; i++; continue; }
+                    if (ternary > 0) {
+                        ternary--;
+                        lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                        i++;
+                        continue;
+                    }
                     return i;
                 }
                 if (c == ';' || c == '{') return -1;
+                if (isIdentifierStart(c)) {
+                    int end = readIdentifierEnd(i + 1);
+                    lexState = NekoSourceLexerBase.stateAfterIdentifier(source, i, end, lexState);
+                    i = end;
+                    continue;
+                }
+                if (c >= '0' && c <= '9') {
+                    i = readIdentifierEnd(i + 1);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isUpdateOperator(source, length, i)) {
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    i += 2;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isSpreadOperator(source, length, i)) {
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i += 3;
+                    continue;
+                }
+                lexState = NekoSourceLexerBase.stateAfterChar(c, lexState);
                 i++;
             }
             return -1;
@@ -337,19 +467,32 @@ public final class NekoTypeScriptCompiler {
          */
         private int markAliasClauses(int from) {
             int i = from;
+            int lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
             while (i < length) {
                 char c = source.charAt(i);
-                if (c == '\'' || c == '"') { i = skipString(i, c); continue; }
-                if (c == '`') { i = skipTemplate(i); continue; }
+                if (c == '\'' || c == '"') {
+                    i = skipString(i, c);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (c == '`') {
+                    i = skipTemplate(i);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
                 if (c == '/') {
-                    int skipped = skipSlash(i);
+                    int skipped = skipSlash(i, lexState);
+                    lexState = NekoSourceLexerBase.stateAfterSlash(source, length, i, lexState, skipped);
                     if (skipped != i) { i = skipped; continue; }
+                    i++;
+                    continue;
                 }
                 if (c == '{') {
                     int close = matchingCloseBracket(i, '{', '}');
                     if (close < 0) return i;
                     for (int k = i; k <= close; k++) aliasClause[k] = true;
                     i = close + 1;
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
                     continue;
                 }
                 if (c == '*') {
@@ -360,16 +503,22 @@ public final class NekoTypeScriptCompiler {
                             int nameEnd = readIdentifierEnd(name + 1);
                             for (int k = i; k < nameEnd; k++) aliasClause[k] = true;
                             i = nameEnd;
+                            lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
                             continue;
                         }
                     }
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
                     i++;
                     continue;
                 }
                 if (isIdentifierStart(c)) {
                     int end = readIdentifierEnd(i + 1);
                     String word = source.substring(i, end);
-                    if (word.equals("from") || word.equals("type")) { i = end; continue; }
+                    if (word.equals("from") || word.equals("type")) {
+                        lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                        i = end;
+                        continue;
+                    }
                     // After default/declaration keywords is the value area (which may contain 'as' assertions); the alias clause has ended.
                     if (word.equals("default") || word.equals("const") || word.equals("let")
                             || word.equals("var") || word.equals("function") || word.equals("class")
@@ -377,11 +526,28 @@ public final class NekoTypeScriptCompiler {
                             || word.equals("interface") || word.equals("namespace") || word.equals("module")) {
                         return i;
                     }
+                    lexState = NekoSourceLexerBase.stateAfterIdentifier(source, i, end, lexState);
                     i = end;
                     continue;
                 }
                 if (c == '=' || c == '(') return i;
                 if (c == ';' || c == '\n') return i + 1;
+                if (c >= '0' && c <= '9') {
+                    i = readIdentifierEnd(i + 1);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isUpdateOperator(source, length, i)) {
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    i += 2;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isSpreadOperator(source, length, i)) {
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i += 3;
+                    continue;
+                }
+                lexState = NekoSourceLexerBase.stateAfterChar(c, lexState);
                 i++;
             }
             return i;
@@ -399,64 +565,98 @@ public final class NekoTypeScriptCompiler {
         // ---- Erase visibility modifiers before class fields/methods (keep 'static'; JS class fields do not support public/private/protected/readonly/abstract/override) ----
         private void transformClassMemberModifiers() {
             int i = 0;
+            int lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
             while (i < out.length()) {
+                int len = out.length();
                 char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = skipOutString(i, c); continue; }
-                if (c == '`') { i = skipOutTemplate(i); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = skipOutLine(i + 2); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = skipOutBlock(i + 2); continue; }
-                if (isIdentifierStart(c) && outKeywordAt(i, "class")) {
-                    int prev = previousOutNonTrivia(i - 1);
-                    int after = nextOutTrivia(i + 5);
-                    if ((prev < 0 || out.charAt(prev) != '.')
-                            && after < out.length()
-                            && (out.charAt(after) == '{' || isIdentifierStart(out.charAt(after)))) {
-                        i = eraseClassModifiers(i + 5);
-                        continue;
-                    }
-                    i += 5;
+                if (c == '\'' || c == '"') {
+                    i = NekoSourceLexerBase.skipString(out, len, i, c);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
                     continue;
                 }
+                if (c == '`') {
+                    i = NekoSourceLexerBase.skipTemplate(out, len, i);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (c == '/') {
+                    int skipped = NekoSourceLexerBase.skipSlash(out, len, i, lexState);
+                    lexState = NekoSourceLexerBase.stateAfterSlash(out, len, i, lexState, skipped);
+                    if (skipped != i) { i = skipped; continue; }
+                    i++;
+                    continue;
+                }
+                if (isIdentifierStart(c)) {
+                    int end = NekoSourceLexerBase.readIdentifierEnd(out, len, i + 1);
+                    if (end - i == 5 && NekoSourceLexerBase.startsWithKeyword(out, len, i, "class")) {
+                        int after = NekoSourceLexerBase.skipCommentOrWhitespace(out, len, end);
+                        if (lexState != NekoSourceLexerBase.STATE_AFTER_DOT
+                                && after < len
+                                && (out.charAt(after) == '{' || isIdentifierStart(out.charAt(after)))) {
+                            i = eraseClassModifiers(end);
+                            lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                            continue;
+                        }
+                    }
+                    lexState = NekoSourceLexerBase.stateAfterIdentifier(out, i, end, lexState);
+                    i = end;
+                    continue;
+                }
+                if (c >= '0' && c <= '9') {
+                    i = NekoSourceLexerBase.readIdentifierEnd(out, len, i + 1);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isUpdateOperator(out, len, i)) {
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    i += 2;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isSpreadOperator(out, len, i)) {
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i += 3;
+                    continue;
+                }
+                lexState = NekoSourceLexerBase.stateAfterChar(c, lexState);
                 i++;
             }
         }
 
-        /** Locates the class body and erases the member modifiers within it; returns the position after the class body ends. */
+        /// Locates the class body and erases the member modifiers within it; returns the position after the class body ends.
         private int eraseClassModifiers(int afterClass) {
-            int i = nextOutNonWhitespace(afterClass);
+            int i = NekoSourceLexerBase.nextNonWhitespace(out, out.length(), afterClass);
             int braceOpen = -1;
             while (i < out.length()) {
                 char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = skipOutString(i, c); continue; }
-                if (c == '`') { i = skipOutTemplate(i); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = skipOutLine(i + 2); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = skipOutBlock(i + 2); continue; }
+                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, out.length(), i, c); continue; }
+                if (c == '`') { i = NekoSourceLexerBase.skipTemplate(out, out.length(), i); continue; }
+                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = NekoSourceLexerBase.skipLineComment(out, out.length(), i + 2); continue; }
+                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = NekoSourceLexerBase.skipBlockComment(out, out.length(), i + 2); continue; }
                 if (c == '{') { braceOpen = i; break; }
                 if (c == ';' || c == '\n') return i + 1; // 'declare class' without body
                 i++;
             }
             if (braceOpen < 0) return out.length();
-            int braceClose = matchOutBrace(braceOpen);
+            int braceClose = matchingBrace(out, braceOpen);
             if (braceClose < 0) return out.length();
             eraseClassMemberModifiers(braceOpen + 1, braceClose);
             return braceClose + 1;
         }
 
-        /** Erases public/private/protected/readonly/abstract/override within a class body (at depth=0); keeps 'static'. */
+        /// Erases public/private/protected/readonly/abstract/override within a class body (at depth=0); keeps 'static'.
         private void eraseClassMemberModifiers(int bodyStart, int bodyEnd) {
             int i = bodyStart;
             int depth = 0;
             while (i < bodyEnd) {
                 char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = skipOutString(i, c); continue; }
-                if (c == '`') { i = skipOutTemplate(i); continue; }
-                if (c == '/' && i + 1 < bodyEnd && out.charAt(i + 1) == '/') { i = skipOutLine(i + 2); continue; }
-                if (c == '/' && i + 1 < bodyEnd && out.charAt(i + 1) == '*') { i = skipOutBlock(i + 2); continue; }
+                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, bodyEnd, i, c); continue; }
+                if (c == '`') { i = NekoSourceLexerBase.skipTemplate(out, bodyEnd, i); continue; }
+                if (c == '/' && i + 1 < bodyEnd && out.charAt(i + 1) == '/') { i = NekoSourceLexerBase.skipLineComment(out, bodyEnd, i + 2); continue; }
+                if (c == '/' && i + 1 < bodyEnd && out.charAt(i + 1) == '*') { i = NekoSourceLexerBase.skipBlockComment(out, bodyEnd, i + 2); continue; }
                 if (c == '{' || c == '(' || c == '[') { depth++; i++; continue; }
                 if (c == '}' || c == ')' || c == ']') { if (depth > 0) depth--; i++; continue; }
                 if (depth == 0 && isIdentifierStart(c)) {
-                    int end = i;
-                    while (end < bodyEnd && isIdentifierPart(out.charAt(end))) end++;
+                    int end = NekoSourceLexerBase.readIdentifierEnd(out, bodyEnd, i);
                     String word = out.substring(i, end);
                     if (isClassMemberModifier(word)) eraseOutRange(i, end);
                     i = end;
@@ -483,16 +683,16 @@ public final class NekoTypeScriptCompiler {
             int i = 0;
             while (i < out.length()) {
                 char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = skipOutString(i, c); continue; }
-                if (c == '`') { i = skipOutTemplate(i); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = skipOutLine(i + 2); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = skipOutBlock(i + 2); continue; }
+                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, out.length(), i, c); continue; }
+                if (c == '`') { i = NekoSourceLexerBase.skipTemplate(out, out.length(), i); continue; }
+                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = NekoSourceLexerBase.skipLineComment(out, out.length(), i + 2); continue; }
+                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = NekoSourceLexerBase.skipBlockComment(out, out.length(), i + 2); continue; }
                 if (isIdentifierStart(c)) {
-                    if (outKeywordAt(i, "const")) {
-                        int after = nextOutNonWhitespace(i + 5);
-                        if (outKeywordAt(after, "enum")) { i = transformOneEnum(i); continue; } // Replace starting from 'const'
+                    if (NekoSourceLexerBase.startsWithKeyword(out, out.length(), i, "const")) {
+                        int after = NekoSourceLexerBase.nextNonWhitespace(out, out.length(), i + 5);
+                        if (NekoSourceLexerBase.startsWithKeyword(out, out.length(), after, "enum")) { i = transformOneEnum(i); continue; } // Replace starting from 'const'
                     }
-                    if (outKeywordAt(i, "enum")) { i = transformOneEnum(i); continue; }
+                    if (NekoSourceLexerBase.startsWithKeyword(out, out.length(), i, "enum")) { i = transformOneEnum(i); continue; }
                 }
                 i++;
             }
@@ -500,23 +700,24 @@ public final class NekoTypeScriptCompiler {
 
         private int transformOneEnum(int start) {
             int i = start;
-            if (outKeywordAt(i, "const")) i = nextOutNonWhitespace(i + 5); // Skip 'const' in 'const enum'
-            int enumStart = i;
-            i = nextOutNonWhitespace(i + 4);
+            if (NekoSourceLexerBase.startsWithKeyword(out, out.length(), i, "const")) {
+                i = NekoSourceLexerBase.nextNonWhitespace(out, out.length(), i + 5); // Skip 'const' in 'const enum'
+            }
+            i = NekoSourceLexerBase.nextNonWhitespace(out, out.length(), i + 4);
             int nameStart = i;
-            while (i < out.length() && isIdentifierPart(out.charAt(i))) i++;
+            i = NekoSourceLexerBase.readIdentifierEnd(out, out.length(), i);
             String name = out.substring(nameStart, i);
             if (name.isEmpty()) return start + 4;
             int braceOpen = -1;
             while (i < out.length()) {
                 char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = skipOutString(i, c); continue; }
+                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, out.length(), i, c); continue; }
                 if (c == '{') { braceOpen = i; break; }
                 if (c == ';' || c == '\n') return i + 1;
                 i++;
             }
             if (braceOpen < 0) return out.length();
-            int braceClose = matchOutBrace(braceOpen);
+            int braceClose = matchingBrace(out, braceOpen);
             if (braceClose < 0) return out.length();
             String body = out.substring(braceOpen + 1, braceClose);
             // Pass 1 only blanks spans, so pass-2 offsets index the authored source 1:1: erasing
@@ -526,11 +727,9 @@ public final class NekoTypeScriptCompiler {
             return start + iife.length();
         }
 
-        /**
-         * @param valueStart authored offset of the member value, or {@code -1} when the member has no
-         *                   value or its position could not be established. Diagnostics use it instead
-         *                   of searching the file for a coincidental token match.
-         */
+        /// @param valueStart authored offset of the member value, or `-1` when the member has no
+        ///                   value or its position could not be established. Diagnostics use it
+        ///                   instead of searching the file for a coincidental token match.
         private record EnumMember(String name, String valueExpr, boolean hasValue, int valueStart) {}
 
         private List<EnumMember> parseEnumMembers(String body, int bodyStart) {
@@ -538,11 +737,21 @@ public final class NekoTypeScriptCompiler {
             int i = 0, n = body.length(), segStart = 0;
             while (i < n) {
                 char c = body.charAt(i);
-                if (c == '\'' || c == '"') { i = skipIn(body, i, c); continue; }
-                if (c == '`') { i = skipTemplateIn(body, i); continue; }
-                if (c == '/' && i + 1 < n && body.charAt(i + 1) == '/') { while (i < n && body.charAt(i) != '\n') i++; continue; }
-                if (c == '/' && i + 1 < n && body.charAt(i + 1) == '*') { i += 2; while (i + 1 < n && !(body.charAt(i) == '*' && body.charAt(i + 1) == '/')) i++; i += 2; continue; }
-                if (c == '(') { int d = 0; while (i < n) { char ch = body.charAt(i); if (ch == '\'') { i = skipIn(body, i, '\''); continue; } if (ch == '"') { i = skipIn(body, i, '"'); continue; } if (ch == '(') d++; else if (ch == ')') { d--; if (d == 0) { i++; break; } } i++; } continue; }
+                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(body, n, i, c); continue; }
+                if (c == '`') { i = NekoSourceLexerBase.skipTemplate(body, n, i); continue; }
+                if (c == '/' && i + 1 < n && body.charAt(i + 1) == '/') { i = NekoSourceLexerBase.skipLineComment(body, n, i + 2); continue; }
+                if (c == '/' && i + 1 < n && body.charAt(i + 1) == '*') { i = NekoSourceLexerBase.skipBlockComment(body, n, i + 2); continue; }
+                if (c == '(') {
+                    int d = 0;
+                    while (i < n) {
+                        char ch = body.charAt(i);
+                        if (ch == '\'' || ch == '"') { i = NekoSourceLexerBase.skipString(body, n, i, ch); continue; }
+                        if (ch == '(') d++;
+                        else if (ch == ')') { d--; if (d == 0) { i++; break; } }
+                        i++;
+                    }
+                    continue;
+                }
                 if (c == ',') { addEnumMember(members, body, segStart, i, bodyStart); segStart = i + 1; }
                 i++;
             }
@@ -567,7 +776,7 @@ public final class NekoTypeScriptCompiler {
         private int findTopLevelEq(String s) {
             for (int i = 0; i < s.length(); i++) {
                 char c = s.charAt(i);
-                if (c == '\'' || c == '"') { i = skipIn(s, i, c) - 1; continue; }
+                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(s, s.length(), i, c) - 1; continue; }
                 if (c == '=' && (i + 1 >= s.length() || s.charAt(i + 1) != '=')) return i;
                 if (c == '=' && i + 1 < s.length() && s.charAt(i + 1) == '=') i++;
             }
@@ -724,11 +933,13 @@ public final class NekoTypeScriptCompiler {
             int i = 0;
             while (i < out.length()) {
                 char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = skipOutString(i, c); continue; }
-                if (c == '`') { i = skipOutTemplate(i); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = skipOutLine(i + 2); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = skipOutBlock(i + 2); continue; }
-                if (isIdentifierStart(c) && (outKeywordAt(i, "namespace") || outKeywordAt(i, "module"))) {
+                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, out.length(), i, c); continue; }
+                if (c == '`') { i = NekoSourceLexerBase.skipTemplate(out, out.length(), i); continue; }
+                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = NekoSourceLexerBase.skipLineComment(out, out.length(), i + 2); continue; }
+                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = NekoSourceLexerBase.skipBlockComment(out, out.length(), i + 2); continue; }
+                if (isIdentifierStart(c)
+                        && (NekoSourceLexerBase.startsWithKeyword(out, out.length(), i, "namespace")
+                        || NekoSourceLexerBase.startsWithKeyword(out, out.length(), i, "module"))) {
                     i = transformOneNamespace(i);
                     continue;
                 }
@@ -737,22 +948,22 @@ public final class NekoTypeScriptCompiler {
         }
 
         private int transformOneNamespace(int start) {
-            int kwLen = outKeywordAt(start, "namespace") ? 9 : 6;
-            int i = nextOutNonWhitespace(start + kwLen);
+            int kwLen = NekoSourceLexerBase.startsWithKeyword(out, out.length(), start, "namespace") ? 9 : 6;
+            int i = NekoSourceLexerBase.nextNonWhitespace(out, out.length(), start + kwLen);
             int nameStart = i;
-            while (i < out.length() && isIdentifierPart(out.charAt(i))) i++;
+            i = NekoSourceLexerBase.readIdentifierEnd(out, out.length(), i);
             String name = out.substring(nameStart, i);
             if (name.isEmpty()) return start + kwLen;
             int braceOpen = -1;
             while (i < out.length()) {
                 char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = skipOutString(i, c); continue; }
+                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, out.length(), i, c); continue; }
                 if (c == '{') { braceOpen = i; break; }
                 if (c == ';' || c == '\n') return i + 1;
                 i++;
             }
             if (braceOpen < 0) return out.length();
-            int braceClose = matchOutBrace(braceOpen);
+            int braceClose = matchingBrace(out, braceOpen);
             if (braceClose < 0) return out.length();
             String body = out.substring(braceOpen + 1, braceClose);
             String wrapped = generateNamespaceIife(name, body);
@@ -760,17 +971,19 @@ public final class NekoTypeScriptCompiler {
             return transformNamespacesInRange(start, start + wrapped.length());
         }
 
-        /** Transforms nested namespaces and adjusts the scan limit as each replacement changes the output length. */
+        /// Transforms nested namespaces and adjusts the scan limit as each replacement changes the output length.
         private int transformNamespacesInRange(int start, int endExclusive) {
             int limit = Math.min(endExclusive, out.length());
             int i = Math.max(0, start);
             while (i < limit) {
                 char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = skipOutString(i, c); continue; }
-                if (c == '`') { i = skipOutTemplate(i); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = skipOutLine(i + 2); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = skipOutBlock(i + 2); continue; }
-                if (isIdentifierStart(c) && (outKeywordAt(i, "namespace") || outKeywordAt(i, "module"))) {
+                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, out.length(), i, c); continue; }
+                if (c == '`') { i = NekoSourceLexerBase.skipTemplate(out, out.length(), i); continue; }
+                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = NekoSourceLexerBase.skipLineComment(out, out.length(), i + 2); continue; }
+                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = NekoSourceLexerBase.skipBlockComment(out, out.length(), i + 2); continue; }
+                if (isIdentifierStart(c)
+                        && (NekoSourceLexerBase.startsWithKeyword(out, out.length(), i, "namespace")
+                        || NekoSourceLexerBase.startsWithKeyword(out, out.length(), i, "module"))) {
                     int oldLength = out.length();
                     int transformedEnd = transformOneNamespace(i);
                     if (transformedEnd > i) {
@@ -788,39 +1001,72 @@ public final class NekoTypeScriptCompiler {
             List<String> members = new ArrayList<>();
             StringBuilder cleaned = new StringBuilder();
             int i = 0, n = body.length(), lastCopy = 0;
+            int lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
             while (i < n) {
                 char c = body.charAt(i);
-                if (c == '\'' || c == '"') { i = skipIn(body, i, c); continue; }
-                if (c == '`') { i = skipTemplateIn(body, i); continue; }
-                if (c == '/' && i + 1 < n && body.charAt(i + 1) == '/') { while (i < n && body.charAt(i) != '\n') i++; continue; }
-                if (c == '/' && i + 1 < n && body.charAt(i + 1) == '*') { i += 2; while (i + 1 < n && !(body.charAt(i) == '*' && body.charAt(i + 1) == '/')) i++; i += 2; continue; }
+                if (c == '\'' || c == '"') {
+                    i = NekoSourceLexerBase.skipString(body, n, i, c);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (c == '`') {
+                    i = NekoSourceLexerBase.skipTemplate(body, n, i);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
                 if (c == '/') {
-                    int regexEnd = skipBodyRegex(body, i);
-                    if (regexEnd > i) { i = regexEnd; continue; }
+                    int skipped = NekoSourceLexerBase.skipSlash(body, n, i, lexState);
+                    lexState = NekoSourceLexerBase.stateAfterSlash(body, n, i, lexState, skipped);
+                    if (skipped != i) { i = skipped; continue; }
+                    i++;
+                    continue;
                 }
-                if (bodyKeywordAt(body, i, "export")) {
-                    int after = skipInWs(body, i + 6);
-                    int kwLen = declKwLen(body, after);
-                    if (kwLen > 0) {
-                        int ms = skipInWs(body, after + kwLen);
-                        int me = ms;
-                        while (me < n && isIdentifierPart(body.charAt(me))) me++;
-                        String member = body.substring(ms, me);
-                        if (!member.isEmpty()) members.add(member);
-                        int namespaceEnd = (kwLen == 9 || kwLen == 6) ? namespaceBodyEnd(body, me) : -1;
-                        cleaned.append(body, lastCopy, i).append("      "); // 6 spaces to erase 'export'
-                        lastCopy = i + 6;
-                        i = namespaceEnd > me ? namespaceEnd : i + 6;
-                        continue;
-                    } else if (kwLen == -1) {
-                        // interface/type: No runtime value; remove 'export' but do not export as a member.
-                        // Its declaration body was already erased to spaces by pass 1, leaving only naked 'export' + name; erase 'export' here too.
-                        cleaned.append(body, lastCopy, i).append("      ");
-                        lastCopy = i + 6;
-                        i += 6;
-                        continue;
+                if (isIdentifierStart(c)) {
+                    int end = NekoSourceLexerBase.readIdentifierEnd(body, n, i + 1);
+                    if (end - i == 6 && NekoSourceLexerBase.startsWithKeyword(body, n, i, "export")) {
+                        int after = NekoSourceLexerBase.nextNonWhitespace(body, n, end);
+                        int kwLen = declKwLen(body, after);
+                        if (kwLen > 0) {
+                            int ms = NekoSourceLexerBase.nextNonWhitespace(body, n, after + kwLen);
+                            int me = NekoSourceLexerBase.readIdentifierEnd(body, n, ms);
+                            String member = body.substring(ms, me);
+                            if (!member.isEmpty()) members.add(member);
+                            int namespaceEnd = (kwLen == 9 || kwLen == 6) ? namespaceBodyEnd(body, me) : -1;
+                            cleaned.append(body, lastCopy, i).append("      "); // 6 spaces to erase 'export'
+                            lastCopy = end;
+                            i = namespaceEnd > me ? namespaceEnd : end;
+                            lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                            continue;
+                        } else if (kwLen == -1) {
+                            // interface/type: No runtime value; remove 'export' but do not export as a member.
+                            // Its declaration body was already erased to spaces by pass 1, leaving only naked 'export' + name; erase 'export' here too.
+                            cleaned.append(body, lastCopy, i).append("      ");
+                            lastCopy = end;
+                            i = end;
+                            lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                            continue;
+                        }
                     }
+                    lexState = NekoSourceLexerBase.stateAfterIdentifier(body, i, end, lexState);
+                    i = end;
+                    continue;
                 }
+                if (c >= '0' && c <= '9') {
+                    i = NekoSourceLexerBase.readIdentifierEnd(body, n, i + 1);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isUpdateOperator(body, n, i)) {
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    i += 2;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isSpreadOperator(body, n, i)) {
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i += 3;
+                    continue;
+                }
+                lexState = NekoSourceLexerBase.stateAfterChar(c, lexState);
                 i++;
             }
             cleaned.append(body, lastCopy, n);
@@ -834,97 +1080,75 @@ public final class NekoTypeScriptCompiler {
             return sb.toString();
         }
 
-        private int skipBodyRegex(CharSequence body, int slash) {
-            if (!bodyRegexStartsAt(body, slash)) return slash;
-            int i = slash + 1;
-            boolean inClass = false;
-            while (i < body.length()) {
-                char c = body.charAt(i);
-                if (c == '\\') { i += 2; continue; }
-                if (c == '[') inClass = true;
-                else if (c == ']') inClass = false;
-                else if (c == '/' && !inClass) {
-                    i++;
-                    while (i < body.length() && isIdentifierPart(body.charAt(i))) i++;
-                    return i;
-                }
-                i++;
-            }
-            return body.length();
-        }
-
         private int namespaceBodyEnd(String body, int afterName) {
             int i = afterName;
-            while (i < body.length()) {
+            int n = body.length();
+            int lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+            while (i < n) {
                 char c = body.charAt(i);
-                if (c == '\'' || c == '"') { i = skipIn(body, i, c); continue; }
-                if (c == '`') { i = skipTemplateIn(body, i); continue; }
-                if (c == '/' && i + 1 < body.length() && body.charAt(i + 1) == '/') { while (i < body.length() && body.charAt(i) != '\n') i++; continue; }
-                if (c == '/' && i + 1 < body.length() && body.charAt(i + 1) == '*') { i += 2; while (i + 1 < body.length() && !(body.charAt(i) == '*' && body.charAt(i + 1) == '/')) i++; i += 2; continue; }
-                if (c == '/') { int regexEnd = skipBodyRegex(body, i); if (regexEnd > i) { i = regexEnd; continue; } }
+                if (c == '\'' || c == '"') {
+                    i = NekoSourceLexerBase.skipString(body, n, i, c);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (c == '`') {
+                    i = NekoSourceLexerBase.skipTemplate(body, n, i);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (c == '/') {
+                    int skipped = NekoSourceLexerBase.skipSlash(body, n, i, lexState);
+                    lexState = NekoSourceLexerBase.stateAfterSlash(body, n, i, lexState, skipped);
+                    if (skipped != i) { i = skipped; continue; }
+                    i++;
+                    continue;
+                }
                 if (c == '{') {
-                    int close = matchingBodyBrace(body, i);
+                    int close = matchingBrace(body, i);
                     return close < 0 ? -1 : close + 1;
                 }
                 if (c == ';' || c == '\n' || c == '\r') return -1;
+                if (isIdentifierStart(c)) {
+                    int end = NekoSourceLexerBase.readIdentifierEnd(body, n, i + 1);
+                    lexState = NekoSourceLexerBase.stateAfterIdentifier(body, i, end, lexState);
+                    i = end;
+                    continue;
+                }
+                if (c >= '0' && c <= '9') {
+                    i = NekoSourceLexerBase.readIdentifierEnd(body, n, i + 1);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isUpdateOperator(body, n, i)) {
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    i += 2;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isSpreadOperator(body, n, i)) {
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i += 3;
+                    continue;
+                }
+                lexState = NekoSourceLexerBase.stateAfterChar(c, lexState);
                 i++;
             }
             return -1;
         }
 
-        private int matchingBodyBrace(CharSequence body, int open) {
-            int depth = 0;
-            int i = open;
-            while (i < body.length()) {
-                char c = body.charAt(i);
-                if (c == '\'' || c == '"') { i = skipIn(body, i, c); continue; }
-                if (c == '`') { i = skipTemplateIn(body, i); continue; }
-                if (c == '/' && i + 1 < body.length() && body.charAt(i + 1) == '/') { while (i < body.length() && body.charAt(i) != '\n') i++; continue; }
-                if (c == '/' && i + 1 < body.length() && body.charAt(i + 1) == '*') { i += 2; while (i + 1 < body.length() && !(body.charAt(i) == '*' && body.charAt(i + 1) == '/')) i++; i += 2; continue; }
-                if (c == '/') { int regexEnd = skipBodyRegex(body, i); if (regexEnd > i) { i = regexEnd; continue; } }
-                if (c == '{') depth++;
-                else if (c == '}' && --depth == 0) return i;
-                i++;
-            }
-            return -1;
-        }
-
-        private boolean bodyRegexStartsAt(CharSequence body, int slash) {
-            int previous = slash - 1;
-            while (previous >= 0 && Character.isWhitespace(body.charAt(previous))) previous--;
-            if (previous < 0) return true;
-            char c = body.charAt(previous);
-            if ("=(:,[!&|?;{}<>+-*/%\n\r".indexOf(c) >= 0) return true;
-            if (!isIdentifierPart(c)) return false;
-            int start = previous;
-            while (start > 0 && isIdentifierPart(body.charAt(start - 1))) start--;
-            String word = body.subSequence(start, previous + 1).toString();
-            return word.equals("return") || word.equals("throw") || word.equals("case")
-                || word.equals("delete") || word.equals("void") || word.equals("typeof")
-                || word.equals("instanceof") || word.equals("in") || word.equals("of");
-        }
-
-        private boolean bodyKeywordAt(String body, int i, String kw) {
-            int n = body.length();
-            if (i < 0 || i + kw.length() > n || !body.startsWith(kw, i)) return false;
-            boolean before = i == 0 || !isIdentifierPart(body.charAt(i - 1));
-            boolean after = i + kw.length() >= n || !isIdentifierPart(body.charAt(i + kw.length()));
-            return before && after;
-        }
-        private int skipInWs(String body, int i) { int n = body.length(); while (i < n && Character.isWhitespace(body.charAt(i))) i++; return i; }
         private int declKwLen(String body, int i) {
-            if (bodyKeywordAt(body, i, "function")) return 8;
-            if (bodyKeywordAt(body, i, "const")) return 5;
-            if (bodyKeywordAt(body, i, "class")) return 5;
-            if (bodyKeywordAt(body, i, "namespace")) return 9;
-            if (bodyKeywordAt(body, i, "module")) return 6;
-            if (bodyKeywordAt(body, i, "let")) return 3;
-            if (bodyKeywordAt(body, i, "var")) return 3;
+            int n = body.length();
+            if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "function")) return 8;
+            if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "const")) return 5;
+            if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "class")) return 5;
+            if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "namespace")) return 9;
+            if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "module")) return 6;
+            if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "let")) return 3;
+            if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "var")) return 3;
             // interface/type: No value member produced at runtime, but pass 1 has already erased their declaration bodies to spaces.
             // Return the length to remove their 'export' keyword and avoid naked 'export' in the IIFE body.
             // Note: Do not add these members to the 'members' list (they have no runtime binding to export).
-            if (bodyKeywordAt(body, i, "interface")) return -1; // Sentinel: remove 'export' but do not treat as a value member
-            if (bodyKeywordAt(body, i, "type")) return -1;
+            if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "interface")) return -1; // Sentinel: remove 'export' but do not treat as a value member
+            if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "type")) return -1;
             return 0;
         }
 
@@ -933,11 +1157,11 @@ public final class NekoTypeScriptCompiler {
             int i = 0;
             while (i < out.length()) {
                 char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = skipOutString(i, c); continue; }
-                if (c == '`') { i = skipOutTemplate(i); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = skipOutLine(i + 2); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = skipOutBlock(i + 2); continue; }
-                if (isIdentifierStart(c) && outKeywordAt(i, "constructor")) {
+                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, out.length(), i, c); continue; }
+                if (c == '`') { i = NekoSourceLexerBase.skipTemplate(out, out.length(), i); continue; }
+                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = NekoSourceLexerBase.skipLineComment(out, out.length(), i + 2); continue; }
+                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = NekoSourceLexerBase.skipBlockComment(out, out.length(), i + 2); continue; }
+                if (isIdentifierStart(c) && NekoSourceLexerBase.startsWithKeyword(out, out.length(), i, "constructor")) {
                     int next = transformOneConstructor(i);
                     if (next > i) { i = next; continue; }
                 }
@@ -948,9 +1172,9 @@ public final class NekoTypeScriptCompiler {
         private int transformOneConstructor(int start) {
             ClassContext classContext = enclosingClassForTopLevelConstructor(start);
             if (classContext == null) return start + 11;
-            int i = nextOutNonWhitespace(start + 11); // Skip 'constructor'
+            int i = NekoSourceLexerBase.nextNonWhitespace(out, out.length(), start + 11); // Skip 'constructor'
             if (i >= out.length() || out.charAt(i) != '(') return start + 11;
-            int parenClose = matchOutParen(i);
+            int parenClose = matchingParen(out, i);
             if (parenClose < 0) return start + 11;
             String params = out.substring(i + 1, parenClose);
             List<String> assigned = new ArrayList<>();
@@ -960,10 +1184,10 @@ public final class NekoTypeScriptCompiler {
             int braceOpen = -1;
             while (j < out.length()) {
                 char c = out.charAt(j);
-                if (c == '\'' || c == '"') { j = skipOutString(j, c); continue; }
-                if (c == '`') { j = skipOutTemplate(j); continue; }
-                if (c == '/' && j + 1 < out.length() && out.charAt(j + 1) == '/') { j = skipOutLine(j + 2); continue; }
-                if (c == '/' && j + 1 < out.length() && out.charAt(j + 1) == '*') { j = skipOutBlock(j + 2); continue; }
+                if (c == '\'' || c == '"') { j = NekoSourceLexerBase.skipString(out, out.length(), j, c); continue; }
+                if (c == '`') { j = NekoSourceLexerBase.skipTemplate(out, out.length(), j); continue; }
+                if (c == '/' && j + 1 < out.length() && out.charAt(j + 1) == '/') { j = NekoSourceLexerBase.skipLineComment(out, out.length(), j + 2); continue; }
+                if (c == '/' && j + 1 < out.length() && out.charAt(j + 1) == '*') { j = NekoSourceLexerBase.skipBlockComment(out, out.length(), j + 2); continue; }
                 if (c == '{') { braceOpen = j; break; }
                 if (c == ';') return j + 1; // Declaration without body
                 j++;
@@ -992,20 +1216,20 @@ public final class NekoTypeScriptCompiler {
 
         private record ClassContext(boolean derived, int bodyOpen) {}
 
-        /** Recognize only the 'constructor' at the first level of the class body, and determine if the class header contains a top-level 'extends'. */
+        /// Recognize only the 'constructor' at the first level of the class body, and determine if the class header contains a top-level 'extends'.
         private ClassContext enclosingClassForTopLevelConstructor(int constructorStart) {
             ClassContext innermost = null;
             int i = 0;
             while (i < constructorStart) {
                 char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = skipOutString(i, c); continue; }
-                if (c == '`') { i = skipOutTemplate(i); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = skipOutLine(i + 2); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = skipOutBlock(i + 2); continue; }
-                if (isIdentifierStart(c) && outKeywordAt(i, "class")) {
+                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, out.length(), i, c); continue; }
+                if (c == '`') { i = NekoSourceLexerBase.skipTemplate(out, out.length(), i); continue; }
+                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = NekoSourceLexerBase.skipLineComment(out, out.length(), i + 2); continue; }
+                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = NekoSourceLexerBase.skipBlockComment(out, out.length(), i + 2); continue; }
+                if (isIdentifierStart(c) && NekoSourceLexerBase.startsWithKeyword(out, out.length(), i, "class")) {
                     int bodyOpen = findClassBodyOpen(i + 5);
                     if (bodyOpen < 0 || bodyOpen >= constructorStart) { i += 5; continue; }
-                    int bodyClose = matchOutBrace(bodyOpen);
+                    int bodyClose = matchingBrace(out, bodyOpen);
                     if (bodyClose >= constructorStart && classBodyDepthAt(bodyOpen, constructorStart) == 0) {
                         innermost = new ClassContext(classHeaderHasExtends(i + 5, bodyOpen), bodyOpen);
                     }
@@ -1019,10 +1243,10 @@ public final class NekoTypeScriptCompiler {
             int paren = 0, bracket = 0, i = from;
             while (i < out.length()) {
                 char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = skipOutString(i, c); continue; }
-                if (c == '`') { i = skipOutTemplate(i); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = skipOutLine(i + 2); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = skipOutBlock(i + 2); continue; }
+                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, out.length(), i, c); continue; }
+                if (c == '`') { i = NekoSourceLexerBase.skipTemplate(out, out.length(), i); continue; }
+                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = NekoSourceLexerBase.skipLineComment(out, out.length(), i + 2); continue; }
+                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = NekoSourceLexerBase.skipBlockComment(out, out.length(), i + 2); continue; }
                 if (c == '(') paren++;
                 else if (c == ')' && paren > 0) paren--;
                 else if (c == '[') bracket++;
@@ -1038,15 +1262,16 @@ public final class NekoTypeScriptCompiler {
             int paren = 0, bracket = 0, i = from;
             while (i < bodyOpen) {
                 char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = skipOutString(i, c); continue; }
-                if (c == '`') { i = skipOutTemplate(i); continue; }
-                if (c == '/' && i + 1 < bodyOpen && out.charAt(i + 1) == '/') { i = skipOutLine(i + 2); continue; }
-                if (c == '/' && i + 1 < bodyOpen && out.charAt(i + 1) == '*') { i = skipOutBlock(i + 2); continue; }
+                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, bodyOpen, i, c); continue; }
+                if (c == '`') { i = NekoSourceLexerBase.skipTemplate(out, bodyOpen, i); continue; }
+                if (c == '/' && i + 1 < bodyOpen && out.charAt(i + 1) == '/') { i = NekoSourceLexerBase.skipLineComment(out, bodyOpen, i + 2); continue; }
+                if (c == '/' && i + 1 < bodyOpen && out.charAt(i + 1) == '*') { i = NekoSourceLexerBase.skipBlockComment(out, bodyOpen, i + 2); continue; }
                 if (c == '(') paren++;
                 else if (c == ')' && paren > 0) paren--;
                 else if (c == '[') bracket++;
                 else if (c == ']' && bracket > 0) bracket--;
-                else if (paren == 0 && bracket == 0 && isIdentifierStart(c) && outKeywordAt(i, "extends")) return true;
+                else if (paren == 0 && bracket == 0 && isIdentifierStart(c)
+                        && NekoSourceLexerBase.startsWithKeyword(out, bodyOpen, i, "extends")) return true;
                 i++;
             }
             return false;
@@ -1056,10 +1281,10 @@ public final class NekoTypeScriptCompiler {
             int depth = 0, i = bodyOpen + 1;
             while (i < position) {
                 char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = skipOutString(i, c); continue; }
-                if (c == '`') { i = skipOutTemplate(i); continue; }
-                if (c == '/' && i + 1 < position && out.charAt(i + 1) == '/') { i = skipOutLine(i + 2); continue; }
-                if (c == '/' && i + 1 < position && out.charAt(i + 1) == '*') { i = skipOutBlock(i + 2); continue; }
+                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, position, i, c); continue; }
+                if (c == '`') { i = NekoSourceLexerBase.skipTemplate(out, position, i); continue; }
+                if (c == '/' && i + 1 < position && out.charAt(i + 1) == '/') { i = NekoSourceLexerBase.skipLineComment(out, position, i + 2); continue; }
+                if (c == '/' && i + 1 < position && out.charAt(i + 1) == '*') { i = NekoSourceLexerBase.skipBlockComment(out, position, i + 2); continue; }
                 if (c == '{') depth++;
                 else if (c == '}' && depth > 0) depth--;
                 i++;
@@ -1067,39 +1292,76 @@ public final class NekoTypeScriptCompiler {
             return depth;
         }
 
-        /** Return the position after the semicolon of a legal, independent top-level {@code super(...);} statement. */
+        /// Return the position after the semicolon of a legal, independent top-level `super(...);` statement.
         private int findTopLevelSuperCallEnd(int bodyOpen) {
-            int bodyClose = matchOutBrace(bodyOpen);
+            int bodyClose = matchingBrace(out, bodyOpen);
             if (bodyClose < 0) return -1;
             int brace = 0, paren = 0, bracket = 0, i = bodyOpen + 1;
+            int lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+            int len = out.length();
             while (i < bodyClose) {
                 char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = skipOutString(i, c); continue; }
-                if (c == '`') { i = skipOutTemplate(i); continue; }
-                if (c == '/') {
-                    int skipped = skipOutSlash(i);
-                    if (skipped != i) { i = skipped; continue; }
+                if (c == '\'' || c == '"') {
+                    i = NekoSourceLexerBase.skipString(out, len, i, c);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
                 }
-                if (c == '{') brace++;
-                else if (c == '}' && brace > 0) brace--;
-                else if (c == '(') paren++;
-                else if (c == ')' && paren > 0) paren--;
-                else if (c == '[') bracket++;
-                else if (c == ']' && bracket > 0) bracket--;
-                else if (brace == 0 && paren == 0 && bracket == 0 && isIdentifierStart(c) && outKeywordAt(i, "super")
-                    && standaloneStatementStart(i, bodyOpen)) {
-                    int callOpen = nextOutTrivia(i + 5);
-                    if (callOpen < bodyClose && out.charAt(callOpen) == '(') {
-                        int callClose = matchOutParen(callOpen);
-                        if (callClose >= 0 && callClose < bodyClose) {
-                            int statementEnd = nextOutTrivia(callClose + 1);
-                            if (statementEnd < bodyClose && out.charAt(statementEnd) == ';') return statementEnd + 1;
-                            if (statementEnd == bodyClose) return callClose + 1;
-                            if (hasOutLineTerminator(callClose + 1, statementEnd)
-                                && !continuesSuperCallExpression(statementEnd)) return callClose + 1;
+                if (c == '`') {
+                    i = NekoSourceLexerBase.skipTemplate(out, len, i);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (c == '/') {
+                    int skipped = NekoSourceLexerBase.skipSlash(out, len, i, lexState);
+                    lexState = NekoSourceLexerBase.stateAfterSlash(out, len, i, lexState, skipped);
+                    if (skipped != i) { i = skipped; continue; }
+                    i++;
+                    continue;
+                }
+                if (c == '{') { brace++; lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED; i++; continue; }
+                if (c == '}') { if (brace > 0) brace--; lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED; i++; continue; }
+                if (c == '(') { paren++; lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED; i++; continue; }
+                if (c == ')') { if (paren > 0) paren--; lexState = NekoSourceLexerBase.STATE_AFTER_VALUE; i++; continue; }
+                if (c == '[') { bracket++; lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED; i++; continue; }
+                if (c == ']') { if (bracket > 0) bracket--; lexState = NekoSourceLexerBase.STATE_AFTER_VALUE; i++; continue; }
+                if (isIdentifierStart(c)) {
+                    int end = NekoSourceLexerBase.readIdentifierEnd(out, bodyClose, i + 1);
+                    if (brace == 0 && paren == 0 && bracket == 0
+                            && end - i == 5
+                            && NekoSourceLexerBase.startsWithKeyword(out, len, i, "super")
+                            && standaloneStatementStart(i, bodyOpen)) {
+                        int callOpen = NekoSourceLexerBase.skipCommentOrWhitespace(out, len, end);
+                        if (callOpen < bodyClose && out.charAt(callOpen) == '(') {
+                            int callClose = matchingParen(out, callOpen);
+                            if (callClose >= 0 && callClose < bodyClose) {
+                                int statementEnd = NekoSourceLexerBase.skipCommentOrWhitespace(out, len, callClose + 1);
+                                if (statementEnd < bodyClose && out.charAt(statementEnd) == ';') return statementEnd + 1;
+                                if (statementEnd == bodyClose) return callClose + 1;
+                                if (hasOutLineTerminator(callClose + 1, statementEnd)
+                                    && !continuesSuperCallExpression(statementEnd)) return callClose + 1;
+                            }
                         }
                     }
+                    lexState = NekoSourceLexerBase.stateAfterIdentifier(out, i, end, lexState);
+                    i = end;
+                    continue;
                 }
+                if (c >= '0' && c <= '9') {
+                    i = NekoSourceLexerBase.readIdentifierEnd(out, bodyClose, i + 1);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isUpdateOperator(out, bodyClose, i)) {
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    i += 2;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isSpreadOperator(out, bodyClose, i)) {
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i += 3;
+                    continue;
+                }
+                lexState = NekoSourceLexerBase.stateAfterChar(c, lexState);
                 i++;
             }
             return -1;
@@ -1134,7 +1396,7 @@ public final class NekoTypeScriptCompiler {
             int i = 0, n = params.length(), segStart = 0;
             while (i < n) {
                 char c = params.charAt(i);
-                if (c == '\'' || c == '"') { i = skipIn(params, i, c); continue; }
+                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(params, n, i, c); continue; }
                 if (c == '(' || c == '[' || c == '{') { i = skipPair(params, i); continue; }
                 if (c == ',') {
                     if (segStart < i) processParam(params.substring(segStart, i), cleaned, assigned);
@@ -1156,7 +1418,7 @@ public final class NekoTypeScriptCompiler {
                 while (i < n && Character.isWhitespace(seg.charAt(i))) i++;
                 if (i >= n || !isIdentifierPart(seg.charAt(i))) break;
                 int ws = i;
-                while (i < n && isIdentifierPart(seg.charAt(i))) i++;
+                i = NekoSourceLexerBase.readIdentifierEnd(seg, n, i);
                 String word = seg.substring(ws, i);
                 boolean isMod = word.equals("public") || word.equals("private") || word.equals("protected") || word.equals("readonly");
                 if (isMod) {
@@ -1181,7 +1443,7 @@ public final class NekoTypeScriptCompiler {
             int depth = 0, i = open, n = s.length();
             while (i < n) {
                 char c = s.charAt(i);
-                if (c == '\'' || c == '"') { i = skipIn(s, i, c); continue; }
+                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(s, n, i, c); continue; }
                 if (c == oc) depth++;
                 else if (c == cc) { depth--; if (depth == 0) return i + 1; }
                 i++;
@@ -1189,145 +1451,75 @@ public final class NekoTypeScriptCompiler {
             return n;
         }
 
-        private int matchOutParen(int open) {
-            int depth = 0, i = open;
-            while (i < out.length()) {
-                char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = skipOutString(i, c); continue; }
-                if (c == '`') { i = skipOutTemplate(i); continue; }
-                if (c == '/') {
-                    int skipped = skipOutSlash(i);
-                    if (skipped != i) { i = skipped; continue; }
-                }
-                if (c == '(') depth++;
-                else if (c == ')') { depth--; if (depth == 0) return i; }
-                i++;
-            }
-            return -1;
+        private static int matchingBrace(CharSequence text, int open) {
+            return matchingDelimiter(text, open, '{', '}');
         }
 
-        // ---- 'out' (StringBuilder) scanning aids ----
-        private int skipOutString(int start, char quote) {
-            int i = start + 1;
-            while (i < out.length()) { char c = out.charAt(i); if (c == '\\') { i += 2; continue; } if (c == quote) return i + 1; i++; }
-            return out.length();
-        }
-        private int skipOutTemplate(int start) {
-            return skipTemplateIn(out, start);
+        private static int matchingParen(CharSequence text, int open) {
+            return matchingDelimiter(text, open, '(', ')');
         }
 
-        /** Skips a complete template, including escapes and nested templates inside substitutions. */
-        private int skipTemplateIn(CharSequence text, int start) {
-            int i = start + 1;
-            while (i < text.length()) {
+        private static int matchingDelimiter(CharSequence text, int open, char openChar, char closeChar) {
+            int depth = 0;
+            int n = text.length();
+            int i = open;
+            int lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+            while (i < n) {
                 char c = text.charAt(i);
-                if (c == '\\') { i += 2; continue; }
-                if (c == '`') return i + 1;
-                if (c == '$' && i + 1 < text.length() && text.charAt(i + 1) == '{') {
-                    int close = matchingBodyBrace(text, i + 1);
-                    if (close < 0) return text.length();
-                    i = close + 1;
+                if (c == '\'' || c == '"') {
+                    i = NekoSourceLexerBase.skipString(text, n, i, c);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
                     continue;
                 }
-                i++;
-            }
-            return text.length();
-        }
-        private int skipOutLine(int start) { while (start < out.length() && out.charAt(start) != '\n') start++; return start; }
-        private int skipOutBlock(int start) {
-            while (start + 1 < out.length() && !(out.charAt(start) == '*' && out.charAt(start + 1) == '/')) start++;
-            return Math.min(out.length(), start + 2);
-        }
-        private int skipOutSlash(int slash) {
-            if (slash + 1 >= out.length()) return slash;
-            char next = out.charAt(slash + 1);
-            if (next == '/') return skipOutLine(slash + 2);
-            if (next == '*') return skipOutBlock(slash + 2);
-            if (!looksLikeOutRegexStart(slash)) return slash;
-            int i = slash + 1;
-            boolean inClass = false;
-            while (i < out.length()) {
-                char c = out.charAt(i);
-                if (c == '\\') { i += 2; continue; }
-                if (c == '[') inClass = true;
-                else if (c == ']') inClass = false;
-                else if (c == '/' && !inClass) {
-                    i++;
-                    while (i < out.length() && isIdentifierPart(out.charAt(i))) i++;
-                    return i;
-                }
-                if (c == '\n' || c == '\r') return slash;
-                i++;
-            }
-            return out.length();
-        }
-        private boolean looksLikeOutRegexStart(int slash) {
-            int previous = previousOutNonTrivia(slash - 1);
-            if (previous < 0) return true;
-            char c = out.charAt(previous);
-            if ("=(:,[!&|?;{}\n\r".indexOf(c) >= 0) return true;
-            if (!isIdentifierPart(c)) return false;
-            int start = previous;
-            while (start > 0 && isIdentifierPart(out.charAt(start - 1))) start--;
-            String word = out.substring(start, previous + 1);
-            return word.equals("return") || word.equals("throw") || word.equals("case")
-                || word.equals("delete") || word.equals("void") || word.equals("typeof")
-                || word.equals("instanceof") || word.equals("in") || word.equals("of");
-        }
-        private int previousOutNonTrivia(int i) {
-            while (i >= 0) {
-                while (i >= 0 && Character.isWhitespace(out.charAt(i))) i--;
-                if (i > 0 && out.charAt(i) == '/' && out.charAt(i - 1) == '*') {
-                    i -= 2;
-                    while (i > 0 && !(out.charAt(i - 1) == '/' && out.charAt(i) == '*')) i--;
-                    i -= 2;
+                if (c == '`') {
+                    i = NekoSourceLexerBase.skipTemplate(text, n, i);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
                     continue;
                 }
-                int lineStart = i;
-                while (lineStart >= 0 && out.charAt(lineStart) != '\n' && out.charAt(lineStart) != '\r') lineStart--;
-                int comment = out.substring(lineStart + 1, i + 1).lastIndexOf("//");
-                if (comment >= 0) { i = lineStart - 1; continue; }
-                return i;
-            }
-            return -1;
-        }
-        private int nextOutNonWhitespace(int i) { while (i < out.length() && Character.isWhitespace(out.charAt(i))) i++; return i; }
-        private int nextOutTrivia(int i) {
-            while (i < out.length()) {
-                if (Character.isWhitespace(out.charAt(i))) { i++; continue; }
-                if (i + 1 < out.length() && out.charAt(i) == '/' && out.charAt(i + 1) == '/') { i = skipOutLine(i + 2); continue; }
-                if (i + 1 < out.length() && out.charAt(i) == '/' && out.charAt(i + 1) == '*') { i = skipOutBlock(i + 2); continue; }
-                break;
-            }
-            return i;
-        }
-        private boolean outKeywordAt(int i, String kw) {
-            if (i < 0 || i + kw.length() > out.length() || !out.substring(i, i + kw.length()).equals(kw)) return false;
-            boolean before = i == 0 || !isIdentifierPart(out.charAt(i - 1));
-            boolean after = i + kw.length() >= out.length() || !isIdentifierPart(out.charAt(i + kw.length()));
-            return before && after;
-        }
-        private int matchOutBrace(int open) {
-            int depth = 0, i = open;
-            while (i < out.length()) {
-                char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = skipOutString(i, c); continue; }
-                if (c == '`') { i = skipOutTemplate(i); continue; }
                 if (c == '/') {
-                    int skipped = skipOutSlash(i);
+                    int skipped = NekoSourceLexerBase.skipSlash(text, n, i, lexState);
+                    lexState = NekoSourceLexerBase.stateAfterSlash(text, n, i, lexState, skipped);
                     if (skipped != i) { i = skipped; continue; }
+                    i++;
+                    continue;
                 }
-                if (c == '{') depth++;
-                else if (c == '}') { depth--; if (depth == 0) return i; }
+                if (c == openChar) {
+                    depth++;
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i++;
+                    continue;
+                }
+                if (c == closeChar) {
+                    if (--depth == 0) return i;
+                    lexState = NekoSourceLexerBase.stateAfterChar(c, lexState);
+                    i++;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isIdentifierStart(c)) {
+                    int end = NekoSourceLexerBase.readIdentifierEnd(text, n, i + 1);
+                    lexState = NekoSourceLexerBase.stateAfterIdentifier(text, i, end, lexState);
+                    i = end;
+                    continue;
+                }
+                if (c >= '0' && c <= '9') {
+                    i = NekoSourceLexerBase.readIdentifierEnd(text, n, i + 1);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isUpdateOperator(text, n, i)) {
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    i += 2;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isSpreadOperator(text, n, i)) {
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i += 3;
+                    continue;
+                }
+                lexState = NekoSourceLexerBase.stateAfterChar(c, lexState);
                 i++;
             }
             return -1;
-        }
-        private int skipIn(CharSequence s, int i, char quote) {
-            i++;
-            int n = s.length();
-            while (i < n) { char c = s.charAt(i); if (c == '\\') { i += 2; continue; } if (c == quote) return i + 1; i++; }
-            return n;
         }
 
         /** Whether 'type'/'interface' is followed by an identifier (declaration name), to distinguish between type alias and property/variable name 'type'. */
@@ -1723,25 +1915,64 @@ public final class NekoTypeScriptCompiler {
         private int parenDepthBetween(int from, int to) {
             int depth = 0;
             int i = Math.max(0, from);
-            while (i < to && i < length) {
+            int limit = Math.min(to, length);
+            int lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+            while (i < limit) {
                 char ch = source.charAt(i);
                 if (ch == '\'' || ch == '"') {
                     i = skipString(i, ch);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
                     continue;
                 }
                 if (ch == '`') {
                     i = skipTemplate(i);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
                     continue;
                 }
                 if (ch == '/') {
-                    int skipped = skipSlash(i);
+                    int skipped = skipSlash(i, lexState);
+                    lexState = NekoSourceLexerBase.stateAfterSlash(source, length, i, lexState, skipped);
                     if (skipped != i) {
                         i = skipped;
                         continue;
                     }
+                    i++;
+                    continue;
                 }
-                if (ch == '(') depth++;
-                else if (ch == ')') depth--;
+                if (ch == '(') {
+                    depth++;
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i++;
+                    continue;
+                }
+                if (ch == ')') {
+                    depth--;
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    i++;
+                    continue;
+                }
+                if (isIdentifierStart(ch)) {
+                    int end = readIdentifierEnd(i + 1);
+                    lexState = NekoSourceLexerBase.stateAfterIdentifier(source, i, end, lexState);
+                    i = end;
+                    continue;
+                }
+                if (ch >= '0' && ch <= '9') {
+                    i = readIdentifierEnd(i + 1);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isUpdateOperator(source, limit, i)) {
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    i += 2;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isSpreadOperator(source, limit, i)) {
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i += 3;
+                    continue;
+                }
+                lexState = NekoSourceLexerBase.stateAfterChar(ch, lexState);
                 i++;
             }
             return depth;
@@ -1865,7 +2096,7 @@ public final class NekoTypeScriptCompiler {
                 if (angle == 0 && paren == 0 && bracket == 0 && brace == 0) {
                     if (startsWithKeyword(i, "extends")) conditionalType = true;
                     if (c == ')' && closedTypeParen) {
-                        int afterClose = nextSourceTrivia(i + 1);
+                        int afterClose = NekoSourceLexerBase.skipCommentOrWhitespace(source, length, i + 1);
                         if (afterClose + 1 < length && source.charAt(afterClose) == '=' && source.charAt(afterClose + 1) == '>') {
                             i = afterClose + 2;
                             continue;
@@ -1900,7 +2131,7 @@ public final class NekoTypeScriptCompiler {
         }
 
         private boolean typeObjectBraceAt(int braceStart, int typeStart, boolean conditionalType) {
-            if (braceStart == nextSourceTrivia(typeStart)) return true;
+            if (braceStart == NekoSourceLexerBase.skipCommentOrWhitespace(source, length, typeStart)) return true;
             int previous = previousNonWhitespace(braceStart - 1);
             if (previous < 0) return false;
             char c = source.charAt(previous);
@@ -2030,13 +2261,25 @@ public final class NekoTypeScriptCompiler {
             int bracket = 0;
             boolean sawExtends = false;
             int i = start;
+            int lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
             while (i < before) {
                 char c = source.charAt(i);
-                if (c == '\'' || c == '"') { i = skipString(i, c); continue; }
-                if (c == '`') { i = skipTemplate(i); continue; }
+                if (c == '\'' || c == '"') {
+                    i = skipString(i, c);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (c == '`') {
+                    i = skipTemplate(i);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
                 if (c == '/') {
-                    int skipped = skipSlash(i);
+                    int skipped = skipSlash(i, lexState);
+                    lexState = NekoSourceLexerBase.stateAfterSlash(source, length, i, lexState, skipped);
                     if (skipped != i) { i = skipped; continue; }
+                    i++;
+                    continue;
                 }
                 if (c == '<') angle++;
                 else if (c == '>' && angle > 0) angle--;
@@ -2045,11 +2288,38 @@ public final class NekoTypeScriptCompiler {
                 else if (c == '[') bracket++;
                 else if (c == ']' && bracket > 0) bracket--;
                 if (angle == 0 && paren == 0 && bracket == 0) {
-                    if (startsWithKeyword(i, "extends")) sawExtends = true;
+                    if (isIdentifierStart(c)) {
+                        int end = readIdentifierEnd(i + 1);
+                        if (end - i == 7 && startsWithKeyword(i, "extends")) sawExtends = true;
+                        lexState = NekoSourceLexerBase.stateAfterIdentifier(source, i, end, lexState);
+                        i = end;
+                        continue;
+                    }
                     if (sawExtends && c == '?' && !(i + 1 < before && (source.charAt(i + 1) == '.' || source.charAt(i + 1) == '?'))) {
                         return true;
                     }
+                } else if (isIdentifierStart(c)) {
+                    int end = readIdentifierEnd(i + 1);
+                    lexState = NekoSourceLexerBase.stateAfterIdentifier(source, i, end, lexState);
+                    i = end;
+                    continue;
                 }
+                if (c >= '0' && c <= '9') {
+                    i = readIdentifierEnd(i + 1);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isUpdateOperator(source, before, i)) {
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    i += 2;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isSpreadOperator(source, before, i)) {
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i += 3;
+                    continue;
+                }
+                lexState = NekoSourceLexerBase.stateAfterChar(c, lexState);
                 i++;
             }
             return false;
@@ -2141,7 +2411,7 @@ public final class NekoTypeScriptCompiler {
                 i = nextNonWhitespace(closeAngle + 1);
             }
             if (i >= length || source.charAt(i) != '(') return -1;
-            int close = matchingParen(i);
+            int close = matchingParen(source, i);
             if (close < 0) return -1;
             int after = nextNonWhitespace(close + 1);
             if (after < length && source.charAt(after) == ':') { // return type annotation
@@ -2150,7 +2420,7 @@ public final class NekoTypeScriptCompiler {
             return bodylessSignatureEnd(after);
         }
 
-        /** Returns the end of a bodyless method signature without consuming ordinary calls in class fields or methods. */
+        /// Returns the end of a bodyless method signature without consuming ordinary calls in class fields or methods.
         private int methodOverloadEnd(int nameStart, int nameEnd) {
             if (!insideClassBody(nameStart) || !methodMemberPrefix(nameStart)) return -1;
             int i = nextNonWhitespace(nameEnd);
@@ -2161,7 +2431,7 @@ public final class NekoTypeScriptCompiler {
                 i = nextNonWhitespace(closeAngle + 1);
             }
             if (i >= length || source.charAt(i) != '(') return -1;
-            int close = matchingParen(i);
+            int close = matchingParen(source, i);
             if (close < 0) return -1;
             int after = nextNonWhitespace(close + 1);
             boolean hasReturnType = after < length && source.charAt(after) == ':';
@@ -2238,23 +2508,57 @@ public final class NekoTypeScriptCompiler {
 
         private void scanClassBodies() {
             int i = 0;
+            int lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
             while (i < length) {
                 char c = source.charAt(i);
-                if (c == '\'' || c == '"') { i = skipString(i, c); continue; }
-                if (c == '`') { i = skipTemplate(i); continue; }
-                if (c == '/') {
-                    int skipped = skipSlash(i);
-                    if (skipped != i) { i = skipped; continue; }
-                }
-                if (isIdentifierStart(c) && startsWithKeyword(i, "class")) {
-                    int bodyOpen = classBodyOpenAfter(i + "class".length());
-                    if (bodyOpen >= 0) {
-                        int bodyClose = matchingClassBodyClose(bodyOpen);
-                        if (bodyClose >= 0) classBodies.add(new ClassBodyRange(i, bodyOpen, bodyClose));
-                    }
-                    i += "class".length();
+                if (c == '\'' || c == '"') {
+                    i = skipString(i, c);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
                     continue;
                 }
+                if (c == '`') {
+                    i = skipTemplate(i);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (c == '/') {
+                    int skipped = skipSlash(i, lexState);
+                    lexState = NekoSourceLexerBase.stateAfterSlash(source, length, i, lexState, skipped);
+                    if (skipped != i) { i = skipped; continue; }
+                    i++;
+                    continue;
+                }
+                if (isIdentifierStart(c)) {
+                    int end = readIdentifierEnd(i + 1);
+                    if (lexState != NekoSourceLexerBase.STATE_AFTER_DOT
+                            && end - i == 5
+                            && startsWithKeyword(i, "class")) {
+                        int bodyOpen = classBodyOpenAfter(end);
+                        if (bodyOpen >= 0) {
+                            int bodyClose = matchingBrace(source, bodyOpen);
+                            if (bodyClose >= 0) classBodies.add(new ClassBodyRange(i, bodyOpen, bodyClose));
+                        }
+                    }
+                    lexState = NekoSourceLexerBase.stateAfterIdentifier(source, i, end, lexState);
+                    i = end;
+                    continue;
+                }
+                if (c >= '0' && c <= '9') {
+                    i = readIdentifierEnd(i + 1);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isUpdateOperator(source, length, i)) {
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    i += 2;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isSpreadOperator(source, length, i)) {
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i += 3;
+                    continue;
+                }
+                lexState = NekoSourceLexerBase.stateAfterChar(c, lexState);
                 i++;
             }
             classBodies.sort((left, right) -> Integer.compare(left.open(), right.open()));
@@ -2265,13 +2569,25 @@ public final class NekoTypeScriptCompiler {
             int size = 0;
             ArrayDeque<Integer> parentheses = new ArrayDeque<>();
             int i = 0;
+            int lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
             while (i < length) {
                 char c = source.charAt(i);
-                if (c == '\'' || c == '"') { i = skipString(i, c); continue; }
-                if (c == '`') { i = skipTemplate(i); continue; }
+                if (c == '\'' || c == '"') {
+                    i = skipString(i, c);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (c == '`') {
+                    i = skipTemplate(i);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
                 if (c == '/') {
-                    int skipped = skipSlash(i);
+                    int skipped = skipSlash(i, lexState);
+                    lexState = NekoSourceLexerBase.stateAfterSlash(source, length, i, lexState, skipped);
                     if (skipped != i) { i = skipped; continue; }
+                    i++;
+                    continue;
                 }
                 if (c == '{') {
                     if (size == opens.length) {
@@ -2280,13 +2596,50 @@ public final class NekoTypeScriptCompiler {
                         opens = expanded;
                     }
                     opens[size++] = i;
-                } else if (c == '}' && size > 0) {
-                    braceRanges.add(new BraceRange(opens[--size], i));
-                } else if (c == '(') {
-                    parentheses.push(i);
-                } else if (c == ')' && !parentheses.isEmpty()) {
-                    parenOpens.put(i, parentheses.pop());
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i++;
+                    continue;
                 }
+                if (c == '}') {
+                    if (size > 0) braceRanges.add(new BraceRange(opens[--size], i));
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i++;
+                    continue;
+                }
+                if (c == '(') {
+                    parentheses.push(i);
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i++;
+                    continue;
+                }
+                if (c == ')') {
+                    if (!parentheses.isEmpty()) parenOpens.put(i, parentheses.pop());
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    i++;
+                    continue;
+                }
+                if (isIdentifierStart(c)) {
+                    int end = readIdentifierEnd(i + 1);
+                    lexState = NekoSourceLexerBase.stateAfterIdentifier(source, i, end, lexState);
+                    i = end;
+                    continue;
+                }
+                if (c >= '0' && c <= '9') {
+                    i = readIdentifierEnd(i + 1);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isUpdateOperator(source, length, i)) {
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    i += 2;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isSpreadOperator(source, length, i)) {
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i += 3;
+                    continue;
+                }
+                lexState = NekoSourceLexerBase.stateAfterChar(c, lexState);
                 i++;
             }
             braceRanges.sort((left, right) -> Integer.compare(left.open(), right.open()));
@@ -2324,13 +2677,25 @@ public final class NekoTypeScriptCompiler {
             int angle = 0;
             int paren = 0;
             int bracket = 0;
+            int lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
             while (i < length) {
                 char c = source.charAt(i);
-                if (c == '\'' || c == '"') { i = skipString(i, c); continue; }
-                if (c == '`') { i = skipTemplate(i); continue; }
+                if (c == '\'' || c == '"') {
+                    i = skipString(i, c);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
+                if (c == '`') {
+                    i = skipTemplate(i);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
+                }
                 if (c == '/') {
-                    int skipped = skipSlash(i);
+                    int skipped = skipSlash(i, lexState);
+                    lexState = NekoSourceLexerBase.stateAfterSlash(source, length, i, lexState, skipped);
                     if (skipped != i) { i = skipped; continue; }
+                    i++;
+                    continue;
                 }
                 if (c == '<') angle++;
                 else if (c == '>' && angle > 0) angle--;
@@ -2340,49 +2705,35 @@ public final class NekoTypeScriptCompiler {
                 else if (c == ']' && bracket > 0) bracket--;
                 else if (c == '{' && angle == 0 && paren == 0 && bracket == 0) return i;
                 else if ((c == ';' || c == '}') && angle == 0 && paren == 0 && bracket == 0) return -1;
-                i++;
-            }
-            return -1;
-        }
-
-        private int matchingClassBodyClose(int bodyOpen) {
-            int depth = 0;
-            int i = bodyOpen;
-            while (i < length) {
-                char c = source.charAt(i);
-                if (c == '\'' || c == '"') { i = skipString(i, c); continue; }
-                if (c == '`') { i = skipTemplate(i); continue; }
-                if (c == '/') {
-                    int skipped = skipSlash(i);
-                    if (skipped != i) { i = skipped; continue; }
+                if (isIdentifierStart(c)) {
+                    int end = readIdentifierEnd(i + 1);
+                    lexState = NekoSourceLexerBase.stateAfterIdentifier(source, i, end, lexState);
+                    i = end;
+                    continue;
                 }
-                if (c == '{') depth++;
-                else if (c == '}' && --depth == 0) return i;
-                i++;
-            }
-            return -1;
-        }
-
-        private int matchingParen(int open) {
-            int depth = 0;
-            int i = open;
-            while (i < length) {
-                char c = source.charAt(i);
-                if (c == '\'' || c == '"') { i = skipString(i, c); continue; }
-                if (c == '`') { i = skipTemplate(i); continue; }
-                if (c == '/') {
-                    int skipped = skipSlash(i);
-                    if (skipped != i) { i = skipped; continue; }
+                if (c >= '0' && c <= '9') {
+                    i = readIdentifierEnd(i + 1);
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    continue;
                 }
-                if (c == '(') depth++;
-                else if (c == ')') { depth--; if (depth == 0) return i; }
+                if (NekoSourceLexerBase.isUpdateOperator(source, length, i)) {
+                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
+                    i += 2;
+                    continue;
+                }
+                if (NekoSourceLexerBase.isSpreadOperator(source, length, i)) {
+                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+                    i += 3;
+                    continue;
+                }
+                lexState = NekoSourceLexerBase.stateAfterChar(c, lexState);
                 i++;
             }
             return -1;
         }
 
-        private int skipSlash(int slash) {
-            return NekoSourceLexerBase.skipSlash(source, length, slash);
+        private int skipSlash(int slash, int lexState) {
+            return NekoSourceLexerBase.skipSlash(source, length, slash, lexState);
         }
 
         private int skipString(int start, char quote) {
@@ -2390,23 +2741,11 @@ public final class NekoTypeScriptCompiler {
         }
 
         private int skipTemplate(int start) {
-            return skipTemplateIn(source, start);
+            return NekoSourceLexerBase.skipTemplate(source, length, start);
         }
 
         private int nextNonWhitespace(int index) {
             return NekoSourceLexerBase.nextNonWhitespace(source, length, index);
-        }
-
-        private int nextSourceTrivia(int index) {
-            int i = nextNonWhitespace(index);
-            while (i + 1 < length && source.charAt(i) == '/') {
-                char next = source.charAt(i + 1);
-                if (next == '/') i = NekoSourceLexerBase.skipLineComment(source, length, i + 2);
-                else if (next == '*') i = NekoSourceLexerBase.skipBlockComment(source, length, i + 2);
-                else break;
-                i = nextNonWhitespace(i);
-            }
-            return i;
         }
 
         private int previousNonWhitespace(int index) {
@@ -2446,32 +2785,18 @@ public final class NekoTypeScriptCompiler {
             } else {
                 hint = "Use plain erasable TypeScript or register a compiler plugin for this syntax.";
             }
-            return diagnostic("Unsupported TypeScript syntax '" + syntax + "' in " + file + " at " + position(index) + ". " + hint, index);
+            return diagnostic("Unsupported TypeScript syntax '" + syntax + "' in " + file + " at "
+                    + NekoSourceLexerBase.position(source, length, index) + ". " + hint, index);
         }
 
-        private String position(int index) {
-            return NekoSourceLexerBase.position(source, length, index);
-        }
-
-        /**
-         * Typed diagnostic: keeps the message text but also the authored line/column.
-         * A negative index means "position unknown" and is published as such — never as 1:1.
-         */
+        /// Typed diagnostic: keeps the message text and the authored line/column.
+        /// A negative index means "position unknown" and is published as such — never as 1:1.
         private NekoCompileException diagnostic(String message, int index) {
             if (index < 0 || index > length) {
                 return new NekoCompileException(message, -1, -1);
             }
-            int line = 1;
-            int column = 1;
-            for (int i = 0; i < index; i++) {
-                if (source.charAt(i) == '\n') {
-                    line++;
-                    column = 1;
-                } else {
-                    column++;
-                }
-            }
-            return new NekoCompileException(message, line, column);
+            int[] lc = NekoSourceLexerBase.lineColumn(source, length, index);
+            return new NekoCompileException(message, lc[0], lc[1]);
         }
     }
 }

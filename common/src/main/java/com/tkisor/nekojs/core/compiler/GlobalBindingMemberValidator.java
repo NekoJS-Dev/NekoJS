@@ -391,7 +391,7 @@ public final class GlobalBindingMemberValidator {
                                ScriptBindingSchema.View view) {
         if (!reported.add(dedupKey)) return;
         try {
-            int[] lc = lc(source, offset);
+            int[] lc = NekoSourceLexerBase.lineColumn(source, offset);
             ScriptType type = file == null ? null : ScriptPathProvider.typeOf(file.normalize());
             NekoEsmLinkException error = new NekoEsmLinkException(new NekoEsmDiagnostic(
                     file, new NekoEsmSpan(offset, offset + length), lc[0], lc[1], msg));
@@ -403,12 +403,5 @@ public final class GlobalBindingMemberValidator {
         } catch (Exception ignored) {
             NekoJS.LOGGER.warn("Binding preflight report failed for {}", dedupKey, ignored);
         }
-    }
-
-    private static int[] lc(String src, int o) {
-        int c = Math.min(Math.max(o, 0), src.length());
-        String p = NekoSourceLexerBase.position(src, src.length(), c);
-        int col = p.indexOf(':');
-        return new int[] {Integer.parseInt(p.substring(0, col)), Integer.parseInt(p.substring(col + 1))};
     }
 }

@@ -403,4 +403,23 @@ class ValParserTest {
         List<ValNode> stmts = parse("const s = `x${e.getServeer()}`;").stmts();
         assertTrue(stmts.size() >= 1);
     }
+
+    @Test
+    void templateSubstitutionRegexAfterBitwiseOperatorsPreservesFollowingDeclarations() {
+        ValNode.Block block = parse(
+                "const x = `${1 ^ /[}`]/.test('x')}`;\n"
+                        + "const y = `${~ /[}`]/.test('y')}`;\n"
+                        + "const after = 'kept';");
+        assertEquals(List.of("x", "y", "after"),
+                block.stmts().stream().map(node -> assertInstanceOf(ValNode.VarDecl.class, node).name()).toList());
+        ValNode.VarDecl afterDecl = assertInstanceOf(ValNode.VarDecl.class, block.stmts().get(2));
+        assertEquals("kept", assertInstanceOf(ValNode.StringLiteral.class, afterDecl.init()).value());
+
+        // Unterminated template / interpolation / regex inside initializer must still finish without throwing or hanging.
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
+            parse("const a = `${1 ^ /unclosed");
+            parse("const b = `${1 ^ /[}`");
+            parse("const c = `${a + b");
+        });
+    }
 }
