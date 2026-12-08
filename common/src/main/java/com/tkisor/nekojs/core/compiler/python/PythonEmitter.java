@@ -4,17 +4,17 @@ import com.tkisor.nekojs.core.compiler.NekoCompileException;
 import com.tkisor.nekojs.core.compiler.python.ast.PythonNode;
 import com.tkisor.nekojs.core.compiler.python.ast.PythonNode.Param;
 
-import java.util.ArrayList;
-import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.LinkedList;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * Emits JavaScript source from a {@link PythonNode} AST. Compound expressions self-parenthesize
@@ -427,10 +427,14 @@ public final class PythonEmitter {
     private boolean needsPyStr = false;    // str()/print()/%-formatting -> __nekoPyStr (Python string spelling)
     /** Python source line of the statement being emitted (1-based, maintained by emitStmt from srcLines), attached to {@link #err}. */
     private int curLine = -1;
+    /// Sentinel pushed onto `loopFlags` for loops that do not have an `else` clause.
+    private static final String NO_LOOP_FLAG = "";
+    private static final String[] EMPTY_STRINGS = new String[0];
+
     /** The variable bound to the current exception in each enclosing except clause (top = innermost). */
     private final Deque<String> errStack = new ArrayDeque<>();
-    /** For each enclosing loop: the else-flag var name (or null if the loop has no else). Top = innermost. */
-    private final Deque<String> loopFlags = new LinkedList<>();
+    /// For each enclosing loop: the else-flag var name (or `NO_LOOP_FLAG` if the loop has no else). Top = innermost.
+    private final Deque<String> loopFlags = new ArrayDeque<>();
 
     public PythonEmitter(IdentityHashMap<PythonNode, Integer> srcLines) {
         this.srcLines = srcLines;
@@ -629,7 +633,7 @@ public final class PythonEmitter {
                 if (flag != null) line("var " + flag + " = true;");   // stays true unless the body `break`s
                 // dict/Map are normalized by __nekoIter to key iteration (other iterables pass through unchanged)
                 line("for (var " + emitTarget(f.target()) + " of __nekoIter(" + emitExpr(f.iter()) + ")) {");
-                loopFlags.push(flag);
+                loopFlags.push(flag != null ? flag : NO_LOOP_FLAG);
                 block(f.body());
                 loopFlags.pop();
                 line("}");
@@ -643,7 +647,7 @@ public final class PythonEmitter {
                 String flag = w.elseBody().isEmpty() ? null : ("__nekoBrk" + (tempCounter++));
                 if (flag != null) line("var " + flag + " = true;");
                 line("while (__nekoTruthy(" + emitExpr(w.cond()) + ")) {");
-                loopFlags.push(flag);
+                loopFlags.push(flag != null ? flag : NO_LOOP_FLAG);
                 block(w.body());
                 loopFlags.pop();
                 line("}");
@@ -690,7 +694,7 @@ public final class PythonEmitter {
                     : "yield " + (y.value() != null ? emitExpr(y.value()) : "") + ";");
             case PythonNode.Break b -> {
                 String f = loopFlags.peek();
-                if (f != null) line(f + " = false;");   // mark the nearest loop as broken (skips its else)
+                if (f != null && !f.isEmpty()) line(f + " = false;");   // mark the nearest loop as broken (skips its else)
                 line("break;");
             }
             case PythonNode.Continue c -> line("continue;");
@@ -786,227 +790,401 @@ public final class PythonEmitter {
         }
     }
 
-    /** Collects every variable-like identifier used anywhere in the module (for collision avoidance). */
-    private void collectUserNames(Object o, Set<String> userNames) {
-        if (o == null) return;
-        if (o instanceof PythonNode.Name n) {
-            userNames.add(n.id());
-            return;
-        }
-        if (o instanceof PythonNode.FunctionDef f) {
-            userNames.add(f.name());
-            for (String d : f.decorators()) userNames.add(decoratorRoot(d));
-            for (PythonNode.Param p : f.params()) collectUserNames(p, userNames);
-            for (PythonNode s : f.body()) collectUserNames(s, userNames);
-            return;
-        }
-        if (o instanceof PythonNode.ClassDef c) {
-            userNames.add(c.name());
-            for (String d : c.decorators()) userNames.add(decoratorRoot(d));
-            collectUserNames(c.base(), userNames);
-            for (PythonNode s : c.body()) collectUserNames(s, userNames);
-            return;
-        }
-        if (o instanceof PythonNode.Lambda l) {
-            for (PythonNode.Param p : l.params()) collectUserNames(p, userNames);
-            collectUserNames(l.body(), userNames);
-            return;
-        }
-        if (o instanceof PythonNode.Walrus w) {
-            userNames.add(w.name());
-            collectUserNames(w.value(), userNames);
-            return;
-        }
-        if (o instanceof PythonNode.Param p) {
-            userNames.add(p.name());
-            collectUserNames(p.defaultValue(), userNames);
-            return;
-        }
-        if (o instanceof PythonNode.Spec s) {
-            // import a.b.c → local binding is the leaf; from m import x [as y] → x or y.
-            userNames.add(s.alias() != null ? s.alias() : lastSegment(s.name()));
-            return;
-        }
-        if (o instanceof PythonNode.ExceptClause ec) {
-            if (ec.name() != null) userNames.add(ec.name());
-            for (PythonNode t : ec.types()) collectUserNames(t, userNames);
-            for (PythonNode s : ec.body()) collectUserNames(s, userNames);
-            return;
-        }
-        if (o instanceof PythonNode.WithItem wi) {
-            collectUserNames(wi.context(), userNames);
-            collectUserNames(wi.target(), userNames);
-            return;
-        }
-        if (o instanceof PythonNode.ForComp fc) {
-            collectUserNames(fc.target(), userNames);
-            collectUserNames(fc.iter(), userNames);
-            return;
-        }
-        if (o instanceof PythonNode.IfComp ic) {
-            collectUserNames(ic.cond(), userNames);
-            return;
-        }
-        if (o instanceof PythonNode.MatchCase mc) {
-            collectPatternUserNames(mc.pattern(), userNames);
-            collectUserNames(mc.guard(), userNames);
-            for (PythonNode s : mc.body()) collectUserNames(s, userNames);
-            return;
-        }
-        if (o instanceof PythonNode.Pattern p) {
-            collectPatternUserNames(p, userNames);
-            return;
-        }
-        Class<?> c = o.getClass();
-        if (c.isRecord()) {
-            for (var rc : c.getRecordComponents()) {
-                try {
-                    collectUserNames(rc.getAccessor().invoke(o), userNames);
-                } catch (ReflectiveOperationException ignored) { }
+    /// Visits every direct child `PythonNode` of `node` (including nodes nested inside helper records
+    /// such as `Param`, `ExceptClause`, `WithItem`, `CompClause`, `MatchCase`, and `Pattern`).
+    /// The exhaustive switch over the sealed `PythonNode` hierarchy guarantees compile-time coverage
+    /// without reflection.
+    private static void forEachChild(PythonNode node, Consumer<PythonNode> visitor) {
+        switch (node) {
+            case PythonNode.Module m -> visitAll(m.body(), visitor);
+            case PythonNode.FunctionDef f -> {
+                visitParams(f.params(), visitor);
+                visitAll(f.body(), visitor);
             }
-            return;
+            case PythonNode.ClassDef c -> {
+                visit(c.base(), visitor);
+                visitAll(c.body(), visitor);
+            }
+            case PythonNode.If i -> {
+                visit(i.cond(), visitor);
+                visitAll(i.thenBody(), visitor);
+                visitAll(i.elseBody(), visitor);
+            }
+            case PythonNode.For f -> {
+                visit(f.target(), visitor);
+                visit(f.iter(), visitor);
+                visitAll(f.body(), visitor);
+                visitAll(f.elseBody(), visitor);
+            }
+            case PythonNode.While w -> {
+                visit(w.cond(), visitor);
+                visitAll(w.body(), visitor);
+                visitAll(w.elseBody(), visitor);
+            }
+            case PythonNode.Return r -> visit(r.value(), visitor);
+            case PythonNode.Break ignored -> { }
+            case PythonNode.Continue ignored -> { }
+            case PythonNode.Pass ignored -> { }
+            case PythonNode.Import ignored -> { }
+            case PythonNode.ImportFrom ignored -> { }
+            case PythonNode.IntLit ignored -> { }
+            case PythonNode.FloatLit ignored -> { }
+            case PythonNode.StrLit ignored -> { }
+            case PythonNode.BoolLit ignored -> { }
+            case PythonNode.NoneLit ignored -> { }
+            case PythonNode.Name ignored -> { }
+            case PythonNode.Assign a -> {
+                visitAll(a.targets(), visitor);
+                visit(a.value(), visitor);
+            }
+            case PythonNode.AugAssign a -> {
+                visit(a.target(), visitor);
+                visit(a.value(), visitor);
+            }
+            case PythonNode.ExprStmt e -> visit(e.expr(), visitor);
+            case PythonNode.Raise r -> {
+                visit(r.exc(), visitor);
+                visit(r.from(), visitor);
+            }
+            case PythonNode.Yield y -> visit(y.value(), visitor);
+            case PythonNode.Assert a -> {
+                visit(a.cond(), visitor);
+                visit(a.msg(), visitor);
+            }
+            case PythonNode.Del d -> visitAll(d.targets(), visitor);
+            case PythonNode.FString f -> visitAll(f.parts(), visitor);
+            case PythonNode.Formatted f -> visit(f.expr(), visitor);
+            case PythonNode.Attribute a -> visit(a.obj(), visitor);
+            case PythonNode.Index ix -> {
+                visit(ix.obj(), visitor);
+                visit(ix.index(), visitor);
+            }
+            case PythonNode.Slice s -> {
+                visit(s.lower(), visitor);
+                visit(s.upper(), visitor);
+                visit(s.step(), visitor);
+            }
+            case PythonNode.Call c -> {
+                visit(c.func(), visitor);
+                visitAll(c.args(), visitor);
+            }
+            case PythonNode.Kwarg k -> visit(k.value(), visitor);
+            case PythonNode.Unary u -> visit(u.operand(), visitor);
+            case PythonNode.Binary b -> {
+                visit(b.left(), visitor);
+                visit(b.right(), visitor);
+            }
+            case PythonNode.Compare c -> {
+                visit(c.left(), visitor);
+                visit(c.right(), visitor);
+            }
+            case PythonNode.Ternary t -> {
+                visit(t.cond(), visitor);
+                visit(t.ifTrue(), visitor);
+                visit(t.ifFalse(), visitor);
+            }
+            case PythonNode.Walrus w -> visit(w.value(), visitor);
+            case PythonNode.ListLit l -> visitAll(l.elements(), visitor);
+            case PythonNode.TupleLit t -> visitAll(t.elements(), visitor);
+            case PythonNode.DictLit d -> {
+                visitAll(d.keys(), visitor);
+                visitAll(d.values(), visitor);
+            }
+            case PythonNode.SetLit s -> visitAll(s.elements(), visitor);
+            case PythonNode.Lambda l -> {
+                visitParams(l.params(), visitor);
+                visit(l.body(), visitor);
+            }
+            case PythonNode.ListComp lc -> {
+                visit(lc.element(), visitor);
+                visitCompClauses(lc.clauses(), visitor);
+            }
+            case PythonNode.DictComp dc -> {
+                visit(dc.key(), visitor);
+                visit(dc.value(), visitor);
+                visitCompClauses(dc.clauses(), visitor);
+            }
+            case PythonNode.SetComp sc -> {
+                visit(sc.element(), visitor);
+                visitCompClauses(sc.clauses(), visitor);
+            }
+            case PythonNode.GenExp ge -> {
+                visit(ge.element(), visitor);
+                visitCompClauses(ge.clauses(), visitor);
+            }
+            case PythonNode.Starred s -> visit(s.value(), visitor);
+            case PythonNode.Try t -> {
+                visitAll(t.body(), visitor);
+                for (PythonNode.ExceptClause ec : t.excepts()) {
+                    visitAll(ec.types(), visitor);
+                    visitAll(ec.body(), visitor);
+                }
+                visitAll(t.elseBody(), visitor);
+                visitAll(t.finallyBody(), visitor);
+            }
+            case PythonNode.With w -> {
+                for (PythonNode.WithItem wi : w.items()) {
+                    visit(wi.context(), visitor);
+                    visit(wi.target(), visitor);
+                }
+                visitAll(w.body(), visitor);
+            }
+            case PythonNode.Match m -> {
+                visit(m.subject(), visitor);
+                for (PythonNode.MatchCase mc : m.cases()) {
+                    visitPatternNodes(mc.pattern(), visitor);
+                    visit(mc.guard(), visitor);
+                    visitAll(mc.body(), visitor);
+                }
+            }
         }
-        if (o instanceof List<?> list) {
-            for (Object e : list) collectUserNames(e, userNames);
+    }
+
+    private static void visit(PythonNode node, Consumer<PythonNode> visitor) {
+        if (node != null) visitor.accept(node);
+    }
+
+    private static void visitAll(List<PythonNode> nodes, Consumer<PythonNode> visitor) {
+        if (nodes == null) return;
+        for (PythonNode n : nodes) {
+            if (n != null) visitor.accept(n);
         }
+    }
+
+    private static void visitParams(List<Param> params, Consumer<PythonNode> visitor) {
+        for (Param p : params) visit(p.defaultValue(), visitor);
+    }
+
+    private static void visitCompClauses(List<PythonNode.CompClause> clauses, Consumer<PythonNode> visitor) {
+        for (PythonNode.CompClause clause : clauses) {
+            switch (clause) {
+                case PythonNode.ForComp fc -> {
+                    visit(fc.target(), visitor);
+                    visit(fc.iter(), visitor);
+                }
+                case PythonNode.IfComp ic -> visit(ic.cond(), visitor);
+            }
+        }
+    }
+
+    private static void visitPatternNodes(PythonNode.Pattern pattern, Consumer<PythonNode> visitor) {
+        if (pattern == null) return;
+        switch (pattern) {
+            case PythonNode.LiteralPat lp -> visit(lp.value(), visitor);
+            case PythonNode.CapturePat ignored -> { }
+            case PythonNode.OrPat op -> {
+                for (PythonNode.Pattern alt : op.alts()) visitPatternNodes(alt, visitor);
+            }
+            case PythonNode.SequencePat sp -> {
+                for (PythonNode.Pattern e : sp.elements()) visitPatternNodes(e, visitor);
+            }
+            case PythonNode.MappingPat mp -> visitAll(mp.keys(), visitor);
+            case PythonNode.ClassPat cp -> {
+                for (PythonNode.Pattern e : cp.keyword().values()) visitPatternNodes(e, visitor);
+            }
+        }
+    }
+
+    /// Collects every variable-like identifier used anywhere in the module (for collision avoidance).
+    private void collectUserNames(PythonNode node, Set<String> userNames) {
+        if (node == null) return;
+        switch (node) {
+            case PythonNode.Name n -> {
+                userNames.add(n.id());
+                return;
+            }
+            case PythonNode.FunctionDef f -> {
+                userNames.add(f.name());
+                for (String d : f.decorators()) userNames.add(decoratorRoot(d));
+                for (Param p : f.params()) userNames.add(p.name());
+            }
+            case PythonNode.ClassDef c -> {
+                userNames.add(c.name());
+                for (String d : c.decorators()) userNames.add(decoratorRoot(d));
+            }
+            case PythonNode.Lambda l -> {
+                for (Param p : l.params()) userNames.add(p.name());
+            }
+            case PythonNode.Walrus w -> userNames.add(w.name());
+            case PythonNode.Import imp -> {
+                // import a.b.c -> local binding is the leaf.
+                for (PythonNode.Spec s : imp.specs()) {
+                    userNames.add(s.alias() != null ? s.alias() : lastSegment(s.name()));
+                }
+                return;
+            }
+            case PythonNode.ImportFrom impf -> {
+                // from m import x [as y] -> x or y.
+                for (PythonNode.Spec s : impf.specs()) {
+                    userNames.add(s.alias() != null ? s.alias() : lastSegment(s.name()));
+                }
+                return;
+            }
+            case PythonNode.Try t -> {
+                for (PythonNode.ExceptClause ec : t.excepts()) {
+                    if (ec.name() != null) userNames.add(ec.name());
+                }
+            }
+            case PythonNode.Match m -> {
+                for (PythonNode.MatchCase mc : m.cases()) {
+                    collectPatternUserNames(mc.pattern(), userNames);
+                }
+            }
+            default -> { }
+        }
+        forEachChild(node, child -> collectUserNames(child, userNames));
     }
 
     private void collectPatternUserNames(PythonNode.Pattern p, Set<String> userNames) {
-        if (p instanceof PythonNode.LiteralPat lp) {
-            collectUserNames(lp.value(), userNames);
-        } else if (p instanceof PythonNode.CapturePat cp) {
-            if (!"_".equals(cp.name())) userNames.add(cp.name());
-        } else if (p instanceof PythonNode.OrPat op) {
-            for (PythonNode.Pattern alt : op.alts()) collectPatternUserNames(alt, userNames);
-        } else if (p instanceof PythonNode.SequencePat sp) {
-            if (sp.starName() != null) userNames.add(sp.starName());
-            for (PythonNode.Pattern e : sp.elements()) collectPatternUserNames(e, userNames);
-        } else if (p instanceof PythonNode.MappingPat mp) {
-            for (PythonNode k : mp.keys()) collectUserNames(k, userNames);
-            for (String vn : mp.valueNames()) userNames.add(vn);
-            if (mp.restName() != null) userNames.add(mp.restName());
-        } else if (p instanceof PythonNode.ClassPat cp) {
-            userNames.add(cp.className());
-            for (PythonNode.Pattern e : cp.keyword().values()) collectPatternUserNames(e, userNames);
+        if (p == null) return;
+        switch (p) {
+            case PythonNode.LiteralPat ignored -> { }
+            case PythonNode.CapturePat cp -> {
+                if (!"_".equals(cp.name())) userNames.add(cp.name());
+            }
+            case PythonNode.OrPat op -> {
+                for (PythonNode.Pattern alt : op.alts()) collectPatternUserNames(alt, userNames);
+            }
+            case PythonNode.SequencePat sp -> {
+                if (sp.starName() != null) userNames.add(sp.starName());
+                for (PythonNode.Pattern e : sp.elements()) collectPatternUserNames(e, userNames);
+            }
+            case PythonNode.MappingPat mp -> {
+                userNames.addAll(mp.valueNames());
+                if (mp.restName() != null) userNames.add(mp.restName());
+            }
+            case PythonNode.ClassPat cp -> {
+                userNames.add(cp.className());
+                for (PythonNode.Pattern e : cp.keyword().values()) collectPatternUserNames(e, userNames);
+            }
         }
     }
 
-    /** Registers every binding position in source order (only names that are reserved/unsafe get mapped). */
-    private void collectBindingNames(Object o, List<String> bindingNames) {
-        if (o == null) return;
-        if (o instanceof PythonNode.FunctionDef f) {
-            bindingNames.add(f.name());
-            for (PythonNode.Param p : f.params()) collectBindingNames(p, bindingNames);
-            for (PythonNode s : f.body()) collectBindingNames(s, bindingNames);
-            return;
-        }
-        if (o instanceof PythonNode.ClassDef c) {
-            bindingNames.add(c.name());
-            collectBindingNames(c.base(), bindingNames);
-            // Class-body members are PROPERTY positions (static fields / methods), not variable
-            // bindings. `static new = 5;` and `new() {}` are valid JS class-body syntax, and
-            // C.new / self.new / C().new() access them as raw property names. Only walk inside
-            // method params/bodies and field value expressions, where real bindings may live.
-            for (PythonNode s : c.body()) collectClassBodyBindingNames(s, bindingNames);
-            return;
-        }
-        if (o instanceof PythonNode.Lambda l) {
-            for (PythonNode.Param p : l.params()) collectBindingNames(p, bindingNames);
-            collectBindingNames(l.body(), bindingNames);
-            return;
-        }
-        if (o instanceof PythonNode.Param p) {
-            bindingNames.add(p.name());
-            collectBindingNames(p.defaultValue(), bindingNames);
-            return;
-        }
-        if (o instanceof PythonNode.Assign a) {
-            for (PythonNode t : a.targets()) collectTargetBindingNames(t, bindingNames);
-            collectBindingNames(a.value(), bindingNames);
-            return;
-        }
-        if (o instanceof PythonNode.For f) {
-            collectTargetBindingNames(f.target(), bindingNames);
-            collectBindingNames(f.iter(), bindingNames);
-            for (PythonNode s : f.body()) collectBindingNames(s, bindingNames);
-            for (PythonNode s : f.elseBody()) collectBindingNames(s, bindingNames);
-            return;
-        }
-        if (o instanceof PythonNode.Walrus w) {
-            bindingNames.add(w.name());
-            collectBindingNames(w.value(), bindingNames);
-            return;
-        }
-        if (o instanceof PythonNode.Import imp) {
-            for (PythonNode.Spec s : imp.specs()) {
-                bindingNames.add(s.alias() != null ? s.alias() : lastSegment(s.name()));
+    /// Registers every binding position in source order (only names that are reserved/unsafe get mapped).
+    private void collectBindingNames(PythonNode node, List<String> bindingNames) {
+        if (node == null) return;
+        switch (node) {
+            case PythonNode.FunctionDef f -> {
+                bindingNames.add(f.name());
+                for (Param p : f.params()) {
+                    bindingNames.add(p.name());
+                    collectBindingNames(p.defaultValue(), bindingNames);
+                }
+                for (PythonNode s : f.body()) collectBindingNames(s, bindingNames);
             }
-            return;
-        }
-        if (o instanceof PythonNode.ImportFrom impf) {
-            for (PythonNode.Spec s : impf.specs()) {
-                bindingNames.add(s.alias() != null ? s.alias() : s.name());
+            case PythonNode.ClassDef c -> {
+                bindingNames.add(c.name());
+                collectBindingNames(c.base(), bindingNames);
+                // Class-body members are PROPERTY positions (static fields / methods), not variable
+                // bindings. `static new = 5;` and `new() {}` are valid JS class-body syntax, and
+                // C.new / self.new / C().new() access them as raw property names. Only walk inside
+                // method params/bodies and field value expressions, where real bindings may live.
+                for (PythonNode s : c.body()) collectClassBodyBindingNames(s, bindingNames);
             }
-            return;
-        }
-        if (o instanceof PythonNode.ExceptClause ec) {
-            if (ec.name() != null) bindingNames.add(ec.name());
-            for (PythonNode t : ec.types()) collectBindingNames(t, bindingNames);
-            for (PythonNode s : ec.body()) collectBindingNames(s, bindingNames);
-            return;
-        }
-        if (o instanceof PythonNode.WithItem wi) {
-            collectTargetBindingNames(wi.target(), bindingNames);
-            collectBindingNames(wi.context(), bindingNames);
-            return;
-        }
-        if (o instanceof PythonNode.ForComp fc) {
-            collectTargetBindingNames(fc.target(), bindingNames);
-            collectBindingNames(fc.iter(), bindingNames);
-            return;
-        }
-        if (o instanceof PythonNode.IfComp ic) {
-            collectBindingNames(ic.cond(), bindingNames);
-            return;
-        }
-        if (o instanceof PythonNode.MatchCase mc) {
-            collectPatternBindingNames(mc.pattern(), bindingNames);
-            collectBindingNames(mc.guard(), bindingNames);
-            for (PythonNode s : mc.body()) collectBindingNames(s, bindingNames);
-            return;
-        }
-        if (o instanceof PythonNode.Pattern p) {
-            collectPatternBindingNames(p, bindingNames);
-            return;
-        }
-        Class<?> c = o.getClass();
-        if (c.isRecord()) {
-            for (var rc : c.getRecordComponents()) {
-                try {
-                    collectBindingNames(rc.getAccessor().invoke(o), bindingNames);
-                } catch (ReflectiveOperationException ignored) { }
+            case PythonNode.Lambda l -> {
+                for (Param p : l.params()) {
+                    bindingNames.add(p.name());
+                    collectBindingNames(p.defaultValue(), bindingNames);
+                }
+                collectBindingNames(l.body(), bindingNames);
             }
-            return;
-        }
-        if (o instanceof List<?> list) {
-            for (Object e : list) collectBindingNames(e, bindingNames);
+            case PythonNode.Assign a -> {
+                for (PythonNode t : a.targets()) collectTargetBindingNames(t, bindingNames);
+                collectBindingNames(a.value(), bindingNames);
+            }
+            case PythonNode.For f -> {
+                collectTargetBindingNames(f.target(), bindingNames);
+                collectBindingNames(f.iter(), bindingNames);
+                for (PythonNode s : f.body()) collectBindingNames(s, bindingNames);
+                for (PythonNode s : f.elseBody()) collectBindingNames(s, bindingNames);
+            }
+            case PythonNode.Walrus w -> {
+                bindingNames.add(w.name());
+                collectBindingNames(w.value(), bindingNames);
+            }
+            case PythonNode.Import imp -> {
+                for (PythonNode.Spec s : imp.specs()) {
+                    bindingNames.add(s.alias() != null ? s.alias() : lastSegment(s.name()));
+                }
+            }
+            case PythonNode.ImportFrom impf -> {
+                for (PythonNode.Spec s : impf.specs()) {
+                    bindingNames.add(s.alias() != null ? s.alias() : s.name());
+                }
+            }
+            case PythonNode.Try t -> {
+                for (PythonNode s : t.body()) collectBindingNames(s, bindingNames);
+                for (PythonNode.ExceptClause ec : t.excepts()) {
+                    if (ec.name() != null) bindingNames.add(ec.name());
+                    for (PythonNode ty : ec.types()) collectBindingNames(ty, bindingNames);
+                    for (PythonNode s : ec.body()) collectBindingNames(s, bindingNames);
+                }
+                for (PythonNode s : t.elseBody()) collectBindingNames(s, bindingNames);
+                for (PythonNode s : t.finallyBody()) collectBindingNames(s, bindingNames);
+            }
+            case PythonNode.With w -> {
+                for (PythonNode.WithItem wi : w.items()) {
+                    collectTargetBindingNames(wi.target(), bindingNames);
+                    collectBindingNames(wi.context(), bindingNames);
+                }
+                for (PythonNode s : w.body()) collectBindingNames(s, bindingNames);
+            }
+            case PythonNode.ListComp lc -> {
+                collectBindingNames(lc.element(), bindingNames);
+                collectCompClauseBindingNames(lc.clauses(), bindingNames);
+            }
+            case PythonNode.DictComp dc -> {
+                collectBindingNames(dc.key(), bindingNames);
+                collectBindingNames(dc.value(), bindingNames);
+                collectCompClauseBindingNames(dc.clauses(), bindingNames);
+            }
+            case PythonNode.SetComp sc -> {
+                collectBindingNames(sc.element(), bindingNames);
+                collectCompClauseBindingNames(sc.clauses(), bindingNames);
+            }
+            case PythonNode.GenExp ge -> {
+                collectBindingNames(ge.element(), bindingNames);
+                collectCompClauseBindingNames(ge.clauses(), bindingNames);
+            }
+            case PythonNode.Match m -> {
+                collectBindingNames(m.subject(), bindingNames);
+                for (PythonNode.MatchCase mc : m.cases()) {
+                    collectPatternBindingNames(mc.pattern(), bindingNames);
+                    collectBindingNames(mc.guard(), bindingNames);
+                    for (PythonNode s : mc.body()) collectBindingNames(s, bindingNames);
+                }
+            }
+            default -> forEachChild(node, child -> collectBindingNames(child, bindingNames));
         }
     }
 
-    /**
-     * Class-body members are property definitions, not variable bindings: the member NAME itself
-     * (a static field or method name) must never enter {@code jsRenames}. This walk only descends
-     * into the executable parts — method parameters/bodies and field value expressions — where
-     * ordinary binding positions (params, walrus, lambdas, etc.) still need reserved-name renames.
-     */
-    private void collectClassBodyBindingNames(Object o, List<String> bindingNames) {
-        if (o instanceof PythonNode.FunctionDef f) {
-            for (PythonNode.Param p : f.params()) collectBindingNames(p, bindingNames);
+    private void collectCompClauseBindingNames(List<PythonNode.CompClause> clauses, List<String> bindingNames) {
+        for (PythonNode.CompClause clause : clauses) {
+            switch (clause) {
+                case PythonNode.ForComp fc -> {
+                    collectTargetBindingNames(fc.target(), bindingNames);
+                    collectBindingNames(fc.iter(), bindingNames);
+                }
+                case PythonNode.IfComp ic -> collectBindingNames(ic.cond(), bindingNames);
+            }
+        }
+    }
+
+    /// Class-body members are property definitions, not variable bindings: the member NAME itself
+    /// (a static field or method name) must never enter `jsRenames`. This walk only descends
+    /// into the executable parts — method parameters/bodies and field value expressions — where
+    /// ordinary binding positions (params, walrus, lambdas, etc.) still need reserved-name renames.
+    private void collectClassBodyBindingNames(PythonNode node, List<String> bindingNames) {
+        if (node instanceof PythonNode.FunctionDef f) {
+            for (Param p : f.params()) {
+                bindingNames.add(p.name());
+                collectBindingNames(p.defaultValue(), bindingNames);
+            }
             for (PythonNode s : f.body()) collectBindingNames(s, bindingNames);
-        } else if (o instanceof PythonNode.Assign a) {
+        } else if (node instanceof PythonNode.Assign a) {
             collectBindingNames(a.value(), bindingNames);
         } else {
-            collectBindingNames(o, bindingNames);
+            collectBindingNames(node, bindingNames);
         }
     }
 
@@ -1021,41 +1199,44 @@ public final class PythonEmitter {
     }
 
     private void collectPatternBindingNames(PythonNode.Pattern p, List<String> bindingNames) {
-        if (p instanceof PythonNode.LiteralPat lp) {
-            collectBindingNames(lp.value(), bindingNames);
-        } else if (p instanceof PythonNode.CapturePat cp) {
-            if (!"_".equals(cp.name())) bindingNames.add(cp.name());
-        } else if (p instanceof PythonNode.OrPat op) {
-            // Python OR patterns must not bind names; emitMatchCond likewise discards their binds.
-        } else if (p instanceof PythonNode.SequencePat sp) {
-            if (sp.starName() != null) bindingNames.add(sp.starName());
-            for (PythonNode.Pattern e : sp.elements()) collectPatternBindingNames(e, bindingNames);
-        } else if (p instanceof PythonNode.MappingPat mp) {
-            for (String vn : mp.valueNames()) bindingNames.add(vn);
-            if (mp.restName() != null) bindingNames.add(mp.restName());
-        } else if (p instanceof PythonNode.ClassPat cp) {
-            for (PythonNode.Pattern e : cp.keyword().values()) collectPatternBindingNames(e, bindingNames);
+        if (p == null) return;
+        switch (p) {
+            case PythonNode.LiteralPat lp -> collectBindingNames(lp.value(), bindingNames);
+            case PythonNode.CapturePat cp -> {
+                if (!"_".equals(cp.name())) bindingNames.add(cp.name());
+            }
+            case PythonNode.OrPat ignored -> {
+                // Python OR patterns must not bind names; emitMatchCond likewise discards their binds.
+            }
+            case PythonNode.SequencePat sp -> {
+                if (sp.starName() != null) bindingNames.add(sp.starName());
+                for (PythonNode.Pattern e : sp.elements()) collectPatternBindingNames(e, bindingNames);
+            }
+            case PythonNode.MappingPat mp -> {
+                bindingNames.addAll(mp.valueNames());
+                if (mp.restName() != null) bindingNames.add(mp.restName());
+            }
+            case PythonNode.ClassPat cp -> {
+                for (PythonNode.Pattern e : cp.keyword().values()) collectPatternBindingNames(e, bindingNames);
+            }
         }
     }
 
-    /**
-     * One pre-scan walk (same reflection traversal as the old {@code containsFormatted}) that sets
-     * every on-demand runtime-helper flag: a {@code Formatted} f-string field or {@code format(x, s)}
-     * needs {@code __nekoFmt}; conditions/boolean operators need Python truthiness; {@code %}/{@code *}
-     * need the modulo/repetition helpers; {@code in} needs membership; for-statements and comprehension
-     * {@code for} clauses need iterable normalization; {@code len()} needs the len helper; any builtin
-     * exception name reference (or an {@code assert}, which raises AssertionError) needs the exception
-     * prelude; {@code filter} needs Python truthiness for its predicate; {@code /}//{@code /=}//
-     * {@code //=}/{@code divmod} need the zero-checked division helpers (which also pull in the
-     * exception prelude for ZeroDivisionError).
-     */
-    private void scanHelpers(Object o) {
-        if (o == null) return;
-        if (o instanceof PythonNode.Formatted) {
+    /// Pre-scan walk that sets every on-demand runtime-helper flag: a `Formatted` f-string field or
+    /// `format(x, s)` needs `__nekoFmt`; conditions/boolean operators need Python truthiness;
+    /// `%`/`*` need the modulo/repetition helpers; `in` needs membership; for-statements and
+    /// comprehension `for` clauses need iterable normalization; `len()` needs the len helper; any
+    /// builtin exception name reference (or an `assert`, which raises AssertionError) needs the
+    /// exception prelude; `filter` needs Python truthiness for its predicate; `/`, `//`, `/=`,
+    /// `//=`, and `divmod` need the zero-checked division helpers (which also pull in the exception
+    /// prelude for ZeroDivisionError).
+    private void scanHelpers(PythonNode node) {
+        if (node == null) return;
+        if (node instanceof PythonNode.Formatted) {
             needsFmt = true;
-        } else if (o instanceof PythonNode.Name n) {
+        } else if (node instanceof PythonNode.Name n) {
             if (BUILTIN_EXCEPTIONS.contains(n.id())) needsExc = true;
-        } else if (o instanceof PythonNode.Call call && call.func() instanceof PythonNode.Name fn) {
+        } else if (node instanceof PythonNode.Call call && call.func() instanceof PythonNode.Name fn) {
             String id = fn.id();
             if ("format".equals(id) && call.args().size() == 2) needsFmt = true;
             if ("bool".equals(id) || "any".equals(id) || "all".equals(id) || "filter".equals(id)) needsTruthy = true;
@@ -1067,7 +1248,7 @@ public final class PythonEmitter {
             if ("isinstance".equals(id)) {
                 for (PythonNode a : call.args()) if (refsBuiltinType(a)) needsTypes = true;
             }
-        } else if (o instanceof PythonNode.Call call && call.func() instanceof PythonNode.Attribute attr) {
+        } else if (node instanceof PythonNode.Call call && call.func() instanceof PythonNode.Attribute attr) {
             // Method names map one-to-one onto the Python str semantics helpers; this prescan is conservative and unrelated to receiver hijack detection.
             switch (attr.attr()) {
                 case "replace" -> needsReplace = true;
@@ -1075,18 +1256,19 @@ public final class PythonEmitter {
                 case "zfill" -> needsZfill = true;
                 default -> { }
             }
-        } else if (o instanceof PythonNode.ExceptClause ec) {
+        } else if (node instanceof PythonNode.Try t) {
             // A type position such as except (ValueError, str) can reference built-in type names too (the same route as isinstance)
-            for (PythonNode t : ec.types()) if (refsBuiltinType(t)) needsTypes = true;
-        } else if (o instanceof PythonNode.Assert) {
+            for (PythonNode.ExceptClause ec : t.excepts()) {
+                for (PythonNode ty : ec.types()) if (refsBuiltinType(ty)) needsTypes = true;
+            }
+        } else if (node instanceof PythonNode.Assert) {
             needsTruthy = true;   // assert tests its condition by Python truthiness
             needsExc = true;      // an assert failure -> new AssertionError(...)
-        } else if (o instanceof PythonNode.If || o instanceof PythonNode.While || o instanceof PythonNode.Ternary
-                || o instanceof PythonNode.IfComp) {
+        } else if (node instanceof PythonNode.If || node instanceof PythonNode.While || node instanceof PythonNode.Ternary) {
             needsTruthy = true;
-        } else if (o instanceof PythonNode.Unary u && "not".equals(u.op())) {
+        } else if (node instanceof PythonNode.Unary u && "not".equals(u.op())) {
             needsTruthy = true;
-        } else if (o instanceof PythonNode.Binary b) {
+        } else if (node instanceof PythonNode.Binary b) {
             switch (b.op()) {
                 case "and", "or" -> needsTruthy = true;
                 case "%" -> needsMod = true;
@@ -1095,32 +1277,34 @@ public final class PythonEmitter {
                 case "/", "//" -> needsDiv = true;   // division by zero must throw ZeroDivisionError -> __nekoDiv/__nekoFloorDiv
                 default -> { }
             }
-        } else if (o instanceof PythonNode.AugAssign ag) {
+        } else if (node instanceof PythonNode.AugAssign ag) {
             if ("%=".equals(ag.op())) needsMod = true;
             else if ("*=".equals(ag.op())) needsMul = true;
             else if ("+=".equals(ag.op())) needsAdd = true;
             else if ("/=".equals(ag.op()) || "//=".equals(ag.op())) needsDiv = true;
-        } else if (o instanceof PythonNode.Compare cmp && ("in".equals(cmp.op()) || "not in".equals(cmp.op()))) {
+        } else if (node instanceof PythonNode.Compare cmp && ("in".equals(cmp.op()) || "not in".equals(cmp.op()))) {
             needsIn = true;
-        } else if (o instanceof PythonNode.For || o instanceof PythonNode.ForComp) {
+        } else if (node instanceof PythonNode.For) {
             needsIter = true;
-        } else if (o instanceof PythonNode.Match mt) {
+        } else if (node instanceof PythonNode.ListComp lc) {
+            scanCompClauseHelpers(lc.clauses());
+        } else if (node instanceof PythonNode.DictComp dc) {
+            scanCompClauseHelpers(dc.clauses());
+        } else if (node instanceof PythonNode.SetComp sc) {
+            scanCompClauseHelpers(sc.clauses());
+        } else if (node instanceof PythonNode.GenExp ge) {
+            scanCompClauseHelpers(ge.clauses());
+        } else if (node instanceof PythonNode.Match mt) {
             // A case guard on match is tested with Python truthiness
             for (var mc : mt.cases()) if (mc.guard() != null) needsTruthy = true;
         }
-        // Walk into record components and list elements to keep collecting flags, independently of the
-        // branch checks above.
-        Class<?> c = o.getClass();
-        if (c.isRecord()) {
-            for (var rc : c.getRecordComponents()) {
-                try {
-                    scanHelpers(rc.getAccessor().invoke(o));
-                } catch (ReflectiveOperationException ignored) { }
-            }
-            return;
-        }
-        if (o instanceof List<?> list) {
-            for (var e : list) scanHelpers(e);
+        forEachChild(node, this::scanHelpers);
+    }
+
+    private void scanCompClauseHelpers(List<PythonNode.CompClause> clauses) {
+        for (PythonNode.CompClause clause : clauses) {
+            if (clause instanceof PythonNode.ForComp) needsIter = true;
+            else if (clause instanceof PythonNode.IfComp) needsTruthy = true;
         }
     }
 
@@ -1581,59 +1765,55 @@ public final class PythonEmitter {
                 + "})(" + obj + "))";
     }
 
-    /**
-     * Maps common Python str/list/dict/set method calls to JS idioms. Returns null for unmapped
-     * methods — and now also for arity mismatches — so those fall through to a verbatim
-     * {@code obj.method(args)} call (a loud runtime TypeError instead of silently applying the wrong
-     * mapping). The worst-offender dict method names ({@link #DICT_METHODS}) are additionally
-     * hijack-guarded: a user class defining {@code def keys(self)} keeps its own method (see
-     * {@link #rtDispatch}); likewise list names JS natives own (sort/pop/copy/insert/remove, see
-     * {@link #rtArrayDispatch}) and str names JS natives lack (index/count, via rtDispatch) —
-     * a bare-name-bound user instance keeps its own method in all of them.
-     */
+    /// Maps common Python str/list/dict/set method calls to JS idioms, or emits a verbatim
+    /// `obj.method(args)` call for unmapped methods and arity mismatches (producing a loud runtime
+    /// TypeError instead of silently applying the wrong mapping). Both `attr.obj()` and each
+    /// positional argument are emitted at most once across mapped and fallback paths.
+    /// The worst-offender dict method names (`DICT_METHODS`) are hijack-guarded so a user class
+    /// defining `def keys(self)` keeps its own method (see `rtDispatch`); likewise list names JS
+    /// natives own (`sort`/`pop`/`copy`/`insert`/`remove`, see `rtArrayDispatch`) and str names JS
+    /// natives lack (`index`/`count`, via `rtDispatch`).
     private String emitMethodCall(PythonNode.Attribute attr, List<PythonNode> args) {
         String obj = emitExpr(attr.obj());
         String m = attr.attr();
-        String a = emitArgs(args);
-        String e0 = args.isEmpty() ? "" : emitExpr(args.get(0));
-        String e1 = args.size() > 1 ? emitExpr(args.get(1)) : null;
-        String e2 = args.size() > 2 ? emitExpr(args.get(2)) : null;
+        String[] argCache = args.isEmpty() ? EMPTY_STRINGS : new String[args.size()];
         boolean userInstance = DICT_METHODS.contains(m) && hijackReceiverIsUserInstance(attr);
         boolean plainReceiver = DICT_METHODS.contains(m) && hijackReceiverIsPlain(attr);
-        return switch (m) {
+        String mapped = switch (m) {
             // str
             case "upper" -> args.isEmpty() ? obj + ".toUpperCase()" : null;
             case "lower" -> args.isEmpty() ? obj + ".toLowerCase()" : null;
             case "strip" -> args.isEmpty() ? obj + ".trim()" : null;
             case "lstrip" -> args.isEmpty() ? obj + ".trimStart()" : null;
             case "rstrip" -> args.isEmpty() ? obj + ".trimEnd()" : null;
-            case "find" -> args.size() == 1 ? obj + ".indexOf(" + a + ")" : null;
-            case "rfind" -> args.size() == 1 ? obj + ".lastIndexOf(" + a + ")" : null;
+            case "find" -> args.size() == 1 ? obj + ".indexOf(" + emitArgAt(args, argCache, 0) + ")" : null;
+            case "rfind" -> args.size() == 1 ? obj + ".lastIndexOf(" + emitArgAt(args, argCache, 0) + ")" : null;
             case "index" -> {
                 // Hijack guard, the same gap sort had: a user class with def index(self, x) must not be
                 // mapped to indexOf. JS gives str and array no .index method, so a typeof probe cannot hit
                 // by mistake, and this uses the same rtDispatch as the dict method family.
                 if (args.size() != 1 || hijackReceiverIsUserInstance(attr)) yield null;
+                String a0 = emitArgAt(args, argCache, 0);
                 yield hijackReceiverIsPlain(attr)
-                        ? rtDispatch(obj, "index", obj + ".index(" + a + ")", obj + ".indexOf(" + a + ")")
-                        : obj + ".indexOf(" + a + ")";
+                        ? rtDispatch(obj, "index", obj + ".index(" + a0 + ")", obj + ".indexOf(" + a0 + ")")
+                        : obj + ".indexOf(" + a0 + ")";
             }
-            case "ljust" -> args.size() == 1 ? obj + ".padEnd(" + a + ")" : null;
-            case "rjust" -> args.size() == 1 ? obj + ".padStart(" + a + ")" : null;
+            case "ljust" -> args.size() == 1 ? obj + ".padEnd(" + emitArgAt(args, argCache, 0) + ")" : null;
+            case "rjust" -> args.size() == 1 ? obj + ".padStart(" + emitArgAt(args, argCache, 0) + ")" : null;
             case "zfill" -> {
                 if (hijackReceiverIsUserInstance(attr)) yield null;
-                yield args.size() == 1 ? "__nekoPyZfill(" + obj + ", " + e0 + ")" : null;
+                yield args.size() == 1 ? "__nekoPyZfill(" + obj + ", " + emitArgAt(args, argCache, 0) + ")" : null;
             }
             case "replace" -> {
                 if (hijackReceiverIsUserInstance(attr)) yield null;
                 if (args.size() < 2 || args.size() > 3) {
                     throw err("python 'str.replace' needs 2 or 3 arguments (replace(old, new[, count]))");
                 }
-                yield "__nekoPyStrReplace(" + obj + ", " + e0 + ", " + e1 + ", "
-                        + (args.size() == 2 ? "-1" : e2) + ")";
+                yield "__nekoPyStrReplace(" + obj + ", " + emitArgAt(args, argCache, 0) + ", " + emitArgAt(args, argCache, 1) + ", "
+                        + (args.size() == 2 ? "-1" : emitArgAt(args, argCache, 2)) + ")";
             }
-            case "startswith" -> args.size() == 1 ? obj + ".startsWith(" + a + ")" : null;
-            case "endswith" -> args.size() == 1 ? obj + ".endsWith(" + a + ")" : null;
+            case "startswith" -> args.size() == 1 ? obj + ".startsWith(" + emitArgAt(args, argCache, 0) + ")" : null;
+            case "endswith" -> args.size() == 1 ? obj + ".endsWith(" + emitArgAt(args, argCache, 0) + ")" : null;
             case "count" -> {
                 // Same as index: a user class with def count(self, x) keeps its own method, and neither
                 // str nor array has a .count method, so rtDispatch probes it.
@@ -1641,11 +1821,11 @@ public final class PythonEmitter {
                 if (args.isEmpty() || args.size() > 3) {
                     throw err("python 'str.count' needs 1 to 3 arguments (count(sub[, start[, end]]))");
                 }
-                String strForm = "__nekoPyStrCount(" + obj + ", " + e0 + ", "
-                        + (args.size() >= 2 ? e1 : "null") + ", "
-                        + (args.size() >= 3 ? e2 : "null") + ")";
+                String strForm = "__nekoPyStrCount(" + obj + ", " + emitArgAt(args, argCache, 0) + ", "
+                        + (args.size() >= 2 ? emitArgAt(args, argCache, 1) : "null") + ", "
+                        + (args.size() >= 3 ? emitArgAt(args, argCache, 2) : "null") + ")";
                 yield hijackReceiverIsPlain(attr)
-                        ? rtDispatch(obj, "count", obj + ".count(" + a + ")", strForm)
+                        ? rtDispatch(obj, "count", obj + ".count(" + joinArgs(args, argCache) + ")", strForm)
                         : strForm;
             }
             case "split" -> {
@@ -1656,7 +1836,7 @@ public final class PythonEmitter {
                 if (args.size() <= 1) {
                     yield args.isEmpty()
                             ? obj + ".trim().split(/\\s+/).filter(function (x) { return x !== \"\"; })"
-                            : obj + ".split(" + a + ")";
+                            : obj + ".split(" + emitArgAt(args, argCache, 0) + ")";
                 }
                 yield "((function (__o, __sep, __max) {"
                         + " if (__max < 0) return __o.split(__sep);"
@@ -1673,11 +1853,11 @@ public final class PythonEmitter {
                         + " }"
                         + " __parts.push(__o.substring(__idx));"
                         + " return __parts;"
-                        + " })(" + obj + ", " + e0 + ", " + e1 + "))";
+                        + " })(" + obj + ", " + emitArgAt(args, argCache, 0) + ", " + emitArgAt(args, argCache, 1) + "))";
             }
-            case "join" -> args.size() == 1 ? "([..." + a + "].join(" + obj + "))" : null;
+            case "join" -> args.size() == 1 ? "([..." + emitArgAt(args, argCache, 0) + "].join(" + obj + "))" : null;
             // list
-            case "append" -> args.size() == 1 ? obj + ".push(" + a + ")" : null;
+            case "append" -> args.size() == 1 ? obj + ".push(" + emitArgAt(args, argCache, 0) + ")" : null;
             // copy/insert/remove/pop get the same hijack guard as sort. A statically known user-class
             // receiver (Cls(...).m or self.m inside a method body) goes straight to the native call.
             // A simple receiver (Name/attribute chain/index) is probed at runtime: only a real array
@@ -1694,6 +1874,8 @@ public final class PythonEmitter {
             case "reverse" -> args.isEmpty() ? obj + ".reverse()" : null;
             case "insert" -> {
                 if (args.size() != 2 || hijackReceiverIsUserInstance(attr)) yield null;
+                String e0 = emitArgAt(args, argCache, 0);
+                String e1 = emitArgAt(args, argCache, 1);
                 String arrForm = obj + ".splice(" + e0 + ", 0, " + e1 + ")";
                 yield hijackReceiverIsPlain(attr)
                         ? rtArrayDispatch(obj, "insert", arrForm, obj + ".insert(" + e0 + ", " + e1 + ")")
@@ -1701,6 +1883,7 @@ public final class PythonEmitter {
             }
             case "remove" -> {
                 if (args.size() != 1 || hijackReceiverIsUserInstance(attr)) yield null;
+                String e0 = emitArgAt(args, argCache, 0);
                 String arrForm = "((function (arr, v) { var i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); })(" + obj + ", " + e0 + "))";
                 yield hijackReceiverIsPlain(attr)
                         ? rtArrayDispatch(obj, "remove", arrForm, obj + ".remove(" + e0 + ")")
@@ -1713,6 +1896,7 @@ public final class PythonEmitter {
                 // (obj.pop()), so no probe is needed.
                 if (args.size() > 1 || userInstance) yield null;
                 if (args.isEmpty()) yield obj + ".pop()";
+                String e0 = emitArgAt(args, argCache, 0);
                 String arrForm = obj + ".splice(" + e0 + ", 1)[0]";
                 if (!hijackReceiverIsPlain(attr)) yield arrForm;   // Complex receiver: evaluate it once and treat it as an array
                 yield rtArrayDispatch(obj, "pop", arrForm, obj + ".pop(" + e0 + ")");
@@ -1749,9 +1933,10 @@ public final class PythonEmitter {
             }
             case "update" -> {
                 if (args.size() != 1 || userInstance) yield null;
+                String a0 = emitArgAt(args, argCache, 0);
                 yield plainReceiver
-                        ? rtDispatch(obj, m, obj + ".update(" + a + ")", "Object.assign(" + obj + ", " + a + ")")
-                        : "Object.assign(" + obj + ", " + a + ")";
+                        ? rtDispatch(obj, m, obj + ".update(" + a0 + ")", "Object.assign(" + obj + ", " + a0 + ")")
+                        : "Object.assign(" + obj + ", " + a0 + ")";
             }
             case "get" -> {
                 if (userInstance) yield null;   // The user class's own get method, including a zero-argument def get(self)
@@ -1762,15 +1947,18 @@ public final class PythonEmitter {
                 if (args.size() > 2) yield null;
                 // .get(k) without a default: a missing key returns None, because a bare index gives
                 // undefined and an is None check on it fails
+                String e0 = emitArgAt(args, argCache, 0);
+                String e1 = args.size() > 1 ? emitArgAt(args, argCache, 1) : null;
                 String fb = (e1 != null)
                         ? "(" + obj + "[" + e0 + "] !== undefined ? " + obj + "[" + e0 + "] : " + e1 + ")"
                         : "(" + obj + "[" + e0 + "] !== undefined ? " + obj + "[" + e0 + "] : null)";
-                yield plainReceiver ? rtDispatch(obj, m, obj + ".get(" + a + ")", fb) : fb;
+                yield plainReceiver ? rtDispatch(obj, m, obj + ".get(" + joinArgs(args, argCache) + ")", fb) : fb;
             }
             // set
-            case "discard" -> args.size() == 1 ? obj + ".delete(" + a + ")" : null;
+            case "discard" -> args.size() == 1 ? obj + ".delete(" + emitArgAt(args, argCache, 0) + ")" : null;
             default -> null;
         };
+        return mapped != null ? mapped : obj + "." + m + "(" + joinArgs(args, argCache) + ")";
     }
 
     /**
@@ -2084,78 +2272,83 @@ public final class PythonEmitter {
         boolean hasKw = !kwargs.isEmpty() || !kwSpreads.isEmpty();
         // method calls: map common str/list/dict/set methods to JS idioms (they take no kwargs)
         if (!hasKw && c.func() instanceof PythonNode.Attribute mem) {
-            String mapped = emitMethodCall(mem, positional);
-            if (mapped != null) return mapped;
+            return emitMethodCall(mem, positional);
         }
+        String[] argCache = positional.isEmpty() ? EMPTY_STRINGS : new String[positional.size()];
         if (c.func() instanceof PythonNode.Name fn) {
-            String e0 = positional.isEmpty() ? "" : emitExpr(positional.get(0));
             switch (fn.id()) {
                 case "range" -> { return emitRange(positional); }
-                case "len" -> { if (positional.size() == 1) return "__nekoLen(" + e0 + ")"; }
+                case "len" -> { if (positional.size() == 1) return "__nekoLen(" + emitArgAt(positional, argCache, 0) + ")"; }
                 case "print" -> { return emitPrint(positional, kwargs); }
-                case "abs" -> { if (positional.size() == 1) return "Math.abs(" + e0 + ")"; }
+                case "abs" -> { if (positional.size() == 1) return "Math.abs(" + emitArgAt(positional, argCache, 0) + ")"; }
                 case "min" -> {
                     PythonNode keyFn = kwargs.get("key");
                     if (keyFn != null && positional.size() == 1) {
                         String kf = emitExpr(keyFn);
-                        return "([...(" + e0 + ")]).reduce(function (a, b) { return (" + kf + "(a) <= " + kf + "(b)) ? a : b; })";
+                        return "([...(" + emitArgAt(positional, argCache, 0) + ")]).reduce(function (a, b) { return (" + kf + "(a) <= " + kf + "(b)) ? a : b; })";
                     }
-                    return positional.size() == 1 ? "Math.min(..." + e0 + ")" : "Math.min(" + emitArgs(positional) + ")";
+                    return positional.size() == 1
+                            ? "Math.min(..." + emitArgAt(positional, argCache, 0) + ")"
+                            : "Math.min(" + joinArgs(positional, argCache) + ")";
                 }
                 case "max" -> {
                     PythonNode keyFn = kwargs.get("key");
                     if (keyFn != null && positional.size() == 1) {
                         String kf = emitExpr(keyFn);
-                        return "([...(" + e0 + ")]).reduce(function (a, b) { return (" + kf + "(a) >= " + kf + "(b)) ? a : b; })";
+                        return "([...(" + emitArgAt(positional, argCache, 0) + ")]).reduce(function (a, b) { return (" + kf + "(a) >= " + kf + "(b)) ? a : b; })";
                     }
-                    return positional.size() == 1 ? "Math.max(..." + e0 + ")" : "Math.max(" + emitArgs(positional) + ")";
+                    return positional.size() == 1
+                            ? "Math.max(..." + emitArgAt(positional, argCache, 0) + ")"
+                            : "Math.max(" + joinArgs(positional, argCache) + ")";
                 }
-                case "sum" -> { if (positional.size() == 1) return "([...(" + e0 + ")]).reduce((a, b) => (a + b), 0)"; }
-                case "str" -> { if (positional.size() == 1) return "__nekoPyStr(" + e0 + ")"; }
-                case "int" -> { return "parseInt(" + emitArgs(positional) + ")"; }
-                case "float" -> { if (positional.size() == 1) return "Number(" + e0 + ")"; }
-                case "bool" -> { if (positional.size() == 1) return "__nekoTruthy(" + e0 + ")"; }
-                case "list" -> { return positional.isEmpty() ? "[]" : "[..." + e0 + "]"; }
-                case "dict" -> { return positional.isEmpty() ? "({})" : "Object.fromEntries(" + e0 + ")"; }
+                case "sum" -> { if (positional.size() == 1) return "([...(" + emitArgAt(positional, argCache, 0) + ")]).reduce((a, b) => (a + b), 0)"; }
+                case "str" -> { if (positional.size() == 1) return "__nekoPyStr(" + emitArgAt(positional, argCache, 0) + ")"; }
+                case "int" -> { return "parseInt(" + joinArgs(positional, argCache) + ")"; }
+                case "float" -> { if (positional.size() == 1) return "Number(" + emitArgAt(positional, argCache, 0) + ")"; }
+                case "bool" -> { if (positional.size() == 1) return "__nekoTruthy(" + emitArgAt(positional, argCache, 0) + ")"; }
+                case "list" -> { return positional.isEmpty() ? "[]" : "[..." + emitArgAt(positional, argCache, 0) + "]"; }
+                case "dict" -> { return positional.isEmpty() ? "({})" : "Object.fromEntries(" + emitArgAt(positional, argCache, 0) + ")"; }
                 case "sorted" -> { return emitSorted(positional, kwargs); }
-                case "enumerate" -> { if (positional.size() == 1) return "([...(" + e0 + ")]).map((v, i) => [i, v])"; }
-                case "set" -> { return positional.isEmpty() ? "new Set()" : "new Set(" + e0 + ")"; }
-                case "tuple" -> { return positional.isEmpty() ? "[]" : "[..." + e0 + "]"; }
-                case "any" -> { if (positional.size() == 1) return "([...(" + e0 + ")]).some((x) => __nekoTruthy(x))"; }
-                case "all" -> { if (positional.size() == 1) return "([...(" + e0 + ")]).every((x) => __nekoTruthy(x))"; }
-                case "ord" -> { if (positional.size() == 1) return "(" + e0 + ").codePointAt(0)"; }
-                case "chr" -> { if (positional.size() == 1) return "String.fromCodePoint(" + e0 + ")"; }
-                case "pow" -> { if (positional.size() == 2) return "Math.pow(" + emitArgs(positional) + ")"; }
-                case "callable" -> { if (positional.size() == 1) return "(typeof " + e0 + " === \"function\")"; }
+                case "enumerate" -> { if (positional.size() == 1) return "([...(" + emitArgAt(positional, argCache, 0) + ")]).map((v, i) => [i, v])"; }
+                case "set" -> { return positional.isEmpty() ? "new Set()" : "new Set(" + emitArgAt(positional, argCache, 0) + ")"; }
+                case "tuple" -> { return positional.isEmpty() ? "[]" : "[..." + emitArgAt(positional, argCache, 0) + "]"; }
+                case "any" -> { if (positional.size() == 1) return "([...(" + emitArgAt(positional, argCache, 0) + ")]).some((x) => __nekoTruthy(x))"; }
+                case "all" -> { if (positional.size() == 1) return "([...(" + emitArgAt(positional, argCache, 0) + ")]).every((x) => __nekoTruthy(x))"; }
+                case "ord" -> { if (positional.size() == 1) return "(" + emitArgAt(positional, argCache, 0) + ").codePointAt(0)"; }
+                case "chr" -> { if (positional.size() == 1) return "String.fromCodePoint(" + emitArgAt(positional, argCache, 0) + ")"; }
+                case "pow" -> { if (positional.size() == 2) return "Math.pow(" + joinArgs(positional, argCache) + ")"; }
+                case "callable" -> { if (positional.size() == 1) return "(typeof " + emitArgAt(positional, argCache, 0) + " === \"function\")"; }
                 case "isinstance" -> {
                     if (positional.size() == 2) {
-                        return instanceOfTypeCheck(positional.get(1), e0);
+                        return instanceOfTypeCheck(positional.get(1), emitArgAt(positional, argCache, 0));
                     }
                 }
-                case "type" -> { if (positional.size() == 1) return "(" + e0 + ").constructor"; }
-                case "hex" -> { if (positional.size() == 1) return signPrefix(e0, "0x", 16); }
-                case "oct" -> { if (positional.size() == 1) return signPrefix(e0, "0o", 8); }
-                case "bin" -> { if (positional.size() == 1) return signPrefix(e0, "0b", 2); }
-                case "repr" -> { if (positional.size() == 1) return "JSON.stringify(" + e0 + ")"; }
+                case "type" -> { if (positional.size() == 1) return "(" + emitArgAt(positional, argCache, 0) + ").constructor"; }
+                case "hex" -> { if (positional.size() == 1) return signPrefix(emitArgAt(positional, argCache, 0), "0x", 16); }
+                case "oct" -> { if (positional.size() == 1) return signPrefix(emitArgAt(positional, argCache, 0), "0o", 8); }
+                case "bin" -> { if (positional.size() == 1) return signPrefix(emitArgAt(positional, argCache, 0), "0b", 2); }
+                case "repr" -> { if (positional.size() == 1) return "JSON.stringify(" + emitArgAt(positional, argCache, 0) + ")"; }
                 case "round" -> {
-                    if (positional.size() == 1) return "Math.round(" + e0 + ")";
+                    if (positional.size() == 1) return "Math.round(" + emitArgAt(positional, argCache, 0) + ")";
                     if (positional.size() == 2) {
-                        String p1 = emitExpr(positional.get(1));
-                        return "(Math.round(" + e0 + " * Math.pow(10, " + p1 + ")) / Math.pow(10, " + p1 + "))";
+                        String p0 = emitArgAt(positional, argCache, 0);
+                        String p1 = emitArgAt(positional, argCache, 1);
+                        return "(Math.round(" + p0 + " * Math.pow(10, " + p1 + ")) / Math.pow(10, " + p1 + "))";
                     }
                 }
                 case "divmod" -> {
                     if (positional.size() == 2) {
                         // Both elements go through the division-by-zero check, so divmod(1, 0) throws
                         // ZeroDivisionError as Python does
-                        String p1 = emitExpr(positional.get(1));
-                        return "[__nekoFloorDiv(" + e0 + ", " + p1 + "), __nekoMod(" + e0 + ", " + p1 + ")]";
+                        String p0 = emitArgAt(positional, argCache, 0);
+                        String p1 = emitArgAt(positional, argCache, 1);
+                        return "[__nekoFloorDiv(" + p0 + ", " + p1 + "), __nekoMod(" + p0 + ", " + p1 + ")]";
                     }
                 }
-                case "reversed" -> { if (positional.size() == 1) return "[...(" + e0 + ")].reverse()"; }
+                case "reversed" -> { if (positional.size() == 1) return "[...(" + emitArgAt(positional, argCache, 0) + ")].reverse()"; }
                 case "map" -> {
                     if (positional.size() == 2)
-                        return "[...(" + emitExpr(positional.get(1)) + ")].map(" + emitExpr(positional.get(0)) + ")";
+                        return "[...(" + emitArgAt(positional, argCache, 1) + ")].map(" + emitArgAt(positional, argCache, 0) + ")";
                 }
                 case "filter" -> {
                     // The predicate result is tested with Python truthiness, so an empty container is false
@@ -2165,36 +2358,38 @@ public final class PythonEmitter {
                     // __nekoFx, so the arrow parameter does not shadow a variable of the same name in
                     // the predicate expression.
                     if (positional.size() == 2) {
-                        String seq = emitExpr(positional.get(1));
+                        String seq = emitArgAt(positional, argCache, 1);
                         if (positional.get(0) instanceof PythonNode.NoneLit) {
                             return "[...(" + seq + ")].filter((__nekoFx) => __nekoTruthy(__nekoFx))";
                         }
-                        String pred = emitExpr(positional.get(0));
+                        String pred = emitArgAt(positional, argCache, 0);
                         return "[...(" + seq + ")].filter((__nekoFx) => __nekoTruthy(" + pred + "(__nekoFx)))";
                     }
                 }
                 case "zip" -> {
-                    return "((function () { var __its = [" + emitArgs(positional)
+                    return "((function () { var __its = [" + joinArgs(positional, argCache)
                             + "].map(function (x) { return [...x]; }); var __n = __its.length ? Math.min.apply(null, __its.map(function (a) { return a.length; })) : 0; var __r = [];"
                             + " for (var __i = 0; __i < __n; __i++) { var __t = []; for (var __j = 0; __j < __its.length; __j++) __t.push(__its[__j][__i]); __r.push(__t); } return __r; })())";
                 }
                 case "format" -> {
                     if (positional.size() == 2)
-                        return "__nekoFmt(" + e0 + ", " + emitExpr(positional.get(1)) + ", null)";
+                        return "__nekoFmt(" + emitArgAt(positional, argCache, 0) + ", " + emitArgAt(positional, argCache, 1) + ", null)";
                 }
                 case "getattr" -> {
-                    if (positional.size() == 2) return e0 + "[" + emitExpr(positional.get(1)) + "]";
+                    if (positional.size() == 2) return emitArgAt(positional, argCache, 0) + "[" + emitArgAt(positional, argCache, 1) + "]";
                     if (positional.size() == 3) {
-                        String k = emitExpr(positional.get(1)), d = emitExpr(positional.get(2));
-                        return "(" + e0 + "[" + k + "] !== undefined ? " + e0 + "[" + k + "] : " + d + ")";
+                        String o = emitArgAt(positional, argCache, 0);
+                        String k = emitArgAt(positional, argCache, 1);
+                        String d = emitArgAt(positional, argCache, 2);
+                        return "(" + o + "[" + k + "] !== undefined ? " + o + "[" + k + "] : " + d + ")";
                     }
                 }
-                case "hasattr" -> { if (positional.size() == 2) return "(" + e0 + "[" + emitExpr(positional.get(1)) + "] !== undefined)"; }
-                case "setattr" -> { if (positional.size() == 3) return "(" + e0 + "[" + emitExpr(positional.get(1)) + "] = " + emitExpr(positional.get(2)) + ")"; }
-                case "delattr" -> { if (positional.size() == 2) return "(delete " + e0 + "[" + emitExpr(positional.get(1)) + "])"; }
-                case "iter" -> { if (positional.size() == 1) return "(" + e0 + "[Symbol.iterator]())"; }
-                case "next" -> { if (positional.size() == 1) return "(" + e0 + ".next().value)"; }
-                case "frozenset" -> { return positional.isEmpty() ? "new Set()" : "new Set(" + e0 + ")"; }
+                case "hasattr" -> { if (positional.size() == 2) return "(" + emitArgAt(positional, argCache, 0) + "[" + emitArgAt(positional, argCache, 1) + "] !== undefined)"; }
+                case "setattr" -> { if (positional.size() == 3) return "(" + emitArgAt(positional, argCache, 0) + "[" + emitArgAt(positional, argCache, 1) + "] = " + emitArgAt(positional, argCache, 2) + ")"; }
+                case "delattr" -> { if (positional.size() == 2) return "(delete " + emitArgAt(positional, argCache, 0) + "[" + emitArgAt(positional, argCache, 1) + "])"; }
+                case "iter" -> { if (positional.size() == 1) return "(" + emitArgAt(positional, argCache, 0) + "[Symbol.iterator]())"; }
+                case "next" -> { if (positional.size() == 1) return "(" + emitArgAt(positional, argCache, 0) + ".next().value)"; }
+                case "frozenset" -> { return positional.isEmpty() ? "new Set()" : "new Set(" + emitArgAt(positional, argCache, 0) + ")"; }
                 default -> {}
             }
             // Construction of a built-in exception class: ValueError('x') becomes new ValueError("x").
@@ -2202,7 +2397,7 @@ public final class PythonEmitter {
             // except would then catch it as the wrong type. An alias of the class (VE = ValueError) is
             // constructed the same way.
             if (!hasKw && (BUILTIN_EXCEPTIONS.contains(fn.id()) || excClassAliases.contains(fn.id()))) {
-                return "new " + jsName(fn.id()) + "(" + emitArgs(positional) + ")";
+                return "new " + jsName(fn.id()) + "(" + joinArgs(positional, argCache) + ")";
             }
             if (classNames.contains(fn.id())) {
                 if (hasKw) {
@@ -2210,10 +2405,10 @@ public final class PythonEmitter {
                         throw err("python keyword arguments to '" + fn.id()
                                 + "()' require its __init__ to declare **kwargs");
                     }
-                    return "new " + jsName(fn.id()) + "(" + emitArgs(positional)
+                    return "new " + jsName(fn.id()) + "(" + joinArgs(positional, argCache)
                             + (positional.isEmpty() ? "" : ", ") + kwObjectLiteral(kwargs, kwSpreads) + ")";
                 }
-                return "new " + jsName(fn.id()) + "(" + emitArgs(positional) + ")";
+                return "new " + jsName(fn.id()) + "(" + joinArgs(positional, argCache) + ")";
             }
         }
         if (hasKw) {
@@ -2231,10 +2426,31 @@ public final class PythonEmitter {
                 throw err("python keyword arguments require the target to declare **kwargs"
                         + " (or be print/sorted); '" + label + "' does not");
             }
-            return emitExpr(c.func()) + "(" + emitArgs(positional)
+            return emitExpr(c.func()) + "(" + joinArgs(positional, argCache)
                     + (positional.isEmpty() ? "" : ", ") + kwObjectLiteral(kwargs, kwSpreads) + ")";
         }
-        return emitExpr(c.func()) + "(" + emitArgs(positional) + ")";
+        return emitExpr(c.func()) + "(" + joinArgs(positional, argCache) + ")";
+    }
+
+    /// Emits `args.get(index)` at most once, caching the JS string in `cache[index]`.
+    private String emitArgAt(List<PythonNode> args, String[] cache, int index) {
+        String cached = cache[index];
+        if (cached != null) return cached;
+        PythonNode a = args.get(index);
+        String emitted = (a instanceof PythonNode.Starred s) ? "..." + emitExpr(s.value()) : emitExpr(a);
+        cache[index] = emitted;
+        return emitted;
+    }
+
+    /// Joins all arguments in `args`, reusing any slots already emitted into `cache`.
+    private String joinArgs(List<PythonNode> args, String[] cache) {
+        if (args.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < args.size(); i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(emitArgAt(args, cache, i));
+        }
+        return sb.toString();
     }
 
     /** Emits print(args, sep=, end=) as console.log: every argument goes through __nekoPyStr
@@ -2249,9 +2465,13 @@ public final class PythonEmitter {
     private String emitSorted(List<PythonNode> args, Map<String, PythonNode> kwargs) {
         if (args.size() != 1) breakKeyword("sorted", args.size());
         PythonNode keyFn = kwargs.get("key");
-        String cmp = keyFn != null
-                ? "function (a, b) { var ka = (" + emitExpr(keyFn) + ")(a), kb = (" + emitExpr(keyFn) + ")(b); return (ka < kb) ? -1 : (ka > kb) ? 1 : 0; }"
-                : "(a, b) => ((a < b) ? -1 : ((a > b) ? 1 : 0))";
+        String cmp;
+        if (keyFn != null) {
+            String kf = emitExpr(keyFn);
+            cmp = "function (a, b) { var ka = (" + kf + ")(a), kb = (" + kf + ")(b); return (ka < kb) ? -1 : (ka > kb) ? 1 : 0; }";
+        } else {
+            cmp = "(a, b) => ((a < b) ? -1 : ((a > b) ? 1 : 0))";
+        }
         String sorted = "([...(" + emitExpr(args.get(0)) + ")]).sort(" + cmp + ")";
         PythonNode rev = kwargs.get("reverse");
         if (rev == null) return sorted;

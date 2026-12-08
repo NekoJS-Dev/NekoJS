@@ -422,7 +422,6 @@ public final class PythonParser {
     private PythonNode parseSimple() {
         if (peek().isKw("import")) { advance(); return parseImport(); }
         if (peek().isKw("from")) { advance(); return parseImportFrom(); }
-        String kw = peek().text();
         if (peek().isKw("return")) {
             advance();
             if (atNewlineOrEnd() || atOp(";")) return new PythonNode.Return(null);

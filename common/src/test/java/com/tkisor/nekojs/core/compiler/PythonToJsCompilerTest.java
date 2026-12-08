@@ -4,6 +4,7 @@ import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import com.google.gson.JsonParser;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -2413,5 +2414,62 @@ class PythonToJsCompilerTest {
                         return inner()
                 C().outer()
                 """));
+    }
+
+    @Test
+    void deeplyNestedMethodAndFunctionCallsCompileInLinearTime() throws Exception {
+        // 26 nested levels would require >67M emitExpr calls under the old O(2^d) duplicate emission.
+        int depth = 26;
+        StringBuilder nestedReplace = new StringBuilder("\"a\"");
+        for (int i = 0; i < depth; i++) {
+            nestedReplace.insert(0, "x.replace(").append(", \"b\")");
+        }
+        String replaceSrc = "x = \"a\"\n" + nestedReplace;
+        String replaceJs = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> py(replaceSrc));
+        assertTrue(replaceJs.contains("__nekoPyStrReplace"), "nested replace should emit the str replace helper");
+        assertEquals("a", evalString(replaceSrc));
+
+        StringBuilder nestedUnmapped = new StringBuilder("\"ok\"");
+        for (int i = 0; i < depth; i++) {
+            nestedUnmapped.insert(0, "x.wrap(").append(")");
+        }
+        String unmappedSrc = "class Box:\n    def wrap(self, v):\n        return v\nx = Box()\n" + nestedUnmapped;
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> py(unmappedSrc));
+        assertEquals("ok", evalString(unmappedSrc));
+
+        StringBuilder nestedFn = new StringBuilder("42");
+        for (int i = 0; i < depth; i++) {
+            nestedFn.insert(0, "ident(").append(")");
+        }
+        String fnSrc = "def ident(v):\n    return v\n" + nestedFn;
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> py(fnSrc));
+        assertEquals(42, evalInt(fnSrc));
+    }
+
+    @Test
+    void fStringInterpolationErrorRepositionsLineAndColumn() {
+        // Line 3: `s = f"hello {1 +}"` -> f-string content starts at col 7, `{` is at col 13,
+        // `1 +` starts at offset 7 (col 14), and EOF after `+` is at relative col 4 -> authored col 17.
+        String parseSrc = "x = 1\ny = 2\ns = f\"hello {1 +}\"\n";
+        IllegalArgumentException parseErr = assertThrows(IllegalArgumentException.class, () -> py(parseSrc));
+        assertInstanceOf(NekoCompileException.class, parseErr.getCause(),
+                "f-string parse error must preserve NekoCompileException cause: " + parseErr);
+        NekoCompileException parseCause = (NekoCompileException) parseErr.getCause();
+        assertEquals(3, parseCause.line(), "f-string parse error line: " + parseCause.getMessage());
+        assertEquals(17, parseCause.column(), "f-string parse error col: " + parseCause.getMessage());
+        assertTrue(parseCause.getMessage().startsWith("python parse error at line 3, col 17 (in f-string interpolation): "),
+                "f-string parse error message format must stay exact: " + parseCause.getMessage());
+
+        // Lex error inside an f-string interpolation (unexpected '?' at col 16 on line 2).
+        String lexSrc = "x = 1\ns = f\"val {1 + ?}\"\n";
+        IllegalArgumentException lexErr = assertThrows(IllegalArgumentException.class, () -> py(lexSrc));
+        assertInstanceOf(NekoCompileException.class, lexErr.getCause(),
+                "f-string lex error must preserve NekoCompileException cause: " + lexErr);
+        NekoCompileException lexCause = (NekoCompileException) lexErr.getCause();
+        assertEquals(2, lexCause.line(), "f-string lex error line: " + lexCause.getMessage());
+        assertEquals(16, lexCause.column(), "f-string lex error col: " + lexCause.getMessage());
+        assertEquals("python parse error at line 2, col 16 (in f-string interpolation): unexpected character '?'",
+                lexCause.getMessage(),
+                "f-string lex error message format must stay exact");
     }
 }

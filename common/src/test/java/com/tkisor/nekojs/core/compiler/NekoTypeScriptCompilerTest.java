@@ -809,4 +809,131 @@ class NekoTypeScriptCompilerTest {
         assertFalse(out.contains(": number"), "trailing type annotation must be erased: " + out);
         CompilerExecutionAssertions.parse(out);
     }
+
+    @Test
+    void manyClassesWithParameterPropertiesLowerCorrectlyInLinearTime() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("class Base {\n");
+        sb.append("  constructor(public baseId: number) {}\n");
+        sb.append("}\n");
+        int count = 400;
+        for (int i = 0; i < count; i++) {
+            if (i % 2 == 0) {
+                sb.append("class Item").append(i).append(" {\n");
+                sb.append("  helper(): number { return ").append(i).append("; }\n");
+                sb.append("  constructor(public id: number, private readonly label: string) {}\n");
+                sb.append("}\n");
+            } else {
+                sb.append("class Derived").append(i).append(" extends Base {\n");
+                sb.append("  constructor(id: number, public tag: string) {\n");
+                sb.append("    super(id);\n");
+                sb.append("  }\n");
+                sb.append("}\n");
+            }
+        }
+        sb.append("const a = new Item0(10, 'zero');\n");
+        sb.append("const b = new Derived").append(count - 1).append("(99, 'last');\n");
+        sb.append("a.id + ':' + a.label + ':' + b.baseId + ':' + b.tag;\n");
+        String src = sb.toString();
+
+        String out = assertTimeoutPreemptively(Duration.ofSeconds(2),
+                () -> NekoTypeScriptCompiler.eraseTypescript(Path.of("many-classes.ts"), src));
+        CompilerExecutionAssertions.parse(out);
+        assertTrue(out.contains("this.baseId = baseId;"), "base parameter property must be lowered");
+        assertTrue(out.contains("this.id = id; this.label = label;"), "item parameter properties must be lowered");
+        assertTrue(out.contains("; this.tag = tag;"), "derived parameter property must be inserted after super()");
+        try (var eval = CompilerExecutionAssertions.eval(out)) {
+            assertEquals("10:zero:99:last", eval.value().asString());
+        }
+    }
+
+    @Test
+    void erasesGenericsAndLowersConstructorsWithInlineClassInExtendsClause() {
+        String simpleSrc = "class Child<T> extends class {} {}\nnew Child() instanceof Child;";
+        String simpleOut = NekoTypeScriptCompiler.eraseTypescript(Path.of("inline-extends-simple.ts"), simpleSrc);
+        assertFalse(simpleOut.contains("<T>"), "outer generic type parameter must be erased: " + simpleOut);
+        CompilerExecutionAssertions.parse(simpleOut);
+        try (var eval = CompilerExecutionAssertions.eval(simpleOut)) {
+            assertTrue(eval.value().asBoolean(), "Child instance must evaluate cleanly");
+        }
+
+        String nestedSrc = """
+            class Child<T> extends class {
+                constructor(public baseVal: number = 3) {}
+            } {
+                constructor(public childVal: number = 4) { super(); }
+            }
+            const c = new Child<string>();
+            c.baseVal + ':' + c.childVal;
+            """;
+        String nestedOut = NekoTypeScriptCompiler.eraseTypescript(Path.of("inline-extends-nested.ts"), nestedSrc);
+        assertFalse(nestedOut.contains("<T>"), "outer generic type parameter must be erased: " + nestedOut);
+        assertFalse(nestedOut.contains("public"), "both inline and outer parameter property modifiers must be erased: " + nestedOut);
+        assertTrue(nestedOut.contains("this.baseVal = baseVal;"), "inline class parameter property must be lowered: " + nestedOut);
+        assertTrue(nestedOut.contains("; this.childVal = childVal;"), "outer derived class parameter property must be lowered after super(): " + nestedOut);
+        CompilerExecutionAssertions.parse(nestedOut);
+        try (var eval = CompilerExecutionAssertions.eval(nestedOut)) {
+            assertEquals("3:4", eval.value().asString());
+        }
+    }
+
+    @Test
+    void divisionAfterObjectLiteralDoesNotSwallowFollowingClassConstructor() {
+        String src = """
+            const n = +{} / 2; class C { constructor(public x = 7) {} } console.log(new C().x / 1);
+            """;
+        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("obj-literal-div.ts"), src);
+        assertFalse(out.contains("constructor(public"), "constructor parameter modifier after object literal division must be erased: " + out);
+        assertTrue(out.contains("this.x = x;"), "constructor parameter property after object literal division must be lowered: " + out);
+        CompilerExecutionAssertions.parse(out);
+
+        String evalSrc = """
+            let logged = -1;
+            const console = { log(v: number) { logged = v; } };
+            const n = +{} / 2; class C { constructor(public x = 7) {} } console.log(new C().x / 1);
+            const blockThenRegex = (() => {
+                if (true) { const tmp = 1; }
+                return /ok/.test('ok');
+            })();
+            Number.isNaN(n) + ':' + logged + ':' + blockThenRegex;
+            """;
+        String evalOut = NekoTypeScriptCompiler.eraseTypescript(Path.of("obj-literal-div-eval.ts"), evalSrc);
+        CompilerExecutionAssertions.parse(evalOut);
+        try (var eval = CompilerExecutionAssertions.eval(evalOut)) {
+            assertEquals("true:7:true", eval.value().asString());
+        }
+    }
+
+    @Test
+    void regexPunctuationInsideExtendsExpressionDoesNotSuppressConstructorLowering() {
+        String src = """
+            function getBase(re: RegExp) {
+                return class {
+                    matched = re.test('):');
+                };
+            }
+            class C extends getBase(/\\):/) { constructor(public x = 7) { super(); } }
+            const c = new C();
+            c.matched + ':' + c.x;
+            """;
+        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("extends-regex.ts"), src);
+        assertFalse(out.contains("constructor(public"), "parameter property modifier must be erased: " + out);
+        assertTrue(out.contains("; this.x = x;"), "derived constructor parameter property must be lowered after super(): " + out);
+        CompilerExecutionAssertions.parse(out);
+        try (var eval = CompilerExecutionAssertions.eval(out)) {
+            assertEquals("true:7", eval.value().asString());
+        }
+    }
+
+    @Test
+    void trailingDecimalPointOnNumericLiteralDoesNotHideFollowingConstructor() {
+        String src = "class C { value = 1.\n constructor(public x = 7) {} }\nconst c = new C();\nc.value + ':' + c.x + ':' + 1..toString() + ':' + 0x10.toString();";
+        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("trailing-dot-number.ts"), src);
+        assertFalse(out.contains("constructor(public"), "parameter property modifier after trailing decimal literal must be erased: " + out);
+        assertTrue(out.contains("this.x = x;"), "constructor parameter property after trailing decimal literal must be lowered: " + out);
+        CompilerExecutionAssertions.parse(out);
+        try (var eval = CompilerExecutionAssertions.eval(out)) {
+            assertEquals("1:7:1:16", eval.value().asString());
+        }
+    }
 }

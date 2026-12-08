@@ -5,8 +5,6 @@ import com.tkisor.nekojs.core.compiler.python.ast.PythonNode;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Splits an f-string's raw inner text into literal ({@link PythonNode.StrLit}) and interpolation
@@ -18,11 +16,6 @@ import java.util.regex.Pattern;
  * interpolations emit the value directly. {@code {{}}}/{@code {}}} produce literal braces.
  */
 final class FStringParser {
-
-    /** Matches the "python (parse|lex) error at line L, col C: " prefix so the relative coordinates
-     * can be converted. */
-    private static final Pattern ERROR_POSITION =
-            Pattern.compile("^python (?:parse|lex) error at line (\\d+), col (\\d+): ");
 
     private FStringParser() {}
 
@@ -139,13 +132,19 @@ final class FStringParser {
 
     private static IllegalArgumentException reposition(IllegalArgumentException e, int baseLine, int baseCol, int offset) {
         String msg = e.getMessage() == null ? "" : e.getMessage();
-        int relLine = 1, relCol = 1;
+        int relLine = 1;
+        int relCol = 1;
         String rest = msg;
-        Matcher mt = ERROR_POSITION.matcher(msg);
-        if (mt.find()) {
-            relLine = Integer.parseInt(mt.group(1));
-            relCol = Integer.parseInt(mt.group(2));
-            rest = msg.substring(mt.end());
+        if (e instanceof NekoCompileException ce) {
+            if (ce.line() > 0) relLine = ce.line();
+            if (ce.column() > 0) relCol = ce.column();
+            String parsePrefix = "python parse error at line " + relLine + ", col " + relCol + ": ";
+            String lexPrefix = "python lex error at line " + relLine + ", col " + relCol + ": ";
+            if (msg.startsWith(parsePrefix)) {
+                rest = msg.substring(parsePrefix.length());
+            } else if (msg.startsWith(lexPrefix)) {
+                rest = msg.substring(lexPrefix.length());
+            }
         }
         int line = baseLine + relLine - 1;
         int col = relLine == 1 ? baseCol + offset + relCol - 1 : relCol;
