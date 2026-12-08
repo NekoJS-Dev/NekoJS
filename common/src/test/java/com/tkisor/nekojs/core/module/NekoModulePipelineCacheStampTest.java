@@ -19,7 +19,6 @@ import java.nio.file.attribute.FileTime;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Source;
 import java.util.concurrent.CompletableFuture;
@@ -63,8 +62,7 @@ class NekoModulePipelineCacheStampTest {
     void newCache() {
         registry = ScriptCompilerRegistry.createRuntimeRegistry();
         cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(),
-                        registry, SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(registry, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(NekoJSPaths.get().root()),
                 new NekoEsmVirtualModuleRegistry(NekoJSPaths.get().root()), NekoTrustContext.local());
     }

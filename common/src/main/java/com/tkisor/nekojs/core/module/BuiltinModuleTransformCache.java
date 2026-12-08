@@ -1,7 +1,6 @@
 package com.tkisor.nekojs.core.module;
 
-import com.tkisor.nekojs.core.compiler.NekoJavaScriptLanguagePlugin;
-import com.tkisor.nekojs.core.compiler.NekoTypeScriptLanguagePlugin;
+import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -31,9 +30,9 @@ final class BuiltinModuleTransformCache {
 
     NekoPreparedModule prepare(Path file, String source, NekoModulePipeline.LanguageBinding binding,
                                Preparation preparation) throws Exception {
-        // Plugin ids and extensions do not establish purity. Custom frontends must run each time.
-        if (binding.plugin() != NekoJavaScriptLanguagePlugin.INSTANCE
-                && binding.plugin() != NekoTypeScriptLanguagePlugin.INSTANCE) {
+        // Language ids and extensions do not establish purity. Custom frontends must run each time.
+        if (binding.compiler() != NekoBuiltinCompilers.JAVASCRIPT
+                && binding.compiler() != NekoBuiltinCompilers.TYPESCRIPT) {
             return preparation.prepare();
         }
         long observedEpoch;

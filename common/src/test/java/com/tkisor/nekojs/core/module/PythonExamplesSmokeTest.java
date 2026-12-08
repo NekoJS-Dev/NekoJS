@@ -2,7 +2,6 @@ package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -61,7 +60,7 @@ class PythonExamplesSmokeTest {
         compilers.registerLanguage("python", Set.of(".py"), new PythonToJsCompiler());
         SandboxConfig config = SandboxConfig.defaultConfig();
         cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), compilers, config),
+                new NekoModulePipeline(compilers, config),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
         IOAccess ioAccess = IOAccess.newBuilder()

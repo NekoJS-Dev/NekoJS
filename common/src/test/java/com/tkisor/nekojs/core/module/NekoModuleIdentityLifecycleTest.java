@@ -2,9 +2,7 @@ package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
-import com.tkisor.nekojs.core.compiler.NekoTypeScriptLanguagePlugin;
-import com.tkisor.nekojs.core.compiler.NekoJsxLanguagePlugin;
+import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
@@ -75,10 +73,9 @@ class NekoModuleIdentityLifecycleTest {
         paths = pathsFor(gameDir);
         Files.createDirectories(paths.serverScripts().resolve("src"));
         compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.register(NekoTypeScriptLanguagePlugin.INSTANCE);
-        compilers.register(NekoJsxLanguagePlugin.INSTANCE);
-        cache = new NekoModulePipelineCache(new NekoModulePipeline(
-                new NekoCompilationPipeline(), compilers, SandboxConfig.defaultConfig()),
+        compilers.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
+        compilers.register(NekoBuiltinCompilers.JSX_LANGUAGE);
+        cache = new NekoModulePipelineCache(new NekoModulePipeline(compilers, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
         // Production wiring: guest imports resolve virtual ESM modules through NekoJSFileSystem, the same
@@ -400,8 +397,7 @@ class NekoModuleIdentityLifecycleTest {
     @Test
     void separateHostsKeepVirtualSourcesAndSourceMapsPrivate() throws Exception {
         NekoModulePipelineCache otherCache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(),
-                        ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
         try (Context otherContext = Context.newBuilder("js").allowAllAccess(true).build()) {

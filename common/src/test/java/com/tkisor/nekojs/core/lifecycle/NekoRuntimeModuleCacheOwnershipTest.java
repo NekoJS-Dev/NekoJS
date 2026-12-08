@@ -7,7 +7,6 @@ import com.tkisor.nekojs.core.NekoSharedEngine;
 import com.tkisor.nekojs.core.ScriptEventBridge;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
@@ -179,7 +178,7 @@ class NekoRuntimeModuleCacheOwnershipTest {
     private static NekoModulePipelineCache newCache(NekoJSPaths paths, SandboxConfig config,
                                                      ScriptCompilerRegistry compilers) {
         return new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), compilers, config),
+                new NekoModulePipeline(compilers, config),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
     }

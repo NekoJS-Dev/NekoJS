@@ -3,7 +3,6 @@ package com.tkisor.nekojs.core.module;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -40,7 +39,7 @@ class NekoModulePipelineCacheSessionTest {
         NekoJSPaths paths = NekoJSPaths.fromGameDir(gameDir);
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
         NekoModulePipelineCache owner = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), compilers, SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(compilers, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
         Path module = paths.serverScripts().resolve("session-probe.mjs");
@@ -184,7 +183,7 @@ class NekoModulePipelineCacheSessionTest {
                 Map.of("SessionFixture", new ScriptBindingSchema.BindingMembers(Set.of("valid"))),
                 Set.of(), diagnostic -> candidateDiagnostics.incrementAndGet());
         try (var owner = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), compilers, SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(compilers, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()), NekoTrustContext.local());
              var active = owner.openSession(allowed);
              var candidate = owner.openSession(allowed)) {
@@ -225,7 +224,7 @@ class NekoModulePipelineCacheSessionTest {
         NekoJSPaths paths = NekoJSPaths.fromGameDir(gameDir);
         SandboxConfig disabled = new SandboxConfig(false, false, false, false, true, true, false, false);
         try (var owner = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), ScriptCompilerRegistry.createRuntimeRegistry(), disabled),
+                new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(), disabled),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()), NekoTrustContext.local())) {
             var session = owner.openSession();
             Path missing = paths.serverScripts().resolve("not-present.custom");
@@ -279,8 +278,7 @@ class NekoModulePipelineCacheSessionTest {
 
     private static NekoModulePipelineCache newCache(NekoJSPaths paths) {
         return new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(),
-                        ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
     }

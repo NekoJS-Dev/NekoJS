@@ -3,7 +3,6 @@ package com.tkisor.nekojs.core.module;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -97,8 +96,7 @@ class LegacyCjsBridgeCharacterizationTest {
         // With ESM orchestration off, legacy suffixes take the direct CJS branch (compileDetailed → CJS analysis).
         SandboxConfig cjsOnly = new SandboxConfig(false, false, false, false, false, true, false,
                 false);
-        NekoModulePipeline pipeline = new NekoModulePipeline(
-                new NekoCompilationPipeline(), compilers, cjsOnly);
+        NekoModulePipeline pipeline = new NekoModulePipeline(compilers, cjsOnly);
 
         NekoPreparedModule prepared = pipeline.prepare(
                 Path.of("server_scripts/legacy-a.upperjs"), "UPPER SOURCE");
@@ -129,8 +127,7 @@ class LegacyCjsBridgeCharacterizationTest {
         });
         SandboxConfig cjsOnly = new SandboxConfig(false, false, false, false, false, true, false,
                 false);
-        NekoModulePipeline pipeline = new NekoModulePipeline(
-                new NekoCompilationPipeline(), compilers, cjsOnly);
+        NekoModulePipeline pipeline = new NekoModulePipeline(compilers, cjsOnly);
 
         NekoPreparedModule legacy = pipeline.prepare(Path.of("x/a.idemjs"), "module.exports = 1;\n");
         NekoPreparedModule nativeJs = pipeline.prepare(Path.of("x/a.cjs"), "module.exports = 1;\n");
@@ -150,7 +147,7 @@ class LegacyCjsBridgeCharacterizationTest {
             SandboxConfig config = SandboxConfig.defaultConfig();
             ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
             NekoModulePipelineCache cache = new NekoModulePipelineCache(
-                    new NekoModulePipeline(new NekoCompilationPipeline(), compilers, config),
+                    new NekoModulePipeline(compilers, config),
                     new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                     NekoTrustContext.local());
             NekoNodeModuleInstaller.install(context, ScriptType.TEST,
@@ -186,7 +183,7 @@ class LegacyCjsBridgeCharacterizationTest {
             }
         });
         NekoModulePipelineCache cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), compilers, SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(compilers, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
         IOAccess ioAccess = IOAccess.newBuilder()
@@ -252,12 +249,10 @@ class LegacyCjsBridgeCharacterizationTest {
         }
     }
 
-    /** Adds no public parser ModuleSPI: public pipeline signatures only expose the pipeline, the
-    registry, the config and prepared types. */
+    /// Public pipeline signatures only expose registry, config, and pipeline selection types—no
+    /// internal parser or AST types.
     @Test
-    void pipelinePublicSurfaceExposesNoParserSpi() {
-        Set<String> forbiddenFragments = Set.of(
-                "NekoLexer", "NekoParser", "NekoAstLowering", "NekoTokenStream", "NekoSourceAst");
+    void pipelinePublicSurfaceExposesNoInternalParserTypes() {
         for (Constructor<?> ctor : NekoModulePipeline.class.getDeclaredConstructors()) {
             assertPublicSignatureClean(ctor.getParameterTypes());
         }
@@ -273,10 +268,9 @@ class LegacyCjsBridgeCharacterizationTest {
     private static void assertPublicSignatureClean(Class<?>... types) {
         for (Class<?> type : types) {
             String name = type.getName();
-            assertTrue(!name.contains("NekoLexer") && !name.contains("NekoParser")
-                            && !name.contains("NekoAstLowering") && !name.contains("NekoTokenStream")
-                            && !name.contains("NekoSourceAst"),
-                    "管线公开签名不得出现 parser SPI: " + name);
+            assertTrue(!name.contains("NekoEsmParser") && !name.contains("NekoEsmModuleAst")
+                            && !name.contains("CjsStaticAnalyzer"),
+                    "Public pipeline signature must not expose internal parser types: " + name);
         }
     }
 }

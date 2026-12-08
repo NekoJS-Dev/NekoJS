@@ -1,7 +1,6 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
@@ -54,7 +53,7 @@ class ModuleExamplesSmokeTest {
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
         SandboxConfig config = SandboxConfig.defaultConfig();
         cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), compilers, config),
+                new NekoModulePipeline(compilers, config),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
         IOAccess ioAccess = IOAccess.newBuilder()

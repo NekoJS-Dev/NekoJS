@@ -3,11 +3,8 @@ package com.tkisor.nekojs.core.module;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
-import com.tkisor.nekojs.core.compiler.NekoJsxLanguagePlugin;
+import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
-import com.tkisor.nekojs.core.compiler.NekoTsxLanguagePlugin;
-import com.tkisor.nekojs.core.compiler.NekoTypeScriptLanguagePlugin;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
@@ -27,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -54,11 +52,11 @@ class NekoTypeScriptJsxPrepareTest {
         paths = pathsFor(gameDir);
         Files.createDirectories(paths.serverScripts());
         compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.register(NekoTypeScriptLanguagePlugin.INSTANCE);
-        compilers.register(NekoJsxLanguagePlugin.INSTANCE);
-        compilers.register(NekoTsxLanguagePlugin.INSTANCE);
+        compilers.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
+        compilers.register(NekoBuiltinCompilers.JSX_LANGUAGE);
+        compilers.register(NekoBuiltinCompilers.TSX_LANGUAGE);
         cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), compilers, SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(compilers, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
     }
@@ -108,8 +106,7 @@ class NekoTypeScriptJsxPrepareTest {
 
     @Test
     void jsxAndTsxStayDistinctLanguageIdentitiesForTheSameExtensionFamily() throws Exception {
-        NekoModulePipeline pipeline = new NekoModulePipeline(
-                new NekoCompilationPipeline(), compilers, SandboxConfig.defaultConfig());
+        NekoModulePipeline pipeline = new NekoModulePipeline(compilers, SandboxConfig.defaultConfig());
 
         assertEquals("jsx", pipeline.identify(paths.serverScripts().resolve("a.jsx")).languageId());
         assertEquals("tsx", pipeline.identify(paths.serverScripts().resolve("a.tsx")).languageId());
@@ -204,6 +201,54 @@ class NekoTypeScriptJsxPrepareTest {
         assertEquals("jsx-replacement", afterJsxLanguage.languageId());
         assertNotEquals(beforeJsxLanguage.cacheKey(), afterJsxLanguage.cacheKey(),
                 "jsx language identity change must invalidate the prepared entry");
+    }
+
+    @Test
+    void cjsOnlyModeTranspilesTsJsxTsxWithoutInvokingEsmParser() throws Exception {
+        SandboxConfig cjsOnly = new SandboxConfig(false, false, false, false, false, true, false, false);
+        NekoModulePipeline cjsPipeline = new NekoModulePipeline(compilers, cjsOnly);
+
+        String tsSource = "const dep = require('./dep.ts');\nconst count: number = 42;\nmodule.exports = { dep, count };\n";
+        NekoPreparedModule ts = cjsPipeline.prepare(write("prepare/cjs-only.ts", tsSource), tsSource);
+        assertEquals("typescript", ts.languageId());
+        assertEquals(NekoModuleMode.COMMONJS, ts.mode());
+        assertNull(ts.esmAst(), "CJS-only .ts must not parse an ESM AST");
+        assertNotNull(ts.cjsRecord(), "CJS-only .ts must run CJS static analysis");
+        assertTrue(ts.cjsRecord().staticDependencies().contains("./dep.ts"), ts.cjsRecord().toString());
+        assertFalse(ts.code().contains(": number"), ts.code());
+        assertUsableMap(ts, tsSource);
+
+        String jsxSource = "const dep = require('./dep.jsx');\nmodule.exports = <div id=\"cjs\">{dep}</div>;\n";
+        NekoPreparedModule jsx = cjsPipeline.prepare(write("prepare/cjs-only.jsx", jsxSource), jsxSource);
+        assertEquals("jsx", jsx.languageId());
+        assertEquals(NekoModuleMode.COMMONJS, jsx.mode());
+        assertNull(jsx.esmAst(), "CJS-only .jsx must not parse an ESM AST");
+        assertNotNull(jsx.cjsRecord(), "CJS-only .jsx must run CJS static analysis");
+        assertTrue(jsx.cjsRecord().staticDependencies().contains("./dep.jsx"), jsx.cjsRecord().toString());
+        assertTrue(jsx.code().contains("__nekoJsxFactory('div'"), jsx.code());
+        assertUsableMap(jsx, jsxSource);
+
+        String tsxSource = "const dep = require('./dep.tsx');\nconst id: string = 'cjs';\nmodule.exports = <div id={id}>{dep}</div>;\n";
+        NekoPreparedModule tsx = cjsPipeline.prepare(write("prepare/cjs-only.tsx", tsxSource), tsxSource);
+        assertEquals("tsx", tsx.languageId());
+        assertEquals(NekoModuleMode.COMMONJS, tsx.mode());
+        assertNull(tsx.esmAst(), "CJS-only .tsx must not parse an ESM AST");
+        assertNotNull(tsx.cjsRecord(), "CJS-only .tsx must run CJS static analysis");
+        assertTrue(tsx.cjsRecord().staticDependencies().contains("./dep.tsx"), tsx.cjsRecord().toString());
+        assertFalse(tsx.code().contains(": string"), tsx.code());
+        assertTrue(tsx.code().contains("__nekoJsxFactory('div'"), tsx.code());
+        assertUsableMap(tsx, tsxSource);
+
+        // Malformed ESM import syntax that NekoEsmParser rejects must be skipped in CJS-only mode.
+        String esmInvalidTs = "import * from './broken';\nconst v: number = 1;\n";
+        Path esmInvalidFile = write("prepare/cjs-skip-esm.ts", esmInvalidTs);
+        NekoPreparedModule skippedEsm = cjsPipeline.prepare(esmInvalidFile, esmInvalidTs);
+        assertEquals(NekoModuleMode.COMMONJS, skippedEsm.mode());
+        assertNull(skippedEsm.esmAst());
+
+        NekoModulePipeline esmPipeline = new NekoModulePipeline(compilers, SandboxConfig.defaultConfig());
+        assertThrows(Exception.class, () -> esmPipeline.prepare(esmInvalidFile, esmInvalidTs),
+                "ESM mode must invoke NekoEsmParser and reject malformed import syntax");
     }
 
     private static IScriptCompiler prefixingCompiler(String extension, String prefix) {

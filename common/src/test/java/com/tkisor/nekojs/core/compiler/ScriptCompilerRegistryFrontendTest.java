@@ -64,7 +64,7 @@ class ScriptCompilerRegistryFrontendTest {
         assertSame(override, registry.capture(".ts").compiler());
         assertNull(registry.capture(".ts").frontend());
         var builtin = registry.capture(".ts", "nekojs:typescript");
-        assertSame(NekoTypeScriptLanguagePlugin.INSTANCE, builtin.plugin());
+        assertSame(NekoBuiltinCompilers.TYPESCRIPT, builtin.compiler());
         assertEquals(old.frontend(), builtin.frontend());
         assertTrue(builtin.revision() > old.revision());
         var python = registry.capture(".py", "nekojs:python");
@@ -77,7 +77,7 @@ class ScriptCompilerRegistryFrontendTest {
     void nativeFallbackIsSelectableWithoutShadowingStandaloneLegacyCompiler() {
         var registry = ScriptCompilerRegistry.createRuntimeRegistry();
         assertNull(registry.getLanguage(".js"));
-        assertNull(registry.capture(".js").plugin());
+        assertNull(registry.capture(".js").compiler());
         assertEquals("nekojs:javascript", registry.capture(".js").frontend().id());
 
         var oldCompiler = compiler("old");
@@ -86,10 +86,10 @@ class ScriptCompilerRegistryFrontendTest {
         assertSame(oldCompiler, registry.capture(".js").compiler());
         assertNull(registry.capture(".js").frontend());
         var fallback = registry.capture(".js", "nekojs:javascript");
-        assertSame(NekoJavaScriptLanguagePlugin.INSTANCE, fallback.plugin());
+        assertSame(NekoBuiltinCompilers.JAVASCRIPT, fallback.compiler());
         assertEquals(JAVASCRIPT.source(), fallback.frontend().semantics().source());
-        assertSame(NekoJavaScriptLanguagePlugin.INSTANCE, registry.capture(".mjs", "nekojs:javascript").plugin());
-        assertSame(NekoJavaScriptLanguagePlugin.INSTANCE, registry.capture(".cjs", "nekojs:javascript").plugin());
+        assertSame(NekoBuiltinCompilers.JAVASCRIPT, registry.capture(".mjs", "nekojs:javascript").compiler());
+        assertSame(NekoBuiltinCompilers.JAVASCRIPT, registry.capture(".cjs", "nekojs:javascript").compiler());
     }
 
     @Test
@@ -115,8 +115,66 @@ class ScriptCompilerRegistryFrontendTest {
         assertEquals("example:js", registry.capture(".js").frontend().id());
     }
 
+    @Test
+    void standaloneCompilerRegisteredAfterBuiltinsOverridesBothGetCompilerAndCapture() {
+        var registry = ScriptCompilerRegistry.createRuntimeRegistry();
+        new NekoCommonBuiltinPlugin().registerScriptCompilers(registry);
+        var override = extensionCompiler(".ts", "override");
+        registry.register(override);
+        registry.freeze();
+
+        assertSame(override, registry.getCompiler(".ts"));
+        var captured = registry.capture(".ts");
+        assertSame(override, captured.compiler());
+        assertNull(captured.language());
+        assertNull(captured.frontend());
+        assertNull(registry.getLanguage(".ts"));
+        assertSame(NekoBuiltinCompilers.TYPESCRIPT, registry.capture(".ts", "nekojs:typescript").compiler());
+    }
+
+    @Test
+    void replaceLanguageRemovesOnlyMatchingLanguageEntryWithoutRemovingEarlierSingletonRegistration() {
+        var registry = ScriptCompilerRegistry.createRuntimeRegistry();
+        var otherTs = extensionCompiler(".ts", "other-ts");
+        var replacement = extensionCompiler(".other", "replacement");
+        registry.register(NekoBuiltinCompilers.TYPESCRIPT);
+        registry.register(otherTs);
+        new NekoCommonBuiltinPlugin().registerScriptCompilers(registry);
+        registry.replaceLanguage("typescript", Set.of(".other"), replacement);
+        registry.freeze();
+
+        assertSame(otherTs, registry.getCompiler(".ts"));
+        var tsCapture = registry.capture(".ts");
+        assertSame(otherTs, tsCapture.compiler());
+        assertNull(tsCapture.language());
+        assertNull(tsCapture.frontend());
+
+        var otherCapture = registry.capture(".other");
+        assertSame(replacement, otherCapture.compiler());
+        assertEquals("typescript", otherCapture.language().id());
+        assertNull(otherCapture.frontend());
+
+        var builtin = registry.capture(".ts", "nekojs:typescript");
+        assertSame(NekoBuiltinCompilers.TYPESCRIPT, builtin.compiler());
+        assertEquals("nekojs:typescript", builtin.frontend().id());
+    }
+
     private static NekoScriptLanguage language(IScriptCompiler compiler) {
         return new NekoScriptLanguage("javascript", Set.of("JS"), compiler);
+    }
+
+    private static IScriptCompiler extensionCompiler(String supportedExtension, String result) {
+        return new IScriptCompiler() {
+            @Override
+            public boolean canCompile(String extension) {
+                return supportedExtension.equals(extension);
+            }
+
+            @Override
+            public String compile(Path file, String sourceCode) {
+                return result;
+            }
+        };
     }
 
     private static IScriptCompiler compiler(String result) {

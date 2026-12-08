@@ -3,7 +3,6 @@ package com.tkisor.nekojs.core.module;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
@@ -55,7 +54,7 @@ class NekoPythonPrepareTest {
         compilers = ScriptCompilerRegistry.createRuntimeRegistry();
         compilers.registerLanguage("python", Set.of(".py"), new PythonToJsCompiler());
         cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), compilers, SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(compilers, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
     }

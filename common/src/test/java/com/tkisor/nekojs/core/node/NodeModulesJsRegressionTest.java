@@ -2,7 +2,6 @@ package com.tkisor.nekojs.core.node;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -51,7 +50,7 @@ class NodeModulesJsRegressionTest {
             SandboxConfig config = SandboxConfig.defaultConfig();
             ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
             NekoModulePipelineCache cache = new NekoModulePipelineCache(
-                    new NekoModulePipeline(new NekoCompilationPipeline(), compilers, config),
+                    new NekoModulePipeline(compilers, config),
                     new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                     NekoTrustContext.local());
             return NekoNodeModuleInstaller.install(context, ScriptType.TEST,
@@ -96,7 +95,7 @@ class NodeModulesJsRegressionTest {
                 paths.nodeModules(), new ScriptFilePolicy(compilers));
         try (Engine engine = Engine.create();
              NekoModulePipelineCache cache = new NekoModulePipelineCache(
-                     new NekoModulePipeline(new NekoCompilationPipeline(), compilers, config),
+                     new NekoModulePipeline(compilers, config),
                      new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                      NekoTrustContext.local())) {
             try (NekoModulePipelineCache firstSession = cache.openSession();

@@ -1,6 +1,6 @@
 package com.tkisor.nekojs.core.module;
 
-import com.tkisor.nekojs.core.compiler.NekoJavaScriptLanguagePlugin;
+import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import org.junit.jupiter.api.Test;
 
@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class BuiltinModuleTransformCacheTest {
     private static final Path FILE = Path.of("probe.js");
     private static final NekoModulePipeline.LanguageBinding BINDING = new NekoModulePipeline.LanguageBinding(
-            new NekoModuleIdentity("javascript", NekoModuleMode.AUTO), NekoJavaScriptLanguagePlugin.INSTANCE, 1);
+            new NekoModuleIdentity("javascript", NekoModuleMode.AUTO), NekoBuiltinCompilers.JAVASCRIPT_LANGUAGE, 1);
 
     @Test
     void leastRecentlyUsedEntryIsEvictedAtCapacity() throws Exception {
@@ -50,7 +50,7 @@ class BuiltinModuleTransformCacheTest {
                 () -> { throw new Exception("test failure"); }));
         AtomicInteger calls = new AtomicInteger();
         cache.prepare(FILE, "a", BINDING, preparation(calls));
-        cache.prepare(FILE, "a", new NekoModulePipeline.LanguageBinding(BINDING.identity(), BINDING.plugin(), 2),
+        cache.prepare(FILE, "a", new NekoModulePipeline.LanguageBinding(BINDING.identity(), BINDING.language(), 2),
                 preparation(calls));
         assertEquals(2, calls.get());
     }

@@ -3,13 +3,8 @@ package com.tkisor.nekojs.core.module;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
-import com.tkisor.nekojs.core.compiler.NekoTypeScriptLanguagePlugin;
-import com.tkisor.nekojs.core.compiler.NekoJavaScriptLanguagePlugin;
-import com.tkisor.nekojs.core.compiler.NekoLanguagePlugin;
-import com.tkisor.nekojs.core.compiler.NekoLexer;
-import com.tkisor.nekojs.core.compiler.NekoParser;
-import com.tkisor.nekojs.core.compiler.NekoAstLowering;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
@@ -40,7 +35,7 @@ class BuiltinModuleReuseTest {
         TestPlatformInit.ensureInitialized(gameDir);
         paths = NekoJSPaths.fromGameDir(gameDir);
         compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.register(NekoTypeScriptLanguagePlugin.INSTANCE);
+        compilers.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
     }
 
     @Test
@@ -64,20 +59,24 @@ class BuiltinModuleReuseTest {
     }
 
     @Test
-    void customLanguagePluginWithBuiltinIdStillRunsEachGeneration() throws Exception {
+    void customDelegatingCompilerWithBuiltinIdStillRunsEachGeneration() throws Exception {
         AtomicInteger calls = new AtomicInteger();
-        compilers.register(new NekoLanguagePlugin() {
-            @Override public String id() { return "javascript"; }
-            @Override public Set<String> extensions() { return Set.of(".js"); }
-            @Override public NekoLexer lexer() { calls.incrementAndGet(); return NekoJavaScriptLanguagePlugin.INSTANCE.lexer(); }
-            @Override public NekoParser parser() { return NekoJavaScriptLanguagePlugin.INSTANCE.parser(); }
-            @Override public NekoAstLowering lowering() { return NekoJavaScriptLanguagePlugin.INSTANCE.lowering(); }
+        compilers.registerLanguage("javascript", Set.of(".js"), new IScriptCompiler() {
+            @Override public boolean canCompile(String extension) { return ".js".equals(extension); }
+            @Override public String compile(Path file, String source) throws Exception {
+                calls.incrementAndGet();
+                return NekoBuiltinCompilers.JAVASCRIPT.compile(file, source);
+            }
+            @Override public ScriptCompileResult compileDetailed(Path file, String source) throws Exception {
+                calls.incrementAndGet();
+                return NekoBuiltinCompilers.JAVASCRIPT.compileDetailed(file, source);
+            }
         });
         Path file = write("custom-plugin.js", "const value = 1;\n");
         try (NekoModulePipelineCache owner = owner(NekoTrustContext.local())) {
             prepare(owner, file);
             prepare(owner, file);
-            assertEquals(2, calls.get(), "delegating to built-in phases does not make a plugin pure");
+            assertEquals(2, calls.get(), "delegating to built-in compilers does not make a custom frontend pure");
         }
     }
 
@@ -186,7 +185,7 @@ class BuiltinModuleReuseTest {
     }
 
     private NekoModulePipelineCache owner(NekoTrustContext trust) {
-        return new NekoModulePipelineCache(new NekoModulePipeline(new NekoCompilationPipeline(), compilers,
+        return new NekoModulePipelineCache(new NekoModulePipeline(compilers,
                 SandboxConfig.defaultConfig()), new SourceMapRegistry(paths.root()),
                 new NekoEsmVirtualModuleRegistry(paths.root()), trust);
     }

@@ -1,6 +1,5 @@
 package com.tkisor.nekojs.testfixture;
 
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
@@ -18,7 +17,7 @@ public final class NekoModuleTestFixtures {
                                                     ScriptCompilerRegistry compilers,
                                                     SandboxConfig config) {
         return new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), compilers, config),
+                new NekoModulePipeline(compilers, config),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
     }

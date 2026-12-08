@@ -4,7 +4,7 @@ import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Descriptor;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Scope;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Stage;
-import com.tkisor.nekojs.core.compiler.NekoJavaScriptLanguagePlugin;
+import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.EngineConfigException;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -42,7 +42,7 @@ public final class LanguagePipelineSelection {
                 throw new EngineConfigException(path, "Frontend selection failed for " + extension
                         + ": " + failure.getMessage(), failure);
             }
-            if (".json".equals(extension) || (capture.plugin() == null && capture.compiler() == null && capture.frontend() == null)) {
+            if (".json".equals(extension) || (capture.compiler() == null && capture.frontend() == null)) {
                 throw new EngineConfigException(path, "No executable frontend for " + extension
                         + "; available extensions: " + compilers.supportedExtensionsInOrder());
             }
@@ -99,13 +99,21 @@ public final class LanguagePipelineSelection {
     }
 
     private static Checks defaults(ScriptCompilerRegistry.Capture capture, ScriptPreflightCatalog catalog) {
-        var builtin = catalog.find(BuiltinJavaScriptPreflight.ID).stream().toList();
-        boolean nativeJs = capture.plugin() == NekoJavaScriptLanguagePlugin.INSTANCE
-                || capture.plugin() == null && capture.compiler() == null && capture.frontend() != null;
-        if (nativeJs) return new Checks(builtin, List.of());
+        var builtin = catalog.find(BuiltinJavaScriptPreflight.ID).orElse(null);
+        if (builtin == null) return Checks.NONE;
         var frontend = capture.frontend();
-        return new Checks(List.of(), frontend == null || FrontendSemantics.JAVASCRIPT_OUTPUT.equals(frontend.semantics().output())
-                ? builtin : List.of());
+        var semantics = frontend == null ? null : frontend.semantics();
+        boolean nativeJs = capture.compiler() == NekoBuiltinCompilers.JAVASCRIPT
+                || capture.compiler() == null && frontend != null;
+        if (nativeJs) {
+            if (semantics == null || compatible(builtin, Stage.SOURCE, semantics)) {
+                return new Checks(List.of(builtin), List.of());
+            }
+            return compatible(builtin, Stage.OUTPUT, semantics)
+                    ? new Checks(List.of(), List.of(builtin)) : Checks.NONE;
+        }
+        return semantics == null || compatible(builtin, Stage.OUTPUT, semantics)
+                ? new Checks(List.of(), List.of(builtin)) : Checks.NONE;
     }
 
     /** Only validated explicit extensions augment the existing automatic discovery policy. */

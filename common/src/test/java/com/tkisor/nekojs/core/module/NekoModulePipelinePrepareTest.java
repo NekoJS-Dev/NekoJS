@@ -1,9 +1,8 @@
 package com.tkisor.nekojs.core.module;
 
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
-import com.tkisor.nekojs.core.compiler.NekoTypeScriptLanguagePlugin;
+import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
@@ -45,7 +44,7 @@ class NekoModulePipelinePrepareTest {
 
     private static NekoModulePipeline pipeline() {
         ScriptCompilerRegistry registry = ScriptCompilerRegistry.createRuntimeRegistry();
-        return new NekoModulePipeline(new NekoCompilationPipeline(), registry, SandboxConfig.defaultConfig());
+        return new NekoModulePipeline(registry, SandboxConfig.defaultConfig());
     }
 
     @Test
@@ -84,9 +83,8 @@ class NekoModulePipelinePrepareTest {
     @Test
     void compilerBackedTypescriptPublishesItsActualSourceMap() throws Exception {
         ScriptCompilerRegistry registry = ScriptCompilerRegistry.createRuntimeRegistry();
-        registry.register(NekoTypeScriptLanguagePlugin.INSTANCE);
-        NekoModulePipeline pipeline = new NekoModulePipeline(
-                new NekoCompilationPipeline(), registry, SandboxConfig.defaultConfig());
+        registry.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
+        NekoModulePipeline pipeline = new NekoModulePipeline(registry, SandboxConfig.defaultConfig());
 
         NekoPreparedModule prepared = pipeline.prepare(
                 Path.of("server_scripts/prepare-map.ts"), "const value: number = 7;\nmodule.exports = value;\n");
@@ -120,8 +118,7 @@ class NekoModulePipelinePrepareTest {
                 return "module.exports = 1;\nmodule.exports = 2;\nmodule.exports = 3;\n";
             }
         });
-        NekoPreparedModule legacy = new NekoModulePipeline(
-                new NekoCompilationPipeline(), registry, SandboxConfig.defaultConfig()).prepare(
+        NekoPreparedModule legacy = new NekoModulePipeline(registry, SandboxConfig.defaultConfig()).prepare(
                 Path.of("server_scripts/legacy.legacy"), "authored first\nauthored second\n");
         assertUsableMap(legacy, "authored first\nauthored second\n", 2);
     }
@@ -154,8 +151,7 @@ class NekoModulePipelinePrepareTest {
                 return "module.exports = 'captured';\n";
             }
         });
-        NekoModulePipeline pipeline = new NekoModulePipeline(
-                new NekoCompilationPipeline(), registry, SandboxConfig.defaultConfig());
+        NekoModulePipeline pipeline = new NekoModulePipeline(registry, SandboxConfig.defaultConfig());
 
         Exception failure = assertThrows(Exception.class,
                 () -> pipeline.prepare(Path.of("server_scripts/mutable.mutable"), "source"));

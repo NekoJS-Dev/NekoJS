@@ -1,7 +1,6 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
@@ -58,7 +57,7 @@ class ScriptTypeScopedCacheClearTest {
     void newCache() {
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
         cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), compilers, SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(compilers, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(NekoJSPaths.get().root()),
                 new NekoEsmVirtualModuleRegistry(NekoJSPaths.get().root()), NekoTrustContext.local());
     }
@@ -118,7 +117,7 @@ class ScriptTypeScopedCacheClearTest {
 
             ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
             NekoModulePipelineCache providerCache = new NekoModulePipelineCache(
-                    new NekoModulePipeline(new NekoCompilationPipeline(), compilers,
+                    new NekoModulePipeline(compilers,
                             SandboxConfig.defaultConfig()),
                     new SourceMapRegistry(root), new NekoEsmVirtualModuleRegistry(root),
                     NekoTrustContext.local());
@@ -191,7 +190,7 @@ class ScriptTypeScopedCacheClearTest {
             // Runtime-owned semantics: the two owners' cache instances cannot see each other, and clearing one
             // leaves the other untouched.
             NekoModulePipelineCache other = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), ScriptCompilerRegistry.createRuntimeRegistry(),
+                new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(),
                         SandboxConfig.defaultConfig()), new SourceMapRegistry(NekoJSPaths.get().root()),
                 new NekoEsmVirtualModuleRegistry(NekoJSPaths.get().root()), NekoTrustContext.local());
         try {
@@ -303,7 +302,7 @@ class ScriptTypeScopedCacheClearTest {
     @Test
     void runtimeRegistryInstancesCannotReadOrClearEachOthersEntries() {
         NekoModulePipelineCache other = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), ScriptCompilerRegistry.createRuntimeRegistry(),
+                new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(),
                         SandboxConfig.defaultConfig()), new SourceMapRegistry(NekoJSPaths.get().root()),
                 new NekoEsmVirtualModuleRegistry(NekoJSPaths.get().root()), NekoTrustContext.local());
         try {

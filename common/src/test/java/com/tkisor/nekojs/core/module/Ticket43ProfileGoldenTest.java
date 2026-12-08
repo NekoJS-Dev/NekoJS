@@ -4,10 +4,7 @@ import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.ui.InspectorNode;
 import com.tkisor.nekojs.api.ui.InspectorSnapshots;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
-import com.tkisor.nekojs.core.compiler.NekoJsxLanguagePlugin;
-import com.tkisor.nekojs.core.compiler.NekoTsxLanguagePlugin;
-import com.tkisor.nekojs.core.compiler.NekoTypeScriptLanguagePlugin;
+import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -51,11 +48,11 @@ class Ticket43ProfileGoldenTest {
         Files.createDirectories(paths.serverScripts().resolve("src"));
         SandboxConfig sandbox = new SandboxConfig(false, false, false, false, true, true, true, true, SandboxConfig.PACK_SYNC_OFF, false, false);
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.register(NekoTypeScriptLanguagePlugin.INSTANCE);
-        compilers.register(NekoJsxLanguagePlugin.INSTANCE);
-        compilers.register(NekoTsxLanguagePlugin.INSTANCE);
+        compilers.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
+        compilers.register(NekoBuiltinCompilers.JSX_LANGUAGE);
+        compilers.register(NekoBuiltinCompilers.TSX_LANGUAGE);
         NekoModulePipelineCache cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), compilers, sandbox),
+                new NekoModulePipeline(compilers, sandbox),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
         IOAccess io = IOAccess.newBuilder().fileSystem(new NekoJSFileSystem(paths.root(),

@@ -1,6 +1,5 @@
 package com.tkisor.nekojs.core.module;
 
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -44,8 +43,7 @@ class NekoModuleTrustStageTest {
     }
 
     private static NekoModulePipeline pipeline() {
-        return new NekoModulePipeline(new NekoCompilationPipeline(),
-                ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig());
+        return new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig());
     }
 
     @Test

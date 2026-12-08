@@ -1,7 +1,6 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -53,7 +52,7 @@ class NekoModuleErrorStageTest {
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
         SandboxConfig config = SandboxConfig.defaultConfig();
         cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), compilers, config),
+                new NekoModulePipeline(compilers, config),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
         host = new NekoScriptModuleLoaderHost(
@@ -76,8 +75,7 @@ class NekoModuleErrorStageTest {
     void prepareFailureCarriesPrepareStageAndSourceLocation() {
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
         compilers.registerLanguage("python", Set.of(".py"), new PythonToJsCompiler());
-        NekoModulePipeline pipeline = new NekoModulePipeline(
-                new NekoCompilationPipeline(), compilers, SandboxConfig.defaultConfig());
+        NekoModulePipeline pipeline = new NekoModulePipeline(compilers, SandboxConfig.defaultConfig());
 
         // Invalid Python (unexpected token): the transpile error carries the file and the position.
         Exception failure = assertThrows(Exception.class, () -> pipeline.prepare(

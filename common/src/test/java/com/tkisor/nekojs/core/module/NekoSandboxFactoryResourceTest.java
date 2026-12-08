@@ -5,7 +5,6 @@ import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.NekoCoreContext;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
 import com.tkisor.nekojs.core.NekoSharedEngine;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -37,7 +36,7 @@ class NekoSandboxFactoryResourceTest {
         SourceMapRegistry sourceMaps = new SourceMapRegistry(paths.root());
         NekoEsmVirtualModuleRegistry virtualModules = new NekoEsmVirtualModuleRegistry(paths.root());
         NekoModulePipelineCache owner = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), compilers, config),
+                new NekoModulePipeline(compilers, config),
                 sourceMaps, virtualModules, NekoTrustContext.local());
         NekoModulePipelineCache session = owner.openSession();
         DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);

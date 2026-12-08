@@ -3,7 +3,6 @@ package com.tkisor.nekojs.core.error;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.data.ScriptId;
 import com.tkisor.nekojs.core.config.SandboxConfig;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.module.NekoModulePipeline;
@@ -137,8 +136,7 @@ class ScriptDiagnosticGenerationTest {
 
     private static NekoModulePipelineCache newCache(NekoJSPaths paths) {
         return new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(),
-                        ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
     }

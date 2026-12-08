@@ -18,7 +18,6 @@ import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.module.NekoTrustApprovedSource;
 import com.tkisor.nekojs.core.module.NekoRuntimeTrustContext;
 import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.pack.ScriptPack;
 import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
@@ -460,8 +459,7 @@ class PackSyncClientTest {
                 .resolve(SyncedPack.encodeSyncId("packs:runtime"))
                 .resolve("client_scripts/hud.js");
         NekoModulePipelineCache cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(),
-                        ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(NekoJSPaths.get().root()),
                 new NekoEsmVirtualModuleRegistry(NekoJSPaths.get().root()),
                 runtimeTrust);
@@ -516,8 +514,7 @@ class PackSyncClientTest {
                 "retained stale cache directories must not become active packs");
 
         NekoModulePipelineCache cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(),
-                        ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(NekoJSPaths.get().root()),
                 new NekoEsmVirtualModuleRegistry(NekoJSPaths.get().root()),
                 runtimeTrust);
@@ -564,8 +561,7 @@ class PackSyncClientTest {
         Path secondFile = ServerPackCache.bucketDir(PackSyncTrustStore.bucketFor(secondAddress))
                 .resolve(SyncedPack.encodeSyncId(second.syncId())).resolve("client_scripts/second.js");
         NekoModulePipelineCache cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(),
-                        ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(NekoJSPaths.get().root()),
                 new NekoEsmVirtualModuleRegistry(NekoJSPaths.get().root()),
                 runtimeTrust);
@@ -779,7 +775,7 @@ class PackSyncClientTest {
         SandboxConfig config = SandboxConfig.defaultConfig();
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
         NekoModulePipelineCache cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), compilers, config),
+                new NekoModulePipeline(compilers, config),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()), trustContext);
         IPluginRuntime plugins = (IPluginRuntime) Proxy.newProxyInstance(
                 PackSyncClientTest.class.getClassLoader(), new Class<?>[]{IPluginRuntime.class},

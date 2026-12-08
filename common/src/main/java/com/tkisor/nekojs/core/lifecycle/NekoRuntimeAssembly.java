@@ -8,7 +8,6 @@ import com.tkisor.nekojs.core.NekoCoreContext;
 import com.tkisor.nekojs.core.NekoSharedEngine;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
 import com.tkisor.nekojs.core.ScriptEventBridge;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
@@ -144,7 +143,7 @@ public final class NekoRuntimeAssembly {
         // execution environment and the root. The root owns the module cache and session lifetime
         // and clears everything on close; there is no static state.
         NekoModulePipelineCache modulePreparationCache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), compilers, sandboxConfig, pipelines),
+                new NekoModulePipeline(compilers, sandboxConfig, pipelines),
                 sourceMaps, virtualModules, trustContext);
         NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, NekoJSPaths.get(), compilers, pluginRuntime, modulePreparationCache);
         NekoRuntimeRoot root = new NekoRuntimeRoot(

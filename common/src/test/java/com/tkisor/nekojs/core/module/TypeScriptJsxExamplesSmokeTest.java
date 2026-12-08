@@ -2,10 +2,7 @@ package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
-import com.tkisor.nekojs.core.compiler.NekoJsxLanguagePlugin;
-import com.tkisor.nekojs.core.compiler.NekoTsxLanguagePlugin;
-import com.tkisor.nekojs.core.compiler.NekoTypeScriptLanguagePlugin;
+import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -57,12 +54,12 @@ class TypeScriptJsxExamplesSmokeTest {
         paths = pathsFor(gameDir);
         Files.createDirectories(paths.serverScripts().resolve("examples"));
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.register(NekoTypeScriptLanguagePlugin.INSTANCE);
-        compilers.register(NekoJsxLanguagePlugin.INSTANCE);
-        compilers.register(NekoTsxLanguagePlugin.INSTANCE);
+        compilers.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
+        compilers.register(NekoBuiltinCompilers.JSX_LANGUAGE);
+        compilers.register(NekoBuiltinCompilers.TSX_LANGUAGE);
         SandboxConfig config = SandboxConfig.defaultConfig();
         cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(new NekoCompilationPipeline(), compilers, config),
+                new NekoModulePipeline(compilers, config),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
         IOAccess ioAccess = IOAccess.newBuilder()

@@ -51,7 +51,8 @@ class ModulePipelineIsolationTest {
     /** Preparation classes: no Context, no HostAccess, no platform import, including fields that hold
     an injected instance. */
     private static final List<String> PREPARATION_FILES = List.of(
-            "core/compiler/NekoCompilationPipeline.java",
+            "core/compiler/NekoBuiltinCompilers.java",
+            "core/compiler/NekoScriptLanguage.java",
             "core/compiler/NekoSourceMapBuilder.java",
             "core/module/NekoPreparedModule.java",
             "core/module/NekoModulePipeline.java",
@@ -59,7 +60,6 @@ class ModulePipelineIsolationTest {
             "core/module/BindingSchemaStore.java",
             "core/module/NekoTrustApprovedSource.java",
             "core/module/NekoModuleError.java",
-            "core/compiler/NekoLegacyLanguagePlugin.java",
             "api/event/ScriptBindingSchema.java");
 
     /** Resolution/cache classes: same rule as preparation. The host and ESM lifecycle belong to the
@@ -138,14 +138,14 @@ class ModulePipelineIsolationTest {
         Class<?> contextType = Class.forName("graal.graalvm.polyglot.Context");
         Class<?> hostAccessType = Class.forName("graal.graalvm.polyglot.HostAccess");
         List<String> pureClasses = List.of(
-                "com.tkisor.nekojs.core.compiler.NekoCompilationPipeline",
+                "com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers",
+                "com.tkisor.nekojs.core.compiler.NekoScriptLanguage",
                 "com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder",
                 "com.tkisor.nekojs.core.module.NekoPreparedModule",
                 "com.tkisor.nekojs.core.module.NekoModulePipeline",
                 "com.tkisor.nekojs.core.module.NekoModulePipelineCache",
                 "com.tkisor.nekojs.core.module.NekoTrustApprovedSource",
                 "com.tkisor.nekojs.core.module.NekoModuleError",
-                "com.tkisor.nekojs.core.compiler.NekoLegacyLanguagePlugin",
                 "com.tkisor.nekojs.core.module.NekoModuleResolver",
                 "com.tkisor.nekojs.core.module.NekoModuleDependencyGraph",
                 "com.tkisor.nekojs.core.module.ModuleReloadCoordinator",

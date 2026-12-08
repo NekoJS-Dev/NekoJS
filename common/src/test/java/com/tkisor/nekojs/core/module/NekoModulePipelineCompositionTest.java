@@ -6,7 +6,6 @@ import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Stage;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
-import com.tkisor.nekojs.core.compiler.NekoCompilationPipeline;
 import com.tkisor.nekojs.core.compiler.NekoScriptLanguage;
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
@@ -178,7 +177,7 @@ class NekoModulePipelineCompositionTest {
         Files.writeString(paths.engineConfig(), text);
         var config = new SandboxConfigLoader().load(paths.engineConfig());
         var effective = LanguagePipelineSelection.resolve(paths.engineConfig(), config, compilers, catalog);
-        return new NekoModulePipelineCache(new NekoModulePipeline(new NekoCompilationPipeline(), compilers, config, effective),
+        return new NekoModulePipelineCache(new NekoModulePipeline(compilers, config, effective),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()), NekoTrustContext.local());
     }
 

@@ -6,7 +6,7 @@ import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.core.compiler.NekoCompileException;
-import com.tkisor.nekojs.core.compiler.NekoTypeScriptLanguagePlugin;
+import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -67,7 +67,7 @@ class ScriptExecutorPreflightTest {
         paths = NekoJSPaths.fromGameDir(GAME_DIR);
         Files.createDirectories(paths.serverScripts());
         compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.register(NekoTypeScriptLanguagePlugin.INSTANCE);
+        compilers.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
         compilers.registerLanguage("python", Set.of(".py"), new PythonToJsCompiler());
         tracker = new DefaultErrorTracker(paths, config);
         cache = NekoModuleTestFixtures.newCache(paths, compilers, config);
