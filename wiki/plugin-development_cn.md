@@ -152,7 +152,7 @@ priority 相同时，按插件类的完整类名排序。这个顺序是稳定�
 | 钩子 | 作用 |
 |---|---|
 | `registerScriptCompilers(ScriptCompilerRegistrar)` | 注册新的脚本语言或文件扩展名 |
-| `registerScriptProperty(ScriptPropertyRegistry)` | 注册新的脚本属性（`// key: value`），见 [脚本属性](script-properties_cn) |
+| `registerScriptProperties(ScriptPropertyRegistry)` | 注册新的脚本属性（`// key: value`），见 [脚本属性](script-properties_cn) |
 | `registerProbeBackends(ProbeBackendRegistry)` | 注册新的补全声明生成器，见 [Probe 类型生成](probe-type-generation_cn) |
 | `modifyWorkspaceConfig(JSConfigModel, String)` | 在写出各脚本目录缺失的 `jsconfig.json` 前修改它（已有文件保留不覆盖） |
 

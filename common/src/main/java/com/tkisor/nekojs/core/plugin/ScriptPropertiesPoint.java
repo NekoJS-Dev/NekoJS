@@ -23,9 +23,9 @@ public final class ScriptPropertiesPoint {
      * same result as overriding the matching NekoJSPlugin hook directly. */
     public interface Contributor extends NekoJSPlugin {
 
-        /** Registers a script property, one of the file header properties such as {@code AFTER},
-         * {@code MODLOADED}, {@code DISABLE} and {@code PRIORITY}. */
-        default void registerScriptProperty(ScriptPropertyRegistry registry) {
+        /// Registers script properties, such as file header properties like `AFTER`, `MODLOADED`,
+        /// `DISABLE`, and `PRIORITY`.
+        default void registerScriptProperties(ScriptPropertyRegistry registry) {
         }
     }
 
@@ -34,7 +34,7 @@ public final class ScriptPropertiesPoint {
             ScriptPropertyRegistry scriptProperties) {
         return NekoExtensionPoint.builder(ID)
                 .initializer(context -> scriptProperties)
-                .collector(NekoJSPlugin::registerScriptProperty)
+                .collector(NekoJSPlugin::registerScriptProperties)
                 .finisher(registry -> {
                     if (registry instanceof ScriptPropertyRegistry.Impl impl) {
                         impl.freeze();

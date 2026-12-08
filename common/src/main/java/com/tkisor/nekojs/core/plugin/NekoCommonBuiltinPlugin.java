@@ -78,7 +78,7 @@ public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, com.tkisor.n
     }
 
     @Override
-    public void registerScriptProperty(ScriptPropertyRegistry registry) {
+    public void registerScriptProperties(ScriptPropertyRegistry registry) {
         registry.register(ScriptProperty.AFTER);
         registry.register(ScriptProperty.MODLOADED);
         registry.register(ScriptProperty.DISABLE);

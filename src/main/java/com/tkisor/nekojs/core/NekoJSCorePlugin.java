@@ -48,7 +48,6 @@ import com.tkisor.nekojs.bindings.static_access.UUIDJS;
 import com.tkisor.nekojs.bindings.static_access.UtilsJS;
 import com.tkisor.nekojs.js.type_adapter.*;
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.script.prop.ScriptProperty;
 //? if >=26 {
 import com.tkisor.nekojs.wrapper.AssetGeneratorJS;
 //?}

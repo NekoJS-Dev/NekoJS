@@ -152,7 +152,7 @@ Recipe schema priority, highest first: `event.registerSchema` in scripts > data-
 | Hook | Purpose |
 |---|---|
 | `registerScriptCompilers(ScriptCompilerRegistrar)` | Register a new script language or file extension |
-| `registerScriptProperty(ScriptPropertyRegistry)` | Register a new script property (`// key: value`); see [Script properties](script-properties_us) |
+| `registerScriptProperties(ScriptPropertyRegistry)` | Register a new script property (`// key: value`); see [Script properties](script-properties_us) |
 | `registerProbeBackends(ProbeBackendRegistry)` | Register a new declaration generator; see [Probe type generation](probe-type-generation_us) |
 | `modifyWorkspaceConfig(JSConfigModel, String)` | Edit each script folder's `jsconfig.json` before writing when the file is missing (existing files are preserved) |
 

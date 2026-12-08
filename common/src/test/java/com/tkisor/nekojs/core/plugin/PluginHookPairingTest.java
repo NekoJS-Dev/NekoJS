@@ -79,7 +79,7 @@ class PluginHookPairingTest {
             new Channel(NodeModulesPoint.ID, "registerNodeModules", "NodeModulesPoint", List.of(NodeModuleRegister.class.getName())),
             new Channel(ScriptCompilersPoint.ID, "registerScriptCompilers", "ScriptCompilersPoint", List.of(ScriptCompilerRegistrar.class.getName())),
             new Channel(ScriptPreflightsPoint.ID, "registerScriptPreflights", "ScriptPreflightsPoint", List.of(ScriptPreflightRegistry.class.getName())),
-            new Channel(ScriptPropertiesPoint.ID, "registerScriptProperty", "ScriptPropertiesPoint", List.of(ScriptPropertyRegistry.class.getName())),
+            new Channel(ScriptPropertiesPoint.ID, "registerScriptProperties", "ScriptPropertiesPoint", List.of(ScriptPropertyRegistry.class.getName())),
             new Channel(RecipeNamespacesPoint.ID, "registerRecipeNamespaces", "RecipeNamespacesPoint", List.of(RecipeNamespaceRegister.class.getName())),
             new Channel(RecipeSchemasPoint.ID, "registerRecipeSchemas", "RecipeSchemasPoint", List.of(RecipeSchemaRegister.class.getName())),
             new Channel(RecipeLifecyclePoint.ID, "registerRecipeLifecycleHooks", "RecipeLifecyclePoint", List.of(RecipeLifecycleRegister.class.getName())),

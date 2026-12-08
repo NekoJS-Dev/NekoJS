@@ -21,17 +21,13 @@ import com.tkisor.nekojs.wrapper.LangGeneratorJS;
 
 import java.util.Set;
 
-/// NekoJS plugin interface -- the sole entry point for authors (dual-form model, ADR-0010).
+/// Entry point for NekoJS plugins.
 ///
-/// The source of truth for each built-in channel is a self-contained
-/// [com.tkisor.nekojs.api.plugin.NekoExtensionPoint] (`XxxPoint`: `initializer` / `collector` /
-/// `finisher` / `dependsOn` are all defined within the point file). Custom extension points can be
-/// registered by implementing [com.tkisor.nekojs.api.plugin.NekoExtensionProvider]. Methods in
-/// this interface are facade projections of the built-in points -- overriding base interface hooks
-/// (recommended, simplest) and implementing `XxxPoint.Contributor` (explicit form) are collected
-/// by the same point with equivalent effects. Pairing invariants are enforced by
-/// `PluginHookPairingTest`: methods added to this interface must be paired with a Point or
-/// included in the exemption list, preventing interface bloat without a source of truth.
+/// Override the built-in registration and callback hooks on this interface to extend NekoJS.
+/// Each built-in `register*` hook is backed by a built-in
+/// [com.tkisor.nekojs.api.plugin.NekoExtensionPoint] collected during bootstrap. To define custom
+/// extension points for downstream plugins, also implement
+/// [com.tkisor.nekojs.api.plugin.NekoExtensionProvider].
 ///
 /// Plugin discovery is loader-specific: NeoForge discovers `@RegisterNekoJSPlugin` classes via
 /// FML annotation scanning, whereas Fabric loads its built-in plugin list and discovers
@@ -42,13 +38,18 @@ import java.util.Set;
 /// class FQN and then owner ID (both lexicographically); prefer explicit replace/override APIs
 /// (e.g. [ScriptCompilerRegistrar#replaceLanguage]) rather than relying on tie-break order.
 ///
-/// Hooks are divided into two categories:
-/// - **Registration side (collection-based):** contributions are collected into the corresponding
-///   channel accumulator during bootstrap; same-name conflicts are resolved by that channel's
+/// Hooks are divided into three categories:
+/// - **Collection-based registration hooks (`register*`):** collected into the corresponding
+///   extension point accumulator during bootstrap; conflicts are resolved by that channel's
 ///   accumulator rules (e.g., event groups merge disjoint event names and reject duplicate events).
-/// - **Callback side (direct-call):** triggered directly by the platform when an event occurs
-///   (not a collection-based extension point); overrides take effect immediately without
-///   registration.
+/// - **Convenience lifecycle callbacks:** [#init], [#initStartup], [#afterInit],
+///   [#beforeScriptsLoaded], [#afterScriptsLoaded], [#beforeRecipeLoading], and [#afterRecipes]
+///   are automatically collected by the `nekojs:lifecycle` and `nekojs:recipe_lifecycle` extension
+///   points during bootstrap; overriding them takes effect without calling the corresponding
+///   `register*LifecycleHooks` method.
+/// - **Platform direct callbacks:** `attach*Data`, `generate*` (with [#generatedLangs]), and
+///   [#modifyWorkspaceConfig] are invoked directly by the platform when the corresponding event
+///   occurs (not collected through an extension point); overrides take effect immediately.
 ///
 /// Relationship with script-side capabilities (can be used together; plugin priority may be higher
 /// or lower depending on the extension point):
@@ -94,20 +95,20 @@ public interface NekoJSPlugin {
     default void registerAdapters(JSTypeAdapterRegistry registry) {
     }
 
-    // ---- Script Languages and File Attributes ----
+    // ---- Script Languages and File Properties ----
 
     /// Registers script compilers (language frontends). Compilers are invoked during script
     /// loading and hot-reloading.
-    default void registerScriptCompilers(ScriptCompilerRegistrar registry) {
+    default void registerScriptCompilers(ScriptCompilerRegistrar registrar) {
     }
 
     /// Collects preflight providers independently of the language frontend.
     default void registerScriptPreflights(ScriptPreflightRegistry registry) {
     }
 
-    /// Registers script attributes (e.g., `AFTER`, `MODLOADED`, `DISABLE`, `PRIORITY` file header
-    /// attributes).
-    default void registerScriptProperty(ScriptPropertyRegistry registry) {
+    /// Registers script properties (e.g., `AFTER`, `MODLOADED`, `DISABLE`, `PRIORITY` file header
+    /// properties).
+    default void registerScriptProperties(ScriptPropertyRegistry registry) {
     }
 
     // ---- Type Declarations and Documentation (probe / completion) ----
@@ -152,7 +153,7 @@ public interface NekoJSPlugin {
     }
 
     /// Registers (or overrides) recipe type schema definitions -- field and constructor descriptions
-    /// for `event.recipes.<ns>.<type>(...)`. Priority (latter overrides former): script-side
+    /// for `event.recipes.<ns>.<type>(...)`. Priority (highest to lowest): script-side
     /// `event.registerSchema` > data-driven > this method (plugin) > platform auto-scanning.
     /// Useful for fixing field misidentifications during auto-scanning or providing precise schemas
     /// for types that cannot be auto-scanned.
@@ -162,9 +163,9 @@ public interface NekoJSPlugin {
     /// Registers additional recipe lifecycle hooks.
     ///
     /// The convenience callbacks [#beforeRecipeLoading] and [#afterRecipes] are always collected
-    /// automatically by `RecipeLifecyclePoint` before this hook runs, so overriding this method
-    /// without calling `super` does not disconnect them (and calling `super` does not register them
-    /// twice).
+    /// automatically by the `nekojs:recipe_lifecycle` extension point before this hook runs, so
+    /// overriding this method without calling `super` does not disconnect them (and calling `super`
+    /// does not register them twice).
     default void registerRecipeLifecycleHooks(RecipeLifecycleRegister registry) {
     }
 
@@ -173,14 +174,15 @@ public interface NekoJSPlugin {
     /// Registers additional plugin lifecycle hooks.
     ///
     /// The convenience callbacks [#init], [#initStartup], [#afterInit], [#beforeScriptsLoaded],
-    /// and [#afterScriptsLoaded] are always collected automatically by `LifecyclePoint` before
-    /// this hook runs, so overriding this method without calling `super` does not disconnect them
-    /// (and calling `super` does not register them twice).
+    /// and [#afterScriptsLoaded] are always collected automatically by the `nekojs:lifecycle`
+    /// extension point before this hook runs, so overriding this method without calling `super` does
+    /// not disconnect them (and calling `super` does not register them twice).
     default void registerLifecycleHooks(PluginLifecycleRegister registry) {
     }
 
     // =====================================================================================
-    // Callback side (direct-call hooks) -- triggered by the platform when an event occurs, override to take effect immediately, no registration required
+    // Convenience lifecycle callbacks -- automatically collected by `nekojs:lifecycle` and
+    // `nekojs:recipe_lifecycle` during bootstrap; override to take effect without manual registration.
     // =====================================================================================
 
     /// Triggered earliest: after plugin runtime bootstrap, before startup script loading.
@@ -212,6 +214,11 @@ public interface NekoJSPlugin {
     /// Triggered after all recipe registration completes.
     default void afterRecipes(RecipeLifecycleContext context) {
     }
+
+    // =====================================================================================
+    // Platform direct callbacks -- invoked directly by the platform when an event occurs;
+    // override to take effect immediately, no extension point registration required.
+    // =====================================================================================
 
     /// Mounts custom memory data to `MinecraftServer`. Triggered lazily by the platform on the
     /// first access to `server.data`. Purely in-memory, not persisted; use `pdata` for
