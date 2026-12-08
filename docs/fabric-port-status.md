@@ -1,8 +1,7 @@
 # Fabric 移植状态与缺口台账（26.1.2-fabric / 26.2.0-fabric）
 
-> 状态：living document——本文档是 fabric 移植的缺口台账与批次记录。
-> 勘察事实源：2026-09-01/02 两轮只读勘察（笔记存 `D:\mcmodDemo\NekoJS\.agent-notes\fabric-port-audit\`，
-> 含事件矩阵 90+ 总线逐条对照、AW↔AT 对照表、TODO(fabric) 63 处全归类）。
+> 状态：历史批次台账（当前未关闭的跨端缺口统一在 [.arch/open_items.md](../.arch/open_items.md) 维护）。
+> 早期勘察基线：2026-09-01/02 事件矩阵 90+ 总线对照、AW↔AT 对照表与 `TODO(fabric)` 归类。
 
 ## 目录包资源桥（2026-10-19，实现待集中验收）
 
@@ -298,29 +297,13 @@
     不进入任何发布任务。Fabric 测试任务已禁止空测试集。CI 使用版本库中的 Fabric server
     smoke fixture，启动后要求 startup/server-started markers，并拒绝常见 Mixin/启动失败。
 
-## P1 剩余（功能面）
+## P1 / P2 早期清单收口说明
 
-- BlockEvents：fluidPlaced 的 LavaFluid.randomTick 火焰蔓延两处（NF 有、fabric 无，
-  无脚本价值）。placed/entityPlaced/fluidPlaced/randomTick/blockEntityTick/portalSpawn/
-  neighborNotify/farmlandTrample/modification 已在第 13-15 批完成；entityMultiPlaced
-  双平台死事件（NF 零调用点）。
-- PlayerEvents / ServerEvents（lootTableLoad/datapackSync/tagsUpdated）/ Item·Block
-  modification：全部完成（第 13-15 批）。
-- LevelEvents：saved/爆炸系已在第 13 批完成（Explosion radius 修饰 AW 未做）。
-- ItemEvents：mixin 面已在第 13 批完成；剩 category/food 配方面（其余 P2）。
-- FluidBuilder（需 fabric 流体重设计）。
-- common-api-processor 的 fabric 平台支持（processor 端先扩平台模型，见上）。
+> 当前实时未闭环项已迁至 [.arch/open_items.md](../.arch/open_items.md)（`OI-01`、`OI-07`）。下方仅保留本台账截止时的真实未移植项（此前第 13–16 批已完成的 `lootTableLoad`、`datapackSync`、`tagsUpdated`、`Item/Block MODIFICATION`、`ItemStackExtension + MixinItemStack` 及已作废的 `Explosion radius` AW 已从待办移除）：
 
-## P2（大块移植，按需排期）
-
-配方面余量（ItemModification/BlockModification 重放、tagsUpdated/lootTableLoad/
-datapackSync、generateData）；ItemStackExtension+MixinItemStack 链（ItemStack 脚本扩展面）；
-BlockStateExtension（hasTag）；TagLoaderMixin（ServerEvents.tags）；后处理三件套
-（ShaderManagerMixin/PostEffectManager）；VillagerTrades（fabric 无 RegisterVillagerTradesEvent
-等价，需 mixin 或重写）；JEI；BlockModelGenerator（fabric 无 datagen 事件，需自建管线）。
-
-内置脚本编辑器同步 8 包 + 工作区 GUI 不再列为 Fabric P2 缺口或待移植项（已按产品决定移除）。外部
-WorkspaceGenerator/Probe/类型映射保留；Fabric 错误继续使用现有聊天文本降级，不因此承诺新面板。
+- **P1 遗留**：`FluidBuilder`（需按 Fabric 流体模型重设计）；`ItemEvents` 的 category/food 配方面；`common-api-processor` 的 Fabric 平台模型扩展。
+- **P2 待排期**：`BlockStateExtension`（`hasTag`）；`TagLoaderMixin`（`ServerEvents.tags`）；后处理管线（`ShaderManagerMixin` / `PostEffectManager`）；`VillagerTrades`；JEI 集成；`BlockModelGenerator`；客户端 `ClientUI` JSX 宿主与注册式 `ClientEvents.hudRender` / `worldRender`。
+- **已按产品决定移除**：内置脚本编辑器同步包与工作区 GUI（外部 `WorkspaceGenerator` / Probe / 类型映射保留；Fabric 错误继续走聊天文本降级）。
 
 ## Issue #4 增量
 

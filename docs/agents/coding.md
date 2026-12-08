@@ -35,6 +35,15 @@ Keep these invariants when touching engine lifecycle, reload, threading, or pers
 - **User-file safety**: on error, preserve existing user files (configs, saves, pdata, packs, workspace files) instead of overwriting them or silently falling back to empty defaults. Persistent migrations must back up first and replace atomically.
 - **Shared state**: [GlobalStateStores](../../common/src/main/java/com/tkisor/nekojs/core/state/GlobalStateStores.java) tracks top-level keys only for `global` and `shared` during reload—nested object mutations, world/file side effects, and cross-process sync are neither rolled back nor synchronized.
 
+## Accessing Minecraft and loader internals
+
+Follow this order before reaching into non-public classes or members:
+
+1. **Public API first**: check for an existing vanilla, NeoForge, or Fabric API (or shared compat facade) that already exposes the behavior cleanly.
+2. **Prefer Mixin**: when no suitable public API exists, use Mixin (`@Inject`, `@Accessor`, `@Invoker`) instead of reflection so target mismatches fail fast at load/compile time (register in the matching `nekojs*.mixins.json` configs).
+3. **Access Transformer for visibility gaps**: if NeoForge has stricter member/constructor visibility than Fabric, widen it in [accesstransformer.cfg](../../src/main/resources/META-INF/accesstransformer.cfg) (and mirror in [nekojs-fabric.accesswidener](../../src/fabric/resources/nekojs-fabric.accesswidener) when Fabric is the stricter side).
+4. **Avoid reflection**: do not use `java.lang.reflect` or `MethodHandles` for game/loader internals unless public APIs, Mixins, and AT/AW genuinely cannot express the access (e.g. dynamic user-class inspection in Probe/interop).
+
 ## Adding a plugin collection point
 
 Keep direct callback hooks separate from collection points. Adding a collection point requires updating four places together:

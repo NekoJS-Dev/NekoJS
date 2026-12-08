@@ -1,6 +1,6 @@
 // NekoJS —— 多 MC 版本 × 多加载器单仓。
 //
-// 版本图（stonecutter 0.9.7）：四个节点共用一棵源码树 src/，版本差异由守卫与
+// 版本图（stonecutter 0.9.7）：五个节点共用一棵源码树 src/，版本差异由守卫与
 // replacements 表达，加载器差异由 `//? if neoforge` / `//? if fabric` 守卫表达。
 //   1.21.1 / 26.1.2 / 26.2.0      —— NeoForge 节点，入口 build.gradle.kts
 //   26.1.2-fabric / 26.2.0-fabric —— Fabric 节点，入口 fabric.gradle.kts。id 带后缀避免
@@ -12,7 +12,7 @@
 // 移植等于维护第二套代码库。
 //
 // 引擎两模块（common / common-api-processor）是普通子项目，不参与版本化。对外契约类型住
-// common 的 com.tkisor.nekojs.api.* 包下，"零 MC/Loader/Graal import"这条纪律由 guardLint
+// common 的 com.tkisor.nekojs.api.* 包下，"零 MC/Loader import"这条纪律（允许 GraalJS）由 guardLint
 // 按包前缀强制（ADR-0007），不再由独立模块承载。
 
 pluginManagement {
