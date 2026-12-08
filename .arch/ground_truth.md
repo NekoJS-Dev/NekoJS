@@ -57,3 +57,8 @@
 
 - [GT-11] CapabilityResolver enforces a single eligible provider per environment (zero -> unavailable, >1 -> failure); portable NbtValue excludes native Minecraft types and long arrays with finite floats/doubles and homogeneous lists. -> 架构约束：Validate environment containment and provider uniqueness before activating capabilities; bound native NBT binary codecs with NbtBinaryLimits.
   - 来源：common/src/main/java/com/tkisor/nekojs/api/capability/CapabilityResolver.java · 日期：2026-11-30
+
+## 作用域 · script_compilers, module_pipeline
+
+- [GT-16] Compiler pipeline flattened to single IScriptCompiler track (27 hollow Lexer/Parser/Lowering/IR shell classes removed); CJS mode skips NekoEsmParser for all languages (.js/.cjs/.ts/.jsx/.tsx/custom); SourceMap/VLQ unified in SourceMapVlq with O(N) Emitter & composeRewrittenSourceMap; NekoSourceLexerBase upgraded to O(1) 3-state forward CharSequence scanning; PythonEmitter uses zero-reflection exhaustive Java 21 switch traversal and linear argument emission. -> 架构约束：Do not reintroduce hollow Lexer/Parser/Lowering/IR wrapper layers around String transpilers, duplicate VLQ codecs, backward line-rescanning regex heuristics, or reflective PythonNode record traversal; preserve com.tkisor.nekojs.api.compiler.* contracts and NekoSourceMapBuilder.identity() per-column contract.
+  - 来源：commits 0b4b4c8d..766719e4; :common:check + guardLint + all 5 nodes compileTestJava + npm run test:probe-types · 日期：2026-12-09

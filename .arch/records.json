@@ -183,6 +183,19 @@
       "date": "2026-12-07",
       "supersedes": [],
       "detail": ""
+    },
+    {
+      "id": "GT-16",
+      "scope": [
+        "script_compilers",
+        "module_pipeline"
+      ],
+      "text": "Compiler pipeline flattened to single IScriptCompiler track (27 hollow Lexer/Parser/Lowering/IR shell classes removed); CJS mode skips NekoEsmParser for all languages (.js/.cjs/.ts/.jsx/.tsx/custom); SourceMap/VLQ unified in SourceMapVlq with O(N) Emitter & composeRewrittenSourceMap; NekoSourceLexerBase upgraded to O(1) 3-state forward CharSequence scanning; PythonEmitter uses zero-reflection exhaustive Java 21 switch traversal and linear argument emission.",
+      "constraint": "Do not reintroduce hollow Lexer/Parser/Lowering/IR wrapper layers around String transpilers, duplicate VLQ codecs, backward line-rescanning regex heuristics, or reflective PythonNode record traversal; preserve com.tkisor.nekojs.api.compiler.* contracts and NekoSourceMapBuilder.identity() per-column contract.",
+      "source": "commits 0b4b4c8d..766719e4; :common:check + guardLint + all 5 nodes compileTestJava + npm run test:probe-types",
+      "date": "2026-12-09",
+      "supersedes": [],
+      "detail": ""
     }
   ],
   "graveyard": [
