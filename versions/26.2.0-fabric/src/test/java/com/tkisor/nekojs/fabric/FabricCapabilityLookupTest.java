@@ -209,8 +209,10 @@ class FabricCapabilityLookupTest {
         assertNotNull(root);
         String plugin = Files.readString(root.resolve("src/fabric/java/com/tkisor/nekojs/fabric/FabricCorePlugin.java"));
         String entry = Files.readString(root.resolve("src/fabric/java/com/tkisor/nekojs/fabric/NekoJSFabricMod.java"));
-        assertTrue(plugin.contains("registry.register(\"Capabilities\", new com.tkisor.nekojs.bindings.static_access.CapabilitiesJS())"));
-        assertTrue(plugin.contains("registry.register(com.tkisor.nekojs.bindings.event.CapabilityEvents.GROUP)"));
+        assertTrue(plugin.contains("import com.tkisor.nekojs.bindings.static_access.CapabilitiesJS;"));
+        assertTrue(plugin.contains("registry.register(\"Capabilities\", new CapabilitiesJS())"));
+        assertTrue(plugin.contains("import com.tkisor.nekojs.bindings.event.CapabilityEvents;"));
+        assertTrue(plugin.contains("registry.register(CapabilityEvents.GROUP)"));
         assertTrue(entry.indexOf("FabricRegistryAdapter.onInitialize();") < entry.indexOf("CapabilityEvents.postAndApply();"));
     }
 }
