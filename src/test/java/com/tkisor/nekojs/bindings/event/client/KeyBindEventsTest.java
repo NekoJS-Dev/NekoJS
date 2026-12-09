@@ -162,12 +162,16 @@ class KeyBindEventsTest {
         assumeTrue(vanillaKeyClassesAvailable(), "InputConstants unavailable in bare JUnit");
 
         InputConstants.Key g = KeyBindIds.parseKey("key.keyboard.g");
+//? if >=26.3 {
+/*        assertEquals(InputConstants.Type.KEYBOARD, g.getType());
+*///?} else {
         assertEquals(InputConstants.Type.KEYSYM, g.getType());
-        assertEquals(71, g.getValue());
+//?}
+        assertEquals(InputConstants.KEY_G, g.getValue());
 
         InputConstants.Key mouse = KeyBindIds.parseKey("key.mouse.left");
         assertEquals(InputConstants.Type.MOUSE, mouse.getType());
-        assertEquals(0, mouse.getValue());
+        assertEquals(InputConstants.MOUSE_BUTTON_LEFT, mouse.getValue());
 
         assertSame(InputConstants.UNKNOWN, KeyBindIds.parseKey(null));
         assertSame(InputConstants.UNKNOWN, KeyBindIds.parseKey("  "));

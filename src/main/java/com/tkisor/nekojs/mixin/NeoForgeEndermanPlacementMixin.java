@@ -14,7 +14,11 @@ import net.neoforged.neoforge.common.util.BlockSnapshot;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
+//? if >=26.3 {
+/*@Mixin(targets = "net.minecraft.world.entity.monster.Enderman$EndermanLeaveBlockGoal")
+*///?} else {
 @Mixin(targets = "net.minecraft.world.entity.monster.EnderMan$EndermanLeaveBlockGoal")
+//?}
 public abstract class NeoForgeEndermanPlacementMixin {
     @WrapOperation(method = "tick()V", at = @At(value = "INVOKE", remap = false,
             target = "Lnet/neoforged/neoforge/event/EventHooks;onBlockPlace"

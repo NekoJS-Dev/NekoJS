@@ -6,7 +6,9 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BannerItem;
+//? if <26.3 {
 import net.minecraft.world.item.BedItem;
+//?}
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.DoubleHighBlockItem;
 import net.minecraft.world.item.GameMasterBlockItem;
@@ -14,7 +16,9 @@ import net.minecraft.world.item.HangingSignItem;
 import net.minecraft.world.item.PlaceOnWaterBlockItem;
 import net.minecraft.world.item.PlayerHeadItem;
 import net.minecraft.world.item.ScaffoldingBlockItem;
+//? if <26.3 {
 import net.minecraft.world.item.SignItem;
+//?}
 import net.minecraft.world.item.StandingAndWallBlockItem;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
@@ -59,7 +63,11 @@ public final class StableBlockPlacement {
         if (!level.isInWorldBounds(pos)) return false;
 
         BlockPos secondary = null;
+//? if >=26.3 {
+/*        if (itemType == BlockItem.class && blockType == BedBlock.class) {
+*///?} else {
         if (itemType == BedItem.class && blockType == BedBlock.class) {
+//?}
             secondary = pos.relative(state.getValue(BedBlock.FACING));
         } else if (itemType == DoubleHighBlockItem.class && (blockType == DoorBlock.class
                 || blockType == DoublePlantBlock.class || blockType == SmallDripleafBlock.class
@@ -79,7 +87,11 @@ public final class StableBlockPlacement {
     private static boolean isSingleBlockItem(Class<?> type) {
         return type == BlockItem.class || type == StandingAndWallBlockItem.class || type == BannerItem.class
                 || type == GameMasterBlockItem.class || type == HangingSignItem.class || type == PlaceOnWaterBlockItem.class
+//? if >=26.3 {
+/*                || type == PlayerHeadItem.class || type == ScaffoldingBlockItem.class;
+*///?} else {
                 || type == PlayerHeadItem.class || type == ScaffoldingBlockItem.class || type == SignItem.class;
+//?}
     }
 
     public record Attempt(Level level, BlockPos pos, BlockPos secondary, BlockState state, Direction face, Entity actor) {}

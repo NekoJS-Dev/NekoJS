@@ -224,8 +224,8 @@ public final class NekoJSCommandSupport {
         for (String loader : List.of("neoforge", "fabric")) {
             var target = Commands.literal(loader);
             List<String> versions = loader.equals("neoforge")
-                    ? List.of("1.21.1", "26.1.2", "26.2")
-                    : List.of("26.1.2", "26.2");
+                    ? List.of("1.21.1", "26.1.2", "26.2", "26.3")
+                    : List.of("26.1.2", "26.2", "26.3");
             for (String minecraft : versions) {
                 target.then(Commands.literal(minecraft).then(Commands.argument("id", StringArgumentType.greedyString())
                         .executes(context -> reportPackTool(context.getSource(), rootProvider.get(), "jar",

@@ -1,6 +1,7 @@
 //? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
@@ -23,7 +24,7 @@ class Ticket41HiddenContainerIntegrationTest {
                     }), host, { id: 'hidden-root', viewport: { width: 100, height: 100 } });
                     host.bindRoot(root);
                     """);
-            assertTrue(fixture.screen.mouseClicked(new MouseButtonEvent(5, 5, new MouseButtonInfo(0, 0)), false));
+            assertTrue(fixture.screen.mouseClicked(new MouseButtonEvent(5, 5, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false));
             fixture.context.eval("js", "visible.set(false)");
             assertTrue(fixture.paint().isEmpty());
             var hidden = fixture.adapter.inspect().nodes().getFirst();
@@ -32,9 +33,9 @@ class Ticket41HiddenContainerIntegrationTest {
             assertFalse(hidden.children().getFirst().visible());
             assertFalse(fixture.screen.charTyped(new CharacterEvent('X')));
             fixture.context.eval("js", "visible.set(true)");
-            assertFalse(fixture.screen.mouseDragged(new MouseButtonEvent(90, 90, new MouseButtonInfo(0, 0)), 85, 85));
-            assertFalse(fixture.screen.mouseReleased(new MouseButtonEvent(90, 90, new MouseButtonInfo(0, 0))));
-            assertTrue(fixture.screen.mouseClicked(new MouseButtonEvent(5, 5, new MouseButtonInfo(0, 0)), false));
+            assertFalse(fixture.screen.mouseDragged(new MouseButtonEvent(90, 90, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), 85, 85));
+            assertFalse(fixture.screen.mouseReleased(new MouseButtonEvent(90, 90, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0))));
+            assertTrue(fixture.screen.mouseClicked(new MouseButtonEvent(5, 5, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false));
             assertTrue(fixture.screen.charTyped(new CharacterEvent('X')));
             assertEquals("XNeko", fixture.paint().getFirst().text());
         }

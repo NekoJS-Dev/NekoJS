@@ -183,9 +183,9 @@ class Ticket29AssetsLangCapabilityTraceTest {
             assertEquals(1, names.stream().filter("lang"::equals).count(),
                     "ClientEvents.lang must be declared exactly once for " + node);
         }
-        assertEquals(Set.of("1.21.1", "26.1.2", "26.2.0", "26.1.2-fabric", "26.2.0-fabric"),
+        assertEquals(Set.of("1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric"),
                 clientEventsNodes,
-                "the assets/lang capability rows must stay derived from all five baseline nodes"
+                "the assets/lang capability rows must stay derived from all seven baseline nodes"
                         + " (a node list change must revisit the ticket 29 capability table too)");
     }
 
@@ -249,7 +249,8 @@ class Ticket29AssetsLangCapabilityTraceTest {
         try (Stream<Path> walk = walkAll(root, List.of(
                 root.resolve("src/fabric/java"),
                 root.resolve("versions/26.1.2-fabric/src"),
-                root.resolve("versions/26.2.0-fabric/src")))) {
+                root.resolve("versions/26.2.0-fabric/src"),
+                root.resolve("versions/26.3.0-fabric/src")))) {
             for (Path file : walk.toList()) {
                 String code = codeLinesOnly(read(file));
                 assetRegistrations += countOccurrences(code, "new AssetGeneratorJS(");

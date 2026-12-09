@@ -49,7 +49,11 @@ class RecipeFilterCompatibilityTest {
                     {"type":"minecraft:crafting_shapeless","ingredients":[{"item":"minecraft:stone"}],
                      "result":{"id":"minecraft:stone","count":1}}
                     """);
+//? if >=26.3 {
+/*            Recipe<?> shapeless = Recipe.DIRECT_CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), shapelessJson).getOrThrow();
+*///?} else {
             Recipe<?> shapeless = Recipe.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), shapelessJson).getOrThrow();
+//?}
             RecipeHolder<?> shapelessHolder = holder(shapeless);
             assertFalse(filter.test(shapelessHolder, registries), "A shaped serializer must not match shapeless crafting");
             assertTrue(new RecipeFilterAdapter().apply(context.eval("js", "({type:'crafting_shapeless'})")).test(shapelessHolder, registries));
@@ -160,7 +164,11 @@ class RecipeFilterCompatibilityTest {
                  "pattern":["A"],"key":{"A":{"item":"minecraft:stone"}},
                  "result":{"id":"minecraft:stone","count":1}}
                 """);
+//? if >=26.3 {
+/*        Recipe<?> recipe = Recipe.DIRECT_CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), json).getOrThrow();
+*///?} else {
         Recipe<?> recipe = Recipe.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), json).getOrThrow();
+//?}
         return holder(recipe);
     }
 

@@ -42,6 +42,10 @@ public class PlayerAdvancementEventJS {
         this.player = player;
         this.advancement = advancement;
         this.id = advancement.id();
+//? if >=26.3 {
+/*        this.displayName = advancement.value().display().map(DisplayInfo::title).orElse(null);
+*///?} else {
         this.displayName = advancement.value().display().map(DisplayInfo::getTitle).orElse(null);
+//?}
     }
 }

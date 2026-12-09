@@ -37,7 +37,6 @@ import net.minecraft.world.entity.animal.wolf.Wolf;
 import net.minecraft.world.entity.monster.Blaze;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.ElderGuardian;
-import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.monster.Guardian;
 import net.minecraft.world.entity.monster.Phantom;
 import net.minecraft.world.entity.monster.Shulker;
@@ -151,7 +150,8 @@ public final class GoalRegistry {
         TARGET_CLASSES.put("skeleton", Skeleton.class);
         TARGET_CLASSES.put("creeper", Creeper.class);
         TARGET_CLASSES.put("spider", Spider.class);
-        TARGET_CLASSES.put("enderman", EnderMan.class);
+        // EnderMan was renamed to Enderman in 26.3.
+        addTarget("enderman", "net.minecraft.world.entity.monster.Enderman", "net.minecraft.world.entity.monster.EnderMan");
         TARGET_CLASSES.put("witch", Witch.class);
         TARGET_CLASSES.put("blaze", Blaze.class);
         // Slime is still in the monster package in 26.1 and moved to the cubemob subpackage in 26.2,

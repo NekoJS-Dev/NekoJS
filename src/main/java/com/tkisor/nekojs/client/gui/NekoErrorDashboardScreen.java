@@ -1,13 +1,14 @@
 //? if >=26 {
 package com.tkisor.nekojs.client.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.tkisor.nekojs.client.gui.dashboard.DashboardLayout;
 import com.tkisor.nekojs.client.gui.dashboard.DashboardText;
 import com.tkisor.nekojs.client.gui.dashboard.DashboardView;
 import com.tkisor.nekojs.network.ErrorSummaryDTO;
+import com.tkisor.nekojs.platform.compat.McClientCompat;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 import java.util.List;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -49,7 +50,7 @@ public final class NekoErrorDashboardScreen extends AbstractErrorDashboardScreen
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (event.button() != 0) return true;
+        if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return true;
         DashboardView.Action action = view.click(event.x(), event.y());
         draggingSearch = action == DashboardView.Action.SEARCH;
         perform(action);
@@ -82,30 +83,30 @@ public final class NekoErrorDashboardScreen extends AbstractErrorDashboardScreen
     @Override
     public boolean keyPressed(KeyEvent event) {
         int key = event.key();
-        if (key == GLFW.GLFW_KEY_ESCAPE) { onClose(); return true; }
+        if (key == InputConstants.KEY_ESCAPE) { onClose(); return true; }
         if (view.modal()) {
-            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_SPACE || key == GLFW.GLFW_KEY_KP_ENTER) { view.dismissDialog(); syncSearch(); }
-            else if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_PAGE_UP) view.scrollFocused(-1, key == GLFW.GLFW_KEY_PAGE_UP);
-            else if (key == GLFW.GLFW_KEY_DOWN || key == GLFW.GLFW_KEY_PAGE_DOWN) view.scrollFocused(1, key == GLFW.GLFW_KEY_PAGE_DOWN);
+            if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_SPACE || key == InputConstants.KEY_NUMPADENTER) { view.dismissDialog(); syncSearch(); }
+            else if (key == InputConstants.KEY_UP || key == InputConstants.KEY_PAGEUP) view.scrollFocused(-1, key == InputConstants.KEY_PAGEUP);
+            else if (key == InputConstants.KEY_DOWN || key == InputConstants.KEY_PAGEDOWN) view.scrollFocused(1, key == InputConstants.KEY_PAGEDOWN);
             return true;
         }
-        if (key == GLFW.GLFW_KEY_TAB) { view.tab((event.modifiers() & GLFW.GLFW_MOD_SHIFT) != 0); syncSearch(); return true; }
+        if (key == InputConstants.KEY_TAB) { view.tab(McClientCompat.get().hasShift(event.modifiers())); syncSearch(); return true; }
         if (searchBox.isFocused()) { searchBox.keyPressed(event); return true; }
-        if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_SPACE || key == GLFW.GLFW_KEY_KP_ENTER) { perform(view.focus()); return true; }
-        if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) {
-            int direction = key == GLFW.GLFW_KEY_UP ? -1 : 1;
+        if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_SPACE || key == InputConstants.KEY_NUMPADENTER) { perform(view.focus()); return true; }
+        if (key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN) {
+            int direction = key == InputConstants.KEY_UP ? -1 : 1;
             if (view.focus() == DashboardView.Action.LIST && !view.collapsed()) { view.moveSelection(direction); refreshLocation(false); }
             else view.scrollFocused(direction, false);
             return true;
         }
-        if (key == GLFW.GLFW_KEY_PAGE_UP || key == GLFW.GLFW_KEY_PAGE_DOWN) view.scrollFocused(key == GLFW.GLFW_KEY_PAGE_UP ? -1 : 1, true);
+        if (key == InputConstants.KEY_PAGEUP || key == InputConstants.KEY_PAGEDOWN) view.scrollFocused(key == InputConstants.KEY_PAGEUP ? -1 : 1, true);
         return true;
     }
 
     @Override
     public boolean charTyped(CharacterEvent event) {
         if (view.modal()) return true;
-        // Handle the character, not GLFW_KEY_SLASH: opening search must not also insert '/'.
+        // Handle the character, not KEY_SLASH: opening search must not also insert '/'.
         if (event.codepoint() == '/' && !searchBox.isFocused()) { view.focusSearch(); syncSearch(); return true; }
         if (searchBox.isFocused()) searchBox.charTyped(event);
         return true;

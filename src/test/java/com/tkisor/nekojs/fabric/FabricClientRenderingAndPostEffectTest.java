@@ -230,9 +230,14 @@ class FabricClientRenderingAndPostEffectTest {
                 "ShaderManagerMixin must be declared in the client array of nekojs-fabric-shared.mixins.json");
 
         String accessWidener = readResource("/nekojs-fabric.accesswidener");
+        //? if >=26.3 {
+        //String expectedMethod = "setSpectatedEntityPostEffect";
+        //?} else {
+        String expectedMethod = "setPostEffect";
+        //?}
         assertTrue(accessWidener.contains(
-                        "accessible method net/minecraft/client/renderer/GameRenderer setPostEffect (Lnet/minecraft/resources/Identifier;)V"),
-                "nekojs-fabric.accesswidener must widen GameRenderer#setPostEffect");
+                        "accessible method net/minecraft/client/renderer/GameRenderer " + expectedMethod + " (Lnet/minecraft/resources/Identifier;)V"),
+                "nekojs-fabric.accesswidener must widen GameRenderer#" + expectedMethod);
     }
 
     private static String readResource(String path) throws IOException {

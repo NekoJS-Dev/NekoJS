@@ -3,6 +3,9 @@ package com.tkisor.nekojs.stage;
 
 import com.tkisor.nekojs.api.data.NekoId;
 import net.minecraft.server.level.ServerPlayer;
+//? if >=26.3 {
+/*import net.minecraft.util.Prediction;
+*///?}
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -207,8 +210,13 @@ public final class NeoForgeStageGateSubscriber {
                 && !StageGateEnforcer.allowDropItem(
                         event.getPlayer(), event.getEntity().getItem())) {
             event.setCanceled(true);
+//? if >=26.3 {
+/*            event.getPlayer().getInventory().placeItemBackInInventory(
+                    event.getEntity().getItem().copy(), Prediction.SERVER_ONLY);
+*///?} else {
             event.getPlayer().getInventory().placeItemBackInInventory(
                     event.getEntity().getItem().copy());
+//?}
         }
     }
 

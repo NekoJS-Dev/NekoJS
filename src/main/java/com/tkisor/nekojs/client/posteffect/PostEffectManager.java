@@ -7,7 +7,6 @@ package com.tkisor.nekojs.client.posteffect;
 
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
-import com.mojang.blaze3d.shaders.ShaderType;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.JsonOps;
 import com.tkisor.nekojs.NekoJS;
@@ -188,13 +187,21 @@ public final class PostEffectManager {
                     + " add a resource-pack effect id instead", id);
             return false;
         }
+//? if >=26.3 {
+/*        Minecraft.getInstance().execute(() -> Minecraft.getInstance().gameRenderer.setSpectatedEntityPostEffect(id));
+*///?} else {
         Minecraft.getInstance().execute(() -> Minecraft.getInstance().gameRenderer.setPostEffect(id));
+//?}
         return true;
     }
 
     /** Deactivates any active post effect. */
     public static boolean clear() {
+//? if >=26.3 {
+/*        Minecraft.getInstance().execute(() -> Minecraft.getInstance().gameRenderer.clearSpectatedEntityPostEffect());
+*///?} else {
         Minecraft.getInstance().execute(() -> Minecraft.getInstance().gameRenderer.clearPostEffect());
+//?}
         return true;
     }
 
@@ -212,7 +219,11 @@ public final class PostEffectManager {
     /** Currently active effect id ({@code GameRenderer#currentPostEffect()}), or null. */
     @Nullable
     public static Identifier current() {
+//? if >=26.3 {
+/*        return Minecraft.getInstance().gameRenderer.spectatedEntityPostEffect();
+*///?} else {
         return Minecraft.getInstance().gameRenderer.currentPostEffect();
+//?}
     }
 
     /**
@@ -235,18 +246,24 @@ public final class PostEffectManager {
 
     // ---- shader source serving (called by the ShaderManagerMixin) ----
 
-    /**
-     * Runtime GLSL source for a shader id installed by the active declaration generation.
-     * {@code com.tkisor.nekojs.mixin.ShaderManagerMixin} (this node only) injects at
-     * {@code ShaderManager#getShader} HEAD and returns this when non-null.
-     */
+    /// Runtime GLSL source for a fragment shader id installed by the active declaration generation.
     @Nullable
-    public static String getRuntimeShaderSource(Identifier id, ShaderType type) {
+    public static String getRuntimeFragmentShader(Identifier id) {
+        return getRuntimeShaderSource(id, true);
+    }
+
+    /// Runtime GLSL source for a vertex shader id installed by the active declaration generation.
+    @Nullable
+    public static String getRuntimeVertexShader(Identifier id) {
+        return getRuntimeShaderSource(id, false);
+    }
+
+    @Nullable
+    private static String getRuntimeShaderSource(Identifier id, boolean fragment) {
         for (Definition definition : DEFINITIONS.values()) {
-            Map<Identifier, String> sources = switch (type) {
-                case FRAGMENT -> definition.fragmentShaders();
-                case VERTEX -> definition.vertexShaders();
-            };
+            Map<Identifier, String> sources = fragment
+                    ? definition.fragmentShaders()
+                    : definition.vertexShaders();
             String source = sources.get(id);
             if (source != null) {
                 return source;
@@ -361,7 +378,11 @@ public final class PostEffectManager {
         static GameRendererFields read() {
             Object gameRenderer = Minecraft.getInstance().gameRenderer;
             try {
+//? if >=26.3 {
+/*                Field field = gameRenderer.getClass().getDeclaredField("spectatedEntityEffectActive");
+*///?} else {
                 Field field = gameRenderer.getClass().getDeclaredField("effectActive");
+//?}
                 field.setAccessible(true);
                 return new GameRendererFields((Boolean) field.get(gameRenderer));
             } catch (ReflectiveOperationException e) {

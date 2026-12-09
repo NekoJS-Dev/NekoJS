@@ -177,7 +177,11 @@ class RecipeFilterItemMatchTest {
         ingredients.add(Ingredient.CODEC.encodeStart(ops, ingredient).getOrThrow());
         json.add("ingredients", ingredients);
         json.add("result", ItemStack.CODEC.encodeStart(ops, result).getOrThrow());
+//? if >=26.3 {
+/*        Recipe<?> recipe = Recipe.DIRECT_CODEC.parse(ops, json).getOrThrow();
+*///?} else {
         Recipe<?> recipe = Recipe.CODEC.parse(ops, json).getOrThrow();
+//?}
 //? if >=26 {
         return new RecipeHolder<>(net.minecraft.resources.ResourceKey.create(Registries.RECIPE,
                 Identifier.fromNamespaceAndPath("nekojs", path)), recipe);

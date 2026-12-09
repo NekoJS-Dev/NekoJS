@@ -2,6 +2,7 @@
 // file of the same name under versions/1.21.1/src, so behavior changes here must be mirrored there.
 package com.tkisor.nekojs.client.gui.components;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import java.util.List;
@@ -38,7 +39,7 @@ public class NekoContextMenu {
     }
 
     public boolean mouseClicked(double mx, double my, int button) {
-        if (button == 0 && mx >= x && mx <= x + width && my >= y && my <= y + height) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && mx >= x && mx <= x + width && my >= y && my <= y + height) {
             int index = ((int) my - y - 3) / 18;
             if (index >= 0 && index < items.size()) items.get(index).action().run();
             return true;

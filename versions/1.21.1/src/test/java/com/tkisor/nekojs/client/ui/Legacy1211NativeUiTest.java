@@ -582,6 +582,11 @@ class Legacy1211NativeUiTest {
                 @Override public RenderTarget mainRenderTarget(Minecraft minecraft) {
                     return null;
                 }
+                @Override public int modShift() { return McClientCompat.get().modShift(); }
+                @Override public int modControl() { return McClientCompat.get().modControl(); }
+                @Override public int modAlt() { return McClientCompat.get().modAlt(); }
+                @Override public int modSuper() { return McClientCompat.get().modSuper(); }
+                @Override public String keyName(int key) { return McClientCompat.get().keyName(key); }
             };
         }
 

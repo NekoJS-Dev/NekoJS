@@ -13,8 +13,13 @@ final class AuthoringCommandPlatform {
     private AuthoringCommandPlatform() {}
 
     static CommandSourceStack createSource(MinecraftServer server, CommandSource feedback) {
+//? if >=26.3 {
+/*        return new CommandSourceStack(feedback, Vec3.ZERO, Vec2.ZERO, server.overworld(),
+                LevelBasedPermissionSet.GAMEMASTER, Component.literal("NekoJS Authoring"), server);
+*///?} else {
         return new CommandSourceStack(feedback, Vec3.ZERO, Vec2.ZERO, server.overworld(),
                 LevelBasedPermissionSet.GAMEMASTER, "NekoJS Authoring", Component.literal("NekoJS Authoring"),
                 server, null);
+//?}
     }
 }

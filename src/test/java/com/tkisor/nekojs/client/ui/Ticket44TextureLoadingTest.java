@@ -293,6 +293,13 @@ class Ticket44TextureLoadingTest {
         output.writeInt(1229472850);
         output.writeInt(width);
         output.writeInt(height);
+        // Complete the 13-byte IHDR payload (8-bit RGBA, default compression/filter/interlace) + 4-byte CRC.
+        output.writeByte(8);
+        output.writeByte(6);
+        output.writeByte(0);
+        output.writeByte(0);
+        output.writeByte(0);
+        output.writeInt(0);
         return bytes.toByteArray();
     }
 
@@ -338,8 +345,13 @@ class Ticket44TextureLoadingTest {
         }
         public Set<String> getNamespaces() { return Set.of("demo"); }
         public List<Resource> getResourceStack(Identifier id) { return getResource(id).stream().toList(); }
+//? if >=26.3 {
+/*        public Map<Identifier, Resource> listResources(String directory, ResourceManager.Selector filter) { return Map.copyOf(entries); }
+        public Map<Identifier, List<Resource>> listResourceStacks(String directory, ResourceManager.Selector filter) { return Map.of(); }
+*///?} else {
         public Map<Identifier, Resource> listResources(String directory, Predicate<Identifier> filter) { return Map.copyOf(entries); }
         public Map<Identifier, List<Resource>> listResourceStacks(String directory, Predicate<Identifier> filter) { return Map.of(); }
+//?}
         public Stream<PackResources> listPacks() { return Stream.empty(); }
     }
 }

@@ -1,6 +1,7 @@
 //? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import org.junit.jupiter.api.Test;
 import graal.graalvm.polyglot.PolyglotException;
 import java.util.List;
@@ -81,7 +82,7 @@ class NativeMountLifecycleTest {
             assertEquals(identity, fixture.adapter.roots().getFirst().identity);
             assertEquals("original", fixture.adapter.roots().getFirst().props.get("id"));
             assertEquals(originalRootId, fixture.adapter.inspect().rootId());
-            assertTrue(fixture.adapter.dispatchAt(5, 5, "click", 0, 0));
+            assertTrue(fixture.adapter.dispatchAt(5, 5, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertEquals(1, fixture.context.eval("js", "clicks").asInt());
             assertEquals(0L, fixture.adapter.performanceCounters().get("cleanup"));
         }

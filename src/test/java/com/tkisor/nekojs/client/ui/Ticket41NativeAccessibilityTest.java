@@ -1,9 +1,9 @@
 //? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.input.KeyEvent;
 import org.junit.jupiter.api.Test;
-import org.lwjgl.glfw.GLFW;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -26,13 +26,13 @@ class Ticket41NativeAccessibilityTest {
                     }), host, { id: 'narration-root', viewport: { width: 100, height: 100 } });
                     host.bindRoot(root);
                     """);
-            fixture.screen.keyPressed(new KeyEvent(GLFW.GLFW_KEY_TAB, 0, 0));
+            fixture.screen.keyPressed(new KeyEvent(InputConstants.KEY_TAB, 0, 0));
             assertTrue(fixture.narrate().stream().anyMatch(message -> message.contains("Healthy button")));
-            fixture.screen.keyPressed(new KeyEvent(GLFW.GLFW_KEY_TAB, 0, 0));
+            fixture.screen.keyPressed(new KeyEvent(InputConstants.KEY_TAB, 0, 0));
             assertTrue(fixture.narrate().stream().anyMatch(message -> message.contains("Narrated input")));
             fixture.context.eval("js", "visible.set(false)");
             assertFalse(fixture.narrate().stream().anyMatch(message -> message.contains("Narrated input")));
-            fixture.screen.keyPressed(new KeyEvent(GLFW.GLFW_KEY_TAB, 0, 0));
+            fixture.screen.keyPressed(new KeyEvent(InputConstants.KEY_TAB, 0, 0));
             assertTrue(fixture.narrate().stream().anyMatch(message -> message.contains("Healthy button")));
         }
     }

@@ -101,65 +101,62 @@ def parse_nodes(repo=REPO):
 # 一致性检查按用途逐类对照 settings.gradle.kts 节点图，不用单一等值检查冒充所有用途（AC4）。
 SUBSET_SPEC = {
     "neoforge-nbt": {
-        "purpose": "NeoForge 专属 portable binary NBT smoke（fabric 分支脚本不注册 nbtSmokeTest）",
+        "purpose": "NeoForge-only portable binary NBT smoke (Fabric conventions do not register nbtSmokeTest)",
         "owner": "neoforge-nbt/CI-build owner",
-        "expect": ["1.21.1", "26.1.2", "26.2.0"],
+        "expect": ["1.21.1", "26.1.2", "26.2.0", "26.3.0"],
         "expectPlatform": "neoforge",
-        "skip": ["26.1.2-fabric", "26.2.0-fabric"],
-        "commands": [":1.21.1:nbtSmokeTest", ":26.1.2:nbtSmokeTest", ":26.2.0:nbtSmokeTest"],
+        "skip": ["26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric"],
+        "commands": [":1.21.1:nbtSmokeTest", ":26.1.2:nbtSmokeTest", ":26.2.0:nbtSmokeTest", ":26.3.0:nbtSmokeTest"],
         "steps": ["Run NeoForge NBT smoke tests"],
         "workflow": [],
         "intentionalSkip": [
-            "Fabric 节点不在此子集：fabric convention 不注册 nbtSmokeTest（NBT 编解码由 "
-            "NeoForge platform adapter 提供，Fabric 走 IPlatform 默认 unsupported 语义）"],
+            "Fabric nodes are excluded from this subset: Fabric conventions do not register nbtSmokeTest "
+            "(NBT codecs are provided by NeoForge platform adapters; Fabric uses IPlatform default unsupported semantics)"],
     },
     "fabric-artifact-smoke": {
-        "purpose": "Fabric 制品 entrypoint/NeoForge 泄漏校验 + development runtime smoke"
-                   "（基于真实五层 raw root 的制品）",
+        "purpose": "Fabric artifact entrypoint/NeoForge leak verification + development runtime smoke",
         "owner": "fabric-artifact/CI-build owner",
-        "expect": ["26.1.2-fabric", "26.2.0-fabric"],
+        "expect": ["26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric"],
         "expectPlatform": "fabric",
-        "skip": ["1.21.1", "26.1.2", "26.2.0"],
+        "skip": ["1.21.1", "26.1.2", "26.2.0", "26.3.0"],
         "commands": [":${{ matrix.node }}:jar"],
         "steps": ["Build Fabric smoke artifact", "Verify packaged Fabric artifact",
                   "Run Fabric development runtime smoke"],
-        "workflow": ["- 26.1.2-fabric", "- 26.2.0-fabric",
+        "workflow": ["- 26.1.2-fabric", "- 26.2.0-fabric", "- 26.3.0-fabric",
                      'find "versions/$node/build/libs"'],
         "intentionalSkip": [
             "Each Fabric matrix job builds its own jar without publishing an intermediate "
             "artifact. Gradle checks the local assembly; the smoke job checks its node-local final "
             "jar and development runtime. Uploaded-byte identity is no longer claimed.",
-            "NeoForge 节点不在此子集：artifact 面由 release-publish 子集覆盖",
+            "NeoForge nodes are excluded from this subset: their artifact surface is covered by release-publish",
         ],
     },
     "all-node-build": {
-        "purpose": "五节点 build（compileJava → test → check，含隔离门禁/"
-                   "verifyDevModSourceSets/制品校验）",
+        "purpose": "All-node build (compileJava -> test -> check, including isolation gates / "
+                   "verifyDevModSourceSets / artifact verification)",
         "owner": "build-convention/CI-build owner",
-        "expect": ["1.21.1", "26.1.2", "26.2.0", "26.1.2-fabric", "26.2.0-fabric"],
+        "expect": ["1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric"],
         "expectPlatform": None,
         "skip": [],
-        "commands": [":1.21.1:build", ":26.1.2:build", ":26.2.0:build",
-                     ":26.1.2-fabric:build", ":26.2.0-fabric:build"],
+        "commands": [":1.21.1:build", ":26.1.2:build", ":26.2.0:build", ":26.3.0:build",
+                     ":26.1.2-fabric:build", ":26.2.0-fabric:build", ":26.3.0-fabric:build"],
         "steps": ["Build version nodes"],
         "workflow": [],
         "intentionalSkip": [],
     },
     "release-publish": {
-        "purpose": "release 通道发布 NeoForge 三节点制品；Fabric 制品仅作 CI artifact"
-                   "（未随公开发布）",
+        "purpose": "Release channel publishes NeoForge node artifacts; Fabric jars remain CI-only artifacts",
         "owner": "release/CI-publish owner",
-        "expect": ["1.21.1", "26.1.2", "26.2.0"],
+        "expect": ["1.21.1", "26.1.2", "26.2.0", "26.3.0"],
         "expectPlatform": "neoforge",
-        "skip": ["26.1.2-fabric", "26.2.0-fabric"],
+        "skip": ["26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric"],
         "commands": [],
         "steps": ["Create GitHub release", "Publish to CurseForge"],
         "workflow": ["artifacts/nekojs-neoforge-26.1.2-", "artifacts/nekojs-neoforge-26.2.0-",
-                     "artifacts/nekojs-neoforge-1.21.1-"],
+                     "artifacts/nekojs-neoforge-26.3.0-", "artifacts/nekojs-neoforge-1.21.1-"],
         "intentionalSkip": [
-            "Fabric 制品不进入公开 release：workflow 内按注释保留 CurseForge Fabric 发布块"
-            "（按计划关闭，不是漏配）；Prepare artifacts 步骤在 release 通道显式跳过 "
-            "nekojs-fabric-*"],
+            "Fabric artifacts do not enter public releases: CurseForge Fabric publish blocks remain "
+            "commented out by plan; Prepare artifacts skips nekojs-fabric-* on release builds"],
     },
 }
 
@@ -296,13 +293,15 @@ def gate_subsets(repo=REPO):
             purpose = next(s["purpose"] for s in SUBSET_SPEC.values() if node in s["expect"])
             gate.row(node, "covered", purpose)
 
-    # 全节点子集必须与节点图等值（其余子集按用途可以是有意子集）
+    # The all-node build subset must match the Stonecutter node graph exactly.
     build_cmd = next((line for line in commands.splitlines()
-                      if ":26.2.0-fabric:build" in line or ":1.21.1:build" in line), "")
+                      if ":26.3.0-fabric:build" in line
+                      or ":26.2.0-fabric:build" in line
+                      or ":1.21.1:build" in line), "")
     for node in ids:
         if ":" + node + ":build" not in build_cmd:
-            gate.fail("all-node-build", node, WORKFLOW, "五节点 build 命令含 :" + node + ":build",
-                      "手写全节点列表漏节点（节点图事实源：" + ",".join(ids) + "）")
+            gate.fail("all-node-build", node, WORKFLOW, "all-node build command contains :" + node + ":build",
+                      "hand-written node list omits a node (source of truth: " + ",".join(ids) + ")")
     return gate
 
 

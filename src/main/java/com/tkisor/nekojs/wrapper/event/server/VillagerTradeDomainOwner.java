@@ -32,8 +32,13 @@ import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.trading.TradeCost;
 import net.minecraft.world.item.trading.TradeSet;
 import net.minecraft.world.item.trading.VillagerTrade;
+//? if >=26.3 {
+/*import net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProvider;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProviders;
+*///?} else {
 import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
 import net.minecraft.world.level.storage.loot.providers.number.NumberProvider;
+//?}
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -360,7 +365,11 @@ public final class VillagerTradeDomainOwner
                         + setKey.identifier());
             }
             tradeSetBaselines.putIfAbsent(setKey, original);
+//? if >=26.3 {
+/*            HolderSet<VillagerTrade> baselineHolders = original.trades();
+*///?} else {
             HolderSet<VillagerTrade> baselineHolders = original.getTrades();
+//?}
             int index = 0;
             for (VillagerTrade trade : entry.getValue()) {
                 index++;
@@ -472,6 +481,16 @@ public final class VillagerTradeDomainOwner
             Item extra = resolveItem(declaration.additionalWantsId());
             additional = Optional.of(new TradeCost(extra, declaration.additionalWantsCount()));
         }
+//? if >=26.3 {
+/*        VillagerTrade.Builder builder = VillagerTrade.builder(
+                new TradeCost(wants, declaration.wantsCount()),
+                new ItemStackTemplate(gives, declaration.givesCount()),
+                declaration.maxUses(),
+                declaration.xp(),
+                (float) declaration.priceMultiplier());
+        additional.ifPresent(builder::additionalWants);
+        return builder.build();
+*///?} else {
         return new VillagerTrade(
                 new TradeCost(wants, declaration.wantsCount()),
                 additional,
@@ -481,6 +500,7 @@ public final class VillagerTradeDomainOwner
                 (float) declaration.priceMultiplier(),
                 Optional.empty(),
                 List.of());
+//?}
     }
 
     private static ResourceKey<TradeSet> tradeSetKey(String tradeSetId) {
@@ -525,10 +545,16 @@ public final class VillagerTradeDomainOwner
                 : null;
     }
 
+//? if >=26.3 {
+/*    private static Holder<ContextIntProvider> amountOf(TradeSet set) {
+        return set.amount() != null ? set.amount() : ContextIntProviders.exactly(2);
+    }
+*///?} else {
     private static NumberProvider amountOf(TradeSet set) {
         Object raw = readField(set, "amount");
         return raw instanceof NumberProvider provider ? provider : ConstantValue.exactly(2.0f);
     }
+//?}
 
     private static void replaceTradeSet(MappedRegistry<TradeSet> registry, ResourceKey<TradeSet> key, TradeSet value) {
         unregister(registry, key);

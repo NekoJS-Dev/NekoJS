@@ -1,6 +1,7 @@
 //? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.tkisor.nekojs.bindings.static_access.ClientUiJS;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -9,7 +10,6 @@ import org.joml.Matrix3x2f;
 import org.joml.Matrix3x2fStack;
 import org.joml.Vector2f;
 import org.junit.jupiter.api.Test;
-import org.lwjgl.glfw.GLFW;
 import sun.misc.Unsafe;
 
 import java.lang.reflect.Field;
@@ -75,22 +75,22 @@ class NativeRegionMountTest {
                     host.bindRoot(root);
                     """);
             assertFalse((boolean) invoke(fixture.adapter, "charTyped", (int) 'x'));
-            assertTrue((boolean) invoke(fixture.adapter, "mouseClicked", 35d, 45d, 0, 0));
+            assertTrue((boolean) invoke(fixture.adapter, "mouseClicked", 35d, 45d, InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertTrue((boolean) invoke(fixture.adapter, "isFocused"));
             assertTrue((boolean) invoke(fixture.adapter, "charTyped", (int) 'x'));
             assertEquals("x", fixture.context.eval("js", "changes[0]").asString());
-            assertTrue((boolean) invoke(fixture.adapter, "keyPressed", GLFW.GLFW_KEY_TAB, 0));
-            assertFalse((boolean) invoke(fixture.adapter, "keyPressed", GLFW.GLFW_KEY_TAB, 0), "edge Tab hands keyboard focus to caller");
+            assertTrue((boolean) invoke(fixture.adapter, "keyPressed", InputConstants.KEY_TAB, 0));
+            assertFalse((boolean) invoke(fixture.adapter, "keyPressed", InputConstants.KEY_TAB, 0), "edge Tab hands keyboard focus to caller");
             assertFalse((boolean) invoke(fixture.adapter, "isFocused"));
-            assertTrue((boolean) invoke(fixture.adapter, "mouseClicked", 35d, 65d, 0, 0));
-            assertTrue((boolean) invoke(fixture.adapter, "mouseDragged", 500d, 65d, 0));
-            assertTrue((boolean) invoke(fixture.adapter, "mouseReleased", 500d, 65d, 0));
+            assertTrue((boolean) invoke(fixture.adapter, "mouseClicked", 35d, 65d, InputConstants.MOUSE_BUTTON_LEFT, 0));
+            assertTrue((boolean) invoke(fixture.adapter, "mouseDragged", 500d, 65d, InputConstants.MOUSE_BUTTON_LEFT));
+            assertTrue((boolean) invoke(fixture.adapter, "mouseReleased", 500d, 65d, InputConstants.MOUSE_BUTTON_LEFT));
             assertEquals(10d, fixture.context.eval("js", "Number(changes[changes.length - 1])").asDouble());
-            assertFalse((boolean) invoke(fixture.adapter, "mouseClicked", 500d, 500d, 0, 0));
+            assertFalse((boolean) invoke(fixture.adapter, "mouseClicked", 500d, 500d, InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertFalse((boolean) invoke(fixture.adapter, "charTyped", (int) 'z'));
             invoke(fixture.adapter, "dispose");
             assertTrue(fixture.adapter.roots().isEmpty());
-            assertFalse((boolean) invoke(fixture.adapter, "mouseClicked", 35d, 45d, 0, 0));
+            assertFalse((boolean) invoke(fixture.adapter, "mouseClicked", 35d, 45d, InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertFalse(fixture.screen.isDisposed(), "borrowed region must never remove a caller Screen");
         }
     }
@@ -104,8 +104,8 @@ class NativeRegionMountTest {
                       'dialog',{id:'local-modal',children:UI.element('button',{id:'action',text:'Action',width:40,height:20})}),host);
                     host.bindRoot(root);
                     """);
-            assertFalse((boolean) invoke(fixture.adapter, "mouseDragged", 500d, 500d, 0));
-            assertFalse((boolean) invoke(fixture.adapter, "mouseReleased", 500d, 500d, 0));
+            assertFalse((boolean) invoke(fixture.adapter, "mouseDragged", 500d, 500d, InputConstants.MOUSE_BUTTON_LEFT));
+            assertFalse((boolean) invoke(fixture.adapter, "mouseReleased", 500d, 500d, InputConstants.MOUSE_BUTTON_LEFT));
             assertFalse((boolean) invoke(fixture.adapter, "isFocused"));
             assertEquals(1, fixture.adapter.roots().size(), "outside input must not dismiss the local modal");
         }
@@ -115,8 +115,8 @@ class NativeRegionMountTest {
     void unhandledRegionPressDoesNotKeepCaptureAndStealTheCallersRelease() throws Exception {
         try (NativeUiScreenFixture fixture = region(30, 40, 100, 100)) {
             fixture.commitLabel(Map.of("text", "Passive label"), 80, 20);
-            assertFalse((boolean) invoke(fixture.adapter, "mouseClicked", 35d, 45d, 0, 0));
-            assertFalse((boolean) invoke(fixture.adapter, "mouseReleased", 500d, 500d, 0),
+            assertFalse((boolean) invoke(fixture.adapter, "mouseClicked", 35d, 45d, InputConstants.MOUSE_BUTTON_LEFT, 0));
+            assertFalse((boolean) invoke(fixture.adapter, "mouseReleased", 500d, 500d, InputConstants.MOUSE_BUTTON_LEFT),
                     "the caller owns the release after an unhandled press");
             assertEquals(1, fixture.adapter.roots().size());
         }

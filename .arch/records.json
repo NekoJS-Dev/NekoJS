@@ -209,6 +209,20 @@
       "date": "2026-12-09",
       "supersedes": [],
       "detail": ""
+    },
+    {
+      "id": "GT-18",
+      "scope": [
+        "platform_facades",
+        "neoforge_nodes",
+        "fabric_nodes"
+      ],
+      "text": "Consolidated 16 duplicated per-version Fabric tests into src/fabric/test/java (-2,367 LOC) and added NeoForge 26.3.0 (26.3.0.119, ModDevGradle 2.0.150) + Fabric 26.3.0-fabric (Loader 0.20.1, Fabric API 0.169.0+26.3, JEI 31.25.0.136) for a 7-node matrix. Eliminated all org.lwjgl.glfw imports from 26.x shared src/main & src/test via InputConstants + McClientCompat (SDL3 scancodes, KeyEvent#shortcutKey() for layout-independent Ctrl/Cmd+A/C/V/X, SDL3 modifier masks, TextInputManager lifecycle), adapted Blaze3D->RenderPearl, ShaderManager PipelineCache.<init> @ModifyArg, Enderman rename, BlockTransformer tool modification, DataComponents.COOKING_FUEL/COMPOSTABLE, and 26.3 datapack recipe/loot/trade registries.",
+      "constraint": "Keep 26.x shared src/main and src/test free of org.lwjgl.glfw imports (route modifiers, keyName, shortcutKey, and TextInputManager through McClientCompat + InputConstants); keep shared Fabric tests in src/fabric/test/java rather than per-version copies; do not use @ModifyArg on NEW injection points (target <init> INVOKE instead).",
+      "source": "Stage 1 commit 95228d35 + MC 26.3.0 port; 7-node :build + :common:check + guardLint + npm run test:probe-types + test:probe-native-jsx + verify-active-node-sources.py",
+      "date": "2026-12-10",
+      "supersedes": [],
+      "detail": ""
     }
   ],
   "graveyard": [

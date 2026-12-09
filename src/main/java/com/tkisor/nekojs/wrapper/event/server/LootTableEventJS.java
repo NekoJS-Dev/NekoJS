@@ -275,7 +275,9 @@ public class LootTableEventJS {
     }
 
     private static HolderLookup.Provider registryProvider(LootTableLoadEvent event) {
-//? if >=26 {
+//? if >=26.3 {
+/*        return event.getRegistries() instanceof HolderLookup.Provider provider ? provider : null;
+*///?} else if >=26 {
         return event.getRegistries();
 //?} else {
         /*MinecraftServer server = ServerLifecycleHooks.getCurrentServer();

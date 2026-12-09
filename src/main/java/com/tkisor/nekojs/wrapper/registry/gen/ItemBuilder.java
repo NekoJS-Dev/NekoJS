@@ -19,6 +19,12 @@ import java.util.function.Supplier;
 import net.minecraft.core.Registry;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.ResourceKey;
+//? if >=26.3 {
+/*import net.minecraft.world.item.component.CookingFuel;
+import net.minecraft.world.level.storage.loot.providers.number.floats.ContextFloatProviders;
+import net.minecraft.world.level.storage.loot.providers.number.floats.ResolvableFloat;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ResolvableInt;
+*///?}
 
 /**
  * Item builder. Data properties are private and written through JavaBean setters, so the script form
@@ -209,6 +215,19 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
 
         // Use an anonymous subclass only when a method has to be overridden (glowing, fuel); otherwise
         // construct Item directly
+//? if >=26.3 {
+/*        if (!glowing) {
+            return new Item(props);
+        }
+
+        final boolean foil = glowing;
+        return new Item(props) {
+            @Override
+            public boolean isFoil(ItemStack stack) {
+                return foil;
+            }
+        };
+*///?} else {
         if (!glowing && burnTime <= 0) {
             return new Item(props);
         }
@@ -231,6 +250,7 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
             }
 //?}
         };
+//?}
     }
 
     /**
@@ -257,6 +277,14 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
             props.food(foodBuilder.buildFood());
             props.component(DataComponents.CONSUMABLE, foodBuilder.buildConsumable());
         }
+
+//? if >=26.3 {
+/*        if (burnTime > 0) {
+            props.component(DataComponents.COOKING_FUEL, new CookingFuel(
+                    new ResolvableInt.Constant(burnTime),
+                    ResolvableFloat.fromKey(ContextFloatProviders.COOKING_DEFAULT_SPEED_MULTIPLIER)));
+        }
+*///?}
 
         ItemComponentSupport.apply(props, id, definition);
         return props;

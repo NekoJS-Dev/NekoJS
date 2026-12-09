@@ -7,6 +7,7 @@ import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
+import org.lwjgl.glfw.GLFW;
 
 /**
  * 26.1 implementation of {@link McClientCompat.Impl}. Minecraft exposes the screen and toast
@@ -48,6 +49,31 @@ public final class Nf261ClientCompat implements McClientCompat.Impl {
     @Override
     public RenderTarget mainRenderTarget(Minecraft minecraft) {
         return minecraft == null ? null : minecraft.getMainRenderTarget();
+    }
+
+    @Override
+    public int modShift() {
+        return GLFW.GLFW_MOD_SHIFT;
+    }
+
+    @Override
+    public int modControl() {
+        return GLFW.GLFW_MOD_CONTROL;
+    }
+
+    @Override
+    public int modAlt() {
+        return GLFW.GLFW_MOD_ALT;
+    }
+
+    @Override
+    public int modSuper() {
+        return GLFW.GLFW_MOD_SUPER;
+    }
+
+    @Override
+    public String keyName(int key) {
+        return GLFW.glfwGetKeyName(key, 0);
     }
 
 }

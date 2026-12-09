@@ -97,8 +97,7 @@ class ItemStackAdapterComponentsTest {
         var ops = ItemStackStringRegistries.current().createSerializationContext(JsonOps.INSTANCE);
         DataComponentPatch removal = DataComponentPatch.CODEC.parse(ops,
                 JsonParser.parseString("{\"!minecraft:custom_name\":{}}")).getOrThrow();
-        assertTrue(removal.entrySet().stream()
-                .anyMatch(entry -> entry.getKey() == DataComponents.CUSTOM_NAME && entry.getValue().isEmpty()));
+        assertTrue(removal.split().removed().contains(DataComponents.CUSTOM_NAME));
         ItemStack expected = base.copy();
         expected.applyComponents(removal);
         try (Context context = Context.newBuilder("js").build()) {

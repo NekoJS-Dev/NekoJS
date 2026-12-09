@@ -156,8 +156,8 @@ public final class PackTools {
 
     /** One content mod for one supported node; NekoJS owns evaluation after loader discovery. */
     public static Path modJar(Path root, Path output, String loader, String minecraft) throws IOException {
-        if (!(loader.equals("neoforge") && List.of("1.21.1", "26.1.2", "26.2").contains(minecraft)
-                || loader.equals("fabric") && List.of("26.1.2", "26.2").contains(minecraft))) {
+        if (!(loader.equals("neoforge") && List.of("1.21.1", "26.1.2", "26.2", "26.3").contains(minecraft)
+                || loader.equals("fabric") && List.of("26.1.2", "26.2", "26.3").contains(minecraft))) {
             throw new IOException("[NEKO-1018] Unsupported content mod target: " + loader + "/" + minecraft);
         }
         Content content = validate(root); String id = content.manifest().id();

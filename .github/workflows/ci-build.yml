@@ -127,18 +127,18 @@ jobs:
         run: ./gradlew guardLint --console=plain
 
       - name: Run NeoForge NBT smoke tests
-        # 根分支三个 NeoForge 节点各注册了 nbtSmokeTest（fabric/forge 的分支脚本未注册该任务）
-        run: ./gradlew :1.21.1:nbtSmokeTest :26.1.2:nbtSmokeTest :26.2.0:nbtSmokeTest --console=plain
+        # NeoForge nodes register nbtSmokeTest (Fabric nodes do not).
+        run: ./gradlew :1.21.1:nbtSmokeTest :26.1.2:nbtSmokeTest :26.2.0:nbtSmokeTest :26.3.0:nbtSmokeTest --console=plain
 
       - name: Typecheck Probe declarations
         run: npm run test:probe-types
 
       - name: Build version nodes
-        # 节点列表变化时同步更新 settings.gradle.kts 与此处：
-        # 根分支 = 1.21.1 / 26.1.2 / 26.2.0（NeoForge，根 build.gradle.kts）
-        #        + 26.1.2-fabric / 26.2.0-fabric（Fabric，fabric.gradle.kts）
-        # 单个 build 已按依赖链覆盖 compileJava → test → check（隔离门禁/verifyDevModSourceSets）
-        run: ./gradlew :1.21.1:build :26.1.2:build :26.2.0:build :26.1.2-fabric:build :26.2.0-fabric:build --console=plain
+        # Keep in sync with settings.gradle.kts:
+        # NeoForge: 1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 (build.gradle.kts)
+        # Fabric: 26.1.2-fabric / 26.2.0-fabric / 26.3.0-fabric (fabric.gradle.kts)
+        # Each :build covers compileJava -> test -> check (isolation gates / verifyDevModSourceSets).
+        run: ./gradlew :1.21.1:build :26.1.2:build :26.2.0:build :26.3.0:build :26.1.2-fabric:build :26.2.0-fabric:build :26.3.0-fabric:build --console=plain
 
       - name: Verify native recipe filter selection and declarations
         run: |
@@ -162,7 +162,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s tools -p test_nekojs_ci_gates.py
-          for node in 1.21.1 26.1.2 26.2.0 26.1.2-fabric 26.2.0-fabric; do
+          for node in 1.21.1 26.1.2 26.2.0 26.3.0 26.1.2-fabric 26.2.0-fabric 26.3.0-fabric; do
             python3 tools/nekojs-ci-gates.py source-roots --node "$node"
           done
           python3 tools/nekojs-ci-gates.py all --out build/nekojs-gates-report.json
@@ -244,6 +244,7 @@ jobs:
         node:
           - 26.1.2-fabric
           - 26.2.0-fabric
+          - 26.3.0-fabric
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -276,6 +277,7 @@ jobs:
           case "$node" in
             26.1.2-fabric) mc_version=26.1.2; fabric_api=0.155.2+26.1.2 ;;
             26.2.0-fabric) mc_version=26.2; fabric_api=0.159.0+26.2 ;;
+            26.3.0-fabric) mc_version=26.3; fabric_api=0.169.0+26.3 ;;
             *) echo "unknown Fabric node: $node" >&2; exit 1 ;;
           esac
           mapfile -t artifacts < <(find "versions/$node/build/libs" -maxdepth 1 -type f \
@@ -566,6 +568,18 @@ jobs:
           game-versions: 26.2.0
           changelog: ${{ steps.changelog.outputs.notes }}
 
+      - name: Publish NeoForge 26.3.0 file
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          curseforge-id: '1518701'
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          files: artifacts/nekojs-neoforge-26.3.0-*.jar
+          name: NekoJS ${{ needs.analyze.outputs.version }} (NeoForge 26.3.0)
+          version-type: ${{ needs.analyze.outputs.channel }}
+          loaders: neoforge
+          game-versions: 26.3.0
+          changelog: ${{ steps.changelog.outputs.notes }}
+
       - name: Publish NeoForge 1.21.1 file
         uses: Kir-Antipov/mc-publish@v3.3
         with:
@@ -610,7 +624,7 @@ jobs:
           name: NekoJS ${{ needs.analyze.outputs.version }}
           version-type: ${{ needs.analyze.outputs.channel }}
           loaders: neoforge
-          game-versions: 26.1.2;26.2.0;1.21.1
+          game-versions: 26.1.2;26.2.0;26.3.0;1.21.1
           changelog: ${{ steps.changelog.outputs.notes }}
 
   windows-common-test:

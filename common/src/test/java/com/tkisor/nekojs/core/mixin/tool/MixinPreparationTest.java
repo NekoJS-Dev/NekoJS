@@ -90,14 +90,25 @@ class MixinPreparationTest {
         assertFalse(MixinPreparation.prepare(game, changed, true, List.of(next), name -> target()));
     }
 
-    @Test void native262IdentityUsesGameLibrariesWithoutNormalizingTheExactProfile() throws Exception {
-        var profile = new MixinPlan.Profile("26.2", "neoforge", "26.2.0.57", "runtime", "server");
-        source(SOURCE);
-        assertTrue(MixinPreparation.prepare(game, profile, true, List.of(), name -> target()));
-        assertEquals(profile, cached().profile());
-        try (var archive = new JarFile(cache().toFile())) {
-            assertEquals("GAMELIBRARY", archive.getManifest().getMainAttributes().getValue("FMLModType"));
-            assertNull(archive.getEntry("META-INF/neoforge.mods.toml"));
+    @Test void nativeModernNeoForgeIdentitiesUseGameLibrariesWithoutNormalizingTheExactProfile() throws Exception {
+        for (var profile : List.of(
+                new MixinPlan.Profile("26.2", "neoforge", "26.2.0.57", "runtime", "server"),
+                new MixinPlan.Profile("26.3", "neoforge", "26.3.0.119", "runtime", "server"),
+                new MixinPlan.Profile("26.3.0", "neoforge", "26.3.0.119", "runtime", "server"))) {
+            Path isolated = Files.createTempDirectory(game, "neoforge-" + profile.minecraft() + "-");
+            Path decl = isolated.resolve("nekojs/mixins/demo.mixin.js");
+            Files.createDirectories(decl.getParent());
+            Files.writeString(decl, SOURCE);
+            assertTrue(MixinPreparation.prepare(isolated, profile, true, List.of(), name -> target()));
+            Path jarPath = MixinPreparation.cache(isolated, MixinLibrarySelection.selected(isolated));
+            try (var archive = new JarFile(jarPath.toFile());
+                 var input = archive.getInputStream(archive.getJarEntry("META-INF/nekojs/mixin-plan.json"))) {
+                var plan = MixinCarrierWriter.JSON.fromJson(
+                        new String(input.readAllBytes(), StandardCharsets.UTF_8), MixinPlan.class);
+                assertEquals(profile, plan.profile());
+                assertEquals("GAMELIBRARY", archive.getManifest().getMainAttributes().getValue("FMLModType"));
+                assertNull(archive.getEntry("META-INF/neoforge.mods.toml"));
+            }
         }
     }
 
@@ -111,7 +122,8 @@ class MixinPreparationTest {
     @Test void fabricModernProfilesPrepareAdmitUpgradeAndRetireCleanly() throws Exception {
         for (var profile : List.of(
                 new MixinPlan.Profile("26.1.2", "fabric", "0.19.3", "runtime", "client"),
-                new MixinPlan.Profile("26.2", "fabric", "0.19.3", "runtime", "server"))) {
+                new MixinPlan.Profile("26.2", "fabric", "0.19.3", "runtime", "server"),
+                new MixinPlan.Profile("26.3", "fabric", "0.20.1", "runtime", "server"))) {
             Path isolated = Files.createTempDirectory(game, "fabric-" + profile.minecraft() + "-");
             Path decl = isolated.resolve("nekojs/mixins/demo.mixin.js");
             Files.createDirectories(decl.getParent());

@@ -5,6 +5,9 @@ import com.tkisor.nekojs.core.pack.ScriptPack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.PackLocationInfo;
+//? if >=26.3 {
+/*import net.minecraft.server.packs.PackMetadataResources;
+*///?}
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PackSelectionConfig;
 import net.minecraft.server.packs.PackType;
@@ -308,6 +311,17 @@ public final class ScriptPackDataManager {
         return Pack.readMetaAndCreate(
                 location,
                 new Pack.ResourcesSupplier() {
+//? if >=26.3 {
+/*                    @Override
+                    public @NonNull PackMetadataResources openMetadata(PackLocationInfo locationInfo) {
+                        return new NekoJSPathPackResources(entry.packId(), entry.dataDir().getParent(), PackType.SERVER_DATA);
+                    }
+
+                    @Override
+                    public @NonNull Stream<PackResources> openResources(@NonNull PackLocationInfo locationInfo, Pack.@NonNull Metadata metadata) {
+                        return Stream.of(new NekoJSPathPackResources(entry.packId(), entry.dataDir().getParent(), PackType.SERVER_DATA));
+                    }
+*///?} else {
                     @Override
                     public @NonNull PackResources openPrimary(PackLocationInfo locationInfo) {
                         return new NekoJSPathPackResources(entry.packId(), entry.dataDir().getParent(), PackType.SERVER_DATA);
@@ -317,6 +331,7 @@ public final class ScriptPackDataManager {
                     public @NonNull PackResources openFull(@NonNull PackLocationInfo locationInfo, Pack.@NonNull Metadata metadata) {
                         return openPrimary(locationInfo);
                     }
+//?}
                 },
                 PackType.SERVER_DATA,
                 new PackSelectionConfig(true, Pack.Position.TOP, false));

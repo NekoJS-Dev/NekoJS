@@ -189,8 +189,13 @@ public interface ServerEvents {
             api.stable()
                     .when(event -> {
                         var server = ServerLifecycleHooks.getCurrentServer();
+//? if >=26.3 {
+/*                        return event instanceof TagsUpdatedEvent.ServerDataLoad
+                                && server != null && server.isSameThread();
+*///?} else {
                         return event.getUpdateCause() == TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD
                                 && server != null && server.isSameThread();
+//?}
                     })
                     .view(StableTagsUpdatedEvent.class, NeoForgeStableEventProjections::tagsUpdated)
                     .scriptTypes(ScriptType.SERVER);

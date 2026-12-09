@@ -34,7 +34,11 @@ public final class JsxScreen extends AbstractJsxScreen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        return dispatchKey(event.key(), event.modifiers());
+        //? if >=26.3 {
+        /*return dispatchKey(event.key(), event.shortcutKey(), event.modifiers());
+        *///?} else {
+        return dispatchKey(event.key(), event.key(), event.modifiers());
+        //?}
     }
 
     @Override

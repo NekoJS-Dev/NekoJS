@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.client.ui;
 
+import com.tkisor.nekojs.platform.compat.McClientCompat;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -49,8 +50,12 @@ public abstract class AbstractJsxScreen extends Screen {
     }
 
     protected final boolean dispatchKey(int key, int modifiers) {
+        return dispatchKey(key, McClientCompat.get().defaultShortcutKey(key), modifiers);
+    }
+
+    protected final boolean dispatchKey(int key, int shortcutKey, int modifiers) {
         if (disposed) return false;
-        return adapter.key(key, modifiers);
+        return adapter.key(key, shortcutKey, modifiers);
     }
 
     protected final boolean dispatchChar(int codepoint) {

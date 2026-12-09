@@ -48,12 +48,17 @@ public final class ItemStackStrings {
         if (stack.isEmpty()) return "minecraft:air";
         String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         var components = new ArrayList<String>();
-        for (var entry : stack.getComponentsPatch().entrySet()) {
-            var type = entry.getKey();
+        var split = stack.getComponentsPatch().split();
+        for (var typed : split.added()) {
+            var type = typed.type();
             String key = BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(type).toString();
             if (key.startsWith("minecraft:")) key = key.substring("minecraft:".length());
-            components.add(entry.getValue().isEmpty() ? "!" + key
-                    : key + "=" + encode(type, entry.getValue().orElseThrow(), registries));
+            components.add(key + "=" + encode(type, typed.value(), registries));
+        }
+        for (var type : split.removed()) {
+            String key = BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(type).toString();
+            if (key.startsWith("minecraft:")) key = key.substring("minecraft:".length());
+            components.add("!" + key);
         }
         Collections.sort(components);
         return (stack.getCount() > 1 ? stack.getCount() + "x " : "") + id

@@ -29,8 +29,17 @@ public final class RecipeTypeDefinitionResources {
         return definitions.build();
     }
 
-    /** Lets a loader's recipe manager publish its prepared definitions at resource binding. */
+    /// Lets a loader's recipe manager publish its prepared definitions at resource binding.
     public interface Prepared {
+        /// Loads definitions from the incoming server resource manager on MC 26.3+ where `RecipeManager`
+        /// is no longer a `SimplePreparableReloadListener`.
+        default void nekojs$prepareDataPackSchemas(ResourceManager manager) {}
+
         void nekojs$publishDataPackSchemas();
+    }
+
+    /// Lets `ReloadableServerResourcesMixin` seed raw recipe JSONs from `ResourceManager` on MC 26.3+.
+    public interface RecipeSourceCache {
+        void nekojs$prepareRecipeSources(ResourceManager manager);
     }
 }

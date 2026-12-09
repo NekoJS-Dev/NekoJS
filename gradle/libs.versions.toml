@@ -26,7 +26,7 @@ junitLegacy = "5.14.3"           # MC 节点：NeoForge 测试环境只兼容 JU
 graal = "O8qtoV6d"               # NeoForge: Modrinth version ID for GraalMC 25.5.0.
 graalFabric = "9555615"          # Fabric: CurseForge file ID for GraalMC 25.5.0.
 graalRuntime = "25.5.0"          # Minimum installed GraalMC version for both loaders.
-moddev = "2.0.140"               # 与 buildSrc/build.gradle.kts 的 ModDevGradle classpath 版本保持一致
+moddev = "2.0.150"               # Keep in sync with buildSrc/build.gradle.kts ModDevGradle classpath version
 
 # foojay-resolver 的版本硬编码在 settings.gradle.kts：settings 的 plugins{} 块在版本目录
 # 绑定之前求值，那里用不了 `alias(libs.plugins.xxx)`。

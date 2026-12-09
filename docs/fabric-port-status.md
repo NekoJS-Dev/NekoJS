@@ -1,4 +1,4 @@
-# Fabric 移植状态与缺口台账（26.1.2-fabric / 26.2.0-fabric）
+# Fabric 移植状态与缺口台账（26.1.2-fabric / 26.2.0-fabric / 26.3.0-fabric）
 
 > 状态：历史批次台账（当前未关闭的跨端缺口统一在 [.arch/open_items.md](../.arch/open_items.md) 维护）。
 > 早期勘察基线：2026-09-01/02 事件矩阵 90+ 总线对照、AW↔AT 对照表与 `TODO(fabric)` 归类。

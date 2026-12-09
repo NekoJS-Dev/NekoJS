@@ -1,12 +1,16 @@
 //? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import com.tkisor.nekojs.platform.compat.McClientCompat;
 import graal.graalvm.polyglot.proxy.ProxyExecutable;
 import graal.graalvm.polyglot.proxy.ProxyObject;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+//? if >=26.3 {
+/*import net.minecraft.client.input.KeyEvent;
+*///?}
 import org.junit.jupiter.api.Test;
-import org.lwjgl.glfw.GLFW;
 import sun.misc.Unsafe;
 
 import java.lang.reflect.Field;
@@ -35,14 +39,14 @@ class NativeControlEnhancementsTest {
             node.selectionStart = 1;
             node.selectionEnd = 3;
             node.cursor = 3;
-            assertTrue(fixture.key(GLFW.GLFW_KEY_C, GLFW.GLFW_MOD_CONTROL));
+            assertTrue(fixture.key(InputConstants.KEY_C, McClientCompat.get().modControl()));
             assertEquals("😀", fixture.clipboard.value);
             assertEquals("a😀bc", node.inputValue);
             assertTrue(fixture.changes.isEmpty());
-            assertTrue(fixture.key(GLFW.GLFW_KEY_X, GLFW.GLFW_MOD_SUPER));
+            assertTrue(fixture.key(InputConstants.KEY_X, McClientCompat.get().modSuper()));
             assertEquals("abc", node.inputValue);
             fixture.clipboard.value = "\n😀\tZ\u0000\uD800";
-            assertTrue(fixture.key(GLFW.GLFW_KEY_V, GLFW.GLFW_MOD_CONTROL));
+            assertTrue(fixture.key(InputConstants.KEY_V, McClientCompat.get().modControl()));
             assertEquals("a😀bc", node.inputValue);
             assertEquals(List.of("abc", "a😀bc"), fixture.changes);
             assertEquals(4, node.inputValue.codePointCount(0, node.inputValue.length()));
@@ -51,17 +55,74 @@ class NativeControlEnhancementsTest {
     }
 
     @Test
+    void shortcutsFollowLogicalShortcutKeyIndependentOfPhysicalScancode() throws Exception {
+        McClientCompat.Impl compat = McClientCompat.get();
+        int modControl = compat.modControl();
+        try (Harness fixture = new Harness("input", Map.of("value", "hello"))) {
+            JsxHostTree.Node node = fixture.node();
+            node.focused = true;
+            node.collapseSelection(0);
+            // Physical KEY_A paired with a non-A logical shortcut must not select all.
+            fixture.base.adapter.key(InputConstants.KEY_A, InputConstants.KEY_Q, modControl);
+            assertFalse(node.hasSelection(), "physical KEY_A without logical A shortcut must not select all");
+
+            assertTrue(fixture.base.adapter.key(InputConstants.KEY_Q, compat.shortcutKeyA(), modControl));
+            assertEquals(0, node.selectionStart());
+            assertEquals(5, node.selectionEnd());
+
+            assertTrue(fixture.base.adapter.key(InputConstants.KEY_I, compat.shortcutKeyC(), modControl));
+            assertEquals("hello", fixture.clipboard.value);
+
+            assertTrue(fixture.base.adapter.key(InputConstants.KEY_B, compat.shortcutKeyX(), modControl));
+            assertEquals("", node.inputValue);
+
+            fixture.clipboard.value = "world";
+            assertTrue(fixture.base.adapter.key(InputConstants.KEY_PERIOD, compat.shortcutKeyV(), modControl));
+            assertEquals("world", node.inputValue);
+        }
+    }
+
+    //? if >=26.3 {
+    /*@Test
+    void screenKeyEventUsesSdlShortcutKeyForNonQwertyLayouts() throws Exception {
+        int modControl = McClientCompat.get().modControl();
+        try (Harness fixture = new Harness("input", Map.of("value", "hello"))) {
+            JsxHostTree.Node node = fixture.node();
+            node.focused = true;
+            node.collapseSelection(0);
+            // Simulate a non-QWERTY layout where physical KEY_A produces logical Z, not A.
+            fixture.base.screen.keyPressed(new KeyEvent(InputConstants.KEY_A, InputConstants.KEYCODE_Z, modControl));
+            assertFalse(node.hasSelection(), "physical KEY_A with logical Z shortcutKey must not select all");
+
+            assertTrue(fixture.base.screen.keyPressed(new KeyEvent(InputConstants.KEY_Q, InputConstants.KEYCODE_A, modControl)));
+            assertEquals(0, node.selectionStart());
+            assertEquals(5, node.selectionEnd());
+
+            assertTrue(fixture.base.screen.keyPressed(new KeyEvent(InputConstants.KEY_I, InputConstants.KEYCODE_C, modControl)));
+            assertEquals("hello", fixture.clipboard.value);
+
+            assertTrue(fixture.base.screen.keyPressed(new KeyEvent(InputConstants.KEY_B, InputConstants.KEYCODE_X, modControl)));
+            assertEquals("", node.inputValue);
+
+            fixture.clipboard.value = "world";
+            assertTrue(fixture.base.screen.keyPressed(new KeyEvent(InputConstants.KEY_PERIOD, InputConstants.KEYCODE_V, modControl)));
+            assertEquals("world", node.inputValue);
+        }
+    }
+    *///?}
+
+    @Test
     void clipboardFailureNeverDeletesOrReplacesTheSelection() throws Exception {
         try (Harness fixture = new Harness("input", Map.of("value", "abc"))) {
             JsxHostTree.Node node = fixture.node();
             node.focused = true;
             node.selectAll();
             fixture.clipboard.failWrite = true;
-            assertTrue(fixture.key(GLFW.GLFW_KEY_X, GLFW.GLFW_MOD_CONTROL));
+            assertTrue(fixture.key(InputConstants.KEY_X, McClientCompat.get().modControl()));
             assertEquals("abc", node.inputValue);
             assertTrue(node.hasSelection());
             fixture.clipboard.failRead = true;
-            assertTrue(fixture.key(GLFW.GLFW_KEY_V, GLFW.GLFW_MOD_CONTROL));
+            assertTrue(fixture.key(InputConstants.KEY_V, McClientCompat.get().modControl()));
             assertEquals("abc", node.inputValue);
             assertTrue(node.hasSelection());
             assertTrue(fixture.changes.isEmpty());
@@ -75,14 +136,14 @@ class NativeControlEnhancementsTest {
             fixture.node().focused = true;
             fixture.node().selectAll();
             fixture.update(Map.of("value", "abc", "disabled", true));
-            assertFalse(fixture.key(GLFW.GLFW_KEY_V, GLFW.GLFW_MOD_CONTROL));
+            assertFalse(fixture.key(InputConstants.KEY_V, McClientCompat.get().modControl()));
             fixture.update(Map.of("value", "abc"));
             var failure = assertThrows(ExecutionException.class,
-                    () -> executor.submit(() -> fixture.key(GLFW.GLFW_KEY_V, GLFW.GLFW_MOD_CONTROL)).get(5, TimeUnit.SECONDS));
+                    () -> executor.submit(() -> fixture.key(InputConstants.KEY_V, McClientCompat.get().modControl())).get(5, TimeUnit.SECONDS));
             assertTrue(failure.getCause().getMessage().contains("NEKO-7004"));
             fixture.base.globals.close();
             assertTrue(assertThrows(IllegalStateException.class,
-                    () -> fixture.key(GLFW.GLFW_KEY_V, GLFW.GLFW_MOD_CONTROL)).getMessage().contains("NEKO-7001"));
+                    () -> fixture.key(InputConstants.KEY_V, McClientCompat.get().modControl())).getMessage().contains("NEKO-7001"));
             assertEquals(0, fixture.clipboard.reads);
             assertEquals(0, fixture.clipboard.writes);
         }
@@ -113,14 +174,14 @@ class NativeControlEnhancementsTest {
             assertEquals(37, node.inputScroll);
             assertEquals(-23, painter.texts.getFirst().x);
             assertTrue(painter.fills.contains(new Fill(37, 24, 38, 40, 0xFFFFFFFF)));
-            assertTrue(fixture.base.adapter.dispatchAt(14, 25, "click", 0, 0));
+            assertTrue(fixture.base.adapter.dispatchAt(14, 25, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertEquals(6, fixture.node().cursor);
             assertTrue(fixture.base.adapter.textInput('X'));
             assertEquals("abcdefXghij", fixture.node().inputValue);
-            fixture.key(GLFW.GLFW_KEY_END, 0);
+            fixture.key(InputConstants.KEY_END, 0);
             fixture.paint(-1, -1);
             assertTrue(fixture.node().inputScroll > 0);
-            fixture.key(GLFW.GLFW_KEY_HOME, 0);
+            fixture.key(InputConstants.KEY_HOME, 0);
             fixture.paint(-1, -1);
             assertEquals(0, fixture.node().inputScroll);
             fixture.node().collapseSelection(fixture.node().inputValue.length());
@@ -185,35 +246,35 @@ class NativeControlEnhancementsTest {
     void sliderKeysClampAndPublishStringValuesWithoutDuplicateChanges() throws Exception {
         try (Harness fixture = new Harness("slider", Map.of("value", 0, "min", 0, "max", 10, "step", 3))) {
             fixture.node().focused = true;
-            fixture.key(GLFW.GLFW_KEY_RIGHT, 0);
-            fixture.key(GLFW.GLFW_KEY_UP, 0);
-            fixture.key(GLFW.GLFW_KEY_END, 0);
-            fixture.key(GLFW.GLFW_KEY_HOME, 0);
-            fixture.key(GLFW.GLFW_KEY_LEFT, 0);
+            fixture.key(InputConstants.KEY_RIGHT, 0);
+            fixture.key(InputConstants.KEY_UP, 0);
+            fixture.key(InputConstants.KEY_END, 0);
+            fixture.key(InputConstants.KEY_HOME, 0);
+            fixture.key(InputConstants.KEY_LEFT, 0);
             assertEquals(List.of("3.0", "6.0", "10.0", "0.0"), fixture.changes);
             fixture.update(Map.of("value", 0, "min", 0, "max", 10, "step", 3, "disabled", true));
-            assertFalse(fixture.key(GLFW.GLFW_KEY_RIGHT, 0));
-            assertFalse(fixture.base.adapter.dispatchAt(50, 25, "click", 0, 0));
+            assertFalse(fixture.key(InputConstants.KEY_RIGHT, 0));
+            assertFalse(fixture.base.adapter.dispatchAt(50, 25, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
         }
     }
 
     @Test
     void sliderOnlyCapturesPrimaryDragAndCancelsDisabledOrReplacedGestures() throws Exception {
         try (Harness fixture = new Harness("slider", Map.of("max", 10, "step", 3))) {
-            assertFalse(fixture.base.adapter.dispatchAt(60, 25, "click", 1, 0));
-            assertTrue(fixture.base.adapter.dispatchAt(60, 25, "click", 0, 0));
+            assertFalse(fixture.base.adapter.dispatchAt(60, 25, "click", InputConstants.MOUSE_BUTTON_RIGHT, 0));
+            assertTrue(fixture.base.adapter.dispatchAt(60, 25, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertEquals(6, fixture.node().sliderValue);
-            assertFalse(fixture.base.adapter.dispatchRelease(60, 25, 1));
-            assertTrue(fixture.base.adapter.dispatchDrag(1000, 200, 0));
+            assertFalse(fixture.base.adapter.dispatchRelease(60, 25, InputConstants.MOUSE_BUTTON_RIGHT));
+            assertTrue(fixture.base.adapter.dispatchDrag(1000, 200, InputConstants.MOUSE_BUTTON_LEFT));
             assertEquals(10, fixture.node().sliderValue);
             fixture.update(Map.of("max", 10, "step", 3, "disabled", true));
             fixture.update(Map.of("max", 10, "step", 3));
-            assertFalse(fixture.base.adapter.dispatchDrag(0, 25, 0));
-            assertTrue(fixture.base.adapter.dispatchAt(60, 25, "click", 0, 0));
+            assertFalse(fixture.base.adapter.dispatchDrag(0, 25, InputConstants.MOUSE_BUTTON_LEFT));
+            assertTrue(fixture.base.adapter.dispatchAt(60, 25, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             JsxHostTree.Transaction transaction = fixture.tree.begin();
             transaction.update(fixture.node(), "button", "control", Map.of("text", "Replacement"));
             transaction.commit(fixture.tree.roots());
-            assertFalse(fixture.base.adapter.dispatchDrag(1000, 25, 0));
+            assertFalse(fixture.base.adapter.dispatchDrag(1000, 25, InputConstants.MOUSE_BUTTON_LEFT));
             assertFalse(fixture.node().pressed);
         }
     }
@@ -221,11 +282,11 @@ class NativeControlEnhancementsTest {
     @Test
     void decimalSliderEndpointRemainsExactOnClickDragAndRelease() throws Exception {
         try (Harness fixture = new Harness("slider", Map.of("min", -10, "max", 0.1, "step", 1, "value", 0))) {
-            assertTrue(fixture.base.adapter.dispatchAt(106, 25, "click", 0, 0));
+            assertTrue(fixture.base.adapter.dispatchAt(106, 25, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertEquals(0.1, fixture.node().sliderValue);
-            assertTrue(fixture.base.adapter.dispatchDrag(-1000, 25, 0));
+            assertTrue(fixture.base.adapter.dispatchDrag(-1000, 25, InputConstants.MOUSE_BUTTON_LEFT));
             assertEquals(-10, fixture.node().sliderValue);
-            assertTrue(fixture.base.adapter.dispatchRelease(1000, 25, 0));
+            assertTrue(fixture.base.adapter.dispatchRelease(1000, 25, InputConstants.MOUSE_BUTTON_LEFT));
             assertEquals(0.1, fixture.node().sliderValue);
             assertEquals(List.of("0.1", "-10.0", "0.1"), fixture.changes);
         }
@@ -243,7 +304,7 @@ class NativeControlEnhancementsTest {
                     }), host, { id: 'slider-event-root', viewport: { width: 100, height: 100 } });
                     host.bindRoot(root);
                     """);
-            assertTrue(fixture.adapter.dispatchAt(96, 10, "click", 0, 0));
+            assertTrue(fixture.adapter.dispatchAt(96, 10, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertEquals("[[\"string\",\"0.1\"]]", fixture.context.eval("js", "JSON.stringify(values)").asString());
         }
     }
@@ -252,10 +313,10 @@ class NativeControlEnhancementsTest {
     void sliderCallbackRemovalCannotContinueDispatchingTheCapturedNode() throws Exception {
         try (Harness fixture = new Harness("slider", Map.of())) {
             fixture.onChange = fixture.tree::clear;
-            assertTrue(fixture.base.adapter.dispatchAt(60, 25, "click", 0, 0));
+            assertTrue(fixture.base.adapter.dispatchAt(60, 25, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertTrue(fixture.tree.roots().isEmpty());
-            assertFalse(fixture.base.adapter.dispatchDrag(70, 25, 0));
-            assertFalse(fixture.base.adapter.dispatchRelease(70, 25, 0));
+            assertFalse(fixture.base.adapter.dispatchDrag(70, 25, InputConstants.MOUSE_BUTTON_LEFT));
+            assertFalse(fixture.base.adapter.dispatchRelease(70, 25, InputConstants.MOUSE_BUTTON_LEFT));
             assertEquals(1, fixture.changes.size());
         }
     }

@@ -1,6 +1,8 @@
 //? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import com.tkisor.nekojs.platform.compat.McClientCompat;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.state.GlobalStateStores;
 import com.tkisor.nekojs.script.ScriptManager;
@@ -32,7 +34,6 @@ import java.util.function.Consumer;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.resources.Identifier;
-import org.lwjgl.glfw.GLFW;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -43,7 +44,7 @@ class Ticket41MouseSelectionTest {
     @Test
     void clickingBetweenUnequalGlyphsPlacesTheCaretAtThePaintedBoundary() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("WiZ")) {
-            assertTrue(fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false));
+            assertTrue(fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false));
             assertTrue(fixture.screen.charTyped(new CharacterEvent('X')));
             assertEquals("WXiZ", fixture.paint().text);
             assertTrue(fixture.paint().fills.contains(new Fill(30, 24, 31, 40, 0xFFFFFFFF)));
@@ -53,10 +54,10 @@ class Ticket41MouseSelectionTest {
     @Test
     void draggingOutsideTheInputExtendsSelectionUntilTheMatchingButtonIsReleased() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("Wi😀Z")) {
-            assertTrue(fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false));
-            assertTrue(fixture.screen.mouseDragged(mouse(200, 100, 0, 0), 175.75, 75));
+            assertTrue(fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false));
+            assertTrue(fixture.screen.mouseDragged(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0), 175.75, 75));
             assertTrue(fixture.paint().fills.contains(new Fill(24, 24, 40, 40, 0xFF4A6A95)));
-            assertTrue(fixture.screen.mouseReleased(mouse(200, 100, 0, 0)));
+            assertTrue(fixture.screen.mouseReleased(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0)));
             assertTrue(fixture.screen.charTyped(new CharacterEvent('X')));
             assertEquals("WX", fixture.paint().text);
         }
@@ -65,11 +66,11 @@ class Ticket41MouseSelectionTest {
     @Test
     void disablingThenReenablingTheInputCancelsThePreviousDrag() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("WiZ")) {
-            assertTrue(fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false));
+            assertTrue(fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false));
             fixture.updateInput(Map.of("value", "WiZ", "disabled", true));
             fixture.updateInput(Map.of("value", "WiZ", "disabled", false));
-            assertFalse(fixture.screen.mouseDragged(mouse(200, 100, 0, 0), 175.75, 75));
-            assertFalse(fixture.screen.mouseReleased(mouse(200, 100, 0, 0)));
+            assertFalse(fixture.screen.mouseDragged(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0), 175.75, 75));
+            assertFalse(fixture.screen.mouseReleased(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0)));
             assertTrue(fixture.screen.charTyped(new CharacterEvent('X')));
             assertEquals("WXiZ", fixture.paint().text);
         }
@@ -78,12 +79,12 @@ class Ticket41MouseSelectionTest {
     @Test
     void shiftClickExtendsTheAnchorAndKeyboardSelectionStaysOnCodePointBoundaries() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("Wi😀Z")) {
-            fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false);
-            fixture.screen.mouseReleased(mouse(24.25, 25, 0, 0));
-            fixture.screen.mouseClicked(mouse(33.9, 25, 0, GLFW.GLFW_MOD_SHIFT), false);
+            fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false);
+            fixture.screen.mouseReleased(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0));
+            fixture.screen.mouseClicked(mouse(33.9, 25, InputConstants.MOUSE_BUTTON_LEFT, McClientCompat.get().modShift()), false);
             assertTrue(fixture.paint().fills.contains(new Fill(24, 24, 34, 40, 0xFF4A6A95)));
             assertTrue(fixture.screen.keyPressed(new KeyEvent(
-                    GLFW.GLFW_KEY_LEFT, 0, GLFW.GLFW_MOD_SHIFT)));
+                    InputConstants.KEY_LEFT, 0, McClientCompat.get().modShift())));
             assertTrue(fixture.paint().fills.contains(new Fill(24, 24, 26, 40, 0xFF4A6A95)));
             fixture.screen.charTyped(new CharacterEvent('X'));
             assertEquals("WX😀Z", fixture.paint().text);
@@ -93,7 +94,7 @@ class Ticket41MouseSelectionTest {
     @Test
     void clickingInsideASupplementaryGlyphNeverSplitsItsSurrogatePair() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("Wi😀Z")) {
-            fixture.screen.mouseClicked(mouse(29.9, 25, 0, 0), false);
+            fixture.screen.mouseClicked(mouse(29.9, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false);
             fixture.screen.charTyped(new CharacterEvent('X'));
             assertEquals("WiX😀Z", fixture.paint().text);
         }
@@ -102,14 +103,14 @@ class Ticket41MouseSelectionTest {
     @Test
     void secondaryMouseEventsCannotStealOrReleaseAPrimarySelectionGesture() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("WiZ")) {
-            fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false);
-            assertFalse(fixture.screen.mouseClicked(mouse(24.25, 25, 1, 0), false));
-            assertFalse(fixture.screen.mouseDragged(mouse(200, 100, 1, 0), 175.75, 75));
-            assertFalse(fixture.screen.mouseReleased(mouse(200, 100, 1, 0)));
-            assertTrue(fixture.screen.mouseDragged(mouse(-20, 100, 0, 0), -44.25, 75));
+            fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false);
+            assertFalse(fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_RIGHT, 0), false));
+            assertFalse(fixture.screen.mouseDragged(mouse(200, 100, InputConstants.MOUSE_BUTTON_RIGHT, 0), 175.75, 75));
+            assertFalse(fixture.screen.mouseReleased(mouse(200, 100, InputConstants.MOUSE_BUTTON_RIGHT, 0)));
+            assertTrue(fixture.screen.mouseDragged(mouse(-20, 100, InputConstants.MOUSE_BUTTON_LEFT, 0), -44.25, 75));
             assertTrue(fixture.paint().fills.contains(new Fill(14, 24, 24, 40, 0xFF4A6A95)));
-            assertTrue(fixture.screen.mouseReleased(mouse(-20, 100, 0, 0)));
-            assertFalse(fixture.screen.mouseDragged(mouse(200, 100, 0, 0), 220, 0));
+            assertTrue(fixture.screen.mouseReleased(mouse(-20, 100, InputConstants.MOUSE_BUTTON_LEFT, 0)));
+            assertFalse(fixture.screen.mouseDragged(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0), 220, 0));
             fixture.screen.charTyped(new CharacterEvent('X'));
             assertEquals("XiZ", fixture.paint().text);
         }
@@ -118,9 +119,9 @@ class Ticket41MouseSelectionTest {
     @Test
     void retainedInputKeepsItsDragAcrossReconciliation() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("WiZ")) {
-            fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false);
+            fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false);
             fixture.updateInput(Map.of("value", "WiZ", "id", "field", "placeholder", "updated"));
-            assertTrue(fixture.screen.mouseDragged(mouse(200, 100, 0, 0), 175.75, 75));
+            assertTrue(fixture.screen.mouseDragged(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0), 175.75, 75));
             fixture.screen.charTyped(new CharacterEvent('X'));
             assertEquals("WX", fixture.paint().text);
         }
@@ -129,10 +130,10 @@ class Ticket41MouseSelectionTest {
     @Test
     void replacementWithTheSameScriptIdCannotInheritTheOldSelectionCapture() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("WiZ")) {
-            fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false);
+            fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false);
             fixture.replaceInput("replacement");
-            assertFalse(fixture.screen.mouseDragged(mouse(200, 100, 0, 0), 175.75, 75));
-            assertFalse(fixture.screen.mouseReleased(mouse(200, 100, 0, 0)));
+            assertFalse(fixture.screen.mouseDragged(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0), 175.75, 75));
+            assertFalse(fixture.screen.mouseReleased(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0)));
             assertFalse(fixture.screen.charTyped(new CharacterEvent('X')));
             assertEquals("replacement", fixture.paint().text);
         }
@@ -141,9 +142,9 @@ class Ticket41MouseSelectionTest {
     @Test
     void matchingReleaseUsesItsFinalPointerPositionForSelection() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("WiZ")) {
-            fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false);
-            fixture.screen.mouseDragged(mouse(26, 25, 0, 0), 1.75, 0);
-            fixture.screen.mouseReleased(mouse(200, 100, 0, 0));
+            fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false);
+            fixture.screen.mouseDragged(mouse(26, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), 1.75, 0);
+            fixture.screen.mouseReleased(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0));
             fixture.screen.charTyped(new CharacterEvent('X'));
             assertEquals("WX", fixture.paint().text);
         }
@@ -152,10 +153,10 @@ class Ticket41MouseSelectionTest {
     @Test
     void screenRemovalDropsTheCapturedGestureAndStopsFurtherInput() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("WiZ")) {
-            fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false);
+            fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false);
             fixture.screen.removed();
-            assertFalse(fixture.screen.mouseDragged(mouse(200, 100, 0, 0), 175.75, 75));
-            assertFalse(fixture.screen.mouseReleased(mouse(200, 100, 0, 0)));
+            assertFalse(fixture.screen.mouseDragged(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0), 175.75, 75));
+            assertFalse(fixture.screen.mouseReleased(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0)));
             assertFalse(fixture.screen.charTyped(new CharacterEvent('X')));
             assertEquals(null, fixture.paint().text);
         }
@@ -164,10 +165,10 @@ class Ticket41MouseSelectionTest {
     @Test
     void anInvalidatedGenerationCannotContinueACapturedDrag() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("WiZ")) {
-            fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false);
+            fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false);
             fixture.globals.close();
             IllegalStateException failure = assertThrows(IllegalStateException.class,
-                    () -> fixture.screen.mouseDragged(mouse(200, 100, 0, 0), 175.75, 75));
+                    () -> fixture.screen.mouseDragged(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0), 175.75, 75));
             assertTrue(failure.getMessage().contains("NEKO-7001"));
             assertEquals(null, fixture.paint().text);
         }
@@ -181,9 +182,9 @@ class Ticket41MouseSelectionTest {
                 if ("focus".equals(event)) fixture.replaceInput("replacement");
                 if ("click".equals(event)) clicks.incrementAndGet();
             });
-            assertTrue(fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false));
+            assertTrue(fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false));
             assertEquals(0, clicks.get());
-            assertFalse(fixture.screen.mouseDragged(mouse(200, 100, 0, 0), 175.75, 75));
+            assertFalse(fixture.screen.mouseDragged(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0), 175.75, 75));
             assertEquals("replacement", fixture.paint().text);
         }
     }
@@ -192,14 +193,14 @@ class Ticket41MouseSelectionTest {
     void blurReconciliationKeepsTheClickedRetainedInputFocused() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("WiZ")) {
             fixture.addSecondInput("WiZ");
-            fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false);
-            fixture.screen.mouseReleased(mouse(24.25, 25, 0, 0));
+            fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false);
+            fixture.screen.mouseReleased(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0));
             fixture.onEvent((id, event) -> {
                 if ("field".equals(id) && "blur".equals(event)) fixture.refreshInputs();
             });
-            assertTrue(fixture.screen.mouseClicked(mouse(24.25, 65, 0, 0), false));
-            assertTrue(fixture.screen.mouseDragged(mouse(200, 100, 0, 0), 175.75, 35));
-            fixture.screen.mouseReleased(mouse(200, 100, 0, 0));
+            assertTrue(fixture.screen.mouseClicked(mouse(24.25, 65, InputConstants.MOUSE_BUTTON_LEFT, 0), false));
+            assertTrue(fixture.screen.mouseDragged(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0), 175.75, 35));
+            fixture.screen.mouseReleased(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertTrue(fixture.screen.charTyped(new CharacterEvent('X')));
             assertEquals("WX", fixture.paint().text);
         }
@@ -209,14 +210,14 @@ class Ticket41MouseSelectionTest {
     void blurReplacementCannotReceiveFocusForTheRemovedInput() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("WiZ")) {
             Object second = fixture.addSecondInput("WiZ");
-            fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false);
-            fixture.screen.mouseReleased(mouse(24.25, 25, 0, 0));
+            fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false);
+            fixture.screen.mouseReleased(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0));
             AtomicInteger replacementFocus = new AtomicInteger();
             fixture.onEvent((id, event) -> {
                 if ("field".equals(id) && "blur".equals(event)) fixture.replaceSecondInput(second, "Replacement");
                 if ("second".equals(id) && "focus".equals(event)) replacementFocus.incrementAndGet();
             });
-            assertTrue(fixture.screen.mouseClicked(mouse(24.25, 65, 0, 0), false));
+            assertTrue(fixture.screen.mouseClicked(mouse(24.25, 65, InputConstants.MOUSE_BUTTON_LEFT, 0), false));
             assertEquals(0, replacementFocus.get());
             assertFalse(fixture.screen.charTyped(new CharacterEvent('X')));
             assertEquals("Replacement", fixture.paint().text);
@@ -229,7 +230,7 @@ class Ticket41MouseSelectionTest {
             fixture.addSecondInput("WiZ");
             fixture.hideFirstInput();
             assertTrue(fixture.screen.keyPressed(new KeyEvent(
-                    GLFW.GLFW_KEY_TAB, 0, 0)));
+                    InputConstants.KEY_TAB, 0, 0)));
             assertTrue(fixture.screen.charTyped(new CharacterEvent('X')));
             assertEquals("WiZX", fixture.paint().text);
         }
@@ -249,11 +250,11 @@ class Ticket41MouseSelectionTest {
     void hidingThenShowingAnAncestorCancelsTheDescendantsCapturedDrag() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("WiZ")) {
             Object parent = fixture.wrapInput();
-            fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false);
+            fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false);
             fixture.setParentVisible(parent, false);
             fixture.setParentVisible(parent, true);
-            assertFalse(fixture.screen.mouseDragged(mouse(200, 100, 0, 0), 175.75, 75));
-            assertFalse(fixture.screen.mouseReleased(mouse(200, 100, 0, 0)));
+            assertFalse(fixture.screen.mouseDragged(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0), 175.75, 75));
+            assertFalse(fixture.screen.mouseReleased(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0)));
             assertTrue(fixture.screen.charTyped(new CharacterEvent('X')));
             assertEquals("WXiZ", fixture.paint().text);
         }
@@ -263,16 +264,16 @@ class Ticket41MouseSelectionTest {
     void offOwnerThreadNativeInputsRejectBeforeMutatingTheCapturedField() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("WiZ");
              var worker = Executors.newSingleThreadExecutor()) {
-            fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false);
+            fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false);
             AtomicInteger callbacks = new AtomicInteger();
             fixture.onEvent(event -> callbacks.incrementAndGet());
             List<Callable<Boolean>> inputs = List.of(
-                    () -> fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false),
-                    () -> fixture.screen.mouseDragged(mouse(200, 100, 0, 0), 175.75, 75),
-                    () -> fixture.screen.mouseReleased(mouse(200, 100, 0, 0)),
+                    () -> fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false),
+                    () -> fixture.screen.mouseDragged(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0), 175.75, 75),
+                    () -> fixture.screen.mouseReleased(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0)),
                     () -> fixture.screen.charTyped(new CharacterEvent('Q')),
                     () -> fixture.screen.keyPressed(new KeyEvent(
-                            GLFW.GLFW_KEY_BACKSPACE, 0, 0)),
+                            InputConstants.KEY_BACKSPACE, 0, 0)),
                     () -> fixture.screen.mouseScrolled(24.25, 25, 0, -1));
             for (Callable<Boolean> inputEvent : inputs) {
                 ExecutionException rejected = assertThrows(ExecutionException.class,
@@ -282,8 +283,8 @@ class Ticket41MouseSelectionTest {
             }
             assertEquals(0, callbacks.get());
             assertEquals("WiZ", fixture.paint().text);
-            assertTrue(fixture.screen.mouseDragged(mouse(200, 100, 0, 0), 175.75, 75));
-            assertTrue(fixture.screen.mouseReleased(mouse(200, 100, 0, 0)));
+            assertTrue(fixture.screen.mouseDragged(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0), 175.75, 75));
+            assertTrue(fixture.screen.mouseReleased(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0)));
             assertTrue(fixture.screen.charTyped(new CharacterEvent('X')));
             assertEquals("WX", fixture.paint().text);
         }
@@ -292,17 +293,17 @@ class Ticket41MouseSelectionTest {
     @Test
     void closedGenerationRejectsEveryNativeInputWithoutInvokingOldCallbacks() throws Exception {
         try (ScreenFixture fixture = new ScreenFixture("WiZ")) {
-            fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false);
+            fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false);
             AtomicInteger callbacks = new AtomicInteger();
             fixture.onEvent(event -> callbacks.incrementAndGet());
             fixture.globals.close();
             List<Callable<Boolean>> inputs = List.of(
-                    () -> fixture.screen.mouseClicked(mouse(24.25, 25, 0, 0), false),
-                    () -> fixture.screen.mouseDragged(mouse(200, 100, 0, 0), 175.75, 75),
-                    () -> fixture.screen.mouseReleased(mouse(200, 100, 0, 0)),
+                    () -> fixture.screen.mouseClicked(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0), false),
+                    () -> fixture.screen.mouseDragged(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0), 175.75, 75),
+                    () -> fixture.screen.mouseReleased(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0)),
                     () -> fixture.screen.charTyped(new CharacterEvent('Q')),
                     () -> fixture.screen.keyPressed(new KeyEvent(
-                            GLFW.GLFW_KEY_BACKSPACE, 0, 0)),
+                            InputConstants.KEY_BACKSPACE, 0, 0)),
                     () -> fixture.screen.mouseScrolled(24.25, 25, 0, -1));
             for (Callable<Boolean> inputEvent : inputs) {
                 IllegalStateException rejected = assertThrows(IllegalStateException.class, inputEvent::call);

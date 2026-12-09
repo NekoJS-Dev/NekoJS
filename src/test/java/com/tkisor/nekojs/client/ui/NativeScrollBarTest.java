@@ -1,6 +1,7 @@
 //? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -39,21 +40,21 @@ class NativeScrollBarTest {
             var thumb = thumb(fixture);
             double x = (thumb.left() + thumb.right()) / 2.0;
             double y = (thumb.top() + thumb.bottom()) / 2.0;
-            assertTrue(fixture.adapter.dispatchAt(x, y, "click", 0, 0));
-            assertTrue(fixture.adapter.dispatchDrag(x + 100, 500, 0));
+            assertTrue(fixture.adapter.dispatchAt(x, y, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
+            assertTrue(fixture.adapter.dispatchDrag(x + 100, 500, InputConstants.MOUSE_BUTTON_LEFT));
             JsxHostTree.Node inner = find(fixture.adapter.roots(), "inner");
             assertEquals(inner.scrollRange, offset(inner), 0.000001);
             assertEquals(0, offset(find(fixture.adapter.roots(), "outer")));
             assertEquals(0, fixture.context.eval("js", "clicks").asInt());
             assertEquals(1, fixture.context.eval("js", "scrolls").asInt());
-            assertTrue(fixture.adapter.dispatchRelease(x + 100, 500, 0));
-            assertFalse(fixture.adapter.dispatchDrag(x, 0, 0));
+            assertTrue(fixture.adapter.dispatchRelease(x + 100, 500, InputConstants.MOUSE_BUTTON_LEFT));
+            assertFalse(fixture.adapter.dispatchDrag(x, 0, InputConstants.MOUSE_BUTTON_LEFT));
             fixture.adapter.dispatchScroll(inner.x + 2, inner.y + 2, 10000);
             var track = track(fixture);
-            assertTrue(fixture.adapter.dispatchAt(x, track.bottom() - 1, "click", 0, 0));
+            assertTrue(fixture.adapter.dispatchAt(x, track.bottom() - 1, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             inner = find(fixture.adapter.roots(), "inner");
             assertEquals(inner.height, offset(inner), 0.000001);
-            assertTrue(fixture.adapter.dispatchRelease(x, track.bottom() - 1, 0));
+            assertTrue(fixture.adapter.dispatchRelease(x, track.bottom() - 1, InputConstants.MOUSE_BUTTON_LEFT));
             assertEquals(0, fixture.context.eval("js", "clicks").asInt());
         }
     }
@@ -67,11 +68,11 @@ class NativeScrollBarTest {
             assertEquals(track.left(), thumb.left());
             double x = (thumb.left() + thumb.right()) / 2.0;
             double y = (thumb.top() + thumb.bottom()) / 2.0;
-            assertTrue(fixture.adapter.dispatchAt(x, y, "click", 0, 0));
-            fixture.adapter.dispatchDrag(1000, y, 0);
+            assertTrue(fixture.adapter.dispatchAt(x, y, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
+            fixture.adapter.dispatchDrag(1000, y, InputConstants.MOUSE_BUTTON_LEFT);
             JsxHostTree.Node inner = find(fixture.adapter.roots(), "inner");
             assertEquals(inner.scrollRange, offset(inner), 0.000001);
-            fixture.adapter.dispatchRelease(1000, y, 0);
+            fixture.adapter.dispatchRelease(1000, y, InputConstants.MOUSE_BUTTON_LEFT);
             assertEquals(track.right(), thumb(fixture).right());
             assertEquals(0, offset(find(fixture.adapter.roots(), "outer")));
         }
@@ -82,7 +83,7 @@ class NativeScrollBarTest {
         try (NativeUiScreenFixture fixture = fixture(1280)) {
             var track = track(fixture);
             fixture.context.eval("js", "cover=true; root.refresh()");
-            fixture.adapter.dispatchAt(track.left() + 1, track.bottom() - 1, "click", 0, 0);
+            fixture.adapter.dispatchAt(track.left() + 1, track.bottom() - 1, "click", InputConstants.MOUSE_BUTTON_LEFT, 0);
             assertEquals(1, fixture.context.eval("js", "coverClicks").asInt());
             assertEquals(0, offset(find(fixture.adapter.roots(), "inner")));
         }
@@ -93,17 +94,17 @@ class NativeScrollBarTest {
         try (NativeUiScreenFixture fixture = fixture(1280)) {
             var thumb = thumb(fixture);
             double x = (thumb.left() + thumb.right()) / 2.0;
-            assertTrue(fixture.adapter.dispatchAt(x, thumb.top() + 1, "click", 0, 0));
+            assertTrue(fixture.adapter.dispatchAt(x, thumb.top() + 1, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             fixture.context.eval("js", "short=true; root.refresh()");
-            assertFalse(fixture.adapter.dispatchDrag(x, 500, 0));
+            assertFalse(fixture.adapter.dispatchDrag(x, 500, InputConstants.MOUSE_BUTTON_LEFT));
             fixture.context.eval("js", "short=false; root.refresh()");
             thumb = thumb(fixture);
-            fixture.adapter.dispatchAt(x, thumb.top() + 1, "click", 0, 0);
+            fixture.adapter.dispatchAt(x, thumb.top() + 1, "click", InputConstants.MOUSE_BUTTON_LEFT, 0);
             fixture.context.eval("js", "modal=true; root.refresh()");
-            fixture.adapter.dispatchDrag(x, 500, 0);
+            fixture.adapter.dispatchDrag(x, 500, InputConstants.MOUSE_BUTTON_LEFT);
             assertEquals(0, offset(find(fixture.adapter.roots(), "inner")));
             fixture.context.eval("js", "modal=false; root.refresh()");
-            assertFalse(fixture.adapter.dispatchDrag(x, 500, 0));
+            assertFalse(fixture.adapter.dispatchDrag(x, 500, InputConstants.MOUSE_BUTTON_LEFT));
         }
     }
 

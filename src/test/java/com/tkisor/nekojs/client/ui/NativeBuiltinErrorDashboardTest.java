@@ -1,6 +1,7 @@
 //? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.Gson;
 import graal.graalvm.polyglot.Engine;
 import com.tkisor.nekojs.core.NekoSharedHostAccess;
@@ -22,7 +23,6 @@ import com.tkisor.nekojs.client.gui.NekoErrorDashboardScreen;
 import com.tkisor.nekojs.core.error.ErrorDashboardModel;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.input.KeyEvent;
-import org.lwjgl.glfw.GLFW;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -70,7 +70,7 @@ class NativeBuiltinErrorDashboardTest {
 
             var rowA = find(host.roots(), "dashboard-row:a");
             assertNotNull(rowA);
-            assertTrue(host.dispatchAt(rowA.x + 2, rowA.y + 2, "click", 0, 0));
+            assertTrue(host.dispatchAt(rowA.x + 2, rowA.y + 2, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertNull(find(host.roots(), "dashboard-sidebar"));
             assertNotNull(find(host.roots(), "dashboard-detail-pane"));
             assertNotNull(find(host.roots(), "dashboard-back"));
@@ -115,15 +115,15 @@ class NativeBuiltinErrorDashboardTest {
                 public void write(String value) { copied.set(value); }
             });
             var button = find(host.roots(), "dashboard-copy-full");
-            assertTrue(host.dispatchAt(button.x + 2, button.y + 2, "click", 0, 0));
+            assertTrue(host.dispatchAt(button.x + 2, button.y + 2, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertEquals(raw, copied.get());
             screen.clipboard(new JsxHostAdapter.Clipboard() {
                 public String read() { return "not confirmed"; }
                 public void write(String value) { }
             });
-            host.dispatchAt(button.x + 2, button.y + 2, "click", 0, 0);
+            host.dispatchAt(button.x + 2, button.y + 2, "click", InputConstants.MOUSE_BUTTON_LEFT, 0);
             assertNotNull(find(host.roots(), "dashboard-dialog"));
-            screen.keyPressed(new KeyEvent(GLFW.GLFW_KEY_ESCAPE, 0, 0));
+            screen.keyPressed(new KeyEvent(InputConstants.KEY_ESCAPE, 0, 0));
             assertNull(find(host.roots(), "dashboard-dialog"));
             assertSame(screen, fixture.dashboardScreens.currentScreen());
             screen.onClose();
@@ -142,7 +142,7 @@ class NativeBuiltinErrorDashboardTest {
             assertNotNull(find(emptyHost.roots(), "dashboard-empty"));
             assertNotNull(find(emptyHost.roots(), "dashboard-search"));
             assertNull(find(emptyHost.roots(), "dashboard-copy-full"));
-            emptyScreen.keyPressed(new KeyEvent(GLFW.GLFW_KEY_ESCAPE, 0, 0));
+            emptyScreen.keyPressed(new KeyEvent(InputConstants.KEY_ESCAPE, 0, 0));
             fixture.flushClientTasks();
             assertNull(fixture.dashboardScreens.currentScreen());
             assertTrue(session.get().isClosed());
@@ -166,7 +166,7 @@ class NativeBuiltinErrorDashboardTest {
             var host = host(screen);
             session.get().context().close(true);
             var button = find(host.roots(), "dashboard-copy-full");
-            host.dispatchAt(button.x + 2, button.y + 2, "click", 0, 0);
+            host.dispatchAt(button.x + 2, button.y + 2, "click", InputConstants.MOUSE_BUTTON_LEFT, 0);
             ErrorDashboardScreens.showOrUpdate(
                     List.of(new ErrorSummaryDTO("latest", "virtual", -1, 2, "Latest error", "Latest details")), false);
             fixture.flushClientTasks();

@@ -113,7 +113,11 @@ class I18nBindingsTest {
         unsafeField.setAccessible(true);
         var client = (Minecraft) ((Unsafe) unsafeField.get(null))
                 .allocateInstance(Minecraft.class);
+//? if >=26.3 {
+/*        var manager = new LanguageManager(client, "ar_sa", ignored -> {});
+*///?} else {
         var manager = new LanguageManager("ar_sa", ignored -> {});
+//?}
         var managerField = Minecraft.class.getDeclaredField("languageManager");
         managerField.setAccessible(true);
         managerField.set(client, manager);

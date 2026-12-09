@@ -1,8 +1,8 @@
 //? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import org.junit.jupiter.api.Test;
-import org.lwjgl.glfw.GLFW;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -39,15 +39,15 @@ class NativeWorkspacePresentationTest {
             fixture.context.eval("js", "text.set('Saved while minimized')");
             assertEquals(inputIdentity, windowInput(fixture, "notes").identity);
             assertEquals("Saved while minimized", windowInput(fixture, "notes").inputValue);
-            assertTrue(fixture.adapter.dispatchAt(12, 184, "click", 0, 0),
+            assertTrue(fixture.adapter.dispatchAt(12, 184, "click", InputConstants.MOUSE_BUTTON_LEFT, 0),
                     "the taskbar must receive pointer input with no active window");
-            fixture.adapter.dispatchRelease(12, 184, 0);
+            fixture.adapter.dispatchRelease(12, 184, InputConstants.MOUSE_BUTTON_LEFT);
             assertEquals("normal", fixture.context.eval("js", "workspace.snapshot().windows[0].mode").asString());
             assertEquals(inputIdentity, windowInput(fixture, "notes").identity);
             assertEquals("Saved while minimized", windowInput(fixture, "notes").inputValue);
             assertBounds(id(fixture, "notes"), 12, 12, 90, 100);
-            assertTrue(fixture.adapter.dispatchAt(24, 48, "click", 0, 0));
-            fixture.adapter.dispatchRelease(24, 48, 0);
+            assertTrue(fixture.adapter.dispatchAt(24, 48, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
+            fixture.adapter.dispatchRelease(24, 48, InputConstants.MOUSE_BUTTON_LEFT);
             assertTrue(windowInput(fixture, "notes").focused);
             assertEquals(1, JsxHostAdapter.focusedIds(fixture.adapter.roots()).size());
         }
@@ -90,14 +90,14 @@ class NativeWorkspacePresentationTest {
             assertEquals(0d, ((Number) type(presentation(fixture).children, "scroll").props.get("scrollOffset")).doubleValue());
 
             // Empty presentation padding occludes the window; a point outside its bounds does not.
-            assertTrue(fixture.adapter.dispatchAt(2, 82, "click", 0, 0));
-            fixture.adapter.dispatchRelease(2, 82, 0);
+            assertTrue(fixture.adapter.dispatchAt(2, 82, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
+            fixture.adapter.dispatchRelease(2, 82, InputConstants.MOUSE_BUTTON_LEFT);
             assertEquals(0, fixture.context.eval("js", "backgroundClicks").asInt());
-            assertTrue(fixture.adapter.dispatchAt(250, 100, "click", 0, 0));
-            fixture.adapter.dispatchRelease(250, 100, 0);
+            assertTrue(fixture.adapter.dispatchAt(250, 100, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
+            fixture.adapter.dispatchRelease(250, 100, InputConstants.MOUSE_BUTTON_LEFT);
             assertEquals(1, fixture.context.eval("js", "backgroundClicks").asInt());
-            assertTrue(fixture.adapter.key(GLFW.GLFW_KEY_TAB, 0));
-            assertTrue(fixture.adapter.key(GLFW.GLFW_KEY_ENTER, 0));
+            assertTrue(fixture.adapter.key(InputConstants.KEY_TAB, 0));
+            assertTrue(fixture.adapter.key(InputConstants.KEY_RETURN, 0));
             assertEquals("normal", fixture.context.eval("js", "workspace.snapshot().windows.find(w=>w.id==='w0').mode").asString());
             assertEquals(1, fixture.context.eval("js", "backgroundClicks").asInt(),
                     "Tab and Enter must reach a presentation button instead of cycling the active window alone");
@@ -105,19 +105,19 @@ class NativeWorkspacePresentationTest {
             // The modal remains global even though its background window is no longer active.
             fixture.context.eval("js", "modalOpen.set(true)");
             assertEquals("w0", fixture.context.eval("js", "workspace.snapshot().activeId").asString());
-            assertTrue(fixture.adapter.dispatchAt(10, 100, "click", 0, 0));
-            fixture.adapter.dispatchRelease(10, 100, 0);
+            assertTrue(fixture.adapter.dispatchAt(10, 100, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
+            fixture.adapter.dispatchRelease(10, 100, InputConstants.MOUSE_BUTTON_LEFT);
             assertEquals(1, fixture.context.eval("js", "dismissals").asInt());
             assertTrue(fixture.adapter.dispatchScroll(20, 100, -1000));
             assertEquals(0d, ((Number) type(presentation(fixture).children, "scroll").props.get("scrollOffset")).doubleValue());
-            assertTrue(fixture.adapter.key(GLFW.GLFW_KEY_TAB, 0));
+            assertTrue(fixture.adapter.key(InputConstants.KEY_TAB, 0));
             JsxHostTree.Node modal = type(id(fixture, "background").children, "dialog");
             assertNotNull(modal);
             JsxHostTree.Node modalAction = type(modal.children, "button");
             assertNotNull(modalAction);
             assertTrue(modalAction.focused);
             assertEquals(1, JsxHostAdapter.focusedIds(fixture.adapter.roots()).size());
-            assertTrue(fixture.adapter.key(GLFW.GLFW_KEY_ENTER, 0));
+            assertTrue(fixture.adapter.key(InputConstants.KEY_RETURN, 0));
             assertEquals(1, fixture.context.eval("js", "modalClicks").asInt());
             assertEquals(9, fixture.context.eval("js", "workspace.snapshot().windows.filter(w=>w.mode==='minimized').length").asInt());
         }
@@ -146,16 +146,16 @@ class NativeWorkspacePresentationTest {
                       ]}),host,{id:'native-reentrant-presentation',viewport:{width:240,height:200}});
                     host.bindRoot(root);
                     """);
-            assertTrue(fixture.adapter.dispatchAt(40, 70, "click", 0, 0));
+            assertTrue(fixture.adapter.dispatchAt(40, 70, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertEquals(1, fixture.context.eval("js", "activations").asInt());
             assertBounds(presentation(fixture), 0, 0, 240, 200);
             assertEquals(0, fixture.context.eval("js", "windowClicks").asInt(),
                     "the newly published opaque panel must block the original window action");
             assertEquals(0, fixture.context.eval("js", "panelClicks").asInt(),
                     "the activation click must not be relayed to the new presentation either");
-            fixture.adapter.dispatchRelease(40, 70, 0);
-            assertTrue(fixture.adapter.dispatchAt(40, 70, "click", 0, 0));
-            fixture.adapter.dispatchRelease(40, 70, 0);
+            fixture.adapter.dispatchRelease(40, 70, InputConstants.MOUSE_BUTTON_LEFT);
+            assertTrue(fixture.adapter.dispatchAt(40, 70, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
+            fixture.adapter.dispatchRelease(40, 70, InputConstants.MOUSE_BUTTON_LEFT);
             assertEquals(1, fixture.context.eval("js", "panelClicks").asInt());
             assertEquals(0, fixture.context.eval("js", "windowClicks").asInt());
         }

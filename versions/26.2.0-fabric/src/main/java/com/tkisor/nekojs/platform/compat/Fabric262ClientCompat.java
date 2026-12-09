@@ -7,6 +7,7 @@ import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
+import org.lwjgl.glfw.GLFW;
 
 /// Fabric 26.2 implementation of [McClientCompat.Impl].
 /// Registered through `META-INF/services/com.tkisor.nekojs.platform.compat.McClientCompat$Impl`.
@@ -45,5 +46,30 @@ public final class Fabric262ClientCompat implements McClientCompat.Impl {
     @Override
     public RenderTarget mainRenderTarget(Minecraft minecraft) {
         return minecraft == null || minecraft.gameRenderer == null ? null : minecraft.gameRenderer.mainRenderTarget();
+    }
+
+    @Override
+    public int modShift() {
+        return GLFW.GLFW_MOD_SHIFT;
+    }
+
+    @Override
+    public int modControl() {
+        return GLFW.GLFW_MOD_CONTROL;
+    }
+
+    @Override
+    public int modAlt() {
+        return GLFW.GLFW_MOD_ALT;
+    }
+
+    @Override
+    public int modSuper() {
+        return GLFW.GLFW_MOD_SUPER;
+    }
+
+    @Override
+    public String keyName(int key) {
+        return GLFW.glfwGetKeyName(key, 0);
     }
 }

@@ -106,7 +106,7 @@ final class MixinCarrierWriter {
     }
 
     static final String FORMAT = "2";
-    private static final Set<String> MODERN_MINECRAFT_VERSIONS = Set.of("26.1.2", "26.2", "26.2.0");
+    private static final Set<String> MODERN_MINECRAFT_VERSIONS = Set.of("26.1.2", "26.2", "26.2.0", "26.3", "26.3.0");
 
     static boolean gameLibrary(MixinPlan.Profile profile) {
         return profile.loader().equals("neoforge") && MODERN_MINECRAFT_VERSIONS.contains(profile.minecraft());

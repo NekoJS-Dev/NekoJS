@@ -478,10 +478,10 @@ fun scanAddonFixtureViolations(stream: java.io.InputStream, label: String, nesti
 
 val externalAddonIsolation = tasks.register("verifyExternalAddonIsolation") {
     group = "verification"
-    description = "Asserts the five production node jars contain no external addon fixture content (ticket 08)."
+    description = "Asserts all production node jars contain no external addon fixture content (ticket 08)."
 
     val addonJarTask = project(":common").tasks.named("externalAddonJar")
-    // Five production jars = the five version subprojects (the root is a container without a jar task)
+    // Production jars = all version subprojects (the root is a container without a jar task)
     val nodeJarTasks = subprojects
         .filter {
             it.name != "common" && it.name != "common-api-processor"
@@ -522,9 +522,9 @@ val externalAddonIsolation = tasks.register("verifyExternalAddonIsolation") {
                             violations.joinToString("\n  - "))
             }
         }
-        if (checked.size != 5) {
+        if (nodeJarTasks.isEmpty() || checked.size != nodeJarTasks.size) {
             throw GradleException(
-                "expected to verify exactly 5 production jars (ticket 08 AC1), found ${checked.size}: $checked")
+                "expected to verify all ${nodeJarTasks.size} production jars (ticket 08 AC1), found ${checked.size}: $checked")
         }
         logger.lifecycle("verifyExternalAddonIsolation: ${checked.size} production jars carry no fixture content; fixture jar metadata complete")
     }

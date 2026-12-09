@@ -29,8 +29,8 @@ Mixin.target("net.minecraft.world.entity.LivingEntity", target => {
 ```
 
 - **Target specificity**: hooks match the exact declared method on that class (`set staticMethod = true` for static methods); subclass overrides that do not call `super` will not trigger the hook.
-- **NeoForge 26.1.2 / 26.2.0**: startup automatically compiles `nekojs/mixins/` into `mods/nekojs-mixins-auto-<hash>.jar`. First-time generation or structural edits stop boot with `NEKO-4090` so you can restart cleanly into the new hook plan.
-- **NeoForge 1.21.1 & Fabric (carrier JAR)**: build a carrier mod offline with `:common:packTool` (`mixins validate` or `mixins build` with `--source`, `--classes`, `--minecraft`, `--loader`, `--loader-version`, `--side`, `--output`), place it in `mods/`, and restart (note: the `26.2.0` repo node reports runtime `--minecraft 26.2`).
+- **NeoForge 26.1.2 / 26.2.0 / 26.3.0**: startup automatically compiles `nekojs/mixins/` into `mods/nekojs-mixins-auto-<hash>.jar`. First-time generation or structural edits stop boot with `NEKO-4090` so you can restart cleanly into the new hook plan.
+- **NeoForge 1.21.1 & Fabric (carrier JAR)**: build a carrier mod offline with `:common:packTool` (`mixins validate` or `mixins build` with `--source`, `--classes`, `--minecraft`, `--loader`, `--loader-version`, `--side`, `--output`), place it in `mods/`, and restart (note: the `26.2.0` / `26.3.0` repo nodes report runtime `--minecraft 26.2` / `26.3`).
 
 ## 3. Bind callbacks and refresh Probe
 

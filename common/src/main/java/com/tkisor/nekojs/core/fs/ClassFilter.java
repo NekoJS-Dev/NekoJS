@@ -68,7 +68,7 @@ public class ClassFilter implements Predicate<String> {
             // structures
             "org.graalvm", "com.oracle.truffle",
             "sun", "com.sun", "jdk",
-            "io.netty", "org.openjdk.nashorn", "jdk.nashorn", "org.lwjgl.system",
+            "io.netty", "org.openjdk.nashorn", "jdk.nashorn", "org.lwjgl.system", "org.lwjgl.sdl",
             "javax.script", "graal.graalvm.polyglot",
             "net.neoforged.fml", "net.neoforged.accesstransformer", "net.neoforged.coremod",
             "cpw.mods.modlauncher", "cpw.mods.gross"

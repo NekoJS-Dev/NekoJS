@@ -197,24 +197,13 @@ public interface ItemStackExtension extends ItemStackSpec {
 
     private Ingredient componentIngredient(boolean strict) {
         //? if neoforge {
-        DataComponentMap.Builder components = DataComponentMap.builder();
-        for (var entry : self().getComponentsPatch().entrySet()) {
-            entry.getValue().ifPresent(value -> setComponent(components, entry.getKey(), value));
-        }
-        return DataComponentIngredient.of(strict, components.build(), HolderSet.direct(BuiltInRegistries.ITEM.wrapAsHolder(self().getItem())));
+        return DataComponentIngredient.of(strict, self().getComponentsPatch().split().added(), HolderSet.direct(BuiltInRegistries.ITEM.wrapAsHolder(self().getItem())));
         //?}
         /* Fabric has no strict distinction: DefaultCustomIngredients.components matches the whole stack's components exactly */
         //? if fabric {
         /*return DefaultCustomIngredients.components(self());*/
         //?}
     }
-
-    //? if neoforge {
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static void setComponent(DataComponentMap.Builder components, DataComponentType type, Object value) {
-        components.set(type, value);
-    }
-    //?}
 
     @Override
     default boolean neko$matches(Object other) {

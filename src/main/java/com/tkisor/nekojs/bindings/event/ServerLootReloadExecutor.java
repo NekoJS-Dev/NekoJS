@@ -1,5 +1,8 @@
 package com.tkisor.nekojs.bindings.event;
 
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.loot.LootDataType;
 
@@ -21,6 +24,15 @@ public record ServerLootReloadExecutor(Executor prepare, MinecraftServer owner) 
     public static Executor forRegistry(Executor executor, LootDataType<?> dataType) {
         if (executor instanceof ServerLootReloadExecutor reload) {
             return dataType == LootDataType.TABLE ? reload::executeLootTask : reload.prepare;
+        }
+        return executor;
+    }
+
+    /// Selects the main-thread loot executor for `Registries.LOOT_TABLE` during MC 26.3+
+    /// `RegistryDataLoader` reload tasks.
+    public static Executor forRegistryKey(Executor executor, ResourceKey<? extends Registry<?>> registryKey) {
+        if (executor instanceof ServerLootReloadExecutor reload) {
+            return Registries.LOOT_TABLE.equals(registryKey) ? reload::executeLootTask : reload.prepare;
         }
         return executor;
     }

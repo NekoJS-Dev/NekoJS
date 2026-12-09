@@ -106,10 +106,17 @@ public final class NeoForgeStableEventProjections {
     }
 
     public static StableTagsUpdatedEvent tagsUpdated(TagsUpdatedEvent event) {
+//? if >=26.3 {
+/*        boolean clientPacket = event instanceof TagsUpdatedEvent.ClientPacketReceived;
+        String cause = clientPacket ? "CLIENT_PACKET_RECEIVED"
+                : event instanceof TagsUpdatedEvent.ServerDataLoad ? "SERVER_DATA_LOAD" : "";
+        return new StableTagsUpdatedEvent(cause, clientPacket);
+*///?} else {
         var cause = event.getUpdateCause();
         return new StableTagsUpdatedEvent(
                 cause == null ? "" : cause.name(),
                 cause == TagsUpdatedEvent.UpdateCause.CLIENT_PACKET_RECEIVED);
+//?}
     }
 
     public static StableLootTableLoadEvent lootTableLoad(LootTableLoadEvent event) {

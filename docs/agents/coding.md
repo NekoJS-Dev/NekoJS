@@ -89,7 +89,7 @@ python3 tools/nekojs-ci-gates.py source-roots --node <node>
 | Common engine, ownership, or isolation | `./gradlew :common:check` (runs isolation checks that `:common:test` skips); add `guardLint` for boundary/import/guard changes. |
 | Annotation processor | `./gradlew :common-api-processor:test` plus affected node builds. |
 | Version facades, guards, or source roots | `./gradlew guardLint`, affected `:<node>:build`, and `python3 tools/nekojs-ci-gates.py <subsets\|nodes\|all>` + `source-roots --node <node>`. |
-| NBT codec | `./gradlew :1.21.1:nbtSmokeTest :26.1.2:nbtSmokeTest :26.2.0:nbtSmokeTest` (NeoForge nodes only). |
+| NBT codec | `./gradlew :1.21.1:nbtSmokeTest :26.1.2:nbtSmokeTest :26.2.0:nbtSmokeTest :26.3.0:nbtSmokeTest` (NeoForge nodes only). |
 | Plugin API or collection channels | `PluginHookPairingTest` and relevant plugin tests under `:common:check`. |
 | Script API, declarations, or Probe | `ApiManifestGoldenTest`, relevant surface tests, and `npm run test:probe-types` (after `:common:check`); add `npm run test:probe-recipe-filter` (after `:1.21.1:nativeRecipeProbeTest`) or `npm run test:probe-native-jsx` when touching those surfaces. For intentional golden updates, run `./gradlew :common:regenerateGoldens`, review the diff, and rerun `:common:check`. |
 | Runtime reload, state, persistence, or threading | Targeted lifecycle/state/reload tests under `:common:check`; add `:26.1.2:runGameTestServer` when crossing into Minecraft. |

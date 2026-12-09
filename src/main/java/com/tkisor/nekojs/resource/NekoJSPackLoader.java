@@ -5,6 +5,9 @@ import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.packs.PackLocationInfo;
+//? if >=26.3 {
+/*import net.minecraft.server.packs.PackMetadataResources;
+*///?}
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PackSelectionConfig;
 import net.minecraft.server.packs.PackType;
@@ -15,6 +18,9 @@ import net.neoforged.neoforge.event.AddPackFindersEvent;
 import org.jspecify.annotations.NonNull;
 
 import java.util.Optional;
+//? if >=26.3 {
+/*import java.util.stream.Stream;
+*///?}
 import com.tkisor.nekojs.listener.RegistryEventAdapter;
 import com.tkisor.nekojs.wrapper.RegisteredItemAssets;
 
@@ -50,6 +56,18 @@ public class NekoJSPackLoader {
                                 Optional.empty()
                         ),
                         new Pack.ResourcesSupplier() {
+//? if >=26.3 {
+/*                            @Override
+                            public @NonNull PackMetadataResources openMetadata(PackLocationInfo location) {
+                                return new NekoJSPathPackResources(location.id(), NekoJSPaths.get().root(), event.getPackType());
+                            }
+
+                            @Override
+                            public @NonNull Stream<PackResources> openResources(@NonNull PackLocationInfo location, Pack.@NonNull Metadata metadata) {
+                                prepareItemAssets(event.getPackType());
+                                return Stream.of(new NekoJSPathPackResources(location.id(), NekoJSPaths.get().root(), event.getPackType()));
+                            }
+*///?} else {
                             @Override
                             public @NonNull PackResources openPrimary(PackLocationInfo location) {
                                 return new NekoJSPathPackResources(location.id(), NekoJSPaths.get().root(), event.getPackType());
@@ -60,6 +78,7 @@ public class NekoJSPackLoader {
                                 prepareItemAssets(event.getPackType());
                                 return openPrimary(location);
                             }
+//?}
                         },
                         event.getPackType(),
                         new PackSelectionConfig(

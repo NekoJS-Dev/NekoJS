@@ -82,7 +82,7 @@ class Ticket23RecipeDataPhaseTraceTest {
     @Test
     void afterRecipesFiresOnlyAfterTheParsedBatchIsCommitted_26x() {
         String mixin = code("src/main/java/com/tkisor/nekojs/mixin/RecipeManagerMixin.java");
-        assertAfterRecipesPostCommit(mixin, "RecipeMap.create(newHolders)");
+        assertAfterRecipesPostCommit(mixin, "nekojs$createRecipeMap(newHolders)");
     }
 
     @Test

@@ -198,7 +198,7 @@ class FabricResourceGenerationLifecycleTest {
             assertNotNull(first, "First generateData batch must succeed");
             assertTrue(first.published().contains("fabric_gen_test/advancement/round_1.json"));
 
-            List<PackResources> expanded1 = FabricDirectoryPackResources.expand(List.of(discovered.getFirst().open()));
+            List<PackResources> expanded1 = FabricDirectoryPackResources.expand(openPack(discovered.getFirst()));
             try (var manager = new MultiPackResourceManager(PackType.SERVER_DATA, expanded1)) {
                 var resource = manager.getResource(Identifier.parse("fabric_gen_test:advancement/round_1.json"));
                 assertTrue(resource.isPresent(), "Round 1 generated file must be visible in the same reload");
@@ -213,7 +213,7 @@ class FabricResourceGenerationLifecycleTest {
             assertNotNull(second, "Second generateData batch must succeed");
             assertTrue(second.published().contains("fabric_gen_test/advancement/round_2.json"));
 
-            List<PackResources> expanded2 = FabricDirectoryPackResources.expand(List.of(discovered.getFirst().open()));
+            List<PackResources> expanded2 = FabricDirectoryPackResources.expand(openPack(discovered.getFirst()));
             try (var manager = new MultiPackResourceManager(PackType.SERVER_DATA, expanded2)) {
                 assertTrue(manager.getResource(Identifier.parse("fabric_gen_test:advancement/round_2.json")).isPresent(),
                         "Round 2 generated file must be visible in the same reload without re-discovering packs");
@@ -392,13 +392,23 @@ class FabricResourceGenerationLifecycleTest {
             List<Pack> packs = new ArrayList<>();
             serverSource.loadPacks(packs::add);
             assertEquals(1, packs.size());
-            try (PackResources opened = packs.getFirst().open()) {
-                assertNotNull(opened);
+            List<PackResources> opened = openPack(packs.getFirst());
+            assertFalse(opened.isEmpty());
+            for (PackResources resource : opened) {
+                resource.close();
             }
             assertEquals(0, clientHookCalls.get(), "SERVER_DATA openFull must never invoke clientOpenFullHook");
         } finally {
             FabricDirectoryPackSource.setClientOpenFullHook(null);
         }
+    }
+
+    private static List<PackResources> openPack(Pack pack) {
+        //? if >=26.3 {
+        //return pack.open().toList();
+        //?} else {
+        return List.of(pack.open());
+        //?}
     }
 
     private static Path locateRepoRoot() {

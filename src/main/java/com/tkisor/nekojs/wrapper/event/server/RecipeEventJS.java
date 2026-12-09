@@ -683,7 +683,11 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     private boolean passFilter(Identifier id, JsonObject jsonObj, RecipeFilter filter) {
         Recipe<?> recipe;
         try {
+//? if >=26.3 {
+/*            recipe = Recipe.DIRECT_CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), jsonObj).getOrThrow();
+*///?} else {
             recipe = Recipe.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), jsonObj).getOrThrow();
+//?}
         } catch (Exception invalidRecipe) {
             return false;
         }
@@ -694,7 +698,11 @@ public class RecipeEventJS implements RecipeLifecycleContext {
 
     public void validateRecipe(Identifier id, JsonObject json) {
         try {
+//? if >=26.3 {
+/*            Recipe.DIRECT_CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), json).getOrThrow(JsonParseException::new);
+*///?} else {
             Recipe.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), json).getOrThrow(JsonParseException::new);
+//?}
         } catch (Exception e) {
             throw new IllegalArgumentException(formatRecipeError("Invalid recipe", id, json, e), e);
         }

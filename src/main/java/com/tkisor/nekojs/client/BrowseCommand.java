@@ -4,7 +4,11 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import net.minecraft.network.chat.Component;
+//? if >=26.3 {
+/*import com.mojang.blaze3d.Blaze3D;
+*///?} else {
 import net.minecraft.util.Util;
+//?}
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -21,7 +25,11 @@ public final class BrowseCommand {
             throw new SimpleCommandExceptionType(Component.translatable(
                     "nekojs.command.info.browse_failed", directory.toString())).create();
         }
+//? if >=26.3 {
+/*        Blaze3D.openPath(directory);
+*///?} else {
         Util.getPlatform().openPath(directory);
+//?}
         return 1;
     }
 }

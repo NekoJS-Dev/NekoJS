@@ -33,6 +33,9 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+//? if >=26.3 {
+/*import net.minecraft.util.Prediction;
+*///?}
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -708,7 +711,7 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
             boolean canEquip = currentSnapshot.canEquipItem(itemId, playerView, serverView);
             if (!canStore) {
                 player.setItemSlot(slot, ItemStack.EMPTY);
-                player.drop(equipped, false);
+                dropLockedItem(player, equipped);
                 StageGateEnforcer.notifyLockedRule(
                         player,
                         currentSnapshot.lockedItemRule(itemId, playerView, serverView),
@@ -718,7 +721,7 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
             } else if (!canEquip) {
                 player.setItemSlot(slot, ItemStack.EMPTY);
                 if (!inventory.add(equipped) || !equipped.isEmpty()) {
-                    player.drop(equipped, false);
+                    dropLockedItem(player, equipped);
                 }
                 StageGateEnforcer.notifyLockedRule(
                         player,
@@ -741,7 +744,7 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
             }
             if (!currentSnapshot.canStoreInInventory(itemId, playerView, serverView)) {
                 inventory.setItem(i, ItemStack.EMPTY);
-                player.drop(stack, false);
+                dropLockedItem(player, stack);
                 StageGateEnforcer.notifyLockedRule(
                         player,
                         currentSnapshot.lockedItemRule(itemId, playerView, serverView),
@@ -854,6 +857,14 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
             }
         }
         return nearest;
+    }
+
+    private static void dropLockedItem(ServerPlayer player, ItemStack stack) {
+//? if >=26.3 {
+/*        player.drop(stack, false, Prediction.SERVER_ONLY);
+*///?} else {
+        player.drop(stack, false);
+//?}
     }
 
     private record LastSafePos(NekoId dimensionId, double x, double y, double z) {

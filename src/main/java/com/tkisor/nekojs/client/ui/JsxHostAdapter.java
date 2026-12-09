@@ -39,11 +39,11 @@ import graal.graalvm.polyglot.proxy.ProxyObject;
 import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.function.Consumer;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * Retained host transaction and owner-thread bridge for the common JSX runtime. One adapter
@@ -148,7 +148,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         if (modalScope == null) modalScope = new JsxModalScope();
         modalScope.synchronize(tree);
         JsxWorkspaceScope.synchronize(tree);
-        JsxHostTree.Node captured = tree.captured(0);
+        JsxHostTree.Node captured = tree.captured(InputConstants.MOUSE_BUTTON_LEFT);
         if (captured == null) {
             windowResize = null;
             scrollDrag = null;
@@ -688,6 +688,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             current.focused = false;
             dispatch(current, "blur", Map.of());
         }
+        syncTextInput();
     }
 
     private boolean insideRegion(double x, double y) {
@@ -768,11 +769,11 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
 
     public boolean keyPressed(int key, int modifiers) {
         if (!isFocused()) return false;
-        if (regionMount && key == GLFW.GLFW_KEY_TAB && !modalActive()) {
+        if (regionMount && key == InputConstants.KEY_TAB && !modalActive()) {
             List<JsxHostTree.Node> values = new ArrayList<>();
             collectFocusable(inputRoots(), values);
             JsxHostTree.Node current = focused(inputRoots());
-            boolean reverse = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
+            boolean reverse = McClientCompat.get().hasShift(modifiers);
             int index = values.indexOf(current);
             if (values.isEmpty() || current != null && (reverse ? index <= 0 : index >= values.size() - 1)) {
                 setFocused(false);
@@ -890,7 +891,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         JsxHostTree.Node hoveredWindow = JsxWorkspaceScope.chromeAt(tree.roots(), mouseX, mouseY);
         String resizeEdge = null;
         if (windowResize != null) resizeEdge = windowResize.edge();
-        else if (tree.captured(0) == null && hoveredWindow != null) {
+        else if (tree.captured(InputConstants.MOUSE_BUTTON_LEFT) == null && hoveredWindow != null) {
             resizeEdge = JsxWindowChrome.resizeEdge(hoveredWindow, mouseX, mouseY);
         }
         if (resizeEdge != null) {
@@ -953,7 +954,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                 graphics.fill(x, y, x + width, y + titlebarHeight,
                         bool(node.props.get("active")) ? 0xFF3A536F : 0xFF30363D);
                 List<JsxWindowChrome.Control> controls = JsxWindowChrome.controls(node);
-                JsxWindowChrome.Control hoveredControl = tree.captured(0) == null
+                JsxWindowChrome.Control hoveredControl = tree.captured(InputConstants.MOUSE_BUTTON_LEFT) == null
                         ? JsxWindowChrome.controlAt(node, mouseX, mouseY) : null;
                 int titleRight = controls.isEmpty() ? x + width : controls.getLast().x();
                 int textY = y + Math.max(0, (titlebarHeight - minecraft.font.lineHeight) / 2 + 1);
@@ -1028,7 +1029,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             paintWindowOutline(graphics, node);
             String edge = null;
             if (windowResize != null && windowResize.identity() == node.identity) edge = windowResize.edge();
-            else if (tree.captured(0) == null) edge = JsxWindowChrome.resizeEdge(node, mouseX, mouseY);
+            else if (tree.captured(InputConstants.MOUSE_BUTTON_LEFT) == null) edge = JsxWindowChrome.resizeEdge(node, mouseX, mouseY);
             if (edge != null) {
                 if (edge.contains("n")) graphics.fill(x, y, x + width, y + Math.min(2, height), 0xFF80BFFF);
                 if (edge.contains("s")) graphics.fill(x, y + Math.max(0, height - 2), x + width, y + height, 0xFF80BFFF);
@@ -1263,7 +1264,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             scope = List.of(pointerWindow);
             JsxWindowChrome.Control control = JsxWindowChrome.controlAt(pointerWindow, mouseX, mouseY);
             String resizeEdge = JsxWindowChrome.resizeEdge(pointerWindow, mouseX, mouseY);
-            if (resizeEdge != null && control == null && button == 0 && "click".equals(eventName)) {
+            if (resizeEdge != null && control == null && button == InputConstants.MOUSE_BUTTON_LEFT && "click".equals(eventName)) {
                 JsxHostTree.Node workspace = JsxWorkspaceScope.workspace(tree.roots());
                 windowResize = new JsxWindowChrome.ResizeCapture(pointerWindow.identity, resizeEdge, mouseX, mouseY,
                         (double) pointerWindow.x - workspace.x, (double) pointerWindow.y - workspace.y,
@@ -1272,7 +1273,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                 return true;
             }
             if (mouseY < pointerWindow.y + JsxWindowChrome.titlebarHeight(pointerWindow)) {
-                if (button == 0 && "click".equals(eventName)) {
+                if (button == InputConstants.MOUSE_BUTTON_LEFT && "click".equals(eventName)) {
                     if (control != null) {
                         dispatch(pointerWindow, control.event(), "dismiss".equals(control.event())
                                 ? Map.of("reason", "close") : Map.of());
@@ -1290,13 +1291,13 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         JsxHostTree.Node node = hit(scope, mouseX, mouseY);
         if (pointerWindow != null && (node == null || node.identity == pointerWindow.identity)) return true;
         if (modal != null && (node == null || node.identity == modal.identity)) {
-            if (button == 0 && "click".equals(eventName)
+            if (button == InputConstants.MOUSE_BUTTON_LEFT && "click".equals(eventName)
                     && !Boolean.FALSE.equals(modal.props.get("closeOnBackdrop"))) dismiss(modal, "backdrop");
             return true;
         }
         if (node == null || bool(node.props.get("disabled"))) return modal != null || pointerWindow != null || presentation != null;
         JsxScrollBar.Geometry bar = JsxScrollBar.geometry(node);
-        if (bar != null && bar.contains(mouseX, mouseY) && button == 0 && "click".equals(eventName)) {
+        if (bar != null && bar.contains(mouseX, mouseY) && button == InputConstants.MOUSE_BUTTON_LEFT && "click".equals(eventName)) {
             tree.capture(node, button);
             windowResize = null;
             double position = bar.position(mouseX, mouseY);
@@ -1312,12 +1313,12 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             return true;
         }
         if ("click".equals(eventName)) {
-            if (("input".equals(node.type) || "slider".equals(node.type)) && button != 0) return modal != null || presentation != null;
+            if (("input".equals(node.type) || "slider".equals(node.type)) && button != InputConstants.MOUSE_BUTTON_LEFT) return modal != null || presentation != null;
             windowResize = null;
             tree.capture(node, button);
             if ("input".equals(node.type)) {
                 node.moveCursor(inputPosition(node, mouseX),
-                        (modifiers & GLFW.GLFW_MOD_SHIFT) != 0);
+                        McClientCompat.get().hasShift(modifiers));
             }
             if (isFocusable(node)) focus(node);
             node = tree.captured(button);
@@ -1351,7 +1352,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         requireUsable("route a mouse drag");
         inputRoots();
         JsxHostTree.Node node = tree.captured(button);
-        if (node == null || button != 0) return modalActive();
+        if (node == null || button != InputConstants.MOUSE_BUTTON_LEFT) return modalActive();
         if (scrollDrag != null && scrollDrag.identity() == node.identity) {
             JsxScrollBar.Geometry bar = JsxScrollBar.geometry(node);
             if (scrollDrag.thumb() && bar != null) {
@@ -1399,7 +1400,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         requireUsable("route a mouse release");
         inputRoots();
         JsxHostTree.Node node = tree.releaseCapture(button);
-        if (node != null && scrollDrag != null && scrollDrag.identity() == node.identity && button == 0) {
+        if (node != null && scrollDrag != null && scrollDrag.identity() == node.identity && button == InputConstants.MOUSE_BUTTON_LEFT) {
             JsxScrollBar.Geometry bar = JsxScrollBar.geometry(node);
             JsxScrollBar.Capture drag = scrollDrag;
             scrollDrag = null;
@@ -1411,10 +1412,10 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         }
         if (node != null && windowResize != null && windowResize.identity() == node.identity) windowResize = null;
         if (node == null || node.removed) return modalActive();
-        if (button == 0 && "input".equals(node.type) && node.focused) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && "input".equals(node.type) && node.focused) {
             node.moveCursor(inputPosition(node, mouseX), true);
         }
-        if (button == 0 && "slider".equals(node.type)) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && "slider".equals(node.type)) {
             updateSlider(node, node.sliderAt(mouseX), true);
             node = tree.retained(node);
             if (node == null) return true;
@@ -1458,20 +1459,24 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     }
 
     boolean key(int key, int modifiers) {
+        return key(key, McClientCompat.get().defaultShortcutKey(key), modifiers);
+    }
+
+    boolean key(int key, int shortcutKey, int modifiers) {
         requireUsable("route a key event");
         List<JsxHostTree.Node> scope = inputRoots();
         JsxHostTree.Node modal = JsxModalScope.active(tree.roots());
-        if (key == GLFW.GLFW_KEY_ESCAPE && modal != null) {
+        if (key == InputConstants.KEY_ESCAPE && modal != null) {
             if (!Boolean.FALSE.equals(modal.props.get("closeOnEscape"))) dismiss(modal, "escape");
             return true;
         }
-        if (key == GLFW.GLFW_KEY_ESCAPE && closeOnEscape()) {
+        if (key == InputConstants.KEY_ESCAPE && closeOnEscape()) {
             if (screen == null) close();
             else screen.onClose();
             return true;
         }
-        if (key == GLFW.GLFW_KEY_TAB) {
-            focusNext((modifiers & GLFW.GLFW_MOD_SHIFT) != 0);
+        if (key == InputConstants.KEY_TAB) {
+            focusNext(McClientCompat.get().hasShift(modifiers));
             return true;
         }
         JsxHostTree.Node focused = focused(scope);
@@ -1483,17 +1488,17 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             if (focused != null) dispatch(focused, "key", Map.of("key", keyName));
             return true;
         }
-        if ("input".equals(focused.type) && editInput(focused, key, modifiers)) {
+        if ("input".equals(focused.type) && editInput(focused, key, shortcutKey, modifiers)) {
             dispatch(focused, "key", Map.of("key", keyName));
             return true;
         }
-        if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+        if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
             dispatch(focused, "key", Map.of("key", keyName));
             if ("input".equals(focused.type)) dispatch(focused, "submit", Map.of("key", keyName));
             else dispatch(focused, "click", Map.of("key", keyName));
             return true;
         }
-        if (key == GLFW.GLFW_KEY_SPACE && "button".equals(focused.type)) {
+        if (key == InputConstants.KEY_SPACE && "button".equals(focused.type)) {
             dispatch(focused, "key", Map.of("key", keyName));
             dispatch(focused, "click", Map.of("key", keyName));
             return true;
@@ -1513,21 +1518,21 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     }
 
     private boolean editSlider(JsxHostTree.Node node, int key) {
-        if (key == GLFW.GLFW_KEY_HOME) updateSlider(node, node.sliderRange.min(), false);
-        else if (key == GLFW.GLFW_KEY_END) updateSlider(node, node.sliderRange.max(), false);
-        else if (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_DOWN) {
+        if (key == InputConstants.KEY_HOME) updateSlider(node, node.sliderRange.min(), false);
+        else if (key == InputConstants.KEY_END) updateSlider(node, node.sliderRange.max(), false);
+        else if (key == InputConstants.KEY_LEFT || key == InputConstants.KEY_DOWN) {
             updateSlider(node, node.sliderValue - node.sliderRange.step(), true);
-        } else if (key == GLFW.GLFW_KEY_RIGHT || key == GLFW.GLFW_KEY_UP) {
+        } else if (key == InputConstants.KEY_RIGHT || key == InputConstants.KEY_UP) {
             updateSlider(node, node.sliderValue + node.sliderRange.step(), true);
         } else return false;
         return true;
     }
 
-    private boolean editInput(JsxHostTree.Node node, int key, int modifiers) {
-        boolean shift = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
-        boolean control = (modifiers & (GLFW.GLFW_MOD_CONTROL
-                | GLFW.GLFW_MOD_SUPER)) != 0;
-        if (control && (key == GLFW.GLFW_KEY_C || key == GLFW.GLFW_KEY_X)) {
+    private boolean editInput(JsxHostTree.Node node, int key, int shortcutKey, int modifiers) {
+        McClientCompat.Impl compat = McClientCompat.get();
+        boolean shift = compat.hasShift(modifiers);
+        boolean control = compat.hasControlOrSuper(modifiers);
+        if (control && (shortcutKey == compat.shortcutKeyC() || shortcutKey == compat.shortcutKeyX())) {
             if (!node.hasSelection()) return true;
             try {
                 clipboard().write(node.inputValue.substring(node.selectionStart(), node.selectionEnd()));
@@ -1535,13 +1540,13 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                 reportHostFailure("clipboard-write", failure);
                 return true;
             }
-            if (key == GLFW.GLFW_KEY_X) {
+            if (shortcutKey == compat.shortcutKeyX()) {
                 node.replaceSelection("");
                 publishInput(node);
             }
             return true;
         }
-        if (control && key == GLFW.GLFW_KEY_V) {
+        if (control && shortcutKey == compat.shortcutKeyV()) {
             String pasted;
             try {
                 pasted = clipboard().read();
@@ -1554,29 +1559,29 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             if (!previous.equals(node.inputValue)) publishInput(node);
             return true;
         }
-        if (control && key == GLFW.GLFW_KEY_A) {
+        if (control && shortcutKey == compat.shortcutKeyA()) {
             node.selectAll();
             return true;
         }
-        if (key == GLFW.GLFW_KEY_BACKSPACE) {
+        if (key == InputConstants.KEY_BACKSPACE) {
             if (!node.deleteBackward()) return true;
-        } else if (key == GLFW.GLFW_KEY_DELETE) {
+        } else if (key == InputConstants.KEY_DELETE) {
             if (!node.deleteForward()) return true;
-        } else if (key == GLFW.GLFW_KEY_LEFT) {
+        } else if (key == InputConstants.KEY_LEFT) {
             int position = node.hasSelection() && !shift ? node.selectionStart()
                     : node.cursor == 0 ? 0 : node.inputValue.offsetByCodePoints(node.cursor, -1);
             node.moveCursor(position, shift);
             return true;
-        } else if (key == GLFW.GLFW_KEY_RIGHT) {
+        } else if (key == InputConstants.KEY_RIGHT) {
             int position = node.hasSelection() && !shift ? node.selectionEnd()
                     : node.cursor >= node.inputValue.length() ? node.inputValue.length()
                     : node.inputValue.offsetByCodePoints(node.cursor, 1);
             node.moveCursor(position, shift);
             return true;
-        } else if (key == GLFW.GLFW_KEY_HOME) {
+        } else if (key == InputConstants.KEY_HOME) {
             node.moveCursor(0, shift);
             return true;
-        } else if (key == GLFW.GLFW_KEY_END) {
+        } else if (key == InputConstants.KEY_END) {
             node.moveCursor(node.inputValue.length(), shift);
             return true;
         } else {
@@ -1711,6 +1716,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                 }
             }
             tree.cancelCapture();
+            McClientCompat.get().stopTextInput(this);
             windowResize = null;
             lifecycle.beginClose();
             try {
@@ -1767,6 +1773,16 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         if (retained != null && isFocusable(retained)) {
             retained.focused = true;
             dispatch(retained, "focus", Map.of());
+        }
+        syncTextInput();
+    }
+
+    private void syncTextInput() {
+        JsxHostTree.Node current = focused(tree.roots());
+        if (current != null && "input".equals(current.type) && !bool(current.props.get("disabled"))) {
+            McClientCompat.get().startTextInput(this);
+        } else {
+            McClientCompat.get().stopTextInput(this);
         }
     }
 
@@ -1895,15 +1911,15 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     private static String text(Object value) { return value == null ? "" : String.valueOf(value); }
     private static String keyName(int key) {
         return switch (key) {
-            case GLFW.GLFW_KEY_LEFT -> "left";
-            case GLFW.GLFW_KEY_RIGHT -> "right";
-            case GLFW.GLFW_KEY_UP -> "up";
-            case GLFW.GLFW_KEY_DOWN -> "down";
-            case GLFW.GLFW_KEY_HOME -> "home";
-            case GLFW.GLFW_KEY_END -> "end";
+            case InputConstants.KEY_LEFT -> "left";
+            case InputConstants.KEY_RIGHT -> "right";
+            case InputConstants.KEY_UP -> "up";
+            case InputConstants.KEY_DOWN -> "down";
+            case InputConstants.KEY_HOME -> "home";
+            case InputConstants.KEY_END -> "end";
             default -> {
-                String name = GLFW.glfwGetKeyName(key, 0);
-                yield name == null ? Integer.toString(key) : name;
+                String name = McClientCompat.get().keyName(key);
+                yield name == null || name.isEmpty() ? Integer.toString(key) : name;
             }
         };
     }

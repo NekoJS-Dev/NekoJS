@@ -14,11 +14,11 @@ import com.tkisor.nekojs.platform.compat.McClientCompat;
 import graal.graalvm.polyglot.Value;
 import graal.graalvm.polyglot.proxy.ProxyExecutable;
 import graal.graalvm.polyglot.proxy.ProxyObject;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
 import java.util.Locale;
@@ -225,9 +225,13 @@ public abstract class AbstractBuiltinErrorDashboard extends Screen {
     }
 
     protected final boolean handleKeyPressed(int key, int modifiers) {
-        return route(() -> (key == GLFW.GLFW_KEY_ESCAPE
+        return handleKeyPressed(key, McClientCompat.get().defaultShortcutKey(key), modifiers);
+    }
+
+    protected final boolean handleKeyPressed(int key, int shortcutKey, int modifiers) {
+        return route(() -> (key == InputConstants.KEY_ESCAPE
                 && view != null && view.hasMember("escape") && view.invokeMember("escape").asBoolean())
-                || host.key(key, modifiers));
+                || host.key(key, shortcutKey, modifiers));
     }
 
     protected final boolean handleCharTyped(int codepoint) {

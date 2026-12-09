@@ -1,6 +1,7 @@
 //? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -115,11 +116,11 @@ class NativeWindowChromeHoverTest {
     void resizeCursorFollowsCaptureOutsideBoundsAndStopsOnReleaseOrCapabilityChange() throws Exception {
         try (NativeUiScreenFixture fixture = new NativeUiScreenFixture()) {
             install(fixture);
-            assertTrue(fixture.adapter.dispatchAt(21, 80, "click", 0, 0));
+            assertTrue(fixture.adapter.dispatchAt(21, 80, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertEquals(1, fixture.chromeAt(280, 220).cursors().size());
-            fixture.adapter.dispatchRelease(280, 220, 0);
+            fixture.adapter.dispatchRelease(280, 220, InputConstants.MOUSE_BUTTON_LEFT);
             assertTrue(fixture.chromeAt(280, 220).cursors().isEmpty());
-            assertTrue(fixture.adapter.dispatchAt(21, 80, "click", 0, 0));
+            assertTrue(fixture.adapter.dispatchAt(21, 80, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             fixture.context.eval("js", "resizable.set(false)");
             assertTrue(fixture.chromeAt(21, 80).cursors().isEmpty());
             assertTrue(fixture.chromeAt(280, 220).cursors().isEmpty());
@@ -127,7 +128,7 @@ class NativeWindowChromeHoverTest {
             assertTrue(fixture.chromeAt(1, 100).cursors().isEmpty());
             fixture.context.eval("js", "mode.set('normal')");
             assertTrue(fixture.chromeAt(80, 80).cursors().isEmpty());
-            assertTrue(fixture.adapter.dispatchAt(21, 80, "click", 0, 0));
+            assertTrue(fixture.adapter.dispatchAt(21, 80, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             fixture.context.eval("js", "modal.set(true)");
             assertTrue(fixture.chromeAt(280, 220).cursors().isEmpty(), "modal publication cancels resize feedback");
         }
@@ -144,9 +145,9 @@ class NativeWindowChromeHoverTest {
             assertEquals(1, fixture.chromeAt(61, 110, true).cursors().size());
             assertTrue(fixture.chromeAt(21, 80, true).cursors().isEmpty(), "outside the region must not request a cursor");
             assertTrue(fixture.chromeAt(120, 110, true).cursors().isEmpty(), "ordinary content must preserve caller cursor requests");
-            assertTrue(fixture.adapter.mouseClicked(61, 110, 0, 0));
+            assertTrue(fixture.adapter.mouseClicked(61, 110, InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertEquals(1, fixture.chromeAt(5, 5, true).cursors().size(), "captured resize keeps its cursor outside the region");
-            fixture.adapter.mouseReleased(5, 5, 0);
+            fixture.adapter.mouseReleased(5, 5, InputConstants.MOUSE_BUTTON_LEFT);
             assertTrue(fixture.chromeAt(5, 5, true).cursors().isEmpty());
         }
     }

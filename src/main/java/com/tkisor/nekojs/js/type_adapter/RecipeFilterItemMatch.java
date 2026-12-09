@@ -92,13 +92,12 @@ public final class RecipeFilterItemMatch {
         if (actual == null || expected.isEmpty() || actual.isEmpty() || expected.getItem() != actual.getItem()) return false;
         if (exact) return ItemStack.isSameItemSameComponents(expected, actual);
         // Only the explicitly supplied patch constrains default matches; count is deliberately ignored.
-        for (var entry : expected.getComponentsPatch().entrySet()) {
-            Object actualValue = actual.get(entry.getKey());
-            if (entry.getValue().isPresent()) {
-                if (!Objects.equals(entry.getValue().get(), actualValue)) return false;
-            } else if (actualValue != null) {
-                return false;
-            }
+        var split = expected.getComponentsPatch().split();
+        for (var typed : split.added()) {
+            if (!Objects.equals(typed.value(), actual.get(typed.type()))) return false;
+        }
+        for (var removed : split.removed()) {
+            if (actual.get(removed) != null) return false;
         }
         return true;
     }

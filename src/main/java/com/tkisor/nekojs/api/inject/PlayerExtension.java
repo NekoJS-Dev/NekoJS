@@ -9,6 +9,9 @@ import net.minecraft.commands.Commands;
 //?}
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+//? if >=26.3 {
+/*import net.minecraft.util.Prediction;
+*///?}
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
@@ -33,7 +36,11 @@ public interface PlayerExtension extends PlayerSpec {
     @Override
     default void neko$give(Object stack) {
         if (stack instanceof ItemStack itemStack) {
+//? if >=26.3 {
+/*            neko$self().getInventory().placeItemBackInInventory(itemStack, Prediction.SERVER_ONLY);
+*///?} else {
             neko$self().getInventory().placeItemBackInInventory(itemStack);
+//?}
         }
     }
 

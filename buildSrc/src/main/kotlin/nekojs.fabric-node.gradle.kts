@@ -125,7 +125,11 @@ extensions.getByName("loom").withGroovyBuilder {
         "named"("server") { "runDir"("run-server") }
     }
     // accessWidenerPath 是属性(setter),非方法——setProperty 走 Groovy 属性派发
-    setProperty("accessWidenerPath", fabricSourceRoot.resolve("resources/nekojs-fabric.accesswidener"))
+    val localAccessWidener = layout.projectDirectory.file("src/main/resources/nekojs-fabric.accesswidener").asFile
+    setProperty(
+        "accessWidenerPath",
+        if (localAccessWidener.isFile) localAccessWidener else fabricSourceRoot.resolve("resources/nekojs-fabric.accesswidener"),
+    )
 }
 
 // fabric.mod.json 模板展开（Loom 不做变量替换，沿用 ProcessResources 约定）

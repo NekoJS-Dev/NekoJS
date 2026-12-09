@@ -50,6 +50,9 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.narration.NarratedElementType;
+//? if >=26.3 {
+/*import net.minecraft.client.gui.narration.NarrationTrigger;
+*///?}
 import net.minecraft.client.gui.narration.ScreenNarrationCollector;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.HoverEvent;
@@ -120,8 +123,13 @@ final class NativeUiScreenFixture implements AutoCloseable {
 
     List<String> narrate() {
         var collector = new ScreenNarrationCollector();
+//? if >=26.3 {
+/*        collector.update(output -> output.add(NarratedElementType.TITLE,
+                screen.getNarrationMessage()), NarrationTrigger.SYSTEM);
+*///?} else {
         collector.update(output -> output.add(NarratedElementType.TITLE,
                 screen.getNarrationMessage()));
+//?}
         return List.of(collector.collectNarrationText(true));
     }
 
@@ -244,6 +252,11 @@ final class NativeUiScreenFixture implements AutoCloseable {
             @Override public RenderTarget mainRenderTarget(Minecraft minecraft) {
                 return null;
             }
+            @Override public int modShift() { return McClientCompat.get().modShift(); }
+            @Override public int modControl() { return McClientCompat.get().modControl(); }
+            @Override public int modAlt() { return McClientCompat.get().modAlt(); }
+            @Override public int modSuper() { return McClientCompat.get().modSuper(); }
+            @Override public String keyName(int key) { return McClientCompat.get().keyName(key); }
         };
     }
 
@@ -460,11 +473,19 @@ final class NativeUiScreenFixture implements AutoCloseable {
         @Override
         public List<Resource> getResourceStack(Identifier id) { return getResource(id).stream().toList(); }
 
+//? if >=26.3 {
+/*        @Override
+        public Map<Identifier, Resource> listResources(String directory, ResourceManager.Selector filter) { return Map.copyOf(entries); }
+
+        @Override
+        public Map<Identifier, List<Resource>> listResourceStacks(String directory, ResourceManager.Selector filter) { return Map.of(); }
+*///?} else {
         @Override
         public Map<Identifier, Resource> listResources(String directory, Predicate<Identifier> filter) { return Map.copyOf(entries); }
 
         @Override
         public Map<Identifier, List<Resource>> listResourceStacks(String directory, Predicate<Identifier> filter) { return Map.of(); }
+//?}
 
         @Override
         public Stream<PackResources> listPacks() { return Stream.empty(); }

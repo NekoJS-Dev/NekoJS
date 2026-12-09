@@ -1,11 +1,12 @@
 //? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import com.tkisor.nekojs.platform.compat.McClientCompat;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import org.junit.jupiter.api.Test;
-import org.lwjgl.glfw.GLFW;
 import sun.misc.Unsafe;
 
 import java.lang.reflect.Field;
@@ -24,20 +25,20 @@ class NativeDialogModalTest {
             JsxHostTree tree = tree(fixture);
             assertEquals(Set.of("first"), JsxHostAdapter.focusedIds(tree.roots()));
             assertEquals("First", fixture.adapter.narration());
-            assertTrue(fixture.adapter.dispatchAt(1, 1, "click", 0, 0));
+            assertTrue(fixture.adapter.dispatchAt(1, 1, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertEquals("[\"backdrop\"]", json(fixture, "events"));
             assertFalse(fixture.context.eval("js", "root.dispatch('background', 'change', {value:'bad'})").asBoolean());
             assertTrue(fixture.adapter.dispatchScroll(1, 1, -1));
             assertEquals(0, fixture.context.eval("js", "backgroundEvents").asInt());
-            assertTrue(fixture.adapter.key(GLFW.GLFW_KEY_TAB, 0));
+            assertTrue(fixture.adapter.key(InputConstants.KEY_TAB, 0));
             assertEquals(Set.of("edit"), JsxHostAdapter.focusedIds(tree.roots()));
             assertEquals("Modal editor", fixture.adapter.narration());
             assertTrue(fixture.adapter.textInput('x'));
             assertEquals("x", find(tree.roots(), "edit").inputValue);
             assertEquals("background", find(tree.roots(), "background").inputValue);
-            assertTrue(fixture.adapter.key(GLFW.GLFW_KEY_TAB, 0));
+            assertTrue(fixture.adapter.key(InputConstants.KEY_TAB, 0));
             assertEquals(Set.of("first"), JsxHostAdapter.focusedIds(tree.roots()));
-            assertTrue(fixture.adapter.key(GLFW.GLFW_KEY_TAB, GLFW.GLFW_MOD_SHIFT));
+            assertTrue(fixture.adapter.key(InputConstants.KEY_TAB, McClientCompat.get().modShift()));
             assertEquals(Set.of("edit"), JsxHostAdapter.focusedIds(tree.roots()));
             assertEquals("x", fixture.adapter.narration());
         }
@@ -46,15 +47,15 @@ class NativeDialogModalTest {
     @Test
     void escapeAndBackdropRequestDismissWithoutAutomaticallyClosing() throws Exception {
         try (NativeUiScreenFixture fixture = fixture(true)) {
-            assertTrue(fixture.adapter.key(GLFW.GLFW_KEY_ESCAPE, 0));
+            assertTrue(fixture.adapter.key(InputConstants.KEY_ESCAPE, 0));
             assertNotNull(find(tree(fixture).roots(), "modal"));
-            assertTrue(fixture.adapter.dispatchAt(99, 99, "click", 1, 0));
+            assertTrue(fixture.adapter.dispatchAt(99, 99, "click", InputConstants.MOUSE_BUTTON_RIGHT, 0));
             assertEquals("[\"escape\"]", json(fixture, "events"));
-            assertTrue(fixture.adapter.dispatchAt(99, 99, "click", 0, 0));
+            assertTrue(fixture.adapter.dispatchAt(99, 99, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertEquals("[\"escape\",\"backdrop\"]", json(fixture, "events"));
             fixture.context.eval("js", "escapeAllowed=false; backdropAllowed=false; root.refresh()");
-            assertTrue(fixture.adapter.key(GLFW.GLFW_KEY_ESCAPE, 0));
-            assertTrue(fixture.adapter.dispatchAt(99, 99, "click", 0, 0));
+            assertTrue(fixture.adapter.key(InputConstants.KEY_ESCAPE, 0));
+            assertTrue(fixture.adapter.dispatchAt(99, 99, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertEquals("[\"escape\",\"backdrop\"]", json(fixture, "events"));
             assertNotNull(find(tree(fixture).roots(), "modal"));
         }
@@ -64,23 +65,23 @@ class NativeDialogModalTest {
     void nestedModalStackRestoresRetainedFocusAndCancelsCaptureAtEachTransition() throws Exception {
         try (NativeUiScreenFixture fixture = fixture(false)) {
             JsxHostTree tree = tree(fixture);
-            assertTrue(fixture.adapter.dispatchAt(5, 5, "click", 0, 0));
-            assertNotNull(tree.captured(0));
+            assertTrue(fixture.adapter.dispatchAt(5, 5, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
+            assertNotNull(tree.captured(InputConstants.MOUSE_BUTTON_LEFT));
             fixture.context.eval("js", "open=true; root.refresh()");
-            assertNull(tree.captured(0));
+            assertNull(tree.captured(InputConstants.MOUSE_BUTTON_LEFT));
             assertEquals(Set.of("first"), JsxHostAdapter.focusedIds(tree.roots()));
-            fixture.adapter.key(GLFW.GLFW_KEY_TAB, 0);
+            fixture.adapter.key(InputConstants.KEY_TAB, 0);
             assertEquals(Set.of("edit"), JsxHostAdapter.focusedIds(tree.roots()));
             fixture.context.eval("js", "inner=true; root.refresh()");
             assertEquals(Set.of("innerAction"), JsxHostAdapter.focusedIds(tree.roots()));
-            assertTrue(fixture.adapter.key(GLFW.GLFW_KEY_TAB, 0));
+            assertTrue(fixture.adapter.key(InputConstants.KEY_TAB, 0));
             assertEquals(Set.of("innerAction"), JsxHostAdapter.focusedIds(tree.roots()));
             fixture.context.eval("js", "inner=false; root.refresh()");
             assertEquals(Set.of("edit"), JsxHostAdapter.focusedIds(tree.roots()));
             fixture.context.eval("js", "open=false; root.refresh()");
             assertEquals(Set.of("background"), JsxHostAdapter.focusedIds(tree.roots()));
-            assertFalse(fixture.adapter.dispatchDrag(80, 80, 0));
-            assertFalse(fixture.adapter.dispatchRelease(80, 80, 0));
+            assertFalse(fixture.adapter.dispatchDrag(80, 80, InputConstants.MOUSE_BUTTON_LEFT));
+            assertFalse(fixture.adapter.dispatchRelease(80, 80, InputConstants.MOUSE_BUTTON_LEFT));
         }
     }
 
@@ -88,7 +89,7 @@ class NativeDialogModalTest {
     void removedHiddenDisabledAndRetypedReturnTargetsUseAnEligibleFallback() throws Exception {
         for (String mutation : List.of("backgroundDisabled=true", "backgroundVisible=false", "backgroundType='label'")) {
             try (NativeUiScreenFixture fixture = fixture(false)) {
-                fixture.adapter.key(GLFW.GLFW_KEY_TAB, 0);
+                fixture.adapter.key(InputConstants.KEY_TAB, 0);
                 fixture.context.eval("js", "open=true; root.refresh()");
                 fixture.context.eval("js", mutation + "; root.refresh(); open=false; root.refresh()");
                 assertEquals(Set.of("fallback"), JsxHostAdapter.focusedIds(tree(fixture).roots()), mutation);
@@ -99,13 +100,13 @@ class NativeDialogModalTest {
     @Test
     void aFailedModalCandidateCannotChangePublishedFocusOrCapture() throws Exception {
         try (NativeUiScreenFixture fixture = fixture(false)) {
-            fixture.adapter.dispatchAt(5, 5, "click", 0, 0);
+            fixture.adapter.dispatchAt(5, 5, "click", InputConstants.MOUSE_BUTTON_LEFT, 0);
             JsxHostTree tree = tree(fixture);
             JsxHostTree.Node published = tree.roots().getFirst();
             fixture.context.eval("js", "open=true; badTitle=true; root.refresh()");
             assertSame(published, tree.roots().getFirst());
             assertEquals(Set.of("background"), JsxHostAdapter.focusedIds(tree.roots()));
-            assertNotNull(tree.captured(0));
+            assertNotNull(tree.captured(InputConstants.MOUSE_BUTTON_LEFT));
             assertNull(find(tree.roots(), "modal"));
         }
     }
@@ -128,7 +129,7 @@ class NativeDialogModalTest {
             assertEquals(100, modal.clipHeight);
             assertEquals(10, find(tree.roots(), "modalPanel").x);
             assertEquals(10, find(tree.roots(), "modalPanel").y);
-            assertTrue(fixture.adapter.dispatchAt(15, 15, "click", 0, 0));
+            assertTrue(fixture.adapter.dispatchAt(15, 15, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertEquals("[\"first\"]", json(fixture, "events"));
             Painter painter = painter();
             fixture.screen.extractRenderState(painter, 15, 15, 0);
@@ -143,9 +144,9 @@ class NativeDialogModalTest {
     void topModalOwnsPointerKeyboardAndEscapeEvenWithMultipleVisibleDialogs() throws Exception {
         try (NativeUiScreenFixture fixture = fixture(true)) {
             fixture.context.eval("js", "inner=true; root.refresh()");
-            assertTrue(fixture.adapter.dispatchAt(15, 15, "click", 0, 0));
-            assertTrue(fixture.adapter.key(GLFW.GLFW_KEY_ENTER, 0));
-            assertTrue(fixture.adapter.key(GLFW.GLFW_KEY_ESCAPE, 0));
+            assertTrue(fixture.adapter.dispatchAt(15, 15, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
+            assertTrue(fixture.adapter.key(InputConstants.KEY_RETURN, 0));
+            assertTrue(fixture.adapter.key(InputConstants.KEY_ESCAPE, 0));
             assertEquals("[\"inner\",\"inner\",\"inner-escape\"]", json(fixture, "events"));
             assertEquals(Set.of("innerAction"), JsxHostAdapter.focusedIds(tree(fixture).roots()));
         }
@@ -154,8 +155,8 @@ class NativeDialogModalTest {
     @Test
     void nativeKeyNamesMatchTabsSelectionNavigationContract() throws Exception {
         try (NativeUiScreenFixture fixture = fixture(true)) {
-            for (int key : List.of(GLFW.GLFW_KEY_LEFT, GLFW.GLFW_KEY_RIGHT, GLFW.GLFW_KEY_UP,
-                    GLFW.GLFW_KEY_DOWN, GLFW.GLFW_KEY_HOME, GLFW.GLFW_KEY_END)) assertTrue(fixture.adapter.key(key, 0));
+            for (int key : List.of(InputConstants.KEY_LEFT, InputConstants.KEY_RIGHT, InputConstants.KEY_UP,
+                    InputConstants.KEY_DOWN, InputConstants.KEY_HOME, InputConstants.KEY_END)) assertTrue(fixture.adapter.key(key, 0));
             assertEquals("[\"left\",\"right\",\"up\",\"down\",\"home\",\"end\"]", json(fixture, "keys"));
         }
     }
@@ -174,11 +175,11 @@ class NativeDialogModalTest {
         JsxHostTree.Node input = tree.roots().getFirst();
         JsxHostTree.Node button = tree.roots().getLast();
         input.focused = true;
-        tree.capture(button, 0);
+        tree.capture(button, InputConstants.MOUSE_BUTTON_LEFT);
         scope.synchronize(tree);
         scope.synchronize(tree);
         assertTrue(input.focused, "A modal-free tree must retain its existing nonmodal appearance state");
-        assertSame(button, tree.captured(0));
+        assertSame(button, tree.captured(InputConstants.MOUSE_BUTTON_LEFT));
     }
 
     @Test

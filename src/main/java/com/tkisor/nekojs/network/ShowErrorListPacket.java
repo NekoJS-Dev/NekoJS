@@ -8,6 +8,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public record ShowErrorListPacket(List<ErrorSummaryDTO> errors, boolean openIfMissing) implements CustomPacketPayload {
@@ -27,25 +28,35 @@ public record ShowErrorListPacket(List<ErrorSummaryDTO> errors, boolean openIfMi
     );
 
     public ShowErrorListPacket(FriendlyByteBuf buf) {
-        this(buf.readList(b -> new ErrorSummaryDTO(
-                b.readUtf(STRING_MAX_LENGTH),
-                b.readUtf(STRING_MAX_LENGTH),
-                b.readInt(),
-                b.readInt(),
-                b.readUtf(STRING_MAX_LENGTH),
-                b.readUtf(STRING_MAX_LENGTH)
-        )), buf.readBoolean());
+        this(readErrors(buf), buf.readBoolean());
+    }
+
+    private static List<ErrorSummaryDTO> readErrors(FriendlyByteBuf buf) {
+        int size = buf.readVarInt();
+        List<ErrorSummaryDTO> list = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            list.add(new ErrorSummaryDTO(
+                    buf.readUtf(STRING_MAX_LENGTH),
+                    buf.readUtf(STRING_MAX_LENGTH),
+                    buf.readInt(),
+                    buf.readInt(),
+                    buf.readUtf(STRING_MAX_LENGTH),
+                    buf.readUtf(STRING_MAX_LENGTH)
+            ));
+        }
+        return list;
     }
 
     public void write(FriendlyByteBuf buf) {
-        buf.writeCollection(this.errors, (b, e) -> {
-            b.writeUtf(e.id(), STRING_MAX_LENGTH);
-            b.writeUtf(e.path(), STRING_MAX_LENGTH);
-            b.writeInt(e.line());
-            b.writeInt(e.count());
-            b.writeUtf(e.message(), STRING_MAX_LENGTH);
-            b.writeUtf(e.fullDetails(), STRING_MAX_LENGTH);
-        });
+        buf.writeVarInt(this.errors.size());
+        for (ErrorSummaryDTO e : this.errors) {
+            buf.writeUtf(e.id(), STRING_MAX_LENGTH);
+            buf.writeUtf(e.path(), STRING_MAX_LENGTH);
+            buf.writeInt(e.line());
+            buf.writeInt(e.count());
+            buf.writeUtf(e.message(), STRING_MAX_LENGTH);
+            buf.writeUtf(e.fullDetails(), STRING_MAX_LENGTH);
+        }
         buf.writeBoolean(this.openIfMissing);
     }
 

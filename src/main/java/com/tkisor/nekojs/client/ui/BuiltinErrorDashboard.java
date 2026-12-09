@@ -41,7 +41,11 @@ public final class BuiltinErrorDashboard extends AbstractBuiltinErrorDashboard {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        return handleKeyPressed(event.key(), event.modifiers());
+        //? if >=26.3 {
+        /*return handleKeyPressed(event.key(), event.shortcutKey(), event.modifiers());
+        *///?} else {
+        return handleKeyPressed(event.key(), event.key(), event.modifiers());
+        //?}
     }
 
     @Override

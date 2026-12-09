@@ -1,7 +1,13 @@
 //? if >=26 {
 package com.tkisor.nekojs.mixin;
 
+//? if >=26.3 {
+/*import com.mojang.renderpearl.api.pipeline.ShaderSource;
+import com.mojang.renderpearl.api.pipeline.ShaderType;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
+*///?} else {
 import com.mojang.blaze3d.shaders.ShaderType;
+//?}
 import com.tkisor.nekojs.client.posteffect.PostEffectManager;
 import net.minecraft.client.renderer.PostChain;
 import net.minecraft.client.renderer.Projection;
@@ -36,13 +42,50 @@ public abstract class ShaderManagerMixin {
     @Shadow @Final private Projection postChainProjection;
     @Shadow @Final private ProjectionMatrixBuffer postChainProjectionMatrixBuffer;
 
+//? if >=26.3 {
+/*    @ModifyArg(
+            method = "apply",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/mojang/blaze3d/pipeline/PipelineCache;<init>(Lcom/mojang/renderpearl/api/device/GpuDevice;Lcom/mojang/renderpearl/api/pipeline/ShaderSource;)V"
+            ),
+            index = 1
+    )
+    private ShaderSource nekojs$wrapRuntimeShaderSource(ShaderSource delegate) {
+        return new ShaderSource() {
+            @Override
+            public String getShader(Identifier id, ShaderType type) {
+                String runtime = type == ShaderType.FRAGMENT
+                        ? PostEffectManager.getRuntimeFragmentShader(id)
+                        : type == ShaderType.VERTEX
+                                ? PostEffectManager.getRuntimeVertexShader(id)
+                                : null;
+                return runtime != null ? runtime : delegate.getShader(id, type);
+            }
+
+            @Override
+            public CachedIncludeSource getInclude(Identifier id) {
+                return delegate.getInclude(id);
+            }
+
+            @Override
+            public void close() {
+                delegate.close();
+            }
+        };
+    }
+*///?} else {
     @Inject(method = "getShader", at = @At("HEAD"), cancellable = true)
     private void nekojs$getRuntimeShader(Identifier id, ShaderType type, CallbackInfoReturnable<String> cir) {
-        String source = PostEffectManager.getRuntimeShaderSource(id, type);
+        String source = switch (type) {
+            case FRAGMENT -> PostEffectManager.getRuntimeFragmentShader(id);
+            case VERTEX -> PostEffectManager.getRuntimeVertexShader(id);
+        };
         if (source != null) {
             cir.setReturnValue(source);
         }
     }
+//?}
 
     @Inject(method = "getPostChain", at = @At("HEAD"), cancellable = true)
     private void nekojs$getRuntimePostChain(Identifier id, Set<Identifier> allowedTargets, CallbackInfoReturnable<PostChain> cir) {

@@ -30,6 +30,33 @@ public abstract class ReloadableServerResourcesMixin {
     @Final
     @Shadow private RecipeManager recipes;
 
+//? if >=26.3 {
+/*    @WrapOperation(method = "lambda$loadResources$2", at = @At(value = "INVOKE", target = "Lnet/neoforged/neoforge/event/EventHooks;onResourceReload(Lnet/minecraft/server/ReloadableServerResources;Ljava/util/Map;)Ljava/util/List;"), require = 0)
+    private static List<PreparableReloadListener> nekojs$trackModern263ResourceAttempt(
+            ReloadableServerResources incoming, Map<?, ?> listeners,
+            Operation<List<PreparableReloadListener>> original,
+            @Local(argsOnly = true) ResourceManager source, @Local(argsOnly = true, ordinal = 1) Executor apply) {
+        StageDomainOwner owner = StageDomainOwner.current();
+        if (owner != null && incoming.fullRegistries().lookup() instanceof RegistryAccess registries) {
+            owner.trackResourceAttempt(source, incoming, apply, registries);
+        }
+        return original.call(incoming, listeners);
+    }
+
+    @Inject(method = "lambda$loadResources$2", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/packs/resources/SimpleReloadInstance;create(Lnet/minecraft/server/packs/resources/ResourceManager;Ljava/util/List;Ljava/util/concurrent/Executor;Ljava/util/concurrent/Executor;Ljava/util/concurrent/CompletableFuture;Z)Lnet/minecraft/server/packs/resources/ReloadInstance;"))
+    private static void nekojs$prepareRecipeManagerSources(
+            CallbackInfoReturnable<?> cir,
+            @Local(argsOnly = true) ResourceManager source,
+            @Local ReloadableServerResources incoming) {
+        RecipeManager manager = incoming.getRecipeManager();
+        if (manager instanceof RecipeTypeDefinitionResources.RecipeSourceCache cache) {
+            cache.nekojs$prepareRecipeSources(source);
+        }
+        if (manager instanceof RecipeTypeDefinitionResources.Prepared prepared) {
+            prepared.nekojs$prepareDataPackSchemas(source);
+        }
+    }
+*///?} else {
     @WrapOperation(method = "lambda$loadResources$2", at = @At(value = "INVOKE", target = "Lnet/neoforged/neoforge/event/EventHooks;onResourceReload(Lnet/minecraft/server/ReloadableServerResources;Lnet/minecraft/core/RegistryAccess;Ljava/util/Map;)Ljava/util/List;"), require = 0)
     private static List<PreparableReloadListener> nekojs$trackModernResourceAttempt(
             ReloadableServerResources incoming, RegistryAccess registries, Map<?, ?> listeners,
@@ -49,6 +76,7 @@ public abstract class ReloadableServerResourcesMixin {
         if (owner != null) owner.trackResourceAttempt(source, incoming, apply, registries);
         return original.call(incoming, registries);
     }
+//?}
 
     @Inject(method = "loadResources", at = @At("RETURN"), cancellable = true)
     private static void nekojs$discardFailedResourceAttempt(CallbackInfoReturnable<CompletableFuture<ReloadableServerResources>> ci,

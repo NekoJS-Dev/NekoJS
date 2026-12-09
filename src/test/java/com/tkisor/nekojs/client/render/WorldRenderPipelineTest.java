@@ -28,11 +28,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Executes the production public context and each 26.2 node facade with recording game contracts.
- * The fixture deliberately has no RenderBuffers.bufferSource(): the original reflective fallback
- * compiles, but submits no vertices. This checks orchestration and geometry, not GPU visibility.
- */
+/// Executes the production public context and each 26.2+ node facade with recording game contracts.
+/// The fixture deliberately has no `RenderBuffers.bufferSource()`: the original reflective fallback
+/// compiles, but submits no vertices. This checks orchestration and geometry, not GPU visibility.
 class WorldRenderPipelineTest {
     @TempDir
     static Path temporary;
@@ -45,7 +43,7 @@ class WorldRenderPipelineTest {
             repository = repository.getParent();
             if (repository == null) throw new IllegalStateException("Cannot locate repository root");
         }
-        for (String node : List.of("26.2.0", "26.2.0-fabric")) {
+        for (String node : List.of("26.2.0", "26.2.0-fabric", "26.3.0", "26.3.0-fabric")) {
             Path root = temporary.resolve(node);
             Files.createDirectories(root);
             List<String> arguments = new ArrayList<>(List.of("-proc:none", "-d", root.toString()));
@@ -236,7 +234,15 @@ class WorldRenderPipelineTest {
                 public class Minecraft {
                     public final GameRenderer gameRenderer = new GameRenderer();
                     public static Minecraft getInstance() { return new Minecraft(); }
-                    public static class GameRenderer { public State gameRenderState() { return new State(); } }
+                    public static class GameRenderer {
+                        public State gameRenderState() { return new State(); }
+                        public RenderTarget mainRenderTarget() { return new RenderTarget(); }
+                    }
+                    public static class RenderTarget {
+                        public Object getColorTextureView() { return "color"; }
+                        public boolean hasDepth() { return true; }
+                        public Object getDepthTextureView() { return "depth"; }
+                    }
                     public static class State { public final Level levelRenderState = new Level(); }
                     public static class Level { public final Camera cameraRenderState = new Camera(); }
                     public static class Camera { public final String viewRotationMatrix = "camera"; }
@@ -276,11 +282,31 @@ class WorldRenderPipelineTest {
                     public VertexConsumer setLineWidth(float width) { current[6]=width; return this; }
                 }
                 """);
+        sources.put("com/mojang/renderpearl/api/commands/RenderPass", """
+                package com.mojang.renderpearl.api.commands;
+                public interface RenderPass extends AutoCloseable {
+                    @Override void close();
+                }
+                """);
         sources.put("com/mojang/blaze3d/systems/RenderSystem", """
                 package com.mojang.blaze3d.systems;
                 public class RenderSystem {
                     private static final ModelViewStack STACK = new ModelViewStack();
                     public static ModelViewStack getModelViewStack() { return STACK; }
+                    public static Device getDevice() { return new Device(); }
+                    public static class Device {
+                        public CommandEncoder createCommandEncoder() { return new CommandEncoder(); }
+                    }
+                    public static class CommandEncoder {
+                        public com.mojang.renderpearl.api.commands.RenderPass createRenderPass(
+                                java.util.function.Supplier<String> label,
+                                Object colorView,
+                                java.util.Optional<Integer> clearColor,
+                                Object depthView,
+                                java.util.OptionalDouble clearDepth) {
+                            return () -> {};
+                        }
+                    }
                     public static class ModelViewStack {
                         public String current = "incoming";
                         private final java.util.ArrayDeque<String> saved = new java.util.ArrayDeque<>();
@@ -319,6 +345,11 @@ class WorldRenderPipelineTest {
                         fixture.Probe.fail("draw");
                         if (info == null || info.vertexCount() == 0) throw new IllegalStateException("empty draw");
                         fixture.Probe.draws++;
+                    }
+                    public void drawFromBuffer(net.minecraft.client.renderer.StagedVertexBuffer.ExecuteInfo info,
+                                               com.mojang.renderpearl.api.commands.RenderPass renderPass) {
+                        if (renderPass == null) throw new IllegalStateException("missing render pass");
+                        drawFromBuffer(info);
                     }
                 }
                 """);
