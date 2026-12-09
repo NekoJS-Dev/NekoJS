@@ -1,6 +1,5 @@
 package com.tkisor.nekojs.core.node;
 
-import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.platform.Platform;
 
 import java.lang.management.ManagementFactory;
@@ -36,10 +35,7 @@ public final class NekoNodeProcess {
     }
 
     public String platform() {
-        String os = System.getProperty("os.name", "").toLowerCase();
-        if (os.contains("win")) return "win32";
-        if (os.contains("mac") || os.contains("darwin")) return "darwin";
-        return "linux";
+        return NekoNodeOS.currentPlatform();
     }
 
     public Map<String, String> versions() {
@@ -88,7 +84,7 @@ public final class NekoNodeProcess {
         // goes into user and system stays 0.
         long totalNanos = osBean.getProcessCpuTime();
         long totalMicros = totalNanos < 0 ? 0 : totalNanos / 1000L;
-        return new CpuUsage(totalMicros, 0, System.nanoTime());
+        return new CpuUsage(totalMicros, 0);
     }
 
     public long pid() {
@@ -96,5 +92,5 @@ public final class NekoNodeProcess {
     }
 
     public record MemoryUsage(long rss, long heapTotal, long heapUsed, long external, long arrayBuffers) {}
-    public record CpuUsage(long user, long system, long timestamp) {}
+    public record CpuUsage(long user, long system) {}
 }

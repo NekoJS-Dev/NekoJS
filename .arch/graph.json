@@ -1,5 +1,5 @@
 {
-  "step": 210,
+  "step": 211,
   "topology": "star",
   "nodes": [
     {
@@ -333,8 +333,8 @@
           "last_tag": "",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "unit",
+            "date": "2026-12-09"
           }
         },
         {

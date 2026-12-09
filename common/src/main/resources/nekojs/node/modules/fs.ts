@@ -12,16 +12,16 @@
 
   function wrapStats(stats: any): NekoStats {
     return {
-      dev: Number(stats.dev()),
-      ino: Number(stats.ino()),
-      mode: Number(stats.mode()),
-      nlink: Number(stats.nlink()),
-      uid: Number(stats.uid()),
-      gid: Number(stats.gid()),
-      rdev: Number(stats.rdev()),
+      dev: 0,
+      ino: 0,
+      mode: 0,
+      nlink: 0,
+      uid: 0,
+      gid: 0,
+      rdev: 0,
       size: Number(stats.size()),
-      blksize: Number(stats.blksize()),
-      blocks: Number(stats.blocks()),
+      blksize: 0,
+      blocks: 0,
       atimeMs: Number(stats.atimeMs()),
       mtimeMs: Number(stats.mtimeMs()),
       ctimeMs: Number(stats.ctimeMs()),
@@ -29,10 +29,10 @@
       isFile: (): boolean => stats.isFile(),
       isDirectory: (): boolean => stats.isDirectory(),
       isSymbolicLink: (): boolean => stats.isSymbolicLink(),
-      isBlockDevice: (): boolean => stats.isBlockDevice(),
-      isCharacterDevice: (): boolean => stats.isCharacterDevice(),
-      isFIFO: (): boolean => stats.isFIFO(),
-      isSocket: (): boolean => stats.isSocket(),
+      isBlockDevice: (): boolean => false,
+      isCharacterDevice: (): boolean => false,
+      isFIFO: (): boolean => false,
+      isSocket: (): boolean => false,
       isOther: (): boolean => stats.isOther()
     }
   }

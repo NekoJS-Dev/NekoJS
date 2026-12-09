@@ -196,6 +196,19 @@
       "date": "2026-12-09",
       "supersedes": [],
       "detail": ""
+    },
+    {
+      "id": "GT-17",
+      "scope": [
+        "node_compat_shims",
+        "script_compilers"
+      ],
+      "text": "Replaced NodeModuleTypeDocs.java's 1,088-line runtime TSExtractor with 14 canonical static .d.ts resources under common/src/main/resources/nekojs/node/types/, gated by strict tsc --noEmit (tsconfig.node-types.json in npm run test:probe-types) and a GraalJS 1-to-1 runtime export parity test in NodeModuleTypeDocsTest; removed demo modules/example.ts from production modules.list; pruned dead host methods, unused record fields, NekoNodeStats constant stubs, and NekoNodeFS readFileBuffer double-copy across core/node/ (-1,425 net Java LOC).",
+      "constraint": "Do not reintroduce a hand-written Java TS-to-.d.ts extractor for static built-in Node/JSX modules, duplicate checked-in JSX .d.ts goldens, or demo modules in production nekojs/node/modules.list; keep nekojs/node/types/*.d.ts strictly synced with runtime modules via tsconfig.node-types.json and NodeModuleTypeDocsTest.",
+      "source": "Node subsystem cleanup; :common:check + guardLint + all 5 nodes compileTestJava + npm run test:probe-types + npm run test:probe-native-jsx",
+      "date": "2026-12-09",
+      "supersedes": [],
+      "detail": ""
     }
   ],
   "graveyard": [

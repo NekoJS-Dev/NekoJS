@@ -3,7 +3,6 @@ package com.tkisor.nekojs.core.module;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
-import com.tkisor.nekojs.core.compiler.NodeModuleTypeDocs;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -374,10 +373,10 @@ class JsxControlsRuntimeTest {
     }
 
     @Test
-    void extractedControlExportsAreConcreteCallableTypesAndPrimitiveEventsRemainStrings() throws Exception {
-        try (var stream = getClass().getResourceAsStream("/nekojs/node/modules/jsx-runtime.ts")) {
+    void canonicalControlExportsAreConcreteCallableTypesAndPrimitiveEventsRemainStrings() throws Exception {
+        try (var stream = getClass().getResourceAsStream("/nekojs/node/types/jsx-runtime.d.ts")) {
             assertNotNull(stream);
-            String declarations = NodeModuleTypeDocs.extractTS(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+            String declarations = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
             for (String component : new String[]{"Toggle", "Slider", "Select"}) {
                 assertTrue(declarations.contains("export const " + component + ": NekoUi" + component), declarations);
                 assertTrue(declarations.contains("(props: NekoUi" + component + "Props) => NekoVNode"), declarations);

@@ -1,21 +1,21 @@
 package com.tkisor.nekojs.core.node;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.Charset;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
-
-/**
- * Host backend for node:crypto: randomUUID / randomBytes / createHash / createHmac /
- * timingSafeEqual.
- *
- * <p>Only pure computation primitives are exposed, with no I/O and no key material written to disk;
- * certificate and key file APIs, as well as network APIs, are outside the script sandbox.
- */
+/// Host backend for `node:crypto`: `randomUUID`, `randomBytes`, `createHash`, `createHmac`, and
+/// `timingSafeEqual`.
+///
+/// Only pure computation primitives are exposed, with no I/O and no key material written to disk;
+/// certificate, key file, and network APIs remain outside the script sandbox.
 public final class NekoNodeCrypto {
     private final SecureRandom random = new SecureRandom();
 
@@ -33,12 +33,28 @@ public final class NekoNodeCrypto {
         return new NekoNodeBuffer(bytes);
     }
 
-    public NekoNodeHash createHash(String algorithm) {
-        return new NekoNodeHash(digestAlgorithm(algorithm));
+    public NekoNodeDigest createHash(String algorithm) {
+        String jcaName = digestAlgorithm(algorithm);
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance(jcaName);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalArgumentException("Unsupported digest algorithm: " + jcaName, e);
+        }
+        return new NekoNodeDigest(digest::update, digest::digest);
     }
 
-    public NekoNodeHmac createHmac(String algorithm, NekoNodeBuffer key) {
-        return new NekoNodeHmac(hmacAlgorithm(algorithm), key == null ? new byte[0] : key.bytes());
+    public NekoNodeDigest createHmac(String algorithm, NekoNodeBuffer key) {
+        String jcaName = hmacAlgorithm(algorithm);
+        byte[] keyBytes = key == null ? new byte[0] : key.bytes();
+        Mac mac;
+        try {
+            mac = Mac.getInstance(jcaName);
+            mac.init(new SecretKeySpec(keyBytes, jcaName));
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Failed to initialize HMAC " + jcaName, e);
+        }
+        return new NekoNodeDigest(mac::update, mac::doFinal);
     }
 
     public boolean timingSafeEqual(NekoNodeBuffer a, NekoNodeBuffer b) {
@@ -49,7 +65,7 @@ public final class NekoNodeCrypto {
     }
 
     static String digestAlgorithm(String algorithm) {
-        String name = String.valueOf(algorithm == null ? "" : algorithm).toLowerCase().replace("-", "");
+        String name = normalizeAlgorithm(algorithm);
         return switch (name) {
             case "md5" -> "MD5";
             case "sha1" -> "SHA-1";
@@ -64,7 +80,7 @@ public final class NekoNodeCrypto {
     }
 
     static String hmacAlgorithm(String algorithm) {
-        String name = String.valueOf(algorithm == null ? "" : algorithm).toLowerCase().replace("-", "");
+        String name = normalizeAlgorithm(algorithm);
         return switch (name) {
             case "md5" -> "HmacMD5";
             case "sha1" -> "HmacSHA1";
@@ -76,72 +92,38 @@ public final class NekoNodeCrypto {
         };
     }
 
-    /**
-     * The hash object: update calls chain to accumulate input and digest returns the output, after
-     * which the state resets, matching Node.
-     */
-    public static final class NekoNodeHash {
-        private final MessageDigest digest;
-
-        NekoNodeHash(String algorithm) {
-            try {
-                this.digest = MessageDigest.getInstance(algorithm);
-            } catch (NoSuchAlgorithmException e) {
-                throw new IllegalArgumentException("Unsupported digest algorithm: " + algorithm, e);
-            }
-        }
-
-        public NekoNodeHash updateBuffer(NekoNodeBuffer data) {
-            digest.update(data == null ? new byte[0] : data.bytes());
-            return this;
-        }
-
-        public NekoNodeHash updateString(String data, String encoding) {
-            Charset charset = NekoNodeBuffer.charset(encoding);
-            digest.update(String.valueOf(data == null ? "" : data).getBytes(charset));
-            return this;
-        }
-
-        public NekoNodeBuffer digestBuffer() {
-            return new NekoNodeBuffer(digest.digest());
-        }
-
-        public String digestString(String encoding) {
-            byte[] out = digest.digest();
-            return new NekoNodeBuffer(out).toString(encoding);
-        }
+    private static String normalizeAlgorithm(String algorithm) {
+        return String.valueOf(algorithm == null ? "" : algorithm).toLowerCase(Locale.ROOT).replace("-", "");
     }
 
-    /** The hmac object: the key is fixed at construction and update/digest behave like hash. */
-    public static final class NekoNodeHmac {
-        private final Mac mac;
+    /// Stateful hash/HMAC handle: `update*` chains to accumulate input and `digest*` finalizes and
+    /// resets the underlying JCA primitive, matching Node semantics.
+    public static final class NekoNodeDigest {
+        private final Consumer<byte[]> updater;
+        private final Supplier<byte[]> finalizer;
 
-        NekoNodeHmac(String algorithm, byte[] key) {
-            try {
-                this.mac = Mac.getInstance(algorithm);
-                this.mac.init(new SecretKeySpec(key, algorithm));
-            } catch (Exception e) {
-                throw new IllegalArgumentException("Failed to initialize HMAC " + algorithm, e);
-            }
+        NekoNodeDigest(Consumer<byte[]> updater, Supplier<byte[]> finalizer) {
+            this.updater = updater;
+            this.finalizer = finalizer;
         }
 
-        public NekoNodeHmac updateBuffer(NekoNodeBuffer data) {
-            mac.update(data == null ? new byte[0] : data.bytes());
+        public NekoNodeDigest updateBuffer(NekoNodeBuffer data) {
+            updater.accept(data == null ? new byte[0] : data.bytes());
             return this;
         }
 
-        public NekoNodeHmac updateString(String data, String encoding) {
+        public NekoNodeDigest updateString(String data, String encoding) {
             Charset charset = NekoNodeBuffer.charset(encoding);
-            mac.update(String.valueOf(data == null ? "" : data).getBytes(charset));
+            updater.accept(String.valueOf(data == null ? "" : data).getBytes(charset));
             return this;
         }
 
         public NekoNodeBuffer digestBuffer() {
-            return new NekoNodeBuffer(mac.doFinal());
+            return new NekoNodeBuffer(finalizer.get());
         }
 
         public String digestString(String encoding) {
-            return new NekoNodeBuffer(mac.doFinal()).toString(encoding);
+            return new NekoNodeBuffer(finalizer.get()).toString(encoding);
         }
     }
 }

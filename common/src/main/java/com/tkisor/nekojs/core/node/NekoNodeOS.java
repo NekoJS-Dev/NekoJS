@@ -4,27 +4,28 @@ import java.lang.management.ManagementFactory;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
-import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import com.sun.management.OperatingSystemMXBean;
 
-/**
- * Host bridge backing the Node.js {@code os} built-in module.
- */
+/// Host bridge backing the Node.js `os` built-in module.
 public final class NekoNodeOS {
     public String arch() {
         return System.getProperty("os.arch", "x64");
     }
 
-    public String platform() {
-        String os = System.getProperty("os.name", "").toLowerCase();
+    static String currentPlatform() {
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         if (os.contains("win")) return "win32";
         if (os.contains("mac") || os.contains("darwin")) return "darwin";
         return "linux";
+    }
+
+    public String platform() {
+        return currentPlatform();
     }
 
     public List<CpuInfo> cpus() {
@@ -95,14 +96,7 @@ public final class NekoNodeOS {
                 while (inetAddresses.hasMoreElements()) {
                     var addr = inetAddresses.nextElement();
                     String hostAddress = addr.getHostAddress();
-                    String version = ipVersion(hostAddress);
-                    addresses.add(new NetworkAddress(
-                            hostAddress,
-                            version,
-                            version,
-                            "IPv6".equals(version) ? 16 : 4,
-                            hostAddress
-                    ));
+                    addresses.add(new NetworkAddress(hostAddress, ipVersion(hostAddress)));
                 }
                 if (!addresses.isEmpty()) {
                     result.put(ni.getName(), addresses);
@@ -127,6 +121,6 @@ public final class NekoNodeOS {
     public record CpuTimes(long user, long nice, long sys, long idle) {}
     /** Current user account details returned by {@code os.userInfo()}. */
     public record UserInfo(String username, String homedir, String shell) {}
-    /** Network interface address entry returned by {@code os.networkInterfaces()}. */
-    public record NetworkAddress(String address, String family, String type, int prefixLength, String ip) {}
+    /// Network interface address entry returned by `os.networkInterfaces()`.
+    public record NetworkAddress(String address, String family) {}
 }

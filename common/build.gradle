@@ -131,8 +131,6 @@ test {
         'probe-ts-member-names', 'probe-ts-method-bounds',
         'probe-ts-mixed-quote-import', 'probe-ts-mixin-declarations',
         'probe-ts-mixin-hooks', 'probe-ts-native-recipe-handlers',
-        'probe-ts-node-ambient-classes', 'probe-ts-node-assert',
-        'probe-ts-node-callable-default', 'probe-ts-node-util-predicate',
         'probe-ts-object-projection', 'probe-ts-owner-generics',
         'probe-ts-raw-input', 'probe-ts-raw-output',
         'probe-ts-recipe-input-alias', 'probe-ts-recipe-readable',

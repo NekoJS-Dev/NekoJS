@@ -20,15 +20,16 @@ class NekoNodeOSTest {
     }
 
     @Test
-    void networkInterfacesTypeMatchesFamilyForEveryEntry() {
+    void networkInterfacesExposeAddressAndMatchingFamilyForEveryEntry() {
         NekoNodeOS os = new NekoNodeOS();
         Map<String, List<NekoNodeOS.NetworkAddress>> interfaces = os.networkInterfaces();
 
         assertFalse(interfaces.isEmpty(), "test environment should expose at least one network interface");
         for (Map.Entry<String, List<NekoNodeOS.NetworkAddress>> entry : interfaces.entrySet()) {
             for (NekoNodeOS.NetworkAddress address : entry.getValue()) {
-                assertEquals(address.family(), address.type(),
-                        "type must match family for " + address.address() + " on " + entry.getKey());
+                assertFalse(address.address().isBlank(), "address must be non-blank on " + entry.getKey());
+                assertEquals(NekoNodeOS.ipVersion(address.address()), address.family(),
+                        "family must match ipVersion for " + address.address() + " on " + entry.getKey());
             }
         }
     }

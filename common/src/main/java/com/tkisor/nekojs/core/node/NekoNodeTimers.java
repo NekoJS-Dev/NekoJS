@@ -128,7 +128,7 @@ public final class NekoNodeTimers implements AutoCloseable {
         }
     }
 
-    public synchronized void cancelAll() {
+    private synchronized void cancelAll() {
         tasks.keySet().forEach(this::cancel);
         ready.clear();
         scriptIds.clear();

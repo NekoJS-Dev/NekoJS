@@ -87,14 +87,6 @@ public final class NekoNodePath {
         return new PathParts(root, dir, base, ext, name);
     }
 
-    public String format(PathParts parts) {
-        if (parts == null) return "";
-        String dir = parts.dir() == null ? "" : parts.dir();
-        String base = parts.base() == null || parts.base().isEmpty() ? (parts.name() == null ? "" : parts.name()) + (parts.ext() == null ? "" : parts.ext()) : parts.base();
-        if (dir.isEmpty() || ".".equals(dir)) return base;
-        return Paths.get(dir).resolve(base).toString();
-    }
-
     public Posix posix() {
         return new Posix();
     }
@@ -103,23 +95,18 @@ public final class NekoNodePath {
         return new Win32();
     }
 
-    /** Parsed components of a filesystem path returned by {@code path.parse()}. */
+    /// Parsed components of a filesystem path returned by `path.parse()`.
     public record PathParts(String root, String dir, String base, String ext, String name) {}
 
     public static final class Posix {
-        public String sep() { return "/"; }
-        public String delimiter() { return ":"; }
         public String join(String... parts) { return normalize(String.join("/", clean(parts))); }
         public String normalize(String path) { return normalizeSeparated(path, "/"); }
         public String dirname(String path) { String value = normalize(path); int index = value.lastIndexOf('/'); return index < 0 ? "." : (index == 0 ? "/" : value.substring(0, index)); }
         public String basename(String path) { String value = normalize(path); int index = value.lastIndexOf('/'); return index < 0 ? value : value.substring(index + 1); }
         public String extname(String path) { String base = basename(path); int dot = base.lastIndexOf('.'); return dot <= 0 ? "" : base.substring(dot); }
-        public boolean isAbsolute(String path) { return path != null && path.startsWith("/"); }
     }
 
     public static final class Win32 {
-        public String sep() { return "\\"; }
-        public String delimiter() { return ";"; }
         public String join(String... parts) { return normalize(String.join("\\", clean(parts))); }
         public String normalize(String path) { return normalizeSeparated(path, "\\"); }
         public String dirname(String path) {

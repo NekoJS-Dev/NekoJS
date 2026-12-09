@@ -5,7 +5,6 @@ import com.tkisor.nekojs.core.fs.NekoJSPaths;
 
 import java.io.IOException;
 import java.nio.file.*;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -51,7 +50,7 @@ public final class NekoNodeFS {
             throw new IOException("File is too large to read into a buffer (" + size
                     + " bytes; maximum is " + NekoNodeBuffer.MAX_ALLOC_BYTES + "): " + target);
         }
-        return NekoNodeBuffer.fromBytes(Files.readAllBytes(target));
+        return new NekoNodeBuffer(Files.readAllBytes(target));
     }
 
     public synchronized String readFileString(String path, String encoding) throws IOException {
@@ -64,18 +63,10 @@ public final class NekoNodeFS {
         return new String(Files.readAllBytes(target), NekoNodeBuffer.charset(encoding));
     }
 
-    public synchronized void writeFile(String path, String data, String encoding) throws IOException {
-        writeFile(path, data, encoding, false, false);
-    }
-
     public synchronized void writeFile(String path, String data, String encoding, boolean append, boolean exclusive) throws IOException {
         Path target = resolveWrite(path);
         createParentDirectories(target);
         Files.writeString(target, data == null ? "" : data, NekoNodeBuffer.charset(encoding), openOptions(append, exclusive));
-    }
-
-    public synchronized void writeFileBuffer(String path, NekoNodeBuffer data) throws IOException {
-        writeFileBuffer(path, data, false, false);
     }
 
     public synchronized void writeFileBuffer(String path, NekoNodeBuffer data, boolean append, boolean exclusive) throws IOException {
@@ -85,9 +76,7 @@ public final class NekoNodeFS {
     }
 
     public synchronized void appendFile(String path, String data, String encoding) throws IOException {
-        Path target = resolveWrite(path);
-        createParentDirectories(target);
-        Files.writeString(target, data == null ? "" : data, NekoNodeBuffer.charset(encoding), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        writeFile(path, data, encoding, true, false);
     }
 
     /**
