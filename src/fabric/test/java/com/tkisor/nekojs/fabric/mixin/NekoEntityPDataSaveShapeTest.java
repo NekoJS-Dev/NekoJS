@@ -18,31 +18,22 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Entity pdata save-shape fixture, node-local on fabric and shipped in the same body to both fabric
- * nodes. The saved shape is an outer {@code NeoForgeData} container (the NeoForge container key)
- * holding NekoJS's {@code NekoJSPersistentData} child key. The test pins that shape with the real
- * method body of the production mixin, reflecting into {@code neko$loadPData}/{@code neko$savePData}
- * rather than a copy:
- * <ul>
- *   <li>an old NeoForge save fixture (literal NBT with vanilla fields plus the NeoForgeData
- *       container) reads back the same pdata content on fabric, so saves survive a cross-loader
- *       move;</li>
- *   <li>the shape fabric writes matches {@code storeNullable("NeoForgeData", ...)} in the NeoForge
- *       patched {@code Entity#addAdditionalSaveData}; the NeoForge read path
- *       {@code getPersistentData()} reads that container;</li>
- *   <li>empty pdata writes no {@code NeoForgeData} key, and a save without {@code NeoForgeData}
- *       reads back as empty.</li>
- * </ul>
- * The key constant ({@code NekoJSPersistentData}) is asserted through the public
- * {@link EntityExtension#NEKO_PDATA_KEY} constant; the container key is asserted behaviourally
- * through the tag shape that is written and read back.
- */
+/// Save compatibility fixture for entity `pdata` on Fabric. It pins the save shape — an outer
+/// `NeoForgeData` container holding NekoJS's `NekoJSPersistentData` child key — using the real
+/// method bodies of the production mixin by reflecting into `neko$loadPData` and `neko$savePData`:
+/// - an old NeoForge save fixture (literal NBT with vanilla fields plus a `NeoForgeData`
+///   container) reads back the same `pdata` content on Fabric, so saves survive a loader migration;
+/// - the shape Fabric writes matches NeoForge's patched `Entity#addAdditionalSaveData`
+///   (`storeNullable("NeoForgeData", ...)`) and is read back by NeoForge's `getPersistentData()`;
+/// - empty `pdata` writes no `NeoForgeData` key, and a save without `NeoForgeData` reads back empty.
+///
+/// The child key (`NekoJSPersistentData`) is asserted via [EntityExtension#NEKO_PDATA_KEY], and the
+/// container key is asserted behaviorally through the written and loaded tag shapes.
 class NekoEntityPDataSaveShapeTest {
 
-    // ---- literal fixture for an old save ----
+    // ---- Literal fixture for an old save ----
 
-    /** An old NeoForge save: vanilla fields plus the NeoForgeData container written by the NeoForge patched Entity. */
+    /// Old NeoForge save: vanilla fields plus the `NeoForgeData` container written by NeoForge's patched `Entity`.
     private static CompoundTag oldNeoForgeSave() {
         CompoundTag nekoPData = new CompoundTag();
         nekoPData.putInt("mana", 303);
@@ -61,7 +52,7 @@ class NekoEntityPDataSaveShapeTest {
         return save;
     }
 
-    /** An old save with no NeoForgeData: a vanilla or fabric save from before NekoJS was installed. */
+    /// Old save without `NeoForgeData`, as written before NekoJS was installed.
     private static CompoundTag vanillaOnlySave() {
         CompoundTag save = new CompoundTag();
         save.putString("id", "minecraft:cow");
@@ -153,7 +144,7 @@ class NekoEntityPDataSaveShapeTest {
         assertFalse(save(mixin).contains("NeoForgeData"));
     }
 
-    /** Save then load on fabric: every pdata entry comes back unchanged, so the round trip is idempotent. */
+    /// Save then load on Fabric: every `pdata` entry comes back unchanged, so the round trip is idempotent.
     @Test
     void saveLoadRoundTripIsStable() throws Exception {
         DrivenMixin writer = new DrivenMixin();
@@ -169,10 +160,8 @@ class NekoEntityPDataSaveShapeTest {
         assertEquals(pdata, reader.neko$getPDataRoot().getCompound(EntityExtension.NEKO_PDATA_KEY).orElseThrow());
     }
 
-    /**
-     * Defensive copy: mutating the source tag after the store leaves the saved copy unchanged, the same
-     * rule the platform accessors follow.
-     */
+    /// Defensive copy: mutating the source tag after writing leaves the saved copy unchanged,
+    /// matching the platform accessors.
     @Test
     void savedShapeIsIndependentOfTheSourceTag() throws Exception {
         DrivenMixin mixin = new DrivenMixin();

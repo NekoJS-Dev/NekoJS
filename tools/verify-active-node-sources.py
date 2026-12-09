@@ -67,6 +67,8 @@ def main():
             roots = [ROOT / "src" / source_set, *(ROOT / "versions" / node / "src" / source_set for node in NODES)]
             if source_set == "main":
                 roots.append(ROOT / "src/fabric")
+            else:
+                roots.append(ROOT / "src/fabric" / source_set)
             for root in roots:
                 fixture(root / "java" / java_path,
                         f"package com.tkisor.nekojs.buildfixture; public final class {name} {{}}\n")

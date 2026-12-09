@@ -5,20 +5,16 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Fixture for the rule that the first join's data is not wrongly cleared by the enter-world hook,
- * local to the fabric node and duplicated on both fabric nodes. {@link ClientLevelWatch} is the
- * fabric-side guard that clears only when leaving an old world: NeoForge hooks client level
- * unload (fired on disconnect and on dimension change, while a first join has no unload event and
- * so never clears), and fabric has no matching event, so it compares client world instances
- * instead. The state machine:
- * <ul>
- *   <li>null to world (first join): no clear, or the pdata mirror/clientData pushed during the
- *       join would be wiped;</li>
- *   <li>world to world (dimension change) and world to null (disconnect): clear;</li>
- *   <li>same instance on repeated ticks: no change.</li>
- * </ul>
- */
+/// Fixture for the rule that data pushed on the first join is not wrongly cleared by the
+/// enter-world hook. [ClientLevelWatch] is the Fabric-side guard that clears only when leaving an
+/// old level: NeoForge hooks client level unload (which fires on disconnect and dimension change
+/// but not on first join), whereas Fabric has no matching event and compares client level
+/// instances instead.
+///
+/// The state machine:
+/// - `null` to a level (first join): no clear, or freshly synced `pdata` / `clientData` would be wiped;
+/// - level to level (dimension change) or level to `null` (disconnect): clear;
+/// - same instance on repeated ticks: no-op.
 class ClientLevelWatchTest {
 
     private static final Object OVERWORLD = new Object();
@@ -47,9 +43,9 @@ class ClientLevelWatchTest {
 
     @Test
     void instancesAreIndependent() {
-        // FabricPDataSync (the pdata mirror) and FabricPlayNetwork (the clientData store) each hold their
-        // own guard, so they never interfere: one domain consumes its own change sequence without
-        // swallowing the other's tick observation.
+        // FabricPDataSync (pdata mirror) and FabricPlayNetwork (clientData store) each hold their own
+        // guard, so they do not interfere: each domain consumes its own change sequence and does not
+        // swallow the other's tick observation.
         ClientLevelWatch pdataWatch = new ClientLevelWatch();
         ClientLevelWatch clientDataWatch = new ClientLevelWatch();
         pdataWatch.leftPreviousLevel(OVERWORLD);

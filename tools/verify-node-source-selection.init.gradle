@@ -27,9 +27,12 @@ gradle.projectsEvaluated {
                         if (!localRoot.isDirectory()) return
                         def taskName = kind == 'java' ? sourceSet.compileJavaTaskName : sourceSet.processResourcesTaskName
                         def selected = node.tasks.named(taskName).get().source.files.collect { it.canonicalFile }.toSet()
+                        def fabricSharedRoot = sourceSet.name == 'main'
+                            ? new File(node.rootDir, "src/fabric/${kind}")
+                            : new File(node.rootDir, "src/fabric/${sourceSet.name}/${kind}")
                         def sharedRoots = [
                             new File(node.rootDir, "src/${sourceSet.name}/${kind}"),
-                            new File(node.rootDir, "src/fabric/${kind}"),
+                            fabricSharedRoot,
                             new File(node.layout.buildDirectory.get().asFile, "generated/stonecutter/${sourceSet.name}/${kind}")
                         ]
                         node.fileTree(localRoot).files.sort().each { local ->

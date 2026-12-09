@@ -14,9 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-/**
- * Verifies ordinary script data acceptance at the Fabric handler that runs on the client thread.
- */
+/// Verifies ordinary script data acceptance at the Fabric handler that runs on the client thread.
 class FabricClientDataAcceptTest {
 
     @AfterEach

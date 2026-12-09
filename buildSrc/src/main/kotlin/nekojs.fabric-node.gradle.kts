@@ -111,6 +111,12 @@ sourceSets.main {
     resources.srcDir(fabricSourceRoot.resolve("resources"))
     java.exclude("**/NeoForge*.java")
 }
+// Shared Fabric JUnit tests live in src/fabric/test/java. Do not mount src/fabric/test/resources
+// onto the JUnit classpath: it contains runtime smoke scripts copied by CI.
+sourceSets.test {
+    java.srcDir(fabricSourceRoot.resolve("test/java"))
+    java.exclude("**/NeoForge*.java")
+}
 
 // dev run 目录：server 与 client 分开。共用一个目录时两个进程会互相覆盖 logs/latest.log
 // 与 nekojs/*.log（Windows 上还会撞 Files.move 轮转）。
