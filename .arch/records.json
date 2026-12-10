@@ -223,6 +223,30 @@
       "date": "2026-12-10",
       "supersedes": [],
       "detail": ""
+    },
+    {
+      "id": "GT-19",
+      "scope": [
+        "fabric_nodes"
+      ],
+      "text": "MC 26.3 changed several Mixin targets on Fabric/shared nodes: removed Player#drop(ItemStack,boolean) in favor of ServerPlayer/LivingEntity#drop(ItemStack,boolean,Prediction) (death drops bypass drop via Inventory#dropAll->createItemStackToDrop), replaced FarmlandBlock.turnToDirt with instance method turnToBaseBlock, changed LavaFluid#spreadTo from LevelAccessor#setBlock to setBlockAndUpdate, split ServerGamePacketListenerImpl#handleMovePlayer position checks into handlePlayerPositionChange(DDDFFZZ)V, and changed NaturalSpawner#spawnMobsForChunkGeneration param 2 from Holder to BlockPos. Fixed in commit c1166c51 and verified green on GitHub Actions run #48559643466 (all 3 Fabric runtime smokes passed).",
+      "constraint": "Keep 26.3.0-fabric overrides for MixinServerPlayerItemDrop, MixinLivingEntityItemToss, MixinFarmlandBlock, and MixinLavaFluid (and omit MixinPlayerItemToss from versions/26.3.0-fabric nekojs-fabric.mixins.json); guard MixinRegionMovementStageGate with //? if >=26.3 for handlePlayerPositionChange; target NaturalSpawner#spawnMobsForChunkGeneration by name without descriptor.",
+      "source": "commit c1166c51 + CI run #48559643466",
+      "date": "2026-12-10",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-20",
+      "scope": [
+        "sync_persistence_mixin"
+      ],
+      "text": "MixinJS ABI 2 (carrier FORMAT 3) supports INVOKE injection points (with bytecode-validated target and ordinal), modifyArg at HEAD (@ModifyVariable argsOnly=true) and INVOKE (@ModifyArg), and exact 64-bit long/BigInt ABI across all NeoForge (1.21.1, 26.1.2, 26.2.0, 26.3.0) and Fabric (26.1.2-fabric, 26.2.0-fabric, 26.3.0-fabric) nodes using pure SpongePowered Mixin without MixinExtras.",
+      "constraint": "Keep carrier generation strictly on standard SpongePowered Mixin annotations (@Inject/@ModifyArg/@ModifyVariable), validate INVOKE targets against method bytecode before emitting carriers, and convert J descriptors via fitsInLong()/asLong() before double fallback.",
+      "source": "common/src/main/java/com/tkisor/nekojs/core/mixin/MixinPlan.java",
+      "date": "2026-12-10",
+      "supersedes": [],
+      "detail": ""
     }
   ],
   "graveyard": [

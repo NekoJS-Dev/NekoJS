@@ -75,39 +75,45 @@ public final class MixinRuntime implements AutoCloseable, MixinNativeBridge.Sink
         if (type != ScriptType.SERVER && type != ScriptType.CLIENT) return;
         Context context = bindings.getContext();
         Value invoke = context.eval("js", "(callback, event) => { const result = callback(event); if (result !== undefined) throw new Error('[NEKO-4092] Mixin callbacks must return undefined synchronously'); }");
-        bindings.putMember("MixinEvents", ProxyObject.fromMap(Map.of("inject", (ProxyExecutable) args -> {
-            if (args.length != 2 || !args[0].isString() || !args[1].canExecute()) throw MixinPlan.invalid("Expected inject(id, callback)");
-            Slot slot = slots.get(args[0].asString());
-            if (slot == null || !slot.hook.scriptType().equals(type.name())) throw MixinPlan.invalid("Unknown or unavailable installed hook");
-            var source = ScriptManager.mixinCandidateSource(context);
-            var approval = source == null ? null : trust.approvalFor(source);
-            if (approval == null || approval.kind() != NekoTrustApprovedSource.Kind.LOCAL_TRUSTED || !approval.covers(source)) {
-                throw new IllegalArgumentException("[NEKO-4091] Mixin callbacks require a local trusted candidate entry");
+        bindings.putMember("MixinEvents", ProxyObject.fromMap(Map.of(
+                "inject", (ProxyExecutable) args -> registerHook(context, invoke, type, "inject", "INJECT", args),
+                "modifyArg", (ProxyExecutable) args -> registerHook(context, invoke, type, "modifyArg", "MODIFY_ARG", args)
+        )));
+    }
+    private Object registerHook(Context context, Value invoke, ScriptType type, String methodName, String expectedKind, Value[] args) {
+        if (args.length != 2 || !args[0].isString() || !args[1].canExecute()) throw MixinPlan.invalid("Expected " + methodName + "(id, callback)");
+        Slot slot = slots.get(args[0].asString());
+        if (slot == null || !slot.hook.scriptType().equals(type.name()) || !slot.hook.kind().equals(expectedKind)) {
+            throw MixinPlan.invalid("Unknown or unavailable installed hook");
+        }
+        var source = ScriptManager.mixinCandidateSource(context);
+        var approval = source == null ? null : trust.approvalFor(source);
+        if (approval == null || approval.kind() != NekoTrustApprovedSource.Kind.LOCAL_TRUSTED || !approval.covers(source)) {
+            throw new IllegalArgumentException("[NEKO-4091] Mixin callbacks require a local trusted candidate entry");
+        }
+        Value callback = args[1];
+        var location = callback.getSourceLocation();
+        Path callbackSource = null;
+        try {
+            if (location != null && "file".equals(location.getSource().getURI().getScheme())) {
+                callbackSource = Path.of(location.getSource().getURI()).toRealPath();
             }
-            Value callback = args[1];
-            var location = callback.getSourceLocation();
-            Path callbackSource = null;
-            try {
-                if (location != null && "file".equals(location.getSource().getURI().getScheme())) {
-                    callbackSource = Path.of(location.getSource().getURI()).toRealPath();
-                }
-            } catch (IOException | IllegalArgumentException unavailable) {
-                // Unknown or virtual provenance is not sufficient for native hook authority.
-            }
-            var callbackApproval = callbackSource == null ? null : trust.approvalFor(callbackSource);
-            if (callbackApproval == null || callbackApproval.kind() != NekoTrustApprovedSource.Kind.LOCAL_TRUSTED
-                    || !callbackApproval.covers(callbackSource)) {
-                throw new IllegalArgumentException("[NEKO-4091] Mixin callback origin must resolve to a locally trusted file");
-            }
-            ProxyExecutable execute = values -> {
-                MixinInvocation event = values[0].asProxyObject();
-                try { invoke.execute(callback, event); event.accepted(); }
-                catch (RuntimeException failure) { diagnose(slot.hook.id(), "callback-rejected", failure); }
-                return null;
-            };
-            slot.bus.execute(context.asValue(execute));
+        } catch (IOException | IllegalArgumentException unavailable) {
+            // Unknown or virtual provenance is not sufficient for native hook authority.
+        }
+        var callbackApproval = callbackSource == null ? null : trust.approvalFor(callbackSource);
+        if (callbackApproval == null || callbackApproval.kind() != NekoTrustApprovedSource.Kind.LOCAL_TRUSTED
+                || !callbackApproval.covers(callbackSource)) {
+            throw new IllegalArgumentException("[NEKO-4091] Mixin callback origin must resolve to a locally trusted file");
+        }
+        ProxyExecutable execute = values -> {
+            MixinInvocation event = values[0].asProxyObject();
+            try { invoke.execute(callback, event); event.accepted(); }
+            catch (RuntimeException failure) { diagnose(slot.hook.id(), "callback-rejected", failure); }
             return null;
-        })));
+        };
+        slot.bus.execute(context.asValue(execute));
+        return null;
     }
     public ScriptEventBridge wrap(ScriptEventBridge delegate) {
         return new ScriptEventBridge() {

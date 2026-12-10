@@ -17,7 +17,8 @@ class MixinCarriersTest {
     @TempDir Path root;
     private static final MixinPlan.Profile PROFILE = new MixinPlan.Profile("26.1.2", "neoforge", "26.1.2.71", "runtime", "client");
     private static MixinPlan plan(String hash) {
-        return new MixinPlan(1, PROFILE, hash.repeat(64), List.of(new MixinPlan.Hook("demo:health", "demo.Target", "health", "()F", "RETURN", true, "SERVER", "SERVER_MAIN", 1, false)));
+        return new MixinPlan(MixinPlan.ABI, PROFILE, hash.repeat(64), List.of(
+                new MixinPlan.Hook("demo:health", "demo.Target", "health", "()F", "INJECT", "RETURN", "", -1, -1, true, "SERVER", "SERVER_MAIN", 1, false)));
     }
     private URI write(MixinPlan plan, String name) throws Exception {
         Path file = root.resolve(name); Files.writeString(file, new Gson().toJson(plan)); return file.toUri();

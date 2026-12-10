@@ -5,7 +5,7 @@
 <a id="wiki-section-1"></a>
 # MixinJS（实验性）
 
-MixinJS 让脚本在 Minecraft 的某个 Java 方法开头或返回时插一段代码，读取参数、改返回值或取消调用。用法分两部分：
+MixinJS 让脚本在 Minecraft 的某个 Java 方法开头、返回或指定方法调用点（`INVOKE`）插一段代码，读取或修改参数（`modifyArg`）、改返回值或取消调用。用法分两部分：
 
 1. 写一个**注入声明**，说明要注入哪个方法。它在游戏启动时由加载器生效，改了必须重启游戏。
 2. 在普通脚本里写**回调**，决定注入点要做什么。回调可以用 `/nekojs reload` 随时修改。
@@ -62,16 +62,20 @@ Mixin.target("net.minecraft.world.entity.LivingEntity", target => {
 - 第二个参数是 Hook ID，格式是 `命名空间:路径`，只能用小写字母、数字和 `_`、`.`、`-`、`/`。所有已加载的声明里不能重名。
 - 类名和方法名必须是**当前游戏运行时实际使用的名字**。不同 Minecraft 版本和加载器的名字可能不同，NekoJS 不会帮你转换映射。
 
-可以设置的字段：
+`target.inject` 可以设置的字段：
 
 | 字段 | 可选值 | 默认值 |
 |---|---|---|
-| `at` | `HEAD`（方法开头）、`RETURN`（方法返回时） | `HEAD` |
+| `at` | `HEAD`（方法开头）、`RETURN`（方法返回时）、`INVOKE`（调用指定方法前） | `HEAD` |
+| `target` | `at = "INVOKE"` 时必填，目标调用的 JVM 签名（如 `Lowner;name(args)ret`） | `""` |
+| `ordinal` | `at = "INVOKE"` 时可选，第几次调用（从 `0` 开始，`-1` 表示全部匹配） | `-1` |
 | `cancellable` | `true` 才能取消调用或修改返回值 | `false` |
 | `scriptType` | `SERVER`、`CLIENT` | `SERVER` |
 | `thread` | 和 `scriptType` 对应：`SERVER_MAIN` 或 `CLIENT_MAIN` | `SERVER_MAIN` |
 | `require` | 只能是 `1` | `1` |
 | `staticMethod` | 目标是静态方法时设为 `true`，必须和实际方法一致 | `false` |
+
+如果只需要修改某一个参数，可以用 `target.modifyArg(selector, id, build => { ... })`：支持 `at`（`HEAD` 或 `INVOKE`）、`index`（从 `0` 开始的参数下标），`INVOKE` 时同样配置 `target` 和 `ordinal`，其余字段与 `inject` 相同，但不支持 `cancellable`。
 
 注意：注入只作用于你指定的那个类里的方法。如果子类重写了这个方法，又没有调用父类的版本，对子类对象的调用就不会经过你的注入。
 
@@ -131,6 +135,10 @@ Mixin.target("net.minecraft.world.entity.LivingEntity", target => {
 MixinEvents.inject("demo:max_health", event => {
     event.returnValue = 40;
 });
+
+MixinEvents.modifyArg("demo:scale_damage", event => {
+    event.value = event.value * 2;
+});
 ```
 
 执行 `/nekojs reload`，生物的最大生命值就变成 40 了。
@@ -149,9 +157,10 @@ MixinEvents.inject("demo:max_health", event => {
 | 成员 | 说明 |
 |---|---|
 | `self` | 被调用方法所属的对象。静态方法时是 `null` |
-| `args` | 方法的参数，只读 |
-| `returnValue` | `RETURN` 时是原本的返回值，`HEAD` 时还没有值。只有 `cancellable = true` 且方法有返回值时才能修改 |
-| `cancel()` | 取消这次调用。只能用于 `cancellable = true`、`at = "HEAD"`、返回 void 的方法 |
+| `args` | 仅 `inject`：方法的参数，只读 |
+| `returnValue` | 仅 `inject`：`RETURN` 时是原本的返回值，`HEAD` 和 `INVOKE` 时还没有值（`null`）。只有 `cancellable = true` 且方法有返回值时才能修改 |
+| `cancel()` | 仅 `inject`：取消这次调用。只能用于 `cancellable = true`、`at` 为 `HEAD` 或 `INVOKE`、返回 void 的方法 |
+| `value` | 仅 `modifyArg`：目标参数的当前值，直接赋新值即可修改参数 |
 
 - 不改 `returnValue` 时，方法照常返回原来的结果。
 - 回调抛出异常、写了不允许的值、或者有返回值时，**这次调用的所有修改都作废**，方法按原样执行。但回调里已经做的其他事（比如改了世界里的方块）不会被撤销。
@@ -168,17 +177,16 @@ MixinEvents.inject("demo:max_health", event => {
 <a id="wiki-section-8"></a>
 ## 5. 支持的类型与限制
 
-参数和返回值支持：boolean、char（一个字符）、byte / short / int（会检查范围）、float / double（必须是有限数）、Java 对象和数组（类型必须匹配，可以是 `null`）。返回 String 的方法可以直接赋 JavaScript 字符串。普通的 JavaScript 对象和数组不能当作 Java 对象返回。
+参数和返回值支持：boolean、char（一个字符）、byte / short / int（会检查范围）、`long`（在 JS 中使用 `BigInt`，如 `20n`，同样支持 `long[]`）、float / double（必须是有限数）、Java 对象和数组（类型必须匹配，可以是 `null`）。返回 String 的方法可以直接赋 JavaScript 字符串。普通的 JavaScript 对象和数组不能当作 Java 对象返回。
 
 目前不支持：
 
-- 参数或返回值里有 `long`（包括 `long[]`）的方法；
 - 构造器和静态初始化块；
 - abstract、native、synthetic、bridge 方法；
-- `HEAD` 和 `RETURN` 以外的注入位置；
+- `HEAD`、`RETURN`、`INVOKE` 以外的注入位置（`modifyArg` 仅支持 `HEAD` 和 `INVOKE`）；
 - 在游戏运行时添加或修改注入。
 
-**代码补全：** 写声明文件时，`nekojs/mixin` 总是有补全。MixinJS 开启并且注入已加载时，执行 [`/nekojs probe`](probe-type-generation_cn) 后，`MixinEvents.inject` 会按 Hook ID 提示 `self`、参数和返回值的类型。没有提示时，先确认开关已打开，再确认注入确实被加载了。
+**代码补全：** 写声明文件时，`nekojs/mixin` 总是有补全。MixinJS 开启并且注入已加载时，执行 [`/nekojs probe`](probe-type-generation_cn) 后，`MixinEvents.inject` 和 `MixinEvents.modifyArg` 会按 Hook ID 提示 `self`、参数、返回值或 `value` 的类型。没有提示时，先确认开关已打开，再确认注入确实被加载了。
 
 <a id="wiki-mixinjs-troubleshooting"></a>
 <a id="wiki-section-9"></a>

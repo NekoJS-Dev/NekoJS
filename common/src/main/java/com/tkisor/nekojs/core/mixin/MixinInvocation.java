@@ -8,7 +8,8 @@ import java.util.Set;
 
 /** Callback-scoped control. Expired views release every native reference. */
 final class MixinInvocation implements ProxyObject {
-    private static final Set<String> KEYS = Set.of("self", "args", "returnValue", "cancel");
+    private static final Set<String> INJECT_KEYS = Set.of("self", "args", "returnValue", "cancel");
+    private static final Set<String> MODIFY_ARG_KEYS = Set.of("self", "value");
     private final MixinPlan.Hook hook;
     private final ClassLoader loader;
     private Object self;
@@ -21,8 +22,17 @@ final class MixinInvocation implements ProxyObject {
     MixinInvocation(MixinPlan.Hook hook, ClassLoader loader, Object self, Object[] args, Object original) {
         this.hook = hook; this.loader = loader; this.self = self; this.args = args; this.value = original;
     }
+    private boolean isModifyArg() { return "MODIFY_ARG".equals(hook.kind()); }
+    private Set<String> keys() { return isModifyArg() ? MODIFY_ARG_KEYS : INJECT_KEYS; }
     @Override public Object getMember(String key) {
         checkLive();
+        if (isModifyArg()) {
+            return switch (key) {
+                case "self" -> self;
+                case "value" -> value;
+                default -> null;
+            };
+        }
         return switch (key) {
             case "self" -> self;
             case "args" -> new ProxyArray() {
@@ -33,9 +43,9 @@ final class MixinInvocation implements ProxyObject {
             case "returnValue" -> value;
             case "cancel" -> (ProxyExecutable) values -> {
                 checkLive();
-                if (values.length != 0 || !hook.cancellable() || !hook.at().equals("HEAD")
+                if (values.length != 0 || !hook.cancellable() || hook.at().equals("RETURN")
                         || !MixinPlan.Descriptor.parse(hook.descriptor()).result().equals("V")) {
-                    throw reject("Only a cancellable void HEAD hook supports cancel()");
+                    throw reject("Only a cancellable void HEAD or INVOKE hook supports cancel()");
                 }
                 changed = true;
                 return null;
@@ -43,10 +53,17 @@ final class MixinInvocation implements ProxyObject {
             default -> null;
         };
     }
-    @Override public Object getMemberKeys() { return KEYS.toArray(String[]::new); }
-    @Override public boolean hasMember(String key) { return KEYS.contains(key); }
+    @Override public Object getMemberKeys() { return keys().toArray(String[]::new); }
+    @Override public boolean hasMember(String key) { return keys().contains(key); }
     @Override public void putMember(String key, Value input) {
         checkLive();
+        if (isModifyArg()) {
+            if (!"value".equals(key)) throw reject("Only value can be modified on a MODIFY_ARG hook");
+            try { value = convert(input, hook.targetArgumentDescriptor(), loader); }
+            catch (RuntimeException failure) { poisoned = true; throw failure; }
+            changed = true;
+            return;
+        }
         String result = MixinPlan.Descriptor.parse(hook.descriptor()).result();
         if (!"returnValue".equals(key) || !hook.cancellable() || result.equals("V")) throw reject("This hook cannot replace its return value");
         try { value = convert(input, result, loader); }
@@ -78,6 +95,10 @@ final class MixinInvocation implements ProxyObject {
         if (kind == 'C') {
             if (!input.isString() || input.asString().length() != 1) throw invalid("Char requires one UTF-16 code unit");
             return input.asString().charAt(0);
+        }
+        if (kind == 'J') {
+            if (!input.fitsInLong()) throw invalid("Long (BigInt or exact 64-bit integer) required");
+            return input.asLong();
         }
         if (!input.isNumber() || !input.fitsInDouble()) throw invalid("Numeric return required");
         double number = input.asDouble();

@@ -31,7 +31,9 @@ class MixinDeclarationDeclarationsTest {
         assertTrue(text.contains("count(IZ)I"));
         assertTrue(text.contains("value()Ljava/lang/String;"));
         assertTrue(text.contains("reset()V"));
-        for (String excluded : List.of("<init>", "<clinit>", "abstractMethod", "nativeMethod", "withheld", "value()Ljava/lang/Object;")) {
+        assertTrue(text.contains("withheld()J"));
+        assertTrue(text.contains("withheldArray([[J)V"));
+        for (String excluded : List.of("<init>", "<clinit>", "abstractMethod", "nativeMethod", "value()Ljava/lang/Object;")) {
             assertFalse(text.contains(excluded), excluded);
         }
         assertEquals(text, MixinDeclarationDeclarations.render(List.of(Target.class, Target.class), warnings));
@@ -60,14 +62,37 @@ class MixinDeclarationDeclarationsTest {
                         // @ts-expect-error Unknown builder property.
                         build.remap = true;
                     });
+                    target.inject("count(IZ)I", "example:invoke", build => {
+                        build.at = "INVOKE";
+                        build.target = "Ldemo/Helper;tick()V";
+                        build.ordinal = 0;
+                        build.cancellable = true;
+                    });
+                    target.modifyArg("count(IZ)I", "example:modify_arg", build => {
+                        build.at = "HEAD";
+                        build.index = 0;
+                        build.scriptType = "SERVER";
+                        build.thread = "SERVER_MAIN";
+                        build.require = 1;
+                        build.staticMethod = false;
+                    });
+                    target.modifyArg("count(IZ)I", "example:modify_invoke_arg", build => {
+                        build.at = "INVOKE";
+                        build.target = "Ldemo/Helper;scale(I)I";
+                        build.ordinal = 0;
+                        build.index = 0;
+                        // @ts-expect-error RETURN is unsupported for modifyArg.
+                        build.at = "RETURN";
+                        // @ts-expect-error modifyArg hooks are not cancellable.
+                        build.cancellable = true;
+                    });
+                    target.inject("withheld()J", "example:long", build => {});
                     // @ts-expect-error Exact descriptor, not a method name.
                     target.inject("count", "example:bad", build => {});
                     // @ts-expect-error The known target has no such descriptor.
                     target.inject("count(I)I", "example:bad", build => {});
                     // @ts-expect-error Native and abstract methods are excluded.
                     target.inject("nativeMethod()V", "example:bad", build => {});
-                    // @ts-expect-error Long values are outside the supported ABI.
-                    target.inject("withheld()J", "example:bad", build => {});
                     // @ts-expect-error Namespaced hook ID required.
                     target.inject("reset()V", "invalid", build => {});
                     // @ts-expect-error Builders must be synchronous.

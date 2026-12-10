@@ -13,22 +13,31 @@ public final class MixinHookDeclarations {
         if (hooks.isEmpty()) return "";
         var out = new StringBuilder("declare namespace MixinEvents {\n");
         for (var hook : hooks) {
+            String selfType = hook.staticMethod() ? "null" : ts("L" + hook.target().replace('.', '/') + ";");
+            if ("MODIFY_ARG".equals(hook.kind())) {
+                out.append("  function modifyArg(id: \"").append(hook.id()).append("\", callback: (event: {\n");
+                out.append("    readonly self: ").append(selfType).append(";\n");
+                out.append("    value: ").append(ts(hook.targetArgumentDescriptor())).append(";\n");
+                out.append("  }) => undefined): void;\n");
+                continue;
+            }
             var descriptor = MixinPlan.Descriptor.parse(hook.descriptor());
             String result = ts(descriptor.result());
+            boolean beforeReturn = !hook.at().equals("RETURN");
             out.append("  function inject(id: \"").append(hook.id()).append("\", callback: (event: {\n");
-            out.append("    readonly self: ").append(hook.staticMethod() ? "null" : ts("L" + hook.target().replace('.', '/') + ";")).append(";\n");
+            out.append("    readonly self: ").append(selfType).append(";\n");
             out.append("    readonly args: readonly [").append(String.join(", ", descriptor.arguments().stream().map(MixinHookDeclarations::ts).toList())).append("];\n");
             if (!descriptor.result().equals("V")) {
-                if (hook.cancellable() && hook.at().equals("HEAD")) {
+                if (hook.cancellable() && beforeReturn) {
                     out.append("    get returnValue(): ").append(result).append(" | null;\n");
                     out.append("    set returnValue(value: ").append(result).append(");\n");
                 } else {
                     out.append("    ").append(hook.cancellable() ? "" : "readonly ").append("returnValue: ").append(result);
-                    if (hook.at().equals("HEAD")) out.append(" | null");
+                    if (beforeReturn) out.append(" | null");
                     out.append(";\n");
                 }
             }
-            if (hook.cancellable() && hook.at().equals("HEAD") && descriptor.result().equals("V")) out.append("    cancel(): void;\n");
+            if (hook.cancellable() && beforeReturn && descriptor.result().equals("V")) out.append("    cancel(): void;\n");
             out.append("  }) => undefined): void;\n");
         }
         return out.append("}\n").toString();
@@ -39,6 +48,7 @@ public final class MixinHookDeclarations {
             names.add(hook.target());
             var descriptor = MixinPlan.Descriptor.parse(hook.descriptor());
             var types = new ArrayList<>(descriptor.arguments()); types.add(descriptor.result());
+            if ("MODIFY_ARG".equals(hook.kind())) types.add(hook.targetArgumentDescriptor());
             for (String type : types) {
                 while (type.startsWith("[")) type = type.substring(1);
                 if (type.startsWith("L")) names.add(type.substring(1, type.length() - 1).replace('/', '.'));
@@ -53,6 +63,7 @@ public final class MixinHookDeclarations {
             case 'Z' -> "boolean";
             case 'C' -> "string";
             case 'B', 'S', 'I', 'F', 'D' -> "number";
+            case 'J' -> "bigint";
             case 'L' -> {
                 String name = descriptor.substring(1, descriptor.length() - 1);
                 if (name.equals("java/lang/String")) yield "string | null";

@@ -24,18 +24,39 @@ final class MixinCarrierWriter {
     static void validate(MixinPlan.Hook hook, byte[] bytes) {
         var reader = new ClassReader(bytes);
         if (!reader.getClassName().equals(hook.target().replace('.', '/'))) throw MixinPlan.invalid("Target class entry mismatch");
+        boolean invoke = hook.at().equals("INVOKE");
+        MixinPlan.InvokeTarget invokeTarget = invoke ? hook.parsedInvokeTarget() : null;
+        String expectedDesc = invokeTarget != null ? invokeTarget.rawDescriptor() : null;
         boolean[] found = {false};
+        int[] invokeMatches = {0};
         reader.accept(new ClassVisitor(ASM9) {
             @Override public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
                 if (name.equals(hook.method()) && descriptor.equals(hook.descriptor())) {
                     if (found[0] || (access & (ACC_ABSTRACT | ACC_NATIVE | ACC_SYNTHETIC | ACC_BRIDGE)) != 0
                             || ((access & ACC_STATIC) != 0) != hook.staticMethod()) throw MixinPlan.invalid("Unsupported target method: " + hook.id());
                     found[0] = true;
+                    if (invoke) {
+                        return new MethodVisitor(ASM9) {
+                            @Override public void visitMethodInsn(int opcode, String owner, String insnName, String insnDescriptor, boolean isInterface) {
+                                if (owner.equals(invokeTarget.owner()) && insnName.equals(invokeTarget.name()) && insnDescriptor.equals(expectedDesc)) {
+                                    invokeMatches[0]++;
+                                }
+                            }
+                        };
+                    }
                 }
                 return null;
             }
-        }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        }, (invoke ? 0 : ClassReader.SKIP_CODE) | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         if (!found[0]) throw MixinPlan.invalid("Exact target method not found: " + hook.target() + "." + hook.method() + hook.descriptor());
+        if (invoke) {
+            if (invokeMatches[0] == 0) {
+                throw MixinPlan.invalid("Exact INVOKE target not found in " + hook.target() + "." + hook.selector() + ": " + hook.invokeTarget());
+            }
+            if (hook.ordinal() >= 0 && hook.ordinal() >= invokeMatches[0]) {
+                throw MixinPlan.invalid("INVOKE ordinal " + hook.ordinal() + " out of range (" + invokeMatches[0] + " matches) for " + hook.id());
+            }
+        }
     }
 
     static byte[] mixin(MixinPlan plan, MixinPlan.Hook hook, String name) {
@@ -45,6 +66,22 @@ final class MixinCarrierWriter {
         var mixin = writer.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", false);
         var targets = mixin.visitArray("targets"); targets.visit(null, hook.target()); targets.visitEnd();
         mixin.visit("remap", false); mixin.visitEnd();
+        if ("MODIFY_ARG".equals(hook.kind())) {
+            writeModifyArg(writer, plan, hook);
+        } else {
+            writeInject(writer, plan, hook);
+        }
+        writer.visitEnd(); return writer.toByteArray();
+    }
+
+    private static void visitAt(AnnotationVisitor at, MixinPlan.Hook hook) {
+        at.visit("value", hook.at());
+        if (hook.at().equals("INVOKE")) at.visit("target", hook.invokeTarget());
+        if (hook.ordinal() >= 0) at.visit("ordinal", hook.ordinal());
+        at.visitEnd();
+    }
+
+    private static void writeInject(ClassWriter writer, MixinPlan plan, MixinPlan.Hook hook) {
         Type[] arguments = Type.getArgumentTypes(hook.descriptor());
         Type result = Type.getReturnType(hook.descriptor());
         String callback = result.getSort() == Type.VOID ? CI : CIR;
@@ -53,9 +90,10 @@ final class MixinCarrierWriter {
         var method = writer.visitMethod(ACC_PRIVATE | (hook.staticMethod() ? ACC_STATIC : 0),
                 "nekojs$hook", Type.getMethodDescriptor(Type.VOID_TYPE, handlerArgs), null, null);
         var inject = method.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Inject;", true);
-        var selectors = inject.visitArray("method"); selectors.visit(null, hook.method() + hook.descriptor()); selectors.visitEnd();
-        var points = inject.visitArray("at"); var at = points.visitAnnotation(null, "Lorg/spongepowered/asm/mixin/injection/At;");
-        at.visit("value", hook.at()); at.visitEnd(); points.visitEnd();
+        var selectors = inject.visitArray("method"); selectors.visit(null, hook.selector()); selectors.visitEnd();
+        var points = inject.visitArray("at");
+        visitAt(points.visitAnnotation(null, "Lorg/spongepowered/asm/mixin/injection/At;"), hook);
+        points.visitEnd();
         inject.visit("cancellable", hook.cancellable()); inject.visit("require", hook.require()); inject.visit("remap", false); inject.visitEnd();
         method.visitCode();
         var done = new Label();
@@ -92,20 +130,94 @@ final class MixinCarrierWriter {
             }
         }
         method.visitLabel(done); method.visitInsn(RETURN); method.visitMaxs(0, 0); method.visitEnd();
-        writer.visitEnd(); return writer.toByteArray();
+    }
+
+    private static void writeModifyArg(ClassWriter writer, MixinPlan plan, MixinPlan.Hook hook) {
+        Type argType = Type.getType(hook.targetArgumentDescriptor());
+        var method = writer.visitMethod(ACC_PRIVATE | (hook.staticMethod() ? ACC_STATIC : 0),
+                "nekojs$modifyArg", Type.getMethodDescriptor(argType, argType), null, null);
+        if (hook.at().equals("INVOKE")) {
+            var modifyArg = method.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/ModifyArg;", true);
+            var selectors = modifyArg.visitArray("method"); selectors.visit(null, hook.selector()); selectors.visitEnd();
+            visitAt(modifyArg.visitAnnotation("at", "Lorg/spongepowered/asm/mixin/injection/At;"), hook);
+            modifyArg.visit("index", hook.argIndex());
+            modifyArg.visit("require", hook.require());
+            modifyArg.visit("remap", false);
+            modifyArg.visitEnd();
+        } else {
+            Type[] arguments = Type.getArgumentTypes(hook.descriptor());
+            int jvmLocalSlot = hook.staticMethod() ? 0 : 1;
+            for (int i = 0; i < hook.argIndex(); i++) jvmLocalSlot += arguments[i].getSize();
+            var modifyVar = method.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/ModifyVariable;", true);
+            var selectors = modifyVar.visitArray("method"); selectors.visit(null, hook.selector()); selectors.visitEnd();
+            visitAt(modifyVar.visitAnnotation("at", "Lorg/spongepowered/asm/mixin/injection/At;"), hook);
+            modifyVar.visit("argsOnly", true);
+            modifyVar.visit("index", jvmLocalSlot);
+            modifyVar.visit("require", hook.require());
+            modifyVar.visit("remap", false);
+            modifyVar.visitEnd();
+        }
+        method.visitCode();
+        var unchanged = new Label();
+        method.visitLdcInsn(plan.hash()); method.visitLdcInsn(hook.id());
+        method.visitMethodInsn(INVOKESTATIC, BRIDGE, "enabled", "(Ljava/lang/String;Ljava/lang/String;)Z", false);
+        method.visitJumpInsn(IFEQ, unchanged);
+        int argLocal = hook.staticMethod() ? 0 : 1;
+        int boxedLocal = argLocal + argType.getSize();
+        int decisionLocal = boxedLocal + 1;
+        method.visitVarInsn(argType.getOpcode(ILOAD), argLocal);
+        box(method, argType);
+        method.visitVarInsn(ASTORE, boxedLocal);
+        method.visitLdcInsn(plan.hash()); method.visitLdcInsn(hook.id());
+        if (hook.staticMethod()) method.visitInsn(ACONST_NULL); else method.visitVarInsn(ALOAD, 0);
+        method.visitInsn(ICONST_1); method.visitTypeInsn(ANEWARRAY, "java/lang/Object");
+        method.visitInsn(DUP); method.visitInsn(ICONST_0); method.visitVarInsn(ALOAD, boxedLocal); method.visitInsn(AASTORE);
+        method.visitVarInsn(ALOAD, boxedLocal);
+        method.visitMethodInsn(INVOKESTATIC, BRIDGE, "invoke", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Object;[Ljava/lang/Object;Ljava/lang/Object;)L" + DECISION + ";", false);
+        method.visitVarInsn(ASTORE, decisionLocal);
+        method.visitVarInsn(ALOAD, decisionLocal);
+        method.visitMethodInsn(INVOKEVIRTUAL, DECISION, "changed", "()Z", false);
+        method.visitJumpInsn(IFEQ, unchanged);
+        method.visitVarInsn(ALOAD, decisionLocal);
+        method.visitMethodInsn(INVOKEVIRTUAL, DECISION, "value", "()Ljava/lang/Object;", false);
+        unbox(method, argType);
+        method.visitInsn(argType.getOpcode(IRETURN));
+        method.visitLabel(unchanged);
+        method.visitVarInsn(argType.getOpcode(ILOAD), argLocal);
+        method.visitInsn(argType.getOpcode(IRETURN));
+        method.visitMaxs(0, 0); method.visitEnd();
     }
 
     private static void box(MethodVisitor method, Type type) {
         String owner = switch (type.getSort()) {
             case Type.BOOLEAN -> "java/lang/Boolean"; case Type.BYTE -> "java/lang/Byte";
             case Type.CHAR -> "java/lang/Character"; case Type.SHORT -> "java/lang/Short";
-            case Type.INT -> "java/lang/Integer"; case Type.FLOAT -> "java/lang/Float";
-            case Type.DOUBLE -> "java/lang/Double"; default -> null;
+            case Type.INT -> "java/lang/Integer"; case Type.LONG -> "java/lang/Long";
+            case Type.FLOAT -> "java/lang/Float"; case Type.DOUBLE -> "java/lang/Double"; default -> null;
         };
         if (owner != null) method.visitMethodInsn(INVOKESTATIC, owner, "valueOf", "(" + type.getDescriptor() + ")L" + owner + ";", false);
     }
 
-    static final String FORMAT = "2";
+    private static void unbox(MethodVisitor method, Type type) {
+        switch (type.getSort()) {
+            case Type.BOOLEAN -> { method.visitTypeInsn(CHECKCAST, "java/lang/Boolean"); method.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Boolean", "booleanValue", "()Z", false); }
+            case Type.BYTE -> { method.visitTypeInsn(CHECKCAST, "java/lang/Byte"); method.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Byte", "byteValue", "()B", false); }
+            case Type.CHAR -> { method.visitTypeInsn(CHECKCAST, "java/lang/Character"); method.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Character", "charValue", "()C", false); }
+            case Type.SHORT -> { method.visitTypeInsn(CHECKCAST, "java/lang/Short"); method.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Short", "shortValue", "()S", false); }
+            case Type.INT -> { method.visitTypeInsn(CHECKCAST, "java/lang/Integer"); method.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Integer", "intValue", "()I", false); }
+            case Type.LONG -> { method.visitTypeInsn(CHECKCAST, "java/lang/Long"); method.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Long", "longValue", "()J", false); }
+            case Type.FLOAT -> { method.visitTypeInsn(CHECKCAST, "java/lang/Float"); method.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Float", "floatValue", "()F", false); }
+            case Type.DOUBLE -> { method.visitTypeInsn(CHECKCAST, "java/lang/Double"); method.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Double", "doubleValue", "()D", false); }
+            case Type.OBJECT, Type.ARRAY -> {
+                if (!type.getInternalName().equals("java/lang/Object")) {
+                    method.visitTypeInsn(CHECKCAST, type.getInternalName());
+                }
+            }
+            default -> throw MixinPlan.invalid("Unsupported argument descriptor: " + type.getDescriptor());
+        }
+    }
+
+    static final String FORMAT = "3";
     private static final Set<String> MODERN_MINECRAFT_VERSIONS = Set.of("26.1.2", "26.2", "26.2.0", "26.3", "26.3.0");
 
     static boolean gameLibrary(MixinPlan.Profile profile) {

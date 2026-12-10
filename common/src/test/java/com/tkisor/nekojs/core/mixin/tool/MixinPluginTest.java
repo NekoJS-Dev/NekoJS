@@ -39,7 +39,7 @@ class MixinPluginTest {
         for (var profile : List.of(
                 new MixinPlan.Profile("1.21.1", "neoforge", "21.1.227", "runtime", "client"),
                 new MixinPlan.Profile("26.1.2", "fabric", "0.19.3", "runtime", "client"))) {
-            var plan = new MixinPlan(1, profile, "b".repeat(64), List.of());
+            var plan = new MixinPlan(MixinPlan.ABI, profile, "b".repeat(64), List.of());
             Path output = root.resolve(profile.loader() + ".jar");
             MixinCarrierWriter.write(output, plan, Map.of());
             try (var jar = new JarFile(output.toFile())) {
@@ -59,7 +59,7 @@ class MixinPluginTest {
 
     @Test void managedFabricArtifactOmitsDependsAndMarksManagedHash() throws Exception {
         var profile = new MixinPlan.Profile("26.1.2", "fabric", "0.19.3", "runtime", "client");
-        var plan = new MixinPlan(1, profile, "c".repeat(64), List.of());
+        var plan = new MixinPlan(MixinPlan.ABI, profile, "c".repeat(64), List.of());
         Path output = root.resolve("fabric-managed.jar");
         MixinCarrierWriter.write(output, plan, Map.of(), true);
         try (var jar = new JarFile(output.toFile())) {
@@ -92,7 +92,7 @@ class MixinPluginTest {
             parameter.visit(V21, ACC_PUBLIC, name, null, "java/lang/Object", null);
             parameter.visitEnd(); classes.put(name.replace('/', '.'), parameter.toByteArray());
         }
-        classes.put(PLUGIN.replace('/', '.'), MixinPluginWriter.write(PLUGIN, new MixinPlan(1, PROFILE, "b".repeat(64), List.of()), false));
+        classes.put(PLUGIN.replace('/', '.'), MixinPluginWriter.write(PLUGIN, new MixinPlan(MixinPlan.ABI, PROFILE, "b".repeat(64), List.of()), false));
         if (guard != null) classes.put(GUARD.replace('/', '.'), guard);
         var loader = new ClassLoader(null) {
             @Override protected Class<?> findClass(String name) throws ClassNotFoundException {

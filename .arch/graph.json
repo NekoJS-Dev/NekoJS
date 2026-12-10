@@ -1,5 +1,5 @@
 {
-  "step": 214,
+  "step": 218,
   "topology": "star",
   "nodes": [
     {
@@ -510,8 +510,8 @@
           "role": "spoke",
           "impl": "built",
           "verify": {
-            "level": "unit",
-            "date": "2026-12-09"
+            "level": "api",
+            "date": "2026-12-10"
           }
         },
         {
@@ -1107,15 +1107,17 @@
           "file_path": [
             "src/main/java/com/tkisor/nekojs/mixinjs/MixinWorkspace.java",
             "common/src/main/java/com/tkisor/nekojs/core/mixin/MixinRuntime.java",
+            "common/src/main/java/com/tkisor/nekojs/core/mixin/MixinPlan.java",
+            "common/src/main/java/com/tkisor/nekojs/core/mixin/tool/MixinCarrierWriter.java",
             "src/main/java/com/tkisor/nekojs/mixinjs/MixinPlatform.java",
             "src/fabric/java/com/tkisor/nekojs/mixinjs/MixinBootstrapGuard.java"
           ],
-          "last_tag": "",
+          "last_tag": "node-mixinjs_runtime-s218",
           "role": "exit",
           "impl": "built",
           "verify": {
             "level": "unit",
-            "date": "2026-12-03"
+            "date": "2026-12-10"
           }
         },
         {

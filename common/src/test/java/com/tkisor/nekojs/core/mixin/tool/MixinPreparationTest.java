@@ -154,6 +154,7 @@ class MixinPreparationTest {
                         new String(jar.getInputStream(jar.getJarEntry("META-INF/nekojs/mixin-plan.json")).readAllBytes(),
                                 StandardCharsets.UTF_8), MixinPlan.class);
             }
+            assertEquals(MixinPlan.ABI, firstPlan.abi());
             assertEquals(profile, firstPlan.profile());
             assertFalse(MixinPreparation.prepare(isolated, profile, true, List.of(firstPlan), name -> target()));
 
