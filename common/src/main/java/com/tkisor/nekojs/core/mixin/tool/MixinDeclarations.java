@@ -34,14 +34,20 @@ final class MixinDeclarations implements AutoCloseable {
                         String selector = values[0].asString(); int start = selector.indexOf('(');
                         if (start <= 0) throw MixinPlan.invalid("A full method descriptor is required");
                         Map<String, Object> fields = new LinkedHashMap<>();
-                        fields.put("at", "HEAD"); fields.put("target", ""); fields.put("ordinal", -1);
-                        fields.put("cancellable", false); fields.put("scriptType", "SERVER");
+                        fields.put("at", "HEAD"); fields.put("target", ""); fields.put("shift", ""); fields.put("opcode", "");
+                        fields.put("ordinal", -1); fields.put("cancellable", false); fields.put("scriptType", "SERVER");
                         fields.put("thread", "SERVER_MAIN"); fields.put("require", 1); fields.put("staticMethod", false);
+                        fields.put("priority", MixinPlan.DEFAULT_PRIORITY);
                         evaluateBuilder(values[2], fields);
                         hooks.add(new MixinPlan.Hook(values[1].asString(), target, selector.substring(0, start), selector.substring(start),
-                                "INJECT", (String) fields.get("at"), (String) fields.get("target"), (int) fields.get("ordinal"), -1,
+                                "INJECT", (String) fields.get("at"), (String) fields.get("target"),
+                                (String) fields.get("shift"), (String) fields.get("opcode"),
+                                (int) fields.get("ordinal"), -1,
+                                "", "",
+                                false, false,
                                 (boolean) fields.get("cancellable"), (String) fields.get("scriptType"),
-                                (String) fields.get("thread"), (int) fields.get("require"), (boolean) fields.get("staticMethod")));
+                                (String) fields.get("thread"), (int) fields.get("require"),
+                                (boolean) fields.get("staticMethod"), (int) fields.get("priority")));
                         return null;
                     },
                     "modifyArg", (ProxyExecutable) values -> {
@@ -52,11 +58,66 @@ final class MixinDeclarations implements AutoCloseable {
                         fields.put("at", "HEAD"); fields.put("target", ""); fields.put("ordinal", -1); fields.put("index", 0);
                         fields.put("scriptType", "SERVER"); fields.put("thread", "SERVER_MAIN");
                         fields.put("require", 1); fields.put("staticMethod", false);
+                        fields.put("priority", MixinPlan.DEFAULT_PRIORITY);
                         evaluateBuilder(values[2], fields);
                         hooks.add(new MixinPlan.Hook(values[1].asString(), target, selector.substring(0, start), selector.substring(start),
-                                "MODIFY_ARG", (String) fields.get("at"), (String) fields.get("target"), (int) fields.get("ordinal"), (int) fields.get("index"),
+                                "MODIFY_ARG", (String) fields.get("at"), (String) fields.get("target"),
+                                "", "",
+                                (int) fields.get("ordinal"), (int) fields.get("index"),
+                                "", "",
+                                false, false,
                                 false, (String) fields.get("scriptType"),
-                                (String) fields.get("thread"), (int) fields.get("require"), (boolean) fields.get("staticMethod")));
+                                (String) fields.get("thread"), (int) fields.get("require"),
+                                (boolean) fields.get("staticMethod"), (int) fields.get("priority")));
+                        return null;
+                    },
+                    "modifyConstant", (ProxyExecutable) values -> {
+                        if (values.length != 3 || !values[0].isString() || !values[1].isString() || !values[2].canExecute()) throw MixinPlan.invalid("Expected modifyConstant(methodDescriptor, id, builder)");
+                        String selector = values[0].asString(); int start = selector.indexOf('(');
+                        if (start <= 0) throw MixinPlan.invalid("A full method descriptor is required");
+                        Map<String, Object> fields = new LinkedHashMap<>();
+                        fields.put("intValue", null); fields.put("longValue", null); fields.put("floatValue", null);
+                        fields.put("doubleValue", null); fields.put("stringValue", null);
+                        fields.put("ordinal", -1); fields.put("scriptType", "SERVER"); fields.put("thread", "SERVER_MAIN");
+                        fields.put("require", 1); fields.put("staticMethod", false);
+                        fields.put("priority", MixinPlan.DEFAULT_PRIORITY);
+                        String[] constKind = {""};
+                        String[] constVal = {""};
+                        evaluateBuilder(values[2], fields, constKind, constVal);
+                        if (constKind[0].isEmpty()) {
+                            throw MixinPlan.invalid("modifyConstant requires exactly one of intValue, longValue, floatValue, doubleValue, or stringValue");
+                        }
+                        hooks.add(new MixinPlan.Hook(values[1].asString(), target, selector.substring(0, start), selector.substring(start),
+                                "MODIFY_CONSTANT", "CONSTANT", "",
+                                "", "",
+                                (int) fields.get("ordinal"), -1,
+                                constKind[0], constVal[0],
+                                false, false,
+                                false, (String) fields.get("scriptType"),
+                                (String) fields.get("thread"), (int) fields.get("require"),
+                                (boolean) fields.get("staticMethod"), (int) fields.get("priority")));
+                        return null;
+                    },
+                    "redirect", (ProxyExecutable) values -> {
+                        if (values.length != 3 || !values[0].isString() || !values[1].isString() || !values[2].canExecute()) throw MixinPlan.invalid("Expected redirect(methodDescriptor, id, builder)");
+                        String selector = values[0].asString(); int start = selector.indexOf('(');
+                        if (start <= 0) throw MixinPlan.invalid("A full method descriptor is required");
+                        Map<String, Object> fields = new LinkedHashMap<>();
+                        fields.put("target", ""); fields.put("ordinal", -1);
+                        fields.put("invokeStatic", false); fields.put("invokeInterface", false);
+                        fields.put("scriptType", "SERVER"); fields.put("thread", "SERVER_MAIN");
+                        fields.put("require", 1); fields.put("staticMethod", false);
+                        fields.put("priority", MixinPlan.DEFAULT_PRIORITY);
+                        evaluateBuilder(values[2], fields);
+                        hooks.add(new MixinPlan.Hook(values[1].asString(), target, selector.substring(0, start), selector.substring(start),
+                                "REDIRECT", "INVOKE", (String) fields.get("target"),
+                                "", "",
+                                (int) fields.get("ordinal"), -1,
+                                "", "",
+                                (boolean) fields.get("invokeStatic"), (boolean) fields.get("invokeInterface"),
+                                false, (String) fields.get("scriptType"),
+                                (String) fields.get("thread"), (int) fields.get("require"),
+                                (boolean) fields.get("staticMethod"), (int) fields.get("priority")));
                         return null;
                     }
             ))));
@@ -65,6 +126,10 @@ final class MixinDeclarations implements AutoCloseable {
     }
 
     private static void evaluateBuilder(Value callback, Map<String, Object> fields) {
+        evaluateBuilder(callback, fields, null, null);
+    }
+
+    private static void evaluateBuilder(Value callback, Map<String, Object> fields, String[] constKind, String[] constVal) {
         boolean[] live = {true};
         ProxyObject builder = new ProxyObject() {
             public Object getMember(String key) { return fields.get(key); }
@@ -72,6 +137,52 @@ final class MixinDeclarations implements AutoCloseable {
             public boolean hasMember(String key) { return fields.containsKey(key); }
             public void putMember(String key, Value value) {
                 if (!live[0] || !fields.containsKey(key)) throw MixinPlan.invalid("Unknown or expired hook field: " + key);
+                if (constKind != null && ("intValue".equals(key) || "longValue".equals(key) || "floatValue".equals(key)
+                        || "doubleValue".equals(key) || "stringValue".equals(key))) {
+                    if (!constKind[0].isEmpty()) {
+                        throw MixinPlan.invalid("modifyConstant must specify only one constant value field");
+                    }
+                    switch (key) {
+                        case "intValue" -> {
+                            if (!value.isNumber() || !value.fitsInInt()) throw MixinPlan.invalid("Invalid hook field type: " + key);
+                            int iv = value.asInt();
+                            constKind[0] = "I";
+                            constVal[0] = Integer.toString(iv);
+                            fields.put(key, iv);
+                        }
+                        case "longValue" -> {
+                            if (!value.isNumber() || !value.fitsInLong()) throw MixinPlan.invalid("Invalid hook field type: " + key);
+                            long lv = value.asLong();
+                            constKind[0] = "J";
+                            constVal[0] = Long.toString(lv);
+                            fields.put(key, lv);
+                        }
+                        case "floatValue" -> {
+                            if (!value.isNumber() || !value.fitsInDouble()) throw MixinPlan.invalid("Invalid hook field type: " + key);
+                            float fv = (float) value.asDouble();
+                            if (!Float.isFinite(fv)) throw MixinPlan.invalid("Constant float must be finite: " + key);
+                            constKind[0] = "F";
+                            constVal[0] = Float.toString(fv);
+                            fields.put(key, fv);
+                        }
+                        case "doubleValue" -> {
+                            if (!value.isNumber() || !value.fitsInDouble()) throw MixinPlan.invalid("Invalid hook field type: " + key);
+                            double dv = value.asDouble();
+                            if (!Double.isFinite(dv)) throw MixinPlan.invalid("Constant double must be finite: " + key);
+                            constKind[0] = "D";
+                            constVal[0] = Double.toString(dv);
+                            fields.put(key, dv);
+                        }
+                        case "stringValue" -> {
+                            if (!value.isString()) throw MixinPlan.invalid("Invalid hook field type: " + key);
+                            String sv = value.asString();
+                            constKind[0] = "Ljava/lang/String;";
+                            constVal[0] = sv;
+                            fields.put(key, sv);
+                        }
+                    }
+                    return;
+                }
                 Object current = fields.get(key);
                 if (current instanceof Boolean && value.isBoolean()) fields.put(key, value.asBoolean());
                 else if (current instanceof Integer && value.fitsInInt()) fields.put(key, value.asInt());

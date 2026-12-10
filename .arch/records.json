@@ -247,6 +247,20 @@
       "date": "2026-12-10",
       "supersedes": [],
       "detail": ""
+    },
+    {
+      "id": "GT-21",
+      "scope": [
+        "sync_persistence_mixin"
+      ],
+      "text": "MixinJS ABI 3 (carrier FORMAT 4) completes pure SpongePowered Mixin coverage across all 7 NeoForge/Fabric nodes: INJECT (HEAD, TAIL, RETURN+ordinal, INVOKE+shift, FIELD+opcode+shift, <init> constructors, @Mixin priority), MODIFY_ARG (HEAD @ModifyVariable / INVOKE @ModifyArg), MODIFY_CONSTANT (@ModifyConstant int/long/float/double/String), and REDIRECT (@Redirect on INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC with automatic original-call fallback when disabled or unchanged).",
+      "constraint": "Keep REDIRECT restricted to INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC (reject INVOKESPECIAL and <init> calls), reject HEAD on <init> constructors, and validate every INVOKE/FIELD/RETURN-ordinal/CONSTANT hook against target bytecode before carrier generation.",
+      "source": "common/src/main/java/com/tkisor/nekojs/core/mixin/MixinPlan.java",
+      "date": "2026-12-10",
+      "supersedes": [
+        "GT-20"
+      ],
+      "detail": ""
     }
   ],
   "graveyard": [

@@ -77,7 +77,9 @@ public final class MixinRuntime implements AutoCloseable, MixinNativeBridge.Sink
         Value invoke = context.eval("js", "(callback, event) => { const result = callback(event); if (result !== undefined) throw new Error('[NEKO-4092] Mixin callbacks must return undefined synchronously'); }");
         bindings.putMember("MixinEvents", ProxyObject.fromMap(Map.of(
                 "inject", (ProxyExecutable) args -> registerHook(context, invoke, type, "inject", "INJECT", args),
-                "modifyArg", (ProxyExecutable) args -> registerHook(context, invoke, type, "modifyArg", "MODIFY_ARG", args)
+                "modifyArg", (ProxyExecutable) args -> registerHook(context, invoke, type, "modifyArg", "MODIFY_ARG", args),
+                "modifyConstant", (ProxyExecutable) args -> registerHook(context, invoke, type, "modifyConstant", "MODIFY_CONSTANT", args),
+                "redirect", (ProxyExecutable) args -> registerHook(context, invoke, type, "redirect", "REDIRECT", args)
         )));
     }
     private Object registerHook(Context context, Value invoke, ScriptType type, String methodName, String expectedKind, Value[] args) {

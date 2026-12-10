@@ -28,12 +28,13 @@ class MixinDeclarationDeclarationsTest {
         String text = MixinDeclarationDeclarations.render(List.of(Target.class), warnings);
         assertFalse(initialized, "Probe must not initialize targets");
         assertTrue(warnings.isEmpty());
+        assertTrue(text.contains("<init>()V"));
         assertTrue(text.contains("count(IZ)I"));
         assertTrue(text.contains("value()Ljava/lang/String;"));
         assertTrue(text.contains("reset()V"));
         assertTrue(text.contains("withheld()J"));
         assertTrue(text.contains("withheldArray([[J)V"));
-        for (String excluded : List.of("<init>", "<clinit>", "abstractMethod", "nativeMethod", "value()Ljava/lang/Object;")) {
+        for (String excluded : List.of("<clinit>", "abstractMethod", "nativeMethod", "value()Ljava/lang/Object;")) {
             assertFalse(text.contains(excluded), excluded);
         }
         assertEquals(text, MixinDeclarationDeclarations.render(List.of(Target.class, Target.class), warnings));
@@ -55,18 +56,31 @@ class MixinDeclarationDeclarationsTest {
                         build.thread = "SERVER_MAIN";
                         build.require = 1;
                         build.staticMethod = false;
+                        build.priority = 1000;
                         // @ts-expect-error Unsupported injection point.
-                        build.at = "TAIL";
+                        build.at = "CONSTANT";
                         // @ts-expect-error Exactly one target is required.
                         build.require = 0;
                         // @ts-expect-error Unknown builder property.
                         build.remap = true;
                     });
+                    target.inject("<init>()V", "example:ctor_tail", build => {
+                        build.at = "TAIL";
+                    });
                     target.inject("count(IZ)I", "example:invoke", build => {
                         build.at = "INVOKE";
                         build.target = "Ldemo/Helper;tick()V";
+                        build.shift = "AFTER";
                         build.ordinal = 0;
                         build.cancellable = true;
+                    });
+                    target.inject("count(IZ)I", "example:field", build => {
+                        build.at = "FIELD";
+                        build.target = "Ldemo/Helper;limit:I";
+                        build.shift = "BEFORE";
+                        build.opcode = "GETFIELD";
+                        build.ordinal = 0;
+                        build.priority = 900;
                     });
                     target.modifyArg("count(IZ)I", "example:modify_arg", build => {
                         build.at = "HEAD";
@@ -75,6 +89,7 @@ class MixinDeclarationDeclarationsTest {
                         build.thread = "SERVER_MAIN";
                         build.require = 1;
                         build.staticMethod = false;
+                        build.priority = 1100;
                     });
                     target.modifyArg("count(IZ)I", "example:modify_invoke_arg", build => {
                         build.at = "INVOKE";
@@ -84,6 +99,34 @@ class MixinDeclarationDeclarationsTest {
                         // @ts-expect-error RETURN is unsupported for modifyArg.
                         build.at = "RETURN";
                         // @ts-expect-error modifyArg hooks are not cancellable.
+                        build.cancellable = true;
+                    });
+                    target.modifyConstant("count(IZ)I", "example:modify_constant", build => {
+                        build.intValue = 42;
+                        build.longValue = 42n;
+                        build.floatValue = 1.5;
+                        build.doubleValue = 2.5;
+                        build.stringValue = "hello";
+                        build.ordinal = 0;
+                        build.scriptType = "SERVER";
+                        build.thread = "SERVER_MAIN";
+                        build.require = 1;
+                        build.staticMethod = false;
+                        build.priority = 1000;
+                        // @ts-expect-error modifyConstant hooks are not cancellable.
+                        build.cancellable = true;
+                    });
+                    target.redirect("count(IZ)I", "example:redirect", build => {
+                        build.target = "Ldemo/Helper;scale(I)I";
+                        build.ordinal = 0;
+                        build.invokeStatic = false;
+                        build.invokeInterface = false;
+                        build.scriptType = "SERVER";
+                        build.thread = "SERVER_MAIN";
+                        build.require = 1;
+                        build.staticMethod = false;
+                        build.priority = 1000;
+                        // @ts-expect-error redirect hooks are not cancellable.
                         build.cancellable = true;
                     });
                     target.inject("withheld()J", "example:long", build => {});

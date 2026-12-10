@@ -162,7 +162,7 @@ class NekoRuntimeRootReloadResultTest {
         try (var files = Files.list(dir)) { for (Path file : files.toList()) Files.deleteIfExists(file); }
         String hash = "a".repeat(64);
         var profile = new MixinPlan.Profile("26.1.2", "neoforge", "26.1.2.71", "runtime", "client");
-        var hook = new MixinPlan.Hook("demo:health", "demo.Target", "health", "()F", "INJECT", "RETURN", "", -1, -1, true, "SERVER", "SERVER_MAIN", 1, false);
+        var hook = new MixinPlan.Hook("demo:health", "demo.Target", "health", "()F", "INJECT", "RETURN", "", "", "", -1, -1, "", "", false, false, true, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
         var plan = new MixinPlan(MixinPlan.ABI, profile, hash, List.of(hook));
         var root = newRoot(ScriptEventBridge.EMPTY);
         var mainThread = Thread.currentThread();
@@ -203,8 +203,8 @@ class NekoRuntimeRootReloadResultTest {
         try (var files = Files.list(dir)) { for (Path file : files.toList()) Files.deleteIfExists(file); }
         String hash = "b".repeat(64);
         var profile = new MixinPlan.Profile("26.1.2", "neoforge", "26.1.2.71", "runtime", "client");
-        var injectHook = new MixinPlan.Hook("demo:health", "demo.Target", "health", "()F", "INJECT", "RETURN", "", -1, -1, true, "SERVER", "SERVER_MAIN", 1, false);
-        var modifyHook = new MixinPlan.Hook("demo:damage", "demo.Target", "hurt", "(F)V", "MODIFY_ARG", "INVOKE", "Ldemo/Target;apply(F)V", -1, 0, false, "SERVER", "SERVER_MAIN", 1, false);
+        var injectHook = new MixinPlan.Hook("demo:health", "demo.Target", "health", "()F", "INJECT", "RETURN", "", "", "", -1, -1, "", "", false, false, true, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var modifyHook = new MixinPlan.Hook("demo:damage", "demo.Target", "hurt", "(F)V", "MODIFY_ARG", "INVOKE", "Ldemo/Target;apply(F)V", "", "", -1, 0, "", "", false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
         var plan = new MixinPlan(MixinPlan.ABI, profile, hash, List.of(injectHook, modifyHook));
         var root = newRoot(ScriptEventBridge.EMPTY);
         var mainThread = Thread.currentThread();
@@ -238,6 +238,93 @@ class NekoRuntimeRootReloadResultTest {
             assertFalse(MixinNativeBridge.invoke(hash, modifyHook.id(), null, new Object[0], 5F).changed());
         } finally { root.closeSilently(); }
         assertFalse(MixinNativeBridge.enabled(hash, modifyHook.id()));
+    }
+
+    @Test
+    void mixinModifyConstantHooksSupportReloadRollbackAndKindEnforcement() throws Exception {
+        Path dir = ScriptTypeEnv.scriptsDir(ScriptType.SERVER);
+        Files.createDirectories(dir);
+        try (var files = Files.list(dir)) { for (Path file : files.toList()) Files.deleteIfExists(file); }
+        String hash = "c".repeat(64);
+        var profile = new MixinPlan.Profile("26.1.2", "neoforge", "26.1.2.71", "runtime", "client");
+        var injectHook = new MixinPlan.Hook("demo:health", "demo.Target", "health", "()F", "INJECT", "RETURN", "", "", "", -1, -1, "", "", false, false, true, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var constHook = new MixinPlan.Hook("demo:cap", "demo.Target", "cap", "()I", "MODIFY_CONSTANT", "CONSTANT", "", "", "", -1, -1, "I", "10", false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var plan = new MixinPlan(MixinPlan.ABI, profile, hash, List.of(injectHook, constHook));
+        var root = newRoot(ScriptEventBridge.EMPTY);
+        var mainThread = Thread.currentThread();
+        root.mixins().install(List.of(plan), profile, thread -> Thread.currentThread() == mainThread);
+        try {
+            writeScript(ScriptType.SERVER, "mixin-modify-constant.js", "MixinEvents.modifyConstant('demo:cap', e => { e.value = e.value + 5; });");
+            root.createScriptManager(ScriptType.SERVER).discoverScripts();
+            root.scriptManagerOf(ScriptType.SERVER).loadScripts();
+            assertTrue(root.errorTracker().getAllErrors().isEmpty(), () -> root.errorTracker().getAllErrors().stream().map(error -> error.getFullDetailText()).toList().toString());
+            assertTrue(MixinNativeBridge.enabled(hash, constHook.id()));
+            assertEquals(new MixinNativeBridge.Decision(true, 15), MixinNativeBridge.invoke(hash, constHook.id(), null, new Object[0], 10));
+
+            writeScript(ScriptType.SERVER, "mixin-modify-constant.js", "MixinEvents.modifyConstant('demo:cap', e => { e.value = e.value * 3; });");
+            assertTrue(root.reload(ScriptType.SERVER).success());
+            assertEquals(new MixinNativeBridge.Decision(true, 30), MixinNativeBridge.invoke(hash, constHook.id(), null, new Object[0], 10));
+
+            writeScript(ScriptType.SERVER, "mixin-modify-constant.js", "MixinEvents.modifyConstant('demo:cap', e => { e.value = 999; }); throw new Error('rollback fixture');");
+            assertThrows(NekoReloadException.class, () -> root.reload(ScriptType.SERVER));
+            assertEquals(new MixinNativeBridge.Decision(true, 30), MixinNativeBridge.invoke(hash, constHook.id(), null, new Object[0], 10));
+
+            writeScript(ScriptType.SERVER, "mixin-modify-constant.js", "MixinEvents.inject('demo:cap', e => {});");
+            assertThrows(NekoReloadException.class, () -> root.reload(ScriptType.SERVER));
+            assertEquals(new MixinNativeBridge.Decision(true, 30), MixinNativeBridge.invoke(hash, constHook.id(), null, new Object[0], 10));
+
+            writeScript(ScriptType.SERVER, "mixin-modify-constant.js", "MixinEvents.modifyConstant('demo:health', e => {});");
+            assertThrows(NekoReloadException.class, () -> root.reload(ScriptType.SERVER));
+            assertEquals(new MixinNativeBridge.Decision(true, 30), MixinNativeBridge.invoke(hash, constHook.id(), null, new Object[0], 10));
+        } finally { root.closeSilently(); }
+        assertFalse(MixinNativeBridge.enabled(hash, constHook.id()));
+    }
+
+    @Test
+    void mixinRedirectHooksSupportReloadRollbackAndKindEnforcement() throws Exception {
+        Path dir = ScriptTypeEnv.scriptsDir(ScriptType.SERVER);
+        Files.createDirectories(dir);
+        try (var files = Files.list(dir)) { for (Path file : files.toList()) Files.deleteIfExists(file); }
+        String hash = "d".repeat(64);
+        var profile = new MixinPlan.Profile("26.1.2", "neoforge", "26.1.2.71", "runtime", "client");
+        var injectHook = new MixinPlan.Hook("demo:health", "demo.Target", "health", "()F", "INJECT", "RETURN", "", "", "", -1, -1, "", "", false, false, true, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var calcHook = new MixinPlan.Hook("demo:calc", "demo.Target", "run", "()V", "REDIRECT", "INVOKE", "Ldemo/Helper;compute(I)I", "", "", -1, -1, "", "", false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var notifyHook = new MixinPlan.Hook("demo:notify", "demo.Target", "run", "()V", "REDIRECT", "INVOKE", "Ldemo/Helper;ping()V", "", "", -1, -1, "", "", true, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var plan = new MixinPlan(MixinPlan.ABI, profile, hash, List.of(injectHook, calcHook, notifyHook));
+        var root = newRoot(ScriptEventBridge.EMPTY);
+        var mainThread = Thread.currentThread();
+        root.mixins().install(List.of(plan), profile, thread -> Thread.currentThread() == mainThread);
+        try {
+            writeScript(ScriptType.SERVER, "mixin-redirect.js",
+                    "MixinEvents.redirect('demo:calc', e => { e.returnValue = e.args[0] + 10; });\n"
+                            + "MixinEvents.redirect('demo:notify', e => { e.cancel(); });\n");
+            root.createScriptManager(ScriptType.SERVER).discoverScripts();
+            root.scriptManagerOf(ScriptType.SERVER).loadScripts();
+            assertTrue(root.errorTracker().getAllErrors().isEmpty(), () -> root.errorTracker().getAllErrors().stream().map(error -> error.getFullDetailText()).toList().toString());
+            assertTrue(MixinNativeBridge.enabled(hash, calcHook.id()));
+            assertEquals(new MixinNativeBridge.Decision(true, 17), MixinNativeBridge.invoke(hash, calcHook.id(), null, new Object[]{7}, new Object()));
+            assertEquals(new MixinNativeBridge.Decision(true, null), MixinNativeBridge.invoke(hash, notifyHook.id(), null, new Object[0], null));
+
+            writeScript(ScriptType.SERVER, "mixin-redirect.js",
+                    "MixinEvents.redirect('demo:calc', e => { e.returnValue = e.args[0] * 4; });\n");
+            assertTrue(root.reload(ScriptType.SERVER).success());
+            assertEquals(new MixinNativeBridge.Decision(true, 28), MixinNativeBridge.invoke(hash, calcHook.id(), null, new Object[]{7}, new Object()));
+            assertFalse(MixinNativeBridge.enabled(hash, notifyHook.id()));
+
+            writeScript(ScriptType.SERVER, "mixin-redirect.js",
+                    "MixinEvents.redirect('demo:calc', e => { e.returnValue = 999; }); throw new Error('rollback fixture');");
+            assertThrows(NekoReloadException.class, () -> root.reload(ScriptType.SERVER));
+            assertEquals(new MixinNativeBridge.Decision(true, 28), MixinNativeBridge.invoke(hash, calcHook.id(), null, new Object[]{7}, new Object()));
+
+            writeScript(ScriptType.SERVER, "mixin-redirect.js", "MixinEvents.inject('demo:calc', e => {});");
+            assertThrows(NekoReloadException.class, () -> root.reload(ScriptType.SERVER));
+            assertEquals(new MixinNativeBridge.Decision(true, 28), MixinNativeBridge.invoke(hash, calcHook.id(), null, new Object[]{7}, new Object()));
+
+            writeScript(ScriptType.SERVER, "mixin-redirect.js", "MixinEvents.redirect('demo:health', e => {});");
+            assertThrows(NekoReloadException.class, () -> root.reload(ScriptType.SERVER));
+            assertEquals(new MixinNativeBridge.Decision(true, 28), MixinNativeBridge.invoke(hash, calcHook.id(), null, new Object[]{7}, new Object()));
+        } finally { root.closeSilently(); }
+        assertFalse(MixinNativeBridge.enabled(hash, calcHook.id()));
     }
 
     private static void writeScript(ScriptType type, String fileName, String source) throws Exception {

@@ -5,7 +5,7 @@
 <a id="wiki-section-1"></a>
 # MixinJS（实验性）
 
-MixinJS 让脚本在 Minecraft 的某个 Java 方法开头、返回或指定方法调用点（`INVOKE`）插一段代码，读取或修改参数（`modifyArg`）、改返回值或取消调用。用法分两部分：
+MixinJS 让脚本在 Minecraft 的某个 Java 方法或构造器（`<init>`）的开头、末尾、返回、方法调用点（`INVOKE`）或字段访问点（`FIELD`）插一段代码，读取或修改参数（`modifyArg`）、替换常量（`modifyConstant`）、重定向方法调用（`redirect`）、改返回值或取消调用。用法分两部分：
 
 1. 写一个**注入声明**，说明要注入哪个方法。它在游戏启动时由加载器生效，改了必须重启游戏。
 2. 在普通脚本里写**回调**，决定注入点要做什么。回调可以用 `/nekojs reload` 随时修改。
@@ -58,7 +58,7 @@ Mixin.target("net.minecraft.world.entity.LivingEntity", target => {
 });
 ```
 
-- 第一个参数是**方法名加完整的 JVM 描述符**：`getMaxHealth()F` 表示没有参数、返回 float；`tick()V` 表示没有参数、返回 void。
+- 第一个参数是**方法名（或构造器 `<init>`）加完整的 JVM 描述符**：`getMaxHealth()F` 表示没有参数、返回 float；`tick()V` 表示没有参数、返回 void；`<init>()V` 表示无参构造器（构造器不能使用 `HEAD`，请改用 `TAIL`、`RETURN`、`INVOKE` 或 `FIELD`）。
 - 第二个参数是 Hook ID，格式是 `命名空间:路径`，只能用小写字母、数字和 `_`、`.`、`-`、`/`。所有已加载的声明里不能重名。
 - 类名和方法名必须是**当前游戏运行时实际使用的名字**。不同 Minecraft 版本和加载器的名字可能不同，NekoJS 不会帮你转换映射。
 
@@ -66,16 +66,23 @@ Mixin.target("net.minecraft.world.entity.LivingEntity", target => {
 
 | 字段 | 可选值 | 默认值 |
 |---|---|---|
-| `at` | `HEAD`（方法开头）、`RETURN`（方法返回时）、`INVOKE`（调用指定方法前） | `HEAD` |
-| `target` | `at = "INVOKE"` 时必填，目标调用的 JVM 签名（如 `Lowner;name(args)ret`） | `""` |
-| `ordinal` | `at = "INVOKE"` 时可选，第几次调用（从 `0` 开始，`-1` 表示全部匹配） | `-1` |
+| `at` | `HEAD`（方法开头）、`TAIL`（方法末尾）、`RETURN`（方法返回时）、`INVOKE`（指定方法调用处）、`FIELD`（指定字段读写处） | `HEAD` |
+| `target` | `INVOKE` 时为 `Lowner;name(args)ret`，`FIELD` 时为 `Lowner;field:desc` | `""` |
+| `shift` | `INVOKE` 或 `FIELD` 时可选：`BEFORE` 或 `AFTER` | `""` |
+| `opcode` | `FIELD` 时必填：`GETFIELD`、`PUTFIELD`、`GETSTATIC`、`PUTSTATIC` | `""` |
+| `ordinal` | `RETURN`、`INVOKE` 或 `FIELD` 时可选，第几次匹配（从 `0` 开始，`-1` 表示全部匹配） | `-1` |
 | `cancellable` | `true` 才能取消调用或修改返回值 | `false` |
 | `scriptType` | `SERVER`、`CLIENT` | `SERVER` |
 | `thread` | 和 `scriptType` 对应：`SERVER_MAIN` 或 `CLIENT_MAIN` | `SERVER_MAIN` |
 | `require` | 只能是 `1` | `1` |
 | `staticMethod` | 目标是静态方法时设为 `true`，必须和实际方法一致 | `false` |
+| `priority` | Mixin 优先级（非负整数） | `1000` |
 
-如果只需要修改某一个参数，可以用 `target.modifyArg(selector, id, build => { ... })`：支持 `at`（`HEAD` 或 `INVOKE`）、`index`（从 `0` 开始的参数下标），`INVOKE` 时同样配置 `target` 和 `ordinal`，其余字段与 `inject` 相同，但不支持 `cancellable`。
+其他 Hook 类型：
+
+- `target.modifyArg(selector, id, build => { ... })`：修改单个参数。支持 `at`（`HEAD` 或 `INVOKE`）、`index`（从 `0` 开始的参数下标）、`priority`，`INVOKE` 时同样配置 `target` 和 `ordinal`，其余字段与 `inject` 相同，不支持 `cancellable`。
+- `target.modifyConstant(selector, id, build => { ... })`：修改方法内的字面量常量。通过 `intValue`、`longValue`、`floatValue`、`doubleValue` 或 `stringValue` 指定目标常量，可选 `ordinal` 和 `priority`，不支持 `cancellable`。
+- `target.redirect(selector, id, build => { ... })`：重定向方法内的指定调用。必填 `target`（`Lowner;name(args)ret`，不支持 `<init>`），可选 `ordinal`、`invokeStatic`、`invokeInterface` 和 `priority`，声明中不支持 `cancellable`（由回调接管返回值或调用 `cancel()`）。
 
 注意：注入只作用于你指定的那个类里的方法。如果子类重写了这个方法，又没有调用父类的版本，对子类对象的调用就不会经过你的注入。
 
@@ -139,6 +146,14 @@ MixinEvents.inject("demo:max_health", event => {
 MixinEvents.modifyArg("demo:scale_damage", event => {
     event.value = event.value * 2;
 });
+
+MixinEvents.modifyConstant("demo:max_stack", event => {
+    event.value = 99;
+});
+
+MixinEvents.redirect("demo:redirect_scale", event => {
+    event.returnValue = event.args[0] * 2n;
+});
 ```
 
 执行 `/nekojs reload`，生物的最大生命值就变成 40 了。
@@ -157,10 +172,11 @@ MixinEvents.modifyArg("demo:scale_damage", event => {
 | 成员 | 说明 |
 |---|---|
 | `self` | 被调用方法所属的对象。静态方法时是 `null` |
-| `args` | 仅 `inject`：方法的参数，只读 |
-| `returnValue` | 仅 `inject`：`RETURN` 时是原本的返回值，`HEAD` 和 `INVOKE` 时还没有值（`null`）。只有 `cancellable = true` 且方法有返回值时才能修改 |
-| `cancel()` | 仅 `inject`：取消这次调用。只能用于 `cancellable = true`、`at` 为 `HEAD` 或 `INVOKE`、返回 void 的方法 |
-| `value` | 仅 `modifyArg`：目标参数的当前值，直接赋新值即可修改参数 |
+| `target` | 仅 `redirect`：被重定向调用的接收者对象；`invokeStatic = true` 时是 `null` |
+| `args` | 仅 `inject` 与 `redirect`：目标方法或被重定向调用的参数，只读 |
+| `returnValue` | `inject`（有返回值时）：`RETURN` 和 `TAIL` 时是原本的返回值，`HEAD`、`INVOKE`、`FIELD` 时还没有值（`null`），只有 `cancellable = true` 时才能修改；`redirect`（非 void 调用时）：赋新值替代原调用返回值 |
+| `cancel()` | `inject`：取消调用，仅用于 `cancellable = true`、`at` 为 `HEAD`/`INVOKE`/`FIELD` 且返回 void 的方法；`redirect`：用于 void 调用，跳过原方法调用 |
+| `value` | 仅 `modifyArg` 与 `modifyConstant`：目标参数或常量的当前值，直接赋新值即可修改 |
 
 - 不改 `returnValue` 时，方法照常返回原来的结果。
 - 回调抛出异常、写了不允许的值、或者有返回值时，**这次调用的所有修改都作废**，方法按原样执行。但回调里已经做的其他事（比如改了世界里的方块）不会被撤销。
@@ -181,12 +197,12 @@ MixinEvents.modifyArg("demo:scale_damage", event => {
 
 目前不支持：
 
-- 构造器和静态初始化块；
+- 静态初始化块（`<clinit>`），以及构造器的 `HEAD` 注入点；
 - abstract、native、synthetic、bridge 方法；
-- `HEAD`、`RETURN`、`INVOKE` 以外的注入位置（`modifyArg` 仅支持 `HEAD` 和 `INVOKE`）；
+- 上述之外的注入位置（`inject` 支持 `HEAD`/`TAIL`/`RETURN`/`INVOKE`/`FIELD`，`modifyArg` 支持 `HEAD`/`INVOKE`，`redirect` 不支持 `<init>` 调用）；
 - 在游戏运行时添加或修改注入。
 
-**代码补全：** 写声明文件时，`nekojs/mixin` 总是有补全。MixinJS 开启并且注入已加载时，执行 [`/nekojs probe`](probe-type-generation_cn) 后，`MixinEvents.inject` 和 `MixinEvents.modifyArg` 会按 Hook ID 提示 `self`、参数、返回值或 `value` 的类型。没有提示时，先确认开关已打开，再确认注入确实被加载了。
+**代码补全：** 写声明文件时，`nekojs/mixin` 总是有补全（包含方法与构造器 `<init>` 描述符）。MixinJS 开启并且注入已加载时，执行 [`/nekojs probe`](probe-type-generation_cn) 后，`MixinEvents.inject`、`MixinEvents.modifyArg`、`MixinEvents.modifyConstant` 和 `MixinEvents.redirect` 会按 Hook ID 提示 `self`、`target`、参数、返回值或 `value` 的类型。没有提示时，先确认开关已打开，再确认注入确实被加载了。
 
 <a id="wiki-mixinjs-troubleshooting"></a>
 <a id="wiki-section-9"></a>

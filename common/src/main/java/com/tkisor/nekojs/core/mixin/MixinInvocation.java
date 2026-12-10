@@ -9,10 +9,12 @@ import java.util.Set;
 /** Callback-scoped control. Expired views release every native reference. */
 final class MixinInvocation implements ProxyObject {
     private static final Set<String> INJECT_KEYS = Set.of("self", "args", "returnValue", "cancel");
-    private static final Set<String> MODIFY_ARG_KEYS = Set.of("self", "value");
+    private static final Set<String> VALUE_KEYS = Set.of("self", "value");
+    private static final Set<String> REDIRECT_KEYS = Set.of("self", "target", "args", "returnValue", "cancel");
     private final MixinPlan.Hook hook;
     private final ClassLoader loader;
     private Object self;
+    private Object callTarget;
     private Object[] args;
     private Object value;
     private boolean live = true;
@@ -20,32 +22,57 @@ final class MixinInvocation implements ProxyObject {
     private boolean changed;
     private boolean poisoned;
     MixinInvocation(MixinPlan.Hook hook, ClassLoader loader, Object self, Object[] args, Object original) {
-        this.hook = hook; this.loader = loader; this.self = self; this.args = args; this.value = original;
+        this.hook = hook; this.loader = loader; this.self = self; this.args = args;
+        this.callTarget = isRedirect() ? original : null;
+        this.value = isRedirect() ? null : original;
     }
-    private boolean isModifyArg() { return "MODIFY_ARG".equals(hook.kind()); }
-    private Set<String> keys() { return isModifyArg() ? MODIFY_ARG_KEYS : INJECT_KEYS; }
+    private boolean isValueModify() { return "MODIFY_ARG".equals(hook.kind()) || "MODIFY_CONSTANT".equals(hook.kind()); }
+    private boolean isRedirect() { return "REDIRECT".equals(hook.kind()); }
+    private Set<String> keys() { return isValueModify() ? VALUE_KEYS : (isRedirect() ? REDIRECT_KEYS : INJECT_KEYS); }
+    private ProxyArray argsProxy() {
+        return new ProxyArray() {
+            public Object get(long index) { checkLive(); return args[Math.toIntExact(index)]; }
+            public void set(long index, Value value) { throw reject("Arguments are read-only"); }
+            public long getSize() { checkLive(); return args.length; }
+        };
+    }
     @Override public Object getMember(String key) {
         checkLive();
-        if (isModifyArg()) {
+        if (isValueModify()) {
             return switch (key) {
                 case "self" -> self;
                 case "value" -> value;
                 default -> null;
             };
         }
+        if (isRedirect()) {
+            return switch (key) {
+                case "self" -> self;
+                case "target" -> callTarget;
+                case "args" -> argsProxy();
+                case "returnValue" -> value;
+                case "cancel" -> (ProxyExecutable) values -> {
+                    checkLive();
+                    String invokeResult = hook.parsedInvokeTarget().descriptor().result();
+                    if (values.length != 0 || !"V".equals(invokeResult)) {
+                        throw reject("Only a void REDIRECT hook supports cancel()");
+                    }
+                    changed = true;
+                    return null;
+                };
+                default -> null;
+            };
+        }
         return switch (key) {
             case "self" -> self;
-            case "args" -> new ProxyArray() {
-                public Object get(long index) { checkLive(); return args[Math.toIntExact(index)]; }
-                public void set(long index, Value value) { throw reject("Arguments are read-only"); }
-                public long getSize() { checkLive(); return args.length; }
-            };
+            case "args" -> argsProxy();
             case "returnValue" -> value;
             case "cancel" -> (ProxyExecutable) values -> {
                 checkLive();
-                if (values.length != 0 || !hook.cancellable() || hook.at().equals("RETURN")
-                        || !MixinPlan.Descriptor.parse(hook.descriptor()).result().equals("V")) {
-                    throw reject("Only a cancellable void HEAD or INVOKE hook supports cancel()");
+                String result = MixinPlan.Descriptor.parse(hook.descriptor()).result();
+                if (values.length != 0 || !hook.cancellable() || hook.at().equals("RETURN") || hook.at().equals("TAIL")
+                        || !result.equals("V")) {
+                    throw reject("Only a cancellable void HEAD, INVOKE, or FIELD hook supports cancel()");
                 }
                 changed = true;
                 return null;
@@ -57,9 +84,19 @@ final class MixinInvocation implements ProxyObject {
     @Override public boolean hasMember(String key) { return keys().contains(key); }
     @Override public void putMember(String key, Value input) {
         checkLive();
-        if (isModifyArg()) {
-            if (!"value".equals(key)) throw reject("Only value can be modified on a MODIFY_ARG hook");
+        if (isValueModify()) {
+            if (!"value".equals(key)) throw reject("Only value can be modified on a " + hook.kind() + " hook");
             try { value = convert(input, hook.targetArgumentDescriptor(), loader); }
+            catch (RuntimeException failure) { poisoned = true; throw failure; }
+            changed = true;
+            return;
+        }
+        if (isRedirect()) {
+            String invokeResult = hook.parsedInvokeTarget().descriptor().result();
+            if (!"returnValue".equals(key) || "V".equals(invokeResult)) {
+                throw reject("This redirect hook cannot replace its return value");
+            }
+            try { value = convert(input, invokeResult, loader); }
             catch (RuntimeException failure) { poisoned = true; throw failure; }
             changed = true;
             return;
@@ -74,7 +111,7 @@ final class MixinInvocation implements ProxyObject {
     MixinNativeBridge.Decision finish() {
         return valid && !poisoned && changed ? new MixinNativeBridge.Decision(true, value) : MixinNativeBridge.Decision.PASS;
     }
-    void expire() { live = false; self = null; args = null; value = null; }
+    void expire() { live = false; self = null; callTarget = null; args = null; value = null; }
     private void checkLive() { if (!live) throw invalid("Mixin event has expired"); }
     private IllegalArgumentException reject(String message) { poisoned = true; return invalid(message); }
     private static IllegalArgumentException invalid(String message) { return new IllegalArgumentException("[NEKO-4092] " + message); }

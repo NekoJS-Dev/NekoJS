@@ -191,6 +191,36 @@ class MixinPreparationTest {
                 () -> MixinPreparation.prepare(game, profile, true, List.of(), name -> target()));
     }
 
+    @Test void abi3HooksPrepareAndSerializeCleanly() throws Exception {
+        source("""
+                import {Mixin} from 'nekojs/mixin';
+                Mixin.target('demo.Target', target => {
+                    target.inject('health()F', 'demo:tail-hp', build => {
+                        build.at = 'TAIL';
+                        build.priority = 750;
+                    });
+                    target.modifyConstant('health()F', 'demo:const-hp', build => {
+                        build.floatValue = 1.0;
+                    });
+                    target.redirect('health()F', 'demo:redir-hp', build => {
+                        build.target = 'Ldemo/Helper;scale(F)F';
+                        build.invokeStatic = true;
+                    });
+                });
+                """);
+        assertTrue(MixinPreparation.prepare(game, PROFILE, true, List.of(), name -> richTarget()));
+        var plan = cached();
+        assertEquals(3, plan.abi());
+        assertEquals(3, plan.hooks().size());
+        assertEquals("MODIFY_CONSTANT", plan.hooks().get(0).kind());
+        assertEquals("REDIRECT", plan.hooks().get(1).kind());
+        assertTrue(plan.hooks().get(1).invokeStatic());
+        assertEquals(750, plan.hooks().get(2).priority());
+        try (var jar = new JarFile(cache().toFile())) {
+            assertEquals("4", jar.getManifest().getMainAttributes().getValue("NekoJS-Mixin-Format"));
+        }
+    }
+
     private boolean prepare(List<MixinPlan> admitted) throws Exception {
         return MixinPreparation.prepare(game, PROFILE, true, admitted, name -> target());
     }
@@ -206,5 +236,17 @@ class MixinPreparationTest {
     static byte[] target() {
         var writer = new ClassWriter(0); writer.visit(V21, ACC_PUBLIC, "demo/Target", null, "java/lang/Object", null);
         writer.visitMethod(ACC_PUBLIC, "health", "()F", null, null).visitEnd(); writer.visitEnd(); return writer.toByteArray();
+    }
+    static byte[] richTarget() {
+        var writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        writer.visit(V21, ACC_PUBLIC, "demo/Target", null, "java/lang/Object", null);
+        var mv = writer.visitMethod(ACC_PUBLIC, "health", "()F", null, null);
+        mv.visitCode();
+        mv.visitInsn(FCONST_1);
+        mv.visitMethodInsn(INVOKESTATIC, "demo/Helper", "scale", "(F)F", false);
+        mv.visitInsn(FRETURN);
+        mv.visitMaxs(0, 0); mv.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
     }
 }

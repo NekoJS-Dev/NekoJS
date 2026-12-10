@@ -25,21 +25,86 @@ final class MixinCarrierWriter {
         var reader = new ClassReader(bytes);
         if (!reader.getClassName().equals(hook.target().replace('.', '/'))) throw MixinPlan.invalid("Target class entry mismatch");
         boolean invoke = hook.at().equals("INVOKE");
+        boolean field = hook.at().equals("FIELD");
+        boolean returnOrdinal = hook.at().equals("RETURN") && hook.ordinal() >= 0;
+        boolean constant = hook.at().equals("CONSTANT");
+        boolean scanCode = invoke || field || returnOrdinal || constant;
         MixinPlan.InvokeTarget invokeTarget = invoke ? hook.parsedInvokeTarget() : null;
         String expectedDesc = invokeTarget != null ? invokeTarget.rawDescriptor() : null;
+        MixinPlan.FieldTarget fieldTarget = field ? hook.parsedFieldTarget() : null;
+        int expectedFieldOpcode = field ? fieldOpcode(hook.fieldOpcode()) : -1;
+        Object expectedConstant = constant ? hook.parsedConstantValue() : null;
         boolean[] found = {false};
-        int[] invokeMatches = {0};
+        int[] matches = {0};
         reader.accept(new ClassVisitor(ASM9) {
             @Override public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
                 if (name.equals(hook.method()) && descriptor.equals(hook.descriptor())) {
                     if (found[0] || (access & (ACC_ABSTRACT | ACC_NATIVE | ACC_SYNTHETIC | ACC_BRIDGE)) != 0
                             || ((access & ACC_STATIC) != 0) != hook.staticMethod()) throw MixinPlan.invalid("Unsupported target method: " + hook.id());
                     found[0] = true;
-                    if (invoke) {
+                    if (scanCode) {
                         return new MethodVisitor(ASM9) {
                             @Override public void visitMethodInsn(int opcode, String owner, String insnName, String insnDescriptor, boolean isInterface) {
-                                if (owner.equals(invokeTarget.owner()) && insnName.equals(invokeTarget.name()) && insnDescriptor.equals(expectedDesc)) {
-                                    invokeMatches[0]++;
+                                if (invoke && owner.equals(invokeTarget.owner()) && insnName.equals(invokeTarget.name()) && insnDescriptor.equals(expectedDesc)) {
+                                    if ("REDIRECT".equals(hook.kind())) {
+                                        if (opcode == INVOKESPECIAL) {
+                                            throw MixinPlan.invalid("REDIRECT does not support INVOKESPECIAL calls in " + hook.target() + "." + hook.selector() + ": " + hook.invokeTarget());
+                                        }
+                                        boolean actualStatic = opcode == INVOKESTATIC;
+                                        if (actualStatic != hook.invokeStatic()) {
+                                            throw MixinPlan.invalid("REDIRECT invokeStatic mismatch for " + hook.id() + ": target call is "
+                                                    + (actualStatic ? "static (set invokeStatic = true)" : "instance (set invokeStatic = false)"));
+                                        }
+                                        if (isInterface != hook.invokeInterface()) {
+                                            throw MixinPlan.invalid("REDIRECT invokeInterface mismatch for " + hook.id() + ": target call is "
+                                                    + (isInterface ? "an interface call (set invokeInterface = true)" : "a class call (set invokeInterface = false)"));
+                                        }
+                                    }
+                                    matches[0]++;
+                                }
+                            }
+                            @Override public void visitFieldInsn(int opcode, String owner, String insnName, String insnDescriptor) {
+                                if (field && opcode == expectedFieldOpcode && owner.equals(fieldTarget.owner())
+                                        && insnName.equals(fieldTarget.name()) && insnDescriptor.equals(fieldTarget.descriptor())) {
+                                    matches[0]++;
+                                }
+                            }
+                            @Override public void visitInsn(int opcode) {
+                                if (returnOrdinal && (opcode == IRETURN || opcode == LRETURN || opcode == FRETURN
+                                        || opcode == DRETURN || opcode == ARETURN || opcode == RETURN)) {
+                                    matches[0]++;
+                                }
+                                if (constant) {
+                                    Object value = switch (opcode) {
+                                        case ICONST_M1 -> -1;
+                                        case ICONST_0 -> 0;
+                                        case ICONST_1 -> 1;
+                                        case ICONST_2 -> 2;
+                                        case ICONST_3 -> 3;
+                                        case ICONST_4 -> 4;
+                                        case ICONST_5 -> 5;
+                                        case LCONST_0 -> 0L;
+                                        case LCONST_1 -> 1L;
+                                        case FCONST_0 -> 0.0f;
+                                        case FCONST_1 -> 1.0f;
+                                        case FCONST_2 -> 2.0f;
+                                        case DCONST_0 -> 0.0d;
+                                        case DCONST_1 -> 1.0d;
+                                        default -> null;
+                                    };
+                                    if (value != null && constantMatches(expectedConstant, value)) {
+                                        matches[0]++;
+                                    }
+                                }
+                            }
+                            @Override public void visitIntInsn(int opcode, int operand) {
+                                if (constant && (opcode == BIPUSH || opcode == SIPUSH) && constantMatches(expectedConstant, operand)) {
+                                    matches[0]++;
+                                }
+                            }
+                            @Override public void visitLdcInsn(Object value) {
+                                if (constant && constantMatches(expectedConstant, value)) {
+                                    matches[0]++;
                                 }
                             }
                         };
@@ -47,16 +112,53 @@ final class MixinCarrierWriter {
                 }
                 return null;
             }
-        }, (invoke ? 0 : ClassReader.SKIP_CODE) | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        }, (scanCode ? 0 : ClassReader.SKIP_CODE) | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         if (!found[0]) throw MixinPlan.invalid("Exact target method not found: " + hook.target() + "." + hook.method() + hook.descriptor());
         if (invoke) {
-            if (invokeMatches[0] == 0) {
+            if (matches[0] == 0) {
                 throw MixinPlan.invalid("Exact INVOKE target not found in " + hook.target() + "." + hook.selector() + ": " + hook.invokeTarget());
             }
-            if (hook.ordinal() >= 0 && hook.ordinal() >= invokeMatches[0]) {
-                throw MixinPlan.invalid("INVOKE ordinal " + hook.ordinal() + " out of range (" + invokeMatches[0] + " matches) for " + hook.id());
+            if (hook.ordinal() >= 0 && hook.ordinal() >= matches[0]) {
+                throw MixinPlan.invalid("INVOKE ordinal " + hook.ordinal() + " out of range (" + matches[0] + " matches) for " + hook.id());
+            }
+        } else if (field) {
+            if (matches[0] == 0) {
+                throw MixinPlan.invalid("Exact FIELD target (" + hook.fieldOpcode() + ") not found in " + hook.target() + "." + hook.selector() + ": " + hook.invokeTarget());
+            }
+            if (hook.ordinal() >= 0 && hook.ordinal() >= matches[0]) {
+                throw MixinPlan.invalid("FIELD ordinal " + hook.ordinal() + " out of range (" + matches[0] + " matches) for " + hook.id());
+            }
+        } else if (returnOrdinal) {
+            if (matches[0] == 0 || hook.ordinal() >= matches[0]) {
+                throw MixinPlan.invalid("RETURN ordinal " + hook.ordinal() + " out of range (" + matches[0] + " matches) for " + hook.id());
+            }
+        } else if (constant) {
+            if (matches[0] == 0) {
+                throw MixinPlan.invalid("Exact CONSTANT (" + hook.constantType() + " = " + hook.constantValue() + ") not found in " + hook.target() + "." + hook.selector());
+            }
+            if (hook.ordinal() >= 0 && hook.ordinal() >= matches[0]) {
+                throw MixinPlan.invalid("CONSTANT ordinal " + hook.ordinal() + " out of range (" + matches[0] + " matches) for " + hook.id());
             }
         }
+    }
+
+    private static int fieldOpcode(String opcode) {
+        return switch (opcode) {
+            case "GETFIELD" -> GETFIELD;
+            case "PUTFIELD" -> PUTFIELD;
+            case "GETSTATIC" -> GETSTATIC;
+            case "PUTSTATIC" -> PUTSTATIC;
+            default -> throw MixinPlan.invalid("Unsupported field opcode: " + opcode);
+        };
+    }
+
+    private static boolean constantMatches(Object expected, Object actual) {
+        if (expected instanceof Integer e && actual instanceof Integer a) return e.intValue() == a.intValue();
+        if (expected instanceof Long e && actual instanceof Long a) return e.longValue() == a.longValue();
+        if (expected instanceof Float e && actual instanceof Float a) return Float.compare(e, a) == 0;
+        if (expected instanceof Double e && actual instanceof Double a) return Double.compare(e, a) == 0;
+        if (expected instanceof String e && actual instanceof String a) return e.equals(a);
+        return false;
     }
 
     static byte[] mixin(MixinPlan plan, MixinPlan.Hook hook, String name) {
@@ -65,18 +167,22 @@ final class MixinCarrierWriter {
         writer.visit(V21, ACC_PUBLIC | ACC_ABSTRACT, name, null, "java/lang/Object", null);
         var mixin = writer.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", false);
         var targets = mixin.visitArray("targets"); targets.visit(null, hook.target()); targets.visitEnd();
+        if (hook.priority() != MixinPlan.DEFAULT_PRIORITY) mixin.visit("priority", hook.priority());
         mixin.visit("remap", false); mixin.visitEnd();
-        if ("MODIFY_ARG".equals(hook.kind())) {
-            writeModifyArg(writer, plan, hook);
-        } else {
-            writeInject(writer, plan, hook);
+        switch (hook.kind()) {
+            case "MODIFY_ARG" -> writeModifyArg(writer, plan, hook);
+            case "MODIFY_CONSTANT" -> writeModifyConstant(writer, plan, hook);
+            case "REDIRECT" -> writeRedirect(writer, plan, hook);
+            default -> writeInject(writer, plan, hook);
         }
         writer.visitEnd(); return writer.toByteArray();
     }
 
     private static void visitAt(AnnotationVisitor at, MixinPlan.Hook hook) {
         at.visit("value", hook.at());
-        if (hook.at().equals("INVOKE")) at.visit("target", hook.invokeTarget());
+        if (hook.at().equals("INVOKE") || hook.at().equals("FIELD")) at.visit("target", hook.invokeTarget());
+        if (hook.at().equals("FIELD")) at.visit("opcode", fieldOpcode(hook.fieldOpcode()));
+        if (!hook.shift().isEmpty()) at.visitEnum("shift", "Lorg/spongepowered/asm/mixin/injection/At$Shift;", hook.shift());
         if (hook.ordinal() >= 0) at.visit("ordinal", hook.ordinal());
         at.visitEnd();
     }
@@ -110,7 +216,7 @@ final class MixinCarrierWriter {
             box(method, argument); method.visitInsn(AASTORE); local += argument.getSize();
         }
         int callbackLocal = local;
-        if (hook.at().equals("RETURN") && result.getSort() != Type.VOID) {
+        if ((hook.at().equals("RETURN") || hook.at().equals("TAIL")) && result.getSort() != Type.VOID) {
             method.visitVarInsn(ALOAD, callbackLocal);
             method.visitMethodInsn(INVOKEVIRTUAL, CIR, "getReturnValue", "()Ljava/lang/Object;", false);
         } else method.visitInsn(ACONST_NULL);
@@ -188,6 +294,127 @@ final class MixinCarrierWriter {
         method.visitMaxs(0, 0); method.visitEnd();
     }
 
+    private static void writeModifyConstant(ClassWriter writer, MixinPlan plan, MixinPlan.Hook hook) {
+        Type constType = Type.getType(hook.constantType());
+        var method = writer.visitMethod(ACC_PRIVATE | (hook.staticMethod() ? ACC_STATIC : 0),
+                "nekojs$modifyConstant", Type.getMethodDescriptor(constType, constType), null, null);
+        var modifyConst = method.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/ModifyConstant;", true);
+        var selectors = modifyConst.visitArray("method"); selectors.visit(null, hook.selector()); selectors.visitEnd();
+        var constants = modifyConst.visitArray("constant");
+        var constantAnn = constants.visitAnnotation(null, "Lorg/spongepowered/asm/mixin/injection/Constant;");
+        String constantKey = switch (hook.constantType()) {
+            case "I" -> "intValue";
+            case "J" -> "longValue";
+            case "F" -> "floatValue";
+            case "D" -> "doubleValue";
+            case "Ljava/lang/String;" -> "stringValue";
+            default -> throw MixinPlan.invalid("Unsupported constant type: " + hook.constantType());
+        };
+        constantAnn.visit(constantKey, hook.parsedConstantValue());
+        if (hook.ordinal() >= 0) constantAnn.visit("ordinal", hook.ordinal());
+        constantAnn.visitEnd();
+        constants.visitEnd();
+        modifyConst.visit("require", hook.require());
+        modifyConst.visit("remap", false);
+        modifyConst.visitEnd();
+        method.visitCode();
+        var unchanged = new Label();
+        method.visitLdcInsn(plan.hash()); method.visitLdcInsn(hook.id());
+        method.visitMethodInsn(INVOKESTATIC, BRIDGE, "enabled", "(Ljava/lang/String;Ljava/lang/String;)Z", false);
+        method.visitJumpInsn(IFEQ, unchanged);
+        int argLocal = hook.staticMethod() ? 0 : 1;
+        int boxedLocal = argLocal + constType.getSize();
+        int decisionLocal = boxedLocal + 1;
+        method.visitVarInsn(constType.getOpcode(ILOAD), argLocal);
+        box(method, constType);
+        method.visitVarInsn(ASTORE, boxedLocal);
+        method.visitLdcInsn(plan.hash()); method.visitLdcInsn(hook.id());
+        if (hook.staticMethod()) method.visitInsn(ACONST_NULL); else method.visitVarInsn(ALOAD, 0);
+        method.visitInsn(ICONST_1); method.visitTypeInsn(ANEWARRAY, "java/lang/Object");
+        method.visitInsn(DUP); method.visitInsn(ICONST_0); method.visitVarInsn(ALOAD, boxedLocal); method.visitInsn(AASTORE);
+        method.visitVarInsn(ALOAD, boxedLocal);
+        method.visitMethodInsn(INVOKESTATIC, BRIDGE, "invoke", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Object;[Ljava/lang/Object;Ljava/lang/Object;)L" + DECISION + ";", false);
+        method.visitVarInsn(ASTORE, decisionLocal);
+        method.visitVarInsn(ALOAD, decisionLocal);
+        method.visitMethodInsn(INVOKEVIRTUAL, DECISION, "changed", "()Z", false);
+        method.visitJumpInsn(IFEQ, unchanged);
+        method.visitVarInsn(ALOAD, decisionLocal);
+        method.visitMethodInsn(INVOKEVIRTUAL, DECISION, "value", "()Ljava/lang/Object;", false);
+        unbox(method, constType);
+        method.visitInsn(constType.getOpcode(IRETURN));
+        method.visitLabel(unchanged);
+        method.visitVarInsn(constType.getOpcode(ILOAD), argLocal);
+        method.visitInsn(constType.getOpcode(IRETURN));
+        method.visitMaxs(0, 0); method.visitEnd();
+    }
+
+    private static void writeRedirect(ClassWriter writer, MixinPlan plan, MixinPlan.Hook hook) {
+        MixinPlan.InvokeTarget inv = hook.parsedInvokeTarget();
+        Type[] callArgs = Type.getArgumentTypes(inv.rawDescriptor());
+        Type callRet = Type.getReturnType(inv.rawDescriptor());
+        Type[] handlerParams;
+        if (!hook.invokeStatic()) {
+            handlerParams = new Type[callArgs.length + 1];
+            handlerParams[0] = Type.getObjectType(inv.owner());
+            System.arraycopy(callArgs, 0, handlerParams, 1, callArgs.length);
+        } else {
+            handlerParams = callArgs;
+        }
+        var method = writer.visitMethod(ACC_PRIVATE | (hook.staticMethod() ? ACC_STATIC : 0),
+                "nekojs$redirect", Type.getMethodDescriptor(callRet, handlerParams), null, null);
+        var redirect = method.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Redirect;", true);
+        var selectors = redirect.visitArray("method"); selectors.visit(null, hook.selector()); selectors.visitEnd();
+        visitAt(redirect.visitAnnotation("at", "Lorg/spongepowered/asm/mixin/injection/At;"), hook);
+        redirect.visit("require", hook.require());
+        redirect.visit("remap", false);
+        redirect.visitEnd();
+        method.visitCode();
+        var originalCall = new Label();
+        method.visitLdcInsn(plan.hash()); method.visitLdcInsn(hook.id());
+        method.visitMethodInsn(INVOKESTATIC, BRIDGE, "enabled", "(Ljava/lang/String;Ljava/lang/String;)Z", false);
+        method.visitJumpInsn(IFEQ, originalCall);
+        int receiverSlot = hook.staticMethod() ? 0 : 1;
+        int callArgsStart = receiverSlot + (hook.invokeStatic() ? 0 : 1);
+        method.visitLdcInsn(plan.hash()); method.visitLdcInsn(hook.id());
+        if (hook.staticMethod()) method.visitInsn(ACONST_NULL); else method.visitVarInsn(ALOAD, 0);
+        method.visitLdcInsn(callArgs.length); method.visitTypeInsn(ANEWARRAY, "java/lang/Object");
+        int local = callArgsStart;
+        for (int index = 0; index < callArgs.length; index++) {
+            Type arg = callArgs[index];
+            method.visitInsn(DUP); method.visitLdcInsn(index);
+            method.visitVarInsn(arg.getOpcode(ILOAD), local);
+            box(method, arg);
+            method.visitInsn(AASTORE);
+            local += arg.getSize();
+        }
+        if (hook.invokeStatic()) method.visitInsn(ACONST_NULL); else method.visitVarInsn(ALOAD, receiverSlot);
+        method.visitMethodInsn(INVOKESTATIC, BRIDGE, "invoke", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Object;[Ljava/lang/Object;Ljava/lang/Object;)L" + DECISION + ";", false);
+        int decisionLocal = local;
+        method.visitVarInsn(ASTORE, decisionLocal);
+        method.visitVarInsn(ALOAD, decisionLocal);
+        method.visitMethodInsn(INVOKEVIRTUAL, DECISION, "changed", "()Z", false);
+        method.visitJumpInsn(IFEQ, originalCall);
+        if (callRet.getSort() == Type.VOID) {
+            method.visitInsn(RETURN);
+        } else {
+            method.visitVarInsn(ALOAD, decisionLocal);
+            method.visitMethodInsn(INVOKEVIRTUAL, DECISION, "value", "()Ljava/lang/Object;", false);
+            unbox(method, callRet);
+            method.visitInsn(callRet.getOpcode(IRETURN));
+        }
+        method.visitLabel(originalCall);
+        if (!hook.invokeStatic()) method.visitVarInsn(ALOAD, receiverSlot);
+        int reloadLocal = callArgsStart;
+        for (Type arg : callArgs) {
+            method.visitVarInsn(arg.getOpcode(ILOAD), reloadLocal);
+            reloadLocal += arg.getSize();
+        }
+        int invokeOpcode = hook.invokeStatic() ? INVOKESTATIC : (hook.invokeInterface() ? INVOKEINTERFACE : INVOKEVIRTUAL);
+        method.visitMethodInsn(invokeOpcode, inv.owner(), inv.name(), inv.rawDescriptor(), hook.invokeInterface());
+        method.visitInsn(callRet.getOpcode(IRETURN));
+        method.visitMaxs(0, 0); method.visitEnd();
+    }
+
     private static void box(MethodVisitor method, Type type) {
         String owner = switch (type.getSort()) {
             case Type.BOOLEAN -> "java/lang/Boolean"; case Type.BYTE -> "java/lang/Byte";
@@ -217,7 +444,7 @@ final class MixinCarrierWriter {
         }
     }
 
-    static final String FORMAT = "3";
+    static final String FORMAT = "4";
     private static final Set<String> MODERN_MINECRAFT_VERSIONS = Set.of("26.1.2", "26.2", "26.2.0", "26.3", "26.3.0");
 
     static boolean gameLibrary(MixinPlan.Profile profile) {

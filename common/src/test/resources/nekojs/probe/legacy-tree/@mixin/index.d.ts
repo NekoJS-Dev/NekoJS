@@ -1,21 +1,25 @@
 // Generated for the isolated mixins editor project, not ordinary script execution.
 declare module "nekojs/mixin" {
   interface Targets {
-    "com.tkisor.nekojs.probe.LegacyProbeFixture$SampleCancellableEvent": "getMessage()Ljava/lang/String;";
-    "com.tkisor.nekojs.probe.LegacyProbeFixture$SampleContext": "getWorld()Ljava/lang/String;";
-    "com.tkisor.nekojs.probe.LegacyProbeFixture$SampleDispatchEvent": "getResult()Ljava/lang/String;";
-    "com.tkisor.nekojs.probe.LegacyProbeFixture$SampleDispatchKey": "getValue()Ljava/lang/String;";
-    "com.tkisor.nekojs.probe.LegacyProbeFixture$SampleHelper": "getName()Ljava/lang/String;" | "of(Ljava/lang/String;)Ljava/lang/String;" | "of(Ljava/lang/String;I)Ljava/lang/String;";
+    "com.tkisor.nekojs.probe.LegacyProbeFixture$SampleCancellableEvent": "<init>()V" | "getMessage()Ljava/lang/String;";
+    "com.tkisor.nekojs.probe.LegacyProbeFixture$SampleContext": "<init>()V" | "getWorld()Ljava/lang/String;";
+    "com.tkisor.nekojs.probe.LegacyProbeFixture$SampleDispatchEvent": "<init>()V" | "getResult()Ljava/lang/String;";
+    "com.tkisor.nekojs.probe.LegacyProbeFixture$SampleDispatchKey": "<init>()V" | "getValue()Ljava/lang/String;";
+    "com.tkisor.nekojs.probe.LegacyProbeFixture$SampleHelper": "<init>()V" | "getName()Ljava/lang/String;" | "of(Ljava/lang/String;)Ljava/lang/String;" | "of(Ljava/lang/String;I)Ljava/lang/String;";
   }
   /** Unscanned classes remain possible; the compiler validates their exact target bytes. */
   type ClassName = keyof Targets | (string & {});
   type Selector<T extends string> = T extends keyof Targets ? Targets[T] : `${string}(${string})${string}`;
   interface HookBuilder {
-    /** HEAD by default. Supports HEAD, RETURN, and INVOKE. */
-    at: "HEAD" | "RETURN" | "INVOKE";
-    /** JVM invoke target (Lowner;name(args)ret); required when at is INVOKE. */
+    /** HEAD by default. Supports HEAD, TAIL, RETURN, INVOKE, and FIELD. */
+    at: "HEAD" | "TAIL" | "RETURN" | "INVOKE" | "FIELD";
+    /** JVM invoke target (Lowner;name(args)ret) for INVOKE, or field target (Lowner;field:desc) for FIELD. */
     target: string;
-    /** 0-based invocation ordinal for INVOKE, or -1 for all matches. */
+    /** Injection shift for INVOKE/FIELD ("BEFORE" or "AFTER"), or "" by default. */
+    shift: "" | "BEFORE" | "AFTER";
+    /** Field opcode for FIELD hooks, or "" by default. */
+    opcode: "" | "GETFIELD" | "PUTFIELD" | "GETSTATIC" | "PUTSTATIC";
+    /** 0-based ordinal for RETURN, INVOKE, or FIELD, or -1 for all matches. */
     ordinal: number;
     cancellable: boolean;
     /** SERVER by default; thread must match the selected script type. */
@@ -24,6 +28,8 @@ declare module "nekojs/mixin" {
     require: 1;
     /** Set true for a static target method; false by default. */
     staticMethod: boolean;
+    /** Mixin priority (1000 by default; must be >= 0). */
+    priority: number;
   }
   interface ModifyArgBuilder {
     /** HEAD by default. Supports HEAD and INVOKE. */
@@ -40,10 +46,54 @@ declare module "nekojs/mixin" {
     require: 1;
     /** Set true for a static target method; false by default. */
     staticMethod: boolean;
+    /** Mixin priority (1000 by default; must be >= 0). */
+    priority: number;
+  }
+  interface ModifyConstantBuilder {
+    /** Constant int value to match. */
+    intValue: number;
+    /** Constant long value to match. */
+    longValue: bigint | number;
+    /** Constant float value to match. */
+    floatValue: number;
+    /** Constant double value to match. */
+    doubleValue: number;
+    /** Constant String value to match. */
+    stringValue: string;
+    /** 0-based constant ordinal, or -1 for all matches. */
+    ordinal: number;
+    /** SERVER by default; thread must match the selected script type. */
+    scriptType: "SERVER" | "CLIENT";
+    thread: "SERVER_MAIN" | "CLIENT_MAIN";
+    require: 1;
+    /** Set true for a static target method; false by default. */
+    staticMethod: boolean;
+    /** Mixin priority (1000 by default; must be >= 0). */
+    priority: number;
+  }
+  interface RedirectBuilder {
+    /** JVM invoke target (Lowner;name(args)ret) to redirect. */
+    target: string;
+    /** 0-based invocation ordinal, or -1 for all matches. */
+    ordinal: number;
+    /** Set true when redirecting a static method call; false by default. */
+    invokeStatic: boolean;
+    /** Set true when redirecting an interface method call; false by default. */
+    invokeInterface: boolean;
+    /** SERVER by default; thread must match the selected script type. */
+    scriptType: "SERVER" | "CLIENT";
+    thread: "SERVER_MAIN" | "CLIENT_MAIN";
+    require: 1;
+    /** Set true for a static target method; false by default. */
+    staticMethod: boolean;
+    /** Mixin priority (1000 by default; must be >= 0). */
+    priority: number;
   }
   interface Target<T extends string> {
     inject(selector: Selector<T>, id: `${string}:${string}`, build: (builder: HookBuilder) => undefined): void;
     modifyArg(selector: Selector<T>, id: `${string}:${string}`, build: (builder: ModifyArgBuilder) => undefined): void;
+    modifyConstant(selector: Selector<T>, id: `${string}:${string}`, build: (builder: ModifyConstantBuilder) => undefined): void;
+    redirect(selector: Selector<T>, id: `${string}:${string}`, build: (builder: RedirectBuilder) => undefined): void;
   }
   export const Mixin: {
     /** Names and descriptors belong to this Probe runtime, not a portable mapping namespace. */
