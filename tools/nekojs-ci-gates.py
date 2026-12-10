@@ -106,9 +106,9 @@ SUBSET_SPEC = {
         "expect": ["1.21.1", "26.1.2", "26.2.0", "26.3.0"],
         "expectPlatform": "neoforge",
         "skip": ["26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric"],
-        "commands": [":1.21.1:nbtSmokeTest", ":26.1.2:nbtSmokeTest", ":26.2.0:nbtSmokeTest", ":26.3.0:nbtSmokeTest"],
-        "steps": ["Run NeoForge NBT smoke tests"],
-        "workflow": [],
+        "commands": [":${{ matrix.node }}:nbtSmokeTest"],
+        "steps": ["Build version nodes"],
+        "workflow": ["node: 1.21.1", "node: 26.1.2", "node: 26.2.0", "node: 26.3.0"],
         "intentionalSkip": [
             "Fabric nodes are excluded from this subset: Fabric conventions do not register nbtSmokeTest "
             "(NBT codecs are provided by NeoForge platform adapters; Fabric uses IPlatform default unsupported semantics)"],
@@ -138,10 +138,10 @@ SUBSET_SPEC = {
         "expect": ["1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric"],
         "expectPlatform": None,
         "skip": [],
-        "commands": [":1.21.1:build", ":26.1.2:build", ":26.2.0:build", ":26.3.0:build",
-                     ":26.1.2-fabric:build", ":26.2.0-fabric:build", ":26.3.0-fabric:build"],
+        "commands": [":${{ matrix.node }}:build"],
         "steps": ["Build version nodes"],
-        "workflow": [],
+        "workflow": ["node: 1.21.1", "node: 26.1.2", "node: 26.2.0", "node: 26.3.0",
+                     "node: 26.1.2-fabric", "node: 26.2.0-fabric", "node: 26.3.0-fabric"],
         "intentionalSkip": [],
     },
     "release-publish": {
@@ -293,15 +293,19 @@ def gate_subsets(repo=REPO):
             purpose = next(s["purpose"] for s in SUBSET_SPEC.values() if node in s["expect"])
             gate.row(node, "covered", purpose)
 
-    # The all-node build subset must match the Stonecutter node graph exactly.
-    build_cmd = next((line for line in commands.splitlines()
-                      if ":26.3.0-fabric:build" in line
-                      or ":26.2.0-fabric:build" in line
-                      or ":1.21.1:build" in line), "")
+    # The all-node build matrix must match the Stonecutter node graph exactly.
+    matrix_match = re.search(r"(?ms)^  build-nodes:\n(.*?)(?=^  [a-zA-Z0-9_-]+:\n|\Z)", workflow)
+    build_nodes_block = matrix_match.group(1) if matrix_match else ""
+    matrix_nodes = set(re.findall(r"^\s*-\s+node:\s*([^\s#]+)", build_nodes_block, flags=re.M))
     for node in ids:
-        if ":" + node + ":build" not in build_cmd:
-            gate.fail("all-node-build", node, WORKFLOW, "all-node build command contains :" + node + ":build",
-                      "hand-written node list omits a node (source of truth: " + ",".join(ids) + ")")
+        if node not in matrix_nodes:
+            gate.fail("all-node-build", node, WORKFLOW,
+                      "build-nodes matrix includes node: " + node,
+                      "build-nodes matrix omits a node (source of truth: " + ",".join(ids) + ")")
+    if ":${{ matrix.node }}:build" not in commands:
+        gate.fail("all-node-build", "matrix-build-cmd", WORKFLOW,
+                  "build-nodes run command contains :${{ matrix.node }}:build",
+                  "build-nodes job does not run :${{ matrix.node }}:build")
     return gate
 
 
@@ -617,10 +621,10 @@ def selftest(repo=REPO):
         print("  OK   %-30s -> %s" % (label, shown["detail"][:68].strip()))
 
     def break_subset(copy):
-        """AC4：从五节点 build 命令里划掉一个节点。"""
+        """AC4：从全节点 build matrix 里划掉一个节点。"""
         target = copy / WORKFLOW
         target.write_text(target.read_text(encoding="utf-8")
-                          .replace(":26.2.0-fabric:build ", ""), encoding="utf-8")
+                          .replace("- node: 26.2.0-fabric", "- node: removed-node"), encoding="utf-8")
 
     def break_fabric_processor_unwired(copy):
         """Remove :common-api-processor wiring from Fabric convention."""

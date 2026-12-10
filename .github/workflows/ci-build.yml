@@ -77,17 +77,14 @@ jobs:
             echo "Development build detected from commit title: $TITLE"
           fi
 
-  build:
-    name: Build version nodes
-    needs: analyze
+  common:
+    name: Common checks and Probe
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Set up JDK 25
         uses: actions/setup-java@v4
@@ -116,55 +113,203 @@ jobs:
       - name: Install Probe typecheck dependencies
         run: npm ci
 
-      - name: Run common checks
+      - name: Run common checks and guard lint
         # 用 :common:check 而非 :common:test：check 才会挂上 checkCommonIsolation 隔离门禁
         # :common-api-processor:test 显式列出（JavaPlugin 的 check 默认已依赖 test，这里点名
-        # 是防止将来 check 挂载被改掉时单测静默丢失）
-        run: ./gradlew :common:check :common-api-processor:test --console=plain
-
-      - name: Guard lint
-        # 守卫配对/密度/形状 + 模块边界。规则清单与理由见 stonecutter.gradle.kts 的 guardLint。
-        run: ./gradlew guardLint --console=plain
-
-      - name: Run NeoForge NBT smoke tests
-        # NeoForge nodes register nbtSmokeTest (Fabric nodes do not).
-        run: ./gradlew :1.21.1:nbtSmokeTest :26.1.2:nbtSmokeTest :26.2.0:nbtSmokeTest :26.3.0:nbtSmokeTest --console=plain
+        # 是防止将来 check 挂载被改掉时单测静默丢失）；合并 guardLint 省去重复配置开销
+        run: ./gradlew :common:check :common-api-processor:test guardLint --console=plain -Dorg.gradle.jvmargs=-Xmx4g
 
       - name: Typecheck Probe declarations
         run: npm run test:probe-types
-
-      - name: Build version nodes
-        # Keep in sync with settings.gradle.kts:
-        # NeoForge: 1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 (build.gradle.kts)
-        # Fabric: 26.1.2-fabric / 26.2.0-fabric / 26.3.0-fabric (fabric.gradle.kts)
-        # Each :build covers compileJava -> test -> check (isolation gates / verifyDevModSourceSets).
-        run: ./gradlew :1.21.1:build :26.1.2:build :26.2.0:build :26.3.0:build :26.1.2-fabric:build :26.2.0-fabric:build :26.3.0-fabric:build --console=plain
-
-      - name: Verify native recipe filter selection and declarations
-        run: |
-          ./gradlew :1.21.1:nativeRecipeProbeTest --console=plain
-          npm run test:probe-recipe-filter
-
-      - name: Typecheck native JSX host consumers
-        run: npm run test:probe-native-jsx
 
       - name: Verify source overrides for every active node
         run: |
           python3 -m unittest discover -s tools -p test_active_node_sources.py
           python3 tools/verify-active-node-sources.py --target build/active-source-matrix
 
+      - name: Upload common gate evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: common-gate-evidence
+          path: common/build/nekojs-gates
+          retention-days: 1
+          if-no-files-found: ignore
+
+      - name: Upload common test reports on failure
+        if: ${{ !cancelled() && failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-common
+          path: |
+            common/build/reports/tests/test
+            common/build/test-results/test
+          if-no-files-found: ignore
+
+  build-nodes:
+    name: Build node (${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep in sync with settings.gradle.kts:
+        # NeoForge: 1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 (build.gradle.kts)
+        # Fabric: 26.1.2-fabric / 26.2.0-fabric / 26.3.0-fabric (fabric.gradle.kts)
+        include:
+          - node: 1.21.1
+            platform: neoforge
+            has_recipe_filter: true
+            has_native_jsx: false
+          - node: 26.1.2
+            platform: neoforge
+            has_recipe_filter: false
+            has_native_jsx: true
+          - node: 26.2.0
+            platform: neoforge
+            has_recipe_filter: false
+            has_native_jsx: true
+          - node: 26.3.0
+            platform: neoforge
+            has_recipe_filter: false
+            has_native_jsx: true
+          - node: 26.1.2-fabric
+            platform: fabric
+            has_recipe_filter: false
+            has_native_jsx: false
+          - node: 26.2.0-fabric
+            platform: fabric
+            has_recipe_filter: false
+            has_native_jsx: false
+          - node: 26.3.0-fabric
+            platform: fabric
+            has_recipe_filter: false
+            has_native_jsx: false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Node.js 22
+        if: ${{ matrix.has_recipe_filter || matrix.has_native_jsx }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          # main/master 按节点独立写入缓存；PR 分支只读，避免污染缓存
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Install Probe typecheck dependencies
+        if: ${{ matrix.has_recipe_filter || matrix.has_native_jsx }}
+        run: npm ci
+
+      - name: Build version nodes
+        # Each :build covers compileJava -> test -> check (isolation gates / verifyDevModSourceSets).
+        # NeoForge nodes additionally run nbtSmokeTest (Fabric nodes do not register it);
+        # 1.21.1 additionally runs nativeRecipeProbeTest.
+        shell: bash
+        run: |
+          set -euo pipefail
+          tasks=(":${{ matrix.node }}:build")
+          if [[ "${{ matrix.platform }}" == "neoforge" ]]; then
+            tasks+=(":${{ matrix.node }}:nbtSmokeTest")
+          fi
+          if [[ "${{ matrix.has_recipe_filter }}" == "true" ]]; then
+            tasks+=(":1.21.1:nativeRecipeProbeTest")
+          fi
+          ./gradlew "${tasks[@]}" --console=plain -Dorg.gradle.jvmargs=-Xmx4g
+
+      - name: Verify native recipe filter declarations
+        if: ${{ matrix.has_recipe_filter }}
+        run: npm run test:probe-recipe-filter
+
+      - name: Typecheck native JSX host consumer
+        if: ${{ matrix.has_native_jsx }}
+        run: npx tsc -p versions/${{ matrix.node }}/build/probe-ts-native-jsx/tsconfig.json
+
+      - name: Record node source roots
+        run: python3 tools/nekojs-ci-gates.py source-roots --node "${{ matrix.node }}"
+
+      - name: Upload node outputs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: node-output-${{ matrix.node }}
+          path: |
+            versions/${{ matrix.node }}/build/libs/*.jar
+            versions/${{ matrix.node }}/build/test-results/test/TEST-*.xml
+            versions/${{ matrix.node }}/build/nekojs-gates
+          retention-days: 1
+          if-no-files-found: ignore
+
+      - name: Upload node test reports on failure
+        if: ${{ !cancelled() && failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-${{ matrix.node }}
+          path: |
+            versions/${{ matrix.node }}/build/reports/tests/test
+            versions/${{ matrix.node }}/build/test-results
+          if-no-files-found: ignore
+
+  build:
+    name: Package artifacts and CI gates
+    needs:
+      - analyze
+      - common
+      - build-nodes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download common gate evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: common-gate-evidence
+          path: common/build/nekojs-gates
+
+      - name: Download node outputs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: node-output-*
+          path: downloaded-nodes
+
+      - name: Restore node outputs into workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          for dir in downloaded-nodes/node-output-*; do
+            [[ -d "$dir" ]] || continue
+            node="${dir##*/node-output-}"
+            mkdir -p "versions/$node/build"
+            cp -R "$dir/." "versions/$node/build/"
+          done
+
       - name: Ticket-33 build/CI and non-processor coverage gates
         # 工单 33：CI 子集用途一致性、Fabric processor 延期、三类非 processor 覆盖 gate
-        # （contract/spec、event/surface、declaration）与五节点 check/artifact/source trace。
+        # （contract/spec、event/surface、declaration）与七节点 check/artifact/source trace。
         # 失败时逐条打印 <check> <subject> node=<node> input=<file> expected=<...> owner=<owner> :: <detail>，
         # 而不是只留任务失败摘要。节点内的 spec/event gate 由各节点 check 触发（platformGateTest 已挂进 check）。
         shell: bash
         run: |
           set -euo pipefail
           python3 -m unittest discover -s tools -p test_nekojs_ci_gates.py
-          for node in 1.21.1 26.1.2 26.2.0 26.3.0 26.1.2-fabric 26.2.0-fabric 26.3.0-fabric; do
-            python3 tools/nekojs-ci-gates.py source-roots --node "$node"
-          done
           python3 tools/nekojs-ci-gates.py all --out build/nekojs-gates-report.json
 
       - name: Upload build/CI gate report
@@ -221,23 +366,8 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ needs.analyze.outputs.is_release == 'true' && 90 || 14 }}
 
-      - name: Upload test reports on failure
-        # 放在 job 末尾 + if: ${{ !cancelled() && failure() }}：任何一步失败（common 检查 / NBT 冒烟 /
-        # probe typecheck / 节点构建）都能带上报表；!cancelled() 保证并发取消后仍尽力补传已有报表
-        if: ${{ !cancelled() && failure() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-reports
-          path: |
-            common/build/reports/tests/test
-            common/build/test-results/test
-            versions/*/build/reports/tests/test
-            versions/*/build/test-results
-          if-no-files-found: ignore
-
   fabric-runtime-smoke:
     name: Fabric artifact and development smoke (${{ matrix.node }})
-    needs: build
     strategy:
       fail-fast: false
       matrix:
