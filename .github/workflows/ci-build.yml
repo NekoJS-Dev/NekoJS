@@ -803,7 +803,7 @@ jobs:
 
       - name: Run common checks
         shell: bash
-        run: ./gradlew :common:check --console=plain
+        run: ./gradlew :common:check --console=plain -Dorg.gradle.jvmargs=-Xmx4g
 
       # Windows 专属失败的诊断依赖：与主 build job 的 test-reports 区分命名
       - name: Upload common test reports
