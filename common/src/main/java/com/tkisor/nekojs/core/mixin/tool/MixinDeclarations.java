@@ -151,7 +151,7 @@ final class MixinDeclarations implements AutoCloseable {
                             fields.put(key, iv);
                         }
                         case "longValue" -> {
-                            if (!value.isNumber() || !value.fitsInLong()) throw MixinPlan.invalid("Invalid hook field type: " + key);
+                            if (!value.fitsInLong()) throw MixinPlan.invalid("Invalid hook field type: " + key);
                             long lv = value.asLong();
                             constKind[0] = "J";
                             constVal[0] = Long.toString(lv);

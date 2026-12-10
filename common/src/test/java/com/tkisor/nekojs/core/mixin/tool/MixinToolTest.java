@@ -327,7 +327,7 @@ class MixinToolTest {
                         build.intValue = 42;
                     });
                     target.modifyConstant('constants()V', 'demo:const-long', build => {
-                        build.longValue = 9999999999;
+                        build.longValue = 9999999999n;
                     });
                     target.modifyConstant('constants()V', 'demo:const-float', build => {
                         build.floatValue = 3.5;
