@@ -24,7 +24,6 @@
     "MixinItemEntityPickup",
     "MixinServerPlayerItemDrop",
     "MixinServerPlayerGameModeItemUse",
-    "MixinPlayerItemToss",
     "MixinLivingEntityItemToss",
     "MixinLivingEntityUseItemFinish",
     "MixinServerGamePacketListenerItemInteract",

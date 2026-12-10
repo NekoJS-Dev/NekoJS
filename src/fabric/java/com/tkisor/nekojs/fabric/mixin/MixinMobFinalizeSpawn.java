@@ -194,8 +194,7 @@ public final class MixinMobFinalizeSpawn {
             return FabricEntityEventBindingsV2.wrapFinalizeSpawn(mob, level, difficulty, reason, data, original);
         }
 
-        @WrapOperation(method = "spawnMobsForChunkGeneration(Lnet/minecraft/world/level/ServerLevelAccessor;"
-                        + "Lnet/minecraft/core/Holder;Lnet/minecraft/world/level/ChunkPos;Lnet/minecraft/util/RandomSource;)V",
+        @WrapOperation(method = "spawnMobsForChunkGeneration",
                 at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Mob;" + FINALIZE_SPAWN),
                 require = 1, allow = 1)
         private static SpawnGroupData nekojs$spawnMobsForChunkGeneration(

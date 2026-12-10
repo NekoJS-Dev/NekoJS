@@ -20,6 +20,35 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class MixinRegionMovementStageGate {
     @Shadow public ServerPlayer player;
 
+//? if >=26.3 {
+/*    @Inject(
+            method = "handlePlayerPositionChange(DDDFFZZ)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/server/level/ServerPlayer;getBoundingBox()Lnet/minecraft/world/phys/AABB;",
+                    ordinal = 0
+            ),
+            cancellable = true
+    )
+    private void nekojs$checkPlayerRegionMovement(
+            double rawX,
+            double rawY,
+            double rawZ,
+            float yRot,
+            float xRot,
+            boolean onGround,
+            boolean horizontalCollision,
+            CallbackInfo ci,
+            @Local(ordinal = 3) double x,
+            @Local(ordinal = 4) double y,
+            @Local(ordinal = 5) double z
+    ) {
+        if ((x != player.getX() || y != player.getY() || z != player.getZ())
+                && StageDomainOwner.rejectRegionMovement(player, x, y, z)) {
+            ci.cancel();
+        }
+    }
+*///?} else {
     @Inject(
             method = "handleMovePlayer",
             at = @At(
@@ -40,6 +69,7 @@ public abstract class MixinRegionMovementStageGate {
             ci.cancel();
         }
     }
+//?}
 
     @Inject(
             method = "handleMoveVehicle",
