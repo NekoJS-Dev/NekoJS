@@ -122,11 +122,6 @@ jobs:
       - name: Typecheck Probe declarations
         run: npm run test:probe-types
 
-      - name: Verify source overrides for every active node
-        run: |
-          python3 -m unittest discover -s tools -p test_active_node_sources.py
-          python3 tools/verify-active-node-sources.py --target build/active-source-matrix
-
       - name: Upload common gate evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -265,11 +260,40 @@ jobs:
             versions/${{ matrix.node }}/build/test-results
           if-no-files-found: ignore
 
+  source-overrides:
+    name: Verify active node source overrides
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Verify source overrides for every active node
+        run: |
+          python3 -m unittest discover -s tools -p test_active_node_sources.py
+          python3 tools/verify-active-node-sources.py --target build/active-source-matrix
+
   build:
     name: Package artifacts and CI gates
     needs:
       - analyze
       - common
+      - source-overrides
       - build-nodes
     runs-on: ubuntu-latest
     permissions:
@@ -543,8 +567,8 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          # 独立小作业只读缓存，避免与主构建写入的缓存条目互相挤占
-          cache-read-only: true
+          # main/master 写入独立 job 缓存；PR 分支只读，避免污染缓存
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew
@@ -552,7 +576,7 @@ jobs:
       - name: Run common checks
         # 主 job 的 Gradle 守护进程跑在 JDK 25 上；这里用 JDK 21 跑同一组检查（工具链同为 21），
         # 捕捉对守护进程 JVM 版本的隐性依赖（toolchain 漂移）；任务列表与主 job 保持一致
-        run: ./gradlew :common:check :common-api-processor:test --console=plain
+        run: ./gradlew :common:check :common-api-processor:test --console=plain -Dorg.gradle.jvmargs=-Xmx4g
 
   release:
     name: Create GitHub release

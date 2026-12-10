@@ -2,9 +2,11 @@
 /**
  * Runs all Probe TypeScript typechecks and completion checks in parallel.
  *
- * Reads the sub-scripts defined in package.json so individual `npm run test:probe-*`
- * scripts remain the single source of truth while `npm run test:probe-types` executes
- * every independent `tsc` / `node` check across available CPU cores.
+ * Uses Node worker_threads with the in-process TypeScript Compiler API and a
+ * per-worker immutable SourceFile cache for `node_modules/` (lib.*.d.ts, @types/*)
+ * so 99+ tsconfig checks complete in seconds instead of spawning 99 separate tsc
+ * processes, while keeping individual `npm run test:probe-*` scripts in package.json
+ * as the single source of truth.
  */
 
 import { spawn } from 'node:child_process';
@@ -12,17 +14,15 @@ import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 
-const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TSC_BIN = path.join(ROOT_DIR, 'node_modules', 'typescript', 'bin', 'tsc');
-
-const pkg = JSON.parse(readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
-const scripts = pkg.scripts ?? {};
+const SCRIPT_PATH = fileURLToPath(import.meta.url);
+const ROOT_DIR = path.resolve(path.dirname(SCRIPT_PATH), '..');
 
 const TOP_LEVEL_TSCONFIGS = [
-  ['-p', 'common/src/test/probe-ts/tsconfig.json', '--noEmit'],
-  ['-p', 'common/src/test/probe-ts/tsconfig.node-types.json', '--noEmit'],
-  ['-p', 'common/src/test/probe-ts/tsconfig.community.json', '--noEmit'],
+  { configPath: 'common/src/test/probe-ts/tsconfig.json', noEmit: true },
+  { configPath: 'common/src/test/probe-ts/tsconfig.node-types.json', noEmit: true },
+  { configPath: 'common/src/test/probe-ts/tsconfig.community.json', noEmit: true },
 ];
 
 const PROBE_SCRIPTS = [
@@ -66,12 +66,92 @@ const PROBE_SCRIPTS = [
   'test:probe-mixin-hooks',
 ];
 
+async function runWorker() {
+  const { default: ts } = await import('typescript');
+  const { tasks, rootDir } = workerData;
+  const nodeModulesSegment = `${path.sep}node_modules${path.sep}`;
+  const libSourceCache = new Map();
+  const formatHost = {
+    getCurrentDirectory: () => rootDir,
+    getCanonicalFileName: (f) => (ts.sys.useCaseSensitiveFileNames ? f : f.toLowerCase()),
+    getNewLine: () => '\n',
+  };
+
+  const failures = [];
+
+  for (const task of tasks) {
+    const absConfigPath = path.resolve(rootDir, task.configPath);
+    const configResult = ts.readConfigFile(absConfigPath, ts.sys.readFile);
+    if (configResult.error) {
+      failures.push({
+        label: task.label,
+        output: ts.formatDiagnostics([configResult.error], formatHost),
+      });
+      continue;
+    }
+
+    const parsed = ts.parseJsonConfigFileContent(
+      configResult.config,
+      ts.sys,
+      path.dirname(absConfigPath),
+      task.noEmit ? { noEmit: true } : undefined,
+      absConfigPath,
+    );
+
+    if (parsed.errors.length > 0) {
+      failures.push({
+        label: task.label,
+        output: ts.formatDiagnostics(parsed.errors, formatHost),
+      });
+      continue;
+    }
+
+    const options = { ...parsed.options, noEmit: true };
+    const baseHost = ts.createCompilerHost(options, /* setParentNodes */ true);
+    const origGetSourceFile = baseHost.getSourceFile.bind(baseHost);
+
+    baseHost.getSourceFile = (fileName, languageVersionOrOptions, onError, shouldCreateNewSourceFile) => {
+      const normalized = path.resolve(fileName);
+      if (!shouldCreateNewSourceFile && normalized.includes(nodeModulesSegment)) {
+        const langKey = typeof languageVersionOrOptions === 'object' && languageVersionOrOptions !== null
+          ? `${languageVersionOrOptions.languageVersion}:${languageVersionOrOptions.impliedNodeFormat ?? ''}:${languageVersionOrOptions.setExternalModuleIndicator ? 1 : 0}`
+          : String(languageVersionOrOptions);
+        const cacheKey = `${normalized}|${langKey}`;
+        let cached = libSourceCache.get(cacheKey);
+        if (!cached) {
+          cached = origGetSourceFile(fileName, languageVersionOrOptions, onError, false);
+          if (cached) {
+            libSourceCache.set(cacheKey, cached);
+          }
+        }
+        return cached;
+      }
+      return origGetSourceFile(fileName, languageVersionOrOptions, onError, shouldCreateNewSourceFile);
+    };
+
+    const program = ts.createProgram(parsed.fileNames, options, baseHost);
+    const diagnostics = ts.getPreEmitDiagnostics(program);
+    if (diagnostics.length > 0) {
+      failures.push({
+        label: task.label,
+        output: ts.formatDiagnostics(diagnostics, formatHost),
+      });
+    }
+  }
+
+  parentPort.postMessage({ failures });
+}
+
 function collectTasks() {
-  const tasks = TOP_LEVEL_TSCONFIGS.map((args) => ({
-    label: `tsc ${args.join(' ')}`,
-    cmd: process.execPath,
-    args: [TSC_BIN, ...args],
+  const pkg = JSON.parse(readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+  const scripts = pkg.scripts ?? {};
+
+  const tscTasks = TOP_LEVEL_TSCONFIGS.map((entry) => ({
+    label: `tsc -p ${entry.configPath}${entry.noEmit ? ' --noEmit' : ''}`,
+    configPath: entry.configPath,
+    noEmit: entry.noEmit,
   }));
+  const nodeTasks = [];
 
   for (const scriptName of PROBE_SCRIPTS) {
     const raw = scripts[scriptName];
@@ -84,15 +164,18 @@ function collectTasks() {
       const head = tokens[0];
       const rest = tokens.slice(1);
       if (head === 'tsc') {
-        tasks.push({
+        const pIndex = rest.indexOf('-p');
+        if (pIndex === -1 || !rest[pIndex + 1]) {
+          throw new Error(`Unsupported tsc args in "${scriptName}": ${part}`);
+        }
+        tscTasks.push({
           label: `${scriptName}: ${part}`,
-          cmd: process.execPath,
-          args: [TSC_BIN, ...rest],
+          configPath: rest[pIndex + 1],
+          noEmit: rest.includes('--noEmit'),
         });
       } else if (head === 'node') {
-        tasks.push({
+        nodeTasks.push({
           label: `${scriptName}: ${part}`,
-          cmd: process.execPath,
           args: rest,
         });
       } else {
@@ -100,12 +183,12 @@ function collectTasks() {
       }
     }
   }
-  return tasks;
+  return { tscTasks, nodeTasks };
 }
 
-function runTask(task) {
+function runNodeTask(task) {
   return new Promise((resolve) => {
-    const child = spawn(task.cmd, task.args, {
+    const child = spawn(process.execPath, task.args, {
       cwd: ROOT_DIR,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -114,55 +197,86 @@ function runTask(task) {
     child.stdout.on('data', (chunk) => { stdout += chunk; });
     child.stderr.on('data', (chunk) => { stderr += chunk; });
     child.on('error', (err) => {
-      resolve({ task, code: 1, stdout, stderr: `${stderr}\n${err.message}` });
+      resolve({ label: task.label, ok: false, output: `${stdout}\n${stderr}\n${err.message}`.trim() });
     });
     child.on('close', (code) => {
-      resolve({ task, code: code ?? 1, stdout, stderr });
+      resolve({ label: task.label, ok: code === 0, output: `${stdout}\n${stderr}`.trim() });
+    });
+  });
+}
+
+function runTscWorker(tasks) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(SCRIPT_PATH, {
+      workerData: { tasks, rootDir: ROOT_DIR },
+    });
+    worker.on('message', (msg) => {
+      if (msg.fatal) {
+        reject(new Error(msg.fatal));
+      } else {
+        resolve(msg.failures);
+      }
+    });
+    worker.on('error', reject);
+    worker.on('exit', (code) => {
+      if (code !== 0) {
+        reject(new Error(`Typecheck worker exited with code ${code}`));
+      }
     });
   });
 }
 
 async function main() {
-  const tasks = collectTasks();
+  const { tscTasks, nodeTasks } = collectTasks();
+  const totalCount = tscTasks.length + nodeTasks.length;
   const envJobs = Number.parseInt(process.env.PROBE_TYPECHECK_JOBS ?? '', 10);
   const cpuCount = typeof os.availableParallelism === 'function'
     ? os.availableParallelism()
     : os.cpus().length;
-  const concurrency = Number.isInteger(envJobs) && envJobs > 0
-    ? envJobs
-    : Math.max(2, Math.min(cpuCount, 8));
+  const workerCount = Number.isInteger(envJobs) && envJobs > 0
+    ? Math.min(envJobs, tscTasks.length)
+    : Math.max(1, Math.min(cpuCount, 4, tscTasks.length));
 
   const startMs = Date.now();
-  console.log(`Running ${tasks.length} Probe typecheck tasks with concurrency=${concurrency}...`);
+  console.log(
+    `Running ${tscTasks.length} Probe tsconfigs (${workerCount} TS workers) + ${nodeTasks.length} completion checks...`,
+  );
 
-  let nextIndex = 0;
-  const failures = [];
+  const buckets = Array.from({ length: workerCount }, () => []);
+  tscTasks.forEach((task, idx) => {
+    buckets[idx % workerCount].push(task);
+  });
 
-  async function worker() {
-    while (true) {
-      const idx = nextIndex++;
-      if (idx >= tasks.length) return;
-      const result = await runTask(tasks[idx]);
-      if (result.code !== 0) {
-        failures.push(result);
-        console.error(`\n[FAIL] ${result.task.label} (exit ${result.code})`);
-        if (result.stdout.trim()) console.error(result.stdout.trim());
-        if (result.stderr.trim()) console.error(result.stderr.trim());
-      }
-    }
-  }
+  const [workerFailureLists, nodeResults] = await Promise.all([
+    Promise.all(buckets.map((bucket) => runTscWorker(bucket))),
+    Promise.all(nodeTasks.map((task) => runNodeTask(task))),
+  ]);
 
-  await Promise.all(Array.from({ length: Math.min(concurrency, tasks.length) }, () => worker()));
+  const failures = [
+    ...workerFailureLists.flat(),
+    ...nodeResults.filter((r) => !r.ok).map((r) => ({ label: r.label, output: r.output })),
+  ];
 
   const elapsedSec = ((Date.now() - startMs) / 1000).toFixed(1);
   if (failures.length > 0) {
-    console.error(`\nProbe typecheck failed: ${failures.length}/${tasks.length} tasks failed in ${elapsedSec}s.`);
+    for (const failure of failures) {
+      console.error(`\n[FAIL] ${failure.label}`);
+      if (failure.output) console.error(failure.output.trim());
+    }
+    console.error(`\nProbe typecheck failed: ${failures.length}/${totalCount} tasks failed in ${elapsedSec}s.`);
     process.exit(1);
   }
-  console.log(`All ${tasks.length} Probe typecheck tasks passed in ${elapsedSec}s.`);
+  console.log(`All ${totalCount} Probe typecheck tasks passed in ${elapsedSec}s.`);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (!isMainThread) {
+  runWorker().catch((err) => {
+    parentPort.postMessage({ fatal: err?.stack ?? String(err) });
+    process.exit(1);
+  });
+} else {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
