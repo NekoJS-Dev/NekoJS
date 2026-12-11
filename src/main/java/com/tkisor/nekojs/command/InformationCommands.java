@@ -8,11 +8,13 @@ import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 //? if >=26.4 {
 /*import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 *///?} else {
 import net.minecraft.commands.SharedSuggestionProvider;
 //?}
@@ -48,25 +50,35 @@ public final class InformationCommands {
                 .then(literal("inventory").executes(context -> inventory(context.getSource(), Inventory.INVENTORY_SIZE)))
                 .then(literal("list-tag")
                         .then(identifier("registry")
-                                .suggests((context, builder) ->
-//? if >=26.4 {
-/*                                        SuggestionContext.suggest(
-*///?} else {
-                                        SharedSuggestionProvider.suggest(
-//?}
-                                                registryAccess(context.getSource()).registries()
-                                                        .map(entry -> InformationCommandPlatform.keyId(entry.key())), builder))
+                                .suggests(suggestRegistries())
                                 .executes(context -> listTags(context.getSource(), registry(context)))
                                 .then(identifier("tag")
-                                        .suggests((context, builder) ->
-//? if >=26.4 {
-/*                                                SuggestionContext.suggest(
-*///?} else {
-                                                SharedSuggestionProvider.suggest(
-//?}
-                                                        registry(context).listTagIds().map(tag -> tag.location().toString()), builder))
+                                        .suggests(suggestTags())
                                         .executes(context -> listTag(context.getSource(), registry(context),
                                                 context.getArgument("tag", Identifier.class))))));
+    }
+
+    private static SuggestionProvider<CommandSourceStack> suggestRegistries() {
+//? if >=26.4 {
+/*        return SuggestionProviders.serverOnly((server, context, builder) ->
+                SuggestionContext.suggest(server.registryAccess().registries()
+                        .map(entry -> InformationCommandPlatform.keyId(entry.key())), builder));
+*///?} else {
+        return (context, builder) -> SharedSuggestionProvider.suggest(
+                registryAccess(context.getSource()).registries()
+                        .map(entry -> InformationCommandPlatform.keyId(entry.key())), builder);
+//?}
+    }
+
+    private static SuggestionProvider<CommandSourceStack> suggestTags() {
+//? if >=26.4 {
+/*        return SuggestionProviders.serverOnly((server, context, builder) ->
+                SuggestionContext.suggest(registry(server.registryAccess(), context).listTagIds()
+                        .map(tag -> tag.location().toString()), builder));
+*///?} else {
+        return (context, builder) -> SharedSuggestionProvider.suggest(
+                registry(context).listTagIds().map(tag -> tag.location().toString()), builder);
+//?}
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> literal(String name) {
@@ -165,9 +177,14 @@ public final class InformationCommands {
     }
 
     private static HolderLookup.RegistryLookup<Object> registry(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        return registry(registryAccess(context.getSource()), context);
+    }
+
+    private static HolderLookup.RegistryLookup<Object> registry(
+            net.minecraft.core.RegistryAccess registries, CommandContext<?> context) throws CommandSyntaxException {
         Identifier id = context.getArgument("registry", Identifier.class);
         ResourceKey<Registry<Object>> key = ResourceKey.createRegistryKey(id);
-        return registryAccess(context.getSource()).lookup(key)
+        return registries.lookup(key)
                 .orElseThrow(() -> failure("nekojs.command.info.unknown_registry", id.toString()));
     }
 

@@ -14,7 +14,7 @@ public final class MixinWorkspace {
         if (!platform.isMixinJsEnabled()) return;
         try {
             boolean restart = MixinPreparation.prepare(platform.getGameDir(), MixinCarriers.currentProfile(),
-                    platform.isDevelopment(), MixinCarriers.readAdmitted(), name -> {
+                    platform.isDevelopment(), MixinCarriers.readAdmittedForPreparation(), name -> {
                         String resource = name.replace('.', '/') + ".class";
                         try (var input = MixinWorkspace.class.getClassLoader().getResourceAsStream(resource)) {
                             if (input == null) throw new IllegalArgumentException("[NEKO-4090] Mixin target bytecode is unavailable: " + name);

@@ -1,9 +1,12 @@
 package com.tkisor.nekojs.core.mixin;
 
+import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Value;
 import graal.graalvm.polyglot.proxy.ProxyArray;
 import graal.graalvm.polyglot.proxy.ProxyExecutable;
 import graal.graalvm.polyglot.proxy.ProxyObject;
+import java.lang.reflect.Array;
+import java.util.List;
 import java.util.Set;
 
 /** Callback-scoped control. Expired views release every native reference. */
@@ -17,6 +20,7 @@ final class MixinInvocation implements ProxyObject {
     private Object callTarget;
     private Object[] args;
     private Object value;
+    private Value bigIntCtor;
     private boolean live = true;
     private boolean valid;
     private boolean changed;
@@ -29,19 +33,81 @@ final class MixinInvocation implements ProxyObject {
     private boolean isValueModify() { return "MODIFY_ARG".equals(hook.kind()) || "MODIFY_CONSTANT".equals(hook.kind()); }
     private boolean isRedirect() { return "REDIRECT".equals(hook.kind()); }
     private Set<String> keys() { return isValueModify() ? VALUE_KEYS : (isRedirect() ? REDIRECT_KEYS : INJECT_KEYS); }
-    private ProxyArray argsProxy() {
+    private ProxyArray argsProxy(List<String> argDescriptors) {
         return new ProxyArray() {
-            public Object get(long index) { checkLive(); return args[Math.toIntExact(index)]; }
+            public Object get(long index) {
+                checkLive();
+                int idx = Math.toIntExact(index);
+                Object raw = args[idx];
+                return idx < argDescriptors.size() ? exposeRead(raw, argDescriptors.get(idx)) : raw;
+            }
             public void set(long index, Value value) { throw reject("Arguments are read-only"); }
             public long getSize() { checkLive(); return args.length; }
         };
+    }
+    private Object exposeRead(Object raw, String descriptor) {
+        if (raw == null || descriptor == null || descriptor.isEmpty()) return raw;
+        if ("J".equals(descriptor)) {
+            return raw instanceof Number number ? toGuestBigInt(number.longValue()) : raw;
+        }
+        if ("[J".equals(descriptor) && raw instanceof long[] longs) {
+            return new ProxyArray() {
+                @Override public Object get(long index) {
+                    checkLive();
+                    return toGuestBigInt(longs[Math.toIntExact(index)]);
+                }
+                @Override public void set(long index, Value value) {
+                    throw reject("Array view is read-only");
+                }
+                @Override public long getSize() {
+                    checkLive();
+                    return longs.length;
+                }
+            };
+        }
+        if (descriptor.startsWith("[[") && containsLongLeaf(descriptor) && raw instanceof Object[] nested) {
+            String elementDescriptor = descriptor.substring(1);
+            return new ProxyArray() {
+                @Override public Object get(long index) {
+                    checkLive();
+                    return exposeRead(nested[Math.toIntExact(index)], elementDescriptor);
+                }
+                @Override public void set(long index, Value value) {
+                    throw reject("Array view is read-only");
+                }
+                @Override public long getSize() {
+                    checkLive();
+                    return nested.length;
+                }
+            };
+        }
+        return raw;
+    }
+    private static boolean containsLongLeaf(String descriptor) {
+        int i = 0;
+        while (i < descriptor.length() && descriptor.charAt(i) == '[') i++;
+        return i < descriptor.length() && descriptor.charAt(i) == 'J';
+    }
+    private Object toGuestBigInt(long v) {
+        Context context;
+        try {
+            context = Context.getCurrent();
+        } catch (IllegalStateException noContext) {
+            return v;
+        }
+        Value ctor = bigIntCtor;
+        if (ctor == null || ctor.getContext() != context) {
+            ctor = context.eval("js", "BigInt");
+            bigIntCtor = ctor;
+        }
+        return ctor.execute(Long.toString(v));
     }
     @Override public Object getMember(String key) {
         checkLive();
         if (isValueModify()) {
             return switch (key) {
                 case "self" -> self;
-                case "value" -> value;
+                case "value" -> exposeRead(value, hook.targetArgumentDescriptor());
                 default -> null;
             };
         }
@@ -49,8 +115,8 @@ final class MixinInvocation implements ProxyObject {
             return switch (key) {
                 case "self" -> self;
                 case "target" -> callTarget;
-                case "args" -> argsProxy();
-                case "returnValue" -> value;
+                case "args" -> argsProxy(hook.parsedInvokeTarget().descriptor().arguments());
+                case "returnValue" -> exposeRead(value, hook.parsedInvokeTarget().descriptor().result());
                 case "cancel" -> (ProxyExecutable) values -> {
                     checkLive();
                     String invokeResult = hook.parsedInvokeTarget().descriptor().result();
@@ -65,8 +131,8 @@ final class MixinInvocation implements ProxyObject {
         }
         return switch (key) {
             case "self" -> self;
-            case "args" -> argsProxy();
-            case "returnValue" -> value;
+            case "args" -> argsProxy(MixinPlan.Descriptor.parse(hook.descriptor()).arguments());
+            case "returnValue" -> exposeRead(value, MixinPlan.Descriptor.parse(hook.descriptor()).result());
             case "cancel" -> (ProxyExecutable) values -> {
                 checkLive();
                 String result = MixinPlan.Descriptor.parse(hook.descriptor()).result();
@@ -111,19 +177,46 @@ final class MixinInvocation implements ProxyObject {
     MixinNativeBridge.Decision finish() {
         return valid && !poisoned && changed ? new MixinNativeBridge.Decision(true, value) : MixinNativeBridge.Decision.PASS;
     }
-    void expire() { live = false; self = null; callTarget = null; args = null; value = null; }
+    void expire() { live = false; self = null; callTarget = null; args = null; value = null; bigIntCtor = null; }
     private void checkLive() { if (!live) throw invalid("Mixin event has expired"); }
     private IllegalArgumentException reject(String message) { poisoned = true; return invalid(message); }
     private static IllegalArgumentException invalid(String message) { return new IllegalArgumentException("[NEKO-4092] " + message); }
     static Object convert(Value input, String descriptor, ClassLoader loader) {
         char kind = descriptor.charAt(0);
-        if (kind == 'L' || kind == '[') {
+        if (kind == '[') {
+            if (input.isNull()) return null;
+            Class<?> target;
+            try {
+                target = Class.forName(descriptor.replace('/', '.'), false, loader);
+            } catch (ClassNotFoundException failure) {
+                throw invalid("Return class is unavailable");
+            }
+            if (input.isHostObject()) {
+                Object host = input.asHostObject();
+                if (target.isInstance(host)) return host;
+            }
+            if (!input.hasArrayElements()) {
+                throw invalid("Array value requires an assignable array or null");
+            }
+            long rawSize = input.getArraySize();
+            if (rawSize < 0 || rawSize > Integer.MAX_VALUE) {
+                throw invalid("Array length is out of range");
+            }
+            int length = (int) rawSize;
+            String elementDescriptor = descriptor.substring(1);
+            Object array = Array.newInstance(target.getComponentType(), length);
+            for (int i = 0; i < length; i++) {
+                Array.set(array, i, convert(input.getArrayElement(i), elementDescriptor, loader));
+            }
+            return array;
+        }
+        if (kind == 'L') {
             if (input.isNull()) return null;
             if (descriptor.equals("Ljava/lang/String;") && input.isString()) return input.asString();
             if (!input.isHostObject()) throw invalid("Reference returns require an assignable host value or null");
             Object host = input.asHostObject();
             try {
-                String name = kind == '[' ? descriptor.replace('/', '.') : descriptor.substring(1, descriptor.length() - 1).replace('/', '.');
+                String name = descriptor.substring(1, descriptor.length() - 1).replace('/', '.');
                 if (!Class.forName(name, false, loader).isInstance(host)) throw invalid("Reference return is not assignable");
                 return host;
             } catch (ClassNotFoundException failure) { throw invalid("Return class is unavailable"); }

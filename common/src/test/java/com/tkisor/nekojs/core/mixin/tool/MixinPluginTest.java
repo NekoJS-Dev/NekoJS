@@ -64,7 +64,7 @@ class MixinPluginTest {
         MixinCarrierWriter.write(output, plan, Map.of(), true);
         try (var jar = new JarFile(output.toFile())) {
             assertEquals(3, MixinPlan.ABI);
-            assertEquals("4", jar.getManifest().getMainAttributes().getValue("NekoJS-Mixin-Format"));
+            assertEquals("5", jar.getManifest().getMainAttributes().getValue("NekoJS-Mixin-Format"));
             assertEquals(plan.hash(), jar.getManifest().getMainAttributes().getValue("NekoJS-Mixin-Managed"));
             assertNull(jar.getManifest().getMainAttributes().getValue("FMLModType"));
             assertNotNull(jar.getEntry("nekojs/generated/mixins/p" + plan.hash() + "/BootstrapPlugin.class"));

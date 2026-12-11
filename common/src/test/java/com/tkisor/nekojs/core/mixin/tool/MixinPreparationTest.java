@@ -7,7 +7,10 @@ import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassWriter;
 import java.nio.file.*;
 import java.util.*;
+import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
 import com.google.gson.JsonParser;
 import java.nio.charset.StandardCharsets;
 import static org.junit.jupiter.api.Assertions.*;
@@ -220,8 +223,126 @@ class MixinPreparationTest {
         assertTrue(plan.hooks().get(1).invokeStatic());
         assertEquals(750, plan.hooks().get(2).priority());
         try (var jar = new JarFile(cache().toFile())) {
-            assertEquals("4", jar.getManifest().getMainAttributes().getValue("NekoJS-Mixin-Format"));
+            assertEquals("5", jar.getManifest().getMainAttributes().getValue("NekoJS-Mixin-Format"));
         }
+    }
+
+    @Test void legacyFormat2Through4ManagedArchivesUpgradeAndRetireCleanly() throws Exception {
+        for (var profile : List.of(
+                PROFILE,
+                new MixinPlan.Profile("26.1.2", "fabric", "0.19.3", "runtime", "client"))) {
+            for (String format : List.of("2", "3", "4")) {
+                int legacyAbi = switch (format) {
+                    case "2" -> 1;
+                    case "3" -> 2;
+                    default -> 3;
+                };
+                Path isolated = Files.createTempDirectory(game, "legacy-f" + format + "-" + profile.loader() + "-");
+                String legacyHash = format.repeat(64);
+                Path legacyJar = writeLegacyManagedJar(isolated, profile, legacyHash, format, legacyAbi);
+                MixinLibrarySelection.select(isolated, legacyHash);
+
+                // With declarations present, preparation upgrades the legacy archive to Format 5 / ABI 3.
+                Path decl = isolated.resolve("nekojs/mixins/demo.mixin.js");
+                Files.createDirectories(decl.getParent());
+                Files.writeString(decl, SOURCE);
+                assertTrue(MixinPreparation.prepare(isolated, profile, true, List.of(), name -> target()));
+                String upgradedHash = MixinLibrarySelection.selected(isolated);
+                assertNotNull(upgradedHash);
+                assertNotEquals(legacyHash, upgradedHash);
+                assertTrue(Files.exists(legacyJar));
+                try (var upgraded = new JarFile(MixinPreparation.cache(isolated, upgradedHash).toFile())) {
+                    assertEquals("5",
+                            upgraded.getManifest().getMainAttributes().getValue("NekoJS-Mixin-Format"));
+                }
+
+                // With declarations removed, preparation retires a selected legacy archive cleanly.
+                Files.delete(decl);
+                MixinLibrarySelection.select(isolated, legacyHash);
+                assertFalse(MixinPreparation.prepare(isolated, profile, true, List.of(), name -> target()));
+                assertNull(MixinLibrarySelection.selected(isolated));
+                assertTrue(Files.exists(legacyJar));
+            }
+        }
+
+        // Unknown/unsupported formats are still rejected as unowned.
+        Path unknownRoot = Files.createTempDirectory(game, "legacy-unknown-");
+        String unknownHash = "9".repeat(64);
+        writeLegacyManagedJar(unknownRoot, PROFILE, unknownHash, "1", 1);
+        MixinLibrarySelection.select(unknownRoot, unknownHash);
+        assertThrows(IllegalArgumentException.class,
+                () -> MixinPreparation.prepare(unknownRoot, PROFILE, true, List.of(), name -> target()));
+    }
+
+    @Test void publishArchiveNeverOverwritesExistingUnownedOrConflictingTarget() throws Exception {
+        source(SOURCE);
+        var compiled = MixinCompiler.compile(game.resolve("nekojs/mixins"), PROFILE, name -> target());
+        Path output = MixinPreparation.cache(game, compiled.plan().hash());
+        Files.createDirectories(output.getParent());
+
+        // Pre-existing unowned file at target must not be overwritten.
+        Files.writeString(output, "unowned content");
+        Path staging = output.getParent().resolve("staging-unowned.pending");
+        MixinCarrierWriter.write(staging, compiled.plan(), compiled.sources(), true);
+        try {
+            assertThrows(IllegalArgumentException.class,
+                    () -> MixinPreparation.publishArchive(staging, output, compiled.plan()));
+            assertEquals("unowned content", Files.readString(output));
+        } finally {
+            Files.deleteIfExists(staging);
+        }
+
+        // Concurrent winner with identical valid owned archive is accepted without overwriting.
+        Files.delete(output);
+        MixinCarrierWriter.write(output, compiled.plan(), compiled.sources(), true);
+        byte[] winnerBytes = Files.readAllBytes(output);
+        Path staging2 = output.getParent().resolve("staging-winner.pending");
+        MixinCarrierWriter.write(staging2, compiled.plan(), compiled.sources(), true);
+        try {
+            assertDoesNotThrow(() -> MixinPreparation.publishArchive(staging2, output, compiled.plan()));
+            assertArrayEquals(winnerBytes, Files.readAllBytes(output));
+        } finally {
+            Files.deleteIfExists(staging2);
+        }
+    }
+
+    private static Path writeLegacyManagedJar(Path gameDir, MixinPlan.Profile profile, String hash,
+                                              String format, int abi) throws Exception {
+        Path jarPath = MixinPreparation.cache(gameDir, hash);
+        Files.createDirectories(jarPath.getParent());
+        String owner = "nekojs_mixins_" + hash.substring(0, 16);
+        var manifest = new Manifest();
+        var attrs = manifest.getMainAttributes();
+        attrs.putValue("Manifest-Version", "1.0");
+        attrs.putValue("NekoJS-Mixin-Format", format);
+        attrs.putValue("NekoJS-Mixin-Owner", owner);
+        attrs.putValue("NekoJS-Mixin-Managed", hash);
+        if (MixinCarrierWriter.gameLibrary(profile)) {
+            attrs.putValue("FMLModType", "GAMELIBRARY");
+        }
+        String planJson = """
+                {
+                  "abi": %d,
+                  "profile": {"minecraft": "%s", "loader": "%s", "loaderVersion": "%s", "namespace": "%s", "side": "%s"},
+                  "hash": "%s",
+                  "hooks": []
+                }
+                """.formatted(abi, profile.minecraft(), profile.loader(), profile.loaderVersion(),
+                profile.namespace(), profile.side(), hash);
+        try (var out = new JarOutputStream(Files.newOutputStream(jarPath), manifest)) {
+            out.putNextEntry(new JarEntry("META-INF/nekojs/mixin-plan.json"));
+            out.write(planJson.getBytes(StandardCharsets.UTF_8));
+            out.closeEntry();
+            if (!MixinCarrierWriter.gameLibrary(profile)) {
+                String fabricJson = """
+                        {"schemaVersion": 1, "id": "%s", "version": "1.0.0", "environment": "%s"}
+                        """.formatted(owner, profile.side());
+                out.putNextEntry(new JarEntry("fabric.mod.json"));
+                out.write(fabricJson.getBytes(StandardCharsets.UTF_8));
+                out.closeEntry();
+            }
+        }
+        return jarPath;
     }
 
     private boolean prepare(List<MixinPlan> admitted) throws Exception {

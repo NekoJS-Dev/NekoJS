@@ -46,8 +46,14 @@ public record MixinPlan(int abi, Profile profile, String hash, List<Hook> hooks)
                 if (staticMethod || !"V".equals(parsed.result())) {
                     throw invalid("Constructor hook must be non-static void: " + id);
                 }
-                if ("HEAD".equals(at)) {
-                    throw invalid("Constructor hooks do not support HEAD; use TAIL, RETURN, INVOKE, or FIELD: " + id);
+                if (cancellable) {
+                    throw invalid("Constructor hooks cannot be cancellable: " + id);
+                }
+                if ("MODIFY_CONSTANT".equals(kind)) {
+                    throw invalid("Constructor hooks do not support MODIFY_CONSTANT: " + id);
+                }
+                if ("HEAD".equals(at) || "INVOKE".equals(at) || "FIELD".equals(at)) {
+                    throw invalid("Constructor hooks only support TAIL or RETURN: " + id);
                 }
             }
             if (!"REDIRECT".equals(kind) && (invokeStatic || invokeInterface)) {
@@ -207,10 +213,44 @@ public record MixinPlan(int abi, Profile profile, String hash, List<Hook> hooks)
         if (abi != ABI || profile == null || hash == null || !hash.matches("[0-9a-f]{64}")) throw invalid("Invalid carrier ABI or hash");
         hooks = List.copyOf(hooks);
         Set<String> ids = new HashSet<>();
+        List<Hook> replacementHooks = new ArrayList<>();
         for (Hook hook : hooks) {
             if (hook == null || !ids.add(hook.id())) throw invalid("Duplicate or null hook ID");
             if (profile.side().equals("server") && hook.scriptType().equals("CLIENT")) throw invalid("Client hook in a dedicated-server carrier");
+            if ("REDIRECT".equals(hook.kind()) || "MODIFY_CONSTANT".equals(hook.kind())) {
+                for (Hook existing : replacementHooks) {
+                    if (overlapsReplacement(existing, hook)) {
+                        throw invalid("Overlapping " + hook.kind() + " replacement site in "
+                                + hook.target() + "." + hook.selector() + ": "
+                                + existing.id() + " conflicts with " + hook.id());
+                    }
+                }
+                replacementHooks.add(hook);
+            }
         }
+    }
+
+    static boolean overlapsReplacement(Hook first, Hook second) {
+        if ((!"REDIRECT".equals(first.kind()) && !"MODIFY_CONSTANT".equals(first.kind()))
+                || !first.kind().equals(second.kind())
+                || !first.target().equals(second.target())
+                || !first.selector().equals(second.selector())) {
+            return false;
+        }
+        if (first.ordinal() >= 0 && second.ordinal() >= 0 && first.ordinal() != second.ordinal()) {
+            return false;
+        }
+        if ("REDIRECT".equals(first.kind())) {
+            return first.invokeTarget().equals(second.invokeTarget());
+        }
+        if (!first.constantType().equals(second.constantType())) {
+            return false;
+        }
+        Object left = first.parsedConstantValue();
+        Object right = second.parsedConstantValue();
+        if (left instanceof Float l && right instanceof Float r) return Float.compare(l, r) == 0;
+        if (left instanceof Double l && right instanceof Double r) return Double.compare(l, r) == 0;
+        return left.equals(right);
     }
     public static IllegalArgumentException invalid(String message) {
         return new IllegalArgumentException("[NEKO-4090] " + message);

@@ -1,8 +1,19 @@
 package com.tkisor.nekojs.command;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.StringArgumentType;
+//? if >=26.4 {
+/*import static net.minecraft.commands.arguments.StringArgument.getString;
+import static net.minecraft.commands.arguments.StringArgument.greedyString;
+import static net.minecraft.commands.arguments.StringArgument.word;
+*///?} else {
+import static com.mojang.brigadier.arguments.StringArgumentType.getString;
+import static com.mojang.brigadier.arguments.StringArgumentType.greedyString;
+import static com.mojang.brigadier.arguments.StringArgumentType.word;
+//?}
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.mojang.brigadier.tree.CommandNode;
@@ -37,7 +48,8 @@ import com.tkisor.nekojs.stage.StageCommandsHelper;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 //? if >=26.4 {
-/*import net.minecraft.server.permissions.PermissionCheck;
+/*import net.minecraft.commands.suggestions.SuggestionProviders;
+import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.server.permissions.PermissionProviderCheck;
 import net.minecraft.server.permissions.Permissions;
 *///?}
@@ -199,11 +211,11 @@ public final class NekoJSCommandSupport {
                     return 1;
                 })
                 .then(Commands.literal("enable")
-                        .then(Commands.argument("id", StringArgumentType.greedyString())
-                                .executes(context -> togglePack(context.getSource(), StringArgumentType.getString(context, "id"), true))))
+                        .then(Commands.argument("id", greedyString())
+                                .executes(context -> togglePack(context.getSource(), getString(context, "id"), true))))
                 .then(Commands.literal("disable")
-                        .then(Commands.argument("id", StringArgumentType.greedyString())
-                                .executes(context -> togglePack(context.getSource(), StringArgumentType.getString(context, "id"), false))));
+                        .then(Commands.argument("id", greedyString())
+                                .executes(context -> togglePack(context.getSource(), getString(context, "id"), false))));
         var status = Commands.literal("status");
         var plan = Commands.literal("plan");
         for (ScriptType type : ScriptType.all()) {
@@ -215,21 +227,21 @@ public final class NekoJSCommandSupport {
         var reload = Commands.literal("reload");
         var create = Commands.literal("create");
         for (ScriptType type : ScriptType.all()) {
-            create.then(Commands.literal(type.name).then(Commands.argument("id", StringArgumentType.greedyString())
+            create.then(Commands.literal(type.name).then(Commands.argument("id", greedyString())
                     .executes(context -> reportPackTool(context.getSource(), rootProvider.get(), "create",
-                            StringArgumentType.getString(context, "id"), type, null, null))));
+                            getString(context, "id"), type, null, null))));
             if (type == ScriptType.STARTUP) {
                 continue;
             }
-            reload.then(Commands.literal(type.name).then(Commands.argument("id", StringArgumentType.greedyString())
+            reload.then(Commands.literal(type.name).then(Commands.argument("id", greedyString())
                     .executes(context -> reloadPackCommand(context.getSource(), rootProvider.get(), type,
-                            StringArgumentType.getString(context, "id"), clientExecutor))));
+                            getString(context, "id"), clientExecutor))));
         }
         packs.then(reload).then(create);
         for (String action : List.of("validate", "archive")) {
-            packs.then(Commands.literal(action).then(Commands.argument("id", StringArgumentType.greedyString())
+            packs.then(Commands.literal(action).then(Commands.argument("id", greedyString())
                     .executes(context -> reportPackTool(context.getSource(), rootProvider.get(), action,
-                            StringArgumentType.getString(context, "id"), null, null, null))));
+                            getString(context, "id"), null, null, null))));
         }
         var jar = Commands.literal("jar");
         for (String loader : List.of("neoforge", "fabric")) {
@@ -238,9 +250,9 @@ public final class NekoJSCommandSupport {
                     ? List.of("1.21.1", "26.1.2", "26.2", "26.3", "26.4")
                     : List.of("26.1.2", "26.2", "26.3", "26.4");
             for (String minecraft : versions) {
-                target.then(Commands.literal(minecraft).then(Commands.argument("id", StringArgumentType.greedyString())
+                target.then(Commands.literal(minecraft).then(Commands.argument("id", greedyString())
                         .executes(context -> reportPackTool(context.getSource(), rootProvider.get(), "jar",
-                                StringArgumentType.getString(context, "id"), null, loader, minecraft))));
+                                getString(context, "id"), null, loader, minecraft))));
             }
             jar.then(target);
         }
@@ -423,10 +435,24 @@ public final class NekoJSCommandSupport {
         reload.then(Commands.literal(type.name)
                 .executes(context -> reloadType(context.getSource(), type, rootProvider.get(),
                         clientExecutor, postServerReload))
-                .then(Commands.argument("file", StringArgumentType.greedyString())
-                        .suggests((context, builder) -> suggestReloadFiles(type, builder))
+                .then(Commands.argument("file", greedyString())
+                        .suggests(serverSuggestions((context, builder) -> suggestReloadFiles(type, builder)))
                         .executes(context -> reloadFile(context.getSource(), type,
-                                StringArgumentType.getString(context, "file"), rootProvider.get(), clientExecutor))));
+                                getString(context, "file"), rootProvider.get(), clientExecutor))));
+    }
+
+    @FunctionalInterface
+    private interface SuggestionGenerator {
+        CompletableFuture<Suggestions> getSuggestions(CommandContext<?> context, SuggestionsBuilder builder)
+                throws CommandSyntaxException;
+    }
+
+    private static SuggestionProvider<CommandSourceStack> serverSuggestions(SuggestionGenerator generator) {
+//? if >=26.4 {
+/*        return SuggestionProviders.serverOnly((server, context, builder) -> generator.getSuggestions(context, builder));
+*///?} else {
+        return generator::getSuggestions;
+//?}
     }
 
     private static CompletableFuture<Suggestions> suggestReloadFiles(ScriptType type, SuggestionsBuilder builder) {
@@ -724,19 +750,19 @@ public final class NekoJSCommandSupport {
                 .executes(context -> enableProbe(context.getSource())));
         probe.then(Commands.literal("disable")
                 .executes(context -> disableProbe(context.getSource())));
-        probe.then(Commands.argument("language", StringArgumentType.word())
-                .suggests((context, builder) -> suggestProbeLanguages(builder))
+        probe.then(Commands.argument("language", word())
+                .suggests(serverSuggestions((context, builder) -> suggestProbeLanguages(builder)))
                 .executes(context -> {
-                    String language = StringArgumentType.getString(context, "language");
+                    String language = getString(context, "language");
                     return runSelectedProbe(context.getSource(), rootProvider,
                             backends -> ProbeCoordinator.select(backends, language, null));
                 })
-                .then(Commands.argument("name", StringArgumentType.word())
-                        .suggests((context, builder) -> suggestProbeBackendNames(
-                                StringArgumentType.getString(context, "language"), builder))
+                .then(Commands.argument("name", word())
+                        .suggests(serverSuggestions((context, builder) -> suggestProbeBackendNames(
+                                getString(context, "language"), builder)))
                         .executes(context -> {
-                            String language = StringArgumentType.getString(context, "language");
-                            String name = StringArgumentType.getString(context, "name");
+                            String language = getString(context, "language");
+                            String name = getString(context, "name");
                             return runSelectedProbe(context.getSource(), rootProvider,
                                     backends -> ProbeCoordinator.select(backends, language, name));
                         })));

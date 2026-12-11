@@ -1,8 +1,16 @@
 package com.tkisor.nekojs.bindings.event;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.arguments.ArgumentType;
+//? if >=26.4 {
+/*import static net.minecraft.commands.arguments.StringArgument.getString;
+import static net.minecraft.commands.arguments.StringArgument.greedyString;
+*///?} else {
+import static com.mojang.brigadier.arguments.StringArgumentType.getString;
+import static com.mojang.brigadier.arguments.StringArgumentType.greedyString;
+//?}
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
 import com.tkisor.nekojs.api.event.StableCommandContext;
 import com.tkisor.nekojs.api.event.StableCommandRegistrar;
 import net.minecraft.commands.CommandSourceStack;
@@ -92,12 +100,22 @@ public final class StableCommandBridge {
                     .requires(source -> slot.isActive() && hasPermission(source, slot.permissionLevel()))
 //?}
                     .executes(ctx -> slot.execute(new SourceStackContext(ctx.getSource(), "")))
-                    .then(Commands.argument("args", StringArgumentType.greedyString())
+                    .then(Commands.argument("args", greedyString())
                             .executes(ctx -> slot.execute(new SourceStackContext(
                                     ctx.getSource(),
-                                    StringArgumentType.getString(ctx, "args")))));
+                                    getString(ctx, "args")))));
             dispatcher.register(root);
         };
+    }
+
+    /// Returns a greedy-string argument compatible with the current Minecraft version's command API.
+    public static ArgumentType<String> greedyStringArgument() {
+        return greedyString();
+    }
+
+    /// Reads a string argument value from the given Brigadier command context.
+    public static String getStringArgument(CommandContext<?> context, String name) {
+        return getString(context, name);
     }
 
     /// Acquires or updates the dynamic server [Slot] for `(dispatcher, name)`.

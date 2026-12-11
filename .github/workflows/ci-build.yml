@@ -291,6 +291,9 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
+      - name: Warm up Gradle plugins
+        run: ./gradlew help --console=plain
+
       - name: Verify source overrides for every active node
         run: |
           python3 -m unittest discover -s tools -p test_active_node_sources.py

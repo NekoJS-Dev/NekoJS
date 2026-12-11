@@ -1,12 +1,27 @@
 package com.tkisor.nekojs.stage;
 
-import com.mojang.brigadier.arguments.BoolArgumentType;
-import com.mojang.brigadier.arguments.LongArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
+//? if >=26.4 {
+/*import static net.minecraft.commands.arguments.BooleanArgument.bool;
+import static net.minecraft.commands.arguments.BooleanArgument.getBool;
+import static net.minecraft.commands.arguments.LongArgument.getLong;
+import static net.minecraft.commands.arguments.LongArgument.longArg;
+import static net.minecraft.commands.arguments.StringArgument.getString;
+import static net.minecraft.commands.arguments.StringArgument.greedyString;
+import static net.minecraft.commands.arguments.StringArgument.string;
+*///?} else {
+import static com.mojang.brigadier.arguments.BoolArgumentType.bool;
+import static com.mojang.brigadier.arguments.BoolArgumentType.getBool;
+import static com.mojang.brigadier.arguments.LongArgumentType.getLong;
+import static com.mojang.brigadier.arguments.LongArgumentType.longArg;
+import static com.mojang.brigadier.arguments.StringArgumentType.getString;
+import static com.mojang.brigadier.arguments.StringArgumentType.greedyString;
+import static com.mojang.brigadier.arguments.StringArgumentType.string;
+//?}
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.tkisor.nekojs.api.data.NekoId;
@@ -32,6 +47,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 //? if >=26.4 {
 /*import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 *///?} else {
 import net.minecraft.commands.SharedSuggestionProvider;
 //?}
@@ -57,6 +73,20 @@ import net.minecraft.commands.arguments.selector.EntitySelector;
  */
 public final class StageCommandsHelper {
 
+    private static final SuggestionProvider<CommandSourceStack> KNOWN_STAGES_SUGGESTIONS =
+//? if >=26.4 {
+/*            SuggestionProviders.serverOnly((server, context, builder) -> suggestKnownStages(builder));
+*///?} else {
+            (context, builder) -> suggestKnownStages(builder);
+//?}
+
+    private static final SuggestionProvider<CommandSourceStack> RULE_IDS_SUGGESTIONS =
+//? if >=26.4 {
+/*            SuggestionProviders.serverOnly((server, context, builder) -> suggestRuleIds(builder));
+*///?} else {
+            (context, builder) -> suggestRuleIds(builder);
+//?}
+
     private StageCommandsHelper() {
     }
 
@@ -76,40 +106,40 @@ public final class StageCommandsHelper {
     private static LiteralArgumentBuilder<CommandSourceStack> buildAddNode() {
         return literal("add")
                 .then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", StringArgumentType.string())
-                                .suggests(StageCommandsHelper::suggestKnownStages)
+                        .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
+                                .suggests(KNOWN_STAGES_SUGGESTIONS)
                                 .executes(ctx -> executePlayerAdd(
                                         ctx.getSource(),
                                         EntityArgument.getPlayers(ctx, "targets"),
-                                        StringArgumentType.getString(ctx, "stage"),
+                                        getString(ctx, "stage"),
                                         false
                                 ))
-                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", BoolArgumentType.bool())
+                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", bool())
                                         .executes(ctx -> executePlayerAdd(
                                                 ctx.getSource(),
                                                 EntityArgument.getPlayers(ctx, "targets"),
-                                                StringArgumentType.getString(ctx, "stage"),
-                                                BoolArgumentType.getBool(ctx, "silent")
+                                                getString(ctx, "stage"),
+                                                getBool(ctx, "silent")
                                         )))));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildRemoveNode() {
         return literal("remove")
                 .then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", StringArgumentType.string())
-                                .suggests(StageCommandsHelper::suggestKnownStages)
+                        .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
+                                .suggests(KNOWN_STAGES_SUGGESTIONS)
                                 .executes(ctx -> executePlayerRemove(
                                         ctx.getSource(),
                                         EntityArgument.getPlayers(ctx, "targets"),
-                                        StringArgumentType.getString(ctx, "stage"),
+                                        getString(ctx, "stage"),
                                         false
                                 ))
-                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", BoolArgumentType.bool())
+                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", bool())
                                         .executes(ctx -> executePlayerRemove(
                                                 ctx.getSource(),
                                                 EntityArgument.getPlayers(ctx, "targets"),
-                                                StringArgumentType.getString(ctx, "stage"),
-                                                BoolArgumentType.getBool(ctx, "silent")
+                                                getString(ctx, "stage"),
+                                                getBool(ctx, "silent")
                                         )))));
     }
 
@@ -138,25 +168,25 @@ public final class StageCommandsHelper {
                 .then(buildTimerOperation("add"))
                 .then(buildTimerOperation("reset"))
                 .then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", StringArgumentType.string())
-                                .suggests(StageCommandsHelper::suggestKnownStages)
-                                .then(RequiredArgumentBuilder.<CommandSourceStack, Long>argument("ticks", LongArgumentType.longArg(1L))
+                        .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
+                                .suggests(KNOWN_STAGES_SUGGESTIONS)
+                                .then(RequiredArgumentBuilder.<CommandSourceStack, Long>argument("ticks", longArg(1L))
                                         .executes(ctx -> executePlayerTimer(
                                                 ctx.getSource(),
                                                 EntityArgument.getPlayers(ctx, "targets"),
-                                                StringArgumentType.getString(ctx, "stage"),
+                                                getString(ctx, "stage"),
                                                 "set",
-                                                LongArgumentType.getLong(ctx, "ticks"),
+                                                getLong(ctx, "ticks"),
                                                 false
                                         ))
-                                        .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", BoolArgumentType.bool())
+                                        .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", bool())
                                                 .executes(ctx -> executePlayerTimer(
                                                         ctx.getSource(),
                                                         EntityArgument.getPlayers(ctx, "targets"),
-                                                        StringArgumentType.getString(ctx, "stage"),
+                                                        getString(ctx, "stage"),
                                                         "set",
-                                                        LongArgumentType.getLong(ctx, "ticks"),
-                                                        BoolArgumentType.getBool(ctx, "silent")
+                                                        getLong(ctx, "ticks"),
+                                                        getBool(ctx, "silent")
                                                 ))))));
     }
 
@@ -164,47 +194,47 @@ public final class StageCommandsHelper {
         LiteralArgumentBuilder<CommandSourceStack> command = literal(operation);
         if (operation.equals("reset")) {
             command.then(literal("--server")
-                    .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("serverStage", StringArgumentType.string())
-                            .suggests(StageCommandsHelper::suggestKnownStages)
+                    .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("serverStage", string())
+                            .suggests(KNOWN_STAGES_SUGGESTIONS)
                             .executes(ctx -> executeServerTimer(
-                                    ctx.getSource(), StringArgumentType.getString(ctx, "serverStage"), operation, 0L, false
+                                    ctx.getSource(), getString(ctx, "serverStage"), operation, 0L, false
                             ))));
             command.then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
-                    .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", StringArgumentType.string())
-                            .suggests(StageCommandsHelper::suggestKnownStages)
+                    .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
+                            .suggests(KNOWN_STAGES_SUGGESTIONS)
                             .executes(ctx -> executePlayerTimer(
                                     ctx.getSource(), EntityArgument.getPlayers(ctx, "targets"),
-                                    StringArgumentType.getString(ctx, "stage"), operation, 0L, false
+                                    getString(ctx, "stage"), operation, 0L, false
                             ))));
             return command;
         }
         command.then(literal("--server")
-                .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("serverStage", StringArgumentType.string())
-                        .suggests(StageCommandsHelper::suggestKnownStages)
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, Long>argument("ticks", LongArgumentType.longArg(1L))
+                .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("serverStage", string())
+                        .suggests(KNOWN_STAGES_SUGGESTIONS)
+                        .then(RequiredArgumentBuilder.<CommandSourceStack, Long>argument("ticks", longArg(1L))
                                 .executes(ctx -> executeServerTimer(
-                                        ctx.getSource(), StringArgumentType.getString(ctx, "serverStage"), operation,
-                                        LongArgumentType.getLong(ctx, "ticks"), false
+                                        ctx.getSource(), getString(ctx, "serverStage"), operation,
+                                        getLong(ctx, "ticks"), false
                                 ))
-                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", BoolArgumentType.bool())
+                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", bool())
                                         .executes(ctx -> executeServerTimer(
-                                                ctx.getSource(), StringArgumentType.getString(ctx, "serverStage"), operation,
-                                                LongArgumentType.getLong(ctx, "ticks"), BoolArgumentType.getBool(ctx, "silent")
+                                                ctx.getSource(), getString(ctx, "serverStage"), operation,
+                                                getLong(ctx, "ticks"), getBool(ctx, "silent")
                                         ))))));
         command.then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
-                .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", StringArgumentType.string())
-                        .suggests(StageCommandsHelper::suggestKnownStages)
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, Long>argument("ticks", LongArgumentType.longArg(1L))
+                .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
+                        .suggests(KNOWN_STAGES_SUGGESTIONS)
+                        .then(RequiredArgumentBuilder.<CommandSourceStack, Long>argument("ticks", longArg(1L))
                                 .executes(ctx -> executePlayerTimer(
                                         ctx.getSource(), EntityArgument.getPlayers(ctx, "targets"),
-                                        StringArgumentType.getString(ctx, "stage"), operation,
-                                        LongArgumentType.getLong(ctx, "ticks"), false
+                                        getString(ctx, "stage"), operation,
+                                        getLong(ctx, "ticks"), false
                                 ))
-                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", BoolArgumentType.bool())
+                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", bool())
                                         .executes(ctx -> executePlayerTimer(
                                                 ctx.getSource(), EntityArgument.getPlayers(ctx, "targets"),
-                                                StringArgumentType.getString(ctx, "stage"), operation,
-                                                LongArgumentType.getLong(ctx, "ticks"), BoolArgumentType.getBool(ctx, "silent")
+                                                getString(ctx, "stage"), operation,
+                                                getLong(ctx, "ticks"), getBool(ctx, "silent")
                                         ))))));
         return command;
     }
@@ -212,32 +242,32 @@ public final class StageCommandsHelper {
     private static LiteralArgumentBuilder<CommandSourceStack> buildServerNode() {
         return literal("server")
                 .then(literal("add")
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", StringArgumentType.string())
-                                .suggests(StageCommandsHelper::suggestKnownStages)
+                        .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
+                                .suggests(KNOWN_STAGES_SUGGESTIONS)
                                 .executes(ctx -> executeServerAdd(
                                         ctx.getSource(),
-                                        StringArgumentType.getString(ctx, "stage"),
+                                        getString(ctx, "stage"),
                                         false
                                 ))
-                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", BoolArgumentType.bool())
+                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", bool())
                                         .executes(ctx -> executeServerAdd(
                                                 ctx.getSource(),
-                                                StringArgumentType.getString(ctx, "stage"),
-                                                BoolArgumentType.getBool(ctx, "silent")
+                                                getString(ctx, "stage"),
+                                                getBool(ctx, "silent")
                                         )))))
                 .then(literal("remove")
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", StringArgumentType.string())
-                                .suggests(StageCommandsHelper::suggestKnownStages)
+                        .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
+                                .suggests(KNOWN_STAGES_SUGGESTIONS)
                                 .executes(ctx -> executeServerRemove(
                                         ctx.getSource(),
-                                        StringArgumentType.getString(ctx, "stage"),
+                                        getString(ctx, "stage"),
                                         false
                                 ))
-                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", BoolArgumentType.bool())
+                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", bool())
                                         .executes(ctx -> executeServerRemove(
                                                 ctx.getSource(),
-                                                StringArgumentType.getString(ctx, "stage"),
-                                                BoolArgumentType.getBool(ctx, "silent")
+                                                getString(ctx, "stage"),
+                                                getBool(ctx, "silent")
                                         )))))
                 .then(literal("clear")
                         .executes(ctx -> executeServerClear(ctx.getSource())))
@@ -249,10 +279,10 @@ public final class StageCommandsHelper {
                         .then(literal("add")
                                 .then(buildServerTimerSetNode("add")))
                         .then(literal("reset")
-                                .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", StringArgumentType.string())
-                                        .suggests(StageCommandsHelper::suggestKnownStages)
+                                .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
+                                        .suggests(KNOWN_STAGES_SUGGESTIONS)
                                         .executes(ctx -> executeServerTimer(
-                                                ctx.getSource(), StringArgumentType.getString(ctx, "stage"), "reset", 0L, false
+                                                ctx.getSource(), getString(ctx, "stage"), "reset", 0L, false
                                         ))))
                         .then(buildServerTimerSetNode()));
     }
@@ -262,17 +292,17 @@ public final class StageCommandsHelper {
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, String> buildServerTimerSetNode(String operation) {
-        return RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", StringArgumentType.string())
-                .suggests(StageCommandsHelper::suggestKnownStages)
-                .then(RequiredArgumentBuilder.<CommandSourceStack, Long>argument("ticks", LongArgumentType.longArg(1L))
+        return RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
+                .suggests(KNOWN_STAGES_SUGGESTIONS)
+                .then(RequiredArgumentBuilder.<CommandSourceStack, Long>argument("ticks", longArg(1L))
                         .executes(ctx -> executeServerTimer(
-                                ctx.getSource(), StringArgumentType.getString(ctx, "stage"), operation,
-                                LongArgumentType.getLong(ctx, "ticks"), false
+                                ctx.getSource(), getString(ctx, "stage"), operation,
+                                getLong(ctx, "ticks"), false
                         ))
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", BoolArgumentType.bool())
+                        .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", bool())
                                 .executes(ctx -> executeServerTimer(
-                                        ctx.getSource(), StringArgumentType.getString(ctx, "stage"), operation,
-                                        LongArgumentType.getLong(ctx, "ticks"), BoolArgumentType.getBool(ctx, "silent")
+                                        ctx.getSource(), getString(ctx, "stage"), operation,
+                                        getLong(ctx, "ticks"), getBool(ctx, "silent")
                                 ))));
     }
 
@@ -284,11 +314,11 @@ public final class StageCommandsHelper {
     private static LiteralArgumentBuilder<CommandSourceStack> buildInspectNode() {
         return literal("inspect")
                 .executes(ctx -> executeInspectSummary(ctx.getSource()))
-                .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("ruleId", StringArgumentType.greedyString())
-                        .suggests(StageCommandsHelper::suggestRuleIds)
+                .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("ruleId", greedyString())
+                        .suggests(RULE_IDS_SUGGESTIONS)
                         .executes(ctx -> executeInspectRule(
                                 ctx.getSource(),
-                                StringArgumentType.getString(ctx, "ruleId")
+                                getString(ctx, "ruleId")
                         )));
     }
 
@@ -755,7 +785,6 @@ public final class StageCommandsHelper {
     }
 
     private static CompletableFuture<Suggestions> suggestKnownStages(
-            CommandContext<CommandSourceStack> context,
             SuggestionsBuilder builder
     ) {
         Set<String> known = new LinkedHashSet<>();
@@ -777,7 +806,6 @@ public final class StageCommandsHelper {
     }
 
     private static CompletableFuture<Suggestions> suggestRuleIds(
-            CommandContext<CommandSourceStack> context,
             SuggestionsBuilder builder
     ) {
         CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();

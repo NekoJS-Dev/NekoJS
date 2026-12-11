@@ -237,6 +237,115 @@ class MixinInvocationTest {
             voidReturnRejected.expire();
         }
     }
+    @Test void longAndLongArrayReadsReturnGenuineJsBigInt() {
+        try (var context = Context.newBuilder("js").allowAllAccess(true).build()) {
+            ClassLoader loader = getClass().getClassLoader();
+            long big = 9007199254740993L;
+            long[] longArr = new long[]{10L, Long.MIN_VALUE};
+
+            var injectEvent = new MixinInvocation(hook("(J[J)J", "RETURN", true), loader, null, new Object[]{big, longArr}, 5L);
+            context.getBindings("js").putMember("event", injectEvent);
+            assertTrue(context.eval("js", "typeof event.args[0] === 'bigint'").asBoolean());
+            assertTrue(context.eval("js", "event.args[0] * 2n === 18014398509481986n").asBoolean());
+            assertTrue(context.eval("js", "typeof event.args[1][0] === 'bigint'").asBoolean());
+            assertTrue(context.eval("js", "typeof event.args[1][1] === 'bigint'").asBoolean());
+            assertTrue(context.eval("js", "event.args[1][0] * 2n === 20n").asBoolean());
+            assertTrue(context.eval("js", "event.args[1][1] === -9223372036854775808n").asBoolean());
+            assertTrue(context.eval("js", "typeof event.returnValue === 'bigint'").asBoolean());
+            assertTrue(context.eval("js", "event.returnValue + 1n === 6n").asBoolean());
+            context.eval("js", "globalThis.retainedLongs = event.args[1]; event.returnValue = event.args[0] * 2n;");
+            injectEvent.accepted();
+            assertEquals(new MixinNativeBridge.Decision(true, 18014398509481986L), injectEvent.finish());
+            injectEvent.expire();
+            assertThrows(RuntimeException.class, () -> context.eval("js", "retainedLongs[0]"));
+
+            var readOnlyLongArray = new MixinInvocation(hook("([J)V", "HEAD", false), loader, null, new Object[]{new long[]{1L}}, null);
+            context.getBindings("js").putMember("event", readOnlyLongArray);
+            assertThrows(RuntimeException.class, () -> context.eval("js", "event.args[0][0] = 2n"));
+            readOnlyLongArray.expire();
+
+            var modifyArgEvent = new MixinInvocation(modifyArgHook("(J)V", "HEAD", "", 0), loader, null, new Object[0], big);
+            context.getBindings("js").putMember("event", modifyArgEvent);
+            assertTrue(context.eval("js", "typeof event.value === 'bigint'").asBoolean());
+            context.eval("js", "event.value = event.value * 2n");
+            modifyArgEvent.accepted();
+            assertEquals(new MixinNativeBridge.Decision(true, 18014398509481986L), modifyArgEvent.finish());
+            modifyArgEvent.expire();
+
+            var modifyConstEvent = new MixinInvocation(modifyConstantHook("J", "100"), loader, null, new Object[0], 100L);
+            context.getBindings("js").putMember("event", modifyConstEvent);
+            assertTrue(context.eval("js", "typeof event.value === 'bigint'").asBoolean());
+            context.eval("js", "event.value = event.value * 3n");
+            modifyConstEvent.accepted();
+            assertEquals(new MixinNativeBridge.Decision(true, 300L), modifyConstEvent.finish());
+            modifyConstEvent.expire();
+
+            var redirectEvent = new MixinInvocation(redirectHook("Ldemo/Other;scale(J[J)J", true), loader, null, new Object[]{big, longArr}, null);
+            context.getBindings("js").putMember("event", redirectEvent);
+            assertTrue(context.eval("js", "typeof event.args[0] === 'bigint'").asBoolean());
+            assertTrue(context.eval("js", "typeof event.args[1][0] === 'bigint'").asBoolean());
+            assertTrue(context.eval("js", "event.args[0] + event.args[1][0] === 9007199254741003n").asBoolean());
+            redirectEvent.expire();
+
+            long[][] matrix = new long[][]{new long[]{7L}};
+            var nestedEvent = new MixinInvocation(hook("([[J)V", "HEAD", false), loader, null, new Object[]{matrix}, null);
+            context.getBindings("js").putMember("event", nestedEvent);
+            assertTrue(context.eval("js", "typeof event.args[0][0][0] === 'bigint'").asBoolean());
+            assertTrue(context.eval("js", "event.args[0][0][0] * 2n === 14n").asBoolean());
+            nestedEvent.expire();
+        }
+    }
+    @Test void arrayWritesConvertGuestJsArraysAndValidateElements() {
+        try (var context = Context.newBuilder("js").allowAllAccess(true).build()) {
+            ClassLoader loader = getClass().getClassLoader();
+
+            var intArrayEvent = new MixinInvocation(hook("()[I", "RETURN", true), loader, null, new Object[0], new int[0]);
+            context.getBindings("js").putMember("event", intArrayEvent);
+            context.eval("js", "event.returnValue = [1, 2, 3]");
+            intArrayEvent.accepted();
+            var intDecision = intArrayEvent.finish();
+            assertTrue(intDecision.changed());
+            assertArrayEquals(new int[]{1, 2, 3}, (int[]) intDecision.value());
+            intArrayEvent.expire();
+
+            var longArrayEvent = new MixinInvocation(modifyArgHook("([J)V", "HEAD", "", 0), loader, null, new Object[0], new long[]{1L});
+            context.getBindings("js").putMember("event", longArrayEvent);
+            context.eval("js", "event.value = [1n, 9007199254740993n]");
+            longArrayEvent.accepted();
+            var longDecision = longArrayEvent.finish();
+            assertTrue(longDecision.changed());
+            assertArrayEquals(new long[]{1L, 9007199254740993L}, (long[]) longDecision.value());
+            longArrayEvent.expire();
+
+            var stringArrayEvent = new MixinInvocation(redirectHook("Ldemo/Other;names()[Ljava/lang/String;", true), loader, null, new Object[0], null);
+            context.getBindings("js").putMember("event", stringArrayEvent);
+            context.eval("js", "event.returnValue = ['a', null, 'b']");
+            stringArrayEvent.accepted();
+            var stringDecision = stringArrayEvent.finish();
+            assertTrue(stringDecision.changed());
+            assertArrayEquals(new String[]{"a", null, "b"}, (String[]) stringDecision.value());
+            stringArrayEvent.expire();
+
+            assertArrayEquals(new byte[]{127, -128}, (byte[]) MixinInvocation.convert(context.eval("js", "[127, -128]"), "[B", loader));
+            assertArrayEquals(new char[]{'a', 'z'}, (char[]) MixinInvocation.convert(context.eval("js", "['a', 'z']"), "[C", loader));
+            assertArrayEquals(new boolean[]{true, false}, (boolean[]) MixinInvocation.convert(context.eval("js", "[true, false]"), "[Z", loader));
+            int[][] nested = (int[][]) MixinInvocation.convert(context.eval("js", "[[1, 2], null, [3]]"), "[[I", loader);
+            assertEquals(3, nested.length);
+            assertArrayEquals(new int[]{1, 2}, nested[0]);
+            assertNull(nested[1]);
+            assertArrayEquals(new int[]{3}, nested[2]);
+            assertNull(MixinInvocation.convert(context.eval("js", "null"), "[I", loader));
+
+            int[] existing = new int[]{7, 8};
+            assertSame(existing, MixinInvocation.convert(context.asValue(existing), "[I", loader));
+
+            assertThrows(IllegalArgumentException.class, () -> MixinInvocation.convert(context.eval("js", "[1, 1.5]"), "[I", loader));
+            assertThrows(IllegalArgumentException.class, () -> MixinInvocation.convert(context.eval("js", "[128]"), "[B", loader));
+            assertThrows(IllegalArgumentException.class, () -> MixinInvocation.convert(context.eval("js", "[9223372036854775808n]"), "[J", loader));
+            assertThrows(IllegalArgumentException.class, () -> MixinInvocation.convert(context.eval("js", "['ab']"), "[C", loader));
+            assertThrows(IllegalArgumentException.class, () -> MixinInvocation.convert(context.eval("js", "({})"), "[I", loader));
+        }
+    }
     @Test void descriptorsAndLeaseOwnershipFailClosed() {
         assertEquals("J", MixinPlan.Descriptor.parse("()J").result());
         assertEquals(java.util.List.of("J"), MixinPlan.Descriptor.parse("(J)V").arguments());

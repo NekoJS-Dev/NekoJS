@@ -27,7 +27,7 @@ public final class MixinRuntime implements AutoCloseable, MixinNativeBridge.Sink
     private final Map<String, Slot> slots = new ConcurrentHashMap<>();
     private final NekoTrustContext trust;
     private final ClassLoader loader;
-    private final ThreadLocal<Set<String>> entered = ThreadLocal.withInitial(HashSet::new);
+    private final ThreadLocal<Set<String>> entered = new ThreadLocal<>();
     private final Set<String> diagnostics = ConcurrentHashMap.newKeySet();
     private volatile ThreadGate gate = thread -> false;
     private MixinNativeBridge.Lease lease;
@@ -49,24 +49,31 @@ public final class MixinRuntime implements AutoCloseable, MixinNativeBridge.Sink
         try { if (!candidate.isEmpty()) lease = MixinNativeBridge.attach(this); }
         catch (RuntimeException failure) { slots.clear(); gate = thread -> false; throw failure; }
     }
-    @Override public boolean enabled(String plan, String id) {
-        Slot slot = slots.get(id);
+    private boolean isSlotEnabled(Slot slot, String plan, String id, Set<String> active) {
         if (closed || slot == null || !slot.plan.hash().equals(plan) || !slot.bus.hasListeners()
-                || ScriptManager.isAnyCandidatePreparing() || entered.get().contains(id)) return false;
+                || ScriptManager.isAnyCandidatePreparing() || (active != null && active.contains(id))) return false;
         if (!gate.allows(slot.hook.thread())) { diagnose(id, "wrong-thread", null); return false; }
         return true;
     }
+    @Override public boolean enabled(String plan, String id) {
+        return isSlotEnabled(slots.get(id), plan, id, entered.get());
+    }
     @Override public MixinNativeBridge.Decision invoke(String plan, String id, Object self, Object[] args, Object original) {
-        if (!enabled(plan, id)) return MixinNativeBridge.Decision.PASS;
         Slot slot = slots.get(id);
-        var active = entered.get();
+        Set<String> active = entered.get();
+        if (!isSlotEnabled(slot, plan, id, active)) return MixinNativeBridge.Decision.PASS;
+        if (active == null) {
+            active = new HashSet<>();
+            entered.set(active);
+        }
         active.add(id);
-        MixinInvocation invocation = new MixinInvocation(slot.hook, loader, self, args, original);
+        MixinInvocation invocation = null;
         try {
+            invocation = new MixinInvocation(slot.hook, loader, self, args, original);
             slot.bus.post(invocation);
             return invocation.finish();
         } finally {
-            invocation.expire();
+            if (invocation != null) invocation.expire();
             active.remove(id);
             if (active.isEmpty()) entered.remove();
         }

@@ -34,8 +34,10 @@ class MixinToolTest {
         var profile = new MixinPlan.Profile("26.1.2", "neoforge", "26.1.2.71", "runtime", "client");
         var hook = new MixinPlan.Hook("demo:health", "demo.Target", "health", "()F", "INJECT", "RETURN", "", "", "", -1, -1, "", "", false, false, true, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
         var plan = new MixinPlan(MixinPlan.ABI, profile, "b".repeat(64), List.of(hook));
-        var target = new ClassWriter(0); target.visit(V21, ACC_PUBLIC, "demo/Target", null, "java/lang/Object", null);
-        target.visitMethod(ACC_PUBLIC, "health", "()F", null, null).visitEnd(); target.visitEnd();
+        var target = new ClassWriter(ClassWriter.COMPUTE_MAXS); target.visit(V21, ACC_PUBLIC, "demo/Target", null, "java/lang/Object", null);
+        var healthMv = target.visitMethod(ACC_PUBLIC, "health", "()F", null, null);
+        healthMv.visitCode(); healthMv.visitInsn(FCONST_1); healthMv.visitInsn(FRETURN); healthMv.visitMaxs(0, 0); healthMv.visitEnd();
+        target.visitEnd();
         MixinCarrierWriter.validate(hook, target.toByteArray());
         Path classes = root.resolve("classes/demo"); Files.createDirectories(classes);
         Files.write(classes.resolve("Target.class"), target.toByteArray());
@@ -61,6 +63,7 @@ class MixinToolTest {
             assertNull(jar.getEntry("META-INF/neoforge.mods.toml"));
             assertNull(jar.getEntry("fabric.mod.json"));
             assertNotNull(jar.getEntry("META-INF/nekojs/mixin-plan.json"));
+            assertEquals("5", jar.getManifest().getMainAttributes().getValue("NekoJS-Mixin-Format"));
             assertEquals("GAMELIBRARY", jar.getManifest().getMainAttributes().getValue("FMLModType"));
             String config = jar.getManifest().getMainAttributes().getValue("MixinConfigs");
             assertNotNull(jar.getEntry(config));
@@ -441,7 +444,17 @@ class MixinToolTest {
         }
         assertEquals(4, hooks.size());
         byte[] targetBytes = targetWithRedirectCalls();
-        for (var hook : hooks) MixinCarrierWriter.validate(hook, targetBytes);
+        byte[] helperBytes = classWithMethods("demo/Helper", "java/lang/Object", ACC_PUBLIC, cw -> {
+            var calc = cw.visitMethod(ACC_PUBLIC, "calc", "(I)I", null, null);
+            calc.visitCode(); calc.visitVarInsn(ILOAD, 1); calc.visitInsn(IRETURN); calc.visitMaxs(0, 0); calc.visitEnd();
+            var notify = cw.visitMethod(ACC_PUBLIC, "notify", "(Ljava/lang/String;)V", null, null);
+            notify.visitCode(); notify.visitInsn(RETURN); notify.visitMaxs(0, 0); notify.visitEnd();
+        });
+        MixinCompiler.TargetBytes helperResolver = name -> {
+            if ("demo.Helper".equals(name)) return helperBytes;
+            throw new IllegalArgumentException("Missing class: " + name);
+        };
+        for (var hook : hooks) MixinCarrierWriter.validate(hook, targetBytes, helperResolver);
 
         // INVOKESPECIAL rejection
         var specialHook = new MixinPlan.Hook("demo:redir-special", "demo.Target", "dispatch", "(Ldemo/Helper;Ldemo/IHelper;)I",
@@ -493,6 +506,402 @@ class MixinToolTest {
         assertEquals("(Ldemo/IHelper;J)V", ifaceInfo.methodDesc);
         assertFalse(ifaceInfo.calls.contains("value"));
         assertTrue(ifaceInfo.callOpcodes.contains(INVOKEINTERFACE + ":demo/IHelper.ping:true"));
+    }
+
+    @Test void redirectRejectsCrossPackageProtectedSuperclassCallsAndAllowsValidProtectedCalls() throws Exception {
+        byte[] pkgABase = classWithMethods("pkga/Base", "java/lang/Object", ACC_PUBLIC, cw -> {
+            var prot = cw.visitMethod(ACC_PROTECTED, "secret", "()V", null, null);
+            prot.visitCode(); prot.visitInsn(RETURN); prot.visitMaxs(0, 0); prot.visitEnd();
+            var pub = cw.visitMethod(ACC_PUBLIC, "open", "()V", null, null);
+            pub.visitCode(); pub.visitInsn(RETURN); pub.visitMaxs(0, 0); pub.visitEnd();
+        });
+        byte[] pkgBMid = classWithMethods("pkgb/Mid", "pkga/Base", ACC_PUBLIC, cw -> {});
+        byte[] pkgBBase = classWithMethods("pkgb/Base", "java/lang/Object", ACC_PUBLIC, cw -> {
+            var prot = cw.visitMethod(ACC_PROTECTED, "localSecret", "()V", null, null);
+            prot.visitCode(); prot.visitInsn(RETURN); prot.visitMaxs(0, 0); prot.visitEnd();
+        });
+        byte[] pkgCSubSub = classWithMethods("pkgc/SubSub", "pkgb/Sub", ACC_PUBLIC, cw -> {});
+        byte[] pkgBSub = classWithMethods("pkgb/Sub", "pkgb/Mid", ACC_PUBLIC, cw -> {
+            var mv = cw.visitMethod(ACC_PUBLIC, "run", "(Lpkgb/Base;Lpkgc/SubSub;)V", null, null);
+            mv.visitCode();
+            mv.visitVarInsn(ALOAD, 0);
+            mv.visitMethodInsn(INVOKEVIRTUAL, "pkga/Base", "secret", "()V", false);
+            mv.visitVarInsn(ALOAD, 0);
+            mv.visitMethodInsn(INVOKEVIRTUAL, "pkgb/Mid", "secret", "()V", false);
+            mv.visitVarInsn(ALOAD, 0);
+            mv.visitMethodInsn(INVOKEVIRTUAL, "pkga/Base", "open", "()V", false);
+            mv.visitVarInsn(ALOAD, 0);
+            mv.visitMethodInsn(INVOKEVIRTUAL, "pkgb/Sub", "secret", "()V", false);
+            mv.visitVarInsn(ALOAD, 1);
+            mv.visitMethodInsn(INVOKEVIRTUAL, "pkgb/Base", "localSecret", "()V", false);
+            mv.visitVarInsn(ALOAD, 2);
+            mv.visitMethodInsn(INVOKEVIRTUAL, "pkgc/SubSub", "secret", "()V", false);
+            mv.visitInsn(RETURN);
+            mv.visitMaxs(0, 0); mv.visitEnd();
+        });
+
+        Map<String, byte[]> classes = Map.of(
+                "pkga.Base", pkgABase,
+                "pkgb.Mid", pkgBMid,
+                "pkgb.Base", pkgBBase,
+                "pkgb.Sub", pkgBSub,
+                "pkgc.SubSub", pkgCSubSub);
+        MixinCompiler.TargetBytes resolver = name -> {
+            byte[] b = classes.get(name);
+            if (b == null) throw new IllegalArgumentException("Missing class: " + name);
+            return b;
+        };
+
+        // Direct cross-package protected superclass owner must be rejected
+        var crossPkgDirect = new MixinPlan.Hook("demo:cross-direct", "pkgb.Sub", "run", "(Lpkgb/Base;Lpkgc/SubSub;)V",
+                "REDIRECT", "INVOKE", "Lpkga/Base;secret()V", "", "", -1, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var err1 = assertThrows(IllegalArgumentException.class,
+                () -> MixinCarrierWriter.validate(crossPkgDirect, pkgBSub, resolver));
+        assertTrue(err1.getMessage().contains("protected"));
+
+        // Same-package intermediate superclass inheriting cross-package protected method must be rejected
+        var crossPkgInherited = new MixinPlan.Hook("demo:cross-inherited", "pkgb.Sub", "run", "(Lpkgb/Base;Lpkgc/SubSub;)V",
+                "REDIRECT", "INVOKE", "Lpkgb/Mid;secret()V", "", "", -1, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var err2 = assertThrows(IllegalArgumentException.class,
+                () -> MixinCarrierWriter.validate(crossPkgInherited, pkgBSub, resolver));
+        assertTrue(err2.getMessage().contains("protected"));
+
+        // Cross-package public superclass method is allowed
+        var crossPkgPublic = new MixinPlan.Hook("demo:cross-public", "pkgb.Sub", "run", "(Lpkgb/Base;Lpkgc/SubSub;)V",
+                "REDIRECT", "INVOKE", "Lpkga/Base;open()V", "", "", -1, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        MixinCarrierWriter.validate(crossPkgPublic, pkgBSub, resolver);
+
+        // Self-typed invocation owner (pkgb/Sub) is assignable to CurrentClass and is allowed
+        var selfOwner = new MixinPlan.Hook("demo:self-owner", "pkgb.Sub", "run", "(Lpkgb/Base;Lpkgc/SubSub;)V",
+                "REDIRECT", "INVOKE", "Lpkgb/Sub;secret()V", "", "", -1, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        MixinCarrierWriter.validate(selfOwner, pkgBSub, resolver);
+
+        // Same-package protected method is allowed
+        var samePkgProtected = new MixinPlan.Hook("demo:same-pkg", "pkgb.Sub", "run", "(Lpkgb/Base;Lpkgc/SubSub;)V",
+                "REDIRECT", "INVOKE", "Lpkgb/Base;localSecret()V", "", "", -1, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        MixinCarrierWriter.validate(samePkgProtected, pkgBSub, resolver);
+
+        // Subclass receiver owner (pkgc/SubSub extends pkgb/Sub) is assignable to CurrentClass and is allowed
+        var subtypeOwner = new MixinPlan.Hook("demo:subtype-owner", "pkgb.Sub", "run", "(Lpkgb/Base;Lpkgc/SubSub;)V",
+                "REDIRECT", "INVOKE", "Lpkgc/SubSub;secret()V", "", "", -1, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        MixinCarrierWriter.validate(subtypeOwner, pkgBSub, resolver);
+    }
+
+    @Test void redirectRejectsUnresolvedOwnerOrAncestorHierarchyFailClosed() {
+        byte[] pkgBMid = classWithMethods("pkgb/Mid", "pkga/MissingBase", ACC_PUBLIC, cw -> {});
+        byte[] pkgCSubSub = classWithMethods("pkgc/SubSub", "pkgb/Sub", ACC_PUBLIC, cw -> {});
+        byte[] pkgBSub = classWithMethods("pkgb/Sub", "pkgb/Mid", ACC_PUBLIC, cw -> {
+            var mv = cw.visitMethod(ACC_PUBLIC, "run", "(Lpkga/MissingOwner;Lpkgc/SubSub;)V", null, null);
+            mv.visitCode();
+            mv.visitVarInsn(ALOAD, 1);
+            mv.visitMethodInsn(INVOKEVIRTUAL, "pkga/MissingOwner", "secret", "()V", false);
+            mv.visitVarInsn(ALOAD, 0);
+            mv.visitMethodInsn(INVOKEVIRTUAL, "pkgb/Mid", "secret", "()V", false);
+            mv.visitVarInsn(ALOAD, 0);
+            mv.visitMethodInsn(INVOKEVIRTUAL, "pkgb/Sub", "secret", "()V", false);
+            mv.visitVarInsn(ALOAD, 2);
+            mv.visitMethodInsn(INVOKEVIRTUAL, "pkgc/SubSub", "secret", "()V", false);
+            mv.visitInsn(RETURN);
+            mv.visitMaxs(0, 0); mv.visitEnd();
+        });
+
+        Map<String, byte[]> partialClasses = Map.of(
+                "pkgb.Mid", pkgBMid,
+                "pkgb.Sub", pkgBSub,
+                "pkgc.SubSub", pkgCSubSub);
+        MixinCompiler.TargetBytes partialResolver = name -> {
+            byte[] b = partialClasses.get(name);
+            if (b == null) throw new IllegalArgumentException("Missing class: " + name);
+            return b;
+        };
+
+        // Unresolved invocation owner (owner != target) must fail closed
+        var missingOwner = new MixinPlan.Hook("demo:missing-owner", "pkgb.Sub", "run", "(Lpkga/MissingOwner;Lpkgc/SubSub;)V",
+                "REDIRECT", "INVOKE", "Lpkga/MissingOwner;secret()V", "", "", -1, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var ownerErr = assertThrows(IllegalArgumentException.class,
+                () -> MixinCarrierWriter.validate(missingOwner, pkgBSub, partialResolver));
+        assertTrue(ownerErr.getMessage().contains("pkga.MissingOwner"));
+
+        // Resolved owner whose superclass is missing before finding method must fail closed
+        var missingAncestor = new MixinPlan.Hook("demo:missing-ancestor", "pkgb.Sub", "run", "(Lpkga/MissingOwner;Lpkgc/SubSub;)V",
+                "REDIRECT", "INVOKE", "Lpkgb/Mid;secret()V", "", "", -1, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var ancestorErr = assertThrows(IllegalArgumentException.class,
+                () -> MixinCarrierWriter.validate(missingAncestor, pkgBSub, partialResolver));
+        assertTrue(ancestorErr.getMessage().contains("pkga.MissingBase"));
+
+        // Same class (owner == target) remains valid without walking missing ancestors
+        var selfOwner = new MixinPlan.Hook("demo:self-missing-ancestor", "pkgb.Sub", "run", "(Lpkga/MissingOwner;Lpkgc/SubSub;)V",
+                "REDIRECT", "INVOKE", "Lpkgb/Sub;secret()V", "", "", -1, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        MixinCarrierWriter.validate(selfOwner, pkgBSub, partialResolver);
+
+        // Provable subclass of target (pkgc/SubSub -> pkgb/Sub) remains valid even if target's ancestor is missing
+        var subtypeOwner = new MixinPlan.Hook("demo:subtype-missing-ancestor", "pkgb.Sub", "run", "(Lpkga/MissingOwner;Lpkgc/SubSub;)V",
+                "REDIRECT", "INVOKE", "Lpkgc/SubSub;secret()V", "", "", -1, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        MixinCarrierWriter.validate(subtypeOwner, pkgBSub, partialResolver);
+    }
+
+    @Test void constructorRejectsModifyConstantCancellableAndInvokeOrFieldPoints() throws Exception {
+        // P0-2: MODIFY_CONSTANT on <init> is rejected
+        assertThrows(IllegalArgumentException.class, () -> new MixinPlan.Hook(
+                "demo:ctor-const", "demo.Target", "<init>", "()V",
+                "MODIFY_CONSTANT", "CONSTANT", "", "", "", -1, -1, "I", "1",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY));
+
+        // P0-3: cancellable=true on <init> is rejected even for TAIL and RETURN
+        assertThrows(IllegalArgumentException.class, () -> new MixinPlan.Hook(
+                "demo:ctor-cancel-tail", "demo.Target", "<init>", "()V",
+                "INJECT", "TAIL", "", "", "", -1, -1, "", "",
+                false, false, true, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY));
+        assertThrows(IllegalArgumentException.class, () -> new MixinPlan.Hook(
+                "demo:ctor-cancel-return", "demo.Target", "<init>", "()V",
+                "INJECT", "RETURN", "", "", "", -1, -1, "", "",
+                false, false, true, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY));
+
+        // P0-3: INVOKE and FIELD points on <init> are rejected (including MODIFY_ARG and REDIRECT)
+        assertThrows(IllegalArgumentException.class, () -> new MixinPlan.Hook(
+                "demo:ctor-invoke", "demo.Target", "<init>", "()V",
+                "INJECT", "INVOKE", "Ldemo/Helper;step(I)I", "", "", -1, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY));
+        assertThrows(IllegalArgumentException.class, () -> new MixinPlan.Hook(
+                "demo:ctor-field", "demo.Target", "<init>", "()V",
+                "INJECT", "FIELD", "Ldemo/Target;hp:I", "", "PUTFIELD", -1, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY));
+        assertThrows(IllegalArgumentException.class, () -> new MixinPlan.Hook(
+                "demo:ctor-modarg", "demo.Target", "<init>", "()V",
+                "MODIFY_ARG", "INVOKE", "Ldemo/Helper;step(I)I", "", "", -1, 0, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY));
+        assertThrows(IllegalArgumentException.class, () -> new MixinPlan.Hook(
+                "demo:ctor-redirect", "demo.Target", "<init>", "()V",
+                "REDIRECT", "INVOKE", "Ldemo/Helper;step(I)I", "", "", -1, -1, "", "",
+                true, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY));
+
+        // Non-cancellable TAIL and RETURN on <init> remain valid
+        byte[] targetBytes = targetWithFieldsReturnsAndCtor();
+        var ctorTail = new MixinPlan.Hook(
+                "demo:ctor-tail-ok", "demo.Target", "<init>", "()V",
+                "INJECT", "TAIL", "", "", "", -1, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var ctorReturn = new MixinPlan.Hook(
+                "demo:ctor-ret-ok", "demo.Target", "<init>", "()V",
+                "INJECT", "RETURN", "", "", "", -1, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        MixinCarrierWriter.validate(ctorTail, targetBytes);
+        MixinCarrierWriter.validate(ctorReturn, targetBytes);
+    }
+
+    @Test void preflightRejectsThrowOnlyReturnTailAndOutOfBoundsShiftedInvokeOrField() {
+        byte[] targetBytes = classWithMethods("demo/EdgeTarget", "java/lang/Object", ACC_PUBLIC, cw -> {
+            // Throw-only method: no FRETURN instruction
+            var alwaysThrow = cw.visitMethod(ACC_PUBLIC, "alwaysThrow", "()F", null, null);
+            alwaysThrow.visitCode();
+            alwaysThrow.visitTypeInsn(NEW, "java/lang/UnsupportedOperationException");
+            alwaysThrow.visitInsn(DUP);
+            alwaysThrow.visitMethodInsn(INVOKESPECIAL, "java/lang/UnsupportedOperationException", "<init>", "()V", false);
+            alwaysThrow.visitInsn(ATHROW);
+            alwaysThrow.visitMaxs(0, 0); alwaysThrow.visitEnd();
+
+            // INVOKESTATIC at instruction index 0 (single match)
+            var invokeAtZero = cw.visitMethod(ACC_PUBLIC | ACC_STATIC, "invokeAtZero", "()I", null, null);
+            invokeAtZero.visitCode();
+            invokeAtZero.visitMethodInsn(INVOKESTATIC, "demo/Helper", "zero", "()I", false);
+            invokeAtZero.visitInsn(IRETURN);
+            invokeAtZero.visitMaxs(0, 0); invokeAtZero.visitEnd();
+
+            // Two INVOKESTATIC matches: ordinal 0 at index 0, ordinal 1 at index 2
+            var twoInvokes = cw.visitMethod(ACC_PUBLIC | ACC_STATIC, "twoInvokes", "()I", null, null);
+            twoInvokes.visitCode();
+            twoInvokes.visitMethodInsn(INVOKESTATIC, "demo/Helper", "zero", "()I", false);
+            twoInvokes.visitInsn(POP);
+            twoInvokes.visitMethodInsn(INVOKESTATIC, "demo/Helper", "zero", "()I", false);
+            twoInvokes.visitInsn(IRETURN);
+            twoInvokes.visitMaxs(0, 0); twoInvokes.visitEnd();
+
+            // GETSTATIC at instruction index 0
+            var fieldAtZero = cw.visitMethod(ACC_PUBLIC | ACC_STATIC, "fieldAtZero", "()I", null, null);
+            fieldAtZero.visitCode();
+            fieldAtZero.visitFieldInsn(GETSTATIC, "demo/Helper", "count", "I");
+            fieldAtZero.visitInsn(IRETURN);
+            fieldAtZero.visitMaxs(0, 0); fieldAtZero.visitEnd();
+        });
+
+        // Throw-only method fails both TAIL and unqualified RETURN
+        var tailThrow = new MixinPlan.Hook("demo:tail-throw", "demo.EdgeTarget", "alwaysThrow", "()F",
+                "INJECT", "TAIL", "", "", "", -1, -1, "", "", false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var returnThrow = new MixinPlan.Hook("demo:ret-throw", "demo.EdgeTarget", "alwaysThrow", "()F",
+                "INJECT", "RETURN", "", "", "", -1, -1, "", "", false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        assertThrows(IllegalArgumentException.class, () -> MixinCarrierWriter.validate(tailThrow, targetBytes));
+        assertThrows(IllegalArgumentException.class, () -> MixinCarrierWriter.validate(returnThrow, targetBytes));
+
+        // INVOKE at index 0 with BEFORE shift fails when it is the only match
+        var invokeZeroBefore = new MixinPlan.Hook("demo:inv0-before", "demo.EdgeTarget", "invokeAtZero", "()I",
+                "INJECT", "INVOKE", "Ldemo/Helper;zero()I", "BEFORE", "", -1, -1, "", "", false, false, false, "SERVER", "SERVER_MAIN", 1, true, MixinPlan.DEFAULT_PRIORITY);
+        assertThrows(IllegalArgumentException.class, () -> MixinCarrierWriter.validate(invokeZeroBefore, targetBytes));
+
+        // INVOKE with 2 matches: ordinal 0 + BEFORE fails, ordinal 1 + BEFORE passes, unqualified + BEFORE passes
+        var twoOrd0Before = new MixinPlan.Hook("demo:two-ord0-before", "demo.EdgeTarget", "twoInvokes", "()I",
+                "INJECT", "INVOKE", "Ldemo/Helper;zero()I", "BEFORE", "", 0, -1, "", "", false, false, false, "SERVER", "SERVER_MAIN", 1, true, MixinPlan.DEFAULT_PRIORITY);
+        var twoOrd1Before = new MixinPlan.Hook("demo:two-ord1-before", "demo.EdgeTarget", "twoInvokes", "()I",
+                "INJECT", "INVOKE", "Ldemo/Helper;zero()I", "BEFORE", "", 1, -1, "", "", false, false, false, "SERVER", "SERVER_MAIN", 1, true, MixinPlan.DEFAULT_PRIORITY);
+        var twoAllBefore = new MixinPlan.Hook("demo:two-all-before", "demo.EdgeTarget", "twoInvokes", "()I",
+                "INJECT", "INVOKE", "Ldemo/Helper;zero()I", "BEFORE", "", -1, -1, "", "", false, false, false, "SERVER", "SERVER_MAIN", 1, true, MixinPlan.DEFAULT_PRIORITY);
+        assertThrows(IllegalArgumentException.class, () -> MixinCarrierWriter.validate(twoOrd0Before, targetBytes));
+        MixinCarrierWriter.validate(twoOrd1Before, targetBytes);
+        MixinCarrierWriter.validate(twoAllBefore, targetBytes);
+
+        // FIELD at index 0 with BEFORE fails, AFTER succeeds
+        var fieldZeroBefore = new MixinPlan.Hook("demo:fld0-before", "demo.EdgeTarget", "fieldAtZero", "()I",
+                "INJECT", "FIELD", "Ldemo/Helper;count:I", "BEFORE", "GETSTATIC", -1, -1, "", "", false, false, false, "SERVER", "SERVER_MAIN", 1, true, MixinPlan.DEFAULT_PRIORITY);
+        var fieldZeroAfter = new MixinPlan.Hook("demo:fld0-after", "demo.EdgeTarget", "fieldAtZero", "()I",
+                "INJECT", "FIELD", "Ldemo/Helper;count:I", "AFTER", "GETSTATIC", -1, -1, "", "", false, false, false, "SERVER", "SERVER_MAIN", 1, true, MixinPlan.DEFAULT_PRIORITY);
+        assertThrows(IllegalArgumentException.class, () -> MixinCarrierWriter.validate(fieldZeroBefore, targetBytes));
+        MixinCarrierWriter.validate(fieldZeroAfter, targetBytes);
+    }
+
+    @Test void interfaceTargetsAndOverlappingReplacementSitesAreRejected() throws Exception {
+        byte[] ifaceBytes = classWithMethods("demo/IfaceTarget", "java/lang/Object", ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT, cw -> {
+            var mv = cw.visitMethod(ACC_PUBLIC, "defaultMethod", "()I", null, null);
+            mv.visitCode(); mv.visitInsn(ICONST_1); mv.visitInsn(IRETURN); mv.visitMaxs(0, 0); mv.visitEnd();
+        });
+        var ifaceHook = new MixinPlan.Hook("demo:iface", "demo.IfaceTarget", "defaultMethod", "()I",
+                "INJECT", "HEAD", "", "", "", -1, -1, "", "", false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var ifaceErr = assertThrows(IllegalArgumentException.class, () -> MixinCarrierWriter.validate(ifaceHook, ifaceBytes));
+        assertTrue(ifaceErr.getMessage().contains("Interface targets"));
+
+        // Static overlap detection in MixinPlan
+        var profile = new MixinPlan.Profile("26.1.2", "neoforge", "26.1.2.71", "runtime", "client");
+        var redirAll = new MixinPlan.Hook("demo:r-all", "demo.Target", "compute", "(I)I",
+                "REDIRECT", "INVOKE", "Ldemo/Helper;step(I)I", "", "", -1, -1, "", "", true, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var redir0 = new MixinPlan.Hook("demo:r-0", "demo.Target", "compute", "(I)I",
+                "REDIRECT", "INVOKE", "Ldemo/Helper;step(I)I", "", "", 0, -1, "", "", true, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var redir1 = new MixinPlan.Hook("demo:r-1", "demo.Target", "compute", "(I)I",
+                "REDIRECT", "INVOKE", "Ldemo/Helper;step(I)I", "", "", 1, -1, "", "", true, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        assertThrows(IllegalArgumentException.class, () -> new MixinPlan(MixinPlan.ABI, profile, "a".repeat(64), List.of(redirAll, redir0)));
+        assertDoesNotThrow(() -> new MixinPlan(MixinPlan.ABI, profile, "a".repeat(64), List.of(redir0, redir1)));
+
+        var constA = new MixinPlan.Hook("demo:c-a", "demo.Target", "constants", "()V",
+                "MODIFY_CONSTANT", "CONSTANT", "", "", "", -1, -1, "F", "3.5", false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var constB = new MixinPlan.Hook("demo:c-b", "demo.Target", "constants", "()V",
+                "MODIFY_CONSTANT", "CONSTANT", "", "", "", 0, -1, "F", "3.50", false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        assertThrows(IllegalArgumentException.class, () -> new MixinPlan(MixinPlan.ABI, profile, "a".repeat(64), List.of(constA, constB)));
+
+        // Compiler-level overlap detection on exact bytecode instruction indices
+        Path overlapDir = Files.createTempDirectory(root, "overlap-");
+        Files.writeString(overlapDir.resolve("overlap.mixin.js"), """
+                import {Mixin} from 'nekojs/mixin';
+                Mixin.target('demo.Target', target => {
+                    target.redirect('compute(I)I', 'demo:redir-a', build => {
+                        build.target = 'Ldemo/Helper;step(I)I';
+                        build.invokeStatic = true;
+                        build.ordinal = 0;
+                    });
+                    target.redirect('compute(I)I', 'demo:redir-b', build => {
+                        build.target = 'Ldemo/Helper;step(I)I';
+                        build.invokeStatic = true;
+                    });
+                });
+                """);
+        var overlapErr = assertThrows(IllegalArgumentException.class,
+                () -> MixinCompiler.compile(overlapDir, profile, name -> targetWithTwoSteps()));
+        assertTrue(overlapErr.getMessage().contains("Overlapping"));
+
+        // Distinct ordinals compile cleanly
+        Path distinctDir = Files.createTempDirectory(root, "distinct-");
+        Files.writeString(distinctDir.resolve("distinct.mixin.js"), """
+                import {Mixin} from 'nekojs/mixin';
+                Mixin.target('demo.Target', target => {
+                    target.redirect('compute(I)I', 'demo:redir-0', build => {
+                        build.target = 'Ldemo/Helper;step(I)I';
+                        build.invokeStatic = true;
+                        build.ordinal = 0;
+                    });
+                    target.redirect('compute(I)I', 'demo:redir-1', build => {
+                        build.target = 'Ldemo/Helper;step(I)I';
+                        build.invokeStatic = true;
+                        build.ordinal = 1;
+                    });
+                });
+                """);
+        var compiled = MixinCompiler.compile(distinctDir, profile, name -> targetWithTwoSteps());
+        assertEquals(2, compiled.plan().hooks().size());
+    }
+
+    @Test void redirectValidatesShapeOnlyOnSelectedOrdinal() {
+        byte[] targetBytes = classWithMethods("demo/MixedTarget", "java/lang/Object", ACC_PUBLIC, cw -> {
+            var mv = cw.visitMethod(ACC_PUBLIC, "mixed", "(Ldemo/Super;)V", null, null);
+            mv.visitCode();
+            // Match #0: INVOKESPECIAL (e.g. super.foo())
+            mv.visitVarInsn(ALOAD, 0);
+            mv.visitMethodInsn(INVOKESPECIAL, "demo/Super", "foo", "()V", false);
+            // Match #1: INVOKEVIRTUAL (e.g. other.foo())
+            mv.visitVarInsn(ALOAD, 1);
+            mv.visitMethodInsn(INVOKEVIRTUAL, "demo/Super", "foo", "()V", false);
+            mv.visitInsn(RETURN);
+            mv.visitMaxs(0, 0); mv.visitEnd();
+        });
+
+        byte[] superBytes = classWithMethods("demo/Super", "java/lang/Object", ACC_PUBLIC, cw -> {
+            var foo = cw.visitMethod(ACC_PUBLIC, "foo", "()V", null, null);
+            foo.visitCode(); foo.visitInsn(RETURN); foo.visitMaxs(0, 0); foo.visitEnd();
+        });
+        MixinCompiler.TargetBytes superResolver = name -> {
+            if ("demo.Super".equals(name)) return superBytes;
+            throw new IllegalArgumentException("Missing class: " + name);
+        };
+
+        // Selecting ordinal 1 (INVOKEVIRTUAL) must succeed despite ordinal 0 being INVOKESPECIAL
+        var selectVirtual = new MixinPlan.Hook("demo:ord1", "demo.MixedTarget", "mixed", "(Ldemo/Super;)V",
+                "REDIRECT", "INVOKE", "Ldemo/Super;foo()V", "", "", 1, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        MixinCarrierWriter.validate(selectVirtual, targetBytes, superResolver);
+
+        // Selecting ordinal 0 (INVOKESPECIAL) or all matches (-1) must fail
+        var selectSpecial = new MixinPlan.Hook("demo:ord0", "demo.MixedTarget", "mixed", "(Ldemo/Super;)V",
+                "REDIRECT", "INVOKE", "Ldemo/Super;foo()V", "", "", 0, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        var selectAll = new MixinPlan.Hook("demo:ord-all", "demo.MixedTarget", "mixed", "(Ldemo/Super;)V",
+                "REDIRECT", "INVOKE", "Ldemo/Super;foo()V", "", "", -1, -1, "", "",
+                false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY);
+        assertThrows(IllegalArgumentException.class, () -> MixinCarrierWriter.validate(selectSpecial, targetBytes));
+        assertThrows(IllegalArgumentException.class, () -> MixinCarrierWriter.validate(selectAll, targetBytes));
+    }
+
+    @Test void compilerHashIncorporatesAbiAndCarrierFormat() throws Exception {
+        var profile = new MixinPlan.Profile("26.1.2", "neoforge", "26.1.2.71", "runtime", "client");
+        Path declDir = Files.createTempDirectory(root, "hash-");
+        Files.writeString(declDir.resolve("demo.mixin.js"), VALID);
+        byte[] targetBytes = targetWithFieldsReturnsAndCtor();
+
+        var compiled = MixinCompiler.compile(declDir, profile, name -> targetBytes);
+        String expected = MixinCompiler.computeHash(MixinPlan.ABI, MixinCarrierWriter.FORMAT,
+                profile, compiled.plan().hooks(), compiled.sources(), List.of(targetBytes));
+        assertEquals(expected, compiled.plan().hash());
+
+        String differentAbi = MixinCompiler.computeHash(MixinPlan.ABI + 1, MixinCarrierWriter.FORMAT,
+                profile, compiled.plan().hooks(), compiled.sources(), List.of(targetBytes));
+        String differentFormat = MixinCompiler.computeHash(MixinPlan.ABI, MixinCarrierWriter.FORMAT + "-next",
+                profile, compiled.plan().hooks(), compiled.sources(), List.of(targetBytes));
+        assertNotEquals(expected, differentAbi);
+        assertNotEquals(expected, differentFormat);
+        assertNotEquals(differentAbi, differentFormat);
+    }
+
+    private static byte[] classWithMethods(String internalName, String superName, int access,
+                                           java.util.function.Consumer<ClassWriter> body) {
+        var cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        cw.visit(V21, access, internalName, null, superName, null);
+        body.accept(cw);
+        cw.visitEnd();
+        return cw.toByteArray();
     }
 
     private static byte[] targetWithFieldsReturnsAndCtor() {

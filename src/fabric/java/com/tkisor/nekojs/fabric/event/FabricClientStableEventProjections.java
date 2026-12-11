@@ -1,7 +1,6 @@
 package com.tkisor.nekojs.fabric.event;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.tkisor.nekojs.api.event.StableClientEvent;
 import com.tkisor.nekojs.api.event.StableClientInputEvent;
@@ -78,10 +77,10 @@ public final class FabricClientStableEventProjections {
             LiteralArgumentBuilder<FabricClientCommandSource> root = ClientCommands.literal(name)
                     .requires(source -> slot.isActive() && hasClientPermission(source, slot.permissionLevel()))
                     .executes(ctx -> slot.execute(new FabricClientCommandContext(ctx.getSource(), "")))
-                    .then(ClientCommands.argument("args", StringArgumentType.greedyString())
+                    .then(ClientCommands.argument("args", StableCommandBridge.greedyStringArgument())
                             .executes(ctx -> slot.execute(new FabricClientCommandContext(
                                     ctx.getSource(),
-                                    StringArgumentType.getString(ctx, "args")))));
+                                    StableCommandBridge.getStringArgument(ctx, "args")))));
             dispatcher.register(root);
         };
     }
