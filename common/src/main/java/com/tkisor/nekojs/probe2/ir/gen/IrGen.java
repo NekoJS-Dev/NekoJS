@@ -18,11 +18,11 @@ import com.tkisor.nekojs.probe2.ir.transform.IrTransformContext;
 import com.tkisor.nekojs.probe2.ir.transform.IrTransformer;
 import com.tkisor.nekojs.probe2.ir.transform.TypeAdapter;
 import com.tkisor.nekojs.probe2.ir.transform.TypeAdapterOverride;
-import com.tkisor.nekojs.probe2.ir.type.JavaArrayType;
-import com.tkisor.nekojs.probe2.ir.type.JavaClassType;
-import com.tkisor.nekojs.probe2.ir.type.JavaParameterizedType;
-import com.tkisor.nekojs.probe2.ir.type.JavaVariableType;
-import com.tkisor.nekojs.probe2.ir.type.JavaWildCardType;
+import com.tkisor.nekojs.probe2.ir.type.ArrayType;
+import com.tkisor.nekojs.probe2.ir.type.ClassType;
+import com.tkisor.nekojs.probe2.ir.type.ParamType;
+import com.tkisor.nekojs.probe2.ir.type.VariableType;
+import com.tkisor.nekojs.probe2.ir.type.WildType;
 import com.tkisor.nekojs.probe2.ir.type.LiteralType;
 import com.tkisor.nekojs.probe2.ir.type.OrType;
 import com.tkisor.nekojs.probe2.ir.type.Type;
@@ -207,7 +207,7 @@ public final class IrGen {
             member.varargs = false;
             return;
         }
-        if (!(member.variadicParam().type instanceof JavaArrayType)) {
+        if (!(member.variadicParam().type instanceof ArrayType)) {
             record("NEKO-4131", decl.path.joinBy(".") + "#" + member.name,
                 "varargs is set but the last parameter is not an array type: "
                     + member.variadicParam().type);
@@ -705,21 +705,21 @@ public final class IrGen {
         if (type == null) {
             return "";
         }
-        if (type instanceof JavaClassType cls) {
+        if (type instanceof ClassType cls) {
             return cls.clazz.getName();
         }
-        if (type instanceof JavaArrayType array) {
+        if (type instanceof ArrayType array) {
             return typeKey(array.component) + "[]";
         }
-        if (type instanceof JavaParameterizedType parameterized) {
+        if (type instanceof ParamType parameterized) {
             return typeKey(parameterized.base) + '<'
                 + parameterized.params.stream().map(IrGen::typeKey).collect(Collectors.joining(",")) + '>';
         }
-        if (type instanceof JavaVariableType variable) {
+        if (type instanceof VariableType variable) {
             return variable.symbol + '<'
                 + variable.bounds.stream().map(IrGen::typeKey).collect(Collectors.joining(",")) + '>';
         }
-        if (type instanceof JavaWildCardType wildcard) {
+        if (type instanceof WildType wildcard) {
             return "?<" + wildcard.upperBounds.stream().map(IrGen::typeKey).collect(Collectors.joining(","))
                 + "|" + wildcard.lowerBounds.stream().map(IrGen::typeKey).collect(Collectors.joining(",")) + '>';
         }

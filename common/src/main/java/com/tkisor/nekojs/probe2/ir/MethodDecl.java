@@ -138,7 +138,7 @@ public class MethodDecl implements Code {
         /// `Method#getGenericParameterTypes()` answers, so a restored contract and a reflected
         /// signature agree without a translation step, and two overloads never collide on a key.
         /// A backend that needs the element type unwraps one level, which is a structural test
-        /// (`JavaArrayType#component`), not string surgery.
+        /// (`ArrayType#component`), not string surgery.
         public @Nullable Type type;
         public boolean optional;
 

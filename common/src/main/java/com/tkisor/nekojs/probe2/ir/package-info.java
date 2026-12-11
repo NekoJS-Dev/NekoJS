@@ -31,11 +31,13 @@
 /// indistinguishable from the root.
 ///
 /// ## Types
-/// [com.tkisor.nekojs.probe2.ir.type.Type] is the open root used by declaration positions.
-/// [com.tkisor.nekojs.probe2.ir.type.JavaType] is the subset that comes from Java reflection,
-/// which is exactly the set that erases to a JVM `Class`. Anything that cannot be erased — unions,
-/// intersections, literals, raw text — must not implement `JavaType`. That single rule is what
-/// keeps synthetic IR constructible while still allowing read-only Java data to flow through.
+/// [com.tkisor.nekojs.probe2.ir.type.Type] is the open root used by declaration positions, and the
+/// only type those positions name. It carries one operation,
+/// [com.tkisor.nekojs.probe2.ir.type.Type#erasedClass()], which answers "which JVM class is this
+/// once the arguments are gone" for the shapes that have one. Everything a plugin needs to name
+/// without loading a class — raw text, unions, intersections, literals — is a node of its own whose
+/// answer is `null`, so synthetic IR is constructible without weakening the nodes that do have a
+/// class to report.
 ///
 /// ## Names
 /// [com.tkisor.nekojs.probe2.ir.MethodDecl#name] is the name the script surface sees: a `@Remap` or

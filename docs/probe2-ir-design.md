@@ -12,7 +12,7 @@
 | 在范围内 | 不在范围内 |
 |---|---|
 | `ir` 的节点模型与容器（`IrRoot` / `ClassDecl` / `MethodDecl` / `FieldDecl` / `BeanDecl`） | `ProbeCoordinator` 的完整流水线（配置、类收集 BFS、输出提交、陈旧清理） |
-| 类型系统（`Type` / `JavaType` / 5 种反射形状 / `AndType` `OrType` `LiteralType` `RawType`） | 任何 backend（`backend/typescript`、`backend/python`） |
+| 类型系统（`Type` / 5 种反射形状 / `AndType` `OrType` `LiteralType` `RawType`） | 任何 backend（`backend/typescript`、`backend/python`） |
 | `TypeAdapter` + `TypeAdapterOverride` | 编辑器配置、Agent 模板、snippets、`probe.toml` |
 | `IrGen`：Java 反射 → IR，含全部 Java 语义解析 | `probe.assign_type` / `probe.modify_type` 脚本事件 |
 | `IrTransformer` + `IrTransformContext` | `.neko_probe` 目录布局与产物写盘 |
@@ -33,62 +33,61 @@
 
 ## 2. 类型系统
 
-### 2.1 一条开放层级
+### 2.1 一条开放层级，没有 `JavaType`
 
 ```
-ir.type.Type                      ← 根，开放，不 sealed
-  ├─ JavaType (sub-interface)     ← 谓词：能擦除成 Class<?> ⇔ 源自 Java
-  │    ├─ JavaClassType
-  │    ├─ JavaArrayType
-  │    ├─ JavaParameterizedType
-  │    ├─ JavaVariableType
-  │    └─ JavaWildCardType
+ir.type.Type                      ← 根，开放，不 sealed；声明位置只用它
+  ├─ ClassType                    ← ClassType(Foo)
+  ├─ ArrayType                    ← ArrayType(Type)
+  ├─ ParamType                    ← ParamType(base, params, owner)
+  ├─ VariableType                 ← T extends Number
+  ├─ WildType                     ← ? extends Number / ? super String
   ├─ AndType                      ← 交集
   ├─ OrType                       ← 并集
   ├─ LiteralType                  ← 3 / "hi" / true
   └─ RawType                      ← 原样文本，兜底
 ```
 
-`JavaType` 是**谓词**而不是根：`Type` 是声明位置使用的类型，`JavaType` 表示"这个类型来自 Java，可擦除"。
+早期版本有一个 `JavaType` 子接口，定义为"能擦除成 `Class<?>`"。它被删掉了，因为那条定义是一个**闭代数**承诺：容器一旦可以装 `RawType`（`$Foo[]`、`Map<K, ? extends $Bar>`），容器自己就不可擦除了，谓词遂变成恒假却仍被 `implements`。删掉之后：
+
+- 每个节点的子字段都声明为 `Type`，容器可以装任何节点；
+- "这个类型有没有 Java 类"改由 `erasedClass()` 逐个节点回答，而不是由节点的类型回答；
+- `TypeAdapter.fromJava` 与 `TypeAdapterOverride.map` 都返回 `Type`，override 可以映射成 `OrType` / `RawType`（旧文档里的开放问题 5 由此关闭）。
 
 ```java
-public interface Type {}
-
-public interface JavaType extends Type {
-    /// Erasure of this type (JLS 4.6). Never null: a JavaType is by definition erasable.
-    Class<?> erasedClass();
+public interface Type {
+    /// 擦除（JLS 4.6），没有 Java 类时返回 null。
+    default @Nullable Class<?> erasedClass() { return null; }
 }
 ```
 
-推论（全部是设计意图，不是巧合）：
-
-| 事实 | 结果 |
-|---|---|
-| `RawType` / `AndType` / `OrType` / `LiteralType` 不实现 `JavaType` | 完全手工构造 IR 可行，无需加载任何类 |
-| 手工构造 `JavaClassType` 仍需 `Class<?>` | 合理：不能声称"我是类 Foo 的 Java 类型"却没加载 Foo。要按名字指代用 `RawType` |
-| 声明字段一律用 `Type` | 插件可以直接 `superType = new AndType(...)`，不需要转换层 |
+`null` 的语义是"Java 没有这个形状的类，因此无法与反射比较"，**不是**"未知"。绝不能回退 `Object.class`：那会让 `List<? super String>` 匹配成 `List<Object>`，并静默造出错误的 bridge。
 
 ### 2.2 `erasedClass()` 的语义
 
-从旧的 `asClass()` 改名而来。旧名承诺了它不做的事；`erasedClass()` 一次说清"擦除后"+"是个 Class"。
-
 | 类型 | 擦除 |
 |---|---|
-| `JavaClassType(Foo)` | `Foo` |
-| `JavaParameterizedType(List<String>)` | `List` |
-| `JavaVariableType(T extends Number & Comparable)` | `Number`（左界） |
-| `JavaArrayType(T[])`，`T extends Number` | `Number[]`（**这是 JLS 的正确结果**，不是 bug） |
-| `JavaWildCardType` | **上界**的擦除：`? extends Number` → `Number`；`? super String` → `Object`；`?` → `Object` |
+| `ClassType(Foo)` | `Foo` |
+| `ParamType(List<String>)` | `List`（实参不改变类） |
+| `VariableType(T extends Number & Comparable)` | `Number`（左界） |
+| `ArrayType(T[])`，`T extends Number` | `Number[]`（**这是 JLS 的正确结果**，不是 bug） |
+| `WildType` | **上界**的擦除：`? extends Number` → `Number`；`? super String` → `Object`；`?` → `Object` |
+| `AndType` / `OrType` / `LiteralType` / `RawType` | `null` |
+| 装在容器里的上述节点 | `null`（`$Foo[]` 没有类；`List<$Bar>` 的擦除仍是 `List`，因为只看 base） |
 
 通配符一行是**行为变更**：旧实现"有下界取下界"，`? super String` 会返回 `String`，把 `List<? super String>` 误判成 `List<String>` 的同族。
 
-`JavaArrayType` 的擦除在构造器内一次算好（`Array.newInstance(component.erasedClass(), 0).getClass()`），不再懒计算。
+`ArrayType` 的擦除按需计算（`Array.newInstance(component.erasedClass(), 0)`），不再有按 component 身份维护的缓存——擦除可为 `null` 之后，"没算过"和"算过是 null"没法用一对字段区分。
 
 ### 2.3 不做 `sealed`
 
-`Type` 与 `JavaType` 都不加 `sealed`。理由是插件可能想加 `ConditionalType` 之类；`package-info` 要求 `and` / `or` / `literal` / `raw` 本身就是"非 Java 反射形状"，本来就在说明这个集合必须开放。
+`Type` 不加 `sealed`。理由是插件可能想加 `ConditionalType` 之类；`and` / `or` / `literal` / `raw` 本身就是"非 Java 反射形状"，说明这个集合必须开放。
 
-代价是"反射的 5 种形状"没有类型系统保证。**用测试来守**：`TypeAdapter.fromJava` 对 `java.lang.reflect.Type` 的 5 种实现都返回 `JavaType`，对未知实现抛 `IllegalArgumentException`。
+代价是"反射的 5 种形状"没有类型系统保证。**用测试来守**：`TypeAdapterTest#builtInMappingProducesTheReflectedKinds` 逐个断言五种具体节点，`#unknownReflectionImplementationIsReportedWithItsCode` 断言未知实现抛 `[NEKO-4111]`。
+
+### 2.4 命名：为什么是 `ParamType` / `WildType`
+
+去掉 `Java` 前缀后，`ParameterizedType` 与 `java.lang.reflect.ParameterizedType`、`WildCardType` 与 `java.lang.reflect.WildcardType` 会在同一个文件里并存（`TypeAdapter` 正是同时使用两边的地方），需要处处全限定。改成 `ParamType` / `WildType` 后，IR 名字与 JDK 名字不再相差一两个字母：`ParamType` 的代价是可能被读成"方法参数的类型"（IR 里确实有 `MethodDecl.Param`），所以类注释第一句必须写清它是 `Map<String, Object>` 这种"参数化使用"。
 
 ## 3. 标识：`CodePath`
 
@@ -240,7 +239,7 @@ public class FieldDecl implements Code {
 
 这让 `IrGen` 可以内置这批重载补录而**不偏向任何输出语言**：补录的成员是 Java 视角下真实存在的成员（子接口确实同时拥有自己的重载和父接口的重载），是否省略是 backend 的一行 `filter`。
 
-**边界要说清**：补录的是"本类声明会被语言继承规则遮蔽的继承重载"（同名重载被覆盖、`implements` 背后的默认方法、拥有子类字段读属性的继承 accessor），**不是**祖先成员的完整展开。普通继承方法留在声明它的那个 decl 上，通过 `superType` 可达。理由：完整展开会让每个类重复整条祖先链（含 JDK 基类），而所有目标语言的继承都能表达普通继承。**一个没有继承概念的后端需要自己沿 `superType` 走到 `JavaClassType.clazz` 再 `IrRoot.get(...)`**——这条能力缺口写在 `ClassDecl` 的文档里，而不是靠 IR 冗余来兜。
+**边界要说清**：补录的是"本类声明会被语言继承规则遮蔽的继承重载"（同名重载被覆盖、`implements` 背后的默认方法、拥有子类字段读属性的继承 accessor），**不是**祖先成员的完整展开。普通继承方法留在声明它的那个 decl 上，通过 `superType` 可达。理由：完整展开会让每个类重复整条祖先链（含 JDK 基类），而所有目标语言的继承都能表达普通继承。**一个没有继承概念的后端需要自己沿 `superType` 走到 `ClassType.clazz` 再 `IrRoot.get(...)`**——这条能力缺口写在 `ClassDecl` 的文档里，而不是靠 IR 冗余来兜。
 
 ### 4.5 `BeanDecl`
 
@@ -329,7 +328,7 @@ P4 单独存在的原因：插件可以增删成员，所以排序必须在全�
 | 动作 | 动机 | 在 probe2 是否成立 |
 |---|---|---|
 | 走 `getParameterizedType()` | `Parameter#getType()` 对变参给的是**擦除后的数组类**（`MemoryModuleType[]`），组件上的类型实参全丢；只有 `GenericArrayType.getGenericComponentType()` 保得住 `MemoryModuleType<?>` | **成立**，且仍然必须照做 |
-| 剥成组件类型 | 旧 IR 的 `ApiTypeRef`/渲染管线以**文本**为单位：TS 侧 `type + "[]"`、Python 侧 `*args: <T>` 的注解就是元素类型，两边都在"元素类型 + 一个后缀"上收敛，存组件省一次字符串拆解 | **不成立**。probe2 的类型是结构化节点，"取元素类型"是一次 `instanceof JavaArrayType` 解包，不存在字符串拆解；而剥掉的代价是实的：`Param#type` 不再等于反射给出的声明类型，反射路径与契约恢复路径必须各自记得剥，一旦漏一处，同一个方法的参数类型就取决于签名有没有被契约恢复过（实现期真的撞上了，`applySignature` 剥、`addParameters` 没剥）；并且 `of(int)` 与 `of(int...)` 在 IR 里同型，排序键必须额外打标记才不撞键 |
+| 剥成组件类型 | 旧 IR 的 `ApiTypeRef`/渲染管线以**文本**为单位：TS 侧 `type + "[]"`、Python 侧 `*args: <T>` 的注解就是元素类型，两边都在"元素类型 + 一个后缀"上收敛，存组件省一次字符串拆解 | **不成立**。probe2 的类型是结构化节点，"取元素类型"是一次 `instanceof ArrayType` 解包，不存在字符串拆解；而剥掉的代价是实的：`Param#type` 不再等于反射给出的声明类型，反射路径与契约恢复路径必须各自记得剥，一旦漏一处，同一个方法的参数类型就取决于签名有没有被契约恢复过（实现期真的撞上了，`applySignature` 剥、`addParameters` 没剥）；并且 `of(int)` 与 `of(int...)` 在 IR 里同型，排序键必须额外打标记才不撞键 |
 
 所以 probe2 的约定是：**`Param#type` 就是声明类型 `T[]`，`...` 由 `MethodDecl#varargs` 记录**。后端要元素类型时解包一层，`ReferenceBackend` 正是这样做的——它同时证明了后端不需要为此回退到反射。
 
@@ -339,7 +338,7 @@ Java 只允许**一个**变参且**必须在最后**（JLS 8.4.1），所以"哪
 
 `...` 也不能从类型推出来：`f(int[])` 与 `f(int...)` 参数类型完全相同（前者是 `VarargsOverloads.fixed`，后者是 `apply`，测试里两个都断言了），所以这个标志必须存在，只是位置在声明上更省事。
 
-代价是标志与参数列表可能脱节——transformer 删掉最后那个参数、或在它后面插入一个参数。因此 normalize 有一条 `repairVarargs`：`varargs` 置位但最后参数不存在或不是数组类型时，记 `[NEKO-4131]` 并**清掉标志**（不猜、不静默保留）。清掉之后 IR 的不变式是干净的：`varargs ⇒ 最后参数的类型是 JavaArrayType`，后端不必再做防御。
+代价是标志与参数列表可能脱节——transformer 删掉最后那个参数、或在它后面插入一个参数。因此 normalize 有一条 `repairVarargs`：`varargs` 置位但最后参数不存在或不是数组类型时，记 `[NEKO-4131]` 并**清掉标志**（不猜、不静默保留）。清掉之后 IR 的不变式是干净的：`varargs ⇒ 最后参数的类型是 ArrayType`，后端不必再做防御。
 
 ### 5.3 P2：三个具名位置入口，`TypeAdapter` 无位置
 
@@ -347,8 +346,8 @@ Java 只允许**一个**变参且**必须在最后**（JLS 8.4.1），所以"哪
 // TypeAdapter: no position, no annotations, pure leaf mapping
 public final class TypeAdapter {
     public TypeAdapter(List<TypeAdapterOverride> overrides);
-    public JavaType fromJava(java.lang.reflect.Type type);
-    public List<JavaType> fromJava(java.lang.reflect.Type[] types);
+    public Type fromJava(java.lang.reflect.Type type);
+    public List<Type> fromJava(java.lang.reflect.Type[] types);
 }
 
 // IrGen: position knowledge lives here, as three method names
@@ -398,7 +397,7 @@ public interface IrTransformContext {
    - `Getter.accessor` / `Setter.accessor` 不在 `methods` 中 → 丢弃该节点；
    - 同一 `name` 的 Getter 与 Setter 都没了 → 属性整体消失，`field` 视图一并撤。
 3. **重复 `CodePath` 检测** → `[NEKO-4130]`。
-4. **`varargs` 一致性修复**：`varargs` 置位但最后参数不存在、或它的类型不是 `JavaArrayType` → 记 `[NEKO-4131]` 并清掉标志（见 §5.2.2）。
+4. **`varargs` 一致性修复**：`varargs` 置位但最后参数不存在、或它的类型不是 `ArrayType` → 记 `[NEKO-4131]` 并清掉标志（见 §5.2.2）。
 
 ### 5.6 内置 transformer：位置型注解
 
@@ -481,10 +480,10 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 
 1. **环内可见性**：`IrTransformContext` 对"进行中"的类返回 P1/P2 产物，意味着插件看不到环对端的 transform 结果。若将来需要，必须引入插件间声明的类依赖 + 拓扑排序 + 环检测，复杂度约为当前骨架的三倍。
 2. **`BeanDecl.field` 的分组成本**：读写两节点共享字段引用，backend 需按 `name` 分组。若认为不可接受，则改回"单一属性节点 + 读写两槽位"的形态，代价是失去方向性类型。
-3. **`JavaVariableType` 的归属**：旧 IR 的 `declaredBy` 已删除——它在构造期填不上（`TypeAdapter` 跑在 `ClassDecl.typeParams` 存在之前），若参与 `equals` 会引入非确定性。方法级 `T` 遮蔽类级 `T` 的 1% 场景暂不支持。
+3. **`VariableType` 的归属**：旧 IR 的 `declaredBy` 已删除——它在构造期填不上（`TypeAdapter` 跑在 `ClassDecl.typeParams` 存在之前），若参与 `equals` 会引入非确定性。方法级 `T` 遮蔽类级 `T` 的 1% 场景暂不支持。
 4. **`RawType` 的表达力**：它只承载"原样文本"，没有任何类型结构。如果将来出现"按名字指代一个未加载类、但仍需要它是名义类型"的真实需求，再考虑 `NamedType`。
-5. **`TypeAdapterOverride` 只能产出 `JavaType`**：`map` 的返回类型是可擦除子集，所以一个 override 无法把某个类映射成 `OrType` / `RawType` / `LiteralType`。这是刻意的边界（adapter 负责 Java 形状），但意味着"把 `X` 映射成 `X | null`"只能由 `IrTransformer` 在声明层完成。若将来证明这个需求普遍，`fromJava` 的返回类型需放宽到 `Type`，同时 `JavaParameterizedType` 等的子类型字段也要放宽——那是一次破坏性改动。
-6. **`package-info` 已按本方案改写**（`JavaType` ⇔ 可擦除的谓词定义、`probe2` → `probe` 的改名计划、环内可见性）。改动后这个条目从待办中移出。
+5. ~~**`TypeAdapterOverride` 只能产出 `JavaType`**~~ **已解决**：`JavaType` 删除后 `map` 的返回类型就是 `Type`，override 可以直接映射成 `OrType` / `RawType` / `LiteralType`，子字段也已放宽到 `Type`。测试里用 `aContainerMayHoldATypeWithNoJavaClass` 固定这个能力。
+6. **`package-info` 已按本方案改写**（`erasedClass()` 的部分语义、`probe2` → `probe` 的改名计划、环内可见性）。改动后这个条目从待办中移出。
 7. **`@ScriptInput` / `@ScriptOutput`：已定方案**。两者都描述"位置"而不是"类型"，所以不进 P2，而是交给内置的 `ir.gen.ScriptAnnotations`（`IrTransformer`），并且 `IrTransformer` 为此新增 `transformParameter(...)` 钩子。
    - `@ScriptInput` → `MethodDecl.Param#inputShape`，类型是 `AdapterInputShape`。它描述"脚本可以传什么"（字符串、宿主对象、带槽位的对象），是纯数据而不是语法，所以放中立 IR 不会污染其它后端。
    - `@ScriptOutput` → `MethodDecl#returnTypeOverrides`，键是后端标识，值是 `RawType`。中文档写明该注解是 TypeScript 专属且"不影响其它后端"，所以用**按后端分槽**而不是原地替换 `returnType`：找不到自己键的后端保留中立类型。后端标识只出现在 `ScriptAnnotations.TYPESCRIPT` 一个常量上，IR 不认识任何后端名。
@@ -498,7 +497,7 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 | 步骤 | 产物 |
 |---|---|
 | 1 | `CodePath`：`Comparable`、构造期校验、`isPackage` / `asPackage`；`resolve` 与错误版 `asPackage` 删除 |
-| 2 | `type.Type` 根 + `JavaType.erasedClass()`；`AndType` / `OrType` / `LiteralType` / `RawType`；通配符改取上界 |
+| 2 | `type.Type` 根 + `Type#erasedClass()`；`AndType` / `OrType` / `LiteralType` / `RawType`；通配符改取上界 |
 | 3 | `IrRoot`（`TreeMap` + `packages()` 派生视图）、`ClassDecl`（含 `TypeParam`）、`MethodDecl`（含 `Param` / `Overload`）、`FieldDecl`、`BeanDecl`（`Getter` / `Setter`）、`Comment`、`BeanNaming`、`Code` |
 | 4 | `TypeAdapter`（`fromJava` / `fromJavaOrNull` / `shapeOf`）、`TypeAdapterOverride`（形状优先于通配） |
 | 5 | `ir.gen.IrGen` 的 P1：17 条全部落地，含继承重载补录、名字不动点、协变去重、契约恢复、降级与 omission |
@@ -511,15 +510,17 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 | 12 | 充分性后端 `ReferenceBackend`（`src/test`）：只依赖公共 API，逐类/逐成员/逐类型形状渲染，`<unsupported>` 兜底即失败 |
 | — | `ir.gen.JavaContracts`（契约解析 + per-run 缓存）、`Docs`（注解 → `Comment`）、`IrDiagnostic` / `IrGenerationResult` |
 
-实现期发现并修正的六处：
+实现期发现并修正的七处：
 
 1. `PackageDecl` 删除后，`ClassDecl.parent` 的类型改为 `IrRoot`；`IrRoot.add` 负责接线。
 2. `BeanNaming` 被抽成独立类：P1 的配对逻辑与 `BeanDecl.resyncName` 必须用同一套命名规则，否则两处会漂移。
 3. **`MethodDecl.source` 的类型从 `Method` 改成 `Executable`**。构造器同样需要溯源，而 `Constructor` 不是 `Method`；`isConstructor` 负责区分。
 4. **Bean 配对比旧实现简单**：因为 `Setter` 节点自带 accessor，不再需要旧 `findSetterParamSlot` 去猜"这一对的写类型"——配对退化成"排好序后按属性名分组"，一次性完成。
-5. **varargs 参数不再在 IR 里扁平化成组件类型**（旧 `probe` 是那样做的，理由见 §5.2.1）。`Param#type` 记录反射给出的声明类型 `T[]`，`...` 由 `MethodDecl#varargs` 记录——**挂在声明上而不是参数上**（§5.2.2）：Java 只允许一个变参且在最后，`variadicParam()` 就是 `params.getLast()`。旧做法带来两个真实的坑：反射路径与"契约恢复路径"必须各自记得剥一层，否则同一个方法会因为签名是否被恢复而得到不同的参数类型（实现期真的撞上了）；并且 `of(int)` 与 `of(int...)` 在 IR 里同型，排序键必须额外打标记才不撞键。后端要元素类型时做一次结构化解包（`instanceof JavaArrayType`）即可，`ReferenceBackend` 就是这么做的，正好证明这一点不需要反射兜底。
+5. **varargs 参数不再在 IR 里扁平化成组件类型**（旧 `probe` 是那样做的，理由见 §5.2.1）。`Param#type` 记录反射给出的声明类型 `T[]`，`...` 由 `MethodDecl#varargs` 记录——**挂在声明上而不是参数上**（§5.2.2）：Java 只允许一个变参且在最后，`variadicParam()` 就是 `params.getLast()`。旧做法带来两个真实的坑：反射路径与"契约恢复路径"必须各自记得剥一层，否则同一个方法会因为签名是否被恢复而得到不同的参数类型（实现期真的撞上了）；并且 `of(int)` 与 `of(int...)` 在 IR 里同型，排序键必须额外打标记才不撞键。后端要元素类型时做一次结构化解包（`instanceof ArrayType`）即可，`ReferenceBackend` 就是这么做的，正好证明这一点不需要反射兜底。
 
 6. **`name` / `renameTo` 合并成一个 `name`**（§4.4）。`name` 现在是脚本看到的名字，Java 名经 `javaName()` 从 `source` 取回；旧的三件套让排序、Bean 配对、渲染、诊断各自选一个名字，属于典型的漂移源。代价是重映射可能让两个成员同名，因此 `methodKey` 与字段排序键都以 `javaName()` 收尾，`IrGenTest#twoMembersThatRemapToOneNameStillGetDistinctKeys` 守这条不变式。
+
+7. **删除 `JavaType`、节点去 `Java` 前缀、`erasedClass()` 上移到 `Type`**（§2.1、§2.4）。`ParameterizedType` / `WildCardType` 与 JDK 同名类并存会迫使处处全限定，因此取 `ParamType` / `WildType`。容器子字段全部放宽到 `Type`，`ArrayType` 的按身份缓存随擦除可空一起删除——一对 `erasedFor`/`erased` 字段无法区分"没算过"与"算过是 null"。`VariableType.equals/hashCode` 改为只比 `symbol`：自引用边界让图有环，比较 bounds 不会终止（`TypeAdapterTest#comparingACyclicVariableTerminates` 是先失败后修的证据）。
 
 新增的便利方法（非契约）：`ClassDecl.addMethod` / `addConstructor` / `addField` / `addBean` 会顺手写完 `parent`（以及 constructor 的 `isConstructor`），避免公共可变列表与子节点反向指针不一致——这是 `IrDump` 的 golden 第一次跑就抓到的真问题。
 

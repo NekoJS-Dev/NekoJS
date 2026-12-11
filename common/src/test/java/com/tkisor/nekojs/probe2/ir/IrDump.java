@@ -1,12 +1,12 @@
 package com.tkisor.nekojs.probe2.ir;
 
 import com.tkisor.nekojs.probe2.ir.type.AndType;
-import com.tkisor.nekojs.probe2.ir.type.JavaArrayType;
-import com.tkisor.nekojs.probe2.ir.type.JavaClassType;
-import com.tkisor.nekojs.probe2.ir.type.JavaParameterizedType;
-import com.tkisor.nekojs.probe2.ir.type.JavaType;
-import com.tkisor.nekojs.probe2.ir.type.JavaVariableType;
-import com.tkisor.nekojs.probe2.ir.type.JavaWildCardType;
+import com.tkisor.nekojs.probe2.ir.type.ArrayType;
+import com.tkisor.nekojs.probe2.ir.type.ClassType;
+import com.tkisor.nekojs.probe2.ir.type.ParamType;
+import com.tkisor.nekojs.probe2.ir.type.Type;
+import com.tkisor.nekojs.probe2.ir.type.VariableType;
+import com.tkisor.nekojs.probe2.ir.type.WildType;
 import com.tkisor.nekojs.probe2.ir.type.LiteralType;
 import com.tkisor.nekojs.probe2.ir.type.OrType;
 import com.tkisor.nekojs.probe2.ir.type.RawType;
@@ -15,7 +15,10 @@ import com.tkisor.nekojs.probe2.ir.type.Type;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.StringJoiner;
 
 /// Renders IR into a canonical indented text form so a test can compare a whole declaration against
@@ -171,49 +174,61 @@ public final class IrDump {
     }
 
     private static String joinTypes(List<? extends Type> types, String separator) {
+        return joinTypes(types, separator, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private static String joinTypes(List<? extends Type> types, String separator, Set<Type> visiting) {
         StringJoiner joiner = new StringJoiner(separator);
         for (Type type : types) {
-            joiner.add(printType(type));
+            joiner.add(printType(type, visiting));
         }
         return joiner.toString();
     }
 
     public static String printType(@Nullable Type type) {
+        return printType(type, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    /// @param visiting variable nodes already being printed; a bound may name the variable it bounds
+    private static String printType(@Nullable Type type, Set<Type> visiting) {
         if (type == null) {
             return "<none>";
         }
-        if (type instanceof JavaClassType cls) {
+        if (type instanceof ClassType cls) {
             return "java:" + cls.clazz.getName();
         }
-        if (type instanceof JavaArrayType array) {
-            return printType(array.component) + "[]";
+        if (type instanceof ArrayType array) {
+            return printType(array.component, visiting) + "[]";
         }
-        if (type instanceof JavaParameterizedType parameterized) {
-            StringBuilder text = new StringBuilder(printType(parameterized.base)).append('<');
+        if (type instanceof ParamType parameterized) {
+            StringBuilder text = new StringBuilder(printType(parameterized.base, visiting)).append('<');
             StringJoiner args = new StringJoiner(", ");
-            for (JavaType param : parameterized.params) {
-                args.add(printType(param));
+            for (Type param : parameterized.params) {
+                args.add(printType(param, visiting));
             }
             return text.append(args).append('>').toString();
         }
-        if (type instanceof JavaVariableType variable) {
-            return variable.symbol + " extends " + joinTypes(variable.bounds, " & ");
-        }
-        if (type instanceof JavaWildCardType wildcard) {
-            if (!wildcard.lowerBounds.isEmpty()) {
-                return "? super " + joinTypes(wildcard.lowerBounds, " & ");
+        if (type instanceof VariableType variable) {
+            if (!visiting.add(variable)) {
+                return variable.symbol;
             }
-            List<JavaType> upper = wildcard.upperBounds;
-            if (upper.size() == 1 && upper.getFirst() instanceof JavaClassType cls && cls.clazz == Object.class) {
+            return variable.symbol + " extends " + joinTypes(variable.bounds, " & ", visiting);
+        }
+        if (type instanceof WildType wildcard) {
+            if (!wildcard.lowerBounds.isEmpty()) {
+                return "? super " + joinTypes(wildcard.lowerBounds, " & ", visiting);
+            }
+            List<Type> upper = wildcard.upperBounds;
+            if (upper.size() == 1 && upper.getFirst() instanceof ClassType cls && cls.clazz == Object.class) {
                 return "?";
             }
-            return "? extends " + joinTypes(upper, " & ");
+            return "? extends " + joinTypes(upper, " & ", visiting);
         }
         if (type instanceof AndType and) {
-            return "and(" + joinTypes(and.members, " & ") + ")";
+            return "and(" + joinTypes(and.members, " & ", visiting) + ")";
         }
         if (type instanceof OrType or) {
-            return "or(" + joinTypes(or.members, " | ") + ")";
+            return "or(" + joinTypes(or.members, " | ", visiting) + ")";
         }
         if (type instanceof LiteralType literal) {
             return "literal(" + renderLiteral(literal.value) + ")";

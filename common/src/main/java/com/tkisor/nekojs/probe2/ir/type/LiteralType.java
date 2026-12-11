@@ -6,7 +6,8 @@ import java.util.Objects;
 
 /// A literal type: the single-value type of `3`, `"hi"`, `true` or `null`.
 ///
-/// Not a [JavaType]: a literal is not a Java type, it is a value the declaration accepts.
+/// A literal is not a Java type, it is a value the declaration accepts, so [#erasedClass] is
+/// `null` rather than the wrapper class of the value.
 public final class LiteralType implements Type {
     /// One of `String`, `Number`, `Boolean`, `Character`, or `null`.
     @Nullable

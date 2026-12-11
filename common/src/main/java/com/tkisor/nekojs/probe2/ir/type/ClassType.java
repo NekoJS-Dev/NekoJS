@@ -3,10 +3,15 @@ package com.tkisor.nekojs.probe2.ir.type;
 import java.util.Objects;
 
 /// A named Java class or interface, carrying no generic arguments.
-public final class JavaClassType implements JavaType {
+///
+/// For array class, see [ArrayType]
+public final class ClassType implements Type {
     public Class<?> clazz;
 
-    public JavaClassType(Class<?> clazz) {
+    public ClassType(Class<?> clazz) {
+        if (clazz.isArray()) {
+            throw new IllegalArgumentException("array class used for constructing ClassType");
+        }
         this.clazz = Objects.requireNonNull(clazz, "clazz == null");
     }
 
@@ -17,7 +22,7 @@ public final class JavaClassType implements JavaType {
 
     @Override
     public boolean equals(Object obj) {
-        return obj instanceof JavaClassType other && clazz == other.clazz;
+        return obj instanceof ClassType other && clazz == other.clazz;
     }
 
     @Override

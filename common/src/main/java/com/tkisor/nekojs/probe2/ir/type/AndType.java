@@ -4,9 +4,6 @@ import java.util.List;
 import java.util.Objects;
 
 /// An intersection type: a value that satisfies every member, such as `A & B`.
-///
-/// Not a [JavaType]: an intersection has no JVM class to erase to, so it can be built without
-/// loading anything.
 public final class AndType implements Type {
     public final List<Type> members;
 

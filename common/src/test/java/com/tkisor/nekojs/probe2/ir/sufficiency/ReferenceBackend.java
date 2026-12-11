@@ -7,11 +7,11 @@ import com.tkisor.nekojs.probe2.ir.FieldDecl;
 import com.tkisor.nekojs.probe2.ir.IrRoot;
 import com.tkisor.nekojs.probe2.ir.MethodDecl;
 import com.tkisor.nekojs.probe2.ir.type.AndType;
-import com.tkisor.nekojs.probe2.ir.type.JavaArrayType;
-import com.tkisor.nekojs.probe2.ir.type.JavaClassType;
-import com.tkisor.nekojs.probe2.ir.type.JavaParameterizedType;
-import com.tkisor.nekojs.probe2.ir.type.JavaVariableType;
-import com.tkisor.nekojs.probe2.ir.type.JavaWildCardType;
+import com.tkisor.nekojs.probe2.ir.type.ArrayType;
+import com.tkisor.nekojs.probe2.ir.type.ClassType;
+import com.tkisor.nekojs.probe2.ir.type.ParamType;
+import com.tkisor.nekojs.probe2.ir.type.VariableType;
+import com.tkisor.nekojs.probe2.ir.type.WildType;
 import com.tkisor.nekojs.probe2.ir.type.LiteralType;
 import com.tkisor.nekojs.probe2.ir.type.OrType;
 import com.tkisor.nekojs.probe2.ir.type.RawType;
@@ -183,7 +183,7 @@ public final class ReferenceBackend {
 
     /// @return the element type for the variadic parameter, the declared type otherwise
     private static Type elementType(MethodDecl.Param param) {
-        if (param.type instanceof JavaArrayType array) {
+        if (param.type instanceof ArrayType array) {
             return array.component;
         }
         return param.type;
@@ -193,28 +193,28 @@ public final class ReferenceBackend {
         if (type == null) {
             return "?";
         }
-        if (type instanceof JavaClassType cls) {
+        if (type instanceof ClassType cls) {
             return cls.clazz.getName();
         }
-        if (type instanceof JavaArrayType array) {
+        if (type instanceof ArrayType array) {
             return type(array.component) + "[]";
         }
-        if (type instanceof JavaParameterizedType parameterized) {
+        if (type instanceof ParamType parameterized) {
             StringJoiner args = new StringJoiner(", ", "<", ">");
             for (Type argument : parameterized.params) {
                 args.add(type(argument));
             }
             return type(parameterized.base) + args;
         }
-        if (type instanceof JavaVariableType variable) {
+        if (type instanceof VariableType variable) {
             return variable.symbol;
         }
-        if (type instanceof JavaWildCardType wildcard) {
+        if (type instanceof WildType wildcard) {
             if (!wildcard.lowerBounds.isEmpty()) {
                 return "? super " + type(wildcard.lowerBounds.getFirst());
             }
             if (wildcard.upperBounds.size() == 1
-                && wildcard.upperBounds.getFirst() instanceof JavaClassType cls
+                && wildcard.upperBounds.getFirst() instanceof ClassType cls
                 && cls.clazz == Object.class) {
                 return "?";
             }

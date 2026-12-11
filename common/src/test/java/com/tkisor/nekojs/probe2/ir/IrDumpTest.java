@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.probe2.ir;
 
 import com.tkisor.nekojs.probe2.ir.type.AndType;
-import com.tkisor.nekojs.probe2.ir.type.JavaClassType;
+import com.tkisor.nekojs.probe2.ir.type.ClassType;
 import com.tkisor.nekojs.probe2.ir.type.LiteralType;
 import com.tkisor.nekojs.probe2.ir.type.OrType;
 import com.tkisor.nekojs.probe2.ir.type.RawType;
@@ -23,19 +23,19 @@ class IrDumpTest {
         decl.docs.add(new Comment.Text("Represents an item."));
         decl.docs.add(new Comment.Param("id", "item id"));
         decl.docs.add(new Comment.Return("the item"));
-        decl.typeParams.add(new ClassDecl.TypeParam("T", new JavaClassType(Number.class)));
+        decl.typeParams.add(new ClassDecl.TypeParam("T", new ClassType(Number.class)));
         decl.superType = new RawType("$Base");
-        decl.interfaces.add(new JavaClassType(Runnable.class));
+        decl.interfaces.add(new ClassType(Runnable.class));
 
         MethodDecl constructor = decl.addConstructor(new MethodDecl(null, "Item"));
-        constructor.params.add(new MethodDecl.Param("id", new JavaClassType(String.class)));
+        constructor.params.add(new MethodDecl.Param("id", new ClassType(String.class)));
 
         MethodDecl getter = decl.addMethod(new MethodDecl(null, "getCount"));
-        getter.returnType = new JavaClassType(int.class);
+        getter.returnType = new ClassType(int.class);
         getter.isStatic = true;
 
         FieldDecl field = decl.addField(new FieldDecl(null, "COUNT"));
-        field.type = new JavaClassType(String.class);
+        field.type = new ClassType(String.class);
         field.isStatic = true;
         field.isFinal = true;
 
@@ -59,7 +59,7 @@ class IrDumpTest {
 
     @Test
     void dumpsTypeExpressionsInTheirOwnShape() {
-        assertEquals("java:java.lang.String", IrDump.printType(new JavaClassType(String.class)));
+        assertEquals("java:java.lang.String", IrDump.printType(new ClassType(String.class)));
         assertEquals("raw($Marker)", IrDump.printType(new RawType("$Marker")));
 
         AndType and = new AndType(List.of(new RawType("$A"), new RawType("$B")));

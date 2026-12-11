@@ -1,9 +1,7 @@
 package com.tkisor.nekojs.probe2.ir.transform;
 
-import com.tkisor.nekojs.probe2.ir.type.JavaType;
+import com.tkisor.nekojs.probe2.ir.type.Type;
 import org.jetbrains.annotations.Nullable;
-
-import java.lang.reflect.Type;
 
 /// Redirects how one Java type maps into the IR type model.
 ///
@@ -14,13 +12,16 @@ import java.lang.reflect.Type;
 /// The hook takes no context on purpose. It answers "what does this Java type become", which is a
 /// pure function of the type. A plugin that needs to differ by position has the declaration in
 /// [IrTransformer] instead, where the position is known.
+///
+/// The result is a [Type], not a "Java type": the IR root is one open hierarchy, so an override may
+/// map a class to a union or to raw text, which the built-in mapping never does.
 public interface TypeAdapterOverride {
 
     /// @return `true` when [#map] should handle `type`
-    boolean test(Type type);
+    boolean test(java.lang.reflect.Type type);
 
     /// @return the replacement type; never `null`
-    JavaType map(Type type);
+    Type map(java.lang.reflect.Type type);
 
     /// Restricts this override to one type shape.
     ///

@@ -1,25 +1,24 @@
 package com.tkisor.nekojs.probe2.ir;
 
 import com.tkisor.nekojs.probe2.ir.transform.TypeAdapter;
-import com.tkisor.nekojs.probe2.ir.type.JavaArrayType;
-import com.tkisor.nekojs.probe2.ir.type.JavaClassType;
-import com.tkisor.nekojs.probe2.ir.type.JavaParameterizedType;
-import com.tkisor.nekojs.probe2.ir.type.JavaType;
-import com.tkisor.nekojs.probe2.ir.type.JavaVariableType;
-import com.tkisor.nekojs.probe2.ir.type.JavaWildCardType;
+import com.tkisor.nekojs.probe2.ir.type.ArrayType;
+import com.tkisor.nekojs.probe2.ir.type.ClassType;
+import com.tkisor.nekojs.probe2.ir.type.ParamType;
+import com.tkisor.nekojs.probe2.ir.type.Type;
+import com.tkisor.nekojs.probe2.ir.type.VariableType;
+import com.tkisor.nekojs.probe2.ir.type.WildType;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.Type;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
-/// Erasure is the one operation that makes [JavaType] meaningful: it is exactly "what this type
+/// Erasure is the one operation that makes [Type] meaningful: it is exactly "what this type
 /// is once the generic arguments are gone". The table below is JLS 4.6 applied to each shape.
-class JavaTypeErasureTest {
+class TypeErasureTest {
 
     static class Fixture<T extends Number> {
         List<String> list;
@@ -34,7 +33,7 @@ class JavaTypeErasureTest {
 
     private static final TypeAdapter ADAPTER = new TypeAdapter(List.of());
 
-    private static Type typeOf(String field) {
+    private static java.lang.reflect.Type typeOf(String field) {
         try {
             return Fixture.class.getDeclaredField(field).getGenericType();
         } catch (NoSuchFieldException exception) {
@@ -44,13 +43,13 @@ class JavaTypeErasureTest {
 
     @Test
     void classErasesToItself() {
-        assertEquals(String.class, new JavaClassType(String.class).erasedClass());
+        assertEquals(String.class, new ClassType(String.class).erasedClass());
     }
 
     @Test
     void parameterizedErasesToItsRawClass() {
-        JavaType mapped = ADAPTER.fromJava(typeOf("list"));
-        JavaParameterizedType parameterized = assertInstanceOf(JavaParameterizedType.class, mapped);
+        Type mapped = ADAPTER.fromJava(typeOf("list"));
+        ParamType parameterized = assertInstanceOf(ParamType.class, mapped);
         assertEquals(List.class, parameterized.erasedClass());
     }
 
@@ -61,14 +60,14 @@ class JavaTypeErasureTest {
 
     @Test
     void variableErasesToItsLeftmostBound() {
-        JavaVariableType variable = assertInstanceOf(JavaVariableType.class, ADAPTER.fromJava(typeOf("variable")));
+        VariableType variable = assertInstanceOf(VariableType.class, ADAPTER.fromJava(typeOf("variable")));
         assertEquals("T", variable.symbol);
         assertEquals(Number.class, variable.erasedClass());
     }
 
     @Test
     void arrayOfVariableErasesToArrayOfItsBound() {
-        JavaArrayType array = assertInstanceOf(JavaArrayType.class, ADAPTER.fromJava(typeOf("variableArray")));
+        ArrayType array = assertInstanceOf(ArrayType.class, ADAPTER.fromJava(typeOf("variableArray")));
         assertEquals(Number[].class, array.erasedClass());
     }
 
@@ -89,7 +88,7 @@ class JavaTypeErasureTest {
     @Test
     void contravariantWildcardErasesToObject() {
         ParameterizedType contravariant = (ParameterizedType) typeOf("contravariant");
-        JavaWildCardType wildcard = assertInstanceOf(JavaWildCardType.class,
+        WildType wildcard = assertInstanceOf(WildType.class,
             ADAPTER.fromJava(contravariant.getActualTypeArguments()[0]));
         assertEquals(String.class, wildcard.lowerBounds.getFirst().erasedClass());
         assertEquals(Object.class, wildcard.erasedClass(), "? super String erases to Object");
@@ -97,14 +96,14 @@ class JavaTypeErasureTest {
 
     @Test
     void unboundedWildcardErasesToObject() {
-        JavaWildCardType wildcard = new JavaWildCardType(List.of(new JavaClassType(Object.class)), List.of());
+        WildType wildcard = new WildType(List.of(new ClassType(Object.class)), List.of());
         assertEquals(Object.class, wildcard.erasedClass());
     }
 
     /// `component` is a public mutable field, so the cached erasure must follow it.
     @Test
     void arrayErasureFollowsAReassignedComponent() {
-        JavaArrayType array = new JavaArrayType(ADAPTER.fromJava(Number.class));
+        ArrayType array = new ArrayType(ADAPTER.fromJava(Number.class));
         assertEquals(Number[].class, array.erasedClass());
         array.component = ADAPTER.fromJava(String.class);
         assertEquals(String[].class, array.erasedClass());

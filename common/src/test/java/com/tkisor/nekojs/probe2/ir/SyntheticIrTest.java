@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.probe2.ir;
 
 import com.tkisor.nekojs.probe2.ir.type.AndType;
-import com.tkisor.nekojs.probe2.ir.type.JavaClassType;
+import com.tkisor.nekojs.probe2.ir.type.ClassType;
 import com.tkisor.nekojs.probe2.ir.type.LiteralType;
 import com.tkisor.nekojs.probe2.ir.type.OrType;
 import com.tkisor.nekojs.probe2.ir.type.RawType;
@@ -115,7 +115,7 @@ class SyntheticIrTest {
 
     @Test
     void typeParamDropsAdditionalBoundsAfterReplacement() {
-        Type number = new JavaClassType(Number.class);
+        Type number = new ClassType(Number.class);
         ClassDecl.TypeParam param = new ClassDecl.TypeParam("T", number, List.of(new RawType("$Comparable")));
         assertEquals(2, param.bounds().size());
 

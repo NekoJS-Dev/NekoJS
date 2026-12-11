@@ -9,27 +9,28 @@ import java.util.Objects;
 /// A parameterized use of [base], such as `Map<String, Object>`.
 ///
 /// @see ParameterizedType
-public final class JavaParameterizedType implements JavaType {
-    public JavaType base;
-    public List<JavaType> params;
+public final class ParamType implements Type {
+    public Type base;
+    public List<Type> params;
     /// Declaring type for a parameterized nested type, `null` for top-level types.
     @Nullable
-    public JavaType owner;
+    public Type owner;
 
-    public JavaParameterizedType(JavaType base, List<JavaType> params, @Nullable JavaType owner) {
+    public ParamType(Type base, List<Type> params, @Nullable Type owner) {
         this.base = Objects.requireNonNull(base, "base == null");
         this.params = List.copyOf(Objects.requireNonNull(params, "params == null"));
         this.owner = owner;
     }
 
+    /// @return the base's erasure — arguments never change which class a parameterized type is
     @Override
-    public Class<?> erasedClass() {
+    public @Nullable Class<?> erasedClass() {
         return base.erasedClass();
     }
 
     @Override
     public boolean equals(Object obj) {
-        return obj instanceof JavaParameterizedType other
+        return obj instanceof ParamType other
             && Objects.equals(this.base, other.base)
             && Objects.equals(this.params, other.params)
             && Objects.equals(this.owner, other.owner);

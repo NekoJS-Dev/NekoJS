@@ -11,10 +11,10 @@ import com.tkisor.nekojs.probe2.ir.IrDump;
 import com.tkisor.nekojs.probe2.ir.MethodDecl;
 import com.tkisor.nekojs.probe2.ir.transform.IrTransformContext;
 import com.tkisor.nekojs.probe2.ir.transform.IrTransformer;
-import com.tkisor.nekojs.probe2.ir.type.JavaArrayType;
-import com.tkisor.nekojs.probe2.ir.type.JavaClassType;
-import com.tkisor.nekojs.probe2.ir.type.JavaParameterizedType;
-import com.tkisor.nekojs.probe2.ir.type.JavaVariableType;
+import com.tkisor.nekojs.probe2.ir.type.ArrayType;
+import com.tkisor.nekojs.probe2.ir.type.ClassType;
+import com.tkisor.nekojs.probe2.ir.type.ParamType;
+import com.tkisor.nekojs.probe2.ir.type.VariableType;
 import com.tkisor.nekojs.probe2.ir.type.OrType;
 import org.junit.jupiter.api.Test;
 
@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /// The semantic cases that a declaration must get right are the ones reflection does not hand over
@@ -182,10 +183,10 @@ class IrGenTest {
     @Test
     void erasedReturnTypeIsRestoredFromTheOnlyContract() {
         ClassDecl decl = only(IrGen.generate(List.of(TypedHost.class)), TypedHost.class);
-        JavaParameterizedType returned = assertInstanceOf(JavaParameterizedType.class,
+        ParamType returned = assertInstanceOf(ParamType.class,
             method(decl, "data").returnType);
         assertEquals(Data.class, returned.base.erasedClass());
-        assertEquals(List.of(new JavaClassType(CharSequence.class)), returned.params);
+        assertEquals(List.of(new ClassType(CharSequence.class)), returned.params);
     }
 
     @RemapByPrefix("neko$")
@@ -226,11 +227,34 @@ class IrGenTest {
         ClassDecl decl = only(IrGen.generate(List.of(AttachmentHost.class)), AttachmentHost.class);
         MethodDecl attached = method(decl, "attached");
 
-        JavaVariableType returned = assertInstanceOf(JavaVariableType.class, attached.returnType);
+        VariableType returned = assertInstanceOf(VariableType.class, attached.returnType);
         assertEquals("A", returned.symbol);
-        JavaParameterizedType param = assertInstanceOf(JavaParameterizedType.class,
+        ParamType param = assertInstanceOf(ParamType.class,
             attached.params.getFirst().type);
         assertEquals(1, param.params.size(), "Key<A> keeps its argument");
+    }
+
+    /// The binding is declared through a self-referential bound, which used to expand forever while
+    /// the declaration was being built.
+    public static class SelfBounded<T extends Comparable<T>> {
+        public T value;
+    }
+
+    @Test
+    void aSelfBoundedTypeParameterGenerates() {
+        IrGenerationResult result = IrGen.generate(List.of(SelfBounded.class));
+        assertTrue(result.isClean(), () -> result.diagnostics().toString());
+
+        ClassDecl decl = only(result, SelfBounded.class);
+        assertEquals(1, decl.typeParams.size());
+        ClassDecl.TypeParam param = decl.typeParams.getFirst();
+        assertEquals("T", param.name);
+        assertEquals(1, param.bounds().size(), "the bound survives generation");
+
+        VariableType value = assertInstanceOf(VariableType.class, decl.fields.getFirst().type);
+        assertEquals("T", value.symbol);
+        assertSame(value, ((ParamType) value.bounds.getFirst()).params.getFirst(),
+            "the field's T is the same node its own bound points back at");
     }
 
     public static class GenericBase<T> {
@@ -242,9 +266,9 @@ class IrGenTest {
     @Test
     void genericSuperclassKeepsItsArguments() {
         ClassDecl decl = only(IrGen.generate(List.of(StringChild.class)), StringChild.class);
-        JavaParameterizedType superType = assertInstanceOf(JavaParameterizedType.class, decl.superType);
+        ParamType superType = assertInstanceOf(ParamType.class, decl.superType);
         assertEquals(GenericBase.class, superType.base.erasedClass());
-        assertEquals(List.of(new JavaClassType(String.class)), superType.params);
+        assertEquals(List.of(new ClassType(String.class)), superType.params);
     }
 
     // ------------------------------------------------------------------ inherited members
@@ -274,7 +298,7 @@ class IrGenTest {
 
         MethodDecl inherited = decl.methods.stream()
             .filter(candidate -> candidate.name.equals("shadowed") && candidate.params.size() == 1
-                && candidate.params.getFirst().type.equals(new JavaClassType(String.class)))
+                && candidate.params.getFirst().type.equals(new ClassType(String.class)))
             .findFirst()
             .orElseThrow(() -> new AssertionError("the parent overload must remain part of the type: "
                 + IrDump.print(decl)));
@@ -434,7 +458,7 @@ class IrGenTest {
         List<String> fields = decl.fields.stream().map(field -> field.name).toList();
         assertEquals(List.of("FIRST", "SECOND"), fields, "fields are ordered by name, not by JVM order");
         assertTrue(decl.fields.stream().allMatch(field -> field.isEnumConstant));
-        assertTrue(decl.fields.stream().allMatch(field -> field.type.equals(new JavaClassType(Sample.class))));
+        assertTrue(decl.fields.stream().allMatch(field -> field.type.equals(new ClassType(Sample.class))));
     }
 
     public enum Sample {
@@ -487,7 +511,7 @@ class IrGenTest {
         assertTrue(variadic.varargs, "the flag belongs to the declaration");
         assertEquals(variadic.params.getLast(), variadic.variadicParam(),
             "the variadic parameter is the last one, by definition");
-        assertInstanceOf(JavaArrayType.class, variadic.variadicParam().type,
+        assertInstanceOf(ArrayType.class, variadic.variadicParam().type,
             "a backend unwraps the component instead of being handed a pre-stripped type");
 
         assertEquals(false, method(decl, "fixed").varargs,
@@ -500,8 +524,7 @@ class IrGenTest {
             "every declared signature needs its own key, otherwise ordering falls back to JVM order");
     }
 
-    public static class EditedVarargs {
-        public void take(int... values) {
+    public static class EditedVarargs {        public void take(int... values) {
         }
 
         public void empty(String... values) {
@@ -515,7 +538,7 @@ class IrGenTest {
             public void transformMethod(IrTransformContext context, MethodDecl decl) {
                 if (decl.name.equals("take")) {
                     decl.params.clear();
-                    decl.params.add(new MethodDecl.Param("value", new JavaClassType(String.class)));
+                    decl.params.add(new MethodDecl.Param("value", new ClassType(String.class)));
                 }
                 if (decl.name.equals("empty")) {
                     decl.params.clear();

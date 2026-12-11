@@ -5,8 +5,7 @@ import java.util.Objects;
 /// Text that a backend emits verbatim, for shapes no structured [Type] can express.
 ///
 /// This is the escape hatch for synthetic IR: it is the only way to name something that is not a
-/// loaded Java class without pretending to be a [JavaType]. Because it carries no structure, no
-/// backend can reason about it — a raw type is terminal, never resolved or matched.
+/// loaded Java class without claiming a structure it does not have.
 public final class RawType implements Type {
     public final String text;
 

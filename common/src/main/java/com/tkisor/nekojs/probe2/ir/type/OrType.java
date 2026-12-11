@@ -4,10 +4,6 @@ import java.util.List;
 import java.util.Objects;
 
 /// A union type: a value of any member, such as `A | B`.
-///
-/// Not a [JavaType]: a union has no JVM class to erase to. Members keep insertion order; duplicate
-/// members are the caller's responsibility, matching the package contract that construction is
-/// validated but modification is not.
 public final class OrType implements Type {
     public final List<Type> members;
 
