@@ -1,0 +1,460 @@
+# probe2 IR 设计方案
+
+> 时间：`2026/12/10`
+> 范围：`common/src/main/java/com/tkisor/nekojs/probe2/**`（`ir/`、`ir/type/`、`ir/transform/`）。
+> 前置：[probe-type-generation-inventory.md](probe-type-generation-inventory.md)（旧 `probe` 包现状盘点）。
+> 本文是**设计**，不是现状描述。旧 `probe` 包只作参考，不作为兼容目标。
+
+## 0. 范围与不做什么
+
+**本次实现只覆盖 IR 包。**
+
+| 在范围内 | 不在范围内 |
+|---|---|
+| `ir` 的节点模型与容器（`IrRoot` / `ClassDecl` / `MethodDecl` / `FieldDecl` / `BeanDecl`） | `ProbeCoordinator` 的完整流水线（配置、类收集 BFS、输出提交、陈旧清理） |
+| 类型系统（`Type` / `JavaType` / 5 种反射形状 / `AndType` `OrType` `LiteralType` `RawType`） | 任何 backend（`backend/typescript`、`backend/python`） |
+| `TypeAdapter` + `TypeAdapterOverride` | 编辑器配置、Agent 模板、snippets、`probe.toml` |
+| `IrGen`：Java 反射 → IR，含全部 Java 语义解析 | `probe.assign_type` / `probe.modify_type` 脚本事件 |
+| `IrTransformer` + `IrTransformContext` | `.neko_probe` 目录布局与产物写盘 |
+
+`ProbePlugin` / `ProbePlugins` 已有骨架，本次只承担两件事：收集 `IrTransformer` 与 `TypeAdapterOverride`，并在一次生成开始时**冻结成不可变列表**。流水线级接线留到后续。
+
+**包名**：开发期保持 `probe2`。`probe2` 完全实现后会重命名为 `probe`（届时旧 `probe` 退役），这一点写进 `package-info`。
+
+## 1. 核心命题
+
+`package-info` 承诺三件事，本设计逐条给出可判定的定义：
+
+1. **语言中立** —— 不是"没有 `java.lang.reflect` import"，而是"插件拿到足够 API 后，不必自己去 `getMethod(name, types)` 拼签名"。只读地读取 `Class<?>` / `Method` 是数据访问，不是反射行为，允许存在。
+2. **可变** —— 公开字段、构造期校验、修改不校验（`package-info` 原话）。
+3. **不绑死 Java** —— 体现为：插件可以完全手工构造 IR，不需要任何被加载的 Java 类。
+
+第 3 条靠**类型层级的分叉**兑现（见 §2），不靠 import 规则。
+
+## 2. 类型系统
+
+### 2.1 一条开放层级
+
+```
+ir.type.Type                      ← 根，开放，不 sealed
+  ├─ JavaType (sub-interface)     ← 谓词：能擦除成 Class<?> ⇔ 源自 Java
+  │    ├─ JavaClassType
+  │    ├─ JavaArrayType
+  │    ├─ JavaParameterizedType
+  │    ├─ JavaVariableType
+  │    └─ JavaWildCardType
+  ├─ AndType                      ← 交集
+  ├─ OrType                       ← 并集
+  ├─ LiteralType                  ← 3 / "hi" / true
+  └─ RawType                      ← 原样文本，兜底
+```
+
+`JavaType` 是**谓词**而不是根：`Type` 是声明位置使用的类型，`JavaType` 表示"这个类型来自 Java，可擦除"。
+
+```java
+public interface Type {}
+
+public interface JavaType extends Type {
+    /// Erasure of this type (JLS 4.6). Never null: a JavaType is by definition erasable.
+    Class<?> erasedClass();
+}
+```
+
+推论（全部是设计意图，不是巧合）：
+
+| 事实 | 结果 |
+|---|---|
+| `RawType` / `AndType` / `OrType` / `LiteralType` 不实现 `JavaType` | 完全手工构造 IR 可行，无需加载任何类 |
+| 手工构造 `JavaClassType` 仍需 `Class<?>` | 合理：不能声称"我是类 Foo 的 Java 类型"却没加载 Foo。要按名字指代用 `RawType` |
+| 声明字段一律用 `Type` | 插件可以直接 `superType = new AndType(...)`，不需要转换层 |
+
+### 2.2 `erasedClass()` 的语义
+
+从旧的 `asClass()` 改名而来。旧名承诺了它不做的事；`erasedClass()` 一次说清"擦除后"+"是个 Class"。
+
+| 类型 | 擦除 |
+|---|---|
+| `JavaClassType(Foo)` | `Foo` |
+| `JavaParameterizedType(List<String>)` | `List` |
+| `JavaVariableType(T extends Number & Comparable)` | `Number`（左界） |
+| `JavaArrayType(T[])`，`T extends Number` | `Number[]`（**这是 JLS 的正确结果**，不是 bug） |
+| `JavaWildCardType` | **上界**的擦除：`? extends Number` → `Number`；`? super String` → `Object`；`?` → `Object` |
+
+通配符一行是**行为变更**：旧实现"有下界取下界"，`? super String` 会返回 `String`，把 `List<? super String>` 误判成 `List<String>` 的同族。
+
+`JavaArrayType` 的擦除在构造器内一次算好（`Array.newInstance(component.erasedClass(), 0).getClass()`），不再懒计算。
+
+### 2.3 不做 `sealed`
+
+`Type` 与 `JavaType` 都不加 `sealed`。理由是插件可能想加 `ConditionalType` 之类；`package-info` 要求 `and` / `or` / `literal` / `raw` 本身就是"非 Java 反射形状"，本来就在说明这个集合必须开放。
+
+代价是"反射的 5 种形状"没有类型系统保证。**用测试来守**：`TypeAdapter.fromJava` 对 `java.lang.reflect.Type` 的 5 种实现都返回 `JavaType`，对未知实现抛 `IllegalArgumentException`。
+
+## 3. 标识：`CodePath`
+
+```java
+public final class CodePath implements Comparable<CodePath> {
+    public static final String PACKAGE_MARKER = "*";
+
+    public CodePath(String path);              // validates
+    public List<String> parts();               // a.b.Outer$Inner → [a, b, Outer$Inner]
+    public String joinBy(CharSequence delimiter);
+    public boolean isPackage();                // 末段是 "*"
+    public CodePath asPackage();               // 已是包则返回 this
+    public int compareTo(CodePath other);
+}
+```
+
+**构造后只读，不提供任何派生方法。** 旧实现里 `resolve()` 同时承担"降入类型"和"降入子包"两种语义，且 `asPackage()` 会产出 `com.example.Foo.*`（把类路径当包，追加了）。这两个都删掉。
+
+既然容器改成了扁平 `TreeMap`（§5），包路径只通过 `asPackage()` 得到，`childType` / `childPackage` 没有调用者，一并不提供。
+
+**校验**（构造期，`package-info` 要求）：
+
+- 拒绝空段（`a..b`）、拒绝空字符串；
+- `*` 只能出现在最后一段。
+
+**`compareTo` 与 `equals` 必须严格一致**，否则 `TreeMap` 会丢键。逐段比较，`*` 视为小于任何名字段，于是 `a.b.*` 排在 `a.b.C` 之前。
+
+**`$` 不解释。** `Class.getName()` 对嵌套类给 `a.b.Outer$Inner`，`parts()` 就是 `[a, b, Outer$Inner]`，`joinBy(".")` 能原样回吐二进制名。不拆成 `[a, b, Outer, Inner]`，因为反向还原不可靠：匿名类 `Outer$1`、局部类 `Outer$1Local` 的 `getCanonicalName()` 都返回 `null`，任何"把 `$` 换成 `.`"的规则都会编出假名字。嵌套命名是渲染，归 backend（TS 要 `$Outer$Inner`，Python 要 `Outer.Inner`）。
+
+## 4. 声明模型
+
+### 4.1 `Code`
+
+```java
+public interface Code {
+    /// Null only for the root.
+    @UnknownNullability Code parent();
+}
+```
+
+结构关系（`parent`）与来源关系（`source`）是两回事，不合并成一个可空字段：否则"合成节点"和"根节点"无法区分。
+
+### 4.2 `IrRoot`
+
+```java
+public final class IrRoot implements Code {
+    public final TreeMap<CodePath, ClassDecl> types = new TreeMap<>();
+    @Nullable @Override public Code parent();
+    public List<ClassDecl> inPackage(CodePath packagePath);
+}
+```
+
+**选择扁平 `TreeMap` 而不是 `PackageDecl` 树**：
+
+1. backend 真正需要的两件事——按 `CodePath` 查（import 解析、引用跳转）、按包分组生成文件——map 都能给；树只多给一个"遍历包结构"，而它和 `inPackage` 的结果相同。
+2. 树要维护双向一致（父指针 + 子列表），插件删一个节点必须改两处，是悬空引用的温床。
+3. `TreeMap` 的键顺序**同时就是** transform 顺序与 backend 遍历顺序，确定性只在一处定义。
+
+包是**派生视图**，不是节点：`record PackageView(CodePath path, List<ClassDecl> types)`，由 `IrRoot` 按需产出，不 `implements Code`、不持有可变子列表。
+
+### 4.3 `ClassDecl`
+
+```java
+public class ClassDecl implements Code {
+    public enum Kind { CLASS, INTERFACE, ENUM }
+
+    public final CodePath path;                    // identity, non-null
+    public final @Nullable Class<?> source;        // null ⇔ 插件合成
+    public @Nullable IrRoot parent;                 // structural
+    public Kind kind;
+
+    public final List<TypeParam> typeParams = new ArrayList<>();
+    public @Nullable Type superType;
+    public final List<Type> interfaces = new ArrayList<>();
+
+    public final List<MethodDecl> constructors = new ArrayList<>();
+    public final List<MethodDecl> methods = new ArrayList<>();
+    public final List<FieldDecl> fields = new ArrayList<>();
+    public final List<BeanDecl> beans = new ArrayList<>();
+
+    public final List<Comment> docs = new ArrayList<>();
+    public final List<String> memberOmissions = new ArrayList<>();
+    public boolean hidden;
+
+    public static final class TypeParam {
+        public final String name;
+        public @Nullable Type bound;
+        public final List<Type> additionalBounds;
+        /// 显式编辑过 bound 后，additionaBounds 不再参与（对应旧 TypeParam.bounds() 的语义）
+        public List<Type> bounds();
+    }
+}
+```
+
+`source` 是 `final` 的溯源字段。`package-info` 的规则"public final fields for the identifier"同样适用于它——身份不可被改写，只有内容可变。
+
+### 4.4 `MethodDecl` / `FieldDecl`
+
+```java
+public class MethodDecl implements Code {
+    public final @Nullable Method source;
+    public String name;
+    public @Nullable String renameTo;
+    public final List<Param> params = new ArrayList<>();
+    public @Nullable Type returnType;              // null for constructors
+    public final List<String> typeParams = new ArrayList<>();
+    public final Map<String, List<Type>> typeParameterBounds = new LinkedHashMap<>();
+    public boolean isStatic;
+    public boolean isConstructor;
+    public boolean hidden;
+    public final List<Comment> docs = new ArrayList<>();
+    public final List<Overload> overloads = new ArrayList<>();
+    public @Nullable ClassDecl parent;
+
+    /// Declaring class of the underlying Java method; null for synthetic members.
+    public @Nullable Class<?> origin();
+}
+
+public class FieldDecl implements Code {
+    public final @Nullable Field source;
+    public String name;
+    public @Nullable String renameTo;
+    public @Nullable Type type;
+    public boolean isStatic, isFinal, isEnumConstant, hidden;
+    public final List<Comment> docs = new ArrayList<>();
+    public @Nullable ClassDecl parent;
+}
+```
+
+**变更点**：`isGetter` / `isSetter` / `property` / `setterParamType` 四个字段从 `MethodDecl` 上移除，下沉到 `BeanDecl`（§4.5）。`MethodDecl` 回到纯"方法声明"。
+
+**`origin()` 是派生方法，不是存储字段。** `source.getDeclaringClass()` 已经给了答案，另存一份只会失配。它承担两件事：
+
+1. 标记继承来源。`origin() != parent.source` 即"这条成员是从祖先继承来的"。
+2. **把"要不要靠继承省略"的决定权交给 backend**。TS 的 `implements` 不继承 Java 默认方法，所以要全 emit；Python 的 `extends` 已经继承了，跳过 `origin != 本类` 即可。
+
+这让 `IrGen` 可以内置"展开后的完整成员集"而**不偏向任何输出语言**——展开后的集合是 Java 视角下真实存在的成员集，是否省略是 backend 的一行 `filter`。
+
+### 4.5 `BeanDecl`
+
+Bean 提升为一等节点。旧的四个散落标记（`isGetter` / `isSetter` / `property` / `setterParamType`）加上 `TypeDecl.beanGetterForField` / `beanFieldWriteType`，全部由这一组节点取代。
+
+```java
+public abstract class BeanDecl implements Code {
+    public String name;                            // 存储，非派生
+    public final @Nullable FieldDecl field;         // 背后字段；读写两节点共享同一引用
+    public @Nullable ClassDecl parent;
+
+    public abstract @Nullable MethodDecl accessor();
+    public abstract boolean readable();
+    public abstract boolean writable();
+
+    /// Recomputes name from accessor().effectiveName(); keeps the old name and returns false
+    /// when the accessor no longer matches a Bean naming rule.
+    public boolean resyncName();
+
+    public static final class Getter extends BeanDecl { /* accessor = getter */ }
+    public static final class Setter extends BeanDecl { /* accessor = setter */ }
+}
+```
+
+子类化的价值：**读和写的类型本来就不同**。旧 IR 用 `beanFieldWriteType()` 判断 `setterParamType != null ? setterParamType : (isFinal ? null : field.type)`，那正是 `Getter` 的读视图与 `Setter` 的写视图之差。子类化之后这个差异由类型系统表达，不再靠 `if`。
+
+四条规则：
+
+1. **一个 `MethodDecl` 最多被一个 `BeanDecl` 引用**（`getFoo` 不可能同时是 getter 和 setter）。构造期可断言。
+2. **`name` 是存储字段，不是读时派生。** `getPropertyName("retrieveFoo")` 返回 `null`，读时派生会让改名后的属性**静默消失**。改名后要同步属性名，显式调用 `resyncName()`。
+3. **`properties`/`beans` 与 `methods` 有意重叠。** Graal 里 `obj.foo` 和 `obj.getFoo()` 都合法，所以 getter/setter 必须继续留在 `methods` 里，`beans` 是派生的可读视图。两边都 emit 是后端的选择，不是 IR 的错误。
+4. **`field` 的代价**：读写两节点共享同一个 `FieldDecl` 引用，因此 backend 必须按 `name` 分组才能避免把字段 emit 两遍。这是本设计的已知成本。
+
+## 5. 生成流程
+
+### 5.1 四个阶段
+
+```
+IrGen.build(classes)
+  ├─ P1 enumerate+prune   —— Java 语义：成员枚举与裁剪（per class，只读反射）
+  ├─ P2 type              —— 类型映射（TypeAdapter，三个具名位置入口）
+  └─ P3 transform         —— IrTransformer 链（per class，可跨类请求）
+P4 normalize              —— 全树一次：排序、悬空引用清理
+```
+
+P1–P3 对**每个类**串成一条完整链，结果 memoized。入口顺序固定为 `TreeMap` 的 `CodePath` 顺序，因此**输出与插件注册顺序无关**。
+
+P4 单独存在的原因：插件可以增删成员，所以排序必须在全部 transform 之后再做一次。
+
+### 5.2 P1：为什么 Java 语义在 transform 之前
+
+`TypeReflector`（884 行）里绝大多数逻辑是"**决定这个 decl 里有哪些成员**"，而不是"改一个已有成员的类型"。这类逻辑读的是**反射**（不可变），不是 IR，所以放在 transform 之前就天然消除了"顺序依赖 transform 注册顺序"的问题。
+
+清单（`⚠` = 决定成员存在性）：
+
+| # | 职责 | 旧实现 |
+|---|---|---|
+| 1 | public 成员扫描 + `getDeclaringClass()==cls` 过滤；构造器排除 synthetic 与 `@ScriptInternalConstructor` | `declarationMethods` / `declarationConstructors` |
+| 2 ⚠ | bridge 丢弃；synthetic 丢弃**但注入接口实现例外**（需列举全部接口方法） | `reflectMethodsLikeClassDecl` / `implementsInterfaceMethod` |
+| 3 ⚠ | 方法集不可用（`NoClassDefFoundError`）时降级：只保留独立反射成员 + `memberOmissions`（枚举类直抛） | `scanDeclarations` |
+| 4 ⚠ | heritage 收集：`superType`（排除 Object）、`interfaces`，跳过"整体隐藏的接口契约" | `reflect` / `hidesAllInterfaceMethods` |
+| 5 ⚠⚠ | 继承重载补录：接口补父接口重载 / 多父不同契约显式补；类补父类同名重载、补接口声明的 `Object` 操作、补静态重载 | `declarationMethods` |
+| 6 ⚠ | 名字不动点迭代：getter 的 property 与 setter 名闭包进 `names` 直到稳定 | 同上 |
+| 7 ⚠ | 协变接口重载去重：同名同参分组，保留最具体返回类型 | `covariantInterfaceMethods` |
+| 8 ⚠ | 字段/枚举常量：类取 public 声明字段；接口取 public static final；枚举取 `isEnumConstant()` + 其余 public 字段 | `reflectIndependentMembers` / `reflectEnumMembers` |
+| 9 | 继承方法签名替换：把父/接口类型变量换成宿主视角的具体类型；不可达则 `[NEKO-4029]` | `inheritedSignature` |
+| 10 | 整方法契约恢复：实现被字节码注入擦掉 Signature 时从接口契约恢复；要求所有匹配接口**一致同意** + 契约变量在作用域内 | `interfaceMethodContract` / `sameMethodContract` |
+| 11 | 返回契约恢复：只修返回类型，要求原类型裸类、接口返回同 raw 的 `ParameterizedType` | `interfaceReturnContract` |
+| 12 | 方法级类型参数与边界（跳过 `Object` 界） | `reflectTypeParameters` |
+| 13 | 类级类型参数与边界（第一界单独存，其余作 additional） | `typeParametersOf` |
+| 14 | varargs 泛型保真：变参必须走 `getParameterizedType()` 的 `GenericArrayType` 组件 | `reflectParamsInto` |
+| 15 | JS 名映射：`JavaMemberIndex.remapName`；null ⇔ `@HideFromJS`；不等 → `renameTo` | `jsName` |
+| 16 | Bean 配对：每属性只留一个 getter；setter 类型按"声明类优先 + 确定性次序"选 | `findSetterParamSlot` |
+| 17 | 注解文档：`@Doc`（可多次）、`@Param`、`@Return`、`@Overload` | `AnnotatedDocs` |
+
+第 5、7 条是旧代码为 TypeScript 写的（注释原话："TypeScript implements clauses do not inherit Java's default interface methods"、"Declaring one overload on a TypeScript subclass hides inherited same-name overloads"）。但它们的**产物**是"Java 视角下真实存在的成员集"——子接口确实同时拥有自己的重载和父接口的重载，这一点没有争议。因此内置它们不构成语言偏见，偏见的消除靠 `origin()`（§4.4）。
+
+**`IrGen` 不提供 override 钩子。** `IrTransformer` 是叠加语义（多插件依次改同一份 IR），`collectMethods()` override 是替换语义（两个插件都重写只能靠注册顺序决胜）。看不出需要替换枚举算法的场景；要改就在 transformer 里增删。
+
+**排序在 P1 结束即做**，排序键必须包含 varargs/optional 标记——变参在 IR 里被扁平化成组件类型，否则 `of(int)` 与 `of(int...)` 同键、稳定排序退化成 JVM 顺序。
+
+### 5.3 P2：三个具名位置入口，`TypeAdapter` 无位置
+
+```java
+// TypeAdapter: no position, no annotations, pure leaf mapping
+public final class TypeAdapter {
+    public TypeAdapter(List<TypeAdapterOverride> overrides);
+    public JavaType fromJava(java.lang.reflect.Type type);
+    public List<JavaType> fromJava(java.lang.reflect.Type[] types);
+}
+
+// IrGen: position knowledge lives here, as three method names
+Type returnType(Method method);          // outputClass 投影 + @ScriptNullable 并集 + @ScriptOutput 覆写
+Type parameterType(Parameter parameter); // @ScriptInput → inputShape
+Type fieldType(Field field);             // 两者皆无
+```
+
+**不用 `Position` 枚举。** 唯一的"位置相关类型变换"是 `ScriptTypeViews.outputClass`（`@ScriptTypeView` 把实现类换成只读视图接口，非法组合抛 `[NEKO-4065]`），它只作用于返回位。一个四值枚举只有一值被读，是伪一般化参数；三个方法名表达得更准，也忘不了。
+
+`@ScriptNullable` / `@ScriptInput` / `@ScriptOutput` 都是**成员级**注解，`TypeAdapter` 不读注解——这也让 override 钩子保持在 `test(Type)` 的极简形态。
+
+`TypeAdapterOverride` 不加 position 参数：需要"只改某位置的类型"的插件走 `IrTransformer`。
+
+### 5.4 P3：`IrTransformContext`
+
+```java
+public interface IrTransformContext {
+    TypeAdapter types();
+
+    /// Ensures the target class is fully generated (P1-P3); returns its final decl.
+    /// While a class is already being generated, returns its P1/P2 output (provisional).
+    /// Returns null when the class is not part of this run.
+    @Nullable ClassDecl type(CodePath path);
+    @Nullable ClassDecl type(Class<?> cls);
+
+    IrRoot root();
+    void error(Code target, String code, String message);
+}
+```
+
+**跨类请求的语义**（这是 `TypeReflector` 语义能落地的关键，也是唯一有环风险的地方）：
+
+- 请求一个"未开始"的类 → **按需触发它的完整生成**（P1–P3），memoized。
+- 请求一个"已开始未完成"的类（环）→ 返回它 **P1/P2 阶段的产物**，即"未被 transform 的原始 decl"。
+- 环因此天然终止，且结果与 transform 的调用顺序无关（入口顺序已固定为 `CodePath` 序）。
+
+代价：一个插件看不到另一个插件对**环内对端**的修改。这个不一致必须写进 `package-info`，不能靠使用者猜。
+
+`Class<?>` 参数只用于查索引，`transformClass(Class<?>, ClassDecl, ...)` 那种"把 Java 对象和 IR 并排传"的签名取消——`decl.source` 已经给了。
+
+### 5.5 P4：normalize
+
+1. **排序**：`constructors` / `methods` / `fields` / `beans` 按确定性键重排。
+   `beans` 按 `name`，同 name 时 Getter 在 Setter 前。
+2. **悬空引用清理**（Bean 是 IR 里第一个节点级引用）：
+   - `Getter.accessor` / `Setter.accessor` 不在 `methods` 中 → 丢弃该节点；
+   - 同一 `name` 的 Getter 与 Setter 都没了 → 属性整体消失，`field` 视图一并撤。
+3. **重复 `CodePath` 检测** → `[NEKO-4130]`。
+
+## 6. 错误与诊断
+
+`NEKO-40xx` 已被旧 `probe` 占用（`4029` 签名不可达、`4063` input shape、`4064` 空 `@ScriptOutput`、`4065` 非法视图）。probe2 新开 **`41xx`**，便于一眼区分新旧：
+
+| 段 | 用途 |
+|---|---|
+| `4100–4109` | IR 构造/校验（非法 path、空 bounds、未知 `Type` 实现） |
+| `4110–4119` | 类型映射（override 返回 null、未知 `reflect.Type` 实现） |
+| `4120–4129` | transform 阶段（插件回调异常、跨类请求失败） |
+| `4130–4139` | normalize（悬空 Bean、重复 `CodePath`、`compareTo` 与 `equals` 不一致） |
+| `4140–4149` | 生成结果（成员缺失、omission 记录） |
+
+插件回调异常**不吞**：进 `IrGenerationResult.errors`，附声明对象路径，插件之间互不影响。
+
+## 7. 确定性规则（全部集中，不散落）
+
+| 规则 | 位置 |
+|---|---|
+| 类遍历/transform 顺序 = `TreeMap<CodePath>` 序 | `IrRoot` |
+| `CodePath.compareTo` 与 `equals` 严格一致；`*` < 名字段 | `CodePath` |
+| 成员排序键含 varargs/optional 标记 | P1 / P4 |
+| synthetic/bridge 优先级在排序键里表达 | P1 |
+| 名字不动点迭代在配对前闭合 | P1 |
+| 缓存 per-run 实例化，不落静态字段 | `IrGen` / `IrTransformContext` |
+
+最后一条对应 `package-info` 原话："type generation usually only runs once per lifecycle, keeping states might cause redundant memory consumption"。旧实现的四个 `ClassValue`（接口方法集、JS 名、类型参数模板、inputShape）与新原则冲突，改为挂在一份 per-run 的上下文里。
+
+## 8. 测试策略
+
+IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
+
+1. **结构断言（主力）**。旧 `probe/ir` 下有 27 个测试 / 4659 行，但其中 **20 个 `TypeScript*Test` ≈ 3.96k 行**是 TS 渲染器测试寄生在 `ir/` 下；真正面向反射→IR 的只有 5 个文件 / 677 行，且 4/5 同时断言 TS 文本（`assertTrue(output.contains("decode(value: U): U;"))`）。**可继承的是用例集，不是断言方式。** 重点搬迁：
+   - bridge 过滤（协变 override 的 Object bridge）；
+   - `@RemapByPrefix` → `renameTo`，`@HideFromJS` → 不出现；
+   - raw vs parameterized contract 冲突（`TypeReflectorReturnContractTest` 的 14 个嵌套 fixture）；
+   - 继承方法的类型变量替换；注解文档传递。
+2. **测试专用 `IrDump`**。`src/test` 内的 canonical 缩进文本 dumper（约 60 行），配**内联 golden 字符串**（不做外部资源文件，避免来回跳转）。它不进 `src/main`、不是 backend、不在公共 API 里——`package-info` 说"formatting 是 backend 的活"，这是对边界的一次**显式例外**，仅服务于"复杂结构一眼可 diff"。
+3. **充分性后端**。只依赖 `probe2` 公共 API 实现的一个 ~100 行 printer，作为集成测试。产物没人要，价值在于**证明 API 完整**：写它时如果不得不自己拼签名，说明 IR 漏了字段。这里**不设** import 断言——"只读反射"与"反射行为"无法用规则区分。
+
+`probe2` 目前零测试、零包外引用，所有测试都是新增。
+
+## 9. 迁移顺序
+
+1. `CodePath`（`Comparable` + 校验）— 纯单元测试
+2. `Type` 层级 + `erasedClass()` — 擦除表逐条断言
+3. `IrRoot` + `ClassDecl` / `MethodDecl` / `FieldDecl` / `BeanDecl` — 只用合成节点构造，验证"无需反射即可建 IR"
+4. `TypeAdapter` + `TypeAdapterOverride` — 5 种 `reflect.Type` + 未知实现
+5. `IrGen` P1 — 迁 §5.2 的 17 条，重点 5/7/10/11
+6. `IrGen` P2 — 三个位置入口
+7. `IrTransformer` + `IrTransformContext` — 跨类请求与环守卫
+8. `IrGen` P4 normalize — 排序 + 悬空清理
+9. `IrDump` + 内联 golden
+10. `ProbePlugins` 冻结收集
+
+## 10. 开放问题
+
+1. **环内可见性**：`IrTransformContext` 对"进行中"的类返回 P1/P2 产物，意味着插件看不到环对端的 transform 结果。若将来需要，必须引入插件间声明的类依赖 + 拓扑排序 + 环检测，复杂度约为当前骨架的三倍。
+2. **`BeanDecl.field` 的分组成本**：读写两节点共享字段引用，backend 需按 `name` 分组。若认为不可接受，则改回"单一属性节点 + 读写两槽位"的形态，代价是失去方向性类型。
+3. **`JavaVariableType` 的归属**：旧 IR 的 `declaredBy` 已删除——它在构造期填不上（`TypeAdapter` 跑在 `ClassDecl.typeParams` 存在之前），若参与 `equals` 会引入非确定性。方法级 `T` 遮蔽类级 `T` 的 1% 场景暂不支持。
+4. **`RawType` 的表达力**：它只承载"原样文本"，没有任何类型结构。如果将来出现"按名字指代一个未加载类、但仍需要它是名义类型"的真实需求，再考虑 `NamedType`。
+5. **`TypeAdapterOverride` 只能产出 `JavaType`**：`map` 的返回类型是可擦除子集，所以一个 override 无法把某个类映射成 `OrType` / `RawType` / `LiteralType`。这是刻意的边界（adapter 负责 Java 形状），但意味着"把 `X` 映射成 `X | null`"只能由 `IrTransformer` 在声明层完成。若将来证明这个需求普遍，`fromJava` 的返回类型需放宽到 `Type`，同时 `JavaParameterizedType` 等的子类型字段也要放宽——那是一次破坏性改动。
+6. **`package-info` 已按本方案改写**（`JavaType` ⇔ 可擦除的谓词定义、`probe2` → `probe` 的改名计划、环内可见性）。改动后这个条目从待办中移出。
+
+## 11. 实现记录
+
+已完成（`common/src/main/java/com/tkisor/nekojs/probe2/`，46 个用例全绿）：
+
+| 步骤 | 产物 |
+|---|---|
+| 1 | `CodePath`：`Comparable`、构造期校验、`isPackage` / `asPackage`；`resolve` 与错误版 `asPackage` 删除 |
+| 2 | `type.Type` 根 + `JavaType.erasedClass()`；`AndType` / `OrType` / `LiteralType` / `RawType`；通配符改取上界 |
+| 3 | `IrRoot`（`TreeMap` + `packages()` 派生视图）、`ClassDecl`（含 `TypeParam`）、`MethodDecl`（含 `Param` / `Overload`）、`FieldDecl`、`BeanDecl`（`Getter` / `Setter`）、`Comment`、`BeanNaming`、`Code` |
+| 4 | `TypeAdapter`（`fromJava` / `fromJavaOrNull` / `shapeOf`）、`TypeAdapterOverride`（形状优先于通配） |
+| 9 | `src/test` 内的 `IrDump`，配内联 golden |
+| — | `IrTransformer` / `IrTransformContext` 契约定义（实现待 P3） |
+
+实现期发现并修正的两处：
+
+1. `PackageDecl` 删除后，`ClassDecl.parent` 的类型从 `PackageDecl` 改为 `IrRoot`；`IrRoot.add` 负责接线。
+2. `BeanNaming` 被抽成独立类：P1 的配对逻辑与 `BeanDecl.resyncName` 必须用同一套命名规则，否则两处会漂移。它的 `Locale.ROOT` 大小写映射是旧实现已有的正确行为，直接继承。
+
+新增的便利方法（非契约）：`ClassDecl.addMethod` / `addConstructor` / `addField` / `addBean` 会顺手写完 `parent`（以及 constructor 的 `isConstructor`），避免公共可变列表与子节点反向指针不一致——这是 `IrDump` 的 golden 第一次跑就抓到的真问题。
+
+待实现：
+
+| 步骤 | 内容 |
+|---|---|
+| 5 | `IrGen` P1 的 17 条，重点 5 / 7 / 10 / 11 |
+| 6 | `IrGen` P2 的三个位置入口（`returnType` / `parameterType` / `fieldType`） |
+| 7 | P3 的 `IrTransformContext` 实现（按需生成、memoize、环守卫） |
+| 8 | P4 normalize（排序 + 悬空 Bean 清理） |
+| 10 | `ProbePlugins` 冻结收集 |
+
