@@ -372,10 +372,12 @@ public interface IrTransformContext {
 | 段 | 用途 |
 |---|---|
 | `4100–4109` | IR 构造/校验（非法 path、空 bounds、未知 `Type` 实现） |
-| `4110–4119` | 类型映射（override 返回 null、未知 `reflect.Type` 实现） |
-| `4120–4129` | transform 阶段（插件回调异常、跨类请求失败） |
+| `4110–4119` | 类型映射（`4110` override 返回 null、`4111` 未知 `reflect.Type` 实现） |
+| `4120–4129` | 生成与 transform（`4120` 插件回调异常、`4121` 继承签名不可达、`4122` 单类生成失败） |
 | `4130–4139` | normalize（悬空 Bean、重复 `CodePath`、`compareTo` 与 `equals` 不一致） |
-| `4140–4149` | 生成结果（成员缺失、omission 记录） |
+| `4140–4149` | 生成结果（`4140` 降级声明与 omission、`4141` 仅测试用的 dump 无法渲染） |
+
+`4065`（非法 `@ScriptTypeView`）是 `api` 层已有的诊断，生成期捕获后记入诊断并回退到原始类型，不中断整类。
 
 插件回调异常**不吞**：进 `IrGenerationResult.errors`，附声明对象路径，插件之间互不影响。
 
@@ -427,10 +429,12 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 4. **`RawType` 的表达力**：它只承载"原样文本"，没有任何类型结构。如果将来出现"按名字指代一个未加载类、但仍需要它是名义类型"的真实需求，再考虑 `NamedType`。
 5. **`TypeAdapterOverride` 只能产出 `JavaType`**：`map` 的返回类型是可擦除子集，所以一个 override 无法把某个类映射成 `OrType` / `RawType` / `LiteralType`。这是刻意的边界（adapter 负责 Java 形状），但意味着"把 `X` 映射成 `X | null`"只能由 `IrTransformer` 在声明层完成。若将来证明这个需求普遍，`fromJava` 的返回类型需放宽到 `Type`，同时 `JavaParameterizedType` 等的子类型字段也要放宽——那是一次破坏性改动。
 6. **`package-info` 已按本方案改写**（`JavaType` ⇔ 可擦除的谓词定义、`probe2` → `probe` 的改名计划、环内可见性）。改动后这个条目从待办中移出。
+7. **`@ScriptInput` / `@ScriptOutput` 还没有中立表达**。旧 IR 用 `TypeSlot.inputShape`（`AdapterInputShape`）和 `TypeSlot.outputTypeScript`（原样 TS 文本）承载，后者明确是 TypeScript 专属。新模型里两者都无处安放，所以 P2 的三个入口目前只做：返回位的 `@ScriptTypeView` 投影 + `@ScriptNullable` 的 `null` 并集、参数位与字段位的普通映射。三条候选出路：(a) 给 `Param` 加一个 `Object inputShape` 的不透明槽位；(b) 在 `ClassDecl` 上开 `Map<String, String> backendHints`，键是后端标识；(c) 两者都留给后端自己读注解。选 (c) 会把注解读取重新散回每个后端，选 (b) 会把后端名写进中立 IR——这是本次重写里唯一还没有好答案的问题。
+
 
 ## 11. 实现记录
 
-已完成（`common/src/main/java/com/tkisor/nekojs/probe2/`，46 个用例全绿）：
+已完成（`common/src/main/java/com/tkisor/nekojs/probe2/`，63 个用例全绿，`:common:check` 通过）：
 
 | 步骤 | 产物 |
 |---|---|
@@ -438,13 +442,20 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 | 2 | `type.Type` 根 + `JavaType.erasedClass()`；`AndType` / `OrType` / `LiteralType` / `RawType`；通配符改取上界 |
 | 3 | `IrRoot`（`TreeMap` + `packages()` 派生视图）、`ClassDecl`（含 `TypeParam`）、`MethodDecl`（含 `Param` / `Overload`）、`FieldDecl`、`BeanDecl`（`Getter` / `Setter`）、`Comment`、`BeanNaming`、`Code` |
 | 4 | `TypeAdapter`（`fromJava` / `fromJavaOrNull` / `shapeOf`）、`TypeAdapterOverride`（形状优先于通配） |
+| 5 | `ir.gen.IrGen` 的 P1：17 条全部落地，含继承重载补录、名字不动点、协变去重、契约恢复、降级与 omission |
+| 6 | `ir.gen.IrGen` 的 P2：`returnType` / `parameterType` / `fieldType` 三个具名入口 |
+| 7 | `IrTransformContext` 的生成期实现：按需生成、memoize、环守卫（`IrGen.GenerationContext`） |
+| 8 | P4 normalize：全成员重排 + 悬空 Bean 清理 |
 | 9 | `src/test` 内的 `IrDump`，配内联 golden |
-| — | `IrTransformer` / `IrTransformContext` 契约定义（实现待 P3） |
+| 10 | `ProbePlugins.irGenerator()`：读一次扩展点、把 override/transformer 拷进新的 `IrGen`，此后不再触碰静态字段；`ProbePlugin` 提供 `typeOverrides()` / `transformers()` 两个默认空实现的钩子 |
+| — | `ir.gen.JavaContracts`（契约解析 + per-run 缓存）、`Docs`（注解 → `Comment`）、`IrDiagnostic` / `IrGenerationResult` |
 
-实现期发现并修正的两处：
+实现期发现并修正的四处：
 
-1. `PackageDecl` 删除后，`ClassDecl.parent` 的类型从 `PackageDecl` 改为 `IrRoot`；`IrRoot.add` 负责接线。
-2. `BeanNaming` 被抽成独立类：P1 的配对逻辑与 `BeanDecl.resyncName` 必须用同一套命名规则，否则两处会漂移。它的 `Locale.ROOT` 大小写映射是旧实现已有的正确行为，直接继承。
+1. `PackageDecl` 删除后，`ClassDecl.parent` 的类型改为 `IrRoot`；`IrRoot.add` 负责接线。
+2. `BeanNaming` 被抽成独立类：P1 的配对逻辑与 `BeanDecl.resyncName` 必须用同一套命名规则，否则两处会漂移。
+3. **`MethodDecl.source` 的类型从 `Method` 改成 `Executable`**。构造器同样需要溯源，而 `Constructor` 不是 `Method`；`isConstructor` 负责区分。
+4. **Bean 配对比旧实现简单**：因为 `Setter` 节点自带 accessor，不再需要旧 `findSetterParamSlot` 去猜"这一对的写类型"——配对退化成"排好序后按属性名分组"，一次性完成。
 
 新增的便利方法（非契约）：`ClassDecl.addMethod` / `addConstructor` / `addField` / `addBean` 会顺手写完 `parent`（以及 constructor 的 `isConstructor`），避免公共可变列表与子节点反向指针不一致——这是 `IrDump` 的 golden 第一次跑就抓到的真问题。
 
@@ -452,9 +463,7 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 
 | 步骤 | 内容 |
 |---|---|
-| 5 | `IrGen` P1 的 17 条，重点 5 / 7 / 10 / 11 |
-| 6 | `IrGen` P2 的三个位置入口（`returnType` / `parameterType` / `fieldType`） |
-| 7 | P3 的 `IrTransformContext` 实现（按需生成、memoize、环守卫） |
-| 8 | P4 normalize（排序 + 悬空 Bean 清理） |
-| 10 | `ProbePlugins` 冻结收集 |
+| — | `@ScriptInput` / `@ScriptOutput` 的中立表达（见开放问题 7） |
+| — | 把 `IrGen` 接进真正的 probe 流水线（类收集、`probe.toml`、产物落盘），属于后续范围 |
+
 

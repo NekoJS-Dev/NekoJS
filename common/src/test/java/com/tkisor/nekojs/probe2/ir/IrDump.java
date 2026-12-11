@@ -28,11 +28,11 @@ import java.util.StringJoiner;
 /// The output is canonical rather than pretty: types are fully qualified so the dump is
 /// unambiguous, list order is the IR's own order so ordering regressions show up, and nothing is
 /// sorted here.
-final class IrDump {
+public final class IrDump {
     private IrDump() {
     }
 
-    static String print(IrRoot root) {
+    public static String print(IrRoot root) {
         List<String> lines = new ArrayList<>();
         root.packages().forEach((path, decls) -> {
             lines.add("package " + path.joinBy("."));
@@ -43,7 +43,7 @@ final class IrDump {
         return String.join("\n", lines);
     }
 
-    static String print(ClassDecl decl) {
+    public static String print(ClassDecl decl) {
         List<String> lines = new ArrayList<>();
         printDecl(decl, "", lines);
         return String.join("\n", lines);
@@ -177,7 +177,7 @@ final class IrDump {
         return joiner.toString();
     }
 
-    static String printType(@Nullable Type type) {
+    public static String printType(@Nullable Type type) {
         if (type == null) {
             return "<none>";
         }

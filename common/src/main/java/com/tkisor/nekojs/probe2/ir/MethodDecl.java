@@ -3,7 +3,7 @@ package com.tkisor.nekojs.probe2.ir;
 import com.tkisor.nekojs.probe2.ir.type.Type;
 import org.jetbrains.annotations.Nullable;
 
-import java.lang.reflect.Method;
+import java.lang.reflect.Executable;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,12 +16,15 @@ import java.util.Objects;
 /// distinguishable from a declared one — see [#origin] — and it is the only thing that survives a
 /// transformer rewriting the signature. It is final for the same reason [#ClassDecl#path] is.
 ///
+/// The reflected type is [Executable] rather than [java.lang.reflect.Method] because a constructor
+/// carries the same provenance and the same declaring class. [#isConstructor] tells the two apart.
+///
 /// Accessor flags live on [BeanDecl], not here: a method is a method, and the property it exposes
 /// is a separate view over it.
 public class MethodDecl implements Code {
 
-    /// The reflected Java method, `null` for a plugin-created declaration.
-    public final @Nullable Method source;
+    /// The reflected Java method or constructor, `null` for a plugin-created declaration.
+    public final @Nullable Executable source;
 
     /// Java name. Rendered only when [#renameTo] is unset.
     public String name;
@@ -54,7 +57,7 @@ public class MethodDecl implements Code {
     public @Nullable ClassDecl parent;
 
     /// @throws IllegalArgumentException if `name` is blank
-    public MethodDecl(@Nullable Method source, String name) {
+    public MethodDecl(@Nullable Executable source, String name) {
         Objects.requireNonNull(name, "name == null");
         if (name.isBlank()) {
             throw new IllegalArgumentException("method name is blank");
