@@ -27,7 +27,7 @@ import java.util.Objects;
 /// decides for itself whether to emit an inherited entry or let the language's inheritance cover it.
 public class ClassDecl implements Code {
 
-    public enum Kind { CLASS, INTERFACE, ENUM }
+    public enum Kind { CLASS, INTERFACE, ENUM, RECORD }
 
     /// Identity. Never a package path.
     public final CodePath path;

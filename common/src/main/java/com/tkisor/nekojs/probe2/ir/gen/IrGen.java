@@ -197,8 +197,16 @@ public final class IrGen {
     // ------------------------------------------------------------------ generation
 
     private ClassDecl build(Class<?> cls) {
-        ClassDecl.Kind kind = cls.isEnum() ? ClassDecl.Kind.ENUM
-            : cls.isInterface() ? ClassDecl.Kind.INTERFACE : ClassDecl.Kind.CLASS;
+        ClassDecl.Kind kind;
+        if (cls.isRecord()) {
+            kind = ClassDecl.Kind.RECORD;
+        } else if (cls.isEnum()) {
+            kind = ClassDecl.Kind.ENUM;
+        } else if (cls.isInterface()) {
+            kind = ClassDecl.Kind.INTERFACE;
+        } else {
+            kind = ClassDecl.Kind.CLASS;
+        }
         ClassDecl decl = new ClassDecl(root, kind, new CodePath(cls.getName()), cls);
         decl.docs.addAll(Docs.type(cls));
         decl.typeParams.addAll(typeParams(cls));
