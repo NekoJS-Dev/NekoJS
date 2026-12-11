@@ -51,10 +51,18 @@ public abstract class MixinLivingEquipmentEnchantmentStageGate {
 
     @Inject(method = "collectEquipmentChanges", at = @At("RETURN"))
     private void nekojs$refreshEnchantmentAttributes(CallbackInfoReturnable<Map<EquipmentSlot, ItemStack>> cir) {
-        if (nekojs$enchantmentAttributes != null) {
-            Map<EquipmentSlot, ItemStack> changes = cir.getReturnValue();
-            nekojs$enchantmentAttributes.refresh((LivingEntity) (Object) this,
-                    changes == null ? List.of() : changes.keySet());
+        StageEquipmentEnchantments attributes = nekojs$enchantmentAttributes;
+        if (attributes == null) {
+            return;
+        }
+        Map<EquipmentSlot, ItemStack> changes = cir.getReturnValue();
+        if (changes == null && attributes.isEmpty()) {
+            nekojs$enchantmentAttributes = null;
+            return;
+        }
+        attributes.refresh((LivingEntity) (Object) this, changes == null ? List.of() : changes.keySet());
+        if (attributes.isEmpty()) {
+            nekojs$enchantmentAttributes = null;
         }
     }
 }

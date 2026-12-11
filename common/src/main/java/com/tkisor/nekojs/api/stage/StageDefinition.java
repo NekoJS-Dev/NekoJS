@@ -82,8 +82,9 @@ public record StageDefinition(
             throw new IllegalArgumentException(
                     "[NEKO-4071] Temporary stage '" + stage + "' requires defaultTicks > 0, got: " + defaultTicks);
         }
-        if (!temporary && defaultTicks < 0L) {
-            defaultTicks = 0L;
+        if (!temporary && defaultTicks != 0L) {
+            throw new IllegalArgumentException(
+                    "[NEKO-4071] Permanent stage '" + stage + "' requires defaultTicks == 0, got: " + defaultTicks);
         }
         displayName = Objects.requireNonNullElse(displayName, "");
         description = Objects.requireNonNullElse(description, "");

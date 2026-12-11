@@ -6,21 +6,13 @@ import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
 import com.tkisor.nekojs.api.data.NekoId;
-import com.tkisor.nekojs.api.stage.StageScope;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
 
-/**
- * Fluent builder for entity stage gate declarations.
- */
+/// Fluent builder for entity stage gate declarations.
 @Doc("Fluent builder for entity stage gate declarations.")
-public final class EntityGateBuilder {
-    private final NekoId id;
-    private final String stage;
-    private int priority = 0;
-    private StageScope scope = StageScope.PLAYER;
-    private String lockedMessage = "";
+public final class EntityGateBuilder extends AbstractGateBuilder<EntityGateBuilder> {
     private final Set<NekoId> entityTypes = new LinkedHashSet<>();
     private final Set<NekoId> tags = new LinkedHashSet<>();
     private final Set<String> namespaces = new LinkedHashSet<>();
@@ -30,50 +22,7 @@ public final class EntityGateBuilder {
 
     @ScriptInternalConstructor
     public EntityGateBuilder(NekoId id, String stage) {
-        this.id = StageGateKind.requireRuleId(id);
-        this.stage = StageGateKind.requireStage(stage);
-    }
-
-    @Doc("Returns the unique stage gate rule id.")
-    @Return("Rule id.")
-    public NekoId getId() {
-        return id;
-    }
-
-    @Doc("Returns the required stage name.")
-    @Return("Stage name.")
-    public String getStage() {
-        return stage;
-    }
-
-    @Doc("Sets the evaluation priority for this rule (default 0).")
-    @Param(name = "priority", value = "Rule priority; higher values take precedence on specificity ties.")
-    @Return("This builder for chaining.")
-    public EntityGateBuilder priority(int priority) {
-        this.priority = priority;
-        return this;
-    }
-
-    @Doc("Sets the stage evaluation scope ('player', 'server', 'either', or 'both').")
-    @Param(name = "scope", value = "Scope name.")
-    @Return("This builder for chaining.")
-    public EntityGateBuilder scope(String scope) {
-        this.scope = StageGateKind.parseScope(scope);
-        return this;
-    }
-
-    @HideFromJS
-    public EntityGateBuilder scope(StageScope scope) {
-        this.scope = StageGateKind.requireScope(scope);
-        return this;
-    }
-
-    @Doc("Sets a custom feedback message displayed when an entity action is blocked.")
-    @Param(name = "message", value = "Custom locked message, or empty to use default feedback.")
-    @Return("This builder for chaining.")
-    public EntityGateBuilder lockedMessage(String message) {
-        this.lockedMessage = StageGateKind.normalizeText(message);
-        return this;
+        super(id, stage);
     }
 
     @Doc("Adds target entity type identifiers to this gate.")
@@ -195,9 +144,9 @@ public final class EntityGateBuilder {
         return allowMount(false);
     }
 
+    @Override
     @HideFromJS
     public StageGateDeclaration.EntityGate buildDeclaration() {
-        StageGateKind.requireTarget(id, !entityTypes.isEmpty() || !tags.isEmpty() || !namespaces.isEmpty());
         return new StageGateDeclaration.EntityGate(
                 id,
                 stage,

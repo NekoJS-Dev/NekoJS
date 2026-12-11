@@ -303,6 +303,32 @@
       "date": "2026-12-11",
       "supersedes": [],
       "detail": ""
+    },
+    {
+      "id": "GT-25",
+      "scope": [
+        "gameplay_systems"
+      ],
+      "text": "Stage gating system (api/stage, core/stage, src/stage, mixin/stage, FabricJeiStagePlugin) hardened to Fail-Fast and GT-08 fail-closed (-239 net LOC): removed broad catch(Throwable) swallowing, StagePersistence/StageWireProtocol silent fallbacks, StageReadView.hasAll(null) fail-open, FabricJeiStagePlugin BuiltInRegistries fallback injection, and hot-path double lookups / Class.getName FakePlayer scans.",
+      "constraint": "Keep StagePersistence and StageWireProtocol strictly fail-closed ([NEKO-4072]), keep api/stage and core/stage constructors/resolvers Fail-Fast without silent default fallbacks, and use ClassValue/single-pass locked*Rule lookups in StageGateEnforcer.",
+      "source": "common/src/main/java/com/tkisor/nekojs/core/stage/StagePersistence.java",
+      "date": "2026-12-11",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-26",
+      "scope": [
+        "gameplay_systems"
+      ],
+      "text": "Stage gating system refactored across API/Core/Runtime (60 modified files + 6 new shared utilities: AbstractGateBuilder, StageEventSupport, AtomicFiles, StageJsonCodec, StageBucket, TargetRuleIndex; net -821 LOC). Enforces Fail-Fast contracts (registries, scope, stage names, exact BigDecimal integer JSON decoding, strict ATOMIC_MOVE), unified volatile snapshots (DefinitionTable, VisibilitySnapshot, StageSnapshot), O(1) pre-merged TargetRuleIndex, RecipeFilter reuse, and StablePlayerEvent blank-UUID clientReadOnly(StageHandle.EMPTY) safety.",
+      "constraint": "AbstractGateBuilder must stay public abstract for Probe TS extends + GraalJS reflection; StageHandle.clientReadOnly(null) fails fast so blank-UUID client StablePlayerEvent passes StageHandle.EMPTY; AtomicFiles enforces strict ATOMIC_MOVE fail-closed.",
+      "source": "common/core/stage + 1.21.1 Stage tests + 26.1.2-fabric/26.4.0 compile + guardLint (527 guards) + test:probe-types (101/101) + 4x 1:1 dsh-sol-xhigh ACP reviews",
+      "date": "2026-12-11",
+      "supersedes": [
+        "GT-25"
+      ],
+      "detail": ""
     }
   ],
   "graveyard": [

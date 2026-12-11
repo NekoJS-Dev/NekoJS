@@ -140,10 +140,8 @@ public final class NeoForgeStageGateSubscriber {
             return;
         }
         BlockState state = event.getLevel().getBlockState(event.getPos());
-        if (!StageGateEnforcer.allowAttackWithItem(event.getEntity(), event.getItemStack())
-                || !StageGateEnforcer.allowInteractBlock(event.getEntity(), event.getLevel(), event.getPos(), state)
-                || !StageGateEnforcer.allowBreakBlock(
-                        event.getEntity(), event.getLevel(), event.getPos(), state)) {
+        if (!StageGateEnforcer.allowLeftClickBlock(
+                event.getEntity(), event.getLevel(), event.getPos(), state, event.getItemStack())) {
             event.setCanceled(true);
         }
     }

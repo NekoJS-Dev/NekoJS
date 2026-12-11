@@ -43,8 +43,8 @@ public final class StableStageChangeEvent {
     @Param(name = "remainingTicks", value = "remaining ticks for temporary stages, -1 for permanent, or 0 when removed")
     @Param(name = "reason", value = "change reason ('manual', 'clear', 'replace', or 'expired')")
     public StableStageChangeEvent(
-            @Nullable String scope,
-            @Nullable String stage,
+            String scope,
+            String stage,
             @Nullable String playerUuid,
             @Nullable String playerName,
             boolean temporary,
@@ -69,16 +69,16 @@ public final class StableStageChangeEvent {
     }
 
     private StableStageChangeEvent(
-            @Nullable String scope,
-            @Nullable String stage,
+            String scope,
+            String stage,
             @Nullable String playerUuid,
             @Nullable String playerName,
             boolean temporary,
             long remainingTicks,
             @Nullable String reason,
             @Nullable StageHandle clientStages) {
-        this.scope = scope == null || scope.isBlank() ? "player" : scope.trim().toLowerCase(Locale.ROOT);
-        this.stage = Objects.requireNonNullElse(stage, "");
+        this.scope = StageEventSupport.requireEventScope(scope, "Stage event");
+        this.stage = StageEventSupport.requireStage(stage);
         this.playerUuid = playerUuid == null ? "" : playerUuid.trim();
         this.playerName = Objects.requireNonNullElse(playerName, "");
         this.temporary = temporary;
@@ -201,11 +201,7 @@ public final class StableStageChangeEvent {
         if (clientStages != null) {
             return clientStages;
         }
-        return "server".equals(scope)
-                ? StageHandleResolver.resolveServer()
-                : (playerUuid.isEmpty()
-                        ? StageHandle.EMPTY
-                        : StageHandleResolver.resolvePlayer(StagePlayerRef.of(playerUuid, playerName)));
+        return StageEventSupport.resolveStages(scope, playerUuid, playerName);
     }
 
     @Override

@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 /**
  * Shared loader-neutral stage gate enforcement helper with throttled player feedback.
@@ -56,40 +57,43 @@ public final class StageGateEnforcer {
 
     private static final long FEEDBACK_COOLDOWN_TICKS = 20L;
     private static final Map<CooldownKey, Long> FEEDBACK_COOLDOWNS = new ConcurrentHashMap<>();
+    private static final ClassValue<Boolean> FAKE_PLAYER_CLASS = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            for (Class<?> cls = type; cls != null && cls != Player.class && cls != Object.class; cls = cls.getSuperclass()) {
+                if (cls.getName().contains("FakePlayer")) {
+                    return Boolean.TRUE;
+                }
+            }
+            return Boolean.FALSE;
+        }
+    };
 
     private StageGateEnforcer() {
     }
 
-    /** Paired player and server stage views used when evaluating a gate query. */
+    /// Paired player and server stage views used when evaluating a gate query.
     public record StageViews(StageReadView player, StageReadView server) {
     }
 
-    /**
-     * Resolves the {@link StageViews} for {@code player}:
-     * <ul>
-     *   <li>{@code (StageHandle.EMPTY, activeStore().serverHandle())} when {@code player} is null or fake</li>
-     *   <li>{@code (ClientStageMirror.SHARED.playerView(), ClientStageMirror.SHARED.serverView())} on the client</li>
-     *   <li>{@code (((PlayerExtension) player).neko$getStages(), activeStore().serverHandle())} on the server</li>
-     * </ul>
-     */
+    /// Resolves the [StageViews] for `player`.
     public static StageViews viewsFor(@Nullable Player player) {
         if (player == null) {
             return new StageViews(StageHandle.EMPTY, StageDomainOwner.activeStore().serverHandle());
         }
-        if (player.level() != null && player.level().isClientSide()) {
+        if (player.level().isClientSide()) {
             return new StageViews(ClientStageMirror.SHARED.playerView(), ClientStageMirror.SHARED.serverView());
         }
         if (isFakePlayer(player)) {
             return new StageViews(StageHandle.EMPTY, StageDomainOwner.activeStore().serverHandle());
         }
-        StageReadView playerStages = ((PlayerExtension) player).neko$getStages();
         return new StageViews(
-                playerStages != null ? playerStages : StageHandle.EMPTY,
+                ((PlayerExtension) player).neko$getStages(),
                 StageDomainOwner.activeStore().serverHandle()
         );
     }
 
-    /** Returns {@code true} when {@code player} is a loader fake player instance. */
+    /// Returns `true` when `player` is a loader or mod fake player instance.
     public static boolean isFakePlayer(@Nullable Player player) {
         if (player == null) {
             return false;
@@ -99,227 +103,203 @@ public final class StageGateEnforcer {
             return true;
         }
 //?}
-        for (Class<?> cls = player.getClass();
-                cls != null && cls != Player.class && cls != Object.class;
-                cls = cls.getSuperclass()) {
-            if (cls.getName().contains("FakePlayer")) {
-                return true;
-            }
-        }
-        return false;
+        return FAKE_PLAYER_CLASS.get(player.getClass());
     }
 
-    /** Checks whether right-click using {@code stack} is permitted for {@code player}. */
+    @FunctionalInterface
+    private interface ItemActionCheck {
+        boolean isAllowed(
+                CompiledStageGateSnapshot snapshot,
+                NekoId itemId,
+                StageGateDeclaration.ItemGate locked,
+                StageViews views
+        );
+    }
+
+    @FunctionalInterface
+    private interface BlockActionCheck {
+        boolean isAllowed(
+                CompiledStageGateSnapshot snapshot,
+                NekoId blockId,
+                @Nullable Integer cropAge,
+                StageGateDeclaration.BlockGate locked,
+                StageViews views
+        );
+    }
+
+    @FunctionalInterface
+    private interface EntityActionCheck {
+        boolean isAllowed(
+                CompiledStageGateSnapshot snapshot,
+                NekoId entityTypeId,
+                StageGateDeclaration.EntityGate locked,
+                StageViews views
+        );
+    }
+
+    /// Checks whether right-click using `stack` is permitted for `player`.
     public static boolean allowUseItem(@Nullable Player player, ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
-            return true;
-        }
-        NekoId id = itemId(stack);
-        if (id == null) {
-            return true;
-        }
-        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
-        StageViews views = viewsFor(player);
-        if (snapshot.canUseItem(id, views.player(), views.server())) {
-            return true;
-        }
-        notifyLockedRule(player, snapshot.lockedItemRule(id, views.player(), views.server()), "item_use:" + id);
-        return false;
+        return allowItemAction(player, stack, "item_use:",
+                (snapshot, id, locked, views) -> locked.allowUse()
+                        && snapshot.canUseItem(id, views.player(), views.server()));
+    }
+
+    private static boolean allowUseItem(
+            @Nullable Player player,
+            ItemStack stack,
+            CompiledStageGateSnapshot snapshot,
+            StageViews views
+    ) {
+        return allowItemAction(player, stack, snapshot, views, "item_use:",
+                (snap, id, locked, v) -> locked.allowUse() && snap.canUseItem(id, v.player(), v.server()));
     }
 
     public static boolean allowEquipItem(@Nullable Player player, ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return true;
-        NekoId id = itemId(stack);
-        if (id == null) return true;
-        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
-        StageViews views = viewsFor(player);
-        if (snapshot.canEquipItem(id, views.player(), views.server())
-                && snapshot.canStoreInInventory(id, views.player(), views.server())) return true;
-        notifyLockedRule(player, snapshot.lockedItemRule(id, views.player(), views.server()), "item_equip:" + id);
-        return false;
+        return allowItemAction(player, stack, "item_equip:",
+                (snapshot, id, locked, views) -> locked.allowEquip()
+                        && locked.allowInventoryStorage()
+                        && snapshot.canEquipItem(id, views.player(), views.server())
+                        && snapshot.canStoreInInventory(id, views.player(), views.server()));
     }
 
-    /** Checks whether picking up {@code stack} from the world is permitted for {@code player}. */
+    /// Checks whether picking up `stack` from the world is permitted for `player`.
     public static boolean allowPickUpItem(@Nullable Player player, ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
-            return true;
-        }
-        NekoId id = itemId(stack);
-        if (id == null) {
-            return true;
-        }
-        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
-        StageViews views = viewsFor(player);
-        if (snapshot.canPickUpItem(id, views.player(), views.server())) {
-            return true;
-        }
-        notifyLockedRule(player, snapshot.lockedItemRule(id, views.player(), views.server()), "item_pickup:" + id);
-        return false;
+        return allowItemAction(player, stack, "item_pickup:",
+                (snapshot, id, locked, views) -> locked.allowPickup()
+                        && snapshot.canPickUpItem(id, views.player(), views.server()));
     }
 
-    /** Checks whether dropping {@code stack} is permitted for {@code player}. */
+    /// Checks whether dropping `stack` is permitted for `player`.
     public static boolean allowDropItem(@Nullable Player player, ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
-            return true;
-        }
-        NekoId id = itemId(stack);
-        if (id == null) {
-            return true;
-        }
-        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
-        StageViews views = viewsFor(player);
-        if (snapshot.canDropItem(id, views.player(), views.server())) {
-            return true;
-        }
-        notifyLockedRule(player, snapshot.lockedItemRule(id, views.player(), views.server()), "item_drop:" + id);
-        return false;
+        return allowItemAction(player, stack, "item_drop:",
+                (snapshot, id, locked, views) -> locked.allowDrop()
+                        && snapshot.canDropItem(id, views.player(), views.server()));
     }
 
-    /** Checks whether attacking with {@code stack} is permitted for {@code player}. */
+    /// Checks whether attacking with `stack` is permitted for `player`.
     public static boolean allowAttackWithItem(@Nullable Player player, ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
-            return true;
-        }
-        NekoId id = itemId(stack);
-        if (id == null) {
-            return true;
-        }
-        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
-        StageViews views = viewsFor(player);
-        if (snapshot.canAttackWithItem(id, views.player(), views.server())) {
-            return true;
-        }
-        notifyLockedRule(player, snapshot.lockedItemRule(id, views.player(), views.server()), "item_attack:" + id);
-        return false;
+        return allowItemAction(player, stack, "item_attack:",
+                (snapshot, id, locked, views) -> locked.allowAttack()
+                        && snapshot.canAttackWithItem(id, views.player(), views.server()));
     }
 
-    /** Checks whether breaking {@code state} at {@code pos} in {@code level} is permitted for {@code player}. */
+    private static boolean allowAttackWithItem(
+            @Nullable Player player,
+            ItemStack stack,
+            CompiledStageGateSnapshot snapshot,
+            StageViews views
+    ) {
+        return allowItemAction(player, stack, snapshot, views, "item_attack:",
+                (snap, id, locked, v) -> locked.allowAttack() && snap.canAttackWithItem(id, v.player(), v.server()));
+    }
+
+    static boolean allowLeftClickBlock(
+            @Nullable Player player,
+            Level level,
+            BlockPos pos,
+            BlockState state,
+            ItemStack heldStack
+    ) {
+        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
+        StageViews views = viewsFor(player);
+        if (!allowAttackWithItem(player, heldStack, snapshot, views)) {
+            return false;
+        }
+        return allowInteractBlock(player, level, pos, state, snapshot, views)
+                && allowBreakBlock(player, level, pos, state, snapshot, views);
+    }
+
+    /// Checks whether breaking `state` at `pos` in `level` is permitted for `player`.
     public static boolean allowBreakBlock(
             @Nullable Player player,
             Level level,
             BlockPos pos,
             BlockState state
     ) {
-        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
-        StageViews views = viewsFor(player);
-
-        NekoId blockId = state != null ? blockId(state) : null;
-        Integer cropAge = extractCropAge(state);
-        if (blockId != null && !snapshot.canBreakBlock(blockId, cropAge, views.player(), views.server())) {
-            notifyLockedRule(
-                    player,
-                    snapshot.lockedBlockRule(blockId, cropAge, views.player(), views.server()),
-                    "block_break:" + blockId
-            );
-            return false;
-        }
-
-        NekoId dimId = dimensionId(level);
-        var lockedRegion = dimId == null || pos == null ? null : snapshot.deniedRegionRule(
-                dimId, pos.getX(), pos.getY(), pos.getZ(), views.player(), views.server(), RegionGate::allowBreak);
-        if (lockedRegion != null) {
-            notifyLockedRule(player, lockedRegion, "region_break:" + dimId);
-            return false;
-        }
-
-        return true;
+        return allowBreakBlock(player, level, pos, state, StageDomainOwner.activeSnapshot(), viewsFor(player));
     }
 
-    /** Checks whether placing {@code state} at {@code pos} in {@code level} is permitted for {@code player}. */
+    private static boolean allowBreakBlock(
+            @Nullable Player player,
+            Level level,
+            BlockPos pos,
+            BlockState state,
+            CompiledStageGateSnapshot snapshot,
+            StageViews views
+    ) {
+        return allowBlockAction(
+                player, level, pos, state, extractCropAge(state), snapshot, views,
+                "block_break:",
+                (snap, blockId, cropAge, locked, v) -> locked.allowBreak()
+                        && snap.canBreakBlock(blockId, cropAge, v.player(), v.server()),
+                "region_break:",
+                RegionGate::allowBreak
+        );
+    }
+
+    /// Checks whether placing `state` at `pos` in `level` is permitted for `player`.
     public static boolean allowPlaceBlock(
             @Nullable Player player,
             Level level,
             BlockPos pos,
             BlockState state
     ) {
-        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
-        StageViews views = viewsFor(player);
-
-        NekoId blockId = state != null ? blockId(state) : null;
-        if (blockId != null && !snapshot.canPlaceBlock(blockId, views.player(), views.server())) {
-            notifyLockedRule(
-                    player,
-                    snapshot.lockedBlockRule(blockId, 0, views.player(), views.server()),
-                    "block_place:" + blockId
-            );
-            return false;
-        }
-
-        NekoId dimId = dimensionId(level);
-        var lockedRegion = dimId == null || pos == null ? null : snapshot.deniedRegionRule(
-                dimId, pos.getX(), pos.getY(), pos.getZ(), views.player(), views.server(), RegionGate::allowPlace);
-        if (lockedRegion != null) {
-            notifyLockedRule(player, lockedRegion, "region_place:" + dimId);
-            return false;
-        }
-
-        return true;
+        return allowBlockAction(
+                player, level, pos, state, 0, StageDomainOwner.activeSnapshot(), viewsFor(player),
+                "block_place:",
+                (snap, blockId, cropAge, locked, v) -> locked.allowPlace()
+                        && snap.canPlaceBlock(blockId, v.player(), v.server()),
+                "region_place:",
+                RegionGate::allowPlace
+        );
     }
 
-    /** Checks whether right-click interacting with {@code state} at {@code pos} is permitted for {@code player}. */
+    /// Checks whether right-click interacting with `state` at `pos` is permitted for `player`.
     public static boolean allowInteractBlock(
             @Nullable Player player,
             Level level,
             BlockPos pos,
             BlockState state
     ) {
-        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
-        StageViews views = viewsFor(player);
-
-        NekoId blockId = state != null ? blockId(state) : null;
-        Integer cropAge = extractCropAge(state);
-        if (blockId != null && !snapshot.canInteractBlock(blockId, cropAge, views.player(), views.server())) {
-            notifyLockedRule(
-                    player,
-                    snapshot.lockedBlockRule(blockId, cropAge, views.player(), views.server()),
-                    "block_interact:" + blockId
-            );
-            return false;
-        }
-
-        NekoId dimId = dimensionId(level);
-        var lockedRegion = dimId == null || pos == null ? null : snapshot.deniedRegionRule(
-                dimId, pos.getX(), pos.getY(), pos.getZ(), views.player(), views.server(), RegionGate::allowInteract);
-        if (lockedRegion != null) {
-            notifyLockedRule(player, lockedRegion, "region_interact:" + dimId);
-            return false;
-        }
-
-        return true;
+        return allowInteractBlock(player, level, pos, state, StageDomainOwner.activeSnapshot(), viewsFor(player));
     }
 
-    /** Checks whether tool block modification (stripping, tilling, flattening) is permitted for {@code player}. */
+    private static boolean allowInteractBlock(
+            @Nullable Player player,
+            Level level,
+            BlockPos pos,
+            BlockState state,
+            CompiledStageGateSnapshot snapshot,
+            StageViews views
+    ) {
+        return allowBlockAction(
+                player, level, pos, state, extractCropAge(state), snapshot, views,
+                "block_interact:",
+                (snap, blockId, cropAge, locked, v) -> locked.allowInteract()
+                        && snap.canInteractBlock(blockId, cropAge, v.player(), v.server()),
+                "region_interact:",
+                RegionGate::allowInteract
+        );
+    }
+
+    /// Checks whether tool block modification (stripping, tilling, flattening) is permitted for `player`.
     public static boolean allowToolModifyBlock(
             @Nullable Player player,
             Level level,
             BlockPos pos,
             BlockState state
     ) {
-        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
-        StageViews views = viewsFor(player);
-
-        NekoId blockId = state != null ? blockId(state) : null;
-        if (blockId != null && !snapshot.canToolModifyBlock(blockId, views.player(), views.server())) {
-            notifyLockedRule(
-                    player,
-                    snapshot.lockedBlockRule(blockId, null, views.player(), views.server()),
-                    "block_tool:" + blockId
-            );
-            return false;
-        }
-
-        NekoId dimId = dimensionId(level);
-        var lockedRegion = dimId == null || pos == null ? null : snapshot.deniedRegionRule(
-                dimId, pos.getX(), pos.getY(), pos.getZ(), views.player(), views.server(), RegionGate::allowInteract);
-        if (lockedRegion != null) {
-            notifyLockedRule(player, lockedRegion, "region_tool:" + dimId);
-            return false;
-        }
-
-        return true;
+        return allowBlockAction(
+                player, level, pos, state, null, StageDomainOwner.activeSnapshot(), viewsFor(player),
+                "block_tool:",
+                (snap, blockId, cropAge, locked, v) -> locked.allowToolModify()
+                        && snap.canToolModifyBlock(blockId, v.player(), v.server()),
+                "region_tool:",
+                RegionGate::allowInteract
+        );
     }
 
-    /** Checks whether crafting or assembling {@code recipeId} producing {@code output} is permitted for {@code player}. */
+    /// Checks whether crafting or assembling `recipeId` producing `output` is permitted for `player`.
     public static boolean allowAssembleRecipe(
             @Nullable Player player,
             @Nullable NekoId recipeId,
@@ -331,21 +311,19 @@ public final class StageGateEnforcer {
         }
         CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
         StageViews views = viewsFor(player);
-        NekoId outputId = (output != null && !output.isEmpty()) ? itemId(output) : null;
-        var locked = snapshot.lockedRecipeRule(recipeId, recipeTypeId, outputId, views.player(), views.server());
-        if (locked == null) return true;
+        var locked = snapshot.lockedRecipeRule(recipeId, recipeTypeId, itemId(output), views.player(), views.server());
+        if (locked == null) {
+            return true;
+        }
         if (locked.declaration() != null) {
             notifyLockedRule(player, locked.declaration(), "recipe:" + recipeId);
         } else {
-            StageDefinition definition = StageDomainOwner.activeStore().definition(locked.stage());
-            String label = definition == null || definition.displayName().isBlank()
-                    ? locked.stage() : definition.displayName();
-            notifyLockedMessage(player, "Requires stage: " + label, "recipe:" + recipeId);
+            notifyLockedMessage(player, "Requires stage: " + formatStageLabel(locked.stage()), "recipe:" + recipeId);
         }
         return false;
     }
 
-    /** Checks whether an automated Crafter block may assemble {@code recipeId} using server stage state only. */
+    /// Checks whether an automated Crafter block may assemble `recipeId` using server stage state only.
     public static boolean allowCrafterRecipe(
             @Nullable NekoId recipeId,
             @Nullable NekoId recipeTypeId,
@@ -356,11 +334,10 @@ public final class StageGateEnforcer {
         }
         CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
         StageReadView serverView = StageDomainOwner.activeStore().serverHandle();
-        NekoId outputId = (output != null && !output.isEmpty()) ? itemId(output) : null;
-        return snapshot.canAssembleRecipe(recipeId, recipeTypeId, outputId, serverView, serverView);
+        return snapshot.canAssembleRecipe(recipeId, recipeTypeId, itemId(output), serverView, serverView);
     }
 
-    /** Checks whether opening {@code menu} is permitted for {@code player}. */
+    /// Checks whether opening `menu` is permitted for `player`.
     public static boolean allowOpenContainer(
             @Nullable Player player,
             @Nullable AbstractContainerMenu menu
@@ -374,18 +351,14 @@ public final class StageGateEnforcer {
         }
         CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
         StageViews views = viewsFor(player);
-        if (snapshot.canOpenContainer(menuId, views.player(), views.server())) {
-            return true;
-        }
-        notifyLockedRule(
+        return denyIfLocked(
                 player,
                 snapshot.lockedContainerRule(menuId, views.player(), views.server()),
                 "container_open:" + menuId
         );
-        return false;
     }
 
-    /** Checks whether storing or transferring {@code stack} in {@code menu} is permitted for {@code player}. */
+    /// Checks whether storing or transferring `stack` in `menu` is permitted for `player`.
     public static boolean allowContainerSlotClick(
             @Nullable Player player,
             @Nullable AbstractContainerMenu menu,
@@ -397,7 +370,7 @@ public final class StageGateEnforcer {
     public static boolean allowContainerSlotClick(
             @Nullable Player player, @Nullable AbstractContainerMenu menu, int slot, ItemStack stack
     ) {
-        if (stack == null || stack.isEmpty() || menu == null || menu instanceof InventoryMenu) {
+        if (menu == null || menu instanceof InventoryMenu) {
             return true;
         }
         NekoId id = itemId(stack);
@@ -406,126 +379,86 @@ public final class StageGateEnforcer {
         }
         NekoId menuId = resolveMenuId(menu);
         CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
-        StageViews views = viewsFor(player);
-        if ((menuId != null && slot >= 0 && snapshot.isContainerSlotWhitelisted(menuId, slot))
-                || snapshot.canStoreInContainer(id, menuId, views.player(), views.server())) {
+        if (menuId != null && ((slot >= 0 && snapshot.isContainerSlotWhitelisted(menuId, slot))
+                || snapshot.whitelistedContainers().contains(menuId))) {
             return true;
         }
-        notifyLockedRule(
-                player,
-                snapshot.lockedItemRule(id, views.player(), views.server()),
-                "container_store:" + id
-        );
-        return false;
+        return allowItemAction(player, id, snapshot, viewsFor(player), "container_store:",
+                (snap, itemId, locked, views) -> locked.allowContainerStorage()
+                        && snap.canStoreInContainer(itemId, menuId, views.player(), views.server()));
     }
 
-    /** Checks whether {@code entity} may travel into {@code targetDimensionId}. */
+    /// Checks whether `entity` may travel into `targetDimensionId`.
     public static boolean allowEnterDimension(@Nullable Entity entity, NekoId targetDimensionId) {
         if (!(entity instanceof Player player) || targetDimensionId == null) {
             return true;
         }
         CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
         StageViews views = viewsFor(player);
-        if (snapshot.canEnterDimension(targetDimensionId, views.player(), views.server())) {
-            return true;
-        }
-        notifyLockedRule(
+        return denyIfLocked(
                 player,
                 snapshot.lockedDimensionRule(targetDimensionId, views.player(), views.server()),
                 "dimension:" + targetDimensionId
         );
-        return false;
     }
 
-    /** Checks whether {@code player} may attack {@code target} (including main-hand weapon gate checks). */
+    /// Checks whether `player` may attack `target` (including main-hand weapon gate checks).
     public static boolean allowAttackEntity(@Nullable Player player, @Nullable Entity target) {
-        if (player != null) {
-            ItemStack mainHand = player.getMainHandItem();
-            if (!mainHand.isEmpty() && !allowAttackWithItem(player, mainHand)) {
-                return false;
-            }
+        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
+        StageViews views = viewsFor(player);
+        if (player != null && !allowAttackWithItem(player, player.getMainHandItem(), snapshot, views)) {
+            return false;
         }
-        return allowDamageEntity(player, target);
+        return allowDamageEntity(player, target, snapshot, views);
     }
 
     public static boolean allowDamageEntity(@Nullable Player player, @Nullable Entity target) {
-        if (target == null) {
-            return true;
-        }
-        NekoId typeId = entityTypeId(target);
-        if (typeId == null) {
-            return true;
-        }
-        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
-        StageViews views = viewsFor(player);
-        if (snapshot.canAttackEntity(typeId, views.player(), views.server())) {
-            return true;
-        }
-        notifyLockedRule(
-                player,
-                snapshot.lockedEntityRule(typeId, views.player(), views.server()),
-                "entity_attack:" + typeId
-        );
-        return false;
+        return allowDamageEntity(player, target, StageDomainOwner.activeSnapshot(), viewsFor(player));
     }
 
-    /** Checks whether {@code player} may right-click interact with {@code target} while holding {@code heldStack}. */
+    private static boolean allowDamageEntity(
+            @Nullable Player player,
+            @Nullable Entity target,
+            CompiledStageGateSnapshot snapshot,
+            StageViews views
+    ) {
+        return allowEntityAction(player, target, snapshot, views, "entity_attack:",
+                (snap, typeId, locked, v) -> locked.allowAttack()
+                        && snap.canAttackEntity(typeId, v.player(), v.server()));
+    }
+
+    /// Checks whether `player` may right-click interact with `target` while holding `heldStack`.
     public static boolean allowInteractEntity(
             @Nullable Player player,
             @Nullable Entity target,
             ItemStack heldStack
     ) {
-        if (heldStack != null && !heldStack.isEmpty() && !allowUseItem(player, heldStack)) {
+        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
+        StageViews views = viewsFor(player);
+        if (!allowUseItem(player, heldStack, snapshot, views)) {
             return false;
         }
-        if (target == null) {
-            return true;
-        }
-        NekoId typeId = entityTypeId(target);
-        if (typeId == null) {
-            return true;
-        }
-        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
-        StageViews views = viewsFor(player);
-        if (snapshot.canInteractEntity(typeId, views.player(), views.server())) {
-            return true;
-        }
-        notifyLockedRule(
-                player,
-                snapshot.lockedEntityRule(typeId, views.player(), views.server()),
-                "entity_interact:" + typeId
-        );
-        return false;
+        return allowEntityAction(player, target, snapshot, views, "entity_interact:",
+                (snap, typeId, locked, v) -> locked.allowInteract()
+                        && snap.canInteractEntity(typeId, v.player(), v.server()));
     }
 
-    /** Checks whether {@code rider} may mount {@code mount}. */
+    /// Checks whether `rider` may mount `mount`.
     public static boolean allowMountEntity(@Nullable Entity rider, @Nullable Entity mount) {
-        if (!(rider instanceof Player player) || mount == null) {
+        if (!(rider instanceof Player player)) {
             return true;
         }
-        NekoId typeId = entityTypeId(mount);
-        if (typeId == null) {
-            return true;
-        }
-        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
-        StageViews views = viewsFor(player);
-        if (snapshot.canMountEntity(typeId, views.player(), views.server())) {
-            return true;
-        }
-        notifyLockedRule(
-                player,
-                snapshot.lockedEntityRule(typeId, views.player(), views.server()),
-                "entity_mount:" + typeId
-        );
-        return false;
+        return allowEntityAction(player, mount, StageDomainOwner.activeSnapshot(), viewsFor(player), "entity_mount:",
+                (snap, typeId, locked, v) -> locked.allowMount()
+                        && snap.canMountEntity(typeId, v.player(), v.server()));
     }
 
-    /** Checks whether mob effect {@code effectHolder} may be applied to {@code entity}. */
+    /// Checks whether mob effect `effectHolder` may be applied to `entity`.
     public static boolean allowApplyEffect(
             @Nullable LivingEntity entity,
             @Nullable Holder<MobEffect> effectHolder
     ) {
-        if (!(entity instanceof Player player) || effectHolder == null) {
+        if (!(entity instanceof Player player)) {
             return true;
         }
         NekoId effectId = resolveEffectId(effectHolder);
@@ -534,16 +467,15 @@ public final class StageGateEnforcer {
         }
         CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
         StageViews views = viewsFor(player);
-        var locked = snapshot.lockedEffectRule(effectId, views.player(), views.server());
-        if (locked == null) return true;
-        notifyLockedRule(player, locked, "effect:" + effectId);
-        return false;
+        return denyIfLocked(
+                player,
+                snapshot.lockedEffectRule(effectId, views.player(), views.server()),
+                "effect:" + effectId
+        );
     }
 
-    /**
-     * Checks whether {@code player} may claim anvil {@code output}, verifying both item gates and
-     * direct/stored enchantment gates on the resulting stack.
-     */
+    /// Checks whether `player` may claim anvil `output`, verifying both item gates and
+    /// direct/stored enchantment gates on the resulting stack.
     public static boolean allowAnvilResult(@Nullable Player player, ItemStack output) {
         if (output == null || output.isEmpty()) {
             return true;
@@ -551,13 +483,8 @@ public final class StageGateEnforcer {
         CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
         StageViews views = viewsFor(player);
 
-        NekoId outId = itemId(output);
-        if (outId != null && !snapshot.canUseItem(outId, views.player(), views.server())) {
-            notifyLockedRule(
-                    player,
-                    snapshot.lockedItemRule(outId, views.player(), views.server()),
-                    "anvil_item:" + outId
-            );
+        if (!allowItemAction(player, output, snapshot, views, "anvil_item:",
+                (snap, id, locked, v) -> locked.allowUse() && snap.canUseItem(id, v.player(), v.server()))) {
             return false;
         }
 
@@ -590,13 +517,17 @@ public final class StageGateEnforcer {
     ) {
         if (drops == null || drops.isEmpty()) return;
         Player killer = attacker instanceof Player player ? player : null;
+        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
+        StageViews views = viewsFor(killer);
+        NekoId sourceEntityTypeId = victim == null ? null : entityTypeId(victim);
         Iterator<ItemEntity> iterator = drops.iterator();
         while (iterator.hasNext()) {
             ItemEntity drop = iterator.next();
             if (drop == null || drop.getItem().isEmpty()) continue;
             ItemStack original = drop.getItem();
             NekoId sourceTable = drop instanceof StageLootDrop loot ? loot.nekojs$takeLootTableId() : null;
-            ItemStack filtered = filterLootStack(killer, sourceTable == null ? lootTableId : sourceTable, victim, original);
+            ItemStack filtered = filterLootStack(
+                    killer, sourceTable == null ? lootTableId : sourceTable, sourceEntityTypeId, original, snapshot, views);
             if (filtered.isEmpty()) iterator.remove();
             else if (filtered != original) drop.setItem(filtered);
         }
@@ -609,11 +540,28 @@ public final class StageGateEnforcer {
             ItemStack stack
     ) {
         if (stack.isEmpty()) return stack;
+        return filterLootStack(
+                actor,
+                lootTableId,
+                sourceEntity == null ? null : entityTypeId(sourceEntity),
+                stack,
+                StageDomainOwner.activeSnapshot(),
+                viewsFor(actor)
+        );
+    }
+
+    private static ItemStack filterLootStack(
+            @Nullable Player actor,
+            @Nullable NekoId lootTableId,
+            @Nullable NekoId sourceEntityTypeId,
+            ItemStack stack,
+            CompiledStageGateSnapshot snapshot,
+            StageViews views
+    ) {
         NekoId id = itemId(stack);
         if (id == null) return stack;
-        StageViews views = viewsFor(actor);
-        var locked = StageDomainOwner.activeSnapshot().lockedLootRule(
-                id, lootTableId, sourceEntity == null ? null : entityTypeId(sourceEntity),
+        var locked = snapshot.lockedLootRule(
+                id, lootTableId, sourceEntityTypeId,
                 views.player(), views.server());
         if (locked == null) return stack;
         notifyLockedRule(actor, locked, "loot:" + locked.id());
@@ -622,12 +570,10 @@ public final class StageGateEnforcer {
                 ? ItemStack.EMPTY : new ItemStack(replacement, stack.getCount());
     }
 
-    /**
-     * Appends stage requirement lines (and applies optional locked display name masking) to client
-     * item tooltips using {@link ClientStageMirror#SHARED}.
-     */
+    /// Appends stage requirement lines (and applies optional locked display name masking) to client
+    /// item tooltips using [ClientStageMirror#SHARED].
     public static void appendClientItemStageTooltip(ItemStack stack, List<Component> tooltipLines) {
-        if (stack == null || stack.isEmpty() || tooltipLines == null) {
+        if (tooltipLines == null) {
             return;
         }
         NekoId id = itemId(stack);
@@ -647,16 +593,6 @@ public final class StageGateEnforcer {
         for (String stage : requiredStages) {
             if (!playerView.has(stage) && !serverView.has(stage)) {
                 missingStages.add(stage);
-            }
-        }
-        if (missingStages.isEmpty() && (hidden || (lockedName != null && !lockedName.isBlank()))) {
-            for (String stage : requiredStages) {
-                if (!playerView.has(stage) || !serverView.has(stage)) {
-                    missingStages.add(stage);
-                }
-            }
-            if (missingStages.isEmpty() && !requiredStages.isEmpty()) {
-                missingStages.addAll(requiredStages);
             }
         }
 
@@ -731,11 +667,7 @@ public final class StageGateEnforcer {
         if (rule != null && !rule.lockedMessage().isBlank()) {
             message = rule.lockedMessage();
         } else if (rule != null) {
-            StageDefinition def = StageDomainOwner.activeStore().definition(rule.stage());
-            String stageLabel = (def != null && !def.displayName().isBlank())
-                    ? def.displayName()
-                    : rule.stage();
-            message = "Requires stage: " + stageLabel;
+            message = "Requires stage: " + formatStageLabel(rule.stage());
         } else {
             message = "Action locked by progression stage";
         }
@@ -747,7 +679,7 @@ public final class StageGateEnforcer {
             String rawMessage,
             String cooldownKey
     ) {
-        if (!(player instanceof ServerPlayer serverPlayer) || serverPlayer.level() == null) {
+        if (!(player instanceof ServerPlayer serverPlayer)) {
             return;
         }
         long nowTick = serverPlayer.level().getGameTime();
@@ -783,10 +715,122 @@ public final class StageGateEnforcer {
     private static boolean allowUseEnchantment(@Nullable Player actor, Holder<Enchantment> enchantment,
                                                int level, CompiledStageGateSnapshot snapshot, StageViews views) {
         NekoId id = enchantment.unwrapKey().map(MinecraftStageRegistryAccess::fromResourceKey).orElse(null);
-        var locked = snapshot.lockedEnchantmentRule(id, level, views.player(), views.server());
-        if (locked == null) return true;
-        notifyLockedRule(actor, locked, "enchant:" + id);
+        if (id == null) {
+            return true;
+        }
+        return denyIfLocked(
+                actor,
+                snapshot.lockedEnchantmentRule(id, level, views.player(), views.server()),
+                "enchant:" + id
+        );
+    }
+
+    private static boolean allowItemAction(
+            @Nullable Player player,
+            @Nullable ItemStack stack,
+            String actionPrefix,
+            ItemActionCheck check
+    ) {
+        NekoId id = itemId(stack);
+        if (id == null) {
+            return true;
+        }
+        return allowItemAction(player, id, StageDomainOwner.activeSnapshot(), viewsFor(player), actionPrefix, check);
+    }
+
+    private static boolean allowItemAction(
+            @Nullable Player player,
+            @Nullable ItemStack stack,
+            CompiledStageGateSnapshot snapshot,
+            StageViews views,
+            String actionPrefix,
+            ItemActionCheck check
+    ) {
+        NekoId id = itemId(stack);
+        if (id == null) {
+            return true;
+        }
+        return allowItemAction(player, id, snapshot, views, actionPrefix, check);
+    }
+
+    private static boolean allowItemAction(
+            @Nullable Player player,
+            NekoId id,
+            CompiledStageGateSnapshot snapshot,
+            StageViews views,
+            String actionPrefix,
+            ItemActionCheck check
+    ) {
+        var locked = snapshot.lockedItemRule(id, views.player(), views.server());
+        if (locked == null || check.isAllowed(snapshot, id, locked, views)) {
+            return true;
+        }
+        return denyIfLocked(player, locked, actionPrefix + id);
+    }
+
+    private static boolean allowBlockAction(
+            @Nullable Player player,
+            @Nullable Level level,
+            @Nullable BlockPos pos,
+            @Nullable BlockState state,
+            @Nullable Integer cropAge,
+            CompiledStageGateSnapshot snapshot,
+            StageViews views,
+            String blockActionPrefix,
+            BlockActionCheck blockCheck,
+            String regionActionPrefix,
+            Predicate<RegionGate> regionPermission
+    ) {
+        NekoId blockId = blockId(state);
+        if (blockId != null) {
+            var locked = snapshot.lockedBlockRule(blockId, cropAge, views.player(), views.server());
+            if (locked != null && !blockCheck.isAllowed(snapshot, blockId, cropAge, locked, views)) {
+                return denyIfLocked(player, locked, blockActionPrefix + blockId);
+            }
+        }
+        NekoId dimId = dimensionId(level);
+        if (dimId == null || pos == null) {
+            return true;
+        }
+        var lockedRegion = snapshot.deniedRegionRule(
+                dimId, pos.getX(), pos.getY(), pos.getZ(), views.player(), views.server(), regionPermission);
+        return denyIfLocked(player, lockedRegion, regionActionPrefix + dimId);
+    }
+
+    private static boolean allowEntityAction(
+            @Nullable Player player,
+            @Nullable Entity target,
+            CompiledStageGateSnapshot snapshot,
+            StageViews views,
+            String actionPrefix,
+            EntityActionCheck check
+    ) {
+        NekoId typeId = entityTypeId(target);
+        if (typeId == null) {
+            return true;
+        }
+        var locked = snapshot.lockedEntityRule(typeId, views.player(), views.server());
+        if (locked == null || check.isAllowed(snapshot, typeId, locked, views)) {
+            return true;
+        }
+        return denyIfLocked(player, locked, actionPrefix + typeId);
+    }
+
+    private static boolean denyIfLocked(
+            @Nullable Player player,
+            @Nullable StageGateDeclaration locked,
+            String cooldownKey
+    ) {
+        if (locked == null) {
+            return true;
+        }
+        notifyLockedRule(player, locked, cooldownKey);
         return false;
+    }
+
+    private static String formatStageLabel(String stage) {
+        StageDefinition def = StageDomainOwner.activeStore().definition(stage);
+        return def != null && !def.displayName().isBlank() ? def.displayName() : stage;
     }
 
     private static boolean checkEnchantmentComponent(
@@ -808,12 +852,18 @@ public final class StageGateEnforcer {
         return true;
     }
 
-    private static @Nullable NekoId blockId(BlockState state) {
+    private static @Nullable NekoId blockId(@Nullable BlockState state) {
+        if (state == null) {
+            return null;
+        }
         Identifier key = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         return key != null ? MinecraftStageRegistryAccess.fromMcId(key) : null;
     }
 
-    private static @Nullable NekoId entityTypeId(Entity entity) {
+    private static @Nullable NekoId entityTypeId(@Nullable Entity entity) {
+        if (entity == null) {
+            return null;
+        }
         Identifier key = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
         return key != null ? MinecraftStageRegistryAccess.fromMcId(key) : null;
     }

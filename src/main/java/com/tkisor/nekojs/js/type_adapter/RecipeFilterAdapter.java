@@ -24,8 +24,8 @@ import java.util.Set;
  * The empty object intentionally matches all recipes.
  */
 public final class RecipeFilterAdapter implements JSTypeAdapter<RecipeFilter> {
-    /** Accepted object keys; unknown keys fail instead of being ignored. */
-    private static final Set<String> KNOWN_KEYS = Set.of(
+    /// Accepted object keys; unknown keys fail instead of being ignored.
+    public static final Set<String> KNOWN_KEYS = Set.of(
             "not", "and", "or", "output", "input", "mod", "group",
             "id", "idStartsWith", "idEndsWith", "idContains", "type", "recipeType");
 

@@ -6,70 +6,19 @@ import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
 import com.tkisor.nekojs.api.data.NekoId;
-import com.tkisor.nekojs.api.stage.StageScope;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
 
-/**
- * Fluent builder for enchantment stage gate declarations.
- */
+/// Fluent builder for enchantment stage gate declarations.
 @Doc("Fluent builder for enchantment stage gate declarations.")
-public final class EnchantGateBuilder {
-    private final NekoId id;
-    private final String stage;
-    private int priority = 0;
-    private StageScope scope = StageScope.PLAYER;
-    private String lockedMessage = "";
+public final class EnchantGateBuilder extends AbstractGateBuilder<EnchantGateBuilder> {
     private final Set<NekoId> enchants = new LinkedHashSet<>();
     private int minLevel = 1;
 
     @ScriptInternalConstructor
     public EnchantGateBuilder(NekoId id, String stage) {
-        this.id = StageGateKind.requireRuleId(id);
-        this.stage = StageGateKind.requireStage(stage);
-    }
-
-    @Doc("Returns the unique stage gate rule id.")
-    @Return("Rule id.")
-    public NekoId getId() {
-        return id;
-    }
-
-    @Doc("Returns the required stage name.")
-    @Return("Stage name.")
-    public String getStage() {
-        return stage;
-    }
-
-    @Doc("Sets the evaluation priority for this rule (default 0).")
-    @Param(name = "priority", value = "Rule priority; higher values take precedence on specificity ties.")
-    @Return("This builder for chaining.")
-    public EnchantGateBuilder priority(int priority) {
-        this.priority = priority;
-        return this;
-    }
-
-    @Doc("Sets the stage evaluation scope ('player', 'server', 'either', or 'both').")
-    @Param(name = "scope", value = "Scope name.")
-    @Return("This builder for chaining.")
-    public EnchantGateBuilder scope(String scope) {
-        this.scope = StageGateKind.parseScope(scope);
-        return this;
-    }
-
-    @HideFromJS
-    public EnchantGateBuilder scope(StageScope scope) {
-        this.scope = StageGateKind.requireScope(scope);
-        return this;
-    }
-
-    @Doc("Sets a custom feedback message displayed when a gated enchantment action is blocked.")
-    @Param(name = "message", value = "Custom locked message, or empty to use default feedback.")
-    @Return("This builder for chaining.")
-    public EnchantGateBuilder lockedMessage(String message) {
-        this.lockedMessage = StageGateKind.normalizeText(message);
-        return this;
+        super(id, stage);
     }
 
     @Doc("Adds target enchantment identifiers to this gate.")
@@ -118,9 +67,9 @@ public final class EnchantGateBuilder {
         return this;
     }
 
+    @Override
     @HideFromJS
     public StageGateDeclaration.EnchantGate buildDeclaration() {
-        StageGateKind.requireTarget(id, !enchants.isEmpty());
         return new StageGateDeclaration.EnchantGate(
                 id,
                 stage,

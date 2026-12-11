@@ -426,10 +426,7 @@ class StageStorePersistenceTest {
         assertTrue(clientBinding.clientServer().has("world_tier_1"));
         assertClientMutationRejected(() -> clientBinding.server().add("illegal_client_write"));
 
-        StageHandle nullBackedClient = StageHandle.clientReadOnly(null);
-        assertFalse(nullBackedClient.has("iron_age"));
-        assertEquals(List.of(), nullBackedClient.getAll());
-        assertClientMutationRejected(() -> nullBackedClient.add("iron_age"));
+        assertThrows(NullPointerException.class, () -> StageHandle.clientReadOnly(null));
     }
 
     private static void assertClientMutationRejected(Runnable mutation) {

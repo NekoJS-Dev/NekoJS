@@ -21,6 +21,7 @@ import com.tkisor.nekojs.api.stage.StageReadView;
 import com.tkisor.nekojs.api.stage.StageScope;
 import com.tkisor.nekojs.api.stage.StageTickContext;
 import com.tkisor.nekojs.api.stage.StagesFacade;
+import com.tkisor.nekojs.api.stage.gate.AbstractGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.BlockGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.ContainerGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.DimensionGateBuilder;
@@ -98,6 +99,7 @@ class StageStableContractAndAdaptersTest {
             StageScope.class,
             StageTickContext.class,
             StagesFacade.class,
+            AbstractGateBuilder.class,
             BlockGateBuilder.class,
             ContainerGateBuilder.class,
             DimensionGateBuilder.class,

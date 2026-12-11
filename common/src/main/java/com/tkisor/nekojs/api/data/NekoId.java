@@ -2,6 +2,8 @@ package com.tkisor.nekojs.api.data;
 
 import com.tkisor.nekojs.api.annotation.ContractReceiver;
 
+import java.util.regex.Pattern;
+
 /**
  * A resource identifier in {@code namespace:path} form, exposed to scripts as {@code NekoId}.
  *
@@ -13,8 +15,10 @@ import com.tkisor.nekojs.api.annotation.ContractReceiver;
  */
 @ContractReceiver
 public record NekoId(String namespace, String path) {
-    /** Default namespace. */
+    /// Default namespace.
     public static final String DEFAULT_NAMESPACE = "nekojs";
+    private static final Pattern NAMESPACE_PATTERN = Pattern.compile("[a-z0-9_.-]+");
+    private static final Pattern PATH_PATTERN = Pattern.compile("[a-z0-9/._-]+");
 
     public NekoId {
         if (namespace == null || namespace.isBlank()) {
@@ -54,10 +58,15 @@ public record NekoId(String namespace, String path) {
                 : resource(value.substring(0, separator), value.substring(separator + 1));
     }
 
-    /** Constructs a resource ID using the fixed NekoJS resource grammar. */
+    /// Returns whether `namespace` matches the fixed NekoJS namespace grammar (`[a-z0-9_.-]+`).
+    public static boolean isValidNamespace(String namespace) {
+        return namespace != null && NAMESPACE_PATTERN.matcher(namespace).matches();
+    }
+
+    /// Constructs a resource ID using the fixed NekoJS resource grammar.
     public static NekoId resource(String namespace, String path) {
-        if (namespace == null || !namespace.matches("[a-z0-9_.-]+")
-                || path == null || !path.matches("[a-z0-9/._-]+")) {
+        if (!isValidNamespace(namespace)
+                || path == null || !PATH_PATTERN.matcher(path).matches()) {
             throw new IllegalArgumentException("[NEKO-4056] Resource ID requires namespace [a-z0-9_.-]+ and path [a-z0-9/._-]+");
         }
         return new NekoId(namespace, path);

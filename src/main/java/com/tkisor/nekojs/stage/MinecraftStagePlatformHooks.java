@@ -40,27 +40,28 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 
-/**
- * Loader-neutral {@link StagePlatformHooks} implementation bound to a running {@link MinecraftServer}.
- *
- * <p>Delivers full and incremental stage sync payloads over {@link ClientDataSyncPacket} using
- * {@link StageWireProtocol#CHANNEL_KEY}, formats title/chat/action-bar stage notifications, and
- * resolves live online player names from the server player list.
- */
+/// Loader-neutral {@link StagePlatformHooks} implementation bound to a running {@link MinecraftServer}.
+///
+/// Delivers full and incremental stage sync payloads over {@link ClientDataSyncPacket} using
+/// {@link StageWireProtocol#CHANNEL_KEY}, formats title/chat/action-bar stage notifications, and
+/// resolves live online player names from the server player list.
 public final class MinecraftStagePlatformHooks implements StagePlatformHooks {
 
     private static final NekoId DEFAULT_GRANT_SOUND =
             NekoId.of("minecraft", "entity.player.levelup");
+    private static final Pattern UUID_PATTERN = Pattern.compile(
+            "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    );
 
     private final MinecraftServer server;
     private final Supplier<CompiledStageGateSnapshot> snapshotSupplier;
     private final Supplier<StageStore> storeSupplier;
 
-    /**
-     * Creates platform stage hooks bound to {@code server} and {@code snapshotSupplier}, resolving
-     * player snapshots from {@link StageDomainOwner#activeStore()}.
-     */
+    /// Creates platform stage hooks bound to `server` and `snapshotSupplier`, resolving player
+    /// snapshots from {@link StageDomainOwner#activeStore()}.
     public MinecraftStagePlatformHooks(
             MinecraftServer server,
             Supplier<CompiledStageGateSnapshot> snapshotSupplier
@@ -68,9 +69,7 @@ public final class MinecraftStagePlatformHooks implements StagePlatformHooks {
         this(server, snapshotSupplier, StageDomainOwner::activeStore);
     }
 
-    /**
-     * Creates platform stage hooks bound to {@code server}, {@code snapshotSupplier}, and {@code storeSupplier}.
-     */
+    /// Creates platform stage hooks bound to `server`, `snapshotSupplier`, and `storeSupplier`.
     public MinecraftStagePlatformHooks(
             MinecraftServer server,
             Supplier<CompiledStageGateSnapshot> snapshotSupplier,
@@ -118,8 +117,7 @@ public final class MinecraftStagePlatformHooks implements StagePlatformHooks {
             Map<String, Long> serverTemporary,
             boolean stateOnly
     ) {
-        ServerPlayer player = findOnlinePlayer(playerUuid);
-        if (player == null) {
+        if (!hasSyncRecipient(playerUuid)) {
             return;
         }
         String json = StageWireProtocol.encodeFullSync(
@@ -130,10 +128,7 @@ public final class MinecraftStagePlatformHooks implements StagePlatformHooks {
                 snapshotSupplier.get(),
                 stateOnly
         );
-        PlayPacketDispatchers.get().sendToPlayer(
-                player,
-                new ClientDataSyncPacket(StageWireProtocol.CHANNEL_KEY, json)
-        );
+        sendStagePacket(playerUuid, json);
     }
 
     @Override
@@ -143,21 +138,20 @@ public final class MinecraftStagePlatformHooks implements StagePlatformHooks {
             @Nullable String stage,
             long remainingTicks
     ) {
-        ServerPlayer player = findOnlinePlayer(playerUuid);
-        if (player == null || action == null) {
+        Objects.requireNonNull(action, "action");
+        if (!hasSyncRecipient(playerUuid)) {
             return;
         }
         Set<String> fullPermanent = null;
         Map<String, Long> fullTemporary = null;
         if ("replace".equalsIgnoreCase(action.trim())) {
             StageStore store = storeSupplier.get();
-            if (store != null) {
-                fullPermanent = store.playerPermanentSnapshot(playerUuid);
-                fullTemporary = store.playerTemporarySnapshot(playerUuid);
-            } else {
-                fullPermanent = Set.of();
-                fullTemporary = Map.of();
+            if (store == null) {
+                throw new IllegalStateException("Cannot sync player stage replacement without an active StageStore");
             }
+            StageStore.StageSnapshot snapshot = store.playerSnapshot(playerUuid);
+            fullPermanent = snapshot.permanent();
+            fullTemporary = snapshot.temporary();
         }
         String json = StageWireProtocol.encodeDelta(
                 "player",
@@ -167,10 +161,7 @@ public final class MinecraftStagePlatformHooks implements StagePlatformHooks {
                 fullPermanent,
                 fullTemporary
         );
-        PlayPacketDispatchers.get().sendToPlayer(
-                player,
-                new ClientDataSyncPacket(StageWireProtocol.CHANNEL_KEY, json)
-        );
+        sendStagePacket(playerUuid, json);
     }
 
     @Override
@@ -181,7 +172,8 @@ public final class MinecraftStagePlatformHooks implements StagePlatformHooks {
             Set<String> fullServerPermanent,
             Map<String, Long> fullServerTemporary
     ) {
-        if (action == null || server.getPlayerList() == null || server.getPlayerList().getPlayers().isEmpty()) {
+        Objects.requireNonNull(action, "action");
+        if (!hasSyncRecipient(null)) {
             return;
         }
         String json = StageWireProtocol.encodeDelta(
@@ -192,9 +184,7 @@ public final class MinecraftStagePlatformHooks implements StagePlatformHooks {
                 fullServerPermanent,
                 fullServerTemporary
         );
-        PlayPacketDispatchers.get().sendToAllPlayers(
-                new ClientDataSyncPacket(StageWireProtocol.CHANNEL_KEY, json)
-        );
+        sendStagePacket(null, json);
     }
 
     @Override
@@ -204,20 +194,12 @@ public final class MinecraftStagePlatformHooks implements StagePlatformHooks {
             Map<String, Long> temporary,
             List<ReplacementChange> changes
     ) {
-        if (playerUuid == null) {
-            if (!hasSyncRecipient(null)) {
-                return;
-            }
-            String json = StageWireProtocol.encodeReplacement("server", permanent, temporary, changes);
-            PlayPacketDispatchers.get().sendToAllPlayers(new ClientDataSyncPacket(StageWireProtocol.CHANNEL_KEY, json));
-        } else {
-            ServerPlayer player = findOnlinePlayer(playerUuid);
-            if (player == null) {
-                return;
-            }
-            String json = StageWireProtocol.encodeReplacement("player", permanent, temporary, changes);
-            PlayPacketDispatchers.get().sendToPlayer(player, new ClientDataSyncPacket(StageWireProtocol.CHANNEL_KEY, json));
+        if (!hasSyncRecipient(playerUuid)) {
+            return;
         }
+        String scope = playerUuid == null ? "server" : "player";
+        String json = StageWireProtocol.encodeReplacement(scope, permanent, temporary, changes);
+        sendStagePacket(playerUuid, json);
     }
 
     @Override
@@ -246,38 +228,39 @@ public final class MinecraftStagePlatformHooks implements StagePlatformHooks {
             return;
         }
 
-        String stageLabel = (definition != null && !definition.displayName().isBlank())
+        String stageLabel = definition != null && !definition.displayName().isBlank()
                 ? definition.displayName()
                 : stage;
-        String legacyTemplate = resolveMessageTemplate(granted, definition);
+        String baseTemplate = resolveBaseTemplate(granted, definition);
         String titleTemplate = definition != null && !granted
-                ? templateOrFallback(definition.revokeTitle(), legacyTemplate)
-                : legacyTemplate;
+                ? resolveTemplate(definition.revokeTitle(), baseTemplate)
+                : baseTemplate;
         String subtitleTemplate = definition == null ? "" : granted
-                ? templateOrFallback(definition.grantSubtitle(), templateOrFallback(definition.description(), ""))
+                ? resolveTemplate(definition.grantSubtitle(), resolveTemplate(definition.description(), ""))
                 : definition.revokeSubtitle();
-        String chatTemplate = definition == null ? legacyTemplate
-                : templateOrFallback(granted ? definition.grantChat() : definition.revokeChat(), legacyTemplate);
-        String actionBarTemplate = definition == null ? legacyTemplate
-                : templateOrFallback(granted ? definition.grantActionBar() : definition.revokeActionBar(), legacyTemplate);
+        String chatTemplate = definition == null ? baseTemplate
+                : resolveTemplate(granted ? definition.grantChat() : definition.revokeChat(), baseTemplate);
+        String actionBarTemplate = definition == null ? baseTemplate
+                : resolveTemplate(granted ? definition.grantActionBar() : definition.revokeActionBar(), baseTemplate);
         NekoId sound = definition == null ? null : definition.sound();
         if (sound == null && granted && showTitle) {
             sound = DEFAULT_GRANT_SOUND;
         }
         Identifier iconId = MinecraftStageRegistryAccess.toMcIdOrNull(definition == null ? null : definition.icon());
+        UnaryOperator<Component> iconDecorator = resolveIconDecorator(iconId);
         ChatFormatting accent = granted ? ChatFormatting.GREEN : ChatFormatting.GOLD;
 
         for (ServerPlayer recipient : recipients) {
             String playerName = recipient.getScoreboardName();
             Component titleComponent = showTitle && recipient.connection != null
-                    ? withIcon(message(titleTemplate, stageLabel, playerName, accent), iconId) : null;
+                    ? buildComponent(titleTemplate, stageLabel, playerName, accent, iconDecorator) : null;
             Component subtitleComponent = titleComponent == null ? null
                     : subtitleTemplate.isBlank() ? Component.empty()
-                    : message(subtitleTemplate, stageLabel, playerName, ChatFormatting.GRAY);
+                    : buildComponent(subtitleTemplate, stageLabel, playerName, ChatFormatting.GRAY, UnaryOperator.identity());
             Component actionBarComponent = showActionBar
-                    ? withIcon(message(actionBarTemplate, stageLabel, playerName, accent), iconId) : null;
+                    ? buildComponent(actionBarTemplate, stageLabel, playerName, accent, iconDecorator) : null;
             Component chatComponent = showChat
-                    ? withIcon(message(chatTemplate, stageLabel, playerName, accent), iconId) : null;
+                    ? buildComponent(chatTemplate, stageLabel, playerName, accent, iconDecorator) : null;
 //? if <26 {
             /*if (iconId != null && LegacyStageNotification.trySend(
                     recipient, iconId, titleComponent, subtitleComponent,
@@ -291,11 +274,9 @@ public final class MinecraftStagePlatformHooks implements StagePlatformHooks {
                 recipient.connection.send(new ClientboundSetTitleTextPacket(titleComponent));
                 recipient.connection.send(new ClientboundSetSubtitleTextPacket(subtitleComponent));
             }
-
             if (actionBarComponent != null) {
                 sendActionBar(recipient, actionBarComponent);
             }
-
             if (chatComponent != null) {
                 recipient.sendSystemMessage(chatComponent);
             }
@@ -309,6 +290,7 @@ public final class MinecraftStagePlatformHooks implements StagePlatformHooks {
         return player != null ? player.getScoreboardName() : null;
     }
 
+    /// Sends a vehicle position correction packet to `driver` across 1.21.1 and 26.x.
     public static void sendVehicleCorrection(ServerPlayer driver, Entity vehicle) {
 //? if >=26 {
         driver.connection.send(ClientboundMoveVehiclePacket.fromEntity(vehicle));
@@ -317,11 +299,8 @@ public final class MinecraftStagePlatformHooks implements StagePlatformHooks {
 *///?}
     }
 
-    /** Sends an action-bar overlay message to {@code player} across 1.21.1 and 26.x. */
+    /// Sends an action-bar overlay message to `player` across 1.21.1 and 26.x.
     public static void sendActionBar(ServerPlayer player, Component message) {
-        if (player == null || message == null) {
-            return;
-        }
 //? if >=26 {
         player.sendSystemMessage(message, true);
 //?} else {
@@ -329,7 +308,7 @@ public final class MinecraftStagePlatformHooks implements StagePlatformHooks {
 *///?}
     }
 
-    /** Plays a notification sound directly to {@code player} if {@code soundId} exists in {@link BuiltInRegistries#SOUND_EVENT}. */
+    /// Plays a notification sound directly to `player` if `soundId` exists in {@link BuiltInRegistries#SOUND_EVENT}.
     public static void playNotifySound(ServerPlayer player, @Nullable NekoId soundId) {
         if (player == null || player.connection == null || soundId == null) {
             return;
@@ -354,53 +333,87 @@ public final class MinecraftStagePlatformHooks implements StagePlatformHooks {
         ));
     }
 
-    private @Nullable ServerPlayer findOnlinePlayer(@Nullable String playerUuid) {
-        if (playerUuid == null || playerUuid.isBlank() || server.getPlayerList() == null) {
-            return null;
+    private void sendStagePacket(@Nullable String playerUuid, String json) {
+        ClientDataSyncPacket packet = new ClientDataSyncPacket(StageWireProtocol.CHANNEL_KEY, json);
+        if (playerUuid == null) {
+            if (hasSyncRecipient(null)) {
+                PlayPacketDispatchers.get().sendToAllPlayers(packet);
+            }
+            return;
         }
-        try {
-            UUID uuid = UUID.fromString(playerUuid.trim());
-            return server.getPlayerList().getPlayer(uuid);
-        } catch (IllegalArgumentException invalidUuid) {
-            return null;
+        ServerPlayer player = findOnlinePlayer(playerUuid);
+        if (player != null) {
+            PlayPacketDispatchers.get().sendToPlayer(player, packet);
         }
     }
 
+    private @Nullable ServerPlayer findOnlinePlayer(@Nullable String playerUuid) {
+        if (playerUuid == null || server.getPlayerList() == null) {
+            return null;
+        }
+        String trimmed = playerUuid.trim();
+        if (!UUID_PATTERN.matcher(trimmed).matches()) {
+            return null;
+        }
+        return server.getPlayerList().getPlayer(UUID.fromString(trimmed));
+    }
+
     private List<ServerPlayer> resolveRecipients(@Nullable String scope, @Nullable String playerUuid) {
+        if (scope == null || scope.isBlank()) {
+            throw new IllegalArgumentException(
+                    "[NEKO-4070] Stage scope must be 'player' or 'server', got: " + scope);
+        }
+        String trimmed = scope.trim();
+        boolean isServer;
+        if ("server".equalsIgnoreCase(trimmed)) {
+            isServer = true;
+        } else if ("player".equalsIgnoreCase(trimmed)) {
+            isServer = false;
+        } else {
+            throw new IllegalArgumentException(
+                    "[NEKO-4070] Stage scope must be 'player' or 'server', got: " + scope);
+        }
         if (server.getPlayerList() == null) {
             return List.of();
         }
-        if ("server".equalsIgnoreCase(scope)) {
+        if (isServer) {
             return List.copyOf(server.getPlayerList().getPlayers());
         }
         ServerPlayer single = findOnlinePlayer(playerUuid);
         return single != null ? List.of(single) : List.of();
     }
 
-    private static String resolveMessageTemplate(boolean granted, @Nullable StageDefinition definition) {
+    private static String resolveBaseTemplate(boolean granted, @Nullable StageDefinition definition) {
         if (granted) {
-            if (definition != null && !definition.grantTitle().isBlank()) {
-                return definition.grantTitle();
-            }
-            return "Stage unlocked: {stage}";
+            return definition != null
+                    ? resolveTemplate(definition.grantTitle(), "Stage unlocked: {stage}")
+                    : "Stage unlocked: {stage}";
         }
-        if (definition != null && !definition.revokeMessage().isBlank()) {
-            return definition.revokeMessage();
-        }
-        return "Stage removed: {stage}";
+        return definition != null
+                ? resolveTemplate(definition.revokeMessage(), "Stage removed: {stage}")
+                : "Stage removed: {stage}";
     }
 
-    private static String templateOrFallback(String template, String fallback) {
-        return template.isBlank() ? fallback : template;
+    private static String resolveTemplate(@Nullable String preferred, String fallback) {
+        return preferred == null || preferred.isBlank() ? fallback : preferred;
     }
 
-    private static Component message(String template, String stageLabel, String playerName, ChatFormatting color) {
-        return Component.literal(formatTemplate(template, stageLabel, playerName)).withStyle(color);
+    private static Component buildComponent(
+            String template,
+            String stageLabel,
+            String playerName,
+            ChatFormatting color,
+            UnaryOperator<Component> iconDecorator
+    ) {
+        Component formatted = Component.literal(
+                template.replace("{stage}", stageLabel).replace("{player}", playerName)
+        ).withStyle(color);
+        return iconDecorator.apply(formatted);
     }
 
-    private static Component withIcon(Component message, @Nullable Identifier iconId) {
+    private static UnaryOperator<Component> resolveIconDecorator(@Nullable Identifier iconId) {
         if (iconId == null) {
-            return message;
+            return UnaryOperator.identity();
         }
         Item item = BuiltInRegistries.ITEM.getOptional(iconId).orElse(null);
 //? if >=26 {
@@ -420,21 +433,16 @@ public final class MinecraftStagePlatformHooks implements StagePlatformHooks {
                     ? iconId.withPath(path.substring("textures/gui/sprites/".length(), path.length() - 4))
                     : iconId;
         }
-        return Component.object(new AtlasSprite(atlas, sprite), Component.empty()).append(" ").append(message);
+        AtlasSprite atlasSprite = new AtlasSprite(atlas, sprite);
+        return message -> Component.object(atlasSprite, Component.empty()).append(" ").append(message);
 //?} else {
-        /*if (item != null && message instanceof MutableComponentExtension extension) {
-            ItemStack stack = item.getDefaultInstance();
-            if (!stack.isEmpty()) {
-                return extension.neko$hoverItem(stack);
-            }
+        /*ItemStack stack = item != null ? item.getDefaultInstance() : ItemStack.EMPTY;
+        if (stack.isEmpty()) {
+            return UnaryOperator.identity();
         }
-        return message;
+        return message -> message instanceof MutableComponentExtension extension
+                ? extension.neko$hoverItem(stack.copy())
+                : message;
 *///?}
-    }
-
-    private static String formatTemplate(String template, String stageLabel, String playerName) {
-        return template
-                .replace("{stage}", stageLabel != null ? stageLabel : "")
-                .replace("{player}", playerName != null ? playerName : "");
     }
 }

@@ -106,16 +106,6 @@ public final class StageNotifyOptionsAdapter extends AbstractJSTypeAdapter<Stage
                 return unwrapped;
             }
         }
-        if (!value.hasMembers() || value.hasArrayElements() || value.canExecute()) {
-            throw new ValueConversionException(
-                    StageNotifyOptions.class, EXPECTED_SHAPE, value, "expected an options object literal");
-        }
-        for (String key : value.getMemberKeys()) {
-            if (!KNOWN_KEYS.contains(key)) {
-                throw new ValueConversionException(
-                        StageNotifyOptions.class, EXPECTED_SHAPE, value, "unknown option key '" + key + "'");
-            }
-        }
         return new StageNotifyOptions(
                 readMemberBoolean(value, "silent"),
                 readMemberBoolean(value, "title"),
@@ -129,17 +119,7 @@ public final class StageNotifyOptionsAdapter extends AbstractJSTypeAdapter<Stage
             return null;
         }
         Value member = obj.getMember(key);
-        if (member == null || member.isNull()) {
-            return null;
-        }
-        if (!member.isBoolean()) {
-            throw new ValueConversionException(
-                    StageNotifyOptions.class,
-                    EXPECTED_SHAPE,
-                    obj,
-                    "field '" + key + "' must be a boolean");
-        }
-        return member.asBoolean();
+        return member == null || member.isNull() ? null : member.asBoolean();
     }
 
     private static Boolean readMapBoolean(Map<?, ?> map, String key, Object source) {

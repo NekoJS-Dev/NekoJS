@@ -198,7 +198,7 @@ public final class StablePlayerEvent {
     @Return("non-null player stage handle")
     public StageHandle getStages() {
         if (playerUuid.isBlank()) {
-            return clientSide ? StageHandle.clientReadOnly(null) : StageHandle.EMPTY;
+            return clientSide ? StageHandle.clientReadOnly(StageHandle.EMPTY) : StageHandle.EMPTY;
         }
         StagePlayerRef playerRef = clientSide
                 ? StagePlayerRef.client(playerUuid, playerName)

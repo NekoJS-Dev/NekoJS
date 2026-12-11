@@ -29,24 +29,20 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
-/**
- * Candidate generation plan for {@code StageEvents.customize} definitions and
- * {@code StageEvents.gates} declarative stage gate rules.
- *
- * <p>Participates in joint {@link CandidateStatePlan} preflight and publication:
- * <ul>
- *   <li>{@link #preflight()} validates unique stage definition names, unique gate rule IDs,
- *       non-blank stage identifiers, and explicit registry targets against {@link StageRegistryAccess}
- *       without mutating active server state.</li>
- *   <li>{@link #publish()} atomically installs customized {@link StageDefinition}s into
- *       {@link StageStore} and swaps the active {@link CompiledStageGateSnapshot} via the commit
- *       callback.</li>
- * </ul>
- */
+/// Candidate generation plan for `StageEvents.customize` definitions and `StageEvents.gates`
+/// declarative stage gate rules.
+///
+/// Participates in joint `CandidateStatePlan` preflight and publication:
+/// - `preflight()` validates unique stage definition names, unique gate rule IDs, non-blank stage
+///   identifiers, and explicit registry targets against `StageRegistryAccess` without mutating
+///   active server state.
+/// - `publish()` atomically installs customized `StageDefinition`s into `StageStore` and swaps the
+///   active `CompiledStageGateSnapshot` via the commit callback.
 public final class StageCandidatePlan implements CandidateStatePlan {
 
-    /** Plan domain identifier reported in structured reload failure diagnostics. */
+    /// Plan domain identifier reported in structured reload failure diagnostics.
     public static final String DOMAIN = "stage-gates";
 
     private final List<StageDefinition> definitions = new ArrayList<>();
@@ -65,17 +61,15 @@ public final class StageCandidatePlan implements CandidateStatePlan {
     private volatile boolean published;
     private volatile boolean discarded;
 
-    /**
-     * Creates a candidate stage plan wired to a {@link StageStore}, {@link InlineRecipeStageRegistry},
-     * {@link StageRegistryAccess}, and active snapshot commit callback.
-     */
+    /// Creates a candidate stage plan wired to a `StageStore`, `InlineRecipeStageRegistry`,
+    /// `StageRegistryAccess`, and active snapshot commit callback.
     public StageCandidatePlan(
             @Nullable Collection<StageDefinition> definitions,
             @Nullable Collection<StageGateDeclaration> declarations,
             @Nullable Collection<NekoId> whitelistedContainers,
             @Nullable StageStore stageStore,
             @Nullable InlineRecipeStageRegistry inlineRecipes,
-            @Nullable StageRegistryAccess registries,
+            StageRegistryAccess registries,
             @Nullable Consumer<CompiledStageGateSnapshot> snapshotConsumer
     ) {
         this(
@@ -89,15 +83,13 @@ public final class StageCandidatePlan implements CandidateStatePlan {
         );
     }
 
-    /**
-     * Creates a candidate stage plan using {@link InlineRecipeStageRegistry#SHARED}.
-     */
+    /// Creates a candidate stage plan using `InlineRecipeStageRegistry.SHARED`.
     public StageCandidatePlan(
             @Nullable Collection<StageDefinition> definitions,
             @Nullable Collection<StageGateDeclaration> declarations,
             @Nullable Collection<NekoId> whitelistedContainers,
             @Nullable StageStore stageStore,
-            @Nullable StageRegistryAccess registries,
+            StageRegistryAccess registries,
             @Nullable Consumer<CompiledStageGateSnapshot> snapshotConsumer
     ) {
         this(
@@ -111,18 +103,17 @@ public final class StageCandidatePlan implements CandidateStatePlan {
         );
     }
 
-    /**
-     * Creates a candidate stage plan with a combined definitions + compiled snapshot commit callback.
-     */
+    /// Creates a candidate stage plan with a combined definitions + compiled snapshot commit callback.
     public StageCandidatePlan(
             @Nullable Collection<StageDefinition> definitions,
             @Nullable Collection<StageGateDeclaration> declarations,
             @Nullable Collection<NekoId> whitelistedContainers,
             @Nullable StageStore stageStore,
             @Nullable InlineRecipeStageRegistry inlineRecipes,
-            @Nullable StageRegistryAccess registries,
+            StageRegistryAccess registries,
             @Nullable BiConsumer<List<StageDefinition>, CompiledStageGateSnapshot> commitCallback
     ) {
+        this.registries = Objects.requireNonNull(registries, "registries");
         if (definitions != null) {
             this.definitions.addAll(definitions);
         }
@@ -134,17 +125,14 @@ public final class StageCandidatePlan implements CandidateStatePlan {
         }
         this.stageStore = stageStore;
         this.inlineRecipes = inlineRecipes != null ? inlineRecipes : InlineRecipeStageRegistry.SHARED;
-        this.registries = registries != null ? registries : StageRegistryAccess.PERMISSIVE;
         this.commitCallback = commitCallback;
     }
 
-    /**
-     * Creates an initially empty candidate stage plan for incremental collection before preflight.
-     */
+    /// Creates an initially empty candidate stage plan for incremental collection before preflight.
     public StageCandidatePlan(
             @Nullable StageStore stageStore,
             @Nullable InlineRecipeStageRegistry inlineRecipes,
-            @Nullable StageRegistryAccess registries,
+            StageRegistryAccess registries,
             @Nullable Consumer<CompiledStageGateSnapshot> snapshotConsumer
     ) {
         this(null, null, null, stageStore, inlineRecipes, registries, snapshotConsumer);
@@ -155,67 +143,73 @@ public final class StageCandidatePlan implements CandidateStatePlan {
         return DOMAIN;
     }
 
-    /** Appends candidate stage definitions during collection. */
+    /// Appends candidate stage definitions during collection.
     public synchronized void addDefinitions(Collection<StageDefinition> items) {
-        if (collectionFailure != null || items == null) {
-            return;
-        }
+        ensureMutable();
+        requireNoNullElements(items, "definition");
         this.definitions.addAll(items);
         this.preflightSnapshot = null;
     }
 
-    /** Appends a single candidate stage definition during collection. */
+    /// Appends a single candidate stage definition during collection.
     public synchronized void addDefinition(StageDefinition definition) {
-        if (collectionFailure != null) {
-            return;
-        }
+        ensureMutable();
         this.definitions.add(Objects.requireNonNull(definition, "definition"));
         this.preflightSnapshot = null;
     }
 
-    /** Appends candidate stage gate declarations during collection. */
+    /// Appends candidate stage gate declarations during collection.
     public synchronized void addDeclarations(Collection<StageGateDeclaration> items) {
-        if (collectionFailure != null || items == null) {
-            return;
-        }
+        ensureMutable();
+        requireNoNullElements(items, "declaration");
         this.declarations.addAll(items);
         this.preflightSnapshot = null;
     }
 
-    /** Appends a single candidate stage gate declaration during collection. */
+    /// Appends a single candidate stage gate declaration during collection.
     public synchronized void addDeclaration(StageGateDeclaration declaration) {
-        if (collectionFailure != null) {
-            return;
-        }
+        ensureMutable();
         this.declarations.add(Objects.requireNonNull(declaration, "declaration"));
         this.preflightSnapshot = null;
     }
 
-    /** Appends whitelisted container menu IDs during collection. */
+    /// Appends whitelisted container menu IDs during collection.
     public synchronized void addWhitelistedContainers(Collection<NekoId> menuIds) {
-        if (collectionFailure != null || menuIds == null) {
-            return;
-        }
+        ensureMutable();
+        requireNoNullElements(menuIds, "menuId");
         this.whitelistedContainers.addAll(menuIds);
         this.preflightSnapshot = null;
     }
 
+    /// Appends whitelisted slot indices per container menu ID during collection.
     public synchronized void addWhitelistedContainerSlots(Map<NekoId, Set<Integer>> menuSlots) {
-        if (collectionFailure != null || menuSlots == null) {
-            return;
-        }
+        ensureMutable();
+        Objects.requireNonNull(menuSlots, "menuSlots");
         this.preflightSnapshot = null;
         for (var entry : menuSlots.entrySet()) {
             NekoId menuId = entry.getKey();
             Set<Integer> slots = entry.getValue();
             if (slots == null || slots.isEmpty()) {
-                throw new IllegalArgumentException("[NEKO-4071] Whitelisted container requires at least one slot ID: " + menuId);
+                throw new IllegalArgumentException(
+                        "[NEKO-4071] Whitelisted container requires at least one slot ID: " + menuId);
             }
             whitelistedContainerSlots.computeIfAbsent(menuId, key -> new LinkedHashSet<>()).addAll(slots);
         }
     }
 
-    /** Records a collection failure so {@link #preflight()} rejects the entire candidate batch. */
+    private void ensureMutable() {
+        if (published || discarded) {
+            throw new IllegalStateException("[NEKO-4071] Cannot mutate a finalized stage candidate plan");
+        }
+        if (collectionFailure != null) {
+            throw new IllegalStateException(
+                    "[NEKO-4071] Cannot mutate a failed stage candidate plan: " + collectionFailure,
+                    collectionError
+            );
+        }
+    }
+
+    /// Records a collection failure so `preflight()` rejects the entire candidate batch.
     public synchronized void fail(String reason, @Nullable Throwable error) {
         if (collectionFailure == null) {
             collectionFailure = reason != null ? reason : "stage candidate collection failed";
@@ -223,22 +217,22 @@ public final class StageCandidatePlan implements CandidateStatePlan {
         }
     }
 
-    /** Returns an immutable snapshot of candidate stage definitions. */
+    /// Returns an immutable snapshot of candidate stage definitions.
     public synchronized List<StageDefinition> definitions() {
         return List.copyOf(definitions);
     }
 
-    /** Returns an immutable snapshot of candidate stage gate declarations. */
+    /// Returns an immutable snapshot of candidate stage gate declarations.
     public synchronized List<StageGateDeclaration> declarations() {
         return List.copyOf(declarations);
     }
 
-    /** Returns an immutable snapshot of candidate whitelisted container menu IDs. */
+    /// Returns an immutable snapshot of candidate whitelisted container menu IDs.
     public synchronized Set<NekoId> whitelistedContainers() {
         return Collections.unmodifiableSet(new LinkedHashSet<>(whitelistedContainers));
     }
 
-    /** Returns {@code true} if this plan has already published at commit time. */
+    /// Returns `true` if this plan has already published at commit time.
     public boolean isPublished() {
         return published;
     }
@@ -264,7 +258,8 @@ public final class StageCandidatePlan implements CandidateStatePlan {
         if (this.registries.recipeTableBound()) {
             for (NekoId recipeId : inline.keySet()) {
                 if (!this.registries.recipeExists(recipeId)) {
-                    throw new IllegalArgumentException("[NEKO-4071] Inline stage targets an unknown recipe: " + recipeId);
+                    throw new IllegalArgumentException(
+                            "[NEKO-4071] Inline stage targets an unknown recipe: " + recipeId);
                 }
             }
         }
@@ -279,7 +274,10 @@ public final class StageCandidatePlan implements CandidateStatePlan {
 
     @Override
     public synchronized void publish() {
-        if (published || discarded) {
+        if (discarded) {
+            throw new IllegalStateException("[NEKO-4071] Cannot publish a discarded stage candidate plan");
+        }
+        if (published) {
             return;
         }
         List<StageDefinition> frozenDefinitions = List.copyOf(this.definitions);
@@ -306,10 +304,10 @@ public final class StageCandidatePlan implements CandidateStatePlan {
         this.published = true;
     }
 
-    /** Convenience alias executing {@link #publish()} and returning the committed snapshot. */
+    /// Convenience alias executing `publish()` and returning the committed snapshot.
     public synchronized CompiledStageGateSnapshot apply() {
         publish();
-        return Objects.requireNonNullElse(this.preflightSnapshot, CompiledStageGateSnapshot.EMPTY);
+        return Objects.requireNonNull(this.preflightSnapshot);
     }
 
     @Override
@@ -323,13 +321,21 @@ public final class StageCandidatePlan implements CandidateStatePlan {
 
     // ---- Static preflight validation helpers ----
 
+    private static <T> void requireNoNullElements(Collection<T> items, String elementName) {
+        Objects.requireNonNull(items, "items");
+        for (T item : items) {
+            Objects.requireNonNull(item, elementName);
+        }
+    }
+
     private static void validateDefinitions(List<StageDefinition> definitions) {
         Set<String> seenStages = new LinkedHashSet<>(definitions.size());
         for (StageDefinition def : definitions) {
             if (def == null) {
                 throw new IllegalArgumentException("[NEKO-4071] Stage definition entry cannot be null");
             }
-            String stage = validateNonBlankStage(def.stage(), "stage customization");
+            String stage = def.stage();
+            validateStageLength(stage, "stage customization");
             if (!seenStages.add(stage)) {
                 throw new IllegalArgumentException(
                         "[NEKO-4071] Duplicate stage customization for stage: " + stage
@@ -384,50 +390,28 @@ public final class StageCandidatePlan implements CandidateStatePlan {
                 throw new IllegalArgumentException("[NEKO-4071] Stage gate declaration cannot be null");
             }
             NekoId ruleId = decl.id();
-            if (ruleId == null) {
-                throw new IllegalArgumentException("[NEKO-4071] Stage gate rule ID cannot be null");
-            }
             if (!seenRuleIds.add(ruleId)) {
-                throw new IllegalArgumentException(
-                        "[NEKO-4071] Duplicate stage gate id: " + ruleId
-                );
+                throw new IllegalArgumentException("[NEKO-4071] Duplicate stage gate id: " + ruleId);
             }
-            validateNonBlankStage(decl.stage(), "stage gate '" + ruleId + "'");
+            validateStageLength(decl.stage(), "stage gate '" + ruleId + "'");
 
             switch (decl) {
-                case ItemGate itemGate -> {
-                    for (NekoId itemId : itemGate.items()) {
-                        requireExists(registries.itemExists(itemId), "item", itemId, ruleId);
-                    }
-                }
-                case BlockGate blockGate -> {
-                    for (NekoId blockId : blockGate.blocks()) {
-                        requireExists(registries.blockExists(blockId), "block", blockId, ruleId);
-                    }
-                }
+                case ItemGate itemGate ->
+                        requireAllExist(itemGate.items(), registries::itemExists, "item", ruleId);
+                case BlockGate blockGate ->
+                        requireAllExist(blockGate.blocks(), registries::blockExists, "block", ruleId);
                 case RecipeGate recipeGate -> {
                     if (recipeTableBound) {
-                        for (NekoId recipeId : recipeGate.recipeIds()) {
-                            requireExists(registries.recipeExists(recipeId), "recipe", recipeId, ruleId);
-                        }
+                        requireAllExist(recipeGate.recipeIds(), registries::recipeExists, "recipe", ruleId);
                     }
-                    for (NekoId recipeTypeId : recipeGate.recipeTypes()) {
-                        requireExists(registries.recipeTypeExists(recipeTypeId), "recipe type", recipeTypeId, ruleId);
-                    }
-                    for (NekoId outItem : recipeGate.outputItems()) {
-                        requireExists(registries.itemExists(outItem), "item", outItem, ruleId);
-                    }
+                    requireAllExist(recipeGate.recipeTypes(), registries::recipeTypeExists, "recipe type", ruleId);
+                    requireAllExist(recipeGate.outputItems(), registries::itemExists, "item", ruleId);
                 }
-                case ContainerGate containerGate -> {
-                    for (NekoId menuId : containerGate.menus()) {
-                        requireExists(registries.menuExists(menuId), "menu", menuId, ruleId);
-                    }
-                }
+                case ContainerGate containerGate ->
+                        requireAllExist(containerGate.menus(), registries::menuExists, "menu", ruleId);
                 case DimensionGate dimensionGate -> {
                     if (worldRegistriesBound) {
-                        for (NekoId dimensionId : dimensionGate.dimensions()) {
-                            requireExists(registries.dimensionExists(dimensionId), "dimension", dimensionId, ruleId);
-                        }
+                        requireAllExist(dimensionGate.dimensions(), registries::dimensionExists, "dimension", ruleId);
                     }
                 }
                 case RegionGate regionGate -> {
@@ -438,27 +422,17 @@ public final class StageCandidatePlan implements CandidateStatePlan {
                         }
                     }
                 }
-                case EntityGate entityGate -> {
-                    for (NekoId entityId : entityGate.entityTypes()) {
-                        requireExists(registries.entityTypeExists(entityId), "entity", entityId, ruleId);
-                    }
-                }
-                case EffectGate effectGate -> {
-                    for (NekoId effectId : effectGate.effects()) {
-                        requireExists(registries.effectExists(effectId), "effect", effectId, ruleId);
-                    }
-                }
+                case EntityGate entityGate ->
+                        requireAllExist(entityGate.entityTypes(), registries::entityTypeExists, "entity", ruleId);
+                case EffectGate effectGate ->
+                        requireAllExist(effectGate.effects(), registries::effectExists, "effect", ruleId);
                 case EnchantGate enchantGate -> {
                     if (worldRegistriesBound) {
-                        for (NekoId enchantId : enchantGate.enchants()) {
-                            requireExists(registries.enchantmentExists(enchantId), "enchantment", enchantId, ruleId);
-                        }
+                        requireAllExist(enchantGate.enchants(), registries::enchantmentExists, "enchantment", ruleId);
                     }
                 }
                 case LootGate lootGate -> {
-                    for (NekoId itemId : lootGate.items()) {
-                        requireExists(registries.itemExists(itemId), "item", itemId, ruleId);
-                    }
+                    requireAllExist(lootGate.items(), registries::itemExists, "item", ruleId);
                     if (lootGate.replacementItem() != null) {
                         requireExists(
                                 registries.itemExists(lootGate.replacementItem()),
@@ -467,27 +441,29 @@ public final class StageCandidatePlan implements CandidateStatePlan {
                                 ruleId
                         );
                     }
-                    for (NekoId entityId : lootGate.fromEntities()) {
-                        requireExists(registries.entityTypeExists(entityId), "entity", entityId, ruleId);
-                    }
+                    requireAllExist(lootGate.fromEntities(), registries::entityTypeExists, "entity", ruleId);
                 }
             }
         }
     }
 
-    private static String validateNonBlankStage(@Nullable String stage, String context) {
-        if (stage == null || stage.isBlank()) {
-            throw new IllegalArgumentException(
-                    "[NEKO-4071] Blank stage name in " + context
-            );
-        }
-        String trimmed = stage.trim();
-        if (trimmed.length() > StageStore.MAX_STAGE_NAME_LENGTH) {
+    private static void validateStageLength(String stage, String context) {
+        if (stage.length() > StageStore.MAX_STAGE_NAME_LENGTH) {
             throw new IllegalArgumentException(
                     "[NEKO-4071] Stage name exceeds " + StageStore.MAX_STAGE_NAME_LENGTH + " chars in " + context
             );
         }
-        return trimmed;
+    }
+
+    private static void requireAllExist(
+            Collection<NekoId> targets,
+            Predicate<NekoId> existsCheck,
+            String kind,
+            NekoId ruleId
+    ) {
+        for (NekoId targetId : targets) {
+            requireExists(existsCheck.test(targetId), kind, targetId, ruleId);
+        }
     }
 
     private static void requireExists(boolean exists, String kind, NekoId targetId, NekoId ruleId) {

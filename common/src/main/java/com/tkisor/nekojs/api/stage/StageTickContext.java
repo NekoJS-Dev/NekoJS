@@ -6,7 +6,6 @@ import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -37,13 +36,13 @@ public final class StageTickContext {
     @Param(name = "playerName", value = "player name; empty for server scope")
     @Param(name = "remainingTicks", value = "remaining ticks (-1 when permanent, 0 on expiration, > 0 while active)")
     public StageTickContext(
-            @Nullable String scope,
-            @Nullable String stage,
+            String scope,
+            String stage,
             @Nullable String playerUuid,
             @Nullable String playerName,
             long remainingTicks) {
-        this.scope = scope == null || scope.isBlank() ? "player" : scope.trim().toLowerCase(Locale.ROOT);
-        this.stage = Objects.requireNonNullElse(stage, "");
+        this.scope = StageEventSupport.requireEventScope(scope, "Stage tick context");
+        this.stage = StageEventSupport.requireStage(stage);
         this.playerUuid = playerUuid == null ? "" : playerUuid.trim();
         this.playerName = Objects.requireNonNullElse(playerName, "");
         this.remainingTicks = remainingTicks;
@@ -132,11 +131,7 @@ public final class StageTickContext {
     @Doc("Returns the live stage handle for the player or server associated with this callback.")
     @Return("non-null stage handle")
     public StageHandle getStages() {
-        return "server".equals(scope)
-                ? StageHandleResolver.resolveServer()
-                : (playerUuid.isEmpty()
-                        ? StageHandle.EMPTY
-                        : StageHandleResolver.resolvePlayer(StagePlayerRef.of(playerUuid, playerName)));
+        return StageEventSupport.resolveStages(scope, playerUuid, playerName);
     }
 
     @Override

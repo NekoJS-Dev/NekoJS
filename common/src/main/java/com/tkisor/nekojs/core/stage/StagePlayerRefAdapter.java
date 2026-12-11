@@ -61,7 +61,7 @@ public final class StagePlayerRefAdapter extends AbstractJSTypeAdapter<StagePlay
 
     @Override
     protected StagePlayerRef fromString(String s) {
-        if (s == null || s.isBlank()) {
+        if (s.isBlank()) {
             throw new ValueConversionException(
                     StagePlayerRef.class, "player | uuid", s, "[NEKO-4070] Player UUID must not be blank");
         }
@@ -118,14 +118,7 @@ public final class StagePlayerRefAdapter extends AbstractJSTypeAdapter<StagePlay
 
     @Override
     protected StagePlayerRef fromOther(Value value) {
-        if (value.isProxyObject()) {
-            StagePlayerRef ref = ManagedApiValueAccess.unwrap(value.asProxyObject(), StagePlayerRef.class);
-            if (ref != null) {
-                return ref;
-            }
-        }
-        throw new ValueConversionException(
-                StagePlayerRef.class, "player | uuid", value, "unsupported input shape for StagePlayerRef");
+        return ManagedApiValueAccess.unwrap(value.asProxyObject(), StagePlayerRef.class);
     }
 
     private static StagePlayerRef fromEventFields(Object source, String uuid, String name) {

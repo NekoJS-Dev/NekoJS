@@ -6,22 +6,14 @@ import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
 import com.tkisor.nekojs.api.data.NekoId;
-import com.tkisor.nekojs.api.stage.StageScope;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
 
-/**
- * Fluent builder for block and crop stage gate declarations.
- */
+/// Fluent builder for block and crop stage gate declarations.
 @Doc("Fluent builder for block and crop stage gate declarations.")
-public final class BlockGateBuilder {
-    private final NekoId id;
-    private final String stage;
-    private int priority = 0;
-    private StageScope scope = StageScope.PLAYER;
-    private String lockedMessage = "";
+public final class BlockGateBuilder extends AbstractGateBuilder<BlockGateBuilder> {
     private final Set<NekoId> blocks = new LinkedHashSet<>();
     private final Set<NekoId> tags = new LinkedHashSet<>();
     private final Set<String> namespaces = new LinkedHashSet<>();
@@ -33,61 +25,15 @@ public final class BlockGateBuilder {
 
     @ScriptInternalConstructor
     public BlockGateBuilder(NekoId id, String stage) {
-        this.id = StageGateKind.requireRuleId(id);
-        this.stage = StageGateKind.requireStage(stage);
+        super(id, stage);
     }
 
-    /**
-     * Creates a builder initialized with crop preset defaults ({@code minAge = 0}, overridable via
-     * {@link #minAge(int)}).
-     */
+    /// Creates a builder initialized with crop preset defaults (`minAge = 0`, overridable via [#minAge(int)]).
     @HideFromJS
     public static BlockGateBuilder cropPreset(NekoId id, String stage) {
         BlockGateBuilder builder = new BlockGateBuilder(id, stage);
         builder.minAge = 0;
         return builder;
-    }
-
-    @Doc("Returns the unique stage gate rule id.")
-    @Return("Rule id.")
-    public NekoId getId() {
-        return id;
-    }
-
-    @Doc("Returns the required stage name.")
-    @Return("Stage name.")
-    public String getStage() {
-        return stage;
-    }
-
-    @Doc("Sets the evaluation priority for this rule (default 0).")
-    @Param(name = "priority", value = "Rule priority; higher values take precedence on specificity ties.")
-    @Return("This builder for chaining.")
-    public BlockGateBuilder priority(int priority) {
-        this.priority = priority;
-        return this;
-    }
-
-    @Doc("Sets the stage evaluation scope ('player', 'server', 'either', or 'both').")
-    @Param(name = "scope", value = "Scope name.")
-    @Return("This builder for chaining.")
-    public BlockGateBuilder scope(String scope) {
-        this.scope = StageGateKind.parseScope(scope);
-        return this;
-    }
-
-    @HideFromJS
-    public BlockGateBuilder scope(StageScope scope) {
-        this.scope = StageGateKind.requireScope(scope);
-        return this;
-    }
-
-    @Doc("Sets a custom feedback message displayed when an action is blocked.")
-    @Param(name = "message", value = "Custom locked message, or empty to use default feedback.")
-    @Return("This builder for chaining.")
-    public BlockGateBuilder lockedMessage(String message) {
-        this.lockedMessage = StageGateKind.normalizeText(message);
-        return this;
     }
 
     @Doc("Adds target block identifiers to this gate.")
@@ -102,8 +48,7 @@ public final class BlockGateBuilder {
     @Param(name = "block", value = "Target block id.")
     @Return("This builder for chaining.")
     public BlockGateBuilder block(NekoId block) {
-        StageGateKind.addIds(this.blocks, new NekoId[]{block}, "blocks");
-        return this;
+        return blocks(block);
     }
 
     @Doc("Adds target block tag identifiers to this gate.")
@@ -118,8 +63,7 @@ public final class BlockGateBuilder {
     @Param(name = "tag", value = "Target block tag id.")
     @Return("This builder for chaining.")
     public BlockGateBuilder tag(NekoId tag) {
-        StageGateKind.addTagIds(this.tags, new NekoId[]{tag});
-        return this;
+        return tags(tag);
     }
 
     @Doc("Adds target mod namespaces to match all blocks belonging to those namespaces.")
@@ -134,8 +78,7 @@ public final class BlockGateBuilder {
     @Param(name = "modId", value = "Namespace string matching [a-z0-9_.-]+.")
     @Return("This builder for chaining.")
     public BlockGateBuilder namespace(String modId) {
-        StageGateKind.addNamespaces(this.namespaces, new String[]{modId});
-        return this;
+        return namespaces(modId);
     }
 
     @Doc("Allows breaking gated blocks without the required stage.")
@@ -230,9 +173,9 @@ public final class BlockGateBuilder {
         return this;
     }
 
+    @Override
     @HideFromJS
     public StageGateDeclaration.BlockGate buildDeclaration() {
-        StageGateKind.requireTarget(id, !blocks.isEmpty() || !tags.isEmpty() || !namespaces.isEmpty());
         return new StageGateDeclaration.BlockGate(
                 id,
                 stage,

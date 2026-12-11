@@ -45,9 +45,6 @@ public final class StagesBinding implements StagesFacade {
         if (isClientScriptContext()) {
             return StageHandle.clientReadOnly(ClientStageMirror.SHARED.playerView());
         }
-        if (player == null) {
-            return StageHandle.EMPTY;
-        }
         return StageRuntimeBridge.store().playerHandle(player);
     }
 

@@ -56,10 +56,7 @@ public abstract class MixinCrafterBlockStageGate {
     ) {
 *///?}
         Optional<RecipeHolder<CraftingRecipe>> result = cir.getReturnValue();
-        if (result == null || result.isEmpty()) {
-            return;
-        }
-        if (level != null && level.isClientSide()) {
+        if (result.isEmpty() || level.isClientSide()) {
             return;
         }
         RecipeHolder<CraftingRecipe> holder = result.get();
@@ -68,14 +65,8 @@ public abstract class MixinCrafterBlockStageGate {
 //?} else {
         /*NekoId recipeId = NekoIdCompat.fromPlatformId(holder.id());
 *///?}
-        ItemStack output = level != null
-                ? McRecipeCompat.assemble(holder.value(), input, level)
-                : ItemStack.EMPTY;
-        if (!StageGateEnforcer.allowCrafterRecipe(
-                recipeId,
-                NEKOJS$CRAFTING_TYPE,
-                output != null ? output : ItemStack.EMPTY
-        )) {
+        ItemStack output = McRecipeCompat.assemble(holder.value(), input, level);
+        if (!StageGateEnforcer.allowCrafterRecipe(recipeId, NEKOJS$CRAFTING_TYPE, output)) {
             cir.setReturnValue(Optional.empty());
         }
     }

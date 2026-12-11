@@ -3,7 +3,6 @@ package com.tkisor.nekojs.api.stage;
 import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.Locale;
 
@@ -34,19 +33,17 @@ public enum StageScope {
         return id;
     }
 
-    /**
-     * Resolves a stage scope from a string identifier, defaulting null or blank values to {@link #PLAYER}.
-     *
-     * @param raw raw scope string (case-insensitive; trimmed before matching)
-     * @return resolved stage scope
-     * @throws IllegalArgumentException if {@code raw} is non-blank and does not match a known scope
-     */
-    @Doc("Resolves a stage scope from a string identifier, defaulting null or blank values to PLAYER.")
+    /// Resolves a stage scope from a string identifier.
+    ///
+    /// @param raw raw scope string (case-insensitive; trimmed before matching)
+    /// @return resolved stage scope
+    /// @throws IllegalArgumentException if `raw` is null, blank, or does not match a known scope
+    @Doc("Resolves a stage scope from a string identifier ('player', 'server', 'either', or 'both').")
     @Param(name = "raw", value = "raw scope string ('player', 'server', 'either', or 'both')")
     @Return("resolved stage scope")
-    public static StageScope fromString(@Nullable String raw) {
+    public static StageScope fromString(String raw) {
         if (raw == null || raw.isBlank()) {
-            return PLAYER;
+            throw new IllegalArgumentException("[NEKO-4071] Stage scope cannot be null or blank");
         }
         String normalized = raw.trim().toLowerCase(Locale.ROOT);
         return switch (normalized) {

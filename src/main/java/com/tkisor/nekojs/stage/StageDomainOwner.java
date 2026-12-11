@@ -52,7 +52,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -127,16 +126,11 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
         }
     }
 
-    /** Creates a new stage domain owner and installs it as the active owner instance. */
+    /// Creates a new stage domain owner and installs it as the active owner instance.
     public StageDomainOwner() {
-        this.baseSnapshot = CompiledStageGateSnapshot.compile(
-                List.of(),
-                Set.of(),
-                Map.of(),
-                this.registryAccess
-        );
-        this.snapshot = this.baseSnapshot;
-        ACTIVE_SNAPSHOT = this.snapshot;
+        this.baseSnapshot = CompiledStageGateSnapshot.EMPTY;
+        this.snapshot = CompiledStageGateSnapshot.EMPTY;
+        ACTIVE_SNAPSHOT = CompiledStageGateSnapshot.EMPTY;
         CURRENT = this;
         this.inlineRecipeListener = () -> refreshInlineRecipesAndSync(this.boundServer);
         InlineRecipeStageRegistry.SHARED.onUpdated(this.inlineRecipeListener);
@@ -160,23 +154,23 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
             attempt = this.incomingAttempts.get(incoming);
         }
         Runnable action = () -> {
-            PackActivationCoordinator.PreparedReload pending = null;
             try {
-                pending = prepareResourceScripts(incoming);
+                PackActivationCoordinator.PreparedReload pending = prepareResourceScripts(incoming);
                 if (pending != null && !pending.prepared()) {
-                    NekoJS.LOGGER.error("[NEKO-4071] Native reload could not prepare a script candidate: {}", pending.commit().failure());
+                    NekoJS.LOGGER.error(
+                            "[NEKO-4071] Native reload could not prepare a script candidate: {}",
+                            pending.commit().failure()
+                    );
                     rejectResourceScripts(incoming);
-                    pending = null;
+                    return;
                 }
-            } catch (Exception failure) {
-                rejectResourceScripts(incoming);
-                NekoJS.LOGGER.error("[NEKO-4071] Native reload could not prepare a script candidate", failure);
-            }
-            try {
                 dispatch.accept(pending);
             } catch (Exception failure) {
                 rejectResourceScripts(incoming);
-                NekoJS.LOGGER.error("[NEKO-4071] Native reload script candidate rejected during resource preparation", failure);
+                NekoJS.LOGGER.error(
+                        "[NEKO-4071] Native reload script candidate rejected during resource preparation",
+                        failure
+                );
             }
         };
         if (attempt != null && attempt.apply instanceof MinecraftServer server && !server.isSameThread()) {
@@ -296,7 +290,7 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
                 if (StageGateEnforcer.isFakePlayer(player)) {
                     return StagePlayerRef.FAKE;
                 }
-                if (player.level() != null && player.level().isClientSide()) {
+                if (player.level().isClientSide()) {
                     return StagePlayerRef.client(player.getStringUUID(), player.getScoreboardName());
                 }
                 return StagePlayerRef.of(player.getStringUUID(), player.getScoreboardName());
@@ -386,12 +380,9 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
                 }
         );
         try {
-            plan.addDefinitions(customizeEvent.buildDefinitions());
-            plan.addDeclarations(gatesEvent.buildDeclarations());
-            plan.addWhitelistedContainers(gatesEvent.whitelistedContainers());
-            plan.addWhitelistedContainerSlots(gatesEvent.whitelistedContainerSlots());
-        } catch (Throwable t) {
-            plan.fail(t.getMessage(), t);
+            populateCandidatePlan(plan, customizeEvent, gatesEvent);
+        } catch (Exception failure) {
+            plan.fail(failure.getMessage(), failure);
         }
         handle.registerPlan(new CandidateStatePlan() {
             @Override public String domain() { return plan.domain(); }
@@ -426,8 +417,8 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
         try {
             StageEvents.CUSTOMIZE.postForCollection(customizeEvent);
             StageEvents.GATES.postForCollection(gatesEvent);
-        } catch (Throwable t) {
-            NekoJS.LOGGER.error("[NEKO-4071] Stage startup collection dispatch failed; retaining previous gates", t);
+        } catch (Exception failure) {
+            NekoJS.LOGGER.error("[NEKO-4071] Stage startup collection dispatch failed; retaining previous gates", failure);
             return;
         }
 
@@ -441,14 +432,11 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
                 this::onPlanCommitted
         );
         try {
-            plan.addDefinitions(customizeEvent.buildDefinitions());
-            plan.addDeclarations(gatesEvent.buildDeclarations());
-            plan.addWhitelistedContainers(gatesEvent.whitelistedContainers());
-            plan.addWhitelistedContainerSlots(gatesEvent.whitelistedContainerSlots());
+            populateCandidatePlan(plan, customizeEvent, gatesEvent);
             plan.preflight();
             plan.publish();
-        } catch (Throwable t) {
-            NekoJS.LOGGER.error("[NEKO-4071] Stage plan rejected at server startup (retaining previous gates): {}", t.toString());
+        } catch (Exception failure) {
+            NekoJS.LOGGER.error("[NEKO-4071] Stage plan rejected at server startup; retaining previous gates", failure);
         }
     }
 
@@ -489,29 +477,16 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
         StageRuntimeBridge.install(worldStore, id -> activeSnapshot().requiredStagesForItem(id));
     }
 
-    /** Flushes all dirty server and player stage data before the server shuts down. */
+    /// Flushes all dirty server and player stage data before the server shuts down.
     public void onServerStopping(MinecraftServer server) {
-        StageStore currentStore = this.store;
-        if (currentStore != null) {
-            try {
-                currentStore.saveAll();
-            } catch (Throwable t) {
-                NekoJS.LOGGER.error("[NEKO-4072] Failed to save stage store while server is stopping", t);
-            }
-        }
+        flushStore(this.store, "Failed to save stage store while server is stopping");
     }
 
-    /** Unbinds server state, flushes any remaining dirty stage files, and resets the runtime bridge. */
+    /// Unbinds server state, flushes any remaining dirty stage files, and resets the runtime bridge.
     public void onServerStopped() {
         closeResourceAttempts();
         StageStore previousStore = this.store;
-        if (previousStore != null) {
-            try {
-                previousStore.saveAll();
-            } catch (Throwable t) {
-                NekoJS.LOGGER.error("[NEKO-4072] Failed to flush stage store on server stop", t);
-            }
-        }
+        flushStore(previousStore, "Failed to flush stage store on server stop");
         this.store = null;
         this.boundServer = null;
         this.broadcastGateBaseline = null;
@@ -525,13 +500,8 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
         StageGateEnforcer.clearCooldowns();
 
         StageRuntimeBridge.uninstall(previousStore);
-        this.baseSnapshot = CompiledStageGateSnapshot.compile(
-                List.of(),
-                Set.of(),
-                Map.of(),
-                this.registryAccess
-        );
-        this.snapshot = this.baseSnapshot;
+        this.baseSnapshot = CompiledStageGateSnapshot.EMPTY;
+        this.snapshot = CompiledStageGateSnapshot.EMPTY;
         ACTIVE_SNAPSHOT = CompiledStageGateSnapshot.EMPTY;
     }
 
@@ -546,9 +516,6 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
      * mob effect, and spatial region gates every 10 ticks.
      */
     public void onServerTickPost(MinecraftServer server) {
-        if (server == null) {
-            return;
-        }
         StageStore currentStore = activeStore();
         // StageStore.tickServer() advances countdowns and dispatches StageDefinition.everyTick() callbacks.
         currentStore.tickServer();
@@ -560,20 +527,16 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
         CompiledStageGateSnapshot currentSnapshot = activeSnapshot();
         StageReadView serverView = currentStore.serverHandle();
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            if (player == null || !player.isAlive() || StageGateEnforcer.isFakePlayer(player)) {
-                continue;
-            }
-            GameType mode = player.gameMode.getGameModeForPlayer();
-            if (mode != GameType.SURVIVAL && mode != GameType.ADVENTURE) {
+            if (!isGateEnforcedPlayer(player)) {
                 continue;
             }
             enforcePeriodicPlayerGates(player, currentSnapshot, serverView);
         }
     }
 
-    /** Loads the joining player's stage bucket and sends a full stage + gate snapshot. */
+    /// Loads the joining player's stage bucket and sends a full stage + gate snapshot.
     public void onPlayerJoin(ServerPlayer player) {
-        if (player == null || StageGateEnforcer.isFakePlayer(player)) {
+        if (StageGateEnforcer.isFakePlayer(player)) {
             return;
         }
         StageStore currentStore = activeStore();
@@ -599,30 +562,27 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
         }
     }
 
-    /** Flushes dirty stage data and clears cached spatial/cooldown state when a player disconnects. */
+    /// Flushes dirty stage data and clears cached spatial/cooldown state when a player disconnects.
     public void onPlayerLeave(ServerPlayer player) {
-        if (player == null) {
-            return;
-        }
         lastSafePositions.remove(player.getUUID());
         StageGateEnforcer.clearCooldownsFor(player.getUUID());
         StageStore currentStore = this.store;
         if (currentStore != null && !StageGateEnforcer.isFakePlayer(player)) {
             try {
                 currentStore.onPlayerLeave(player.getStringUUID());
-            } catch (Throwable t) {
+            } catch (Exception failure) {
                 NekoJS.LOGGER.error(
                         "[NEKO-4072] Failed to save stage data for disconnecting player {}",
                         player.getScoreboardName(),
-                        t
+                        failure
                 );
             }
         }
     }
 
-    /** Resynchronizes stage and gate state to a newly respawned player entity. */
+    /// Resynchronizes stage and gate state to a newly respawned player entity.
     public void onPlayerRespawn(ServerPlayer player) {
-        if (player == null || StageGateEnforcer.isFakePlayer(player)) {
+        if (StageGateEnforcer.isFakePlayer(player)) {
             return;
         }
         lastSafePositions.remove(player.getUUID());
@@ -711,12 +671,7 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
             boolean canEquip = currentSnapshot.canEquipItem(itemId, playerView, serverView);
             if (!canStore) {
                 player.setItemSlot(slot, ItemStack.EMPTY);
-                dropLockedItem(player, equipped);
-                StageGateEnforcer.notifyLockedRule(
-                        player,
-                        currentSnapshot.lockedItemRule(itemId, playerView, serverView),
-                        "item_inv:" + itemId
-                );
+                dropAndNotifyLockedItem(player, equipped, itemId, currentSnapshot, playerView, serverView);
                 inventoryChanged = true;
             } else if (!canEquip) {
                 player.setItemSlot(slot, ItemStack.EMPTY);
@@ -744,12 +699,7 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
             }
             if (!currentSnapshot.canStoreInInventory(itemId, playerView, serverView)) {
                 inventory.setItem(i, ItemStack.EMPTY);
-                dropLockedItem(player, stack);
-                StageGateEnforcer.notifyLockedRule(
-                        player,
-                        currentSnapshot.lockedItemRule(itemId, playerView, serverView),
-                        "item_inv:" + itemId
-                );
+                dropAndNotifyLockedItem(player, stack, itemId, currentSnapshot, playerView, serverView);
                 inventoryChanged = true;
             }
         }
@@ -779,44 +729,64 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
             }
         }
 
-        rejectRegionMovement(player, player.getX(), player.getY(), player.getZ());
+        NekoId dimension = StageGateEnforcer.dimensionId(player.level());
+        if (dimension != null && currentSnapshot.hasRegionRules(dimension)) {
+            rejectRegionMovementInternal(
+                    player, player.getX(), player.getY(), player.getZ(),
+                    dimension, currentSnapshot, playerView, serverView
+            );
+        }
     }
 
     public static boolean rejectRegionMovement(ServerPlayer player, double x, double y, double z) {
         StageDomainOwner owner = current();
-        if (owner == null || !player.isAlive() || StageGateEnforcer.isFakePlayer(player)) return false;
-        GameType mode = player.gameMode.getGameModeForPlayer();
-        if (mode != GameType.SURVIVAL && mode != GameType.ADVENTURE) return false;
+        if (owner == null || !isGateEnforcedPlayer(player)) return false;
         NekoId dimension = StageGateEnforcer.dimensionId(player.level());
         if (dimension == null) return false;
         CompiledStageGateSnapshot snapshot = activeSnapshot();
         if (!snapshot.hasRegionRules(dimension)) return false;
         StageReadView playerView = ((PlayerExtension) player).neko$getStages();
         StageReadView serverView = activeStore().serverHandle();
+        return owner.rejectRegionMovementInternal(player, x, y, z, dimension, snapshot, playerView, serverView);
+    }
+
+    private boolean rejectRegionMovementInternal(
+            ServerPlayer player,
+            double x,
+            double y,
+            double z,
+            NekoId dimension,
+            CompiledStageGateSnapshot currentSnapshot,
+            StageReadView playerView,
+            StageReadView serverView
+    ) {
         double currentX = player.getX(), currentY = player.getY(), currentZ = player.getZ();
-        RegionGate currentRule = snapshot.deniedRegionRule(dimension, currentX, currentY, currentZ,
+        RegionGate currentRule = currentSnapshot.deniedRegionRule(dimension, currentX, currentY, currentZ,
                 playerView, serverView, RegionGate::allowEnter);
         boolean currentAllowed = currentRule == null;
         if (currentAllowed && player.onGround()) {
-            owner.lastSafePositions.put(player.getUUID(), new LastSafePos(dimension, currentX, currentY, currentZ));
+            this.lastSafePositions.put(player.getUUID(), new LastSafePos(dimension, currentX, currentY, currentZ));
         }
-        RegionGate locked = snapshot.deniedRegionRule(dimension, x, y, z, playerView, serverView, RegionGate::allowEnter);
+        boolean samePosition = x == currentX && y == currentY && z == currentZ;
+        RegionGate locked = samePosition
+                ? currentRule
+                : currentSnapshot.deniedRegionRule(dimension, x, y, z, playerView, serverView, RegionGate::allowEnter);
         if (locked == null) return false;
         StageGateEnforcer.notifyLockedRule(player, locked, "region_enter:" + dimension);
         if (currentAllowed) {
-            if (!player.isPassenger() && (x != currentX || y != currentY || z != currentZ)) {
+            if (!player.isPassenger() && !samePosition) {
                 player.connection.teleport(currentX, currentY, currentZ, player.getYRot(), player.getXRot());
             }
             return true;
         }
-        LastSafePos safe = owner.lastSafePositions.get(player.getUUID());
-        if (!isSafeRegionPosition(player, dimension, safe, snapshot, playerView, serverView)) {
-            safe = findRegionExit(player, dimension, currentRule, snapshot, playerView, serverView);
+        LastSafePos safe = this.lastSafePositions.get(player.getUUID());
+        if (!isSafeRegionPosition(player, dimension, safe, currentSnapshot, playerView, serverView)) {
+            safe = findRegionExit(player, dimension, currentRule, currentSnapshot, playerView, serverView);
         }
         if (safe != null) {
             player.stopRiding();
             player.connection.teleport(safe.x(), safe.y(), safe.z(), player.getYRot(), player.getXRot());
-            owner.lastSafePositions.put(player.getUUID(), safe);
+            this.lastSafePositions.put(player.getUUID(), safe);
         }
         return true;
     }
@@ -857,6 +827,52 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
             }
         }
         return nearest;
+    }
+
+    private static void populateCandidatePlan(
+            StageCandidatePlan plan,
+            StageCustomizeEvent customizeEvent,
+            StableStageGatesEvent gatesEvent
+    ) {
+        plan.addDefinitions(customizeEvent.buildDefinitions());
+        plan.addDeclarations(gatesEvent.buildDeclarations());
+        plan.addWhitelistedContainers(gatesEvent.whitelistedContainers());
+        plan.addWhitelistedContainerSlots(gatesEvent.whitelistedContainerSlots());
+    }
+
+    private static void flushStore(@Nullable StageStore target, String errorMessage) {
+        if (target == null) {
+            return;
+        }
+        try {
+            target.saveAll();
+        } catch (Exception failure) {
+            NekoJS.LOGGER.error("[NEKO-4072] " + errorMessage, failure);
+        }
+    }
+
+    private static boolean isGateEnforcedPlayer(ServerPlayer player) {
+        if (!player.isAlive() || StageGateEnforcer.isFakePlayer(player)) {
+            return false;
+        }
+        GameType mode = player.gameMode.getGameModeForPlayer();
+        return mode == GameType.SURVIVAL || mode == GameType.ADVENTURE;
+    }
+
+    private static void dropAndNotifyLockedItem(
+            ServerPlayer player,
+            ItemStack stack,
+            NekoId itemId,
+            CompiledStageGateSnapshot currentSnapshot,
+            StageReadView playerView,
+            StageReadView serverView
+    ) {
+        dropLockedItem(player, stack);
+        StageGateEnforcer.notifyLockedRule(
+                player,
+                currentSnapshot.lockedItemRule(itemId, playerView, serverView),
+                "item_inv:" + itemId
+        );
     }
 
     private static void dropLockedItem(ServerPlayer player, ItemStack stack) {

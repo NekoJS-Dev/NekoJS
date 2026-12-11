@@ -3,6 +3,7 @@ package com.tkisor.nekojs.api.stage;
 import com.tkisor.nekojs.api.annotation.HideFromJS;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -19,18 +20,16 @@ public final class StageHandleResolver {
     private StageHandleResolver() {
     }
 
-    /**
-     * Installs runtime resolvers for player and server stage handles.
-     *
-     * @param player resolver mapping a {@link StagePlayerRef} to its {@link StageHandle}
-     * @param server supplier returning the active server {@link StageHandle}
-     */
+    /// Installs runtime resolvers for player and server stage handles.
+    ///
+    /// @param player resolver mapping a [StagePlayerRef] to its [StageHandle]
+    /// @param server supplier returning the active server [StageHandle]
     @HideFromJS
     public static void install(
-            @Nullable Function<StagePlayerRef, StageHandle> player,
-            @Nullable Supplier<StageHandle> server) {
-        playerResolver = player != null ? player : (ref -> StageHandle.EMPTY);
-        serverResolver = server != null ? server : (() -> StageHandle.EMPTY);
+            Function<StagePlayerRef, StageHandle> player,
+            Supplier<StageHandle> server) {
+        playerResolver = Objects.requireNonNull(player, "player");
+        serverResolver = Objects.requireNonNull(server, "server");
     }
 
     /**

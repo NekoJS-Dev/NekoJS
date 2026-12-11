@@ -249,7 +249,7 @@ class StageCandidatePlanAndWireTest {
         assertSame(CompiledStageGateSnapshot.EMPTY, publishedSnapshot.get());
 
         discardedPlan.discard();
-        discardedPlan.publish();
+        assertThrows(IllegalStateException.class, discardedPlan::publish);
         assertFalse(discardedPlan.isPublished());
         assertTrue(store.definitions().isEmpty());
         assertSame(CompiledStageGateSnapshot.EMPTY, publishedSnapshot.get());

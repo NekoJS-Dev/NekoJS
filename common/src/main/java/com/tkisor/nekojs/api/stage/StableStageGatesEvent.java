@@ -6,6 +6,7 @@ import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
 import com.tkisor.nekojs.api.data.NekoId;
+import com.tkisor.nekojs.api.stage.gate.AbstractGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.BlockGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.ContainerGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.DimensionGateBuilder;
@@ -17,6 +18,7 @@ import com.tkisor.nekojs.api.stage.gate.LootGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.RecipeGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.RegionGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.StageGateDeclaration;
+import com.tkisor.nekojs.api.stage.gate.StageGateKind;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -25,16 +27,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Supplier;
 
-/**
- * Candidate-generation collector payload for {@code StageEvents.gates}, allowing server scripts
- * to declare stage-gated items, armor, blocks, crops, recipes, containers, dimensions, spatial
- * regions, entities, effects, enchantments, and loot drops without leaking loader or native types.
- */
+/// Candidate-generation collector payload for `StageEvents.gates`, allowing server scripts
+/// to declare stage-gated items, armor, blocks, crops, recipes, containers, dimensions, spatial
+/// regions, entities, effects, enchantments, and loot drops without leaking loader or native types.
 @Doc("Declarative collector payload for StageEvents.gates during server script reload.")
 public final class StableStageGatesEvent {
-    private final List<PendingGate> pendingGates = new ArrayList<>();
+    private final List<AbstractGateBuilder<?>> pendingGates = new ArrayList<>();
     private final Set<NekoId> whitelistedContainers = new LinkedHashSet<>();
     private final Map<NekoId, Set<Integer>> whitelistedContainerSlots = new LinkedHashMap<>();
 
@@ -42,23 +41,18 @@ public final class StableStageGatesEvent {
     public StableStageGatesEvent() {
     }
 
-    /**
-     * Whitelists one or more container menu types so item gates with {@code allowContainerStorage = false}
-     * still allow storing gated items inside those safe storage menus.
-     */
+    private <T extends AbstractGateBuilder<T>> T register(T builder) {
+        pendingGates.add(builder);
+        return builder;
+    }
+
+    /// Whitelists one or more container menu types so item gates with `allowContainerStorage = false`
+    /// still allow storing gated items inside those safe storage menus.
     @Doc("Whitelists container menu ids where restricted items may be stored safely without triggering item confiscation.")
     @Param(name = "menuIds", value = "One or more container menu type ids.")
     @Return("This event for chaining.")
     public StableStageGatesEvent whitelistContainer(NekoId... menuIds) {
-        if (menuIds == null) {
-            throw new IllegalArgumentException("[NEKO-4071] Whitelisted container menuIds array cannot be null");
-        }
-        for (NekoId menuId : menuIds) {
-            if (menuId == null) {
-                throw new IllegalArgumentException("[NEKO-4071] Whitelisted container menuId entry cannot be null");
-            }
-            this.whitelistedContainers.add(menuId);
-        }
+        StageGateKind.addIds(this.whitelistedContainers, menuIds, "whitelisted container menuIds");
         return this;
     }
 
@@ -69,14 +63,15 @@ public final class StableStageGatesEvent {
         if (slotIds == null || slotIds.length == 0) {
             throw new IllegalArgumentException("[NEKO-4071] Whitelisted container requires at least one slot ID: " + menuId);
         }
-        Set<Integer> slots = new LinkedHashSet<>();
         for (int slotId : slotIds) {
             if (slotId < 0) {
                 throw new IllegalArgumentException("[NEKO-4071] Invalid whitelisted container slot ID " + slotId + " for " + menuId);
             }
-            slots.add(slotId);
         }
-        whitelistedContainerSlots.computeIfAbsent(menuId, key -> new LinkedHashSet<>()).addAll(slots);
+        Set<Integer> target = whitelistedContainerSlots.computeIfAbsent(menuId, key -> new LinkedHashSet<>());
+        for (int slotId : slotIds) {
+            target.add(slotId);
+        }
         return this;
     }
 
@@ -85,9 +80,7 @@ public final class StableStageGatesEvent {
     @Param(name = "stage", value = "Required stage name.")
     @Return("Fluent ItemGateBuilder.")
     public ItemGateBuilder item(NekoId id, String stage) {
-        ItemGateBuilder builder = new ItemGateBuilder(id, stage);
-        pendingGates.add(new PendingGate(builder.getId(), builder::buildDeclaration));
-        return builder;
+        return register(new ItemGateBuilder(id, stage));
     }
 
     @Doc("Declares an item stage gate initialized with armor preset defaults (carryable and visible, equipping blocked).")
@@ -95,9 +88,7 @@ public final class StableStageGatesEvent {
     @Param(name = "stage", value = "Required stage name.")
     @Return("Fluent ItemGateBuilder configured with armor defaults.")
     public ItemGateBuilder armor(NekoId id, String stage) {
-        ItemGateBuilder builder = ItemGateBuilder.armorPreset(id, stage);
-        pendingGates.add(new PendingGate(builder.getId(), builder::buildDeclaration));
-        return builder;
+        return register(ItemGateBuilder.armorPreset(id, stage));
     }
 
     @Doc("Declares a block stage gate.")
@@ -105,9 +96,7 @@ public final class StableStageGatesEvent {
     @Param(name = "stage", value = "Required stage name.")
     @Return("Fluent BlockGateBuilder.")
     public BlockGateBuilder block(NekoId id, String stage) {
-        BlockGateBuilder builder = new BlockGateBuilder(id, stage);
-        pendingGates.add(new PendingGate(builder.getId(), builder::buildDeclaration));
-        return builder;
+        return register(new BlockGateBuilder(id, stage));
     }
 
     @Doc("Declares a crop block stage gate initialized with crop preset defaults.")
@@ -115,9 +104,7 @@ public final class StableStageGatesEvent {
     @Param(name = "stage", value = "Required stage name.")
     @Return("Fluent BlockGateBuilder configured for crop blocks.")
     public BlockGateBuilder crop(NekoId id, String stage) {
-        BlockGateBuilder builder = BlockGateBuilder.cropPreset(id, stage);
-        pendingGates.add(new PendingGate(builder.getId(), builder::buildDeclaration));
-        return builder;
+        return register(BlockGateBuilder.cropPreset(id, stage));
     }
 
     @Doc("Declares a recipe stage gate.")
@@ -125,9 +112,7 @@ public final class StableStageGatesEvent {
     @Param(name = "stage", value = "Required stage name.")
     @Return("Fluent RecipeGateBuilder.")
     public RecipeGateBuilder recipe(NekoId id, String stage) {
-        RecipeGateBuilder builder = new RecipeGateBuilder(id, stage);
-        pendingGates.add(new PendingGate(builder.getId(), builder::buildDeclaration));
-        return builder;
+        return register(new RecipeGateBuilder(id, stage));
     }
 
     @Doc("Declares a container menu stage gate.")
@@ -135,9 +120,7 @@ public final class StableStageGatesEvent {
     @Param(name = "stage", value = "Required stage name.")
     @Return("Fluent ContainerGateBuilder.")
     public ContainerGateBuilder container(NekoId id, String stage) {
-        ContainerGateBuilder builder = new ContainerGateBuilder(id, stage);
-        pendingGates.add(new PendingGate(builder.getId(), builder::buildDeclaration));
-        return builder;
+        return register(new ContainerGateBuilder(id, stage));
     }
 
     @Doc("Declares a dimension entry/presence stage gate.")
@@ -145,9 +128,7 @@ public final class StableStageGatesEvent {
     @Param(name = "stage", value = "Required stage name.")
     @Return("Fluent DimensionGateBuilder.")
     public DimensionGateBuilder dimension(NekoId id, String stage) {
-        DimensionGateBuilder builder = new DimensionGateBuilder(id, stage);
-        pendingGates.add(new PendingGate(builder.getId(), builder::buildDeclaration));
-        return builder;
+        return register(new DimensionGateBuilder(id, stage));
     }
 
     @Doc("Declares a spatial region stage gate.")
@@ -155,9 +136,7 @@ public final class StableStageGatesEvent {
     @Param(name = "stage", value = "Required stage name.")
     @Return("Fluent RegionGateBuilder.")
     public RegionGateBuilder region(NekoId id, String stage) {
-        RegionGateBuilder builder = new RegionGateBuilder(id, stage);
-        pendingGates.add(new PendingGate(builder.getId(), builder::buildDeclaration));
-        return builder;
+        return register(new RegionGateBuilder(id, stage));
     }
 
     @Doc("Declares an entity interaction, combat, or mount stage gate.")
@@ -165,9 +144,7 @@ public final class StableStageGatesEvent {
     @Param(name = "stage", value = "Required stage name.")
     @Return("Fluent EntityGateBuilder.")
     public EntityGateBuilder entity(NekoId id, String stage) {
-        EntityGateBuilder builder = new EntityGateBuilder(id, stage);
-        pendingGates.add(new PendingGate(builder.getId(), builder::buildDeclaration));
-        return builder;
+        return register(new EntityGateBuilder(id, stage));
     }
 
     @Doc("Declares a mob effect application/retention stage gate.")
@@ -175,9 +152,7 @@ public final class StableStageGatesEvent {
     @Param(name = "stage", value = "Required stage name.")
     @Return("Fluent EffectGateBuilder.")
     public EffectGateBuilder effect(NekoId id, String stage) {
-        EffectGateBuilder builder = new EffectGateBuilder(id, stage);
-        pendingGates.add(new PendingGate(builder.getId(), builder::buildDeclaration));
-        return builder;
+        return register(new EffectGateBuilder(id, stage));
     }
 
     @Doc("Declares an enchantment stage gate.")
@@ -185,9 +160,7 @@ public final class StableStageGatesEvent {
     @Param(name = "stage", value = "Required stage name.")
     @Return("Fluent EnchantGateBuilder.")
     public EnchantGateBuilder enchant(NekoId id, String stage) {
-        EnchantGateBuilder builder = new EnchantGateBuilder(id, stage);
-        pendingGates.add(new PendingGate(builder.getId(), builder::buildDeclaration));
-        return builder;
+        return register(new EnchantGateBuilder(id, stage));
     }
 
     @Doc("Declares a loot drop filtering or replacement stage gate.")
@@ -195,31 +168,25 @@ public final class StableStageGatesEvent {
     @Param(name = "stage", value = "Required stage name.")
     @Return("Fluent LootGateBuilder.")
     public LootGateBuilder loot(NekoId id, String stage) {
-        LootGateBuilder builder = new LootGateBuilder(id, stage);
-        pendingGates.add(new PendingGate(builder.getId(), builder::buildDeclaration));
-        return builder;
+        return register(new LootGateBuilder(id, stage));
     }
 
-    /**
-     * Builds all registered stage gate declarations in registration order, rejecting duplicate
-     * {@link NekoId} rule identifiers and targetless rules.
-     */
+    /// Builds all registered stage gate declarations in registration order, rejecting duplicate
+    /// [NekoId] rule identifiers and targetless rules.
     @HideFromJS
     public List<StageGateDeclaration> buildDeclarations() {
         Set<NekoId> seenIds = new LinkedHashSet<>(pendingGates.size());
         List<StageGateDeclaration> declarations = new ArrayList<>(pendingGates.size());
-        for (PendingGate pending : pendingGates) {
-            if (!seenIds.add(pending.id())) {
-                throw new IllegalArgumentException("[NEKO-4071] Duplicate stage gate id: " + pending.id());
+        for (AbstractGateBuilder<?> builder : pendingGates) {
+            if (!seenIds.add(builder.getId())) {
+                throw new IllegalArgumentException("[NEKO-4071] Duplicate stage gate id: " + builder.getId());
             }
-            declarations.add(pending.supplier().get());
+            declarations.add(builder.buildDeclaration());
         }
         return Collections.unmodifiableList(declarations);
     }
 
-    /**
-     * Returns an unmodifiable snapshot of container menu identifiers whitelisted for safe restricted-item storage.
-     */
+    /// Returns an unmodifiable snapshot of container menu identifiers whitelisted for safe restricted-item storage.
     @HideFromJS
     public Set<NekoId> whitelistedContainers() {
         return Collections.unmodifiableSet(new LinkedHashSet<>(whitelistedContainers));
@@ -230,8 +197,5 @@ public final class StableStageGatesEvent {
         Map<NekoId, Set<Integer>> snapshot = new LinkedHashMap<>();
         whitelistedContainerSlots.forEach((menuId, slots) -> snapshot.put(menuId, Set.copyOf(slots)));
         return Collections.unmodifiableMap(snapshot);
-    }
-
-    private record PendingGate(NekoId id, Supplier<StageGateDeclaration> supplier) {
     }
 }

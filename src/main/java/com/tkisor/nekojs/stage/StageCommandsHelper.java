@@ -17,6 +17,8 @@ import static com.mojang.brigadier.arguments.StringArgumentType.getString;
 import static com.mojang.brigadier.arguments.StringArgumentType.greedyString;
 import static com.mojang.brigadier.arguments.StringArgumentType.string;
 //?}
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
@@ -62,10 +64,13 @@ import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.IntFunction;
+import java.util.function.Predicate;
 import com.tkisor.nekojs.api.stage.StageDefinition;
-import net.minecraft.commands.arguments.selector.EntitySelector;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Shared Brigadier command builder for the {@code /nekojs stages} subcommand tree across
@@ -103,49 +108,36 @@ public final class StageCommandsHelper {
                 .then(buildInspectNode());
     }
 
+    @FunctionalInterface
+    private interface StageFlagExecutor {
+        int run(CommandContext<CommandSourceStack> ctx, String stage, boolean silent) throws CommandSyntaxException;
+    }
+
+    @FunctionalInterface
+    private interface StageTicksExecutor {
+        int run(CommandContext<CommandSourceStack> ctx, String stage, long ticks, boolean silent)
+                throws CommandSyntaxException;
+    }
+
     private static LiteralArgumentBuilder<CommandSourceStack> buildAddNode() {
         return literal("add")
-                .then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
-                                .suggests(KNOWN_STAGES_SUGGESTIONS)
-                                .executes(ctx -> executePlayerAdd(
-                                        ctx.getSource(),
-                                        EntityArgument.getPlayers(ctx, "targets"),
-                                        getString(ctx, "stage"),
-                                        false
-                                ))
-                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", bool())
-                                        .executes(ctx -> executePlayerAdd(
-                                                ctx.getSource(),
-                                                EntityArgument.getPlayers(ctx, "targets"),
-                                                getString(ctx, "stage"),
-                                                getBool(ctx, "silent")
-                                        )))));
+                .then(argument("targets", EntityArgument.players())
+                        .then(stageFlagNode((ctx, stage, silent) -> executePlayerAdd(
+                                ctx.getSource(), EntityArgument.getPlayers(ctx, "targets"), stage, silent
+                        ))));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildRemoveNode() {
         return literal("remove")
-                .then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
-                                .suggests(KNOWN_STAGES_SUGGESTIONS)
-                                .executes(ctx -> executePlayerRemove(
-                                        ctx.getSource(),
-                                        EntityArgument.getPlayers(ctx, "targets"),
-                                        getString(ctx, "stage"),
-                                        false
-                                ))
-                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", bool())
-                                        .executes(ctx -> executePlayerRemove(
-                                                ctx.getSource(),
-                                                EntityArgument.getPlayers(ctx, "targets"),
-                                                getString(ctx, "stage"),
-                                                getBool(ctx, "silent")
-                                        )))));
+                .then(argument("targets", EntityArgument.players())
+                        .then(stageFlagNode((ctx, stage, silent) -> executePlayerRemove(
+                                ctx.getSource(), EntityArgument.getPlayers(ctx, "targets"), stage, silent
+                        ))));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildClearNode() {
         return literal("clear")
-                .then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
+                .then(argument("targets", EntityArgument.players())
                         .executes(ctx -> executePlayerClear(
                                 ctx.getSource(),
                                 EntityArgument.getPlayers(ctx, "targets")
@@ -155,7 +147,7 @@ public final class StageCommandsHelper {
     private static LiteralArgumentBuilder<CommandSourceStack> buildListNode() {
         return literal("list")
                 .executes(ctx -> executePlayerList(ctx.getSource(), List.of(ctx.getSource().getPlayerOrException())))
-                .then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
+                .then(argument("targets", EntityArgument.players())
                         .executes(ctx -> executePlayerList(
                                 ctx.getSource(),
                                 EntityArgument.getPlayers(ctx, "targets")
@@ -167,40 +159,23 @@ public final class StageCommandsHelper {
                 .then(buildTimerOperation("set"))
                 .then(buildTimerOperation("add"))
                 .then(buildTimerOperation("reset"))
-                .then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
-                                .suggests(KNOWN_STAGES_SUGGESTIONS)
-                                .then(RequiredArgumentBuilder.<CommandSourceStack, Long>argument("ticks", longArg(1L))
-                                        .executes(ctx -> executePlayerTimer(
-                                                ctx.getSource(),
-                                                EntityArgument.getPlayers(ctx, "targets"),
-                                                getString(ctx, "stage"),
-                                                "set",
-                                                getLong(ctx, "ticks"),
-                                                false
-                                        ))
-                                        .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", bool())
-                                                .executes(ctx -> executePlayerTimer(
-                                                        ctx.getSource(),
-                                                        EntityArgument.getPlayers(ctx, "targets"),
-                                                        getString(ctx, "stage"),
-                                                        "set",
-                                                        getLong(ctx, "ticks"),
-                                                        getBool(ctx, "silent")
-                                                ))))));
+                .then(argument("targets", EntityArgument.players())
+                        .then(stageTicksBranch("stage", (ctx, stage, ticks, silent) -> executePlayerTimer(
+                                ctx.getSource(), EntityArgument.getPlayers(ctx, "targets"), stage, "set", ticks, silent
+                        ))));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildTimerOperation(String operation) {
         LiteralArgumentBuilder<CommandSourceStack> command = literal(operation);
         if (operation.equals("reset")) {
             command.then(literal("--server")
-                    .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("serverStage", string())
+                    .then(argument("serverStage", string())
                             .suggests(KNOWN_STAGES_SUGGESTIONS)
                             .executes(ctx -> executeServerTimer(
                                     ctx.getSource(), getString(ctx, "serverStage"), operation, 0L, false
                             ))));
-            command.then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
-                    .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
+            command.then(argument("targets", EntityArgument.players())
+                    .then(argument("stage", string())
                             .suggests(KNOWN_STAGES_SUGGESTIONS)
                             .executes(ctx -> executePlayerTimer(
                                     ctx.getSource(), EntityArgument.getPlayers(ctx, "targets"),
@@ -209,100 +184,65 @@ public final class StageCommandsHelper {
             return command;
         }
         command.then(literal("--server")
-                .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("serverStage", string())
-                        .suggests(KNOWN_STAGES_SUGGESTIONS)
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, Long>argument("ticks", longArg(1L))
-                                .executes(ctx -> executeServerTimer(
-                                        ctx.getSource(), getString(ctx, "serverStage"), operation,
-                                        getLong(ctx, "ticks"), false
-                                ))
-                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", bool())
-                                        .executes(ctx -> executeServerTimer(
-                                                ctx.getSource(), getString(ctx, "serverStage"), operation,
-                                                getLong(ctx, "ticks"), getBool(ctx, "silent")
-                                        ))))));
-        command.then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("targets", EntityArgument.players())
-                .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
-                        .suggests(KNOWN_STAGES_SUGGESTIONS)
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, Long>argument("ticks", longArg(1L))
-                                .executes(ctx -> executePlayerTimer(
-                                        ctx.getSource(), EntityArgument.getPlayers(ctx, "targets"),
-                                        getString(ctx, "stage"), operation,
-                                        getLong(ctx, "ticks"), false
-                                ))
-                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", bool())
-                                        .executes(ctx -> executePlayerTimer(
-                                                ctx.getSource(), EntityArgument.getPlayers(ctx, "targets"),
-                                                getString(ctx, "stage"), operation,
-                                                getLong(ctx, "ticks"), getBool(ctx, "silent")
-                                        ))))));
+                .then(stageTicksBranch("serverStage", (ctx, stage, ticks, silent) -> executeServerTimer(
+                        ctx.getSource(), stage, operation, ticks, silent
+                ))));
+        command.then(argument("targets", EntityArgument.players())
+                .then(stageTicksBranch("stage", (ctx, stage, ticks, silent) -> executePlayerTimer(
+                        ctx.getSource(), EntityArgument.getPlayers(ctx, "targets"), stage, operation, ticks, silent
+                ))));
         return command;
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildServerNode() {
         return literal("server")
                 .then(literal("add")
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
-                                .suggests(KNOWN_STAGES_SUGGESTIONS)
-                                .executes(ctx -> executeServerAdd(
-                                        ctx.getSource(),
-                                        getString(ctx, "stage"),
-                                        false
-                                ))
-                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", bool())
-                                        .executes(ctx -> executeServerAdd(
-                                                ctx.getSource(),
-                                                getString(ctx, "stage"),
-                                                getBool(ctx, "silent")
-                                        )))))
+                        .then(stageFlagNode((ctx, stage, silent) -> executeServerAdd(ctx.getSource(), stage, silent))))
                 .then(literal("remove")
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
-                                .suggests(KNOWN_STAGES_SUGGESTIONS)
-                                .executes(ctx -> executeServerRemove(
-                                        ctx.getSource(),
-                                        getString(ctx, "stage"),
-                                        false
-                                ))
-                                .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", bool())
-                                        .executes(ctx -> executeServerRemove(
-                                                ctx.getSource(),
-                                                getString(ctx, "stage"),
-                                                getBool(ctx, "silent")
-                                        )))))
+                        .then(stageFlagNode((ctx, stage, silent) -> executeServerRemove(ctx.getSource(), stage, silent))))
                 .then(literal("clear")
                         .executes(ctx -> executeServerClear(ctx.getSource())))
                 .then(literal("list")
                         .executes(ctx -> executeServerList(ctx.getSource())))
                 .then(literal("timer")
                         .then(literal("set")
-                                .then(buildServerTimerSetNode()))
+                                .then(stageTicksBranch("stage", (ctx, stage, ticks, silent) -> executeServerTimer(
+                                        ctx.getSource(), stage, "set", ticks, silent
+                                ))))
                         .then(literal("add")
-                                .then(buildServerTimerSetNode("add")))
+                                .then(stageTicksBranch("stage", (ctx, stage, ticks, silent) -> executeServerTimer(
+                                        ctx.getSource(), stage, "add", ticks, silent
+                                ))))
                         .then(literal("reset")
-                                .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
+                                .then(argument("stage", string())
                                         .suggests(KNOWN_STAGES_SUGGESTIONS)
                                         .executes(ctx -> executeServerTimer(
                                                 ctx.getSource(), getString(ctx, "stage"), "reset", 0L, false
                                         ))))
-                        .then(buildServerTimerSetNode()));
+                        .then(stageTicksBranch("stage", (ctx, stage, ticks, silent) -> executeServerTimer(
+                                ctx.getSource(), stage, "set", ticks, silent
+                        ))));
     }
 
-    private static RequiredArgumentBuilder<CommandSourceStack, String> buildServerTimerSetNode() {
-        return buildServerTimerSetNode("set");
-    }
-
-    private static RequiredArgumentBuilder<CommandSourceStack, String> buildServerTimerSetNode(String operation) {
-        return RequiredArgumentBuilder.<CommandSourceStack, String>argument("stage", string())
+    private static RequiredArgumentBuilder<CommandSourceStack, String> stageFlagNode(StageFlagExecutor executor) {
+        return argument("stage", string())
                 .suggests(KNOWN_STAGES_SUGGESTIONS)
-                .then(RequiredArgumentBuilder.<CommandSourceStack, Long>argument("ticks", longArg(1L))
-                        .executes(ctx -> executeServerTimer(
-                                ctx.getSource(), getString(ctx, "stage"), operation,
-                                getLong(ctx, "ticks"), false
-                        ))
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, Boolean>argument("silent", bool())
-                                .executes(ctx -> executeServerTimer(
-                                        ctx.getSource(), getString(ctx, "stage"), operation,
-                                        getLong(ctx, "ticks"), getBool(ctx, "silent")
+                .executes(ctx -> executor.run(ctx, getString(ctx, "stage"), false))
+                .then(argument("silent", bool())
+                        .executes(ctx -> executor.run(ctx, getString(ctx, "stage"), getBool(ctx, "silent"))));
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, String> stageTicksBranch(
+            String stageArg,
+            StageTicksExecutor executor
+    ) {
+        return argument(stageArg, string())
+                .suggests(KNOWN_STAGES_SUGGESTIONS)
+                .then(argument("ticks", longArg(1L))
+                        .executes(ctx -> executor.run(ctx, getString(ctx, stageArg), getLong(ctx, "ticks"), false))
+                        .then(argument("silent", bool())
+                                .executes(ctx -> executor.run(
+                                        ctx, getString(ctx, stageArg), getLong(ctx, "ticks"), getBool(ctx, "silent")
                                 ))));
     }
 
@@ -314,7 +254,7 @@ public final class StageCommandsHelper {
     private static LiteralArgumentBuilder<CommandSourceStack> buildInspectNode() {
         return literal("inspect")
                 .executes(ctx -> executeInspectSummary(ctx.getSource()))
-                .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("ruleId", greedyString())
+                .then(argument("ruleId", greedyString())
                         .suggests(RULE_IDS_SUGGESTIONS)
                         .executes(ctx -> executeInspectRule(
                                 ctx.getSource(),
@@ -330,28 +270,17 @@ public final class StageCommandsHelper {
             String rawStage,
             boolean silent
     ) {
-        String stage;
-        try {
-            stage = StageStore.validateStageName(rawStage);
-        } catch (IllegalArgumentException invalid) {
-            source.sendFailure(Component.literal(invalid.getMessage()));
+        String stage = validateStage(source, rawStage);
+        if (stage == null) {
             return 0;
         }
         StageNotifyOptions options = StageNotifyOptions.silent(silent);
-        int changed = 0;
-        for (ServerPlayer target : targets) {
-            StageHandle handle = ((PlayerExtension) target).neko$getStages();
-            if (handle.add(stage, options)) {
-                changed++;
-            }
-        }
-        final int updated = changed;
-        source.sendSuccess(
-                () -> Component.literal("Granted stage '" + stage + "' to " + updated + "/" + targets.size() + " player(s).")
-                        .withStyle(ChatFormatting.GREEN),
-                true
+        return forEachPlayerStage(
+                source, targets,
+                handle -> handle.add(stage, options),
+                updated -> Component.literal("Granted stage '" + stage + "' to " + updated + "/" + targets.size() + " player(s).")
+                        .withStyle(ChatFormatting.GREEN)
         );
-        return Math.max(1, updated);
     }
 
     private static int executePlayerRemove(
@@ -360,67 +289,38 @@ public final class StageCommandsHelper {
             String rawStage,
             boolean silent
     ) {
-        String stage;
-        try {
-            stage = StageStore.validateStageName(rawStage);
-        } catch (IllegalArgumentException invalid) {
-            source.sendFailure(Component.literal(invalid.getMessage()));
+        String stage = validateStage(source, rawStage);
+        if (stage == null) {
             return 0;
         }
         StageNotifyOptions options = StageNotifyOptions.silent(silent);
-        int changed = 0;
-        for (ServerPlayer target : targets) {
-            StageHandle handle = ((PlayerExtension) target).neko$getStages();
-            if (handle.remove(stage, options)) {
-                changed++;
-            }
-        }
-        final int updated = changed;
-        source.sendSuccess(
-                () -> Component.literal("Removed stage '" + stage + "' from " + updated + "/" + targets.size() + " player(s).")
-                        .withStyle(ChatFormatting.YELLOW),
-                true
+        return forEachPlayerStage(
+                source, targets,
+                handle -> handle.remove(stage, options),
+                updated -> Component.literal("Removed stage '" + stage + "' from " + updated + "/" + targets.size() + " player(s).")
+                        .withStyle(ChatFormatting.YELLOW)
         );
-        return Math.max(1, updated);
     }
 
     private static int executePlayerClear(CommandSourceStack source, Collection<ServerPlayer> targets) {
-        int changed = 0;
-        for (ServerPlayer target : targets) {
-            StageHandle handle = ((PlayerExtension) target).neko$getStages();
-            if (handle.clear()) {
-                changed++;
-            }
-        }
-        final int updated = changed;
-        source.sendSuccess(
-                () -> Component.literal("Cleared stages for " + updated + "/" + targets.size() + " player(s).")
-                        .withStyle(ChatFormatting.YELLOW),
-                true
+        return forEachPlayerStage(
+                source, targets,
+                StageHandle::clear,
+                updated -> Component.literal("Cleared stages for " + updated + "/" + targets.size() + " player(s).")
+                        .withStyle(ChatFormatting.YELLOW)
         );
-        return Math.max(1, updated);
     }
 
     private static int executePlayerList(CommandSourceStack source, Collection<ServerPlayer> targets) {
         int count = 0;
         for (ServerPlayer target : targets) {
-            StageHandle handle = ((PlayerExtension) target).neko$getStages();
-            List<String> stages = handle.getAll();
-            if (stages.isEmpty()) {
-                source.sendSystemMessage(
-                        Component.literal("Player " + target.getScoreboardName() + " has no active stages.")
-                                .withStyle(ChatFormatting.GRAY)
-                );
-                continue;
-            }
-            source.sendSystemMessage(
-                    Component.literal("Stages for " + target.getScoreboardName() + " (" + stages.size() + "):")
-                            .withStyle(ChatFormatting.GOLD)
+            String name = target.getScoreboardName();
+            count += sendStageList(
+                    source,
+                    ((PlayerExtension) target).neko$getStages(),
+                    "Player " + name + " has no active stages.",
+                    "Stages for " + name
             );
-            for (String stage : stages) {
-                source.sendSystemMessage(formatStageEntry(stage, handle));
-            }
-            count += stages.size();
         }
         return count;
     }
@@ -433,39 +333,25 @@ public final class StageCommandsHelper {
             long ticks,
             boolean silent
     ) {
-        String stage;
-        try {
-            stage = StageStore.validateStageName(rawStage);
-        } catch (IllegalArgumentException invalid) {
-            source.sendFailure(Component.literal(invalid.getMessage()));
+        String stage = validateStage(source, rawStage);
+        if (stage == null) {
             return 0;
         }
         StageNotifyOptions options = StageNotifyOptions.silent(silent);
-        int changed = 0;
-        for (ServerPlayer target : targets) {
-            StageHandle handle = ((PlayerExtension) target).neko$getStages();
-            if (applyTimerOperation(handle, stage, operation, ticks, options)) {
-                changed++;
-            }
-        }
-        final int updated = changed;
-        source.sendSuccess(
-                () -> Component.literal("Applied timer " + operation + " for stage '" + stage + "' to "
+        return forEachPlayerStage(
+                source, targets,
+                handle -> applyTimerOperation(handle, stage, operation, ticks, options),
+                updated -> Component.literal("Applied timer " + operation + " for stage '" + stage + "' to "
                         + updated + "/" + targets.size() + " player(s).")
-                        .withStyle(updated > 0 ? ChatFormatting.GREEN : ChatFormatting.GRAY),
-                true
+                        .withStyle(updated > 0 ? ChatFormatting.GREEN : ChatFormatting.GRAY)
         );
-        return Math.max(1, updated);
     }
 
     // ---- Server stage executors ----
 
     private static int executeServerAdd(CommandSourceStack source, String rawStage, boolean silent) {
-        String stage;
-        try {
-            stage = StageStore.validateStageName(rawStage);
-        } catch (IllegalArgumentException invalid) {
-            source.sendFailure(Component.literal(invalid.getMessage()));
+        String stage = validateStage(source, rawStage);
+        if (stage == null) {
             return 0;
         }
         boolean changed = StageDomainOwner.activeStore().serverHandle().add(stage, StageNotifyOptions.silent(silent));
@@ -480,11 +366,8 @@ public final class StageCommandsHelper {
     }
 
     private static int executeServerRemove(CommandSourceStack source, String rawStage, boolean silent) {
-        String stage;
-        try {
-            stage = StageStore.validateStageName(rawStage);
-        } catch (IllegalArgumentException invalid) {
-            source.sendFailure(Component.literal(invalid.getMessage()));
+        String stage = validateStage(source, rawStage);
+        if (stage == null) {
             return 0;
         }
         boolean changed = StageDomainOwner.activeStore().serverHandle().remove(stage, StageNotifyOptions.silent(silent));
@@ -511,19 +394,12 @@ public final class StageCommandsHelper {
     }
 
     private static int executeServerList(CommandSourceStack source) {
-        StageHandle serverHandle = StageDomainOwner.activeStore().serverHandle();
-        List<String> stages = serverHandle.getAll();
-        if (stages.isEmpty()) {
-            source.sendSystemMessage(Component.literal("Server has no active stages.").withStyle(ChatFormatting.GRAY));
-            return 0;
-        }
-        source.sendSystemMessage(
-                Component.literal("Active server stages (" + stages.size() + "):").withStyle(ChatFormatting.GOLD)
+        return sendStageList(
+                source,
+                StageDomainOwner.activeStore().serverHandle(),
+                "Server has no active stages.",
+                "Active server stages"
         );
-        for (String stage : stages) {
-            source.sendSystemMessage(formatStageEntry(stage, serverHandle));
-        }
-        return stages.size();
     }
 
     private static int executeServerTimer(
@@ -533,11 +409,8 @@ public final class StageCommandsHelper {
             long ticks,
             boolean silent
     ) {
-        String stage;
-        try {
-            stage = StageStore.validateStageName(rawStage);
-        } catch (IllegalArgumentException invalid) {
-            source.sendFailure(Component.literal(invalid.getMessage()));
+        String stage = validateStage(source, rawStage);
+        if (stage == null) {
             return 0;
         }
         boolean changed = applyTimerOperation(
@@ -552,6 +425,52 @@ public final class StageCommandsHelper {
                 true
         );
         return 1;
+    }
+
+    private static @Nullable String validateStage(CommandSourceStack source, String rawStage) {
+        try {
+            return StageStore.validateStageName(rawStage);
+        } catch (IllegalArgumentException invalid) {
+            source.sendFailure(Component.literal(invalid.getMessage()));
+            return null;
+        }
+    }
+
+    private static int forEachPlayerStage(
+            CommandSourceStack source,
+            Collection<ServerPlayer> targets,
+            Predicate<StageHandle> operation,
+            IntFunction<Component> summary
+    ) {
+        int changed = 0;
+        for (ServerPlayer target : targets) {
+            if (operation.test(((PlayerExtension) target).neko$getStages())) {
+                changed++;
+            }
+        }
+        final int updated = changed;
+        source.sendSuccess(() -> summary.apply(updated), true);
+        return Math.max(1, updated);
+    }
+
+    private static int sendStageList(
+            CommandSourceStack source,
+            StageHandle handle,
+            String emptyMessage,
+            String headerPrefix
+    ) {
+        List<String> stages = handle.getAll();
+        if (stages.isEmpty()) {
+            source.sendSystemMessage(Component.literal(emptyMessage).withStyle(ChatFormatting.GRAY));
+            return 0;
+        }
+        source.sendSystemMessage(
+                Component.literal(headerPrefix + " (" + stages.size() + "):").withStyle(ChatFormatting.GOLD)
+        );
+        for (String stage : stages) {
+            source.sendSystemMessage(formatStageEntry(stage, handle));
+        }
+        return stages.size();
     }
 
     private static boolean applyTimerOperation(
@@ -592,11 +511,7 @@ public final class StageCommandsHelper {
             return 0;
         }
 
-        NekoId id = StageGateEnforcer.itemId(stack);
-        if (id == null) {
-            source.sendFailure(Component.literal("Unable to resolve item identifier for held stack."));
-            return 0;
-        }
+        NekoId id = Objects.requireNonNull(StageGateEnforcer.itemId(stack));
 
         CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
         StageGateEnforcer.StageViews views = StageGateEnforcer.viewsFor(player);
@@ -821,9 +736,5 @@ public final class StageCommandsHelper {
 *///?} else {
         return SharedSuggestionProvider.suggest(ids, builder);
 //?}
-    }
-
-    private static LiteralArgumentBuilder<CommandSourceStack> literal(String name) {
-        return LiteralArgumentBuilder.literal(name);
     }
 }

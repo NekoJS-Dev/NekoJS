@@ -75,8 +75,6 @@ public abstract class MixinCraftingMenuStageGate {
             resultSlots.setRecipeUsed(null);
             resultSlots.setItem(0, ItemStack.EMPTY);
             menu.broadcastChanges();
-            menu.setRemoteSlot(0, ItemStack.EMPTY);
-            menu.sendAllDataToRemote();
         }
     }
 

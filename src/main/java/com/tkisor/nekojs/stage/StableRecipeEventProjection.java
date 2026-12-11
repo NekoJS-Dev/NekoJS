@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.stage;
 
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.data.ValueConversionException;
 import com.tkisor.nekojs.api.recipe.RecipeEntryJS;
@@ -11,6 +12,9 @@ import com.tkisor.nekojs.api.recipe.StableRecipeBuilder;
 import com.tkisor.nekojs.api.recipe.StableRecipeEntry;
 import com.tkisor.nekojs.api.recipe.StableRecipeEvent;
 import com.tkisor.nekojs.js.type_adapter.ItemStackAdapter;
+import com.tkisor.nekojs.js.type_adapter.RecipeFilterAdapter;
+import com.tkisor.nekojs.js.type_adapter.RecipeFilterExpressions;
+import com.tkisor.nekojs.js.type_adapter.RecipeFilterItemMatch;
 import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
 import com.tkisor.nekojs.wrapper.item.IngredientResolver;
 import net.minecraft.world.item.ItemStack;
@@ -30,9 +34,11 @@ import java.util.regex.Pattern;
 public final class StableRecipeEventProjection implements StableRecipeEvent {
     private static final Pattern COUNTED_INGREDIENT = Pattern.compile("^([0-9]+)x\\s+(.+)$");
     private static final int MAX_INGREDIENTS = 9;
-    private static final Set<String> KNOWN_FILTER_KEYS = Set.of(
-            "not", "and", "or", "output", "input", "mod", "group",
-            "id", "idStartsWith", "idEndsWith", "idContains", "type", "recipeType");
+
+    @FunctionalInterface
+    private interface CookingFactory {
+        RecipeJsonBuilder create(ItemStack result, Ingredient ingredient);
+    }
 
     private final RecipeEventJS event;
 
@@ -140,48 +146,32 @@ public final class StableRecipeEventProjection implements StableRecipeEvent {
 
     @Override
     public StableRecipeBuilder smelting(String result, String ingredient) {
-        return new Builder(event.smelting(
-                ItemStackAdapter.stringToItemStack(result),
-                IngredientResolver.fromString(requireNonBlank(ingredient, "ingredient"))));
+        return cooking(result, ingredient, event::smelting);
     }
 
     @Override
     public StableRecipeBuilder smelting(String result, String ingredient, float xp, int cookingTime) {
-        return new Builder(event.smelting(
-                ItemStackAdapter.stringToItemStack(result),
-                IngredientResolver.fromString(requireNonBlank(ingredient, "ingredient")),
-                xp,
-                cookingTime));
+        return cooking(result, ingredient, (r, i) -> event.smelting(r, i, xp, cookingTime));
     }
 
     @Override
     public StableRecipeBuilder blasting(String result, String ingredient) {
-        return new Builder(event.blasting(
-                ItemStackAdapter.stringToItemStack(result),
-                IngredientResolver.fromString(requireNonBlank(ingredient, "ingredient"))));
+        return cooking(result, ingredient, event::blasting);
     }
 
     @Override
     public StableRecipeBuilder blasting(String result, String ingredient, float xp, int cookingTime) {
-        return new Builder(event.blasting(
-                ItemStackAdapter.stringToItemStack(result),
-                IngredientResolver.fromString(requireNonBlank(ingredient, "ingredient")),
-                xp,
-                cookingTime));
+        return cooking(result, ingredient, (r, i) -> event.blasting(r, i, xp, cookingTime));
     }
 
     @Override
     public StableRecipeBuilder smoking(String result, String ingredient) {
-        return new Builder(event.smoking(
-                ItemStackAdapter.stringToItemStack(result),
-                IngredientResolver.fromString(requireNonBlank(ingredient, "ingredient"))));
+        return cooking(result, ingredient, event::smoking);
     }
 
     @Override
     public StableRecipeBuilder campfireCooking(String result, String ingredient) {
-        return new Builder(event.campfireCooking(
-                ItemStackAdapter.stringToItemStack(result),
-                IngredientResolver.fromString(requireNonBlank(ingredient, "ingredient"))));
+        return cooking(result, ingredient, event::campfireCooking);
     }
 
     @Override
@@ -190,7 +180,9 @@ public final class StableRecipeEventProjection implements StableRecipeEvent {
         if (value == null) {
             throw new IllegalArgumentException("Custom recipe JSON must not be null");
         }
-        return requireBuilder(event.custom(normalizedType, value));
+        return new Builder(Objects.requireNonNull(
+                event.custom(normalizedType, value),
+                "Custom recipe builder was not created for type: " + normalizedType));
     }
 
     @Override
@@ -198,24 +190,21 @@ public final class StableRecipeEventProjection implements StableRecipeEvent {
         if (value == null) {
             throw new IllegalArgumentException("Custom recipe JSON must not be null");
         }
-        return requireBuilder(event.custom(value));
+        RecipeJsonBuilder builder = event.custom(value);
+        if (builder == null) {
+            throw new IllegalArgumentException("Custom recipe JSON must declare a string 'type' field");
+        }
+        return new Builder(builder);
     }
 
     @Override
     public int remove(Map<String, ?> filter) {
-        RecipeFilter parsed = convertFilter(filter);
-        int before = event.count();
-        event.remove(parsed);
-        return before - event.count();
+        return removeByFilter(convertFilter(filter));
     }
 
     @Override
     public int remove(String filter) {
-        String normalized = requireNonBlank(filter, "filter");
-        RecipeFilter parsed = stringIdFilter(normalized);
-        int before = event.count();
-        event.remove(parsed);
-        return before - event.count();
+        return removeByFilter(RecipeFilterExpressions.forId(requireNonBlank(filter, "filter")));
     }
 
     @Override
@@ -223,19 +212,15 @@ public final class StableRecipeEventProjection implements StableRecipeEvent {
         RecipeFilter parsed = convertFilter(filter);
         Ingredient matchIngredient = IngredientResolver.fromString(requireNonBlank(match, "match"));
         Ingredient replacementIngredient = requireNonEmptyIngredient(replacement, "replacement");
-        Map<String, String> before = snapshotMatched(parsed);
-        event.replaceInput(parsed, matchIngredient, replacementIngredient);
-        return countChanged(before);
+        return countChanges(parsed, () -> event.replaceInput(parsed, matchIngredient, replacementIngredient));
     }
 
     @Override
     public int replaceOutput(Map<String, ?> filter, String match, String replacement) {
         RecipeFilter parsed = convertFilter(filter);
         Ingredient matchIngredient = IngredientResolver.fromString(requireNonBlank(match, "match"));
-        var replacementStack = ItemStackAdapter.stringToItemStack(requireNonBlank(replacement, "replacement"));
-        Map<String, String> before = snapshotMatched(parsed);
-        event.replaceOutput(parsed, matchIngredient, replacementStack);
-        return countChanged(before);
+        ItemStack replacementStack = ItemStackAdapter.stringToItemStack(requireNonBlank(replacement, "replacement"));
+        return countChanges(parsed, () -> event.replaceOutput(parsed, matchIngredient, replacementStack));
     }
 
     @Override
@@ -263,30 +248,31 @@ public final class StableRecipeEventProjection implements StableRecipeEvent {
         return event.stage(convertStringFilter(filter), stage, scope);
     }
 
-    private Map<String, String> snapshotMatched(RecipeFilter filter) {
-        Map<String, String> snapshot = new LinkedHashMap<>();
-        for (RecipeEntryJS entry : event.find(filter)) {
-            snapshot.put(entry.id(), entry.json().toString());
-        }
-        return snapshot;
+    private StableRecipeBuilder cooking(String result, String ingredient, CookingFactory factory) {
+        return new Builder(factory.create(
+                ItemStackAdapter.stringToItemStack(result),
+                IngredientResolver.fromString(requireNonBlank(ingredient, "ingredient"))));
     }
 
-    private int countChanged(Map<String, String> before) {
+    private int removeByFilter(RecipeFilter filter) {
+        int before = event.count();
+        event.remove(filter);
+        return before - event.count();
+    }
+
+    private int countChanges(RecipeFilter filter, Runnable mutation) {
+        Map<String, String> before = new LinkedHashMap<>();
+        for (RecipeEntryJS entry : event.find(filter)) {
+            before.put(entry.id(), entry.json().toString());
+        }
+        mutation.run();
         int changed = 0;
         for (Map.Entry<String, String> entry : before.entrySet()) {
-            String after = event.getJson(entry.getKey());
-            if (!Objects.equals(entry.getValue(), after)) {
+            if (!Objects.equals(entry.getValue(), event.getJson(entry.getKey()))) {
                 changed++;
             }
         }
         return changed;
-    }
-
-    private static StableRecipeBuilder requireBuilder(RecipeJsonBuilder builder) {
-        if (builder == null) {
-            throw new IllegalArgumentException("Custom recipe JSON must declare a string 'type' field");
-        }
-        return new Builder(builder);
     }
 
     private static String requireNonBlank(String value, String name) {
@@ -298,13 +284,8 @@ public final class StableRecipeEventProjection implements StableRecipeEvent {
 
     private static Ingredient requireNonEmptyIngredient(String raw, String name) {
         String normalized = requireNonBlank(raw, name);
-        final Ingredient ingredient;
-        try {
-            ingredient = IngredientResolver.fromString(normalized);
-        } catch (UnsupportedOperationException empty) {
-            throw new IllegalArgumentException("Recipe " + name + " resolved to an empty ingredient: " + normalized, empty);
-        }
-        if (ingredient == null || ingredient.isEmpty()) {
+        Ingredient ingredient = IngredientResolver.fromString(normalized);
+        if (ingredient.isEmpty()) {
             throw new IllegalArgumentException("Recipe " + name + " resolved to an empty ingredient: " + normalized);
         }
         return ingredient;
@@ -315,15 +296,13 @@ public final class StableRecipeEventProjection implements StableRecipeEvent {
             throw new ValueConversionException(Map.class, "recipe filter with string conditions", null,
                     "recipe filter is required");
         }
-        Map<String, Object> conditions = new LinkedHashMap<>();
         for (Map.Entry<?, ?> entry : filter.entrySet()) {
-            if (!(entry.getKey() instanceof String key) || !(entry.getValue() instanceof String value)) {
+            if (!(entry.getKey() instanceof String) || !(entry.getValue() instanceof String)) {
                 throw new ValueConversionException(Map.class, "recipe filter with string conditions", filter,
                         "recipe filter keys and values must be strings");
             }
-            conditions.put(key, value);
         }
-        return buildMapFilter(conditions);
+        return buildMapFilter(filter);
     }
 
     private static RecipeFilter convertFilter(Map<String, ?> filter) {
@@ -336,7 +315,7 @@ public final class StableRecipeEventProjection implements StableRecipeEvent {
 
     private static RecipeFilter buildFilterValue(Object value) {
         if (value instanceof String text) {
-            return stringIdFilter(requireNonBlank(text, "filter"));
+            return RecipeFilterExpressions.forId(requireNonBlank(text, "filter"));
         }
         if (value instanceof Map<?, ?> map) {
             return buildMapFilter(map);
@@ -358,7 +337,7 @@ public final class StableRecipeEventProjection implements StableRecipeEvent {
                 throw new ValueConversionException(Map.class, "recipe filter object with string keys", filter,
                         "recipe filter keys must be strings");
             }
-            if (!KNOWN_FILTER_KEYS.contains(key)) {
+            if (!RecipeFilterAdapter.KNOWN_KEYS.contains(key)) {
                 throw new ValueConversionException(RecipeFilter.class, "recipe filter object with documented keys",
                         filter, "[NEKO-5003] StableRecipeEvent: unknown filter key '" + key + "'");
             }
@@ -389,13 +368,13 @@ public final class StableRecipeEventProjection implements StableRecipeEvent {
             andFilters.add(itemMatchFilter(requireFilterString(filter.get("input"), "input"), true));
         }
         if (filter.containsKey("mod")) {
-            andFilters.add(modFilter(requireFilterString(filter.get("mod"), "mod")));
+            andFilters.add(RecipeFilterExpressions.forMod(requireFilterString(filter.get("mod"), "mod")));
         }
         if (filter.containsKey("group")) {
-            andFilters.add(groupFilter(requireString(filter.get("group"), "group")));
+            andFilters.add(RecipeFilterExpressions.forGroup(requireString(filter.get("group"), "group")));
         }
         if (filter.containsKey("id")) {
-            andFilters.add(stringIdFilter(requireFilterString(filter.get("id"), "id")));
+            andFilters.add(RecipeFilterExpressions.forId(requireFilterString(filter.get("id"), "id")));
         }
         if (filter.containsKey("idStartsWith")) {
             andFilters.add(new RecipeFilter.ByIdStartsWith(requireFilterString(filter.get("idStartsWith"), "idStartsWith")));
@@ -418,45 +397,10 @@ public final class StableRecipeEventProjection implements StableRecipeEvent {
         return andFilters.size() == 1 ? andFilters.getFirst() : new RecipeFilter.And(andFilters);
     }
 
-    private static RecipeFilter stringIdFilter(String raw) {
-        if ("*".equals(raw)) {
-            return new RecipeFilter.And(List.of());
-        }
-        if ("-".equals(raw)) {
-            return new RecipeFilter.Or(List.of());
-        }
-        if (raw.startsWith("/")) {
-            Pattern regex = compileSlashRegex(raw);
-            return (holder, registries) -> regex.matcher(RecipeEventJS.recipeHolderId(holder).toString()).find();
-        }
-        return new RecipeFilter.ById(raw);
-    }
-
-    private static RecipeFilter modFilter(String raw) {
-        if (raw.startsWith("/")) {
-            Pattern regex = compileSlashRegex(raw);
-            return (holder, registries) -> regex.matcher(RecipeEventJS.recipeHolderId(holder).getNamespace()).find();
-        }
-        return new RecipeFilter.ByMod(raw);
-    }
-
-    private static RecipeFilter groupFilter(String raw) {
-        if (raw.startsWith("/")) {
-            Pattern regex = compileSlashRegex(raw);
-            return (holder, registries) -> regex.matcher(RecipeEventJS.recipeGroup(holder.value())).find();
-        }
-        return new RecipeFilter.ByGroup(raw);
-    }
-
     private static RecipeFilter itemMatchFilter(String raw, boolean input) {
         if (raw.startsWith("@") || raw.startsWith("/") || "*".equals(raw)) {
-            final Ingredient expected;
-            try {
-                expected = IngredientResolver.fromString(raw);
-            } catch (UnsupportedOperationException empty) {
-                return new RecipeFilter.Or(List.of());
-            }
-            if (expected == null || expected.isEmpty()) {
+            Ingredient expected = IngredientResolver.fromString(raw);
+            if (expected.isEmpty()) {
                 return new RecipeFilter.Or(List.of());
             }
             if (!input) {
@@ -464,7 +408,7 @@ public final class StableRecipeEventProjection implements StableRecipeEvent {
             }
             return (holder, registries) -> {
                 for (Ingredient actual : RecipeEventJS.getIngredients(holder.value())) {
-                    if (overlaps(expected, actual)) {
+                    if (RecipeFilterItemMatch.overlaps(expected, actual)) {
                         return true;
                     }
                 }
@@ -472,48 +416,6 @@ public final class StableRecipeEventProjection implements StableRecipeEvent {
             };
         }
         return input ? new RecipeFilter.ByInput(raw) : new RecipeFilter.ByOutput(raw);
-    }
-
-    private static boolean overlaps(Ingredient expected, Ingredient actual) {
-        for (ItemStack candidate : RecipeEventJS.getIngredientStacks(expected)) {
-            if (expected.test(candidate) && actual.test(candidate)) {
-                return true;
-            }
-        }
-        for (ItemStack candidate : RecipeEventJS.getIngredientStacks(actual)) {
-            if (expected.test(candidate) && actual.test(candidate)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static Pattern compileSlashRegex(String raw) {
-        int end = raw.lastIndexOf('/');
-        if (end <= 0) {
-            throw new ValueConversionException(RecipeFilter.class, "recipe filter expression", raw,
-                    "[NEKO-4054] Invalid slash regular expression: Unclosed slash regular expression");
-        }
-        int flags = 0;
-        for (char flag : raw.substring(end + 1).toCharArray()) {
-            flags |= switch (flag) {
-                case 'd' -> Pattern.UNIX_LINES;
-                case 'i' -> Pattern.CASE_INSENSITIVE;
-                case 'x' -> Pattern.COMMENTS;
-                case 'm' -> Pattern.MULTILINE;
-                case 's' -> Pattern.DOTALL;
-                case 'u' -> Pattern.UNICODE_CASE;
-                case 'U' -> Pattern.UNICODE_CHARACTER_CLASS;
-                default -> throw new ValueConversionException(RecipeFilter.class, "recipe filter expression", raw,
-                        "[NEKO-4054] Invalid slash regular expression: Unsupported slash regular-expression flag: " + flag);
-            };
-        }
-        try {
-            return Pattern.compile(raw.substring(1, end), flags);
-        } catch (IllegalArgumentException failure) {
-            throw new ValueConversionException(RecipeFilter.class, "recipe filter expression", raw,
-                    "[NEKO-4054] Invalid slash regular expression: " + failure.getMessage(), failure);
-        }
     }
 
     private static String requireString(Object value, String key) {
@@ -577,13 +479,12 @@ public final class StableRecipeEventProjection implements StableRecipeEvent {
             if (!parsed.isJsonObject()) {
                 throw new IllegalArgumentException("Recipe JSON must be a JSON object for recipe: " + entry.id());
             }
+            JsonObject replacement = parsed.getAsJsonObject();
             String id = entry.id();
-            event.setJson(id, normalized);
-            RecipeEntryJS updated = event.get(id);
-            if (updated == null) {
-                throw new IllegalStateException("Recipe disappeared after setJson: " + id);
-            }
-            this.entry = updated;
+            var parsedId = RecipeJsonBuilder.parseId(id);
+            event.getFinalJsons().put(parsedId, replacement);
+            event.removeRecipeContext(parsedId);
+            this.entry = new RecipeEntryJS(event, parsedId, replacement);
         }
 
         @Override

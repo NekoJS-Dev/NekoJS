@@ -4,10 +4,10 @@ import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.annotation.HideFromJS;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Mutable handle for reading, granting, revoking, and synchronizing stages on a player or server.
@@ -15,24 +15,12 @@ import java.util.List;
 @Doc("Mutable handle for reading, granting, revoking, and synchronizing stages on a player or server.")
 public interface StageHandle extends StageReadView {
 
-    /**
-     * No-op stage handle returned for fake, absent, or unresolved players/servers.
-     */
+    /// No-op stage handle returned for fake, absent, or unresolved players/servers.
     @HideFromJS
     StageHandle EMPTY = new StageHandle() {
         @Override
         public boolean has(String stage) {
             return false;
-        }
-
-        @Override
-        public boolean hasAny(@Nullable Collection<String> stages) {
-            return false;
-        }
-
-        @Override
-        public boolean hasAll(@Nullable Collection<String> stages) {
-            return stages == null || stages.isEmpty();
         }
 
         @Override
@@ -46,22 +34,7 @@ public interface StageHandle extends StageReadView {
         }
 
         @Override
-        public boolean isTemporary(String stage) {
-            return false;
-        }
-
-        @Override
-        public boolean add(String stage) {
-            return false;
-        }
-
-        @Override
         public boolean add(String stage, StageNotifyOptions options) {
-            return false;
-        }
-
-        @Override
-        public boolean addAll(Collection<String> stages) {
             return false;
         }
 
@@ -71,17 +44,7 @@ public interface StageHandle extends StageReadView {
         }
 
         @Override
-        public boolean grantTemporary(String stage, long ticks) {
-            return false;
-        }
-
-        @Override
         public boolean grantTemporary(String stage, long ticks, StageNotifyOptions options) {
-            return false;
-        }
-
-        @Override
-        public boolean remove(String stage) {
             return false;
         }
 
@@ -91,22 +54,7 @@ public interface StageHandle extends StageReadView {
         }
 
         @Override
-        public boolean removeAll(Collection<String> stages) {
-            return false;
-        }
-
-        @Override
         public boolean removeAll(Collection<String> stages, StageNotifyOptions options) {
-            return false;
-        }
-
-        @Override
-        public boolean set(String stage, boolean enabled) {
-            return false;
-        }
-
-        @Override
-        public boolean toggle(String stage) {
             return false;
         }
 
@@ -127,15 +75,13 @@ public interface StageHandle extends StageReadView {
         }
     };
 
-    /**
-     * Wraps a {@link StageReadView} into a client-side handle that permits reads and rejects all mutations.
-     *
-     * @param delegate read view backing client stage queries (falls back to {@link #EMPTY} if null)
-     * @return read-only client stage handle
-     */
+    /// Wraps a [StageReadView] into a client-side handle that permits reads and rejects all mutations.
+    ///
+    /// @param delegate non-null read view backing client stage queries
+    /// @return read-only client stage handle
     @HideFromJS
-    static StageHandle clientReadOnly(@Nullable StageReadView delegate) {
-        StageReadView readView = delegate != null ? delegate : EMPTY;
+    static StageHandle clientReadOnly(StageReadView delegate) {
+        Objects.requireNonNull(delegate, "delegate");
         return new StageHandle() {
             private static IllegalStateException rejectClientMutation() {
                 return new IllegalStateException(
@@ -144,46 +90,21 @@ public interface StageHandle extends StageReadView {
 
             @Override
             public boolean has(String stage) {
-                return readView.has(stage);
-            }
-
-            @Override
-            public boolean hasAny(@Nullable Collection<String> stages) {
-                return readView.hasAny(stages);
-            }
-
-            @Override
-            public boolean hasAll(@Nullable Collection<String> stages) {
-                return readView.hasAll(stages);
+                return delegate.has(stage);
             }
 
             @Override
             public List<String> getAll() {
-                return readView.getAll();
+                return delegate.getAll();
             }
 
             @Override
             public long remainingTicks(String stage) {
-                return readView.remainingTicks(stage);
-            }
-
-            @Override
-            public boolean isTemporary(String stage) {
-                return readView.isTemporary(stage);
-            }
-
-            @Override
-            public boolean add(String stage) {
-                throw rejectClientMutation();
+                return delegate.remainingTicks(stage);
             }
 
             @Override
             public boolean add(String stage, StageNotifyOptions options) {
-                throw rejectClientMutation();
-            }
-
-            @Override
-            public boolean addAll(Collection<String> stages) {
                 throw rejectClientMutation();
             }
 
@@ -193,17 +114,7 @@ public interface StageHandle extends StageReadView {
             }
 
             @Override
-            public boolean grantTemporary(String stage, long ticks) {
-                throw rejectClientMutation();
-            }
-
-            @Override
             public boolean grantTemporary(String stage, long ticks, StageNotifyOptions options) {
-                throw rejectClientMutation();
-            }
-
-            @Override
-            public boolean remove(String stage) {
                 throw rejectClientMutation();
             }
 
@@ -213,22 +124,7 @@ public interface StageHandle extends StageReadView {
             }
 
             @Override
-            public boolean removeAll(Collection<String> stages) {
-                throw rejectClientMutation();
-            }
-
-            @Override
             public boolean removeAll(Collection<String> stages, StageNotifyOptions options) {
-                throw rejectClientMutation();
-            }
-
-            @Override
-            public boolean set(String stage, boolean enabled) {
-                throw rejectClientMutation();
-            }
-
-            @Override
-            public boolean toggle(String stage) {
                 throw rejectClientMutation();
             }
 

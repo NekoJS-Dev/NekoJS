@@ -19,6 +19,36 @@ public final class RecipeFilterExpressions {
                 || value.isString() && value.asString().startsWith("/"));
     }
 
+    public static RecipeFilter forId(String raw) {
+        if ("*".equals(raw)) return new RecipeFilter.And(List.of());
+        if ("-".equals(raw)) return new RecipeFilter.Or(List.of());
+        if (raw.startsWith("/")) {
+            Pattern pattern = compileSlashRegex(raw, raw);
+            return (holder, registries) -> pattern.matcher(RecipeEventJS.recipeHolderId(holder).toString()).find();
+        }
+        return new RecipeFilter.ById(raw);
+    }
+
+    public static RecipeFilter forMod(String raw) {
+        if (raw.startsWith("/")) {
+            Pattern pattern = compileSlashRegex(raw, raw);
+            return (holder, registries) -> pattern.matcher(RecipeEventJS.recipeHolderId(holder).getNamespace()).find();
+        }
+        return new RecipeFilter.ByMod(raw);
+    }
+
+    public static RecipeFilter forGroup(String raw) {
+        if (raw.startsWith("/")) {
+            Pattern pattern = compileSlashRegex(raw, raw);
+            return (holder, registries) -> pattern.matcher(RecipeEventJS.recipeGroup(holder.value())).find();
+        }
+        return new RecipeFilter.ByGroup(raw);
+    }
+
+    public static Pattern compileSlashRegex(String raw) {
+        return compileSlashRegex(raw, raw);
+    }
+
     public static RecipeFilter forId(Value value) {
         if (value != null && value.isString() && !isExpression(value)) {
             String id = value.asString();
@@ -72,9 +102,14 @@ public final class RecipeFilterExpressions {
         if (!value.isString()) throw invalid(value, "Expected a string or regular expression", null);
         String text = value.asString();
         if (!text.startsWith("/")) return text::equals;
+        Pattern pattern = compileSlashRegex(text, value);
+        return candidate -> pattern.matcher(candidate).find();
+    }
+
+    private static Pattern compileSlashRegex(String text, Object sourceValue) {
         try {
             int end = text.lastIndexOf('/');
-            if (end == 0) throw new IllegalArgumentException("Unclosed slash regular expression");
+            if (end <= 0) throw new IllegalArgumentException("Unclosed slash regular expression");
             int flags = 0;
             for (char flag : text.substring(end + 1).toCharArray()) {
                 flags |= switch (flag) {
@@ -88,10 +123,9 @@ public final class RecipeFilterExpressions {
                     default -> throw new IllegalArgumentException("Unsupported slash regular-expression flag: " + flag);
                 };
             }
-            Pattern pattern = Pattern.compile(text.substring(1, end), flags);
-            return candidate -> pattern.matcher(candidate).find();
+            return Pattern.compile(text.substring(1, end), flags);
         } catch (IllegalArgumentException failure) {
-            throw invalid(value, "Invalid slash regular expression: " + failure.getMessage(), failure);
+            throw invalid(sourceValue, "Invalid slash regular expression: " + failure.getMessage(), failure);
         }
     }
 

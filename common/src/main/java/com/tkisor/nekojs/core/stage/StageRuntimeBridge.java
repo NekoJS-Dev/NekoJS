@@ -58,11 +58,6 @@ public final class StageRuntimeBridge {
         installResolvers();
     }
 
-    /** Alias for {@link #install(StageStore)} for platform lifecycle callers. */
-    public static void installStore(StageStore store) {
-        install(store);
-    }
-
     /**
      * Uninstalls {@code expected} if it is still the active store, replacing it with a fresh
      * in-memory {@link StageStore} and keeping {@link StageHandleResolver} active.
@@ -104,10 +99,9 @@ public final class StageRuntimeBridge {
         }
         List<String> resolved = itemRequiredStagesLookup.apply(itemId);
         if (resolved != null && !resolved.isEmpty()) {
-            return List.copyOf(resolved);
+            return resolved;
         }
-        List<String> mirrored = ClientStageMirror.SHARED.requiredStagesForItem(itemId);
-        return mirrored.isEmpty() ? List.of() : List.copyOf(mirrored);
+        return ClientStageMirror.SHARED.requiredStagesForItem(itemId);
     }
 
     private static void installResolvers() {

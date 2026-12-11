@@ -16,6 +16,7 @@ import com.tkisor.nekojs.api.stage.gate.StageGateDeclaration.LootGate;
 import com.tkisor.nekojs.api.stage.gate.StageGateDeclaration.RecipeGate;
 import com.tkisor.nekojs.api.stage.gate.StageGateDeclaration.RegionGate;
 import com.tkisor.nekojs.core.stage.gate.StageRegistryAccess.RecipeDescriptor;
+import com.tkisor.nekojs.core.stage.gate.TargetRuleIndex.IndexedRule;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -32,32 +33,26 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 
-/**
- * Immutable, pre-compiled O(1) stage gate index built from declarative {@link StageGateDeclaration}
- * rules, whitelisted container menu IDs, and inline recipe stage registrations.
- *
- * <p>Rules are deterministically ordered by {@code priority} descending, then declaration order
- * ascending. Higher-priority rules override lower-priority rules for any matching target: only
- * rules at the highest matching priority tier govern whether a target action is permitted.
- */
+/// Immutable, pre-compiled O(1) stage gate index built from declarative `StageGateDeclaration`
+/// rules, whitelisted container menu IDs, and inline recipe stage registrations.
+///
+/// Rules are deterministically ordered by `priority` descending, then declaration order ascending.
+/// Higher-priority rules override lower-priority rules for any matching target: only rules at the
+/// highest matching priority tier govern whether a target action is permitted.
 public final class CompiledStageGateSnapshot {
 
-    /**
-     * Decision returned by {@link #filterLootItem} when evaluating loot drops.
-     *
-     * @param allowed         {@code true} when the loot item may drop unchanged
-     * @param replacementItem optional replacement item ID when {@code allowed} is {@code false}
-     */
+    /// Decision returned by `filterLootItem` when evaluating loot drops.
     public record LootDecision(boolean allowed, @Nullable NekoId replacementItem) {
-        /** Shared constant allowing a loot item to drop unmodified. */
+        /// Shared constant allowing a loot item to drop unmodified.
         public static final LootDecision ALLOW = new LootDecision(true, null);
 
-        /** Creates a blocked loot decision with an optional replacement item. */
+        /// Creates a blocked loot decision with an optional replacement item.
         public static LootDecision deny(@Nullable NekoId replacementItem) {
             return new LootDecision(false, replacementItem);
         }
     }
 
+    /// Winning recipe lock returned by `lockedRecipeRule`.
     public record RecipeLock(String stage, @Nullable RecipeGate declaration) {
     }
 
@@ -81,9 +76,6 @@ public final class CompiledStageGateSnapshot {
         }
     }
 
-    private record IndexedRule<T>(int priority, int order, T rule) {
-    }
-
     private record CompiledRecipeRule(
             int priority,
             int order,
@@ -98,7 +90,7 @@ public final class CompiledStageGateSnapshot {
         private static final RecipeTier EMPTY = new RecipeTier(List.of(), List.of());
 
         @Nullable RecipeLock lock(StageReadView playerStages, StageReadView serverStages) {
-            for (var rule : rules) {
+            for (CompiledRecipeRule rule : rules) {
                 if (!isUnlocked(rule.stage(), rule.scope(), playerStages, serverStages)) {
                     return new RecipeLock(rule.stage(), rule.declaration());
                 }
@@ -115,7 +107,9 @@ public final class CompiledStageGateSnapshot {
 
         static @Nullable RegionCellBounds of(RegionShape shape) {
             if (!cellCoordinateFits(shape.minX()) || !cellCoordinateFits(shape.maxX())
-                    || !cellCoordinateFits(shape.minZ()) || !cellCoordinateFits(shape.maxZ())) return null;
+                    || !cellCoordinateFits(shape.minZ()) || !cellCoordinateFits(shape.maxZ())) {
+                return null;
+            }
             return new RegionCellBounds(cell(shape.minX()), cell(shape.maxX()), cell(shape.minZ()), cell(shape.maxZ()));
         }
 
@@ -139,17 +133,21 @@ public final class CompiledStageGateSnapshot {
         }
     }
 
-    private record RegionBuckets(Map<Long, List<IndexedRule<RegionGate>>> byCell,
-                                 List<IndexedRule<RegionGate>> large) {
+    private record RegionBuckets(
+            Map<Long, List<IndexedRule<RegionGate>>> byCell,
+            List<IndexedRule<RegionGate>> large
+    ) {
         static RegionBuckets compile(NekoId dimension, List<IndexedRule<RegionGate>> rules) {
             Map<Long, List<IndexedRule<RegionGate>>> cells = new HashMap<>();
             List<IndexedRule<RegionGate>> large = new ArrayList<>();
             long remaining = 65536;
-            for (var rule : rules) {
+            for (IndexedRule<RegionGate> rule : rules) {
                 var bounds = new ArrayList<RegionCellBounds>();
                 long area = 0;
                 for (RegionShape shape : rule.rule().shapes()) {
-                    if (!dimension.equals(shape.dimension())) continue;
+                    if (!dimension.equals(shape.dimension())) {
+                        continue;
+                    }
                     var range = RegionCellBounds.of(shape);
                     long available = Math.min(4096 - area, remaining - area);
                     if (range == null || range.area() > available) {
@@ -164,48 +162,38 @@ public final class CompiledStageGateSnapshot {
                     continue;
                 }
                 remaining -= area;
-                for (var range : bounds) {
+                for (RegionCellBounds range : bounds) {
                     for (long x = range.minX(); x <= range.maxX(); x++) {
                         for (long z = range.minZ(); z <= range.maxZ(); z++) {
-                            addIndexed(cells, RegionCellBounds.key((int) x, (int) z), rule);
+                            TargetRuleIndex.addToList(cells, RegionCellBounds.key((int) x, (int) z), rule);
                         }
                     }
                 }
             }
-            return new RegionBuckets(freezeIndexedMap(cells), List.copyOf(large));
+            return new RegionBuckets(
+                    TargetRuleIndex.freezeMap(cells, IndexedRule.COMPARATOR, TargetRuleIndex::deduplicateByOrder),
+                    List.copyOf(large)
+            );
         }
 
         List<IndexedRule<RegionGate>> at(double x, double z) {
-            if (!RegionCellBounds.cellCoordinateFits(x) || !RegionCellBounds.cellCoordinateFits(z)) return List.of();
-            return byCell.getOrDefault(RegionCellBounds.key(RegionCellBounds.cell(x), RegionCellBounds.cell(z)), List.of());
+            if (!RegionCellBounds.cellCoordinateFits(x) || !RegionCellBounds.cellCoordinateFits(z)) {
+                return List.of();
+            }
+            return byCell.getOrDefault(
+                    RegionCellBounds.key(RegionCellBounds.cell(x), RegionCellBounds.cell(z)),
+                    List.of()
+            );
         }
     }
-
-    private record CompiledLootRule(
-            int priority,
-            int order,
-            LootGate gate,
-            Set<NekoId> expandedItems,
-            boolean hasItemFilter
-    ) {
-    }
-
-    private static final Comparator<IndexedRule<?>> RULE_COMPARATOR = Comparator
-            .<IndexedRule<?>>comparingInt(IndexedRule::priority).reversed()
-            .thenComparingInt(IndexedRule::order);
 
     private static final Comparator<CompiledRecipeRule> RECIPE_RULE_COMPARATOR = Comparator
             .comparingInt(CompiledRecipeRule::priority).reversed()
             .thenComparingInt(CompiledRecipeRule::order);
 
-    private static final Comparator<CompiledLootRule> LOOT_RULE_COMPARATOR = Comparator
-            .comparingInt(CompiledLootRule::priority).reversed()
-            .thenComparingInt(CompiledLootRule::order);
-
     private static final Comparator<NekoId> NEKO_ID_COMPARATOR = Comparator.comparing(NekoId::toString);
 
-    // Snapshot compilation uses the comparators above even when there are no rules.
-    /** Empty gate snapshot where all actions are allowed and nothing is hidden. */
+    /// Empty gate snapshot where all actions are allowed and nothing is hidden.
     public static final CompiledStageGateSnapshot EMPTY = compile(
             List.of(),
             Set.of(),
@@ -221,16 +209,17 @@ public final class CompiledStageGateSnapshot {
     private final Map<NekoId, InlineRecipeStageRegistry.InlineEntry> inlineRecipes;
     private final StageRegistryAccess registries;
 
-    // O(1) item indices
-    private final Map<NekoId, List<IndexedRule<ItemGate>>> itemRulesById;
-    private final Map<String, List<IndexedRule<ItemGate>>> itemRulesByNamespace;
+    // Unified O(1) target indices
+    private final TargetRuleIndex<ItemGate> itemRules;
     private final Set<NekoId> viewerCandidateItems;
+    private final TargetRuleIndex<BlockGate> blockRules;
+    private final TargetRuleIndex<ContainerGate> containerRules;
+    private final TargetRuleIndex<DimensionGate> dimensionRules;
+    private final TargetRuleIndex<EntityGate> entityRules;
+    private final TargetRuleIndex<EffectGate> effectRules;
+    private final TargetRuleIndex<EnchantGate> enchantRules;
 
-    // O(1) block indices
-    private final Map<NekoId, List<IndexedRule<BlockGate>>> blockRulesById;
-    private final Map<String, List<IndexedRule<BlockGate>>> blockRulesByNamespace;
-
-    // O(1) recipe indices
+    // Recipe, spatial region, and loot indices
     private final Map<NekoId, List<CompiledRecipeRule>> recipeRulesById;
     private final Map<String, List<CompiledRecipeRule>> recipeRulesByNamespace;
     private final Map<NekoId, List<CompiledRecipeRule>> recipeRulesByType;
@@ -238,20 +227,11 @@ public final class CompiledStageGateSnapshot {
     private final Map<NekoId, IndexedRecipe> indexedRecipes;
     private final List<WireRecipeEntry> clientRecipeEntries;
 
-    // O(1) container, dimension, region, entity, effect, enchant, and loot indices
-    private final Map<NekoId, List<IndexedRule<ContainerGate>>> containerRulesByMenu;
-    private final Map<NekoId, List<IndexedRule<DimensionGate>>> dimensionRulesById;
     private final Map<NekoId, RegionBuckets> regionRulesByDimension;
-    private final Map<NekoId, List<IndexedRule<EntityGate>>> entityRulesById;
-    private final Map<String, List<IndexedRule<EntityGate>>> entityRulesByNamespace;
-    private final Map<NekoId, List<IndexedRule<EffectGate>>> effectRulesById;
-    private final Map<NekoId, List<IndexedRule<EnchantGate>>> enchantRulesById;
-    private final Map<NekoId, List<CompiledLootRule>> lootRulesByItem;
-    private final List<CompiledLootRule> wildcardItemLootRules;
+    private final Map<NekoId, List<IndexedRule<LootGate>>> lootRulesByItem;
+    private final List<IndexedRule<LootGate>> wildcardItemLootRules;
 
-    /**
-     * Compiles an immutable O(1) stage gate lookup snapshot.
-     */
+    /// Compiles an immutable O(1) stage gate lookup snapshot.
     public CompiledStageGateSnapshot(
             List<StageGateDeclaration> declarations,
             Set<NekoId> whitelistedContainers,
@@ -261,6 +241,7 @@ public final class CompiledStageGateSnapshot {
         this(declarations, whitelistedContainers, Map.of(), inlineRecipes, registries);
     }
 
+    /// Compiles an immutable O(1) stage gate lookup snapshot including whitelisted container slots.
     public CompiledStageGateSnapshot(
             List<StageGateDeclaration> declarations,
             Set<NekoId> whitelistedContainers,
@@ -276,84 +257,75 @@ public final class CompiledStageGateSnapshot {
             this.whitelistedContainerSlots = Map.of();
         } else {
             Map<NekoId, Set<Integer>> copied = new LinkedHashMap<>();
-            whitelistedContainerSlots.forEach((id, slots) -> copied.put(id,
-                    Collections.unmodifiableSet(new LinkedHashSet<>(slots))));
+            whitelistedContainerSlots.forEach((id, slots) -> copied.put(
+                    id, Collections.unmodifiableSet(new LinkedHashSet<>(slots))));
             this.whitelistedContainerSlots = Collections.unmodifiableMap(copied);
         }
         this.inlineRecipes = inlineRecipes == null || inlineRecipes.isEmpty()
                 ? Map.of()
                 : Collections.unmodifiableMap(new LinkedHashMap<>(inlineRecipes));
-        this.registries = registries == null ? StageRegistryAccess.PERMISSIVE : registries;
+        this.registries = Objects.requireNonNull(registries, "registries");
 
         Map<NekoId, StageGateDeclaration> byRuleId = new LinkedHashMap<>(this.rawDeclarations.size());
         List<IndexedRule<StageGateDeclaration>> allIndexed = new ArrayList<>(this.rawDeclarations.size());
 
-        Map<NekoId, List<IndexedRule<ItemGate>>> itemById = new HashMap<>();
-        Map<String, List<IndexedRule<ItemGate>>> itemByNs = new HashMap<>();
+        TargetRuleIndex.Builder<ItemGate> itemBuilder = TargetRuleIndex.builder();
         Set<NekoId> viewerItems = new LinkedHashSet<>();
-
-        Map<NekoId, List<IndexedRule<BlockGate>>> blockById = new HashMap<>();
-        Map<String, List<IndexedRule<BlockGate>>> blockByNs = new HashMap<>();
+        TargetRuleIndex.Builder<BlockGate> blockBuilder = TargetRuleIndex.builder();
+        TargetRuleIndex.Builder<ContainerGate> containerBuilder = TargetRuleIndex.builder();
+        TargetRuleIndex.Builder<DimensionGate> dimensionBuilder = TargetRuleIndex.builder();
+        TargetRuleIndex.Builder<EntityGate> entityBuilder = TargetRuleIndex.builder();
+        TargetRuleIndex.Builder<EffectGate> effectBuilder = TargetRuleIndex.builder();
+        TargetRuleIndex.Builder<EnchantGate> enchantBuilder = TargetRuleIndex.builder();
 
         Map<NekoId, List<CompiledRecipeRule>> recById = new HashMap<>();
         Map<String, List<CompiledRecipeRule>> recByNs = new HashMap<>();
         Map<NekoId, List<CompiledRecipeRule>> recByType = new HashMap<>();
         Map<NekoId, List<CompiledRecipeRule>> recByOut = new HashMap<>();
 
-        Map<NekoId, List<IndexedRule<ContainerGate>>> contByMenu = new HashMap<>();
-        Map<NekoId, List<IndexedRule<DimensionGate>>> dimById = new HashMap<>();
         Map<NekoId, List<IndexedRule<RegionGate>>> regByDim = new HashMap<>();
-        Map<NekoId, List<IndexedRule<EntityGate>>> entById = new HashMap<>();
-        Map<String, List<IndexedRule<EntityGate>>> entByNs = new HashMap<>();
-        Map<NekoId, List<IndexedRule<EffectGate>>> effById = new HashMap<>();
-        Map<NekoId, List<IndexedRule<EnchantGate>>> enchById = new HashMap<>();
-        Map<NekoId, List<CompiledLootRule>> lootByItem = new HashMap<>();
-        List<CompiledLootRule> wildcardLoot = new ArrayList<>();
+        Map<NekoId, List<IndexedRule<LootGate>>> lootByItem = new HashMap<>();
+        List<IndexedRule<LootGate>> wildcardLoot = new ArrayList<>();
 
         for (int order = 0; order < this.rawDeclarations.size(); order++) {
-            StageGateDeclaration decl = Objects.requireNonNull(this.rawDeclarations.get(order), "declaration");
+            StageGateDeclaration decl = this.rawDeclarations.get(order);
             byRuleId.put(decl.id(), decl);
             allIndexed.add(new IndexedRule<>(decl.priority(), order, decl));
 
             switch (decl) {
-                case ItemGate itemGate -> indexItemGate(itemGate, order, itemById, itemByNs, viewerItems);
-                case BlockGate blockGate -> indexBlockGate(blockGate, order, blockById, blockByNs);
+                case ItemGate itemGate -> {
+                    Set<NekoId> expanded = itemBuilder.addWithSelectors(
+                            itemGate, order, itemGate.items(), itemGate.tags(), itemGate.namespaces(),
+                            this.registries::expandItemTag, this.registries::itemsInNamespace);
+                    if (!itemGate.showInViewer()) {
+                        viewerItems.addAll(expanded);
+                    }
+                }
+                case BlockGate blockGate -> blockBuilder.addWithSelectors(
+                        blockGate, order, blockGate.blocks(), blockGate.tags(), blockGate.namespaces(),
+                        this.registries::expandBlockTag, this.registries::blocksInNamespace);
                 case RecipeGate recipeGate ->
                         indexRecipeGate(recipeGate, order, recById, recByNs, recByType, recByOut);
-                case ContainerGate containerGate -> {
-                    IndexedRule<ContainerGate> entry = new IndexedRule<>(containerGate.priority(), order, containerGate);
-                    for (NekoId menuId : containerGate.menus()) {
-                        addIndexed(contByMenu, menuId, entry);
-                    }
-                }
-                case DimensionGate dimensionGate -> {
-                    IndexedRule<DimensionGate> entry = new IndexedRule<>(dimensionGate.priority(), order, dimensionGate);
-                    for (NekoId dimId : dimensionGate.dimensions()) {
-                        addIndexed(dimById, dimId, entry);
-                    }
-                }
+                case ContainerGate containerGate ->
+                        containerBuilder.addExact(containerGate, order, containerGate.menus());
+                case DimensionGate dimensionGate ->
+                        dimensionBuilder.addExact(dimensionGate, order, dimensionGate.dimensions());
                 case RegionGate regionGate -> {
                     IndexedRule<RegionGate> entry = new IndexedRule<>(regionGate.priority(), order, regionGate);
                     Set<NekoId> seenDims = new LinkedHashSet<>();
                     for (RegionShape shape : regionGate.shapes()) {
                         if (seenDims.add(shape.dimension())) {
-                            addIndexed(regByDim, shape.dimension(), entry);
+                            TargetRuleIndex.addToList(regByDim, shape.dimension(), entry);
                         }
                     }
                 }
-                case EntityGate entityGate -> indexEntityGate(entityGate, order, entById, entByNs);
-                case EffectGate effectGate -> {
-                    IndexedRule<EffectGate> entry = new IndexedRule<>(effectGate.priority(), order, effectGate);
-                    for (NekoId effectId : effectGate.effects()) {
-                        addIndexed(effById, effectId, entry);
-                    }
-                }
-                case EnchantGate enchantGate -> {
-                    IndexedRule<EnchantGate> entry = new IndexedRule<>(enchantGate.priority(), order, enchantGate);
-                    for (NekoId enchantId : enchantGate.enchants()) {
-                        addIndexed(enchById, enchantId, entry);
-                    }
-                }
+                case EntityGate entityGate -> entityBuilder.addWithSelectors(
+                        entityGate, order, entityGate.entityTypes(), entityGate.tags(), entityGate.namespaces(),
+                        this.registries::expandEntityTypeTag, this.registries::entitiesInNamespace);
+                case EffectGate effectGate ->
+                        effectBuilder.addExact(effectGate, order, effectGate.effects());
+                case EnchantGate enchantGate ->
+                        enchantBuilder.addExact(enchantGate, order, enchantGate.enchants());
                 case LootGate lootGate -> indexLootGate(lootGate, order, lootByItem, wildcardLoot);
             }
         }
@@ -362,17 +334,11 @@ public final class CompiledStageGateSnapshot {
         int inlineOrder = this.rawDeclarations.size();
         for (InlineRecipeStageRegistry.InlineEntry inline : this.inlineRecipes.values()) {
             CompiledRecipeRule rule = new CompiledRecipeRule(
-                    0,
-                    inlineOrder++,
-                    inline.stage(),
-                    inline.scope(),
-                    false,
-                    null
-            );
-            recById.computeIfAbsent(inline.recipeId(), k -> new ArrayList<>()).add(rule);
+                    0, inlineOrder++, inline.stage(), inline.scope(), false, null);
+            TargetRuleIndex.addToList(recById, inline.recipeId(), rule);
         }
 
-        allIndexed.sort(RULE_COMPARATOR);
+        allIndexed.sort(IndexedRule.COMPARATOR);
         List<StageGateDeclaration> sortedDecls = new ArrayList<>(allIndexed.size());
         for (IndexedRule<StageGateDeclaration> entry : allIndexed) {
             sortedDecls.add(entry.rule());
@@ -381,17 +347,19 @@ public final class CompiledStageGateSnapshot {
         this.sortedDeclarations = Collections.unmodifiableList(sortedDecls);
         this.declarationsById = Collections.unmodifiableMap(byRuleId);
 
-        this.itemRulesById = freezeSelectors(itemById, itemByNs);
-        this.itemRulesByNamespace = freezeIndexedMap(itemByNs);
+        this.itemRules = itemBuilder.build();
         this.viewerCandidateItems = Collections.unmodifiableSet(viewerItems);
+        this.blockRules = blockBuilder.build();
+        this.containerRules = containerBuilder.build();
+        this.dimensionRules = dimensionBuilder.build();
+        this.entityRules = entityBuilder.build();
+        this.effectRules = effectBuilder.build();
+        this.enchantRules = enchantBuilder.build();
 
-        this.blockRulesById = freezeSelectors(blockById, blockByNs);
-        this.blockRulesByNamespace = freezeIndexedMap(blockByNs);
-
-        this.recipeRulesById = freezeRecipeMap(recById);
-        this.recipeRulesByNamespace = freezeRecipeMap(recByNs);
-        this.recipeRulesByType = freezeRecipeMap(recByType);
-        this.recipeRulesByOutputItem = freezeRecipeMap(recByOut);
+        this.recipeRulesById = TargetRuleIndex.freezeMap(recById, RECIPE_RULE_COMPARATOR, null);
+        this.recipeRulesByNamespace = TargetRuleIndex.freezeMap(recByNs, RECIPE_RULE_COMPARATOR, null);
+        this.recipeRulesByType = TargetRuleIndex.freezeMap(recByType, RECIPE_RULE_COMPARATOR, null);
+        this.recipeRulesByOutputItem = TargetRuleIndex.freezeMap(recByOut, RECIPE_RULE_COMPARATOR, null);
         this.indexedRecipes = indexRecipes();
         this.clientRecipeEntries = indexedRecipes.entrySet().stream()
                 .filter(entry -> !entry.getValue().tier().hiddenRules().isEmpty())
@@ -399,22 +367,17 @@ public final class CompiledStageGateSnapshot {
                 .map(entry -> new WireRecipeEntry(entry.getKey(), entry.getValue().tier().hiddenRules()))
                 .toList();
 
-        this.containerRulesByMenu = freezeIndexedMap(contByMenu);
-        this.dimensionRulesById = freezeIndexedMap(dimById);
         Map<NekoId, RegionBuckets> regionBuckets = new HashMap<>();
-        freezeIndexedMap(regByDim).forEach((dimension, rules) -> regionBuckets.put(dimension, RegionBuckets.compile(dimension, rules)));
+        TargetRuleIndex.freezeMap(regByDim, IndexedRule.COMPARATOR, TargetRuleIndex::deduplicateByOrder)
+                .forEach((dimension, rules) -> regionBuckets.put(dimension, RegionBuckets.compile(dimension, rules)));
         this.regionRulesByDimension = Map.copyOf(regionBuckets);
-        this.entityRulesById = freezeSelectors(entById, entByNs);
-        this.entityRulesByNamespace = freezeIndexedMap(entByNs);
-        this.effectRulesById = freezeIndexedMap(effById);
-        this.enchantRulesById = freezeIndexedMap(enchById);
 
-        wildcardLoot.sort(LOOT_RULE_COMPARATOR);
+        wildcardLoot.sort(IndexedRule.COMPARATOR);
         this.wildcardItemLootRules = List.copyOf(wildcardLoot);
-        this.lootRulesByItem = freezeLootMap(lootByItem);
+        this.lootRulesByItem = TargetRuleIndex.freezeMap(lootByItem, IndexedRule.COMPARATOR, null);
     }
 
-    /** Static factory building an immutable {@link CompiledStageGateSnapshot}. */
+    /// Static factory building an immutable `CompiledStageGateSnapshot`.
     public static CompiledStageGateSnapshot compile(
             List<StageGateDeclaration> declarations,
             Set<NekoId> whitelistedContainers,
@@ -424,25 +387,30 @@ public final class CompiledStageGateSnapshot {
         return new CompiledStageGateSnapshot(declarations, whitelistedContainers, inlineRecipes, registries);
     }
 
+    /// Static factory building an immutable `CompiledStageGateSnapshot` with container slot whitelists.
     public static CompiledStageGateSnapshot compile(
-            List<StageGateDeclaration> declarations, Set<NekoId> whitelistedContainers,
+            List<StageGateDeclaration> declarations,
+            Set<NekoId> whitelistedContainers,
             Map<NekoId, Set<Integer>> whitelistedContainerSlots,
-            Map<NekoId, InlineRecipeStageRegistry.InlineEntry> inlineRecipes, StageRegistryAccess registries) {
-        return new CompiledStageGateSnapshot(declarations, whitelistedContainers, whitelistedContainerSlots, inlineRecipes, registries);
+            Map<NekoId, InlineRecipeStageRegistry.InlineEntry> inlineRecipes,
+            StageRegistryAccess registries
+    ) {
+        return new CompiledStageGateSnapshot(
+                declarations, whitelistedContainers, whitelistedContainerSlots, inlineRecipes, registries);
     }
 
-    /**
-     * Returns a new immutable {@link CompiledStageGateSnapshot} preserving this snapshot's declarative
-     * rules, whitelisted containers, and registry access while merging updated inline recipe gates.
-     */
+    /// Returns a new immutable snapshot preserving declarative rules, whitelisted containers,
+    /// and registry access while merging updated inline recipe gates.
     public CompiledStageGateSnapshot withInlineRecipes(
             Map<NekoId, InlineRecipeStageRegistry.InlineEntry> updatedInlineRecipes
     ) {
         return withInlineRecipes(updatedInlineRecipes, this.registries);
     }
 
+    /// Returns a new immutable snapshot merging updated inline recipe gates with `registryAccess`.
     public CompiledStageGateSnapshot withInlineRecipes(
-            Map<NekoId, InlineRecipeStageRegistry.InlineEntry> updatedInlineRecipes, StageRegistryAccess registryAccess
+            Map<NekoId, InlineRecipeStageRegistry.InlineEntry> updatedInlineRecipes,
+            StageRegistryAccess registryAccess
     ) {
         return new CompiledStageGateSnapshot(
                 this.rawDeclarations,
@@ -457,57 +425,57 @@ public final class CompiledStageGateSnapshot {
         return inlineRecipes.equals(entries);
     }
 
+    /// Returns `true` when `slot` in container menu `menuId` is explicitly whitelisted.
     public boolean isContainerSlotWhitelisted(NekoId menuId, int slot) {
+        Objects.requireNonNull(menuId, "menuId");
         Set<Integer> slots = whitelistedContainerSlots.get(menuId);
         return slots != null && slots.contains(slot);
     }
 
-    /** Returns an unmodifiable set of whitelisted container menu IDs. */
+    /// Returns an unmodifiable set of whitelisted container menu IDs.
     public Set<NekoId> whitelistedContainers() {
         return whitelistedContainers;
     }
 
-    /** Returns an unmodifiable map of inline recipe stage entries merged into this snapshot. */
+    /// Returns an unmodifiable map of inline recipe stage entries merged into this snapshot.
     public Map<NekoId, InlineRecipeStageRegistry.InlineEntry> inlineRecipes() {
         return inlineRecipes;
     }
 
     // ---- Item queries ----
 
-    /** Checks whether right-click using {@code itemId} is allowed. */
+    /// Checks whether right-click using `itemId` is allowed.
     public boolean canUseItem(NekoId itemId, StageReadView playerStages, StageReadView serverStages) {
-        return evaluateItemAction(itemId, playerStages, serverStages, ItemGate::allowUse);
+        return itemRules.isAllowed(itemId, playerStages, serverStages, ItemGate::allowUse);
     }
 
-    /** Checks whether picking up {@code itemId} from the world is allowed. */
+    /// Checks whether picking up `itemId` from the world is allowed.
     public boolean canPickUpItem(NekoId itemId, StageReadView playerStages, StageReadView serverStages) {
-        return evaluateItemAction(itemId, playerStages, serverStages, ItemGate::allowPickup);
+        return itemRules.isAllowed(itemId, playerStages, serverStages, ItemGate::allowPickup);
     }
 
-    /** Checks whether dropping {@code itemId} is allowed. */
+    /// Checks whether dropping `itemId` is allowed.
     public boolean canDropItem(NekoId itemId, StageReadView playerStages, StageReadView serverStages) {
-        return evaluateItemAction(itemId, playerStages, serverStages, ItemGate::allowDrop);
+        return itemRules.isAllowed(itemId, playerStages, serverStages, ItemGate::allowDrop);
     }
 
-    /** Checks whether equipping {@code itemId} in armor or offhand slots is allowed. */
+    /// Checks whether equipping `itemId` in armor or offhand slots is allowed.
     public boolean canEquipItem(NekoId itemId, StageReadView playerStages, StageReadView serverStages) {
-        return evaluateItemAction(itemId, playerStages, serverStages, ItemGate::allowEquip);
+        return itemRules.isAllowed(itemId, playerStages, serverStages, ItemGate::allowEquip);
     }
 
-    /** Checks whether attacking with {@code itemId} is allowed. */
+    /// Checks whether attacking with `itemId` is allowed.
     public boolean canAttackWithItem(NekoId itemId, StageReadView playerStages, StageReadView serverStages) {
-        return evaluateItemAction(itemId, playerStages, serverStages, ItemGate::allowAttack);
+        return itemRules.isAllowed(itemId, playerStages, serverStages, ItemGate::allowAttack);
     }
 
-    /** Checks whether holding {@code itemId} in player inventory slots is allowed. */
+    /// Checks whether holding `itemId` in player inventory slots is allowed.
     public boolean canStoreInInventory(NekoId itemId, StageReadView playerStages, StageReadView serverStages) {
-        return evaluateItemAction(itemId, playerStages, serverStages, ItemGate::allowInventoryStorage);
+        return itemRules.isAllowed(itemId, playerStages, serverStages, ItemGate::allowInventoryStorage);
     }
 
-    /**
-     * Checks whether storing or transferring {@code itemId} inside {@code menuId} is allowed.
-     * Whitelisted container menu types always permit storage regardless of stage state.
-     */
+    /// Checks whether storing or transferring `itemId` inside `menuId` is allowed.
+    /// Whitelisted container menu types always permit storage regardless of stage state.
     public boolean canStoreInContainer(
             NekoId itemId,
             @Nullable NekoId menuId,
@@ -517,102 +485,89 @@ public final class CompiledStageGateSnapshot {
         if (menuId != null && whitelistedContainers.contains(menuId)) {
             return true;
         }
-        return evaluateItemAction(itemId, playerStages, serverStages, ItemGate::allowContainerStorage);
+        return itemRules.isAllowed(itemId, playerStages, serverStages, ItemGate::allowContainerStorage);
     }
 
-    /** Checks whether {@code itemId} should be hidden in client recipe viewers. */
+    /// Checks whether `itemId` should be hidden in client recipe viewers.
     public boolean isItemHiddenInViewer(NekoId itemId, StageReadView playerStages, StageReadView serverStages) {
-        return !evaluateItemAction(itemId, playerStages, serverStages, ItemGate::showInViewer);
+        return !itemRules.isAllowed(itemId, playerStages, serverStages, ItemGate::showInViewer);
     }
 
-    /**
-     * Returns the primary winning {@link ItemGate} currently locking {@code itemId}, or {@code null}
-     * if {@code itemId} is unlocked for the given stage views.
-     */
+    /// Returns the primary winning `ItemGate` currently locking `itemId`, or `null` if unlocked.
     public @Nullable ItemGate lockedItemRule(
             NekoId itemId,
             StageReadView playerStages,
             StageReadView serverStages
     ) {
-        if (itemId == null) {
-            return null;
-        }
-        List<IndexedRule<ItemGate>> rules = selectorRules(itemId, itemRulesById, itemRulesByNamespace);
-        if (isEmpty(rules)) {
-            return null;
-        }
-        var winner = firstLockedAtPriority(rules, rules.getFirst().priority(), playerStages, serverStages);
-        return winner == null ? null : winner.rule();
+        return itemRules.firstDenied(itemId, playerStages, serverStages, null);
     }
 
     // ---- Block queries ----
 
-    /** Checks whether breaking {@code blockId} (with optional {@code cropAge}) is allowed. */
+    /// Checks whether breaking `blockId` (with optional `cropAge`) is allowed.
     public boolean canBreakBlock(
             NekoId blockId,
             @Nullable Integer cropAge,
             StageReadView playerStages,
             StageReadView serverStages
     ) {
-        return evaluateBlockAction(blockId, cropAge, playerStages, serverStages, BlockGate::allowBreak);
+        return blockRules.isAllowed(
+                blockId, cropAge, CompiledStageGateSnapshot::blockAppliesToAge,
+                playerStages, serverStages, BlockGate::allowBreak);
     }
 
-    /** Checks whether breaking {@code blockId} (non-crop) is allowed. */
+    /// Checks whether breaking `blockId` (non-crop) is allowed.
     public boolean canBreakBlock(NekoId blockId, StageReadView playerStages, StageReadView serverStages) {
         return canBreakBlock(blockId, null, playerStages, serverStages);
     }
 
-    /** Checks whether placing {@code blockId} is allowed. */
+    /// Checks whether placing `blockId` is allowed.
     public boolean canPlaceBlock(NekoId blockId, StageReadView playerStages, StageReadView serverStages) {
-        return evaluateBlockAction(blockId, 0, playerStages, serverStages, BlockGate::allowPlace);
+        return blockRules.isAllowed(
+                blockId, 0, CompiledStageGateSnapshot::blockAppliesToAge,
+                playerStages, serverStages, BlockGate::allowPlace);
     }
 
-    /** Checks whether right-click interacting with {@code blockId} (with optional {@code cropAge}) is allowed. */
+    /// Checks whether right-click interacting with `blockId` (with optional `cropAge`) is allowed.
     public boolean canInteractBlock(
             NekoId blockId,
             @Nullable Integer cropAge,
             StageReadView playerStages,
             StageReadView serverStages
     ) {
-        return evaluateBlockAction(blockId, cropAge, playerStages, serverStages, BlockGate::allowInteract);
+        return blockRules.isAllowed(
+                blockId, cropAge, CompiledStageGateSnapshot::blockAppliesToAge,
+                playerStages, serverStages, BlockGate::allowInteract);
     }
 
-    /** Checks whether right-click interacting with {@code blockId} (non-crop) is allowed. */
+    /// Checks whether right-click interacting with `blockId` (non-crop) is allowed.
     public boolean canInteractBlock(NekoId blockId, StageReadView playerStages, StageReadView serverStages) {
         return canInteractBlock(blockId, null, playerStages, serverStages);
     }
 
-    /** Checks whether tool state modification (stripping, tilling, flattening) on {@code blockId} is allowed. */
+    /// Checks whether tool state modification (stripping, tilling, flattening) on `blockId` is allowed.
     public boolean canToolModifyBlock(NekoId blockId, StageReadView playerStages, StageReadView serverStages) {
-        return evaluateBlockAction(blockId, null, playerStages, serverStages, BlockGate::allowToolModify);
+        return blockRules.isAllowed(
+                blockId, null, CompiledStageGateSnapshot::blockAppliesToAge,
+                playerStages, serverStages, BlockGate::allowToolModify);
     }
 
-    /** Returns the winning locked {@link BlockGate} for {@code blockId} and {@code cropAge}, or {@code null}. */
+    /// Returns the winning locked `BlockGate` for `blockId` and `cropAge`, or `null`.
     public @Nullable BlockGate lockedBlockRule(
             NekoId blockId,
             @Nullable Integer cropAge,
             StageReadView playerStages,
             StageReadView serverStages
     ) {
-        if (blockId == null) {
-            return null;
-        }
-        List<IndexedRule<BlockGate>> rules = selectorRules(blockId, blockRulesById, blockRulesByNamespace);
-        if (isEmpty(rules)) {
-            return null;
-        }
-        Integer topPriority = maxBlockPriority(rules, null, cropAge);
-        if (topPriority == null) return null;
-        var winner = firstLockedBlockAtPriority(rules, topPriority, cropAge, playerStages, serverStages);
-        return winner == null ? null : winner.rule();
+        return blockRules.firstDenied(
+                blockId, cropAge, CompiledStageGateSnapshot::blockAppliesToAge,
+                playerStages, serverStages, null);
     }
 
     // ---- Recipe & viewer queries ----
 
-    /**
-     * Checks whether assembling or processing {@code recipeId} (with optional {@code recipeTypeId}
-     * and {@code outputItemId}) is allowed.
-     */
+    /// Checks whether assembling or processing `recipeId` (with optional `recipeTypeId` and
+    /// `outputItemId`) is allowed.
     public boolean canAssembleRecipe(
             NekoId recipeId,
             @Nullable NekoId recipeTypeId,
@@ -623,22 +578,31 @@ public final class CompiledStageGateSnapshot {
         return lockedRecipeRule(recipeId, recipeTypeId, outputItemId, playerStages, serverStages) == null;
     }
 
+    /// Returns the winning `RecipeLock` for `recipeId`, or `null` if unlocked.
     public @Nullable RecipeLock lockedRecipeRule(
-            @Nullable NekoId recipeId, @Nullable NekoId recipeTypeId, @Nullable NekoId outputItemId,
-            StageReadView playerStages, StageReadView serverStages) {
-        if (recipeId == null) return null;
+            NekoId recipeId,
+            @Nullable NekoId recipeTypeId,
+            @Nullable NekoId outputItemId,
+            StageReadView playerStages,
+            StageReadView serverStages
+    ) {
+        Objects.requireNonNull(recipeId, "recipeId");
         IndexedRecipe indexed = indexedRecipes.get(recipeId);
-        if (indexed != null && (recipeRulesByType.isEmpty() || recipeTypeId == null || recipeTypeId.equals(indexed.type()))
+        if (indexed != null
+                && (recipeRulesByType.isEmpty() || recipeTypeId == null || recipeTypeId.equals(indexed.type()))
                 && (recipeRulesByOutputItem.isEmpty() || outputItemId == null || outputItemId.equals(indexed.output()))) {
             return indexed.tier().lock(playerStages, serverStages);
         }
-        return lockDynamicRecipe(recipeId, recipeTypeId == null && indexed != null ? indexed.type() : recipeTypeId,
-                outputItemId == null && indexed != null ? indexed.output() : outputItemId, playerStages, serverStages);
+        return lockDynamicRecipe(
+                recipeId,
+                recipeTypeId == null && indexed != null ? indexed.type() : recipeTypeId,
+                outputItemId == null && indexed != null ? indexed.output() : outputItemId,
+                playerStages,
+                serverStages
+        );
     }
 
-    /**
-     * Returns all explicit recipe IDs currently hidden from recipe viewers for the given stage state.
-     */
+    /// Returns all explicit recipe IDs currently hidden from recipe viewers for the given stage state.
     public Set<NekoId> hiddenRecipeIds(StageReadView playerStages, StageReadView serverStages) {
         Set<NekoId> hidden = new LinkedHashSet<>();
         for (WireRecipeEntry entry : exportClientRecipeEntries()) {
@@ -649,9 +613,7 @@ public final class CompiledStageGateSnapshot {
         return hidden.isEmpty() ? Set.of() : Collections.unmodifiableSet(hidden);
     }
 
-    /**
-     * Returns all known item IDs currently hidden from recipe viewers for the given stage state.
-     */
+    /// Returns all known item IDs currently hidden from recipe viewers for the given stage state.
     public Set<NekoId> hiddenViewerItems(StageReadView playerStages, StageReadView serverStages) {
         if (viewerCandidateItems.isEmpty()) {
             return Set.of();
@@ -667,75 +629,43 @@ public final class CompiledStageGateSnapshot {
 
     // ---- Container & dimension queries ----
 
-    /** Checks whether opening container menu type {@code menuId} is allowed. */
+    /// Checks whether opening container menu type `menuId` is allowed.
     public boolean canOpenContainer(NekoId menuId, StageReadView playerStages, StageReadView serverStages) {
-        if (menuId == null) {
-            return true;
-        }
-        List<IndexedRule<ContainerGate>> rules = containerRulesByMenu.get(menuId);
-        if (isEmpty(rules)) {
-            return true;
-        }
-        int topPriority = rules.get(0).priority();
-        return firstLockedAtPriority(rules, topPriority, playerStages, serverStages) == null;
+        return containerRules.isAllowed(menuId, playerStages, serverStages, null);
     }
 
-    /** Returns the winning locked {@link ContainerGate} for {@code menuId}, or {@code null}. */
+    /// Returns the winning locked `ContainerGate` for `menuId`, or `null`.
     public @Nullable ContainerGate lockedContainerRule(
             NekoId menuId,
             StageReadView playerStages,
             StageReadView serverStages
     ) {
-        if (menuId == null) {
-            return null;
-        }
-        List<IndexedRule<ContainerGate>> rules = containerRulesByMenu.get(menuId);
-        if (isEmpty(rules)) {
-            return null;
-        }
-        IndexedRule<ContainerGate> locked = firstLockedAtPriority(
-                rules, rules.get(0).priority(), playerStages, serverStages);
-        return locked == null ? null : locked.rule();
+        return containerRules.firstDenied(menuId, playerStages, serverStages, null);
     }
 
-    /** Checks whether entering or remaining in {@code dimensionId} is allowed. */
+    /// Checks whether entering or remaining in `dimensionId` is allowed.
     public boolean canEnterDimension(NekoId dimensionId, StageReadView playerStages, StageReadView serverStages) {
-        if (dimensionId == null) {
-            return true;
-        }
-        List<IndexedRule<DimensionGate>> rules = dimensionRulesById.get(dimensionId);
-        if (isEmpty(rules)) {
-            return true;
-        }
-        int topPriority = rules.get(0).priority();
-        return firstLockedAtPriority(rules, topPriority, playerStages, serverStages) == null;
+        return dimensionRules.isAllowed(dimensionId, playerStages, serverStages, null);
     }
 
-    /** Returns the winning locked {@link DimensionGate} for {@code dimensionId}, or {@code null}. */
+    /// Returns the winning locked `DimensionGate` for `dimensionId`, or `null`.
     public @Nullable DimensionGate lockedDimensionRule(
             NekoId dimensionId,
             StageReadView playerStages,
             StageReadView serverStages
     ) {
-        if (dimensionId == null) {
-            return null;
-        }
-        List<IndexedRule<DimensionGate>> rules = dimensionRulesById.get(dimensionId);
-        if (isEmpty(rules)) {
-            return null;
-        }
-        IndexedRule<DimensionGate> locked = firstLockedAtPriority(
-                rules, rules.get(0).priority(), playerStages, serverStages);
-        return locked == null ? null : locked.rule();
+        return dimensionRules.firstDenied(dimensionId, playerStages, serverStages, null);
     }
 
     // ---- Region queries ----
 
+    /// Returns `true` when at least one region gate is indexed for `dimension`.
     public boolean hasRegionRules(NekoId dimension) {
-        return dimension != null && regionRulesByDimension.containsKey(dimension);
+        Objects.requireNonNull(dimension, "dimension");
+        return regionRulesByDimension.containsKey(dimension);
     }
 
-    /** Checks whether entering {@code (dim, x, y, z)} is allowed. */
+    /// Checks whether entering `(dim, x, y, z)` is allowed.
     public boolean canEnterRegion(
             NekoId dim,
             double x,
@@ -744,10 +674,10 @@ public final class CompiledStageGateSnapshot {
             StageReadView playerStages,
             StageReadView serverStages
     ) {
-        return evaluateRegionAction(dim, x, y, z, playerStages, serverStages, RegionGate::allowEnter);
+        return deniedRegionRule(dim, x, y, z, playerStages, serverStages, RegionGate::allowEnter) == null;
     }
 
-    /** Checks whether breaking blocks at {@code (dim, x, y, z)} is allowed. */
+    /// Checks whether breaking blocks at `(dim, x, y, z)` is allowed.
     public boolean canBreakInRegion(
             NekoId dim,
             double x,
@@ -756,10 +686,10 @@ public final class CompiledStageGateSnapshot {
             StageReadView playerStages,
             StageReadView serverStages
     ) {
-        return evaluateRegionAction(dim, x, y, z, playerStages, serverStages, RegionGate::allowBreak);
+        return deniedRegionRule(dim, x, y, z, playerStages, serverStages, RegionGate::allowBreak) == null;
     }
 
-    /** Checks whether placing blocks at {@code (dim, x, y, z)} is allowed. */
+    /// Checks whether placing blocks at `(dim, x, y, z)` is allowed.
     public boolean canPlaceInRegion(
             NekoId dim,
             double x,
@@ -768,10 +698,10 @@ public final class CompiledStageGateSnapshot {
             StageReadView playerStages,
             StageReadView serverStages
     ) {
-        return evaluateRegionAction(dim, x, y, z, playerStages, serverStages, RegionGate::allowPlace);
+        return deniedRegionRule(dim, x, y, z, playerStages, serverStages, RegionGate::allowPlace) == null;
     }
 
-    /** Checks whether interacting at {@code (dim, x, y, z)} is allowed. */
+    /// Checks whether interacting at `(dim, x, y, z)` is allowed.
     public boolean canInteractInRegion(
             NekoId dim,
             double x,
@@ -780,10 +710,10 @@ public final class CompiledStageGateSnapshot {
             StageReadView playerStages,
             StageReadView serverStages
     ) {
-        return evaluateRegionAction(dim, x, y, z, playerStages, serverStages, RegionGate::allowInteract);
+        return deniedRegionRule(dim, x, y, z, playerStages, serverStages, RegionGate::allowInteract) == null;
     }
 
-    /** Returns the winning locked {@link RegionGate} containing {@code (dim, x, y, z)}, or {@code null}. */
+    /// Returns the winning locked `RegionGate` containing `(dim, x, y, z)`, or `null`.
     public @Nullable RegionGate lockedRegionRule(
             NekoId dim,
             double x,
@@ -795,54 +725,92 @@ public final class CompiledStageGateSnapshot {
         return deniedRegionRule(dim, x, y, z, playerStages, serverStages, null);
     }
 
+    /// Returns the highest-priority denying `RegionGate` containing `(dim, x, y, z)`, or `null`.
+    public @Nullable RegionGate deniedRegionRule(
+            NekoId dim,
+            double x,
+            double y,
+            double z,
+            StageReadView playerStages,
+            StageReadView serverStages,
+            @Nullable Predicate<RegionGate> allowWhenLocked
+    ) {
+        Objects.requireNonNull(dim, "dim");
+        RegionBuckets buckets = regionRulesByDimension.get(dim);
+        if (buckets == null) {
+            return null;
+        }
+        List<IndexedRule<RegionGate>> local = buckets.at(x, z);
+        List<IndexedRule<RegionGate>> large = buckets.large();
+        int i = 0;
+        int j = 0;
+        boolean hasTier = false;
+        int tier = 0;
+        while (i < local.size() || j < large.size()) {
+            IndexedRule<RegionGate> entry = j >= large.size()
+                    || (i < local.size() && IndexedRule.COMPARATOR.compare(local.get(i), large.get(j)) <= 0)
+                    ? local.get(i++)
+                    : large.get(j++);
+            if (hasTier && entry.priority() < tier) {
+                break;
+            }
+            RegionGate rule = entry.rule();
+            if (!regionContains(rule, dim, x, y, z)) {
+                continue;
+            }
+            if (!hasTier) {
+                hasTier = true;
+                tier = entry.priority();
+            }
+            if ((allowWhenLocked == null || !allowWhenLocked.test(rule))
+                    && !isUnlocked(rule.stage(), rule.scope(), playerStages, serverStages)) {
+                return rule;
+            }
+        }
+        return null;
+    }
+
     // ---- Entity, effect, enchant, and loot queries ----
 
-    /** Checks whether attacking an entity of type {@code entityTypeId} is allowed. */
+    /// Checks whether attacking an entity of type `entityTypeId` is allowed.
     public boolean canAttackEntity(NekoId entityTypeId, StageReadView playerStages, StageReadView serverStages) {
-        return evaluateEntityAction(entityTypeId, playerStages, serverStages, EntityGate::allowAttack);
+        return entityRules.isAllowed(entityTypeId, playerStages, serverStages, EntityGate::allowAttack);
     }
 
-    /** Checks whether right-click interacting with an entity of type {@code entityTypeId} is allowed. */
+    /// Checks whether right-click interacting with an entity of type `entityTypeId` is allowed.
     public boolean canInteractEntity(NekoId entityTypeId, StageReadView playerStages, StageReadView serverStages) {
-        return evaluateEntityAction(entityTypeId, playerStages, serverStages, EntityGate::allowInteract);
+        return entityRules.isAllowed(entityTypeId, playerStages, serverStages, EntityGate::allowInteract);
     }
 
-    /** Checks whether mounting/riding an entity of type {@code entityTypeId} is allowed. */
+    /// Checks whether mounting/riding an entity of type `entityTypeId` is allowed.
     public boolean canMountEntity(NekoId entityTypeId, StageReadView playerStages, StageReadView serverStages) {
-        return evaluateEntityAction(entityTypeId, playerStages, serverStages, EntityGate::allowMount);
+        return entityRules.isAllowed(entityTypeId, playerStages, serverStages, EntityGate::allowMount);
     }
 
-    /** Returns the winning locked {@link EntityGate} for {@code entityTypeId}, or {@code null}. */
+    /// Returns the winning locked `EntityGate` for `entityTypeId`, or `null`.
     public @Nullable EntityGate lockedEntityRule(
             NekoId entityTypeId,
             StageReadView playerStages,
             StageReadView serverStages
     ) {
-        if (entityTypeId == null) {
-            return null;
-        }
-        List<IndexedRule<EntityGate>> rules = selectorRules(entityTypeId, entityRulesById, entityRulesByNamespace);
-        if (isEmpty(rules)) {
-            return null;
-        }
-        var winner = firstLockedAtPriority(rules, rules.getFirst().priority(), playerStages, serverStages);
-        return winner == null ? null : winner.rule();
+        return entityRules.firstDenied(entityTypeId, playerStages, serverStages, null);
     }
 
-    /** Checks whether applying or retaining mob effect {@code effectId} is allowed. */
+    /// Checks whether applying or retaining mob effect `effectId` is allowed.
     public boolean canApplyEffect(NekoId effectId, StageReadView playerStages, StageReadView serverStages) {
-        return lockedEffectRule(effectId, playerStages, serverStages) == null;
+        return effectRules.isAllowed(effectId, playerStages, serverStages, null);
     }
 
-    public @Nullable EffectGate lockedEffectRule(NekoId effectId, StageReadView playerStages, StageReadView serverStages) {
-        if (effectId == null) return null;
-        List<IndexedRule<EffectGate>> rules = effectRulesById.get(effectId);
-        if (isEmpty(rules)) return null;
-        var winner = firstLockedAtPriority(rules, rules.getFirst().priority(), playerStages, serverStages);
-        return winner == null ? null : winner.rule();
+    /// Returns the winning locked `EffectGate` for `effectId`, or `null`.
+    public @Nullable EffectGate lockedEffectRule(
+            NekoId effectId,
+            StageReadView playerStages,
+            StageReadView serverStages
+    ) {
+        return effectRules.firstDenied(effectId, playerStages, serverStages, null);
     }
 
-    /** Checks whether using or applying enchantment {@code enchantId} at {@code level} is allowed. */
+    /// Checks whether using or applying enchantment `enchantId` at `level` is allowed.
     public boolean canUseEnchantment(
             NekoId enchantId,
             int level,
@@ -852,36 +820,24 @@ public final class CompiledStageGateSnapshot {
         return lockedEnchantmentRule(enchantId, level, playerStages, serverStages) == null;
     }
 
+    /// Returns the winning locked `EnchantGate` for `enchantId` at `level`, or `null`.
     public @Nullable EnchantGate lockedEnchantmentRule(
-            NekoId enchantId, int level, StageReadView playerStages, StageReadView serverStages) {
-        if (enchantId == null || level <= 0) {
+            NekoId enchantId,
+            int level,
+            StageReadView playerStages,
+            StageReadView serverStages
+    ) {
+        Objects.requireNonNull(enchantId, "enchantId");
+        if (level <= 0) {
             return null;
         }
-        List<IndexedRule<EnchantGate>> rules = enchantRulesById.get(enchantId);
-        if (isEmpty(rules)) {
-            return null;
-        }
-        Integer topPriority = null;
-        for (IndexedRule<EnchantGate> entry : rules) {
-            if (topPriority != null && entry.priority() < topPriority) {
-                break;
-            }
-            if (level >= entry.rule().minLevel()) {
-                if (topPriority == null) {
-                    topPriority = entry.priority();
-                }
-                if (!isUnlocked(entry.rule().stage(), entry.rule().scope(), playerStages, serverStages)) {
-                    return entry.rule();
-                }
-            }
-        }
-        return null;
+        return enchantRules.firstDeniedInt(
+                enchantId, level, CompiledStageGateSnapshot::enchantAppliesToLevel,
+                playerStages, serverStages, null);
     }
 
-    /**
-     * Evaluates whether dropped loot item {@code itemId} (originating from optional {@code lootTableId}
-     * and {@code sourceEntityTypeId}) is allowed, removed, or replaced.
-     */
+    /// Evaluates whether dropped loot item `itemId` (originating from optional `lootTableId` and
+    /// `sourceEntityTypeId`) is allowed, removed, or replaced.
     public LootDecision filterLootItem(
             NekoId itemId,
             @Nullable NekoId lootTableId,
@@ -893,22 +849,31 @@ public final class CompiledStageGateSnapshot {
         return locked == null ? LootDecision.ALLOW : LootDecision.deny(locked.replacementItem());
     }
 
+    /// Returns the winning locked `LootGate` for `itemId` and origin context, or `null`.
     public @Nullable LootGate lockedLootRule(
-            NekoId itemId, @Nullable NekoId lootTableId, @Nullable NekoId sourceEntityTypeId,
-            StageReadView playerStages, StageReadView serverStages) {
-        if (itemId == null) return null;
-        List<CompiledLootRule> byItem = lootRulesByItem.get(itemId);
-        if (isEmpty(byItem) && wildcardItemLootRules.isEmpty()) return null;
+            NekoId itemId,
+            @Nullable NekoId lootTableId,
+            @Nullable NekoId sourceEntityTypeId,
+            StageReadView playerStages,
+            StageReadView serverStages
+    ) {
+        Objects.requireNonNull(itemId, "itemId");
+        List<IndexedRule<LootGate>> byItem = lootRulesByItem.get(itemId);
+        if (isEmpty(byItem) && wildcardItemLootRules.isEmpty()) {
+            return null;
+        }
 
         Integer topPriority = maxLootPriority(byItem, wildcardItemLootRules, lootTableId, sourceEntityTypeId);
-        if (topPriority == null) return null;
+        if (topPriority == null) {
+            return null;
+        }
 
-        CompiledLootRule itemLocked = firstLockedLootAtPriority(
+        IndexedRule<LootGate> itemLocked = firstLockedLootAtPriority(
                 byItem, topPriority, lootTableId, sourceEntityTypeId, playerStages, serverStages);
-        CompiledLootRule wildcardLocked = firstLockedLootAtPriority(
+        IndexedRule<LootGate> wildcardLocked = firstLockedLootAtPriority(
                 wildcardItemLootRules, topPriority, lootTableId, sourceEntityTypeId, playerStages, serverStages);
 
-        CompiledLootRule winner;
+        IndexedRule<LootGate> winner;
         if (itemLocked == null) {
             winner = wildcardLocked;
         } else if (wildcardLocked == null) {
@@ -917,56 +882,37 @@ public final class CompiledStageGateSnapshot {
             winner = itemLocked.order() <= wildcardLocked.order() ? itemLocked : wildcardLocked;
         }
 
-        return winner == null ? null : winner.gate();
+        return winner == null ? null : winner.rule();
     }
 
     // ---- Inspection helpers (/nekojs stages hand & /nekojs stages inspect) ----
 
-    /**
-     * Returns all {@link ItemGate} rules matching {@code itemId}, sorted by {@code priority}
-     * descending then declaration order ascending.
-     */
+    /// Returns all `ItemGate` rules matching `itemId`, sorted by `priority` descending then
+    /// declaration order ascending.
     public List<ItemGate> matchingItemRules(NekoId itemId) {
-        if (itemId == null) {
-            return List.of();
-        }
-        List<IndexedRule<ItemGate>> merged = selectorRules(itemId, itemRulesById, itemRulesByNamespace);
-        if (isEmpty(merged)) {
-            return List.of();
-        }
-        List<ItemGate> out = new ArrayList<>(merged.size());
-        for (IndexedRule<ItemGate> entry : merged) {
-            out.add(entry.rule());
-        }
-        return Collections.unmodifiableList(out);
+        return itemRules.matchingRules(itemId);
     }
 
-    /** Returns all compiled declarations sorted by {@code priority} descending, then declaration order. */
+    /// Returns all compiled declarations sorted by `priority` descending, then declaration order.
     public List<StageGateDeclaration> allDeclarations() {
         return sortedDeclarations;
     }
 
-    /** Finds a declaration by its unique rule {@code id}, or {@code null} if absent. */
+    /// Finds a declaration by its unique rule `id`, or `null` if absent.
     public @Nullable StageGateDeclaration findDeclaration(NekoId ruleId) {
-        if (ruleId == null) {
-            return null;
-        }
+        Objects.requireNonNull(ruleId, "ruleId");
         return declarationsById.get(ruleId);
     }
 
-    /**
-     * Returns the distinct stage names required by the winning-priority item and output-recipe rules
-     * matching {@code itemId}, preserving deterministic priority and declaration order.
-     */
+    /// Returns the distinct stage names required by the winning-priority item and output-recipe
+    /// rules matching `itemId`, preserving deterministic priority and declaration order.
     public List<String> requiredStagesForItem(NekoId itemId) {
-        if (itemId == null) {
-            return List.of();
-        }
+        Objects.requireNonNull(itemId, "itemId");
         Set<String> stages = new LinkedHashSet<>();
 
-        List<IndexedRule<ItemGate>> mergedItems = selectorRules(itemId, itemRulesById, itemRulesByNamespace);
+        List<IndexedRule<ItemGate>> mergedItems = itemRules.rulesFor(itemId);
         if (!isEmpty(mergedItems)) {
-            int topItemPriority = mergedItems.get(0).priority();
+            int topItemPriority = mergedItems.getFirst().priority();
             for (IndexedRule<ItemGate> entry : mergedItems) {
                 if (entry.priority() < topItemPriority) {
                     break;
@@ -977,7 +923,7 @@ public final class CompiledStageGateSnapshot {
 
         List<CompiledRecipeRule> outputRules = recipeRulesByOutputItem.get(itemId);
         if (!isEmpty(outputRules)) {
-            int topRecipePriority = outputRules.get(0).priority();
+            int topRecipePriority = outputRules.getFirst().priority();
             for (CompiledRecipeRule rule : outputRules) {
                 if (rule.priority() < topRecipePriority) {
                     break;
@@ -993,7 +939,7 @@ public final class CompiledStageGateSnapshot {
 
     List<WireItemEntry> exportClientItemEntries() {
         Set<NekoId> allItems = new TreeSet<>(NEKO_ID_COMPARATOR);
-        allItems.addAll(itemRulesById.keySet());
+        allItems.addAll(itemRules.exactIds());
         allItems.addAll(recipeRulesByOutputItem.keySet());
         if (allItems.isEmpty()) {
             return List.of();
@@ -1004,7 +950,7 @@ public final class CompiledStageGateSnapshot {
             List<ItemGate> matching = matchingItemRules(itemId);
             List<WireItemRule> winningRules = new ArrayList<>();
             if (!matching.isEmpty()) {
-                int topPriority = matching.get(0).priority();
+                int topPriority = matching.getFirst().priority();
                 for (ItemGate gate : matching) {
                     if (gate.priority() < topPriority) {
                         break;
@@ -1031,10 +977,15 @@ public final class CompiledStageGateSnapshot {
         return clientRecipeEntries;
     }
 
+    // ---- Internal indexing helpers ----
+
     private Map<NekoId, IndexedRecipe> indexRecipes() {
-        boolean broadSelectors = !recipeRulesByNamespace.isEmpty() || !recipeRulesByType.isEmpty()
+        boolean broadSelectors = !recipeRulesByNamespace.isEmpty()
+                || !recipeRulesByType.isEmpty()
                 || !recipeRulesByOutputItem.isEmpty();
-        if (!broadSelectors && recipeRulesById.isEmpty()) return Map.of();
+        if (!broadSelectors && recipeRulesById.isEmpty()) {
+            return Map.of();
+        }
         Map<NekoId, IndexedRecipe> recipes = new HashMap<>();
         for (RecipeDescriptor descriptor : registries.recipeDescriptors()) {
             NekoId id = descriptor.recipeId();
@@ -1050,64 +1001,6 @@ public final class CompiledStageGateSnapshot {
         return Collections.unmodifiableMap(recipes);
     }
 
-    // ---- Internal indexing helpers ----
-
-    private void indexItemGate(
-            ItemGate gate,
-            int order,
-            Map<NekoId, List<IndexedRule<ItemGate>>> itemById,
-            Map<String, List<IndexedRule<ItemGate>>> itemByNs,
-            Set<NekoId> viewerItems
-    ) {
-        IndexedRule<ItemGate> entry = new IndexedRule<>(gate.priority(), order, gate);
-        Set<NekoId> expandedIds = new LinkedHashSet<>(gate.items());
-        for (NekoId tagId : gate.tags()) {
-            Set<NekoId> tagMembers = registries.expandItemTag(tagId);
-            if (tagMembers != null) {
-                expandedIds.addAll(tagMembers);
-            }
-        }
-        for (String ns : gate.namespaces()) {
-            addIndexed(itemByNs, ns, entry);
-            Set<NekoId> nsMembers = registries.itemsInNamespace(ns);
-            if (nsMembers != null) {
-                expandedIds.addAll(nsMembers);
-            }
-        }
-        for (NekoId id : expandedIds) {
-            addIndexed(itemById, id, entry);
-            if (!gate.showInViewer()) {
-                viewerItems.add(id);
-            }
-        }
-    }
-
-    private void indexBlockGate(
-            BlockGate gate,
-            int order,
-            Map<NekoId, List<IndexedRule<BlockGate>>> blockById,
-            Map<String, List<IndexedRule<BlockGate>>> blockByNs
-    ) {
-        IndexedRule<BlockGate> entry = new IndexedRule<>(gate.priority(), order, gate);
-        Set<NekoId> expandedIds = new LinkedHashSet<>(gate.blocks());
-        for (NekoId tagId : gate.tags()) {
-            Set<NekoId> tagMembers = registries.expandBlockTag(tagId);
-            if (tagMembers != null) {
-                expandedIds.addAll(tagMembers);
-            }
-        }
-        for (String ns : gate.namespaces()) {
-            addIndexed(blockByNs, ns, entry);
-            Set<NekoId> nsMembers = registries.blocksInNamespace(ns);
-            if (nsMembers != null) {
-                expandedIds.addAll(nsMembers);
-            }
-        }
-        for (NekoId id : expandedIds) {
-            addIndexed(blockById, id, entry);
-        }
-    }
-
     private void indexRecipeGate(
             RecipeGate gate,
             int order,
@@ -1117,166 +1010,48 @@ public final class CompiledStageGateSnapshot {
             Map<NekoId, List<CompiledRecipeRule>> recByOut
     ) {
         CompiledRecipeRule rule = new CompiledRecipeRule(
-                gate.priority(),
-                order,
-                gate.stage(),
-                gate.scope(),
-                gate.showInViewer(),
-                gate
-        );
+                gate.priority(), order, gate.stage(), gate.scope(), gate.showInViewer(), gate);
         for (NekoId recipeId : gate.recipeIds()) {
-            recById.computeIfAbsent(recipeId, k -> new ArrayList<>()).add(rule);
+            TargetRuleIndex.addToList(recById, recipeId, rule);
         }
         for (String ns : gate.namespaces()) {
-            recByNs.computeIfAbsent(ns, k -> new ArrayList<>()).add(rule);
+            TargetRuleIndex.addToList(recByNs, ns, rule);
         }
         for (NekoId typeId : gate.recipeTypes()) {
-            recByType.computeIfAbsent(typeId, k -> new ArrayList<>()).add(rule);
+            TargetRuleIndex.addToList(recByType, typeId, rule);
         }
         Set<NekoId> expandedOutputs = new LinkedHashSet<>(gate.outputItems());
         for (NekoId tagId : gate.outputTags()) {
-            Set<NekoId> tagMembers = registries.expandItemTag(tagId);
-            if (tagMembers != null) {
-                expandedOutputs.addAll(tagMembers);
-            }
+            expandedOutputs.addAll(registries.expandItemTag(tagId));
         }
         for (NekoId outId : expandedOutputs) {
-            recByOut.computeIfAbsent(outId, k -> new ArrayList<>()).add(rule);
-        }
-    }
-
-    private void indexEntityGate(
-            EntityGate gate,
-            int order,
-            Map<NekoId, List<IndexedRule<EntityGate>>> entById,
-            Map<String, List<IndexedRule<EntityGate>>> entByNs
-    ) {
-        IndexedRule<EntityGate> entry = new IndexedRule<>(gate.priority(), order, gate);
-        Set<NekoId> expandedIds = new LinkedHashSet<>(gate.entityTypes());
-        for (NekoId tagId : gate.tags()) {
-            Set<NekoId> tagMembers = registries.expandEntityTypeTag(tagId);
-            if (tagMembers != null) {
-                expandedIds.addAll(tagMembers);
-            }
-        }
-        for (String ns : gate.namespaces()) {
-            addIndexed(entByNs, ns, entry);
-            Set<NekoId> nsMembers = registries.entitiesInNamespace(ns);
-            if (nsMembers != null) {
-                expandedIds.addAll(nsMembers);
-            }
-        }
-        for (NekoId id : expandedIds) {
-            addIndexed(entById, id, entry);
+            TargetRuleIndex.addToList(recByOut, outId, rule);
         }
     }
 
     private void indexLootGate(
             LootGate gate,
             int order,
-            Map<NekoId, List<CompiledLootRule>> lootByItem,
-            List<CompiledLootRule> wildcardLoot
+            Map<NekoId, List<IndexedRule<LootGate>>> lootByItem,
+            List<IndexedRule<LootGate>> wildcardLoot
     ) {
+        IndexedRule<LootGate> entry = new IndexedRule<>(gate.priority(), order, gate);
+        if (gate.items().isEmpty() && gate.tags().isEmpty()) {
+            wildcardLoot.add(entry);
+            return;
+        }
         Set<NekoId> expandedItems = new LinkedHashSet<>(gate.items());
         for (NekoId tagId : gate.tags()) {
-            Set<NekoId> tagMembers = registries.expandItemTag(tagId);
-            if (tagMembers != null) {
-                expandedItems.addAll(tagMembers);
-            }
+            expandedItems.addAll(registries.expandItemTag(tagId));
         }
-        boolean hasItemFilter = !gate.items().isEmpty() || !gate.tags().isEmpty();
-        CompiledLootRule compiled = new CompiledLootRule(
-                gate.priority(),
-                order,
-                gate,
-                expandedItems.isEmpty() ? Set.of() : Collections.unmodifiableSet(expandedItems),
-                hasItemFilter
-        );
-        if (!hasItemFilter) {
-            wildcardLoot.add(compiled);
-        } else {
-            for (NekoId itemId : expandedItems) {
-                lootByItem.computeIfAbsent(itemId, k -> new ArrayList<>()).add(compiled);
-            }
+        for (NekoId itemId : expandedItems) {
+            TargetRuleIndex.addToList(lootByItem, itemId, entry);
         }
-    }
-
-    private static <K, T> void addIndexed(Map<K, List<IndexedRule<T>>> map, K key, IndexedRule<T> entry) {
-        map.computeIfAbsent(key, k -> new ArrayList<>()).add(entry);
-    }
-
-    private static <K, T> Map<K, List<IndexedRule<T>>> freezeIndexedMap(Map<K, List<IndexedRule<T>>> raw) {
-        if (raw.isEmpty()) {
-            return Map.of();
-        }
-        Map<K, List<IndexedRule<T>>> out = new HashMap<>(raw.size());
-        for (Map.Entry<K, List<IndexedRule<T>>> e : raw.entrySet()) {
-            List<IndexedRule<T>> list = e.getValue();
-            list.sort(RULE_COMPARATOR);
-            out.put(e.getKey(), List.copyOf(deduplicateByOrder(list)));
-        }
-        return Collections.unmodifiableMap(out);
-    }
-
-    private static <T> Map<NekoId, List<IndexedRule<T>>> freezeSelectors(
-            Map<NekoId, List<IndexedRule<T>>> byId, Map<String, List<IndexedRule<T>>> byNamespace) {
-        byId.forEach((id, rules) -> {
-            List<IndexedRule<T>> namespaceRules = byNamespace.get(id.namespace());
-            if (namespaceRules != null) rules.addAll(namespaceRules);
-        });
-        return freezeIndexedMap(byId);
-    }
-
-    private static <T> @Nullable List<IndexedRule<T>> selectorRules(
-            NekoId id, Map<NekoId, List<IndexedRule<T>>> byId, Map<String, List<IndexedRule<T>>> byNamespace) {
-        List<IndexedRule<T>> rules = byId.get(id);
-        return rules == null ? byNamespace.get(id.namespace()) : rules;
-    }
-
-    private static <K> Map<K, List<CompiledRecipeRule>> freezeRecipeMap(Map<K, List<CompiledRecipeRule>> raw) {
-        if (raw.isEmpty()) {
-            return Map.of();
-        }
-        Map<K, List<CompiledRecipeRule>> out = new HashMap<>(raw.size());
-        for (Map.Entry<K, List<CompiledRecipeRule>> e : raw.entrySet()) {
-            List<CompiledRecipeRule> list = e.getValue();
-            list.sort(RECIPE_RULE_COMPARATOR);
-            out.put(e.getKey(), List.copyOf(list));
-        }
-        return Collections.unmodifiableMap(out);
-    }
-
-    private static <K> Map<K, List<CompiledLootRule>> freezeLootMap(Map<K, List<CompiledLootRule>> raw) {
-        if (raw.isEmpty()) {
-            return Map.of();
-        }
-        Map<K, List<CompiledLootRule>> out = new HashMap<>(raw.size());
-        for (Map.Entry<K, List<CompiledLootRule>> e : raw.entrySet()) {
-            List<CompiledLootRule> list = e.getValue();
-            list.sort(LOOT_RULE_COMPARATOR);
-            out.put(e.getKey(), List.copyOf(list));
-        }
-        return Collections.unmodifiableMap(out);
-    }
-
-    private static <T> List<IndexedRule<T>> deduplicateByOrder(List<IndexedRule<T>> sorted) {
-        if (sorted.size() <= 1) {
-            return sorted;
-        }
-        List<IndexedRule<T>> dedup = new ArrayList<>(sorted.size());
-        int prevOrder = -1;
-        for (IndexedRule<T> item : sorted) {
-            if (item.order() != prevOrder) {
-                dedup.add(item);
-                prevOrder = item.order();
-            }
-        }
-        return dedup;
     }
 
     // ---- Internal O(1) evaluation helpers ----
 
-    private static boolean isUnlocked(
+    static boolean isUnlocked(
             String stage,
             StageScope scope,
             @Nullable StageReadView playerStages,
@@ -1285,100 +1060,6 @@ public final class CompiledStageGateSnapshot {
         boolean playerHas = playerStages != null && playerStages.has(stage);
         boolean serverHas = serverStages != null && serverStages.has(stage);
         return scope.evaluate(playerHas, serverHas);
-    }
-
-    private boolean evaluateItemAction(
-            NekoId itemId,
-            StageReadView playerStages,
-            StageReadView serverStages,
-            Predicate<ItemGate> allowWhenLocked
-    ) {
-        if (itemId == null) {
-            return true;
-        }
-        List<IndexedRule<ItemGate>> rules = selectorRules(itemId, itemRulesById, itemRulesByNamespace);
-        if (isEmpty(rules)) {
-            return true;
-        }
-        return checkTierAllowed(rules, rules.getFirst().priority(), playerStages, serverStages, allowWhenLocked);
-    }
-
-    private boolean evaluateBlockAction(
-            NekoId blockId,
-            @Nullable Integer cropAge,
-            StageReadView playerStages,
-            StageReadView serverStages,
-            Predicate<BlockGate> allowWhenLocked
-    ) {
-        if (blockId == null) {
-            return true;
-        }
-        List<IndexedRule<BlockGate>> rules = selectorRules(blockId, blockRulesById, blockRulesByNamespace);
-        if (isEmpty(rules)) {
-            return true;
-        }
-        Integer topPriority = maxBlockPriority(rules, null, cropAge);
-        return topPriority == null || checkBlockTierAllowed(rules, topPriority, cropAge, playerStages, serverStages, allowWhenLocked);
-    }
-
-    private boolean evaluateEntityAction(
-            NekoId entityTypeId,
-            StageReadView playerStages,
-            StageReadView serverStages,
-            Predicate<EntityGate> allowWhenLocked
-    ) {
-        if (entityTypeId == null) {
-            return true;
-        }
-        List<IndexedRule<EntityGate>> rules = selectorRules(entityTypeId, entityRulesById, entityRulesByNamespace);
-        if (isEmpty(rules)) {
-            return true;
-        }
-        return checkTierAllowed(rules, rules.getFirst().priority(), playerStages, serverStages, allowWhenLocked);
-    }
-
-    private boolean evaluateRegionAction(
-            NekoId dim,
-            double x,
-            double y,
-            double z,
-            StageReadView playerStages,
-            StageReadView serverStages,
-            Predicate<RegionGate> allowWhenLocked
-    ) {
-        return deniedRegionRule(dim, x, y, z, playerStages, serverStages, allowWhenLocked) == null;
-    }
-
-    public @Nullable RegionGate deniedRegionRule(@Nullable NekoId dim, double x, double y, double z,
-            StageReadView playerStages, StageReadView serverStages, @Nullable Predicate<RegionGate> allowWhenLocked) {
-        if (dim == null) return null;
-        RegionBuckets buckets = regionRulesByDimension.get(dim);
-        if (buckets == null) return null;
-        var local = buckets.at(x, z);
-        var large = buckets.large();
-        int i = 0;
-        int j = 0;
-        Integer tier = null;
-        while (i < local.size() || j < large.size()) {
-            var entry = j >= large.size() || (i < local.size() && RULE_COMPARATOR.compare(local.get(i), large.get(j)) <= 0)
-                    ? local.get(i++) : large.get(j++);
-            if (tier != null && entry.priority() < tier) break;
-            var rule = entry.rule();
-            if (!regionContains(rule, dim, x, y, z)) continue;
-            tier = entry.priority();
-            if ((allowWhenLocked == null || !allowWhenLocked.test(rule))
-                    && !isUnlocked(rule.stage(), rule.scope(), playerStages, serverStages)) return rule;
-        }
-        return null;
-    }
-
-    private static boolean regionContains(RegionGate gate, NekoId dim, double x, double y, double z) {
-        for (RegionShape shape : gate.shapes()) {
-            if (shape.contains(dim, x, y, z)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static boolean blockAppliesToAge(BlockGate gate, @Nullable Integer cropAge) {
@@ -1392,135 +1073,112 @@ public final class CompiledStageGateSnapshot {
         return cropAge >= minAge;
     }
 
-    private static @Nullable Integer maxBlockPriority(
-            @Nullable List<IndexedRule<BlockGate>> a,
-            @Nullable List<IndexedRule<BlockGate>> b,
-            @Nullable Integer cropAge
-    ) {
-        Integer pA = firstApplicableBlockPriority(a, cropAge);
-        Integer pB = firstApplicableBlockPriority(b, cropAge);
-        if (pA == null) return pB;
-        if (pB == null) return pA;
-        return Math.max(pA, pB);
+    private static boolean enchantAppliesToLevel(EnchantGate gate, int level) {
+        return level >= gate.minLevel();
     }
 
-    private static @Nullable Integer firstApplicableBlockPriority(
-            @Nullable List<IndexedRule<BlockGate>> list,
-            @Nullable Integer cropAge
-    ) {
-        if (isEmpty(list)) {
-            return null;
-        }
-        for (IndexedRule<BlockGate> entry : list) {
-            if (blockAppliesToAge(entry.rule(), cropAge)) {
-                return entry.priority();
+    private static boolean regionContains(RegionGate gate, NekoId dim, double x, double y, double z) {
+        for (RegionShape shape : gate.shapes()) {
+            if (shape.contains(dim, x, y, z)) {
+                return true;
             }
         }
-        return null;
+        return false;
     }
 
-    private static boolean checkBlockTierAllowed(
-            @Nullable List<IndexedRule<BlockGate>> list,
-            int topPriority,
-            @Nullable Integer cropAge,
-            StageReadView playerStages,
-            StageReadView serverStages,
-            Predicate<BlockGate> allowWhenLocked
-    ) {
-        if (isEmpty(list)) {
-            return true;
-        }
-        for (IndexedRule<BlockGate> entry : list) {
-            if (entry.priority() < topPriority) {
-                break;
-            }
-            if (entry.priority() == topPriority && blockAppliesToAge(entry.rule(), cropAge)) {
-                BlockGate gate = entry.rule();
-                if (!allowWhenLocked.test(gate)
-                        && !isUnlocked(gate.stage(), gate.scope(), playerStages, serverStages)) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    private static @Nullable IndexedRule<BlockGate> firstLockedBlockAtPriority(
-            @Nullable List<IndexedRule<BlockGate>> list,
-            int topPriority,
-            @Nullable Integer cropAge,
+    private @Nullable RecipeLock lockDynamicRecipe(
+            NekoId id,
+            @Nullable NekoId type,
+            @Nullable NekoId output,
             StageReadView playerStages,
             StageReadView serverStages
     ) {
-        if (isEmpty(list)) {
+        List<CompiledRecipeRule> byId = recipeRulesById.get(id);
+        List<CompiledRecipeRule> byNamespace = recipeRulesByNamespace.isEmpty() ? null : recipeRulesByNamespace.get(id.namespace());
+        List<CompiledRecipeRule> byType = type == null ? null : recipeRulesByType.get(type);
+        List<CompiledRecipeRule> byOutput = output == null ? null : recipeRulesByOutputItem.get(output);
+        int priority = maxRecipePriority(byId, byNamespace, byType, byOutput);
+        if (priority == Integer.MIN_VALUE) {
             return null;
         }
-        for (IndexedRule<BlockGate> entry : list) {
-            if (entry.priority() < topPriority) {
-                break;
-            }
-            if (entry.priority() == topPriority
-                    && blockAppliesToAge(entry.rule(), cropAge)
-                    && !isUnlocked(entry.rule().stage(), entry.rule().scope(), playerStages, serverStages)) {
-                return entry;
-            }
-        }
-        return null;
-    }
-
-    private @Nullable RecipeLock lockDynamicRecipe(NekoId id, @Nullable NekoId type, @Nullable NekoId output,
-                                                    StageReadView playerStages, StageReadView serverStages) {
-        var byId = recipeRulesById.get(id);
-        var byNamespace = recipeRulesByNamespace.isEmpty() ? null : recipeRulesByNamespace.get(id.namespace());
-        var byType = type == null ? null : recipeRulesByType.get(type);
-        var byOutput = output == null ? null : recipeRulesByOutputItem.get(output);
-        int priority = Math.max(Math.max(recipePriority(byId), recipePriority(byNamespace)),
-                Math.max(recipePriority(byType), recipePriority(byOutput)));
-        var winner = earlierLockedRecipe(null, byId, priority, playerStages, serverStages);
+        CompiledRecipeRule winner = earlierLockedRecipe(null, byId, priority, playerStages, serverStages);
         winner = earlierLockedRecipe(winner, byNamespace, priority, playerStages, serverStages);
         winner = earlierLockedRecipe(winner, byType, priority, playerStages, serverStages);
         winner = earlierLockedRecipe(winner, byOutput, priority, playerStages, serverStages);
         return winner == null ? null : new RecipeLock(winner.stage(), winner.declaration());
     }
 
-    private static @Nullable CompiledRecipeRule earlierLockedRecipe(@Nullable CompiledRecipeRule winner,
-            @Nullable List<CompiledRecipeRule> rules, int priority, StageReadView playerStages, StageReadView serverStages) {
-        if (rules == null) return winner;
-        for (var rule : rules) {
-            if (rule.priority() < priority || (winner != null && rule.order() >= winner.order())) break;
-            if (!isUnlocked(rule.stage(), rule.scope(), playerStages, serverStages)) return rule;
-        }
-        return winner;
-    }
-
     private RecipeTier compileRecipeTier(NekoId id, @Nullable NekoId type, @Nullable NekoId output) {
-        var byId = recipeRulesById.get(id);
-        var byNamespace = recipeRulesByNamespace.isEmpty() ? null : recipeRulesByNamespace.get(id.namespace());
-        var byType = type == null ? null : recipeRulesByType.get(type);
-        var byOutput = output == null ? null : recipeRulesByOutputItem.get(output);
-        if (isEmpty(byId) && isEmpty(byNamespace) && isEmpty(byType) && isEmpty(byOutput)) return RecipeTier.EMPTY;
-        int priority = Math.max(Math.max(recipePriority(byId), recipePriority(byNamespace)),
-                Math.max(recipePriority(byType), recipePriority(byOutput)));
+        List<CompiledRecipeRule> byId = recipeRulesById.get(id);
+        List<CompiledRecipeRule> byNamespace = recipeRulesByNamespace.isEmpty() ? null : recipeRulesByNamespace.get(id.namespace());
+        List<CompiledRecipeRule> byType = type == null ? null : recipeRulesByType.get(type);
+        List<CompiledRecipeRule> byOutput = output == null ? null : recipeRulesByOutputItem.get(output);
+        int priority = maxRecipePriority(byId, byNamespace, byType, byOutput);
+        if (priority == Integer.MIN_VALUE) {
+            return RecipeTier.EMPTY;
+        }
         Map<Integer, CompiledRecipeRule> winning = new TreeMap<>();
         appendRecipeTier(byId, priority, winning);
         appendRecipeTier(byNamespace, priority, winning);
         appendRecipeTier(byType, priority, winning);
         appendRecipeTier(byOutput, priority, winning);
-        var rules = List.copyOf(winning.values());
-        var hidden = rules.stream().filter(rule -> !rule.showInViewer())
-                .map(rule -> new WireRecipeRule(rule.stage(), rule.scope())).toList();
+        List<CompiledRecipeRule> rules = List.copyOf(winning.values());
+        List<WireRecipeRule> hidden = rules.stream()
+                .filter(rule -> !rule.showInViewer())
+                .map(rule -> new WireRecipeRule(rule.stage(), rule.scope()))
+                .toList();
         return new RecipeTier(rules, hidden);
+    }
+
+    private static int maxRecipePriority(
+            @Nullable List<CompiledRecipeRule> byId,
+            @Nullable List<CompiledRecipeRule> byNamespace,
+            @Nullable List<CompiledRecipeRule> byType,
+            @Nullable List<CompiledRecipeRule> byOutput
+    ) {
+        return Math.max(
+                Math.max(recipePriority(byId), recipePriority(byNamespace)),
+                Math.max(recipePriority(byType), recipePriority(byOutput))
+        );
     }
 
     private static int recipePriority(@Nullable List<CompiledRecipeRule> rules) {
         return isEmpty(rules) ? Integer.MIN_VALUE : rules.getFirst().priority();
     }
 
-    private static void appendRecipeTier(@Nullable List<CompiledRecipeRule> rules, int priority,
-                                         Map<Integer, CompiledRecipeRule> winning) {
-        if (rules == null) return;
-        for (var rule : rules) {
-            if (rule.priority() < priority) break;
+    private static @Nullable CompiledRecipeRule earlierLockedRecipe(
+            @Nullable CompiledRecipeRule winner,
+            @Nullable List<CompiledRecipeRule> rules,
+            int priority,
+            StageReadView playerStages,
+            StageReadView serverStages
+    ) {
+        if (rules == null) {
+            return winner;
+        }
+        for (CompiledRecipeRule rule : rules) {
+            if (rule.priority() < priority || (winner != null && rule.order() >= winner.order())) {
+                break;
+            }
+            if (!isUnlocked(rule.stage(), rule.scope(), playerStages, serverStages)) {
+                return rule;
+            }
+        }
+        return winner;
+    }
+
+    private static void appendRecipeTier(
+            @Nullable List<CompiledRecipeRule> rules,
+            int priority,
+            Map<Integer, CompiledRecipeRule> winning
+    ) {
+        if (rules == null) {
+            return;
+        }
+        for (CompiledRecipeRule rule : rules) {
+            if (rule.priority() < priority) {
+                break;
+            }
             winning.putIfAbsent(rule.order(), rule);
         }
     }
@@ -1542,36 +1200,40 @@ public final class CompiledStageGateSnapshot {
     }
 
     private static @Nullable Integer maxLootPriority(
-            @Nullable List<CompiledLootRule> byItem,
-            List<CompiledLootRule> wildcard,
+            @Nullable List<IndexedRule<LootGate>> byItem,
+            List<IndexedRule<LootGate>> wildcard,
             @Nullable NekoId lootTableId,
             @Nullable NekoId sourceEntityTypeId
     ) {
         Integer pA = firstMatchingLootPriority(byItem, lootTableId, sourceEntityTypeId);
         Integer pB = firstMatchingLootPriority(wildcard, lootTableId, sourceEntityTypeId);
-        if (pA == null) return pB;
-        if (pB == null) return pA;
+        if (pA == null) {
+            return pB;
+        }
+        if (pB == null) {
+            return pA;
+        }
         return Math.max(pA, pB);
     }
 
     private static @Nullable Integer firstMatchingLootPriority(
-            @Nullable List<CompiledLootRule> list,
+            @Nullable List<IndexedRule<LootGate>> list,
             @Nullable NekoId lootTableId,
             @Nullable NekoId sourceEntityTypeId
     ) {
         if (isEmpty(list)) {
             return null;
         }
-        for (CompiledLootRule rule : list) {
-            if (lootRuleMatchesOrigin(rule.gate(), lootTableId, sourceEntityTypeId)) {
-                return rule.priority();
+        for (IndexedRule<LootGate> entry : list) {
+            if (lootRuleMatchesOrigin(entry.rule(), lootTableId, sourceEntityTypeId)) {
+                return entry.priority();
             }
         }
         return null;
     }
 
-    private static @Nullable CompiledLootRule firstLockedLootAtPriority(
-            @Nullable List<CompiledLootRule> list,
+    private static @Nullable IndexedRule<LootGate> firstLockedLootAtPriority(
+            @Nullable List<IndexedRule<LootGate>> list,
             int topPriority,
             @Nullable NekoId lootTableId,
             @Nullable NekoId sourceEntityTypeId,
@@ -1581,57 +1243,14 @@ public final class CompiledStageGateSnapshot {
         if (isEmpty(list)) {
             return null;
         }
-        for (CompiledLootRule rule : list) {
-            if (rule.priority() < topPriority) {
-                break;
-            }
-            if (rule.priority() == topPriority
-                    && lootRuleMatchesOrigin(rule.gate(), lootTableId, sourceEntityTypeId)
-                    && !isUnlocked(rule.gate().stage(), rule.gate().scope(), playerStages, serverStages)) {
-                return rule;
-            }
-        }
-        return null;
-    }
-
-    private static <T extends StageGateDeclaration> boolean checkTierAllowed(
-            @Nullable List<IndexedRule<T>> list,
-            int topPriority,
-            StageReadView playerStages,
-            StageReadView serverStages,
-            Predicate<T> allowWhenLocked
-    ) {
-        if (isEmpty(list)) {
-            return true;
-        }
-        for (IndexedRule<T> entry : list) {
+        for (IndexedRule<LootGate> entry : list) {
             if (entry.priority() < topPriority) {
                 break;
             }
-            T gate = entry.rule();
-            if (!allowWhenLocked.test(gate)
+            LootGate gate = entry.rule();
+            if (entry.priority() == topPriority
+                    && lootRuleMatchesOrigin(gate, lootTableId, sourceEntityTypeId)
                     && !isUnlocked(gate.stage(), gate.scope(), playerStages, serverStages)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static <T extends StageGateDeclaration> @Nullable IndexedRule<T> firstLockedAtPriority(
-            @Nullable List<IndexedRule<T>> list,
-            int topPriority,
-            StageReadView playerStages,
-            StageReadView serverStages
-    ) {
-        if (isEmpty(list)) {
-            return null;
-        }
-        for (IndexedRule<T> entry : list) {
-            if (entry.priority() < topPriority) {
-                break;
-            }
-            T gate = entry.rule();
-            if (!isUnlocked(gate.stage(), gate.scope(), playerStages, serverStages)) {
                 return entry;
             }
         }

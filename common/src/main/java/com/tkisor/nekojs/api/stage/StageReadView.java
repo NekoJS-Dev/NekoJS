@@ -7,6 +7,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Read-only view of granted permanent and temporary stages for a player or server.
@@ -25,13 +26,11 @@ public interface StageReadView {
     @Return("true if the stage is active")
     boolean has(String stage);
 
-    /**
-     * Checks whether at least one stage in {@code stages} is currently active.
-     * Returns {@code false} when {@code stages} is null or empty.
-     *
-     * @param stages collection of stage identifiers to check
-     * @return true if at least one listed stage is active
-     */
+    /// Checks whether at least one stage in `stages` is currently active.
+    /// Returns `false` when `stages` is null or empty.
+    ///
+    /// @param stages collection of stage identifiers to check
+    /// @return true if at least one listed stage is active
     @Doc("Checks whether at least one stage in the collection is currently active. Returns false when null or empty.")
     @Param(name = "stages", value = "collection of stage identifiers to check")
     @Return("true if at least one listed stage is active")
@@ -40,29 +39,24 @@ public interface StageReadView {
             return false;
         }
         for (String stage : stages) {
-            if (stage != null && has(stage)) {
+            if (has(Objects.requireNonNull(stage, "stages element"))) {
                 return true;
             }
         }
         return false;
     }
 
-    /**
-     * Checks whether every stage in {@code stages} is currently active.
-     * Returns {@code true} when {@code stages} is null or empty.
-     *
-     * @param stages collection of stage identifiers to check
-     * @return true if all listed stages are active (or if the collection is null/empty)
-     */
-    @Doc("Checks whether every stage in the collection is currently active. Returns true when null or empty.")
+    /// Checks whether every stage in `stages` is currently active.
+    ///
+    /// @param stages non-null collection of stage identifiers to check
+    /// @return true if all listed stages are active
+    @Doc("Checks whether every stage in the collection is currently active.")
     @Param(name = "stages", value = "collection of stage identifiers to check")
     @Return("true if all listed stages are active")
-    default boolean hasAll(@Nullable Collection<String> stages) {
-        if (stages == null || stages.isEmpty()) {
-            return true;
-        }
+    default boolean hasAll(Collection<String> stages) {
+        Objects.requireNonNull(stages, "stages");
         for (String stage : stages) {
-            if (stage == null || !has(stage)) {
+            if (!has(Objects.requireNonNull(stage, "stages element"))) {
                 return false;
             }
         }

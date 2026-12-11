@@ -1,13 +1,14 @@
 package com.tkisor.nekojs.api.stage.gate;
 
 import com.tkisor.nekojs.api.annotation.Doc;
+import com.tkisor.nekojs.api.annotation.HideFromJS;
 import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.api.stage.StageScope;
 
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
-import java.util.regex.Pattern;
+import java.util.function.UnaryOperator;
 
 /**
  * Discriminator for declarative stage gate categories supported by {@code StageEvents.gates}.
@@ -25,8 +26,6 @@ public enum StageGateKind {
     ENCHANT,
     LOOT;
 
-    private static final Pattern NAMESPACE_PATTERN = Pattern.compile("[a-z0-9_.-]+");
-
     static NekoId requireRuleId(NekoId id) {
         if (id == null) {
             throw new IllegalArgumentException("[NEKO-4071] Stage gate id cannot be null");
@@ -38,7 +37,7 @@ public enum StageGateKind {
         if (stage == null || stage.isBlank()) {
             throw new IllegalArgumentException("[NEKO-4071] Stage gate stage name cannot be null or blank");
         }
-        return stage;
+        return stage.trim();
     }
 
     static StageScope requireScope(StageScope scope) {
@@ -48,15 +47,8 @@ public enum StageGateKind {
         return scope;
     }
 
-    static StageScope parseScope(String scope) {
-        return StageScope.fromString(scope);
-    }
-
-    static String normalizeText(String text) {
-        return text == null ? "" : text;
-    }
-
-    static void addIds(Set<NekoId> target, NekoId[] ids, String label) {
+    @HideFromJS
+    public static void addIds(Set<NekoId> target, NekoId[] ids, String label) {
         if (ids == null) {
             throw new IllegalArgumentException("[NEKO-4071] Stage gate " + label + " array cannot be null");
         }
@@ -108,49 +100,24 @@ public enum StageGateKind {
         }
     }
 
-    static void validateNamespace(String modId) {
-        if (modId == null || modId.isBlank() || !NAMESPACE_PATTERN.matcher(modId).matches()) {
+    static String validateNamespace(String modId) {
+        if (!NekoId.isValidNamespace(modId)) {
             throw new IllegalArgumentException(
                     "[NEKO-4071] Stage gate namespace must match [a-z0-9_.-]+, got: " + modId);
         }
+        return modId;
     }
 
-    static Set<NekoId> immutableIdSet(Set<NekoId> values, String label) {
+    static <T> Set<T> immutableSet(Set<T> values, String label, UnaryOperator<T> normalizer) {
         if (values == null) {
             throw new IllegalArgumentException("[NEKO-4071] Stage gate " + label + " set cannot be null");
         }
-        LinkedHashSet<NekoId> copy = new LinkedHashSet<>(values.size());
-        for (NekoId value : values) {
+        LinkedHashSet<T> copy = new LinkedHashSet<>(values.size());
+        for (T value : values) {
             if (value == null) {
                 throw new IllegalArgumentException("[NEKO-4071] Stage gate " + label + " entry cannot be null");
             }
-            copy.add(value);
-        }
-        return Collections.unmodifiableSet(copy);
-    }
-
-    static Set<NekoId> immutableTagSet(Set<NekoId> values) {
-        if (values == null) {
-            throw new IllegalArgumentException("[NEKO-4071] Stage gate tags set cannot be null");
-        }
-        LinkedHashSet<NekoId> copy = new LinkedHashSet<>(values.size());
-        for (NekoId value : values) {
-            if (value == null) {
-                throw new IllegalArgumentException("[NEKO-4071] Stage gate tag entry cannot be null");
-            }
-            copy.add(normalizeTagId(value));
-        }
-        return Collections.unmodifiableSet(copy);
-    }
-
-    static Set<String> immutableNamespaceSet(Set<String> values) {
-        if (values == null) {
-            throw new IllegalArgumentException("[NEKO-4071] Stage gate namespaces set cannot be null");
-        }
-        LinkedHashSet<String> copy = new LinkedHashSet<>(values.size());
-        for (String value : values) {
-            validateNamespace(value);
-            copy.add(value);
+            copy.add(normalizer.apply(value));
         }
         return Collections.unmodifiableSet(copy);
     }

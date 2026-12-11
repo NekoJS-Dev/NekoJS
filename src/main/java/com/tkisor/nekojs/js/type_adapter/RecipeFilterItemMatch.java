@@ -102,7 +102,7 @@ public final class RecipeFilterItemMatch {
         return true;
     }
 
-    private static boolean overlaps(Ingredient expected, Ingredient actual) {
+    public static boolean overlaps(Ingredient expected, Ingredient actual) {
         for (ItemStack candidate : RecipeEventJS.getIngredientStacks(expected)) {
             if (expected.test(candidate) && actual.test(candidate)) return true;
         }

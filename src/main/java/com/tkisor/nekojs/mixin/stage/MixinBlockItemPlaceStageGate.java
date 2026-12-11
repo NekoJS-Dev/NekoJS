@@ -26,9 +26,6 @@ public abstract class MixinBlockItemPlaceStageGate {
             BlockPlaceContext context,
             CallbackInfoReturnable<InteractionResult> cir
     ) {
-        if (context == null) {
-            return;
-        }
         Player player = context.getPlayer();
         if (player == null || player.level().isClientSide()) {
             return;
@@ -40,9 +37,7 @@ public abstract class MixinBlockItemPlaceStageGate {
                 context.getClickedPos(),
                 self.getBlock().defaultBlockState()
         )) {
-            if (player.containerMenu != null) {
-                player.containerMenu.sendAllDataToRemote();
-            }
+            player.containerMenu.sendAllDataToRemote();
             cir.setReturnValue(InteractionResult.FAIL);
         }
     }

@@ -42,7 +42,7 @@ public abstract class MixinStonecutterMenuStageGate {
             ContainerLevelAccess access,
             CallbackInfo ci
     ) {
-        this.nekojs$player = playerInventory != null ? playerInventory.player : null;
+        this.nekojs$player = playerInventory.player;
     }
 
 //? if >=26 {
@@ -53,7 +53,7 @@ public abstract class MixinStonecutterMenuStageGate {
     private void nekojs$enforceStonecutterStageGate(CallbackInfo ci) {
 *///?}
         Player player = this.nekojs$player;
-        if (player != null && player.level().isClientSide()) {
+        if (player == null || player.level().isClientSide()) {
             return;
         }
         StonecutterMenu self = (StonecutterMenu) (Object) this;

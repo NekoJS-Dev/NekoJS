@@ -66,7 +66,7 @@ public abstract class MixinSmithingMenuStageGate extends ItemCombinerMenu {
 
     @Inject(method = "createResult()V", at = @At("TAIL"))
     private void nekojs$enforceSmithingStageGate(CallbackInfo ci) {
-        if (this.player != null && this.player.level().isClientSide()) {
+        if (this.player == null || this.player.level().isClientSide()) {
             return;
         }
         ItemStack output = this.resultSlots.getItem(0);

@@ -96,19 +96,15 @@ public final class StageDefinitionBuilder {
         return this;
     }
 
-    /**
-     * Applies default notification channel flags from a {@link StageNotifyOptions} preset or override object.
-     *
-     * @param options notification options to apply as stage defaults
-     * @return this builder
-     */
+    /// Applies default notification channel flags from a [StageNotifyOptions] preset or override object.
+    ///
+    /// @param options non-null notification options to apply as stage defaults
+    /// @return this builder
     @Doc("Applies default notification channel flags from StageNotifyOptions.")
     @Param(name = "options", value = "notification options to apply as stage defaults")
     @Return("this builder")
-    public StageDefinitionBuilder notifyOnGrant(@ScriptNullable @Nullable StageNotifyOptions options) {
-        if (options == null) {
-            return this;
-        }
+    public StageDefinitionBuilder notifyOnGrant(StageNotifyOptions options) {
+        Objects.requireNonNull(options, "options");
         if (Boolean.TRUE.equals(options.silent())) {
             this.showTitle = false;
             this.showChat = false;

@@ -34,10 +34,6 @@ public final class NekoIdAdapter extends AbstractJSTypeAdapter<NekoId> {
 
     @Override
     protected NekoId fromString(String str) {
-        if (str == null) {
-            throw new ValueConversionException(NekoId.class, "namespace:path", null,
-                    "[NEKO-4056] Resource ID cannot be null");
-        }
         String candidate = str.startsWith("#") ? str.substring(1) : str;
         try {
             return NekoId.resource(candidate);
@@ -62,13 +58,6 @@ public final class NekoIdAdapter extends AbstractJSTypeAdapter<NekoId> {
 
     @Override
     protected NekoId fromOther(Value value) {
-        if (value.isProxyObject()) {
-            NekoId id = ManagedApiValueAccess.unwrap(value.asProxyObject(), NekoId.class);
-            if (id != null) {
-                return id;
-            }
-        }
-        throw new ValueConversionException(NekoId.class, "namespace:path", value,
-                "unsupported input shape for NekoId");
+        return ManagedApiValueAccess.unwrap(value.asProxyObject(), NekoId.class);
     }
 }

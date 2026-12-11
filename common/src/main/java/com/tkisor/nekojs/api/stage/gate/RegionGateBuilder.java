@@ -6,21 +6,13 @@ import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
 import com.tkisor.nekojs.api.data.NekoId;
-import com.tkisor.nekojs.api.stage.StageScope;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Fluent builder for spatial region stage gate declarations.
- */
+/// Fluent builder for spatial region stage gate declarations.
 @Doc("Fluent builder for spatial region stage gate declarations.")
-public final class RegionGateBuilder {
-    private final NekoId id;
-    private final String stage;
-    private int priority = 0;
-    private StageScope scope = StageScope.PLAYER;
-    private String lockedMessage = "";
+public final class RegionGateBuilder extends AbstractGateBuilder<RegionGateBuilder> {
     private final List<RegionShape> shapes = new ArrayList<>();
     private boolean allowEnter = false;
     private boolean allowBreak = false;
@@ -29,50 +21,7 @@ public final class RegionGateBuilder {
 
     @ScriptInternalConstructor
     public RegionGateBuilder(NekoId id, String stage) {
-        this.id = StageGateKind.requireRuleId(id);
-        this.stage = StageGateKind.requireStage(stage);
-    }
-
-    @Doc("Returns the unique stage gate rule id.")
-    @Return("Rule id.")
-    public NekoId getId() {
-        return id;
-    }
-
-    @Doc("Returns the required stage name.")
-    @Return("Stage name.")
-    public String getStage() {
-        return stage;
-    }
-
-    @Doc("Sets the evaluation priority for this rule (default 0).")
-    @Param(name = "priority", value = "Rule priority; higher values take precedence on specificity ties.")
-    @Return("This builder for chaining.")
-    public RegionGateBuilder priority(int priority) {
-        this.priority = priority;
-        return this;
-    }
-
-    @Doc("Sets the stage evaluation scope ('player', 'server', 'either', or 'both').")
-    @Param(name = "scope", value = "Scope name.")
-    @Return("This builder for chaining.")
-    public RegionGateBuilder scope(String scope) {
-        this.scope = StageGateKind.parseScope(scope);
-        return this;
-    }
-
-    @HideFromJS
-    public RegionGateBuilder scope(StageScope scope) {
-        this.scope = StageGateKind.requireScope(scope);
-        return this;
-    }
-
-    @Doc("Sets a custom feedback message displayed when a region action is blocked.")
-    @Param(name = "message", value = "Custom locked message, or empty to use default feedback.")
-    @Return("This builder for chaining.")
-    public RegionGateBuilder lockedMessage(String message) {
-        this.lockedMessage = StageGateKind.normalizeText(message);
-        return this;
+        super(id, stage);
     }
 
     @Doc("Adds an axis-aligned bounding-box region in the specified dimension.")
@@ -218,9 +167,9 @@ public final class RegionGateBuilder {
         return allowInteract(false);
     }
 
+    @Override
     @HideFromJS
     public StageGateDeclaration.RegionGate buildDeclaration() {
-        StageGateKind.requireTarget(id, !shapes.isEmpty());
         return new StageGateDeclaration.RegionGate(
                 id,
                 stage,

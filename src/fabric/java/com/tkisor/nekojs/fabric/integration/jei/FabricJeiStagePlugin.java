@@ -14,7 +14,6 @@ import mezz.jei.api.runtime.IIngredientManager;
 import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
@@ -100,7 +99,7 @@ public final class FabricJeiStagePlugin implements IModPlugin {
 
         Set<NekoId> newlyHidden = new LinkedHashSet<>();
         for (NekoId itemId : desired) {
-            if (itemId != null && !HIDDEN_ITEMS.containsKey(itemId)) {
+            if (!HIDDEN_ITEMS.containsKey(itemId)) {
                 newlyHidden.add(itemId);
             }
         }
@@ -123,16 +122,9 @@ public final class FabricJeiStagePlugin implements IModPlugin {
         for (NekoId itemId : newlyHidden) {
             List<ItemStack> stacks = matched.get(itemId);
             if (stacks == null || stacks.isEmpty()) {
-                Identifier id = Identifier.fromNamespaceAndPath(itemId.namespace(), itemId.path());
-                Item item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
-                if (item != null) {
-                    ItemStack fallback = new ItemStack(item);
-                    if (!fallback.isEmpty()) {
-                        stacks = List.of(fallback);
-                    }
-                }
+                continue;
             }
-            List<ItemStack> recorded = stacks == null || stacks.isEmpty() ? List.of() : List.copyOf(stacks);
+            List<ItemStack> recorded = List.copyOf(stacks);
             HIDDEN_ITEMS.put(itemId, recorded);
             remove.addAll(recorded);
         }
@@ -148,7 +140,7 @@ public final class FabricJeiStagePlugin implements IModPlugin {
 
         boolean hasNewLocks = false;
         for (NekoId recipeId : desired) {
-            if (recipeId != null && !SYNCED_RECIPE_IDS.contains(recipeId)) {
+            if (!SYNCED_RECIPE_IDS.contains(recipeId)) {
                 hasNewLocks = true;
                 break;
             }
@@ -166,21 +158,18 @@ public final class FabricJeiStagePlugin implements IModPlugin {
             categories.addAll(recipes.createRecipeCategoryLookup().get().toList());
         }
         for (IRecipeCategory<?> category : categories) {
-            syncCategoryRecipes(recipes, category, desired);
+            syncCategoryRecipes(recipes, category, desired, hasNewLocks);
         }
 
         SYNCED_RECIPE_IDS.clear();
-        for (NekoId recipeId : desired) {
-            if (recipeId != null) {
-                SYNCED_RECIPE_IDS.add(recipeId);
-            }
-        }
+        SYNCED_RECIPE_IDS.addAll(desired);
     }
 
     private static <T> void syncCategoryRecipes(
             IRecipeManager recipes,
             IRecipeCategory<T> category,
-            Set<NekoId> desired) {
+            Set<NekoId> desired,
+            boolean scanNewLocks) {
         IRecipeType<T> type = category.getRecipeType();
         Map<NekoId, List<Object>> hidden = HIDDEN_RECIPES.get(type);
         if (hidden != null && !hidden.isEmpty()) {
@@ -205,18 +194,7 @@ public final class FabricJeiStagePlugin implements IModPlugin {
                 hidden = null;
             }
         }
-        if (desired.isEmpty()) {
-            return;
-        }
-
-        boolean scanNeeded = false;
-        for (NekoId recipeId : desired) {
-            if (recipeId != null && !SYNCED_RECIPE_IDS.contains(recipeId)) {
-                scanNeeded = true;
-                break;
-            }
-        }
-        if (!scanNeeded) {
+        if (!scanNewLocks || desired.isEmpty()) {
             return;
         }
 
@@ -224,7 +202,7 @@ public final class FabricJeiStagePlugin implements IModPlugin {
         List<T> remove = new ArrayList<>();
         for (T recipe : lookup.get().toList()) {
             Identifier id = category.getIdentifier(recipe);
-            if (id == null || id.getNamespace().isBlank() || id.getPath().isBlank()) {
+            if (id == null) {
                 continue;
             }
             NekoId recipeId = NekoId.of(id.getNamespace(), id.getPath());
@@ -251,7 +229,7 @@ public final class FabricJeiStagePlugin implements IModPlugin {
             return null;
         }
         Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-        if (id == null || id.getNamespace().isBlank() || id.getPath().isBlank()) {
+        if (id == null) {
             return null;
         }
         return NekoId.of(id.getNamespace(), id.getPath());

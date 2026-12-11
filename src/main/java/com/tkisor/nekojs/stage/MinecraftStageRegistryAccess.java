@@ -2,7 +2,6 @@ package com.tkisor.nekojs.stage;
 
 import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.core.stage.gate.StageRegistryAccess;
-import com.tkisor.nekojs.platform.NekoIdCompat;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.Registry;
@@ -72,45 +71,24 @@ public final class MinecraftStageRegistryAccess implements StageRegistryAccess {
         return this.registryAccess;
     }
 
-    /**
-     * Converts a portable {@link NekoId} to a platform {@link Identifier} via {@link NekoIdCompat},
-     * falling back to direct construction when {@link NekoIdCompat} has not been initialized in isolated tests.
-     */
+    /// Converts a portable [NekoId] to a platform [Identifier].
     public static Identifier toMcId(NekoId id) {
         Objects.requireNonNull(id, "id");
-        try {
-            return Identifier.class.cast(NekoIdCompat.toPlatformId(id));
-        } catch (IllegalStateException uninitialized) {
-            return Identifier.fromNamespaceAndPath(id.namespace(), id.path());
-        }
+        return Identifier.fromNamespaceAndPath(id.namespace(), id.path());
     }
 
-    /**
-     * Converts a nullable {@link NekoId} to a platform {@link Identifier}, returning {@code null}
-     * if the identifier is null or rejected by resource location syntax validation.
-     */
+    /// Converts a nullable [NekoId] to a platform [Identifier], returning `null` if invalid.
     public static @Nullable Identifier toMcIdOrNull(@Nullable NekoId id) {
         if (id == null) {
             return null;
         }
-        try {
-            return toMcId(id);
-        } catch (RuntimeException invalid) {
-            return null;
-        }
+        return Identifier.tryParse(id.namespace() + ":" + id.path());
     }
 
-    /**
-     * Converts a platform {@link Identifier} to a portable {@link NekoId} via {@link NekoIdCompat},
-     * falling back to {@link NekoId#resource(String, String)} in isolated tests.
-     */
+    /// Converts a platform [Identifier] to a portable [NekoId].
     public static NekoId fromMcId(Identifier id) {
         Objects.requireNonNull(id, "id");
-        try {
-            return NekoIdCompat.fromPlatformId(id);
-        } catch (IllegalStateException uninitialized) {
-            return NekoId.resource(id.getNamespace(), id.getPath());
-        }
+        return NekoId.resource(id.getNamespace(), id.getPath());
     }
 
     /** Extracts the platform {@link Identifier} from a {@link ResourceKey} across 1.21.1 and 26.x. */

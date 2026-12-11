@@ -6,21 +6,14 @@ import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
 import com.tkisor.nekojs.api.data.NekoId;
-import com.tkisor.nekojs.api.stage.StageScope;
 
 import java.util.LinkedHashSet;
+import java.util.Objects;
 import java.util.Set;
 
-/**
- * Fluent builder for item and armor stage gate declarations.
- */
+/// Fluent builder for item and armor stage gate declarations.
 @Doc("Fluent builder for item and armor stage gate declarations.")
-public final class ItemGateBuilder {
-    private final NekoId id;
-    private final String stage;
-    private int priority = 0;
-    private StageScope scope = StageScope.PLAYER;
-    private String lockedMessage = "";
+public final class ItemGateBuilder extends AbstractGateBuilder<ItemGateBuilder> {
     private final Set<NekoId> items = new LinkedHashSet<>();
     private final Set<NekoId> tags = new LinkedHashSet<>();
     private final Set<String> namespaces = new LinkedHashSet<>();
@@ -36,14 +29,11 @@ public final class ItemGateBuilder {
 
     @ScriptInternalConstructor
     public ItemGateBuilder(NekoId id, String stage) {
-        this.id = StageGateKind.requireRuleId(id);
-        this.stage = StageGateKind.requireStage(stage);
+        super(id, stage);
     }
 
-    /**
-     * Creates a builder initialized with armor preset defaults (inventory/container/pickup/drop/attack
-     * and recipe-viewer visibility allowed, while equipping and right-click equipping remain blocked).
-     */
+    /// Creates a builder initialized with armor preset defaults (inventory/container/pickup/drop/attack
+    /// and recipe-viewer visibility allowed, while equipping and right-click equipping remain blocked).
     @HideFromJS
     public static ItemGateBuilder armorPreset(NekoId id, String stage) {
         ItemGateBuilder builder = new ItemGateBuilder(id, stage);
@@ -58,48 +48,6 @@ public final class ItemGateBuilder {
         return builder;
     }
 
-    @Doc("Returns the unique stage gate rule id.")
-    @Return("Rule id.")
-    public NekoId getId() {
-        return id;
-    }
-
-    @Doc("Returns the required stage name.")
-    @Return("Stage name.")
-    public String getStage() {
-        return stage;
-    }
-
-    @Doc("Sets the evaluation priority for this rule (default 0).")
-    @Param(name = "priority", value = "Rule priority; higher values take precedence on specificity ties.")
-    @Return("This builder for chaining.")
-    public ItemGateBuilder priority(int priority) {
-        this.priority = priority;
-        return this;
-    }
-
-    @Doc("Sets the stage evaluation scope ('player', 'server', 'either', or 'both').")
-    @Param(name = "scope", value = "Scope name.")
-    @Return("This builder for chaining.")
-    public ItemGateBuilder scope(String scope) {
-        this.scope = StageGateKind.parseScope(scope);
-        return this;
-    }
-
-    @HideFromJS
-    public ItemGateBuilder scope(StageScope scope) {
-        this.scope = StageGateKind.requireScope(scope);
-        return this;
-    }
-
-    @Doc("Sets a custom feedback message displayed when an action is blocked.")
-    @Param(name = "message", value = "Custom locked message, or empty to use default feedback.")
-    @Return("This builder for chaining.")
-    public ItemGateBuilder lockedMessage(String message) {
-        this.lockedMessage = StageGateKind.normalizeText(message);
-        return this;
-    }
-
     @Doc("Adds target item identifiers to this gate.")
     @Param(name = "items", value = "One or more item ids.")
     @Return("This builder for chaining.")
@@ -112,8 +60,7 @@ public final class ItemGateBuilder {
     @Param(name = "item", value = "Target item id.")
     @Return("This builder for chaining.")
     public ItemGateBuilder item(NekoId item) {
-        StageGateKind.addIds(this.items, new NekoId[]{item}, "items");
-        return this;
+        return items(item);
     }
 
     @Doc("Adds target item tag identifiers to this gate.")
@@ -128,8 +75,7 @@ public final class ItemGateBuilder {
     @Param(name = "tag", value = "Target item tag id.")
     @Return("This builder for chaining.")
     public ItemGateBuilder tag(NekoId tag) {
-        StageGateKind.addTagIds(this.tags, new NekoId[]{tag});
-        return this;
+        return tags(tag);
     }
 
     @Doc("Adds target mod namespaces to match all items belonging to those namespaces.")
@@ -144,8 +90,7 @@ public final class ItemGateBuilder {
     @Param(name = "modId", value = "Namespace string matching [a-z0-9_.-]+.")
     @Return("This builder for chaining.")
     public ItemGateBuilder namespace(String modId) {
-        StageGateKind.addNamespaces(this.namespaces, new String[]{modId});
-        return this;
+        return namespaces(modId);
     }
 
     @Doc("Allows holding gated items inside player inventory slots without the required stage.")
@@ -312,13 +257,13 @@ public final class ItemGateBuilder {
     @Param(name = "lockedName", value = "Display name when locked, or empty for default formatting.")
     @Return("This builder for chaining.")
     public ItemGateBuilder lockedName(String lockedName) {
-        this.lockedName = StageGateKind.normalizeText(lockedName);
+        this.lockedName = Objects.requireNonNullElse(lockedName, "");
         return this;
     }
 
+    @Override
     @HideFromJS
     public StageGateDeclaration.ItemGate buildDeclaration() {
-        StageGateKind.requireTarget(id, !items.isEmpty() || !tags.isEmpty() || !namespaces.isEmpty());
         return new StageGateDeclaration.ItemGate(
                 id,
                 stage,

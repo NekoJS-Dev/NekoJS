@@ -24,6 +24,11 @@ public final class StageEquipmentEnchantments {
 
     private final EnumMap<EquipmentSlot, List<EquippedModifier>> equipped = new EnumMap<>(EquipmentSlot.class);
     private final EnumSet<EquipmentSlot> collected = EnumSet.noneOf(EquipmentSlot.class);
+    private boolean hasIneligible;
+
+    public boolean isEmpty() {
+        return equipped.isEmpty() && collected.isEmpty();
+    }
 
     public void collect(LivingEntity wearer, Player actor, EquipmentSlot slot,
             BiConsumer<Holder<Attribute>, AttributeModifier> consumer,
@@ -44,6 +49,12 @@ public final class StageEquipmentEnchantments {
         discard(wearer, slot);
         if (capture.modifiers != null) {
             equipped.put(slot, capture.modifiers);
+            for (EquippedModifier modifier : capture.modifiers) {
+                if (!modifier.eligible) {
+                    hasIneligible = true;
+                    break;
+                }
+            }
         }
     }
 
@@ -97,16 +108,24 @@ public final class StageEquipmentEnchantments {
         }
         collected.clear();
         if (equipped.isEmpty()) {
+            hasIneligible = false;
+            return;
+        }
+        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
+        if (snapshot == CompiledStageGateSnapshot.EMPTY && !hasIneligible) {
             return;
         }
         Player actor = StageDamageActors.fromEntity(wearer);
         StageGateEnforcer.StageViews views = StageGateEnforcer.viewsFor(actor);
-        CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
         List<EquippedModifier> newlyEligible = null;
+        boolean anyIneligible = false;
         for (List<EquippedModifier> modifiers : equipped.values()) {
             for (EquippedModifier modifier : modifiers) {
                 boolean eligible = actor == null || snapshot.canUseEnchantment(
                         modifier.enchantment, modifier.level, views.player(), views.server());
+                if (!eligible) {
+                    anyIneligible = true;
+                }
                 if (modifier.eligible == eligible) {
                     continue;
                 }
@@ -121,6 +140,7 @@ public final class StageEquipmentEnchantments {
                 }
             }
         }
+        hasIneligible = anyIneligible;
         if (newlyEligible != null) {
             for (EquippedModifier modifier : newlyEligible) {
                 modifier.apply(wearer);
