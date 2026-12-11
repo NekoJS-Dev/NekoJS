@@ -1,9 +1,11 @@
 package com.tkisor.nekojs.probe2.ir;
 
+import com.tkisor.nekojs.api.AdapterInputShape;
 import com.tkisor.nekojs.probe2.ir.type.Type;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Executable;
+import java.lang.reflect.Parameter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -54,6 +56,14 @@ public class MethodDecl implements Code {
     /// Hand-written overloads from `@Overload`, emitted in addition to the reflected signature.
     public final List<Overload> overloads = new ArrayList<>();
 
+    /// Return type replacements for specific backends, keyed by a backend identifier.
+    ///
+    /// This is the only place a backend identifier is allowed to appear, and the IR itself assigns
+    /// no meaning to the key: an entry exists because some annotation declared that a particular
+    /// backend must render a different type than [#returnType]. A backend that finds no entry for
+    /// itself keeps [#returnType], so a hint meant for one language never leaks into another.
+    public final Map<String, Type> returnTypeOverrides = new LinkedHashMap<>();
+
     public @Nullable ClassDecl parent;
 
     /// @throws IllegalArgumentException if `name` is blank
@@ -87,6 +97,12 @@ public class MethodDecl implements Code {
 
     /// A method parameter.
     public static final class Param {
+        /// The reflected parameter, `null` for a plugin-created or hand-built parameter.
+        ///
+        /// Kept because a parameter carries metadata of its own — an annotation that replaces its
+        /// declared shape lives on the [java.lang.reflect.Parameter], not on the executing method.
+        public final @Nullable Parameter source;
+
         public String name;
         public @Nullable Type type;
         /// A varargs parameter is flattened to its component type; this flag records that it was
@@ -94,14 +110,26 @@ public class MethodDecl implements Code {
         public boolean varargs;
         public boolean optional;
 
-        public Param(String name, @Nullable Type type, boolean varargs) {
+        /// The input shape a script may pass instead of the declared type.
+        ///
+        /// A shape describes accepted values — a string, a host object, an object with slots — not
+        /// syntax, so it stays outside the [Type] model and no backend has to understand it unless
+        /// it renders input declarations.
+        public @Nullable AdapterInputShape inputShape;
+
+        public Param(@Nullable Parameter source, String name, @Nullable Type type, boolean varargs) {
+            this.source = source;
             this.name = Objects.requireNonNull(name, "name == null");
             this.type = type;
             this.varargs = varargs;
         }
 
+        public Param(String name, @Nullable Type type, boolean varargs) {
+            this(null, name, type, varargs);
+        }
+
         public Param(String name, @Nullable Type type) {
-            this(name, type, false);
+            this(null, name, type, false);
         }
     }
 

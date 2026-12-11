@@ -27,6 +27,14 @@ public interface IrTransformer {
     default void transformMethod(IrTransformContext context, MethodDecl decl) {
     }
 
+    /// Called once per parameter of every method and constructor, after [#transformMethod].
+    ///
+    /// Parameters carry their own metadata — an annotation that replaces the accepted input shape
+    /// lives on the [java.lang.reflect.Parameter] and nowhere else — so they need their own hook
+    /// instead of being buried inside the member hook.
+    default void transformParameter(IrTransformContext context, MethodDecl method, MethodDecl.Param param) {
+    }
+
     /// Called once per entry in [ClassDecl#constructors].
     default void transformConstructor(IrTransformContext context, MethodDecl decl) {
     }

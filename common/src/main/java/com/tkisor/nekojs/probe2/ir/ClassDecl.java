@@ -18,12 +18,13 @@ import java.util.Objects;
 /// class behind it.
 ///
 /// # Inherited members
-/// [#methods] and [#fields] hold the complete set of members visible on this type from Java's
-/// point of view, including ones that a superclass declares. Each member reports the class that
-/// declared it through `MethodDecl#origin()`, so a backend decides for itself whether to emit an
-/// inherited entry or let the language's own inheritance cover it. TypeScript has to emit them,
-/// because an `implements` clause does not inherit Java default methods; Python does not, because
-/// `class Child(Base)` already inherits them.
+/// [#methods] and [#fields] hold the members this type declares, plus the inherited overloads that
+/// the target language's own inheritance cannot express — an overload hidden by one declared here,
+/// a default method behind an `implements` clause. It is not a full expansion of the ancestry: an
+/// ordinary inherited method stays where it was declared, reachable through [#superType].
+///
+/// Each member reports the class that declared it through `MethodDecl#origin()`, so a backend
+/// decides for itself whether to emit an inherited entry or let the language's inheritance cover it.
 public class ClassDecl implements Code {
 
     public enum Kind { CLASS, INTERFACE, ENUM }

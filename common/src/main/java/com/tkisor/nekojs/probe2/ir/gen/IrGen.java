@@ -62,9 +62,14 @@ import java.util.stream.Collectors;
 /// replaces member enumeration competes with [IrTransformer], which composes instead of replacing.
 ///
 /// # Inherited members
-/// [ClassDecl#methods] holds every method visible on the type from Java's point of view, inherited
-/// ones included. That is a Java fact, not a TypeScript one: a sub-interface really does have both
-/// its own overload and its parent's. Whether a backend emits an inherited entry or lets the
+/// [ClassDecl#methods] holds the members the type declares, plus the inherited overloads that a
+/// backend's own inheritance cannot express: an overload hidden by a declared one, a default method
+/// behind an `implements` clause, an inherited accessor that owns reads of a subclass field. An
+/// ordinary inherited method is not re-emitted — it stays on the declaration that owns it and is
+/// reachable through the supertype — so a class does not repeat its whole ancestry.
+///
+/// Re-emitting those is a Java fact rather than a TypeScript one: a sub-interface really does have
+/// both its own overload and its parent's. Whether a backend emits an inherited entry or lets the
 /// language's inheritance cover it is a rendering decision, and `MethodDecl#origin()` gives it the
 /// information to make that call.
 ///
@@ -85,7 +90,11 @@ public final class IrGen {
 
     public IrGen(List<TypeAdapterOverride> overrides, List<IrTransformer> transformers) {
         this.types = new TypeAdapter(overrides);
-        this.transformers = List.copyOf(transformers);
+        // The script annotations run first so plugins see their result instead of reproducing it.
+        List<IrTransformer> chain = new ArrayList<>();
+        chain.add(new ScriptAnnotations());
+        chain.addAll(transformers);
+        this.transformers = List.copyOf(chain);
     }
 
     /// Generates declarations without plugins.
@@ -140,9 +149,15 @@ public final class IrGen {
             invoke(transformer, decl, () -> transformer.transformClass(context, decl));
             for (MethodDecl member : List.copyOf(decl.constructors)) {
                 invoke(transformer, decl, () -> transformer.transformConstructor(context, member));
+                for (MethodDecl.Param param : List.copyOf(member.params)) {
+                    invoke(transformer, decl, () -> transformer.transformParameter(context, member, param));
+                }
             }
             for (MethodDecl member : List.copyOf(decl.methods)) {
                 invoke(transformer, decl, () -> transformer.transformMethod(context, member));
+                for (MethodDecl.Param param : List.copyOf(member.params)) {
+                    invoke(transformer, decl, () -> transformer.transformParameter(context, member, param));
+                }
             }
             for (FieldDecl member : List.copyOf(decl.fields)) {
                 invoke(transformer, decl, () -> transformer.transformField(context, member));
@@ -388,6 +403,7 @@ public final class IrGen {
                 declared = parameter.getParameterizedType();
             }
             member.params.add(new MethodDecl.Param(
+                parameter,
                 parameter.isNamePresent() ? parameter.getName() : "arg" + index,
                 parameterType(declared, parameter),
                 varargs && last));

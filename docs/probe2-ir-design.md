@@ -225,7 +225,9 @@ public class FieldDecl implements Code {
 1. 标记继承来源。`origin() != parent.source` 即"这条成员是从祖先继承来的"。
 2. **把"要不要靠继承省略"的决定权交给 backend**。TS 的 `implements` 不继承 Java 默认方法，所以要全 emit；Python 的 `extends` 已经继承了，跳过 `origin != 本类` 即可。
 
-这让 `IrGen` 可以内置"展开后的完整成员集"而**不偏向任何输出语言**——展开后的集合是 Java 视角下真实存在的成员集，是否省略是 backend 的一行 `filter`。
+这让 `IrGen` 可以内置这批重载补录而**不偏向任何输出语言**：补录的成员是 Java 视角下真实存在的成员（子接口确实同时拥有自己的重载和父接口的重载），是否省略是 backend 的一行 `filter`。
+
+**边界要说清**：补录的是"本类声明会被语言继承规则遮蔽的继承重载"（同名重载被覆盖、`implements` 背后的默认方法、拥有子类字段读属性的继承 accessor），**不是**祖先成员的完整展开。普通继承方法留在声明它的那个 decl 上，通过 `superType` 可达。理由：完整展开会让每个类重复整条祖先链（含 JDK 基类），而所有目标语言的继承都能表达普通继承。**一个没有继承概念的后端需要自己沿 `superType` 走到 `JavaClassType.clazz` 再 `IrRoot.get(...)`**——这条能力缺口写在 `ClassDecl` 的文档里，而不是靠 IR 冗余来兜。
 
 ### 4.5 `BeanDecl`
 
@@ -318,14 +320,14 @@ public final class TypeAdapter {
 }
 
 // IrGen: position knowledge lives here, as three method names
-Type returnType(Method method);          // outputClass 投影 + @ScriptNullable 并集 + @ScriptOutput 覆写
-Type parameterType(Parameter parameter); // @ScriptInput → inputShape
-Type fieldType(Field field);             // 两者皆无
+Type returnType(Method method);          // outputClass 投影 + @ScriptNullable 并集
+Type parameterType(Type declared, Parameter parameter); // 纯映射；@ScriptInput 由 ScriptAnnotations 处理
+Type fieldType(Field field);             // 纯映射
 ```
 
 **不用 `Position` 枚举。** 唯一的"位置相关类型变换"是 `ScriptTypeViews.outputClass`（`@ScriptTypeView` 把实现类换成只读视图接口，非法组合抛 `[NEKO-4065]`），它只作用于返回位。一个四值枚举只有一值被读，是伪一般化参数；三个方法名表达得更准，也忘不了。
 
-`@ScriptNullable` / `@ScriptInput` / `@ScriptOutput` 都是**成员级**注解，`TypeAdapter` 不读注解——这也让 override 钩子保持在 `test(Type)` 的极简形态。
+`@ScriptNullable` / `@ScriptTypeView` 描述的是**类型语义**，所以留在 P2；`@ScriptInput` / `@ScriptOutput` 描述的是**位置上的后端提示**，所以移交给内置 transformer（§5.6）。`TypeAdapter` 两类都不读——这也让 override 钩子保持在 `test(Type)` 的极简形态。
 
 `TypeAdapterOverride` 不加 position 参数：需要"只改某位置的类型"的插件走 `IrTransformer`。
 
@@ -364,6 +366,27 @@ public interface IrTransformContext {
    - `Getter.accessor` / `Setter.accessor` 不在 `methods` 中 → 丢弃该节点；
    - 同一 `name` 的 Getter 与 Setter 都没了 → 属性整体消失，`field` 视图一并撤。
 3. **重复 `CodePath` 检测** → `[NEKO-4130]`。
+
+### 5.6 内置 transformer：位置型注解
+
+`@ScriptInput` 与 `@ScriptOutput` 不描述类型，而描述"某个位置上的后端提示"，所以既不属于 P1（决定成员存在性），也不属于 P2（纯类型映射）。它们由一个内置 transformer 处理，`IrGen` 构造时把它放在链首，插件因此看到的是处理后的结果，而不必自己复现。
+
+为此 `IrTransformer` 增加一个钩子：
+
+```java
+default void transformParameter(IrTransformContext context, MethodDecl method, MethodDecl.Param param) {}
+```
+
+参数必须有自己的钩子：`@ScriptInput` 挂在 `java.lang.reflect.Parameter` 上，而成员钩子拿不到它。`Param#source` 就是为此保留的。
+
+| 注解 | 落点 | 为什么这样放 |
+|---|---|---|
+| `@ScriptInput` | `Param#inputShape`（`AdapterInputShape`） | 描述"脚本可以传什么"——字符串、宿主对象、带槽位的对象——是数据不是语法，中立 IR 承载它不会影响其它后端 |
+| `@ScriptOutput` | `MethodDecl#returnTypeOverrides`，键是后端标识 | 注解文档写明它是 TypeScript 表达式且"不影响其它后端"，所以按后端分槽；找不到自己键的后端保留 `returnType` |
+
+后端标识只出现在 `ScriptAnnotations.TYPESCRIPT` 一个常量上。IR 的 `returnTypeOverrides` 只承诺"某个后端要另一个类型"，不认识任何具体后端名——这比把后端名写进 `ClassDecl` 干净，也比让每个后端各自重读注解更省。
+
+副作用：旧实现里 `outputTypeScript` 要在签名替换后手工保留（`returnSlot` 里一行），现在它在全部签名解析之后才写入，那个覆盖窗口不存在了。
 
 ## 6. 错误与诊断
 
@@ -404,7 +427,7 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
    - raw vs parameterized contract 冲突（`TypeReflectorReturnContractTest` 的 14 个嵌套 fixture）；
    - 继承方法的类型变量替换；注解文档传递。
 2. **测试专用 `IrDump`**。`src/test` 内的 canonical 缩进文本 dumper（约 60 行），配**内联 golden 字符串**（不做外部资源文件，避免来回跳转）。它不进 `src/main`、不是 backend、不在公共 API 里——`package-info` 说"formatting 是 backend 的活"，这是对边界的一次**显式例外**，仅服务于"复杂结构一眼可 diff"。
-3. **充分性后端**。只依赖 `probe2` 公共 API 实现的一个 ~100 行 printer，作为集成测试。产物没人要，价值在于**证明 API 完整**：写它时如果不得不自己拼签名，说明 IR 漏了字段。这里**不设** import 断言——"只读反射"与"反射行为"无法用规则区分。
+3. **充分性后端**（已实现：`src/test/.../sufficiency/ReferenceBackend.java` + `ReferenceBackendTest`）。只依赖 `probe2` 公共 API 实现的一个 printer，作为集成测试。产物没人要，价值在于**证明 API 完整**：写它时如果不得不自己拼签名，说明 IR 漏了字段。这里**不设** import 断言——"只读反射"与"反射行为"无法用规则区分。它最有价值的一条断言是 `assertFalse(rendered.contains("<unsupported"))`：只要 IR 长出这个后端表达不了的形状，测试就会把缺口打印出来。
 
 `probe2` 目前零测试、零包外引用，所有测试都是新增。
 
@@ -429,7 +452,10 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 4. **`RawType` 的表达力**：它只承载"原样文本"，没有任何类型结构。如果将来出现"按名字指代一个未加载类、但仍需要它是名义类型"的真实需求，再考虑 `NamedType`。
 5. **`TypeAdapterOverride` 只能产出 `JavaType`**：`map` 的返回类型是可擦除子集，所以一个 override 无法把某个类映射成 `OrType` / `RawType` / `LiteralType`。这是刻意的边界（adapter 负责 Java 形状），但意味着"把 `X` 映射成 `X | null`"只能由 `IrTransformer` 在声明层完成。若将来证明这个需求普遍，`fromJava` 的返回类型需放宽到 `Type`，同时 `JavaParameterizedType` 等的子类型字段也要放宽——那是一次破坏性改动。
 6. **`package-info` 已按本方案改写**（`JavaType` ⇔ 可擦除的谓词定义、`probe2` → `probe` 的改名计划、环内可见性）。改动后这个条目从待办中移出。
-7. **`@ScriptInput` / `@ScriptOutput` 还没有中立表达**。旧 IR 用 `TypeSlot.inputShape`（`AdapterInputShape`）和 `TypeSlot.outputTypeScript`（原样 TS 文本）承载，后者明确是 TypeScript 专属。新模型里两者都无处安放，所以 P2 的三个入口目前只做：返回位的 `@ScriptTypeView` 投影 + `@ScriptNullable` 的 `null` 并集、参数位与字段位的普通映射。三条候选出路：(a) 给 `Param` 加一个 `Object inputShape` 的不透明槽位；(b) 在 `ClassDecl` 上开 `Map<String, String> backendHints`，键是后端标识；(c) 两者都留给后端自己读注解。选 (c) 会把注解读取重新散回每个后端，选 (b) 会把后端名写进中立 IR——这是本次重写里唯一还没有好答案的问题。
+7. **`@ScriptInput` / `@ScriptOutput`：已定方案**。两者都描述"位置"而不是"类型"，所以不进 P2，而是交给内置的 `ir.gen.ScriptAnnotations`（`IrTransformer`），并且 `IrTransformer` 为此新增 `transformParameter(...)` 钩子。
+   - `@ScriptInput` → `MethodDecl.Param#inputShape`，类型是 `AdapterInputShape`。它描述"脚本可以传什么"（字符串、宿主对象、带槽位的对象），是纯数据而不是语法，所以放中立 IR 不会污染其它后端。
+   - `@ScriptOutput` → `MethodDecl#returnTypeOverrides`，键是后端标识，值是 `RawType`。中文档写明该注解是 TypeScript 专属且"不影响其它后端"，所以用**按后端分槽**而不是原地替换 `returnType`：找不到自己键的后端保留中立类型。后端标识只出现在 `ScriptAnnotations.TYPESCRIPT` 一个常量上，IR 不认识任何后端名。
+   - 顺带解决了旧实现的"`outputTypeScript` 在签名替换后要手工保留"的问题：现在它在全部签名解析之后才写入，不存在被后续步骤覆盖的窗口。
 
 
 ## 11. 实现记录
@@ -448,6 +474,8 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 | 8 | P4 normalize：全成员重排 + 悬空 Bean 清理 |
 | 9 | `src/test` 内的 `IrDump`，配内联 golden |
 | 10 | `ProbePlugins.irGenerator()`：读一次扩展点、把 override/transformer 拷进新的 `IrGen`，此后不再触碰静态字段；`ProbePlugin` 提供 `typeOverrides()` / `transformers()` 两个默认空实现的钩子 |
+| 11 | `ir.gen.ScriptAnnotations`：内置 transformer，`IrTransformer` 新增 `transformParameter(...)`；`Param#inputShape` + `MethodDecl#returnTypeOverrides` 承载两个位置型注解 |
+| 12 | 充分性后端 `ReferenceBackend`（`src/test`）：只依赖公共 API，逐类/逐成员/逐类型形状渲染，`<unsupported>` 兜底即失败 |
 | — | `ir.gen.JavaContracts`（契约解析 + per-run 缓存）、`Docs`（注解 → `Comment`）、`IrDiagnostic` / `IrGenerationResult` |
 
 实现期发现并修正的四处：
@@ -463,7 +491,6 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 
 | 步骤 | 内容 |
 |---|---|
-| — | `@ScriptInput` / `@ScriptOutput` 的中立表达（见开放问题 7） |
-| — | 把 `IrGen` 接进真正的 probe 流水线（类收集、`probe.toml`、产物落盘），属于后续范围 |
+| — | 把 `IrGen` 接进真正的 probe 流水线（类收集、`probe.toml`、产物落盘、脚本事件），属于后续范围 |
 
 
