@@ -1,8 +1,6 @@
 package com.tkisor.nekojs.client.ui;
 
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.Screen;
-import org.lwjgl.glfw.GLFW;
 
 /// Minimal 1.21.1 retained JSX screen shell delegating lifecycle and routing to [AbstractJsxScreen].
 public final class JsxScreen extends AbstractJsxScreen {
@@ -21,7 +19,7 @@ public final class JsxScreen extends AbstractJsxScreen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        return dispatchClick(mouseX, mouseY, button, currentMouseModifiers());
+        return dispatchClick(mouseX, mouseY, button, UiPlatform.currentMouseModifiers());
     }
 
     @Override
@@ -42,13 +40,5 @@ public final class JsxScreen extends AbstractJsxScreen {
     @Override
     public boolean charTyped(char codePoint, int modifiers) {
         return dispatchChar(codePoint);
-    }
-
-    private static int currentMouseModifiers() {
-        int modifiers = 0;
-        if (Screen.hasShiftDown()) modifiers |= GLFW.GLFW_MOD_SHIFT;
-        if (Screen.hasControlDown()) modifiers |= GLFW.GLFW_MOD_CONTROL;
-        if (Screen.hasAltDown()) modifiers |= GLFW.GLFW_MOD_ALT;
-        return modifiers;
     }
 }

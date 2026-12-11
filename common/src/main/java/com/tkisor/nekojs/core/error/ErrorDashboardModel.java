@@ -118,7 +118,6 @@ public final class ErrorDashboardModel {
             Objects.requireNonNull(search, "search");
             errors = List.copyOf(errors);
             visibleErrors = List.copyOf(visibleErrors);
-            search = search == null ? "" : search;
         }
 
         private Snapshot withErrors(List<ErrorSummaryDTO> newErrors) {
@@ -155,7 +154,7 @@ public final class ErrorDashboardModel {
         }
 
         private static List<ErrorSummaryDTO> visibleFor(List<ErrorSummaryDTO> errors, String search) {
-            if (search == null || search.isBlank()) {
+            if (search.isBlank()) {
                 return errors;
             }
             String query = search.toLowerCase(Locale.ROOT);

@@ -231,8 +231,7 @@ public final class PostEffectManager {
      * {@code GameRenderer} field (no public getter), read via reflection.
      */
     public static boolean isActive() {
-        GameRendererFields fields = GameRendererFields.read();
-        return fields != null && fields.effectActive();
+        return GameRendererFields.isEffectActive();
     }
 
     /** True when the effect exists as a {@code post_effect} resource in the active packs. */
@@ -319,10 +318,10 @@ public final class PostEffectManager {
                                                  ProjectionMatrixBuffer projectionMatrixBuffer) {
         Definition definition = DEFINITIONS.get(id);
         if (definition == null) return null;
-        CacheKey key = new CacheKey(id, new LinkedHashSet<>(allowedTargets));
-        PostChain cached = POST_CHAIN_CACHE.get(key);
+        PostChain cached = POST_CHAIN_CACHE.get(new CacheKey(id, allowedTargets));
         if (cached != null) return cached;
 
+        CacheKey key = new CacheKey(id, new LinkedHashSet<>(allowedTargets));
         PostChain chain;
         try {
             chain = PostChain.load(definition.config(), textureManager, key.allowedTargets(),
@@ -368,26 +367,34 @@ public final class PostEffectManager {
     }
 
     /**
-     * Reflection view over the private {@code GameRenderer} post-effect fields. On 26.x both
-     * {@code postEffectId} and {@code effectActive} exist but only the pair of public
-     * accessors {@code currentPostEffect()}/{@code togglePostEffect()} expose them, so
+     * Cached reflective accessor for the private {@code GameRenderer} post-effect active flag.
+     * On 26.x both {@code postEffectId} and {@code effectActive} exist but only the pair of
+     * public accessors {@code currentPostEffect()}/{@code togglePostEffect()} expose them, so
      * {@code effectActive} is read reflectively (no AT/mixin needed for a plain read).
      */
-    private record GameRendererFields(boolean effectActive) {
-        @Nullable
-        static GameRendererFields read() {
+    private static final class GameRendererFields {
+        private static volatile Field cachedField;
+        private static volatile boolean lookupFailed;
+
+        static boolean isEffectActive() {
+            if (lookupFailed) return false;
             Object gameRenderer = Minecraft.getInstance().gameRenderer;
             try {
+                Field field = cachedField;
+                if (field == null) {
 //? if >=26.3 {
-/*                Field field = gameRenderer.getClass().getDeclaredField("spectatedEntityEffectActive");
+/*                    field = gameRenderer.getClass().getDeclaredField("spectatedEntityEffectActive");
 *///?} else {
-                Field field = gameRenderer.getClass().getDeclaredField("effectActive");
+                    field = gameRenderer.getClass().getDeclaredField("effectActive");
 //?}
-                field.setAccessible(true);
-                return new GameRendererFields((Boolean) field.get(gameRenderer));
+                    field.setAccessible(true);
+                    cachedField = field;
+                }
+                return (Boolean) field.get(gameRenderer);
             } catch (ReflectiveOperationException e) {
+                lookupFailed = true;
                 LOGGER.debug("Could not read GameRenderer.effectActive", e);
-                return null;
+                return false;
             }
         }
     }

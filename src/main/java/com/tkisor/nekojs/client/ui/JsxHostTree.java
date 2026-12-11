@@ -30,7 +30,7 @@ final class JsxHostTree {
 
     private Node retained(List<Node> values, long identity) {
         for (Node node : values) {
-            if (node.removed || Boolean.FALSE.equals(node.props.get("visible"))) continue;
+            if (!node.isVisible()) continue;
             if (node.identity == identity) return Boolean.TRUE.equals(node.props.get("disabled")) ? null : node;
             Node nested = retained(node.children, identity);
             if (nested != null) return nested;
@@ -378,37 +378,69 @@ final class JsxHostTree {
             for (Node child : children) child.translateVertically(displacement);
         }
 
+        private Node(Node source) {
+            this.identity = source.identity;
+            this.type = source.type;
+            this.key = source.key;
+            this.props = new LinkedHashMap<>(source.props);
+            this.inputValue = source.inputValue;
+            this.inputScroll = source.inputScroll;
+            this.sliderValue = source.sliderValue;
+            this.sliderRange = source.sliderRange;
+            this.appearance = source.appearance;
+            this.cursor = source.cursor;
+            this.selectionStart = source.selectionStart;
+            this.selectionEnd = source.selectionEnd;
+            this.focused = source.focused;
+            this.pressed = source.pressed;
+            this.removed = source.removed;
+            this.x = source.x;
+            this.y = source.y;
+            this.width = source.width;
+            this.height = source.height;
+            this.clipX = source.clipX;
+            this.clipY = source.clipY;
+            this.clipWidth = source.clipWidth;
+            this.clipHeight = source.clipHeight;
+            this.hasClip = source.hasClip;
+            this.scrollRange = source.scrollRange;
+            this.visual = source.visual;
+            this.itemVisual = source.itemVisual;
+            this.texturePlan = source.texturePlan;
+            this.boxPlan = source.boxPlan;
+            this.textLayout = source.textLayout;
+            this.textFont = source.textFont;
+            this.textScale = source.textScale;
+            this.coordinateScale = source.coordinateScale;
+        }
+
+        boolean isVisible() {
+            return !removed && !Boolean.FALSE.equals(props.get("visible"));
+        }
+
+        boolean isEnabled() {
+            return isVisible() && !Boolean.TRUE.equals(props.get("disabled"));
+        }
+
+        boolean isFocusable() {
+            return "button".equals(type) || "input".equals(type) || "slider".equals(type);
+        }
+
+        boolean withinBounds(double px, double py) {
+            return px >= x && py >= y && px < (double) x + width && py < (double) y + height;
+        }
+
+        boolean withinClip(double px, double py) {
+            return !hasClip || px >= clipX && py >= clipY
+                    && px < (double) clipX + clipWidth && py < (double) clipY + clipHeight;
+        }
+
+        boolean containsPoint(double px, double py) {
+            return withinBounds(px, py) && withinClip(px, py);
+        }
+
         Node copy() {
-            Node copy = new Node(identity, type, key, new LinkedHashMap<>(props));
-            copy.inputValue = inputValue;
-            copy.inputScroll = inputScroll;
-            copy.sliderValue = sliderValue;
-            copy.sliderRange = sliderRange;
-            copy.cursor = cursor;
-            copy.selectionStart = selectionStart;
-            copy.selectionEnd = selectionEnd;
-            copy.focused = focused;
-            copy.pressed = pressed;
-            copy.removed = removed;
-            copy.x = x;
-            copy.y = y;
-            copy.width = width;
-            copy.height = height;
-            copy.clipX = clipX;
-            copy.clipY = clipY;
-            copy.clipWidth = clipWidth;
-            copy.clipHeight = clipHeight;
-            copy.hasClip = hasClip;
-            copy.scrollRange = scrollRange;
-            copy.visual = visual;
-            copy.itemVisual = itemVisual;
-            copy.texturePlan = texturePlan;
-            copy.boxPlan = boxPlan;
-            copy.textLayout = textLayout;
-            copy.textFont = textFont;
-            copy.textScale = textScale;
-            copy.coordinateScale = coordinateScale;
-            return copy;
+            return new Node(this);
         }
     }
 

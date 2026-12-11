@@ -29,9 +29,10 @@ public class NekoSecurityWarningHandler {
         if (!checkedHost) {
             checkedHost = true;
             if (ClassFilter.INSTANCE.config().anyUnsafeFeatureEnabled()) {
-                if (!NekoHostIdentifier.isHostAcknowledged()) {
+                String hostCode = NekoHostIdentifier.generateHostCode();
+                if (!NekoHostIdentifier.isHostAcknowledged(hostCode)) {
                     needsWarningThisSession = true;
-                    NekoHostIdentifier.saveHostCode();
+                    NekoHostIdentifier.saveHostCode(hostCode);
                 }
             }
         }

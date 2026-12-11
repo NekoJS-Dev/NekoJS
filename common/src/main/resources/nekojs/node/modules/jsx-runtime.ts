@@ -393,6 +393,10 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
     'onFocus', 'onBlur', 'onChange', 'onSubmit', 'onDismiss', 'onMove', 'onActivate',
     'onResize', 'onMinimize', 'onMaximize', 'onRestore'
   ])
+  const EVENT_PROP_SET = new Set<string>(EVENT_PROPS)
+  const ALLOWED_PROPS_BY_PRIMITIVE = new Map<string, Set<string>>(
+    Object.keys(PRIMITIVES).map(type => [type, new Set([...SHARED_PROPS, ...PRIMITIVES[type], 'children'])])
+  )
   const WINDOW_EVENT_PROPS = new Set(['onResize', 'onMinimize', 'onMaximize', 'onRestore'])
   const WINDOW_RESIZE_EDGES = new Set(['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'])
   const DIMENSIONS = new Set(['width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight'])
@@ -538,9 +542,6 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
     for (const name of ['gap', 'spacing', 'padding', 'fontSize', 'scrollOffset']) {
       for (const value of responsiveValues(props[name])) if (value !== undefined && value !== null) finiteNonNegative(value, name)
     }
-    for (const name of ['minWidth', 'maxWidth', 'minHeight', 'maxHeight']) {
-      for (const value of responsiveValues(props[name])) validateLayoutValue(value, name)
-    }
     for (const value of responsiveValues(props.align)) if (value != null && !ALIGNMENTS.has(value)) throw fail('layout', 'Invalid align value: ' + value)
     for (const value of responsiveValues(props.justify)) if (value != null && !JUSTIFICATIONS.has(value)) throw fail('layout', 'Invalid justify value: ' + value)
     for (const value of responsiveValues(props.direction)) if (value != null && (value !== 'row' && value !== 'column')) throw fail('layout', 'Invalid direction value: ' + value)
@@ -616,14 +617,13 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
   }
 
   function validateProps(type, props) {
-    if (!Object.prototype.hasOwnProperty.call(PRIMITIVES, type)) {
+    const allowed = ALLOWED_PROPS_BY_PRIMITIVE.get(type)
+    if (allowed === undefined) {
       throw fail('layout', 'Unknown JSX primitive: ' + type)
     }
-    const allowed = new Set([...SHARED_PROPS, ...PRIMITIVES[type], 'children'])
-    if (TEXT_CHILDREN.has(type)) allowed.add('id')
     for (const name of Object.keys(props)) {
       if (name === 'key') continue
-      if (EVENT_PROPS.includes(name)) {
+      if (EVENT_PROP_SET.has(name)) {
         if (WINDOW_EVENT_PROPS.has(name) && type !== 'window') throw fail('layout', name + ' is only supported by window')
         if (props[name] != null && typeof props[name] !== 'function') {
           throw fail('layout', name + ' must be a function or null')
@@ -780,7 +780,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
   function resolvedProps(props, viewport) {
     const resolved = Object.create(null)
     for (const name of Object.keys(props)) {
-      if (name === 'children' || EVENT_PROPS.includes(name)) continue
+      if (name === 'children' || EVENT_PROP_SET.has(name)) continue
       resolved[name] = resolveResponsiveValue(props[name], viewport.profile, undefined)
     }
     return resolved
@@ -813,7 +813,23 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
     return result
   }
 
-  function intrinsicSize(node, availableWidth, availableHeight, viewport, adapter) {
+  function intrinsicSize(node, availableWidth, availableHeight, viewport, adapter, cache) {
+    let bySize = cache.get(node)
+    const sizeKey = availableWidth + ',' + availableHeight
+    if (bySize !== undefined) {
+      const cached = bySize.get(sizeKey)
+      if (cached !== undefined) return cached
+    }
+    const result = computeIntrinsicSize(node, availableWidth, availableHeight, viewport, adapter, cache)
+    if (bySize === undefined) {
+      bySize = new Map()
+      cache.set(node, bySize)
+    }
+    bySize.set(sizeKey, result)
+    return result
+  }
+
+  function computeIntrinsicSize(node, availableWidth, availableHeight, viewport, adapter, cache) {
     const props = resolvedProps(node.props, viewport)
     if (props.visible === false) return { width: 0, height: 0 }
     const scale = props.coordinateSpace === 'design' ? viewport.designScale : 1
@@ -835,7 +851,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
     const padding = Number(props.padding || 0) * scale
     const sizes = children.map(child => {
       const childProps = resolvedProps(child.props, viewport)
-      const measured = intrinsicSize(child, availableWidth, availableHeight, viewport, adapter)
+      const measured = intrinsicSize(child, availableWidth, availableHeight, viewport, adapter, cache)
       if (childProps.visible === false) return measured
       const childScale = childProps.coordinateSpace === 'design' ? viewport.designScale : 1
       const preferred = (axis, intrinsic) => {
@@ -893,7 +909,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
       y: Math.max(0, Math.min(value('y', height), height - shownHeight)), width: shownWidth, height: shownHeight}
   }
 
-  function layoutNode(node, x, y, availableWidth, availableHeight, parentClip, viewport, adapter, diagnostics, rootNode, allocated, eventHandlers, ancestorVisible) {
+  function layoutNode(node, x, y, availableWidth, availableHeight, parentClip, viewport, adapter, diagnostics, rootNode, allocated, eventHandlers, intrinsicCache, ancestorVisible) {
     const props = resolvedProps(node.props, viewport)
     if (node.type === 'window') {
       if (props.titlebarHeight === undefined) props.titlebarHeight = 20
@@ -912,7 +928,9 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
     }
     const scale = props.coordinateSpace === 'design' ? viewport.designScale : 1
     const visible = ancestorVisible !== false && props.visible !== false
-    const intrinsic = visible ? intrinsicSize(node, availableWidth, availableHeight, viewport, adapter) : { width: 0, height: 0 }
+    const needsIntrinsic = visible && !allocated
+      && (props.width === 'auto' || props.width === null || props.height === 'auto' || props.height === null)
+    const intrinsic = needsIntrinsic ? intrinsicSize(node, availableWidth, availableHeight, viewport, adapter, intrinsicCache) : { width: 0, height: 0 }
     let width = allocated || props.width === undefined ? availableWidth : dimension(props.width, availableWidth, intrinsic.width, scale)
     let height = allocated || props.height === undefined ? availableHeight : dimension(props.height, availableHeight, intrinsic.height, scale)
     if (!allocated) {
@@ -942,14 +960,14 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
     const stacked = node.type === 'stack' || node.type === 'dialog' || node.type === 'screen' && props.layout === 'stack'
     if (!visible) {
       for (const child of node.children) {
-        children.push(layoutNode(child, x, y, 0, 0, layoutClip, viewport, adapter, diagnostics, false, true, eventHandlers, false))
+        children.push(layoutNode(child, x, y, 0, 0, layoutClip, viewport, adapter, diagnostics, false, true, eventHandlers, intrinsicCache, false))
       }
     } else if (node.type === 'workspace') {
       for (const child of node.children) {
         const childProps = resolvedProps(child.props, viewport)
         const geometry = windowGeometry(childProps, width, height, viewport.profile)
         children.push(layoutNode(child, x + geometry.x, y + geometry.y, geometry.width, geometry.height,
-          layoutClip, viewport, adapter, diagnostics, false, true, eventHandlers))
+          layoutClip, viewport, adapter, diagnostics, false, true, eventHandlers, intrinsicCache))
       }
     } else if (node.children.length > 0 && node.type !== '#text' && !stacked && !TEXT_CHILDREN.has(node.type)) {
       const direction = props.direction || (node.type === 'row' ? 'row' : node.type === 'column' ? 'column' : 'column')
@@ -958,7 +976,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
       const crossSize = direction === 'row' ? innerHeight : innerWidth
       const childRecords = node.children.filter(child => child.type !== 'dialog').map(child => {
         const childProps = resolvedProps(child.props, viewport)
-        const childIntrinsic = intrinsicSize(child, innerWidth, innerHeight, viewport, adapter)
+        const childIntrinsic = intrinsicSize(child, innerWidth, innerHeight, viewport, adapter, intrinsicCache)
         const rawMain = direction === 'row' ? childProps.width : childProps.height
         const rawCross = direction === 'row' ? childProps.height : childProps.width
         return { child: child, props: childProps, intrinsic: childIntrinsic, rawMain: rawMain, rawCross: rawCross, main: 0, cross: 0 }
@@ -1005,7 +1023,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
       if (justify === 'spaceAround' && childRecords.length > 0) { actualGap = gap + Math.max(0, extra) / childRecords.length; offset = actualGap / 2 }
       for (const record of childRecords) {
         if (record.props.visible === false) {
-          children.push(layoutNode(record.child, innerX, innerY, 0, 0, layoutClip, viewport, adapter, diagnostics, false, true, eventHandlers))
+          children.push(layoutNode(record.child, innerX, innerY, 0, 0, layoutClip, viewport, adapter, diagnostics, false, true, eventHandlers, intrinsicCache))
           continue
         }
         const align = record.props.align || props.align || 'start'
@@ -1015,12 +1033,12 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
         const childWidth = direction === 'row' ? record.main : record.cross
         const childHeight = direction === 'row' ? record.cross : record.main
         const scrollOffset = node.type === 'scroll' ? Number(props.scrollOffset || 0) * scale : 0
-        children.push(layoutNode(record.child, childX - (direction === 'row' ? scrollOffset : 0), childY - (direction === 'column' ? scrollOffset : 0), childWidth, childHeight, layoutClip, viewport, adapter, diagnostics, false, true, eventHandlers))
+        children.push(layoutNode(record.child, childX - (direction === 'row' ? scrollOffset : 0), childY - (direction === 'column' ? scrollOffset : 0), childWidth, childHeight, layoutClip, viewport, adapter, diagnostics, false, true, eventHandlers, intrinsicCache))
         offset += record.main + actualGap
       }
     } else if (visible && stacked) {
       for (const child of node.children.filter(child => child.type !== 'dialog')) {
-        const childIntrinsic = intrinsicSize(child, innerWidth, innerHeight, viewport, adapter)
+        const childIntrinsic = intrinsicSize(child, innerWidth, innerHeight, viewport, adapter, intrinsicCache)
         const childProps = resolvedProps(child.props, viewport)
         const childScale = childProps.coordinateSpace === 'design' ? viewport.designScale : 1
         const childWidth = clampDimension(dimension(childProps.width, innerWidth, childIntrinsic.width, childScale),
@@ -1029,7 +1047,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
           childProps.minHeight, childProps.maxHeight, innerHeight, childScale, 'height')
         const anchor = childProps.anchor || props.anchor || (node.type === 'dialog' ? 'center' : 'topLeft')
         const position = anchorOffset(anchor, innerWidth, innerHeight, childWidth, childHeight)
-        children.push(layoutNode(child, innerX + position.x, innerY + position.y, childWidth, childHeight, layoutClip, viewport, adapter, diagnostics, false, true, eventHandlers))
+        children.push(layoutNode(child, innerX + position.x, innerY + position.y, childWidth, childHeight, layoutClip, viewport, adapter, diagnostics, false, true, eventHandlers, intrinsicCache))
       }
     }
     if (visible && node.children.some(child => child.type === 'dialog')) {
@@ -1037,7 +1055,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
       children.length = 0
       let index = 0
       for (const child of node.children) children.push(child.type === 'dialog'
-        ? layoutNode(child, innerX, innerY, innerWidth, innerHeight, layoutClip, viewport, adapter, diagnostics, false, true, eventHandlers)
+        ? layoutNode(child, innerX, innerY, innerWidth, innerHeight, layoutClip, viewport, adapter, diagnostics, false, true, eventHandlers, intrinsicCache)
         : regular[index++])
     }
     const bound = id != null ? eventHandlers.get(id) : null
@@ -1091,8 +1109,9 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
   function layoutSnapshotFor(nodes, viewport, adapter, eventHandlers) {
     validateWorkspaceHierarchy(nodes)
     const diagnostics = []
+    const intrinsicCache = new Map()
     const rootClip = Object.freeze({ x: viewport.safeArea.left, y: viewport.safeArea.top, width: viewport.contentWidth, height: viewport.contentHeight })
-    const layoutNodes = nodes.map(node => layoutNode(node, rootClip.x, rootClip.y, rootClip.width, rootClip.height, rootClip, viewport, adapter, diagnostics, true, false, eventHandlers))
+    const layoutNodes = nodes.map(node => layoutNode(node, rootClip.x, rootClip.y, rootClip.width, rootClip.height, rootClip, viewport, adapter, diagnostics, true, false, eventHandlers, intrinsicCache))
     return Object.freeze({ profile: viewport.profile, viewport: viewport, nodes: Object.freeze(layoutNodes), diagnostics: Object.freeze(diagnostics) })
   }
 
@@ -1111,7 +1130,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
     }
     visit(snapshot.nodes, null)
     if (target === null || !target.visible) return false
-    if (target !== null && target.type === 'dialog' && eventName === 'onDismiss') {
+    if (target.type === 'dialog' && eventName === 'onDismiss') {
       const reason = input == null ? undefined : input.reason
       if (reason === 'escape' && target.style.closeOnEscape === false || reason === 'backdrop' && target.style.closeOnBackdrop === false) return false
     }
@@ -1122,9 +1141,9 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
       // The global modal outranks workspace activation, even in an inactive window.
       return contains(modal)
     }
-    if (WINDOW_EVENT_PROPS.has(eventName) && (target === null || target.type !== 'window')) return false
+    if (WINDOW_EVENT_PROPS.has(eventName) && target.type !== 'window') return false
     if (targetWindow === null) return true
-    if (!target.visible || !targetWindow.visible) return false
+    if (!targetWindow.visible) return false
     if (target === targetWindow && eventName === 'onActivate') return true
     if (target === targetWindow && eventName === 'onDismiss') return target.style.closable !== false
     if (targetWindow.style.active !== true) return false
@@ -1148,7 +1167,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
   function hostPropsFor(type, props, children) {
     const hostProps = Object.create(null)
     for (const name of Object.keys(props)) {
-      if (name === 'children' || EVENT_PROPS.includes(name)) continue
+      if (name === 'children' || EVENT_PROP_SET.has(name)) continue
       hostProps[name] = props[name]
     }
     if (TEXT_CHILDREN.has(type) && children.length > 0) {
@@ -1919,7 +1938,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
       })))
     })
     const content = UI.element('column', {id: props.id + ':content', width: 'fill', height: 'fill', coordinateSpace: visual.coordinateSpace,
-      children: selected === null ? null : selected.render()})
+      children: selected.render()})
     const layout = Object.create(null)
     for (const name of SHARED_PROPS) if (Object.prototype.hasOwnProperty.call(forwarded, name)) layout[name] = forwarded[name]
     if (layout.width === undefined) layout.width = 'fill'

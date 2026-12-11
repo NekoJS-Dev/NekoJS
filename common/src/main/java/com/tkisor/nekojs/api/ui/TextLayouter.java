@@ -10,6 +10,8 @@ import java.util.List;
  * width guesses.
  */
 public final class TextLayouter {
+    private static final String ELLIPSIS = "...";
+
     /** Whether text that exceeds the available width is cut with an ellipsis. */
     public enum Truncation { OFF, ELLIPSIS }
 
@@ -192,36 +194,51 @@ public final class TextLayouter {
         }
         StringBuilder current = new StringBuilder();
         for (String word : words) {
-            if (current.length() > 0) {
-                String candidate = current + " " + word;
-                if (font.stringWidth(candidate) <= limit) {
-                    current = new StringBuilder(candidate);
+            if (!current.isEmpty()) {
+                int prevLen = current.length();
+                current.append(' ').append(word);
+                if (font.stringWidth(current.toString()) <= limit) {
                     continue;
                 }
+                current.setLength(prevLen);
                 lines.add(current.toString());
-                current = new StringBuilder();
+                current.setLength(0);
             }
-            // A word wider than the limit is broken by characters; a single char may
+            // A word wider than the limit is broken by code points; a single code point may
             // still overflow the limit, which is reported through the layout width.
-            while (font.stringWidth(word) > limit && word.length() > 1) {
-                int fit = 1;
-                while (fit + 1 <= word.length() && font.stringWidth(word.substring(0, fit + 1)) <= limit) fit++;
-                lines.add(word.substring(0, fit));
-                word = word.substring(fit);
+            int start = 0;
+            while (start < word.length() && font.stringWidth(word.substring(start)) > limit) {
+                int end = fittingEnd(font, word, start, limit);
+                if (end == start) {
+                    end = start + Character.charCount(word.codePointAt(start));
+                }
+                if (end >= word.length()) {
+                    break;
+                }
+                lines.add(word.substring(start, end));
+                start = end;
             }
-            current.append(word);
+            current.append(word, start, word.length());
         }
-        if (current.length() > 0) lines.add(current.toString());
+        if (!current.isEmpty()) lines.add(current.toString());
     }
 
     private static String fitWithEllipsis(FontAdapter font, String line, int limit) {
         if (font.stringWidth(line) <= limit) return line;
-        String ellipsis = "...";
-        String base = line;
-        while (base.length() > 0
-                && font.stringWidth(base + ellipsis) > limit) {
-            base = base.substring(0, base.length() - 1);
+        int low = 0;
+        int high = line.length();
+        while (low < high) {
+            int mid = (low + high + 1) >>> 1;
+            if (mid < high && Character.isSurrogatePair(line.charAt(mid - 1), line.charAt(mid))) {
+                mid = mid - 1 > low ? mid - 1 : mid + 1;
+            }
+            if (font.stringWidth(line.substring(0, mid) + ELLIPSIS) <= limit) {
+                low = mid;
+            } else {
+                high = mid >= 2 && Character.isSurrogatePair(line.charAt(mid - 2), line.charAt(mid - 1))
+                        ? mid - 2 : mid - 1;
+            }
         }
-        return base + ellipsis;
+        return line.substring(0, low) + ELLIPSIS;
     }
 }

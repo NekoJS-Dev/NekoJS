@@ -45,9 +45,4 @@ public final class ClientRenderDomainOwner implements CandidateDomainCollector {
     public void collect(Handle handle) {
         ClientRenderRegistry.registerCandidateBatches(handle);
     }
-
-    @Override
-    public void reconcileAfterRemoval(Handle handle) {
-        // Each published renderer batch withdraws entries belonging to its closing Context.
-    }
 }

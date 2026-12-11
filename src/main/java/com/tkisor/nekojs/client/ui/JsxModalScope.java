@@ -30,7 +30,7 @@ final class JsxModalScope {
 
     private static void collectDialogs(List<JsxHostTree.Node> roots, List<JsxHostTree.Node> output) {
         for (JsxHostTree.Node node : roots) {
-            if (!visible(node)) continue;
+            if (!node.isVisible()) continue;
             if ("dialog".equals(node.type)) output.add(node);
             collectDialogs(node.children, output);
         }
@@ -42,7 +42,7 @@ final class JsxModalScope {
     }
 
     static boolean contains(JsxHostTree.Node root, JsxHostTree.Node target) {
-        if (root == null || target == null || !visible(root)) return false;
+        if (root == null || target == null || !root.isVisible()) return false;
         if (root.identity == target.identity) return true;
         for (JsxHostTree.Node child : root.children) if (contains(child, target)) return true;
         return false;
@@ -69,7 +69,7 @@ final class JsxModalScope {
         JsxHostTree.Node active = dialogs.isEmpty() ? null : dialogs.getLast();
         boolean invalidFocus = target != null && (tree.retained(target) == null
                 || active != null && !contains(active, target)
-                || !focusable(target) && (active == null || target.identity != active.identity));
+                || !target.isFocusable() && (active == null || target.identity != active.identity));
         if (invalidFocus) target = null;
         if (active != null && target == null) {
             target = firstFocusable(active.children);
@@ -86,8 +86,8 @@ final class JsxModalScope {
 
     static JsxHostTree.Node firstFocusable(List<JsxHostTree.Node> roots) {
         for (JsxHostTree.Node node : roots) {
-            if (!visible(node) || "dialog".equals(node.type)) continue;
-            if (!Boolean.TRUE.equals(node.props.get("disabled")) && focusable(node)) return node;
+            if (!node.isVisible() || "dialog".equals(node.type)) continue;
+            if (node.isEnabled() && node.isFocusable()) return node;
             JsxHostTree.Node child = firstFocusable(node.children);
             if (child != null) return child;
         }
@@ -96,7 +96,7 @@ final class JsxModalScope {
 
     private static JsxHostTree.Node focused(List<JsxHostTree.Node> roots) {
         for (JsxHostTree.Node node : roots) {
-            if (!visible(node)) continue;
+            if (!node.isVisible()) continue;
             if (node.focused) return node;
             JsxHostTree.Node child = focused(node.children);
             if (child != null) return child;
@@ -109,14 +109,6 @@ final class JsxModalScope {
             node.focused = false;
             clearFocus(node.children);
         }
-    }
-
-    private static boolean focusable(JsxHostTree.Node node) {
-        return "button".equals(node.type) || "input".equals(node.type) || "slider".equals(node.type);
-    }
-
-    private static boolean visible(JsxHostTree.Node node) {
-        return !node.removed && !Boolean.FALSE.equals(node.props.get("visible"));
     }
 
     private record Frame(long dialog, Long returnFocus) { }

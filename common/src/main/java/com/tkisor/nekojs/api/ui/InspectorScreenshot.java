@@ -36,7 +36,7 @@ public record InspectorScreenshot(String source, int width, int height, byte[] p
 
     /// Returns `true` when this screenshot carries encoded PNG pixel bytes.
     public boolean hasPixels() {
-        return pngBytes != null && pngBytes.length > 0;
+        return pngBytes != null;
     }
 
     /// Returns the PNG payload encoded as Base64, or `null` when [#hasPixels()] is `false`.

@@ -129,11 +129,6 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
     }
 
     /**
-     * Candidate preflight: parses every declared chain (the same validation the old
-     * {@code register} binding performed) and rejects the whole batch on the first invalid
-     * payload. No live state is touched.
-     */
-    /**
      * Candidate preflight: parses every declared chain and rejects the whole batch on the first
      * invalid payload.
      *

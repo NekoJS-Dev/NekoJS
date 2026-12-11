@@ -3,36 +3,25 @@ package com.tkisor.nekojs.client.gui;
 import com.tkisor.nekojs.client.gui.dashboard.DashboardText;
 import com.tkisor.nekojs.client.gui.dashboard.DashboardView;
 import com.tkisor.nekojs.core.error.ErrorDashboardModel;
-import com.tkisor.nekojs.core.error.ErrorOpenService;
 import com.tkisor.nekojs.core.error.LocalErrorSource;
-import com.tkisor.nekojs.core.error.VsCodeProcessOpener;
-import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.network.ErrorSummaryDTO;
 import com.tkisor.nekojs.platform.compat.McClientCompat;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
-import java.util.concurrent.ForkJoinPool;
 
 /** Shared dashboard lifecycle and platform actions; no render/input-version branches. */
 public abstract class AbstractErrorDashboardScreen extends Screen {
     protected static final String PREFIX = "nekojs.gui.dashboard.";
-    private static final Executor BACKGROUND = ForkJoinPool.commonPool();
     protected final ErrorDashboardModel model = new ErrorDashboardModel();
     protected final DashboardView view = new DashboardView(model, (key, args) -> I18n.get(PREFIX + key, args));
+    private final ErrorDashboardActions actions = new ErrorDashboardActions();
     protected EditBox searchBox;
-    private LocalErrorSource source;
-    private ErrorOpenService opener;
     private ErrorSummaryDTO checkedError;
-    private long locationRequest, openRequest;
-    private boolean disposed, opening;
+    private boolean disposed;
     protected boolean draggingSearch;
 
     protected AbstractErrorDashboardScreen() { super(Component.translatable(PREFIX + "title")); }
@@ -94,31 +83,18 @@ public abstract class AbstractErrorDashboardScreen extends Screen {
         return !disposed && minecraft != null && McClientCompat.get().currentScreen() == this && Objects.equals(error, model.selectedError());
     }
     private String locationReason(LocalErrorSource.Status status) {
-        return view.t("location." + status.name().toLowerCase(Locale.ROOT));
+        return view.t(ErrorDashboardActions.statusKey(status));
     }
     protected final void refreshLocation(boolean force) {
         var error = model.selectedError();
         if (!force && Objects.equals(error, checkedError)) return;
-        checkedError = error; opening = false; openRequest++;
-        long request = ++locationRequest;
+        checkedError = error;
+        long request = actions.beginLocationCheck();
         if (error == null) { view.location(false, locationReason(LocalErrorSource.Status.NO_ERROR)); return; }
         view.location(false, view.t("checking_location"));
         try {
-            if (source == null) {
-                source = LocalErrorSource.forPaths(NekoJSPaths.get());
-                opener = new ErrorOpenService(source, new VsCodeProcessOpener());
-            }
-            // Only the actual integrated server permits mapping. File checks stay off the render thread.
-            boolean local = minecraft.hasSingleplayerServer();
-            LocalErrorSource resolver = source;
-            Minecraft client = minecraft;
-            CompletableFuture.supplyAsync(() -> resolver.resolve(error, local), BACKGROUND)
-                    .whenComplete((result, failure) -> client.execute(() -> {
-                        if (!current(error) || request != locationRequest) return;
-                        if (failure != null || result == null) view.location(false, locationReason(LocalErrorSource.Status.IO_ERROR));
-                        else view.location(result.available(), result.available()
-                                ? view.t(result.target().gotoLine() ? "location_ready" : "file_only") : locationReason(result.status()));
-                    }));
+            actions.checkLocation(minecraft, error, request, () -> current(error),
+                    result -> view.location(result.available(), view.t(result.key())));
         } catch (RuntimeException e) {
             view.location(false, locationReason(LocalErrorSource.Status.IO_ERROR));
         }
@@ -126,38 +102,30 @@ public abstract class AbstractErrorDashboardScreen extends Screen {
 
     private void openSource() {
         var error = model.selectedError();
-        if (error == null || opening || !view.enabled(DashboardView.Action.OPEN_SOURCE)) return;
-        if (opener == null) { view.status(locationReason(LocalErrorSource.Status.IO_ERROR)); return; }
-        opening = true; locationRequest++;
-        long request = ++openRequest;
+        if (error == null || actions.isOpening() || !view.enabled(DashboardView.Action.OPEN_SOURCE)) return;
+        if (!actions.hasOpener()) { view.status(locationReason(LocalErrorSource.Status.IO_ERROR)); return; }
         view.location(false, view.t("opening")); view.status(view.t("opening"));
-        Minecraft client = minecraft;
-        opener.openAsync(error, client.hasSingleplayerServer(), BACKGROUND).whenComplete((result, failure) -> client.execute(() -> {
-            if (!current(error) || request != openRequest) return;
-            opening = false;
-            if (failure != null || result == null) {
+        actions.openSource(minecraft, error, () -> current(error), result -> {
+            if (result.ioFailure()) {
                 view.status(view.t("open_failed")); view.dialog(view.t("open_failed"), view.t("open_failed_note"));
             } else if (result.accepted()) {
                 // Acceptance is not proof that an editor window opened or that the line was reached.
                 view.status(view.t(result.lineRequested() ? "dispatch_accepted" : "dispatch_file_only"));
             } else {
-                String reason = result.outcome() == ErrorOpenService.Outcome.LOCATION_UNAVAILABLE
-                        ? locationReason(result.locationStatus()) : view.t("open_failed_note");
+                String reason = view.t(result.reasonKey());
                 view.status(reason); view.dialog(view.t("open_failed"), reason);
             }
             refreshLocation(true); syncSearch();
-        }));
+        });
     }
 
     private void copy(boolean full) {
         var error = model.selectedError();
         if (error == null) return;
         String raw = full ? error.fullDetails() : error.path();
-        try {
-            minecraft.keyboardHandler.setClipboard(raw);
-            if (!raw.equals(minecraft.keyboardHandler.getClipboard())) throw new IllegalStateException("Clipboard mismatch");
+        if (ErrorDashboardActions.copyVerified(minecraft, raw)) {
             view.status(view.t(full ? "copied_full" : "copied_path"));
-        } catch (RuntimeException e) {
+        } else {
             view.status(view.t("copy_failed")); view.dialog(view.t("copy_failed"), view.t("copy_failed_note")); syncSearch();
         }
     }
@@ -184,12 +152,12 @@ public abstract class AbstractErrorDashboardScreen extends Screen {
     }
     @Override
     public void removed() {
-        disposed = true; locationRequest++; openRequest++; view.release(); draggingSearch = false;
+        disposed = true; actions.cancelPending(); view.release(); draggingSearch = false;
         super.removed();
     }
     @Override public boolean isPauseScreen() { return false; }
     @Override public Component getNarrationMessage() {
-        return view == null ? title : Component.literal(DashboardText.display(view.narration()));
+        return Component.literal(DashboardText.display(view.narration()));
     }
 }
 

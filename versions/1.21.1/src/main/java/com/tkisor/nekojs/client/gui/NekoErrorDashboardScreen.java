@@ -19,7 +19,6 @@ public final class NekoErrorDashboardScreen extends AbstractErrorDashboardScreen
         screen.updateErrors(errors);
         return screen;
     }
-    @Override public void updateErrors(List<ErrorSummaryDTO> errors) { super.updateErrors(errors); }
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {

@@ -1,4 +1,3 @@
-//? if neoforge {
 package com.tkisor.nekojs.client.posteffect;
 
 import com.tkisor.nekojs.api.annotation.HideFromJS;
@@ -26,13 +25,7 @@ public final class PostEffectBuilder implements ProxyObject {
 
     /** Unset reads have typed defaults without adding an explicit declaration field. */
     private Object read(String name) {
-        if (values.containsKey(name)) return values.get(name);
-        return switch (name) {
-            case "fragmentShaders", "vertexShaders" -> Map.of();
-            case "blurRadius" -> 0.0;
-            case "blurRounds" -> 1;
-            default -> "";
-        };
+        return values.getOrDefault(name, "");
     }
 
     private void set(String name, Object value) {
@@ -105,4 +98,3 @@ public final class PostEffectBuilder implements ProxyObject {
         throw invalid;
     }
 }
-//?}

@@ -48,17 +48,13 @@ public final class InspectorSnapshots {
                 throw malformed("snapshot is not an object");
             }
             return new InspectorSnapshot(rootId, source, readViewport(require(reader, "viewport")),
-                    readNodes(require(reader, "nodes")), readDiagnostics(reader), List.of(), null);
-        } catch (IllegalStateException contractFailure) {
-            if (contractFailure.getMessage() != null
-                    && contractFailure.getMessage().contains(UiErrorCodes.INSPECTOR_SNAPSHOT_MALFORMED)) {
-                throw contractFailure;
-            }
+                    readNodes(require(reader, "nodes")), readStringArray(reader, "diagnostics"), List.of(), null);
+        } catch (MalformedSnapshotException contractFailure) {
+            throw contractFailure;
+        } catch (RuntimeException coercionFailure) {
             // Guest/host scalar coercions (asBoolean/asString/...) fail with their own
             // runtime exceptions; a failed coercion is still a contract mismatch.
-            throw malformed(String.valueOf(contractFailure.getMessage()));
-        } catch (RuntimeException coercionFailure) {
-            throw malformed(String.valueOf(coercionFailure.getMessage()));
+            throw malformed(String.valueOf(coercionFailure.getMessage()), coercionFailure);
         }
     }
 
@@ -106,13 +102,13 @@ public final class InspectorSnapshots {
                 .append(num(viewport.safeArea().bottom())).append('/')
                 .append(num(viewport.safeArea().left()))
                 .append(" gui=").append(viewport.guiScale() == null ? "-" : num(viewport.guiScale()))
-                .append(" design=").append(num(viewport.designScale())).append(LINE);
+                .append(" design=").append(num(viewport.designScale())).append('\n');
         text.append("diagnostics=").append(snapshot.diagnostics().isEmpty()
-                ? "-" : escape(String.join(";", snapshot.diagnostics()))).append(LINE);
-        text.append("errors=").append(phaseErrors(snapshot.errors())).append(LINE);
+                ? "-" : escape(String.join(";", snapshot.diagnostics()))).append('\n');
+        text.append("errors=").append(phaseErrors(snapshot.errors())).append('\n');
         text.append("screenshot=").append(snapshot.screenshot() == null ? "-"
                 : escape(snapshot.screenshot().source()) + ' ' + num(snapshot.screenshot().width())
-                        + 'x' + num(snapshot.screenshot().height())).append(LINE);
+                        + 'x' + num(snapshot.screenshot().height())).append('\n');
         appendNodes(text, snapshot.nodes(), 0);
         return text.toString();
     }
@@ -166,19 +162,10 @@ public final class InspectorSnapshots {
                     .append(" resources=").append(node.resources().isEmpty() ? "-"
                             : node.resources().stream()
                             .map(status -> status.state() + ":" + escape(status.id())).toList().toString())
-                    .append(" style=").append(styleText(node.style()))
-                    .append(LINE);
+                    .append(" style=").append(valueText(node.style()))
+                    .append('\n');
             appendNodes(text, node.children(), depth + 1);
         }
-    }
-
-    private static String styleText(Map<String, Object> style) {
-        StringBuilder text = new StringBuilder("{");
-        for (Map.Entry<String, Object> entry : style.entrySet()) {
-            if (text.length() > 1) text.append(',');
-            text.append(entry.getKey()).append('=').append(valueText(entry.getValue()));
-        }
-        return text.append('}').toString();
     }
 
     private static String rect(InspectorNode.Rect rect) {
@@ -198,12 +185,17 @@ public final class InspectorSnapshots {
 
     private static InspectorNode decorateNode(InspectorNode node, Set<String> focusedIds,
             Function<String, ResourceStatus> resources, Function<String, ResourceStatus> fonts) {
-        List<ResourceStatus> statuses = new ArrayList<>();
-        if (resources != null) {
-            addResource(statuses, resources, node.style().get("resource"));
-            addResource(statuses, resources, node.style().get("icon"));
+        List<ResourceStatus> statuses;
+        if (resources == null && fonts == null) {
+            statuses = List.of();
+        } else {
+            statuses = new ArrayList<>();
+            if (resources != null) {
+                addResource(statuses, resources, node.style().get("resource"));
+                addResource(statuses, resources, node.style().get("icon"));
+            }
+            if (fonts != null) addResource(statuses, fonts, node.style().get("font"));
         }
-        if (fonts != null) addResource(statuses, fonts, node.style().get("font"));
         return new InspectorNode(node.id(), node.type(), node.key(), node.visible(),
                 node.id() != null && focusedIds.contains(node.id()),
                 node.rect(), node.clip(), node.overflow(), node.scrollOffset(), node.style(),
@@ -261,7 +253,7 @@ public final class InspectorSnapshots {
                 readOverflow(require(node, "overflow")),
                 scrollOffset,
                 style,
-                readBindings(node),
+                readStringArray(node, "bindings"),
                 List.of(),
                 readNodes(require(node, "children")));
     }
@@ -279,24 +271,13 @@ public final class InspectorSnapshots {
                 requireNumber(overflow, "right"), requireNumber(overflow, "bottom"));
     }
 
-    private static List<String> readBindings(Reader node) {
-        if (!node.hasMember("bindings")) return List.of();
-        Reader bindings = node.member("bindings");
-        if (!bindings.isArray()) throw malformed("bindings is not an array");
+    private static List<String> readStringArray(Reader container, String memberName) {
+        if (!container.hasMember(memberName)) return List.of();
+        Reader array = container.member(memberName);
+        if (!array.isArray()) throw malformed(memberName + " is not an array");
         List<String> result = new ArrayList<>();
-        for (long i = 0; i < bindings.arraySize(); i++) {
-            result.add(bindings.element(i).asString());
-        }
-        return result;
-    }
-
-    private static List<String> readDiagnostics(Reader snapshot) {
-        if (!snapshot.hasMember("diagnostics")) return List.of();
-        Reader diagnostics = snapshot.member("diagnostics");
-        if (!diagnostics.isArray()) throw malformed("diagnostics is not an array");
-        List<String> result = new ArrayList<>();
-        for (long i = 0; i < diagnostics.arraySize(); i++) {
-            result.add(diagnostics.element(i).asString());
+        for (long i = 0; i < array.arraySize(); i++) {
+            result.add(array.element(i).asString());
         }
         return result;
     }
@@ -430,20 +411,23 @@ public final class InspectorSnapshots {
         }
     }
 
-    private static IllegalStateException malformed(String detail) {
-        return new IllegalStateException("[" + UiErrorCodes.INSPECTOR_SNAPSHOT_MALFORMED
-                + "] UI inspector snapshot does not match the runtime contract: " + detail);
+    private static MalformedSnapshotException malformed(String detail) {
+        return new MalformedSnapshotException(detail, null);
+    }
+
+    private static MalformedSnapshotException malformed(String detail, Throwable cause) {
+        return new MalformedSnapshotException(detail, cause);
+    }
+
+    private static final class MalformedSnapshotException extends IllegalStateException {
+        private MalformedSnapshotException(String detail, Throwable cause) {
+            super("[" + UiErrorCodes.INSPECTOR_SNAPSHOT_MALFORMED
+                    + "] UI inspector snapshot does not match the runtime contract: " + detail, cause);
+        }
     }
 
     private static String escape(String value) {
-        return value.replace(BACKSLASH, ESCAPED_BACKSLASH).replace(LINE, ESCAPED_NEWLINE)
-                .replace(";", ESCAPED_SEMICOLON).replace("|", ESCAPED_PIPE);
+        return value.replace("\\", "\\\\").replace("\n", "\\n")
+                .replace(";", "\\;").replace("|", "\\|");
     }
-
-    private static final String LINE = String.valueOf((char) 10);
-    private static final String BACKSLASH = String.valueOf((char) 92);
-    private static final String ESCAPED_BACKSLASH = BACKSLASH + BACKSLASH;
-    private static final String ESCAPED_NEWLINE = BACKSLASH + "n";
-    private static final String ESCAPED_SEMICOLON = BACKSLASH + ";";
-    private static final String ESCAPED_PIPE = BACKSLASH + "|";
 }

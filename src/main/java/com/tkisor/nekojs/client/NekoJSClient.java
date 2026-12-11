@@ -1,5 +1,5 @@
-// 26.x implementation; no version guard should appear in this file. The 1.21.1 implementation is the
-// file of the same name under versions/1.21.1/src, so behavior changes here must be mirrored there.
+// 26.x implementation (26.4+ entity-renderer registration guarded inline). The 1.21.1 implementation is
+// the file of the same name under versions/1.21.1/src, so behavior changes here must be mirrored there.
 //? if neoforge {
 package com.tkisor.nekojs.client;
 
@@ -29,7 +29,13 @@ import com.tkisor.nekojs.wrapper.pdata.PDataSyncService;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
+//? if >=26.4 {
+/*import net.minecraft.client.core.registries.ClientRegistries;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.neoforged.neoforge.registries.RegisterEvent;
+*///?} else {
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+//?}
 import net.neoforged.neoforge.common.NeoForge;
 import java.nio.file.Path;
 import com.tkisor.nekojs.client.gui.ErrorDashboardScreens;
@@ -91,10 +97,20 @@ public class NekoJSClient {
         return collector instanceof PostEffectDomainOwner owner ? owner : null;
     }
 
+//? if >=26.4 {
+/*    private static void onRegisterEntityRenderers(RegisterEvent event) {
+        event.register(ClientRegistries.ENTITY_RENDERER, helper ->
+                EntityTypeBuilder.registeredEntityTypes().forEach(type -> {
+                    Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
+                    helper.register(id, NekoEntityRenderers.provider(EntityTypeBuilder.renderConfiguration(type)));
+                }));
+    }
+*///?} else {
     private static void onRegisterEntityRenderers(EntityRenderersEvent.RegisterRenderers event) {
         EntityTypeBuilder.registeredEntityTypes().forEach(type -> event.registerEntityRenderer(type,
                 NekoEntityRenderers.provider(EntityTypeBuilder.renderConfiguration(type))));
     }
+//?}
 
     private static void onClientLoggingIn(ClientPlayerNetworkEvent.LoggingIn event, NekoRuntimeRoot root) {
         var player = event.getPlayer();

@@ -6,6 +6,7 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.NekoJS;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.PostChain;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
@@ -14,7 +15,6 @@ import org.slf4j.LoggerFactory;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -34,7 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * the previous generation's definitions and resources are released when the new batch
  * applies. 1.21.1 has no shader-source override and no shader-manager mixin, so a declaration
  * is validated chain JSON resolved through {@code assets/<ns>/shaders/post/<path>.json}, and a
- * declared id without that resource cannot be activated (see {@link #getOrCreatePostChain}).
+ * declared id without that resource cannot be activated (see {@link #set}).
  *
  * <p>All renderer mutations run on the client thread via {@code Minecraft#execute}.
  */
@@ -137,7 +137,7 @@ public final class PostEffectManager {
 
     /**
      * Ids whose runtime chain cache must be dropped even though they stay installed. 1.21.1 has
-     * no shader-manager hook yet (see {@link #getOrCreatePostChain}), so nothing populates a
+     * no shader-manager hook yet, so nothing populates a
      * cache today; the decision is kept paired with 26.x so the invalidation contract is the
      * same on both nodes once the hook lands. Package-private for the same reason.
      */
@@ -244,20 +244,38 @@ public final class PostEffectManager {
         return chain != null && chain == chainRef.get() ? id : null;
     }
 
+    private static final class EffectActiveFieldHolder {
+        @Nullable
+        static final Field FIELD = resolve();
+
+        private static @Nullable Field resolve() {
+            try {
+                Field field = GameRenderer.class.getDeclaredField("effectActive");
+                field.setAccessible(true);
+                return field;
+            } catch (ReflectiveOperationException e) {
+                LOGGER.debug("Could not resolve GameRenderer.effectActive", e);
+                return null;
+            }
+        }
+    }
+
     /**
      * Whether an effect is currently applied. {@code effectActive} is a private
-     * {@code GameRenderer} field (no public getter), read via reflection.
+     * {@code GameRenderer} field (no public getter), read via cached reflection.
      */
     public static boolean isActive() {
-        if (Minecraft.getInstance().gameRenderer.currentEffect() == null) return false;
-        Object gameRenderer = Minecraft.getInstance().gameRenderer;
+        GameRenderer gameRenderer = Minecraft.getInstance().gameRenderer;
+        if (gameRenderer.currentEffect() == null) return false;
+        Field field = EffectActiveFieldHolder.FIELD;
+        if (field == null) {
+            // The early return above proved a chain is loaded; nothing on this thread can clear it in between.
+            return true;
+        }
         try {
-            Field field = gameRenderer.getClass().getDeclaredField("effectActive");
-            field.setAccessible(true);
             return Boolean.TRUE.equals(field.get(gameRenderer));
         } catch (ReflectiveOperationException e) {
             LOGGER.debug("Could not read GameRenderer.effectActive", e);
-            // The early return above proved a chain is loaded; nothing on this thread can clear it in between.
             return true;
         }
     }
@@ -306,17 +324,5 @@ public final class PostEffectManager {
 
     static boolean isDeclarationOnly(ResourceLocation id) {
         return !isResourceAvailable(id) && DEFINITIONS.containsKey(id);
-    }
-
-    /**
-     * Always returns {@code null}: 1.21.1 has no shader-manager mixin (26.x's
-     * {@code com.tkisor.nekojs.mixin.ShaderManagerMixin} is {@code //? if >=26}), so no hook
-     * injects here and nothing calls this method. It exists only as the 1.21.1 placeholder for
-     * the 26.x runtime-chain entry point; runtime-only declarations therefore stay
-     * non-activatable on this node (see {@link #set}).
-     */
-    @Nullable
-    public static PostChain getOrCreatePostChain(ResourceLocation id) {
-        return null;
     }
 }

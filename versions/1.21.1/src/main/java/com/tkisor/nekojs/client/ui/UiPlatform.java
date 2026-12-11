@@ -10,6 +10,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
@@ -17,6 +18,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Vector3f;
+import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
 
 import java.util.Optional;
@@ -121,6 +123,14 @@ final class UiPlatform {
 
     static void requestResizeCursor(GuiGraphics graphics, String edge) {
         // 1.21.1 GuiGraphics does not expose per-frame cursor requests.
+    }
+
+    static int currentMouseModifiers() {
+        int modifiers = 0;
+        if (Screen.hasShiftDown()) modifiers |= GLFW.GLFW_MOD_SHIFT;
+        if (Screen.hasControlDown()) modifiers |= GLFW.GLFW_MOD_CONTROL;
+        if (Screen.hasAltDown()) modifiers |= GLFW.GLFW_MOD_ALT;
+        return modifiers;
     }
 
     /// Captures the live 1.21.1 main framebuffer into an [InspectorScreenshot] with PNG bytes.

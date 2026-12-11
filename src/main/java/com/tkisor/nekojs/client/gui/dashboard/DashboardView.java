@@ -14,6 +14,9 @@ public final class DashboardView {
     /** Minimal 2D drawing surface abstraction used to render the error dashboard independently of MC versions. */
     public interface Canvas {
         void fill(Rect rect, int color);
+        default void fill(int x, int y, int width, int height, int color) {
+            fill(new Rect(x, y, width, height), color);
+        }
         void text(String text, int x, int y, int color);
         void clip(Rect rect);
         void unclip();
@@ -22,7 +25,7 @@ public final class DashboardView {
     public interface Labels { String get(String key, Object... args); }
     /** Interactive regions and toolbar actions within the error dashboard. */
     public enum Action { NONE, TOGGLE, SEARCH, CLEAR, LIST, DETAILS, COPY_PATH, COPY_DETAILS, OPEN_SOURCE, RAW, STACK }
-    private enum Kind { PATH, META, ID, TEXT, MUTED, ERROR, RAW, RAW_BODY, STACK, STACK_BODY, EMPTY, EMPTY_NOTE }
+    private enum Kind { PATH, META, TEXT, MUTED, ERROR, RAW, RAW_BODY, STACK, STACK_BODY, EMPTY, EMPTY_NOTE }
     private record Row(String text, Kind kind) {}
     private record Card(ErrorSummaryDTO error, List<String> path, List<String> message) {}
     private static final class DetailState {
@@ -205,10 +208,10 @@ public final class DashboardView {
     private String fit(String text, int width) { return DashboardText.fit(text, width, measure); }
     private void border(Canvas g, Rect r, int color) {
         if (r.width() == 0 || r.height() == 0) return;
-        g.fill(new Rect(r.x(), r.y(), r.width(), 1), color);
-        g.fill(new Rect(r.x(), r.bottom() - 1, r.width(), 1), color);
-        g.fill(new Rect(r.x(), r.y(), 1, r.height()), color);
-        g.fill(new Rect(r.right() - 1, r.y(), 1, r.height()), color);
+        g.fill(r.x(), r.y(), r.width(), 1, color);
+        g.fill(r.x(), r.bottom() - 1, r.width(), 1, color);
+        g.fill(r.x(), r.y(), 1, r.height(), color);
+        g.fill(r.right() - 1, r.y(), 1, r.height(), color);
     }
     private int textY(int y) { return y + Math.max(1, (lineStep - 8) / 2); }
     private int centerTextY(int y, int height) {
@@ -330,9 +333,9 @@ public final class DashboardView {
             messageY += lineStep;
         }
         int bottomY = card.bottom() - pad - lineStep;
-        g.text(fit(lineLabel(c.error()), Math.max(1, card.width() - pad * 2 - countWidth - 8)),
+        g.text(fit(lineLabel(c.error()), Math.max(1, card.width() - pad * 2)),
                 card.x() + pad, textY(bottomY), MUTED);
-        g.text(fit(count, countWidth), card.right() - countWidth - pad - 2, textY(bottomY), RED);    }
+    }
 
     private void paintSidebar(Canvas g, int mx, int my) {
         Rect side = layout.sidebar(); g.fill(side, PANEL); border(g, side, LINE);
@@ -394,7 +397,7 @@ public final class DashboardView {
                 if (last) g.fill(new Rect(content.x(), content.bottom() - 1, content.width(), 1), LINE);
                 g.text(row.text(), content.x() + 5, textY(y), PRE_TEXT);
             }
-            case PATH, ID, MUTED -> g.text(row.text(), content.x() + 2, textY(y), MUTED);
+            case PATH, MUTED -> g.text(row.text(), content.x() + 2, textY(y), MUTED);
             case EMPTY, EMPTY_NOTE -> { }
             default -> g.text(row.text(), content.x() + 2, textY(y), TEXT);
         }

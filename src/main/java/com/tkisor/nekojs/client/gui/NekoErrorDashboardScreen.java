@@ -22,40 +22,26 @@ public final class NekoErrorDashboardScreen extends AbstractErrorDashboardScreen
         screen.updateErrors(errors);
         return screen;
     }
-    @Override public void updateErrors(List<ErrorSummaryDTO> errors) { super.updateErrors(errors); }
 
 //? if >=26.4 {
 /*    @Override
     public void extractRenderState(GuiGraphicsExtractor graphics) {
-        int mouseX = graphics.mouseX();
-        int mouseY = graphics.mouseY();
-        view.paint(new DashboardView.Canvas() {
-            @Override public void fill(DashboardLayout.Rect r, int color) {
-                if (r.width() > 0 && r.height() > 0) graphics.fill(r.x(), r.y(), r.right(), r.bottom(), color);
-            }
-            @Override public void text(String text, int x, int y, int color) {
-                graphics.text(font, Component.literal(text), x, y, color, false);
-            }
-            @Override public void clip(DashboardLayout.Rect r) { graphics.enableScissor(r.x(), r.y(), r.right(), r.bottom()); }
-            @Override public void unclip() { graphics.disableScissor(); }
-        }, mouseX, mouseY);
-        if (searchBox.isVisible()) {
-            var r = view.layout().search(); graphics.enableScissor(r.x(), r.y(), r.right(), r.bottom());
-            try {
-                searchBox.extractRenderState(graphics);
-            } finally {
-                graphics.disableScissor();
-            }
-        }
-        String tooltip = view.tooltip(mouseX, mouseY);
-        if (!tooltip.isEmpty()) graphics.setTooltipForNextFrame(font, Component.literal(DashboardText.display(tooltip)), mouseX, mouseY);
+        renderContent(graphics, graphics.mouseX(), graphics.mouseY(), 0f);
     }
 *///?} else {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        renderContent(graphics, mouseX, mouseY, partialTick);
+    }
+//?}
+
+    private void renderContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         view.paint(new DashboardView.Canvas() {
             @Override public void fill(DashboardLayout.Rect r, int color) {
-                if (r.width() > 0 && r.height() > 0) graphics.fill(r.x(), r.y(), r.right(), r.bottom(), color);
+                fill(r.x(), r.y(), r.width(), r.height(), color);
+            }
+            @Override public void fill(int x, int y, int width, int height, int color) {
+                if (width > 0 && height > 0) graphics.fill(x, y, x + width, y + height, color);
             }
             @Override public void text(String text, int x, int y, int color) {
                 graphics.text(font, Component.literal(text), x, y, color, false);
@@ -63,10 +49,19 @@ public final class NekoErrorDashboardScreen extends AbstractErrorDashboardScreen
             @Override public void clip(DashboardLayout.Rect r) { graphics.enableScissor(r.x(), r.y(), r.right(), r.bottom()); }
             @Override public void unclip() { graphics.disableScissor(); }
         }, mouseX, mouseY);
-        if (searchBox.visible) {
+//? if >=26.4 {
+/*        boolean searchVisible = searchBox.isVisible();
+*///?} else {
+        boolean searchVisible = searchBox.visible;
+//?}
+        if (searchVisible) {
             var r = view.layout().search(); graphics.enableScissor(r.x(), r.y(), r.right(), r.bottom());
             try {
+//? if >=26.4 {
+/*                searchBox.extractRenderState(graphics);
+*///?} else {
                 searchBox.extractRenderState(graphics, mouseX, mouseY, partialTick);
+//?}
             } finally {
                 graphics.disableScissor();
             }
@@ -74,7 +69,6 @@ public final class NekoErrorDashboardScreen extends AbstractErrorDashboardScreen
         String tooltip = view.tooltip(mouseX, mouseY);
         if (!tooltip.isEmpty()) graphics.setTooltipForNextFrame(font, Component.literal(DashboardText.display(tooltip)), mouseX, mouseY);
     }
-//?}
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {

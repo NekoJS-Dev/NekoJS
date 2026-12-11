@@ -52,7 +52,13 @@ final class JsxWindowChrome {
     static Control controlAt(JsxHostTree.Node node, double x, double y) {
         if (x < node.x || x >= (double) node.x + node.width
                 || y < node.y || y >= (double) node.y + titlebarHeight(node)) return null;
-        for (Control control : controls(node)) {
+        return controlAt(node, controls(node), x, y);
+    }
+
+    static Control controlAt(JsxHostTree.Node node, List<Control> controls, double x, double y) {
+        if (x < node.x || x >= (double) node.x + node.width
+                || y < node.y || y >= (double) node.y + titlebarHeight(node)) return null;
+        for (Control control : controls) {
             if (x >= control.x() && x < (double) control.x() + control.width()) return control;
         }
         return null;
@@ -67,9 +73,13 @@ final class JsxWindowChrome {
     }
 
     static String resizeEdge(JsxHostTree.Node node, double x, double y) {
-        if (!resizable(node) || x < node.x || x >= (double) node.x + node.width
-                || y < node.y || y >= (double) node.y + node.height
-                || controlAt(node, x, y) != null) return null;
+        return resizeEdge(node, null, x, y);
+    }
+
+    static String resizeEdge(JsxHostTree.Node node, List<Control> controls, double x, double y) {
+        if (!resizable(node) || !node.withinBounds(x, y)) return null;
+        Control hitControl = controls == null ? controlAt(node, x, y) : controlAt(node, controls, x, y);
+        if (hitControl != null) return null;
         double horizontalBand = Math.min(4, node.width / 2.0);
         double verticalBand = Math.min(4, node.height / 2.0);
         String horizontal = x < node.x + horizontalBand ? "w"

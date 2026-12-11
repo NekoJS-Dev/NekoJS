@@ -2,7 +2,6 @@ package com.tkisor.nekojs.api.ui;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Optional;
 
 /**
  * {@link UiResourceResolver} over the NekoJS disk pack root ({@code <gameDir>/nekojs}).
@@ -23,17 +22,18 @@ public final class DiskPackUiResourceResolver implements UiResourceResolver {
 
     @Override
     public ResourceStatus resolveTexture(String id) {
-        Optional<UiResourceId> parsed = UiResourceId.parse(id);
-        return parsed.isPresent()
-                ? resolveParsed(parsed.get(), "textures", ".png")
-                : ResourceStatus.invalid(String.valueOf(id));
+        return resolve(id, "textures", ".png");
     }
 
     @Override
     public ResourceStatus resolveFont(String id) {
-        Optional<UiResourceId> parsed = UiResourceId.parse(id);
-        if (parsed.isEmpty()) return ResourceStatus.invalid(String.valueOf(id));
-        return resolveParsed(parsed.get(), "font", ".json");
+        return resolve(id, "font", ".json");
+    }
+
+    private ResourceStatus resolve(String id, String directory, String suffix) {
+        return UiResourceId.parse(id)
+                .map(parsed -> resolveParsed(parsed, directory, suffix))
+                .orElseGet(() -> ResourceStatus.invalid(String.valueOf(id)));
     }
 
     private ResourceStatus resolveParsed(UiResourceId id, String directory, String suffix) {

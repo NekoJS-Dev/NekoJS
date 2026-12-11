@@ -116,11 +116,8 @@ public final class UiColor {
         return Optional.empty();
     }
 
-    /** Expands 3/6 digit hex to full ARGB; 8 digit hex already carries alpha. */
+    /** Expands 6-digit hex to opaque ARGB; 8-digit hex already carries alpha. */
     private static int alphaFill(int digits) {
-        return switch (digits) {
-            case 3, 6 -> 0xFF000000;
-            default -> 0;
-        };
+        return digits == 6 ? 0xFF000000 : 0;
     }
 }

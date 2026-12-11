@@ -64,10 +64,24 @@ const status = UI.createSignal("");
 const modal = UI.createSignal(null);
 const location = UI.createSignal({ id: null, available: false, opening: false, reason: t("location.no_error") });
 
+let cachedErrors = null;
+let cachedNeedle = null;
+let cachedRows = [];
 function rowsFor(value) {
+    const list = errors.get();
     const needle = value.trim().toLowerCase();
-    return errors.get().filter(entry => [entry.id, entry.path, entry.message, entry.fullDetails]
-        .some(text => text.toLowerCase().includes(needle)));
+    if (list === cachedErrors && needle === cachedNeedle) return cachedRows;
+    cachedErrors = list;
+    cachedNeedle = needle;
+    if (needle.length === 0) {
+        cachedRows = list;
+    } else {
+        cachedRows = list.filter(entry => entry.id.toLowerCase().includes(needle)
+            || entry.path.toLowerCase().includes(needle)
+            || entry.message.toLowerCase().includes(needle)
+            || entry.fullDetails.toLowerCase().includes(needle));
+    }
+    return cachedRows;
 }
 function refreshLocation() {
     const id = selected.get();

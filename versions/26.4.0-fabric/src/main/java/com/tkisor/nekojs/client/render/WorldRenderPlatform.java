@@ -55,28 +55,7 @@ public final class WorldRenderPlatform {
             if (closed) {
                 return;
             }
-            var mainTarget = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-            if (mainTarget == null || mainTarget.getColorTextureView() == null) {
-                return;
-            }
-            withCameraModelView(() -> {
-                var prepared = renderType.prepare();
-                var info = stage.getExecuteInfo(draw);
-                if (info != null) {
-                    var layout = mainTarget.hasDepth()
-                            ? RenderPassLayouts.COLOR_DEPTH
-                            : RenderPassLayouts.COLOR_ONLY;
-                    try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                            () -> "NekoJS world lines",
-                            layout,
-                            mainTarget.getColorTextureView(),
-                            Optional.empty(),
-                            mainTarget.hasDepth() ? mainTarget.getDepthTextureView() : null,
-                            OptionalDouble.empty())) {
-                        prepared.drawFromBuffer(info, renderPass);
-                    }
-                }
-            });
+            drawUploadedStandalone(stage, draw, renderType);
         }
 
         @Override
@@ -136,25 +115,33 @@ public final class WorldRenderPlatform {
             var draw = stage.appendDraw(lines.format(), lines.primitiveTopology());
             vertices.accept(stage.getVertexBuilder(draw));
             stage.upload();
-            withCameraModelView(() -> {
-                var prepared = lines.prepare();
-                var info = stage.getExecuteInfo(draw);
-                if (info != null) {
-                    var layout = mainTarget.hasDepth()
-                            ? RenderPassLayouts.COLOR_DEPTH
-                            : RenderPassLayouts.COLOR_ONLY;
-                    try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                            () -> "NekoJS world lines",
-                            layout,
-                            mainTarget.getColorTextureView(),
-                            Optional.empty(),
-                            mainTarget.hasDepth() ? mainTarget.getDepthTextureView() : null,
-                            OptionalDouble.empty())) {
-                        prepared.drawFromBuffer(info, renderPass);
-                    }
-                }
-            });
+            drawUploadedStandalone(stage, draw, lines);
         }
+    }
+
+    private static void drawUploadedStandalone(StagedVertexBuffer stage, StagedVertexBuffer.Draw draw, RenderType renderType) {
+        var mainTarget = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+        if (mainTarget == null || mainTarget.getColorTextureView() == null) {
+            return;
+        }
+        withCameraModelView(() -> {
+            var prepared = renderType.prepare();
+            var info = stage.getExecuteInfo(draw);
+            if (info != null) {
+                var layout = mainTarget.hasDepth()
+                        ? RenderPassLayouts.COLOR_DEPTH
+                        : RenderPassLayouts.COLOR_ONLY;
+                try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                        () -> "NekoJS world lines",
+                        layout,
+                        mainTarget.getColorTextureView(),
+                        Optional.empty(),
+                        mainTarget.hasDepth() ? mainTarget.getDepthTextureView() : null,
+                        OptionalDouble.empty())) {
+                    prepared.drawFromBuffer(info, renderPass);
+                }
+            }
+        });
     }
 
     private static void withCameraModelView(Runnable action) {

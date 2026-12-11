@@ -183,18 +183,23 @@ public final class PostEffectEventJS implements ProxyObject {
         Map<Identifier, String> vertexShaders = parseShaderMap(asStringMap(opts.get("vertexShaders")));
 
         String explicitShaderId = asString(opts.get("fragmentShaderId"));
-        if (explicitShaderId != null && Identifier.tryParse(explicitShaderId) == null) {
-            throw new IllegalArgumentException("[NEKO-4060] Invalid fragment shader id: " + explicitShaderId);
+        Identifier parsedExplicitShaderId = null;
+        if (explicitShaderId != null) {
+            parsedExplicitShaderId = Identifier.tryParse(explicitShaderId);
+            if (parsedExplicitShaderId == null) {
+                throw new IllegalArgumentException("[NEKO-4060] Invalid fragment shader id: " + explicitShaderId);
+            }
         }
         if (chainJson == null) {
             String fragmentShader = asString(opts.get("fragmentShader"));
             Number blurRadius = asNumber(opts.get("blurRadius"));
             if (fragmentShader != null) {
-                String shaderId = asString(opts.get("fragmentShaderId"));
-                if (shaderId == null) {
-                    shaderId = effectId.getNamespace() + ":post/" + effectId.getPath();
-                }
-                Identifier parsedShaderId = Identifier.tryParse(shaderId);
+                String shaderId = explicitShaderId != null
+                        ? explicitShaderId
+                        : effectId.getNamespace() + ":post/" + effectId.getPath();
+                Identifier parsedShaderId = parsedExplicitShaderId != null
+                        ? parsedExplicitShaderId
+                        : Identifier.tryParse(shaderId);
                 if (parsedShaderId == null) {
                     plan.fail("[NEKO-4060] Invalid fragment shader id for " + effectId + ": " + shaderId);
                     return false;

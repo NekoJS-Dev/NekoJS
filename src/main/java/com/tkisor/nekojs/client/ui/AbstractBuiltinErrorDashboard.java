@@ -2,12 +2,9 @@ package com.tkisor.nekojs.client.ui;
 
 import com.google.gson.Gson;
 import com.tkisor.nekojs.NekoJS;
+import com.tkisor.nekojs.client.gui.ErrorDashboardActions;
 import com.tkisor.nekojs.client.gui.NekoErrorDashboardScreen;
 import com.tkisor.nekojs.core.error.ErrorDashboardModel;
-import com.tkisor.nekojs.core.error.ErrorOpenService;
-import com.tkisor.nekojs.core.error.LocalErrorSource;
-import com.tkisor.nekojs.core.error.VsCodeProcessOpener;
-import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.ui.BuiltinUiRuntime;
 import com.tkisor.nekojs.network.ErrorSummaryDTO;
 import com.tkisor.nekojs.platform.compat.McClientCompat;
@@ -21,11 +18,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ForkJoinPool;
 import java.util.function.BooleanSupplier;
 import com.tkisor.nekojs.bindings.static_access.I18nJS;
 
@@ -36,18 +30,14 @@ public abstract class AbstractBuiltinErrorDashboard extends Screen {
     private final BuiltinUiRuntime.Session session;
     private final McClientCompat.Impl screens;
     private final ErrorDashboardModel data = new ErrorDashboardModel();
+    private final ErrorDashboardActions actions = new ErrorDashboardActions();
     private JsxHostAdapter host;
     private Value view;
     private Value parseJson;
     private boolean disposed;
     private boolean broken;
-    private boolean opening;
-    private long locationRequest;
-    private long openRequest;
     private String selectedId;
     private ErrorSummaryDTO verifiedError;
-    private LocalErrorSource source;
-    private ErrorOpenService opener;
     private JsxHostAdapter.Clipboard clipboard;
 
     protected AbstractBuiltinErrorDashboard(BuiltinUiRuntime.Session session, List<ErrorSummaryDTO> errors,
@@ -114,63 +104,31 @@ public abstract class AbstractBuiltinErrorDashboard extends Screen {
     private void checkLocation(String id) {
         selectedId = id;
         verifiedError = null;
-        opening = false;
-        openRequest++;
-        long request = ++locationRequest;
+        long request = actions.beginLocationCheck();
         ErrorSummaryDTO error = error(id);
         if (error == null) return;
-        if (source == null) {
-            source = LocalErrorSource.forPaths(NekoJSPaths.get());
-            opener = new ErrorOpenService(source, new VsCodeProcessOpener());
-        }
-        Minecraft client = Minecraft.getInstance();
-        boolean local = client.hasSingleplayerServer();
-        LocalErrorSource resolver = source;
-        CompletableFuture.supplyAsync(() -> resolver.resolve(error, local), ForkJoinPool.commonPool())
-                .whenComplete((result, failure) -> client.execute(() -> {
-                    if (!current(error) || request != locationRequest) return;
-                    boolean available = failure == null && result != null && result.available();
-                    verifiedError = available ? error : null;
-                    String reason = failure != null || result == null ? "location.io_error"
-                            : available ? (result.target().gotoLine() ? "location_ready" : "file_only")
-                            : "location." + result.status().name().toLowerCase(Locale.ROOT);
-                    invoke("locationResult", id, available, reason);
-                }));
+        actions.checkLocation(Minecraft.getInstance(), error, request, () -> current(error), result -> {
+            verifiedError = result.available() ? error : null;
+            invoke("locationResult", id, result.available(), result.key());
+        });
     }
 
     private void openSource(String id) {
         ErrorSummaryDTO error = error(id);
-        if (error == null || opening || !current(error) || !Objects.equals(error, verifiedError)) return;
-        opening = true;
-        locationRequest++;
-        long request = ++openRequest;
-        Minecraft client = Minecraft.getInstance();
-        opener.openAsync(error, client.hasSingleplayerServer(), ForkJoinPool.commonPool())
-                .whenComplete((result, failure) -> client.execute(() -> {
-                    if (!current(error) || request != openRequest) return;
-                    opening = false;
-                    boolean accepted = failure == null && result != null && result.accepted();
-                    String reason = failure == null && result != null
-                            && result.outcome() == ErrorOpenService.Outcome.LOCATION_UNAVAILABLE
-                            ? "location." + result.locationStatus().name().toLowerCase(Locale.ROOT) : "open_failed_note";
-                    invoke("openResult", id, accepted, accepted && result.lineRequested(), reason);
-                    checkLocation(id);
-                }));
+        if (error == null || actions.isOpening() || !current(error) || !Objects.equals(error, verifiedError)) return;
+        actions.openSource(Minecraft.getInstance(), error, () -> current(error), result -> {
+            invoke("openResult", id, result.accepted(), result.lineRequested(), result.reasonKey());
+            checkLocation(id);
+        });
     }
 
     private boolean copy(String id, boolean full) {
         ErrorSummaryDTO error = error(id);
         if (error == null || disposed || session.isClosed()) return false;
         String original = full ? error.fullDetails() : error.path();
-        try {
-            if (clipboard == null) {
-                var keyboard = Minecraft.getInstance().keyboardHandler;
-                keyboard.setClipboard(original);
-                return original.equals(keyboard.getClipboard());
-            }
-            clipboard.write(original);
-            return original.equals(clipboard.read());
-        } catch (RuntimeException failure) { return false; }
+        return clipboard == null
+                ? ErrorDashboardActions.copyVerified(Minecraft.getInstance(), original)
+                : ErrorDashboardActions.copyVerified(original, clipboard::write, clipboard::read);
     }
 
     void clipboard(JsxHostAdapter.Clipboard clipboard) { this.clipboard = Objects.requireNonNull(clipboard); }
@@ -257,7 +215,7 @@ public abstract class AbstractBuiltinErrorDashboard extends Screen {
     public void removed() {
         if (disposed) return;
         disposed = true;
-        locationRequest++; openRequest++;
+        actions.cancelPending();
         try { session.close(); }
         finally { super.removed(); }
     }

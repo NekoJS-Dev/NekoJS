@@ -102,32 +102,26 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
         return fonts.computeIfAbsent(id.toString(), ignored -> {
             String path = id.path().endsWith(".json") ? id.path() : id.path() + ".json";
             Identifier location = Identifier.fromNamespaceAndPath(id.namespace(), "font/" + path);
-            byte[] bytes;
+            Optional<Resource> definition;
             try {
-                Optional<Resource> definition = resources.getResource(location);
-                if (definition.isEmpty()) return ResourceStatus.missing(id);
-                try (InputStream input = definition.get().open()) {
-                    bytes = input.readNBytes(MAX_FONT_BYTES + 1);
-                }
-            } catch (IOException | RuntimeException failure) {
+                definition = resources.getResource(location);
+            } catch (RuntimeException failure) {
                 fontFailures.put(id.toString(), failure);
                 return new ResourceStatus(ResourceStatus.State.INVALID, id.toString(), null,
                         UiErrorCodes.RESOURCE_LOAD_FAILED, "UI font definition read failed: " + id);
             }
-            if (bytes.length > MAX_FONT_BYTES) {
-                return new ResourceStatus(ResourceStatus.State.INVALID, id.toString(), null,
-                        UiErrorCodes.INVALID_RESOURCE_SIZE, "UI font definition exceeds the encoded byte limit: " + id);
-            }
+            if (definition.isEmpty()) return ResourceStatus.missing(id);
             try {
-                var json = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8));
-                if (!json.isJsonObject() || !json.getAsJsonObject().has("providers")) {
-                    throw new IllegalArgumentException("Font definition requires a providers array");
-                }
-                var providers = GlyphProviderDefinition.Conditional.CODEC.listOf()
-                        .parse(JsonOps.INSTANCE, json.getAsJsonObject().get("providers"))
-                        .getOrThrow();
+                var providers = parseFontDefinition(definition.get(), location);
                 loadNativeProviders(providers, new HashSet<>());
                 return ResourceStatus.resolved(id.toString(), location.toString());
+            } catch (FontReadFailure failure) {
+                fontFailures.put(id.toString(), failure.getCause());
+                return new ResourceStatus(ResourceStatus.State.INVALID, id.toString(), null,
+                        UiErrorCodes.RESOURCE_LOAD_FAILED, "UI font definition read failed: " + id);
+            } catch (FontSizeExceededException failure) {
+                return new ResourceStatus(ResourceStatus.State.INVALID, id.toString(), null,
+                        UiErrorCodes.INVALID_RESOURCE_SIZE, "UI font definition exceeds the encoded byte limit: " + id);
             } catch (NativeProviderLoadFailure failure) {
                 fontFailures.put(id.toString(), failure.getCause());
                 return new ResourceStatus(ResourceStatus.State.INVALID, id.toString(), null,
@@ -138,6 +132,26 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
                         UiErrorCodes.RESOURCE_DECODE_FAILED, "UI font definition decode failed: " + id);
             }
         });
+    }
+
+    private List<GlyphProviderDefinition.Conditional> parseFontDefinition(Resource resource, Identifier location)
+            throws FontSizeExceededException {
+        byte[] bytes;
+        try (InputStream input = resource.open()) {
+            bytes = input.readNBytes(MAX_FONT_BYTES + 1);
+        } catch (IOException | RuntimeException failure) {
+            throw new FontReadFailure(failure);
+        }
+        if (bytes.length > MAX_FONT_BYTES) {
+            throw new FontSizeExceededException("Font definition exceeds the encoded byte limit: " + location);
+        }
+        var json = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8));
+        if (!json.isJsonObject() || !json.getAsJsonObject().has("providers")) {
+            throw new IllegalArgumentException("Font definition requires a providers array: " + location);
+        }
+        return GlyphProviderDefinition.Conditional.CODEC.listOf()
+                .parse(JsonOps.INSTANCE, json.getAsJsonObject().get("providers"))
+                .getOrThrow();
     }
 
     private void loadNativeProviders(
@@ -168,23 +182,10 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
                         "font/" + reference.id().getPath() + ".json");
                 Resource resource = resources.getResource(location).orElseThrow(
                         () -> new IOException("Missing referenced font definition: " + location));
-                byte[] bytes;
-                try (InputStream input = resource.open()) {
-                    bytes = input.readNBytes(MAX_FONT_BYTES + 1);
-                }
-                if (bytes.length > MAX_FONT_BYTES) {
-                    throw new IOException("Referenced font definition exceeds the encoded byte limit: " + location);
-                }
-                var json = JsonParser.parseString(
-                        new String(bytes, StandardCharsets.UTF_8));
-                if (!json.isJsonObject() || !json.getAsJsonObject().has("providers")) {
-                    throw new IOException("Referenced font definition requires a providers array: " + location);
-                }
-                var referenced = GlyphProviderDefinition.Conditional.CODEC.listOf()
-                        .parse(JsonOps.INSTANCE, json.getAsJsonObject().get("providers"))
-                        .getOrThrow();
-                loadNativeProviders(referenced, resolving);
-            } catch (IOException | RuntimeException failure) {
+                loadNativeProviders(parseFontDefinition(resource, location), resolving);
+            } catch (FontReadFailure failure) {
+                throw new NativeProviderLoadFailure(failure.getCause());
+            } catch (IOException | FontSizeExceededException | RuntimeException failure) {
                 throw new NativeProviderLoadFailure(failure);
             } finally {
                 resolving.remove(reference.id());
@@ -211,6 +212,22 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
 
         private NativeProviderLoadFailure(Throwable cause) {
             super(cause);
+        }
+    }
+
+    private static final class FontReadFailure extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        private FontReadFailure(Throwable cause) {
+            super(cause);
+        }
+    }
+
+    private static final class FontSizeExceededException extends Exception {
+        private static final long serialVersionUID = 1L;
+
+        private FontSizeExceededException(String message) {
+            super(message);
         }
     }
 

@@ -16,6 +16,7 @@ import java.util.Map;
 
 /** Id-based persistent render registrations, not ordinary one-argument event subscriptions. */
 public class RenderRegistrationBusJS extends EventBusJS<Object, Void> {
+    private static final Class<?> HUD_GRAPHICS_TYPE = resolveHudGraphicsType();
     private enum Mode { HUD, WORLD }
     private final Mode mode;
     private final ScriptOptionSchema options;
@@ -38,7 +39,7 @@ public class RenderRegistrationBusJS extends EventBusJS<Object, Void> {
     public List<EventCallSignature> callSignatures() {
         List<Parameter> callback = mode == Mode.HUD
                 ? List.of(new Parameter("ctx", AdapterInputShape.host(HudRenderContextJS.class)),
-                        new Parameter("graphics", AdapterInputShape.host(hudGraphicsType())))
+                        new Parameter("graphics", AdapterInputShape.host(HUD_GRAPHICS_TYPE)))
                 : List.of(new Parameter("ctx", AdapterInputShape.host(WorldRenderContextJS.class)));
         Parameter id = new Parameter("id", AdapterInputShape.string());
         return List.of(new EventCallSignature(List.of(id), callback, AdapterInputShape.bool()),
@@ -47,7 +48,7 @@ public class RenderRegistrationBusJS extends EventBusJS<Object, Void> {
                         callback, AdapterInputShape.bool()));
     }
 
-    private static Class<?> hudGraphicsType() {
+    private static Class<?> resolveHudGraphicsType() {
         try {
             // The version-specific context owns the raw graphics type; shared registration stays portable.
             return HudRenderContextJS.class.getMethod("graphics").getReturnType();

@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.util.HexFormat;
 
 public class NekoHostIdentifier {
 
@@ -38,13 +39,13 @@ public class NekoHostIdentifier {
             } else {
                 hwInfo.append(Runtime.getRuntime().maxMemory() / (1024 * 1024)).append("MB JVM | ");
             }
-        } catch (Throwable t) {
+        } catch (Exception e) {
             hwInfo.append("UnknownRAM | ");
         }
 
         try {
             hwInfo.append(McClientCompat.get().renderBackendDescription()).append(" | ");
-        } catch (Throwable t) {
+        } catch (Exception e) {
             hwInfo.append("UnknownGPU | ");
         }
 
@@ -58,13 +59,7 @@ public class NekoHostIdentifier {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hash = digest.digest(input.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hexString = new StringBuilder(2 * hash.length);
-            for (byte b : hash) {
-                String hex = Integer.toHexString(0xff & b);
-                if (hex.length() == 1) hexString.append('0');
-                hexString.append(hex);
-            }
-            return hexString.toString();
+            return HexFormat.of().formatHex(hash);
         } catch (Exception e) {
             NekoJS.LOGGER.debug("SHA-256 generation failed", e);
             // Fallback when SHA-256 itself is unavailable
@@ -76,10 +71,17 @@ public class NekoHostIdentifier {
      * Checks whether this machine has already accepted the warning.
      */
     public static boolean isHostAcknowledged() {
+        return isHostAcknowledged(generateHostCode());
+    }
+
+    /**
+     * Checks whether the given host code matches the saved acknowledgement on disk.
+     */
+    public static boolean isHostAcknowledged(String hostCode) {
         try {
             if (Files.exists(HOST_CODE_FILE)) {
                 String savedCode = Files.readString(HOST_CODE_FILE).trim();
-                return savedCode.equals(generateHostCode());
+                return savedCode.equals(hostCode);
             }
         } catch (Exception e) {
             NekoJS.LOGGER.debug("Failed to read host code file", e);
@@ -91,8 +93,15 @@ public class NekoHostIdentifier {
      * Saves the host code of this machine.
      */
     public static void saveHostCode() {
+        saveHostCode(generateHostCode());
+    }
+
+    /**
+     * Saves the given host code to disk.
+     */
+    public static void saveHostCode(String hostCode) {
         try {
-            Files.writeString(HOST_CODE_FILE, generateHostCode());
+            Files.writeString(HOST_CODE_FILE, hostCode);
             NekoJS.LOGGER.debug("Host code saved to: {}", HOST_CODE_FILE.toAbsolutePath());
         } catch (Exception e) {
             NekoJS.LOGGER.debug("Failed to save host code file", e);

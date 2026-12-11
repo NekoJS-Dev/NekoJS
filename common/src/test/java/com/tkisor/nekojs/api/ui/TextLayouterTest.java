@@ -154,4 +154,59 @@ class TextLayouterTest {
         assertEquals(8, layout.width());
         assertEquals(18, layout.height());
     }
+
+    @Test
+    void ellipsisMeasuresCompleteCandidateWithNonAdditiveFont() {
+        FontAdapter nonAdditive = new FontAdapter() {
+            @Override
+            public int stringWidth(String text) {
+                if (text == null) return 0;
+                int extra = text.length() > 3 && text.endsWith("...") ? 3 : 0;
+                return text.length() * 2 + extra;
+            }
+
+            @Override
+            public int lineHeight() {
+                return 9;
+            }
+
+            @Override
+            public int ascent() {
+                return 7;
+            }
+        };
+        // width("...") = 6, width("a...") = 11, width("aa...") = 13.
+        // An additive budget (11 - 6 = 5) would pick "aa" and overflow with width 13.
+        TextLayout fitOne = TextLayouter.layout(nonAdditive, "aaaaaa", 11, false, TextLayouter.Truncation.ELLIPSIS);
+        assertEquals(List.of("a..."), fitOne.lines());
+        assertEquals(11, fitOne.width());
+        assertTrue(fitOne.truncated());
+
+        // Even 1 code point + "..." (11 px) exceeds 10 px, so fall back to "...".
+        TextLayout fallback = TextLayouter.layout(nonAdditive, "aaaaaa", 10, false, TextLayouter.Truncation.ELLIPSIS);
+        assertEquals(List.of("..."), fallback.lines());
+        assertEquals(6, fallback.width());
+        assertTrue(fallback.truncated());
+    }
+
+    @Test
+    void ellipsisNeverSplitsSurrogatePairs() {
+        String emoji = "\uD83D\uDE00";
+        // "a..." = 8 px, "a<high>..." = 10 px (invalid split), "a<emoji>..." = 12 px.
+        TextLayout beforeEmoji = TextLayouter.layout(FONT, "a" + emoji + "bcdef", 10, false, TextLayouter.Truncation.ELLIPSIS);
+        assertEquals(List.of("a..."), beforeEmoji.lines());
+        assertEquals(8, beforeEmoji.width());
+        assertTrue(beforeEmoji.truncated());
+
+        TextLayout withEmoji = TextLayouter.layout(FONT, "a" + emoji + "bcdef", 12, false, TextLayouter.Truncation.ELLIPSIS);
+        assertEquals(List.of("a" + emoji + "..."), withEmoji.lines());
+        assertEquals(12, withEmoji.width());
+        assertTrue(withEmoji.truncated());
+
+        // When even the leading surrogate pair + "..." (10 px) exceeds 8 px, fall back to "...".
+        TextLayout leadingEmoji = TextLayouter.layout(FONT, emoji + "bcdef", 8, false, TextLayouter.Truncation.ELLIPSIS);
+        assertEquals(List.of("..."), leadingEmoji.lines());
+        assertEquals(6, leadingEmoji.width());
+        assertTrue(leadingEmoji.truncated());
+    }
 }

@@ -67,6 +67,11 @@ public final class ClientRenderRegistry {
      */
     private static final Map<String, Entry> HUD_RENDERERS = new ConcurrentHashMap<>();
     private static final Map<String, Entry> WORLD_RENDERERS = new ConcurrentHashMap<>();
+    private static final Comparator<Entry> BY_PRIORITY = Comparator.comparingInt(Entry::priority);
+
+    /** Pre-sorted per-layer snapshots invalidated on any mutation or dead-context eviction. */
+    private static volatile List<List<Entry>> hudByLayer;
+    private static volatile List<List<Entry>> worldByLayer;
 
     /**
      * Pending batches of candidate generations, keyed by the candidate Context under
@@ -101,23 +106,31 @@ public final class ClientRenderRegistry {
 
     /** Removes the HUD renderer with this id; returns {@code true} when it existed and was removed. */
     public static boolean unregisterHud(String id) {
-        return HUD_RENDERERS.remove(id) != null;
+        if (HUD_RENDERERS.remove(id) != null) {
+            invalidateCache(Kind.HUD);
+            return true;
+        }
+        return false;
     }
 
     /** Removes the world renderer with this id; returns {@code true} when it existed and was removed. */
     public static boolean unregisterWorld(String id) {
-        return WORLD_RENDERERS.remove(id) != null;
+        if (WORLD_RENDERERS.remove(id) != null) {
+            invalidateCache(Kind.WORLD);
+            return true;
+        }
+        return false;
     }
 
     /** Returns whether the HUD layer has at least one live renderer. The render event fires every
      * frame, so this keeps the no-listener path cheap. */
     public static boolean hasHud(HudLayer layer) {
-        return hasListener(HUD_RENDERERS, layer.ordinal());
+        return hasListener(Kind.HUD, layer.ordinal());
     }
 
     /** Returns whether the world layer has at least one live renderer. */
     public static boolean hasWorld(WorldLayer layer) {
-        return hasListener(WORLD_RENDERERS, layer.ordinal());
+        return hasListener(Kind.WORLD, layer.ordinal());
     }
 
     /** Clears all HUD and world renderers and releases the generation identity, so the next
@@ -127,6 +140,7 @@ public final class ClientRenderRegistry {
         WORLD_RENDERERS.clear();
         CANDIDATE_BATCHES.clear();
         activeContexts.clear();
+        invalidateAllCaches();
     }
 
     /**
@@ -146,12 +160,12 @@ public final class ClientRenderRegistry {
      * others; entries whose Context is dead are skipped and removed.
      */
     public static void dispatchHud(HudLayer layer, Object ctx, Object graphics) {
-        dispatch(HUD_RENDERERS, layer.ordinal(), "hudRender", ctx, graphics);
+        dispatch(Kind.HUD, layer.ordinal(), "hudRender", ctx, graphics);
     }
 
     /** Dispatches the renderers of the given world layer in ascending priority order, calling each with {@code (ctx)}. */
     public static void dispatchWorld(WorldLayer layer, Object ctx) {
-        dispatch(WORLD_RENDERERS, layer.ordinal(), "worldRender", ctx, null);
+        dispatch(Kind.WORLD, layer.ordinal(), "worldRender", ctx, null);
     }
 
     // ---- Registration routing: candidate batch or production table ----
@@ -164,6 +178,19 @@ public final class ClientRenderRegistry {
         return kind == Kind.HUD ? HUD_RENDERERS : WORLD_RENDERERS;
     }
 
+    private static void invalidateCache(Kind kind) {
+        if (kind == Kind.HUD) {
+            hudByLayer = null;
+        } else {
+            worldByLayer = null;
+        }
+    }
+
+    private static void invalidateAllCaches() {
+        hudByLayer = null;
+        worldByLayer = null;
+    }
+
     /**
      * Routes one script registration: when the source Context belongs to a candidate generation
      * under construction, the entry goes into the candidate batch. Otherwise the current active
@@ -171,10 +198,11 @@ public final class ClientRenderRegistry {
      */
     private static void register(Kind kind, String id, String scriptId, Context context,
                                  int layer, int priority, Value callback) {
-        Entry entry = new Entry(scriptId, context, layer, priority, callback);
+        Entry entry = new Entry(id, scriptId, context, layer, priority, callback);
         if (!collectIntoCandidate(kind, id, entry, context)) {
             beginActiveGeneration(context);
             live(kind).put(id, entry);
+            invalidateCache(kind);
         }
     }
 
@@ -229,8 +257,7 @@ public final class ClientRenderRegistry {
             batch.registered = true;
             handle.registerPlan(batch);
         }
-        Candidate current = batch;
-        CANDIDATE_BATCHES.put(context, current);
+        CANDIDATE_BATCHES.put(context, batch);
     }
 
     /** Whole-table domains publish once for all contexts, including empty participants. */
@@ -256,6 +283,7 @@ public final class ClientRenderRegistry {
                     activeContexts.add(batch.context); batch.published = true;
                     CANDIDATE_BATCHES.remove(batch.context, batch);
                 }
+                invalidateAllCaches();
             }
             public void discard() { batches.forEach(Candidate::discard); }
         });
@@ -280,49 +308,94 @@ public final class ClientRenderRegistry {
         HUD_RENDERERS.clear();
         WORLD_RENDERERS.clear();
         activeContexts.clear(); activeContexts.add(context);
+        invalidateAllCaches();
     }
 
-    private static boolean hasListener(Map<String, Entry> map, int layerOrdinal) {
+    private static List<Entry> layerEntries(Kind kind, int layerOrdinal) {
+        List<List<Entry>> cached = kind == Kind.HUD ? hudByLayer : worldByLayer;
+        if (cached == null) {
+            cached = buildLayerCache(kind);
+            if (kind == Kind.HUD) {
+                hudByLayer = cached;
+            } else {
+                worldByLayer = cached;
+            }
+        }
+        return cached.get(layerOrdinal);
+    }
+
+    private static List<List<Entry>> buildLayerCache(Kind kind) {
+        Map<String, Entry> map = live(kind);
+        int layerCount = kind == Kind.HUD ? HudLayer.values().length : WorldLayer.values().length;
+        List<List<Entry>> buckets = new ArrayList<>(layerCount);
+        for (int i = 0; i < layerCount; i++) {
+            buckets.add(new ArrayList<>());
+        }
         for (Map.Entry<String, Entry> e : map.entrySet()) {
             Entry entry = e.getValue();
-            if (entry.layer() != layerOrdinal) {
-                continue;
-            }
             if (ScriptManager.isContextDead(entry.context())) {
                 map.remove(e.getKey(), entry);
                 continue;
             }
+            buckets.get(entry.layer()).add(entry);
+        }
+        List<List<Entry>> result = new ArrayList<>(layerCount);
+        for (List<Entry> bucket : buckets) {
+            if (bucket.isEmpty()) {
+                result.add(List.of());
+            } else {
+                if (bucket.size() > 1) {
+                    bucket.sort(BY_PRIORITY);
+                }
+                result.add(List.copyOf(bucket));
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    private static boolean hasListener(Kind kind, int layerOrdinal) {
+        List<Entry> entries = layerEntries(kind, layerOrdinal);
+        if (entries.isEmpty()) {
+            return false;
+        }
+        boolean evicted = false;
+        for (int i = 0, n = entries.size(); i < n; i++) {
+            Entry entry = entries.get(i);
+            if (ScriptManager.isContextDead(entry.context())) {
+                live(kind).remove(entry.id(), entry);
+                evicted = true;
+                continue;
+            }
+            if (evicted) {
+                invalidateCache(kind);
+            }
             return true;
+        }
+        if (evicted) {
+            invalidateCache(kind);
         }
         return false;
     }
 
-    private static void dispatch(Map<String, Entry> map, int layerOrdinal, String kind, Object ctx, Object graphics) {
-        List<Entry> ordered = null;
-        for (Map.Entry<String, Entry> e : map.entrySet()) {
-            Entry entry = e.getValue();
-            if (entry.layer() != layerOrdinal) {
-                continue;
-            }
+    private static void dispatch(Kind kind, int layerOrdinal, String kindName, Object ctx, Object graphics) {
+        List<Entry> entries = layerEntries(kind, layerOrdinal);
+        if (entries.isEmpty()) {
+            return;
+        }
+        boolean evicted = false;
+        for (int i = 0, n = entries.size(); i < n; i++) {
+            Entry entry = entries.get(i);
             if (ScriptManager.isContextDead(entry.context())) {
                 // Self-cleanup: a closure on a dead Context can never run again, so remove it safely (only if
                 // the entry under this id is still the same one)
-                map.remove(e.getKey(), entry);
+                live(kind).remove(entry.id(), entry);
+                evicted = true;
                 continue;
             }
-            if (ordered == null) {
-                ordered = new ArrayList<>(4);
-            }
-            ordered.add(entry);
+            invokeEntry(entry, kindName, ctx, graphics);
         }
-        if (ordered == null) {
-            return;
-        }
-        if (ordered.size() > 1) {
-            ordered.sort(Comparator.comparingInt(Entry::priority));
-        }
-        for (Entry entry : ordered) {
-            invokeEntry(entry, kind, ctx, graphics);
+        if (evicted) {
+            invalidateCache(kind);
         }
     }
 
@@ -341,7 +414,6 @@ public final class ClientRenderRegistry {
                 ScriptContextRegistry.restoreCurrentScriptId(entry.context(), previousScriptId);
             }
         } catch (Throwable t) {
-            if (t instanceof InterruptedException) Thread.currentThread().interrupt();
             if (t instanceof Error) throw (Error) t;
             ScriptManager.reportContextKilled(entry.context(), t);
             ScriptErrorReporter.recordCallbackError(
@@ -353,7 +425,7 @@ public final class ClientRenderRegistry {
         }
     }
 
-    private record Entry(String scriptId, Context context, int layer, int priority, Value callback) {
+    private record Entry(String id, String scriptId, Context context, int layer, int priority, Value callback) {
     }
 
     /**
@@ -413,6 +485,7 @@ public final class ClientRenderRegistry {
             activeContexts.clear(); activeContexts.add(context);
             published = true;
             CANDIDATE_BATCHES.remove(context, this);
+            invalidateAllCaches();
         }
 
         /**
@@ -429,6 +502,7 @@ public final class ClientRenderRegistry {
                 HUD_RENDERERS.values().removeIf(entry -> entry.context() == context);
                 WORLD_RENDERERS.values().removeIf(entry -> entry.context() == context);
                 activeContexts.remove(context);
+                invalidateAllCaches();
             }
         }
     }

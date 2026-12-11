@@ -59,15 +59,15 @@ public final class VisualStyleResolver {
                 props.get("preserveWhitespace"), "preserveWhitespace", location, diagnostics);
         VisualSpec.ImageFit fit = parseFit(props.get("fit"), location, diagnostics);
         VisualSpec.CropRect crop = parseCrop(props.get("crop"), location, diagnostics);
-        UiResourceId image = parseResourceId(props.get("resource"), null, location, diagnostics);
-        UiResourceId icon = parseResourceId(props.get("icon"), null, location, diagnostics);
-        UiResourceId font = parseResourceId(props.get("font"), ".json", location, diagnostics);
+        UiResourceId image = parseResourceId(props.get("resource"), location, diagnostics);
+        UiResourceId icon = parseResourceId(props.get("icon"), location, diagnostics);
+        Object rawFontProp = props.get("font");
+        UiResourceId rawFont = parseResourceId(rawFontProp, location, diagnostics);
+        UiResourceId font = stripFontSuffix(rawFont, rawFontProp, location, diagnostics);
         if (resources != null) {
             checkResource(image, resources::resolveTexture, "image", location, diagnostics);
             checkResource(icon, resources::resolveTexture, "icon", location, diagnostics);
-            UiResourceId definition = font == null ? null
-                    : parseResourceId(props.get("font"), null, location, diagnostics);
-            checkResource(definition, resources::resolveFont, "font", location, diagnostics);
+            checkResource(font == null ? null : rawFont, resources::resolveFont, "font", location, diagnostics);
         }
         return new VisualSpec(color, background, borderColor, borderWidth, radius, opacity, fontSize,
                 truncate, image, fit, crop, icon, font, preserveWhitespace, diagnostics);
@@ -87,9 +87,9 @@ public final class VisualStyleResolver {
     private static Integer parseNonNegativeInt(Object value, String prop, UiDiagnostic.Location location,
             List<UiDiagnostic> diagnostics) {
         if (value == null) return null;
-        if (value instanceof Number number && number.doubleValue() >= 0 && number.doubleValue() == Math.floor(number.doubleValue())
-                && number.doubleValue() <= Integer.MAX_VALUE) {
-            return number.intValue();
+        Integer parsed = asInt(value);
+        if (parsed != null && parsed >= 0) {
+            return parsed;
         }
         report(diagnostics, UiErrorCodes.INVALID_VISUAL_VALUE,
                 "invalid UI value for '" + prop + "' (expected non-negative integer): " + describe(value), location, null);
@@ -164,21 +164,28 @@ public final class VisualStyleResolver {
         return null;
     }
 
-    private static UiResourceId parseResourceId(Object value, String definitionSuffix,
+    private static UiResourceId parseResourceId(Object value,
             UiDiagnostic.Location location, List<UiDiagnostic> diagnostics) {
         if (value == null) return null;
         if (value instanceof String string) {
             Optional<UiResourceId> parsed = UiResourceId.parse(string);
-            if (parsed.isPresent() && definitionSuffix != null && parsed.get().path().endsWith(definitionSuffix)) {
-                UiResourceId resource = parsed.get();
-                parsed = UiResourceId.parse(resource.namespace() + ":"
-                        + resource.path().substring(0, resource.path().length() - definitionSuffix.length()));
-            }
             if (parsed.isPresent()) return parsed.get();
         }
         report(diagnostics, UiErrorCodes.INVALID_RESOURCE_ID,
                 "invalid UI resource id: " + describe(value), location,
                 value instanceof String string ? string : null);
+        return null;
+    }
+
+    private static UiResourceId stripFontSuffix(UiResourceId parsed, Object rawValue,
+            UiDiagnostic.Location location, List<UiDiagnostic> diagnostics) {
+        if (parsed == null || !parsed.path().endsWith(".json")) return parsed;
+        Optional<UiResourceId> stripped = UiResourceId.parse(parsed.namespace() + ":"
+                + parsed.path().substring(0, parsed.path().length() - ".json".length()));
+        if (stripped.isPresent()) return stripped.get();
+        report(diagnostics, UiErrorCodes.INVALID_RESOURCE_ID,
+                "invalid UI resource id: " + describe(rawValue), location,
+                rawValue instanceof String string ? string : null);
         return null;
     }
 

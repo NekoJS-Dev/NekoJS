@@ -90,7 +90,7 @@ final class JsxWorkspaceScope {
 
     static JsxHostTree.Node activeWindow(List<JsxHostTree.Node> roots) {
         for (JsxHostTree.Node node : roots) {
-            if (!enabled(node)) continue;
+            if (!node.isEnabled()) continue;
             if ("window".equals(node.type) && Boolean.TRUE.equals(node.props.get("active"))) return node;
             JsxHostTree.Node active = activeWindow(node.children);
             if (active != null) return active;
@@ -109,9 +109,9 @@ final class JsxWorkspaceScope {
     private static List<JsxHostTree.Node> presentations(List<JsxHostTree.Node> roots) {
         List<JsxHostTree.Node> panels = new ArrayList<>();
         for (JsxHostTree.Node root : roots) {
-            if (!visible(root) || !"screen".equals(root.type)) continue;
+            if (!root.isVisible() || !"screen".equals(root.type)) continue;
             for (JsxHostTree.Node child : root.children) {
-                if (visible(child) && Boolean.TRUE.equals(child.props.get("workspacePresentation"))) panels.add(child);
+                if (child.isVisible() && Boolean.TRUE.equals(child.props.get("workspacePresentation"))) panels.add(child);
             }
         }
         return panels;
@@ -121,7 +121,7 @@ final class JsxWorkspaceScope {
         if (!Double.isFinite(x) || !Double.isFinite(y)) return null;
         JsxHostTree.Node result = null;
         for (JsxHostTree.Node panel : presentations(roots)) {
-            if (withinBounds(panel, x, y) && withinClip(panel, x, y)) result = panel;
+            if (panel.containsPoint(x, y)) result = panel;
         }
         return result;
     }
@@ -131,8 +131,8 @@ final class JsxWorkspaceScope {
         if (!Double.isFinite(x) || !Double.isFinite(y)) return null;
         JsxHostTree.Node result = null;
         for (JsxHostTree.Node node : roots) {
-            if (!visible(node) || !withinClip(node, x, y)) continue;
-            if ("window".equals(node.type) && withinBounds(node, x, y)) result = node;
+            if (!node.isVisible() || !node.withinClip(x, y)) continue;
+            if ("window".equals(node.type) && node.withinBounds(x, y)) result = node;
             JsxHostTree.Node nested = windowAt(node.children, x, y);
             if (nested != null) result = nested;
         }
@@ -144,35 +144,6 @@ final class JsxWorkspaceScope {
         if (JsxModalScope.active(roots) != null || presentationAt(roots, x, y) != null) return null;
         JsxHostTree.Node window = windowAt(roots, x, y);
         return window != null && containsEnabled(roots, window.identity) ? window : null;
-    }
-
-    /** Resolves retained identities even when reconciliation has replaced the node objects. */
-    static JsxHostTree.Node windowFor(List<JsxHostTree.Node> roots, JsxHostTree.Node target) {
-        return target == null ? null : windowFor(roots, target.identity, null);
-    }
-
-    private static JsxHostTree.Node windowFor(List<JsxHostTree.Node> nodes, long identity,
-                                             JsxHostTree.Node window) {
-        for (JsxHostTree.Node node : nodes) {
-            if (node.removed) continue;
-            JsxHostTree.Node owner = "window".equals(node.type) ? node : window;
-            if (node.identity == identity) return owner;
-            JsxHostTree.Node nested = windowFor(node.children, identity, owner);
-            if (nested != null) return nested;
-        }
-        return null;
-    }
-
-    /** A visible global modal outranks window activation, including modals in inactive windows. */
-    static boolean scopeAllowed(List<JsxHostTree.Node> roots, JsxHostTree.Node target) {
-        if (target == null || !containsEnabled(roots, target.identity)) return false;
-        JsxHostTree.Node modal = JsxModalScope.active(roots);
-        if (modal != null) return JsxModalScope.contains(modal, target);
-        if (workspace(roots) == null) return true;
-        for (JsxHostTree.Node scope : inputRoots(roots)) {
-            if (JsxModalScope.contains(scope, target)) return true;
-        }
-        return false;
     }
 
     static void synchronize(JsxHostTree tree) {
@@ -188,7 +159,7 @@ final class JsxWorkspaceScope {
         for (JsxHostTree.Node node : nodes) {
             boolean inWindow = inside || active != null && node.identity == active.identity
                     || Boolean.TRUE.equals(node.props.get("workspacePresentation"));
-            boolean eligible = ancestorsEnabled && enabled(node);
+            boolean eligible = ancestorsEnabled && node.isEnabled();
             if (!inWindow || !eligible) {
                 node.focused = false;
                 // Capture marks its published node pressed, regardless of which mouse button owns it.
@@ -201,28 +172,10 @@ final class JsxWorkspaceScope {
 
     private static boolean containsEnabled(List<JsxHostTree.Node> nodes, long identity) {
         for (JsxHostTree.Node node : nodes) {
-            if (!enabled(node)) continue;
+            if (!node.isEnabled()) continue;
             if (node.identity == identity || containsEnabled(node.children, identity)) return true;
         }
         return false;
-    }
-
-    private static boolean withinBounds(JsxHostTree.Node node, double x, double y) {
-        return x >= node.x && y >= node.y && x < (double) node.x + node.width
-                && y < (double) node.y + node.height;
-    }
-
-    private static boolean withinClip(JsxHostTree.Node node, double x, double y) {
-        return !node.hasClip || x >= node.clipX && y >= node.clipY
-                && x < (double) node.clipX + node.clipWidth && y < (double) node.clipY + node.clipHeight;
-    }
-
-    private static boolean visible(JsxHostTree.Node node) {
-        return !node.removed && !Boolean.FALSE.equals(node.props.get("visible"));
-    }
-
-    private static boolean enabled(JsxHostTree.Node node) {
-        return visible(node) && !Boolean.TRUE.equals(node.props.get("disabled"));
     }
 
     private static void optionalBoolean(Map<String, Object> props, String key) {

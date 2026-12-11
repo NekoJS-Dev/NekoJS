@@ -50,8 +50,8 @@ public final class NekoJsxCompiler {
 
         private Transpiler(Path file, String source, boolean automatic) {
             this.file = file;
-            this.source = source == null ? "" : source;
-            this.length = this.source.length();
+            this.source = source;
+            this.length = source.length();
             this.automatic = automatic;
         }
 
@@ -148,20 +148,9 @@ public final class NekoJsxCompiler {
             }
 
             String tagName = source.substring(nameStart, nameEnd);
-            int index = nameEnd;
-            // Generic components <Foo<number>/>: The JSX layer passes <number> as part of the tag expression,
-            // which is handled by the subsequent TS erasure stage in TSX mode; it should not appear in .jsx mode (user responsibility).
-            int genericArgsEnd = skipGenericArgsIfPresent(index);
-            String tagExpr;
-            if (genericArgsEnd > index) {
-                // Generic arguments are only for TS type checking and cannot be runtime component expressions.
-                // The compileTsx eraser handles full TypeScript source; here we keep the tag value,
-                // and consume the argument segment to avoid objects like {…} being mistaken for JSX attributes.
-                tagExpr = tagName;
-                index = genericArgsEnd;
-            } else {
-                tagExpr = tagName;
-            }
+            // Generic arguments are only for TS type checking and cannot be runtime component expressions.
+            // Consume the argument segment so tokens inside <...> are not mistaken for JSX attributes.
+            int index = skipGenericArgsIfPresent(nameEnd);
             List<GeneratedPart> props = new ArrayList<>();
             boolean selfClosing = false;
             // Automatic runtime: key does not go into props, but is passed as the third argument to jsx()/jsxs() (React convention).
@@ -190,7 +179,7 @@ public final class NekoJsxCompiler {
                 index = attribute.nextIndex();
             }
 
-            GeneratedPart typeExpression = new GeneratedPart(jsxTagExpression(tagExpr), List.of(new NekoSourceMapBuilder.MappingPoint(0, nameStart)));
+            GeneratedPart typeExpression = new GeneratedPart(jsxTagExpression(tagName), List.of(new NekoSourceMapBuilder.MappingPoint(0, nameStart)));
             GeneratedPart propsExpression = props.isEmpty() ? GeneratedPart.unmapped("null") : objectPart(props);
             if (selfClosing) {
                 return factoryCall(start, typeExpression, propsExpression, List.of(), keyExpression, index);
@@ -497,31 +486,26 @@ public final class NekoJsxCompiler {
         }
 
         private String decodeEntityBody(String body) {
-            switch (body) {
-                case "amp": return "&";
-                case "lt": return "<";
-                case "gt": return ">";
-                case "quot": return "\"";
-                case "apos": return "'";
-                case "nbsp": return "\u00a0";
-                default:
+            return switch (body) {
+                case "amp" -> "&";
+                case "lt" -> "<";
+                case "gt" -> ">";
+                case "quot" -> "\"";
+                case "apos" -> "'";
+                case "nbsp" -> "\u00a0";
+                default -> {
                     // Numeric entity &#39; / &#x27;
-                    if (body.startsWith("#")) {
-                        try {
-                            int code;
-                            if (body.length() > 1 && (body.charAt(1) == 'x' || body.charAt(1) == 'X')) {
-                                code = Integer.parseInt(body.substring(2), 16);
-                            } else {
-                                code = Integer.parseInt(body.substring(1), 10);
-                            }
-                            if (code < 0 || code > 0x10FFFF) return null;
-                            return new String(Character.toChars(code));
-                        } catch (NumberFormatException e) {
-                            return null;
-                        }
+                    if (!body.startsWith("#")) yield null;
+                    try {
+                        int code = body.length() > 1 && (body.charAt(1) == 'x' || body.charAt(1) == 'X')
+                                ? Integer.parseInt(body.substring(2), 16)
+                                : Integer.parseInt(body.substring(1), 10);
+                        yield (code < 0 || code > 0x10FFFF) ? null : new String(Character.toChars(code));
+                    } catch (NumberFormatException e) {
+                        yield null;
                     }
-                    return null;
-            }
+                }
+            };
         }
 
         private String jsxTagExpression(String tagName) {
@@ -923,23 +907,21 @@ public final class NekoJsxCompiler {
          * merges into {@code { ...props, children: child | [..] }} if children exist.
          */
         private GeneratedPart automaticProps(GeneratedPart propsExpression, List<GeneratedPart> children) {
-            if (children == null || children.isEmpty()) {
-                return propsExpression == null ? GeneratedPart.unmapped("null") : propsExpression;
+            if (children.isEmpty()) {
+                return propsExpression;
             }
             GeneratedAssembler object = new GeneratedAssembler("{", -1);
             boolean wroteField = false;
-            if (propsExpression != null) {
-                String propsText = propsExpression.text();
-                if (propsText != null && !"null".equals(propsText)) {
-                    String inner = propsText;
-                    if (inner.startsWith("{") && inner.endsWith("}")) {
-                        inner = inner.substring(1, inner.length() - 1).trim();
-                    }
-                    if (!inner.isEmpty()) {
-                        // Attribute fields are copied as-is; mapping is already imprecise at the props layer, prioritize text correctness.
-                        object.append(inner);
-                        wroteField = true;
-                    }
+            String propsText = propsExpression.text();
+            if (!"null".equals(propsText)) {
+                String inner = propsText;
+                if (inner.startsWith("{") && inner.endsWith("}")) {
+                    inner = inner.substring(1, inner.length() - 1).trim();
+                }
+                if (!inner.isEmpty()) {
+                    // Attribute fields are copied as-is; mapping is already imprecise at the props layer, prioritize text correctness.
+                    object.append(inner);
+                    wroteField = true;
                 }
             }
             if (wroteField) {

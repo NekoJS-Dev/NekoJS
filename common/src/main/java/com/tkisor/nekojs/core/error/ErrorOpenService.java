@@ -1,11 +1,9 @@
 package com.tkisor.nekojs.core.error;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.function.Supplier;
 
 import com.tkisor.nekojs.network.ErrorSummaryDTO;
 
@@ -34,15 +32,7 @@ public final class ErrorOpenService {
             boolean integratedSingleplayerServer,
             Executor executor
     ) {
-        Objects.requireNonNull(executor, "executor");
-        try {
-            return CompletableFuture.supplyAsync(
-                    () -> openNow(error, integratedSingleplayerServer),
-                    executor
-            );
-        } catch (RuntimeException e) {
-            return CompletableFuture.completedFuture(Result.failed(e.getClass().getSimpleName()));
-        }
+        return openAsync(() -> source.resolve(error, integratedSingleplayerServer), executor);
     }
 
     /**
@@ -61,30 +51,33 @@ public final class ErrorOpenService {
             return CompletableFuture.completedFuture(
                     Result.unavailable(LocalErrorSource.Status.NO_ERROR));
         }
+        return openAsync(() -> source.resolve(action, integratedSingleplayerServer), executor);
+    }
+
+    private CompletableFuture<Result> openAsync(
+            Supplier<LocalErrorSource.Result> resolver,
+            Executor executor
+    ) {
+        Objects.requireNonNull(executor, "executor");
         try {
-            return CompletableFuture.supplyAsync(
-                    () -> openNow(action, integratedSingleplayerServer),
-                    executor
-            );
+            return CompletableFuture.supplyAsync(() -> openNow(resolver), executor);
         } catch (RuntimeException e) {
             return CompletableFuture.completedFuture(Result.failed(e.getClass().getSimpleName()));
         }
     }
 
     Result openNow(ErrorSummaryDTO error, boolean integratedSingleplayerServer) {
-        LocalErrorSource.Result location;
-        try {
-            location = source.resolve(error, integratedSingleplayerServer);
-        } catch (RuntimeException e) {
-            return Result.unavailable(LocalErrorSource.Status.IO_ERROR);
-        }
-        return dispatch(location);
+        return openNow(() -> source.resolve(error, integratedSingleplayerServer));
     }
 
     Result openNow(DiagnosticOpenAction action, boolean integratedSingleplayerServer) {
+        return openNow(() -> source.resolve(action, integratedSingleplayerServer));
+    }
+
+    private Result openNow(Supplier<LocalErrorSource.Result> resolver) {
         LocalErrorSource.Result location;
         try {
-            location = source.resolve(action, integratedSingleplayerServer);
+            location = resolver.get();
         } catch (RuntimeException e) {
             return Result.unavailable(LocalErrorSource.Status.IO_ERROR);
         }
