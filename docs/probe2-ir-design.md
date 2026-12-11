@@ -189,7 +189,7 @@ public class ClassDecl implements Code {
 
 ```java
 public class MethodDecl implements Code {
-    public final @Nullable Method source;
+    public final @Nullable Executable source;
     public String name;
     public @Nullable String renameTo;
     public final List<Param> params = new ArrayList<>();
@@ -198,6 +198,7 @@ public class MethodDecl implements Code {
     public final Map<String, List<Type>> typeParameterBounds = new LinkedHashMap<>();
     public boolean isStatic;
     public boolean isConstructor;
+    public boolean varargs;                        // the last parameter was declared `...`
     public boolean hidden;
     public final List<Comment> docs = new ArrayList<>();
     public final List<Overload> overloads = new ArrayList<>();
@@ -205,6 +206,9 @@ public class MethodDecl implements Code {
 
     /// Declaring class of the underlying Java method; null for synthetic members.
     public @Nullable Class<?> origin();
+
+    /// The variadic parameter — the last one — or null when there is none.
+    public @Nullable Param variadicParam();
 }
 
 public class FieldDecl implements Code {
@@ -298,7 +302,7 @@ P4 单独存在的原因：插件可以增删成员，所以排序必须在全�
 | 11 | 返回契约恢复：只修返回类型，要求原类型裸类、接口返回同 raw 的 `ParameterizedType` | `interfaceReturnContract` |
 | 12 | 方法级类型参数与边界（跳过 `Object` 界） | `reflectTypeParameters` |
 | 13 | 类级类型参数与边界（第一界单独存，其余作 additional） | `typeParametersOf` |
-| 14 | varargs 泛型保真：变参必须走 `getParameterizedType()` 的 `GenericArrayType` 组件 | `reflectParamsInto` |
+| 14 | varargs 泛型保真：变参必须走 `getParameterizedType()` 拿到 `GenericArrayType`，而不是 `getType()` 的裸数组类（`MemoryModuleType<?>...` 会丢成裸 `MemoryModuleType`）；**但存下来的是完整数组类型 `T[]`，`...` 另由 `Param#varargs` 记录** | `reflectParamsInto` |
 | 15 | JS 名映射：`JavaMemberIndex.remapName`；null ⇔ `@HideFromJS`；不等 → `renameTo` | `jsName` |
 | 16 | Bean 配对：每属性只留一个 getter；setter 类型按"声明类优先 + 确定性次序"选 | `findSetterParamSlot` |
 | 17 | 注解文档：`@Doc`（可多次）、`@Param`、`@Return`、`@Overload` | `AnnotatedDocs` |
@@ -307,7 +311,26 @@ P4 单独存在的原因：插件可以增删成员，所以排序必须在全�
 
 **`IrGen` 不提供 override 钩子。** `IrTransformer` 是叠加语义（多插件依次改同一份 IR），`collectMethods()` override 是替换语义（两个插件都重写只能靠注册顺序决胜）。看不出需要替换枚举算法的场景；要改就在 transformer 里增删。
 
-**排序在 P1 结束即做**，排序键必须包含 varargs/optional 标记——变参在 IR 里被扁平化成组件类型，否则 `of(int)` 与 `of(int...)` 同键、稳定排序退化成 JVM 顺序。
+**排序在 P1 结束即做**，排序键必须包含 varargs/optional 标记——两者都是 Java 签名的一部分（`of(int)` 与 `of(int?)`、合成的 `of(int[])` 与真实的 `of(int...)` 都只差这个标记），键里不带标记就会撞键。
+
+#### 5.2.1 varargs：旧 `probe` 为什么剥成组件类型，probe2 为什么不剥
+
+旧 `TypeReflector.reflectParamsInto` 对变参做两件事：**读 `getParameterizedType()` 而不是 `getType()`**，然后**把 `T[]` 剥成 `T` 存进 slot**。两件事的动机完全不同：
+
+| 动作 | 动机 | 在 probe2 是否成立 |
+|---|---|---|
+| 走 `getParameterizedType()` | `Parameter#getType()` 对变参给的是**擦除后的数组类**（`MemoryModuleType[]`），组件上的类型实参全丢；只有 `GenericArrayType.getGenericComponentType()` 保得住 `MemoryModuleType<?>` | **成立**，且仍然必须照做 |
+| 剥成组件类型 | 旧 IR 的 `ApiTypeRef`/渲染管线以**文本**为单位：TS 侧 `type + "[]"`、Python 侧 `*args: <T>` 的注解就是元素类型，两边都在"元素类型 + 一个后缀"上收敛，存组件省一次字符串拆解 | **不成立**。probe2 的类型是结构化节点，"取元素类型"是一次 `instanceof JavaArrayType` 解包，不存在字符串拆解；而剥掉的代价是实的：`Param#type` 不再等于反射给出的声明类型，反射路径与契约恢复路径必须各自记得剥，一旦漏一处，同一个方法的参数类型就取决于签名有没有被契约恢复过（实现期真的撞上了，`applySignature` 剥、`addParameters` 没剥）；并且 `of(int)` 与 `of(int...)` 在 IR 里同型，排序键必须额外打标记才不撞键 |
+
+所以 probe2 的约定是：**`Param#type` 就是声明类型 `T[]`，`...` 由 `MethodDecl#varargs` 记录**。后端要元素类型时解包一层，`ReferenceBackend` 正是这样做的——它同时证明了后端不需要为此回退到反射。
+
+#### 5.2.2 `...` 为什么挂在声明上而不是参数上
+
+Java 只允许**一个**变参且**必须在最后**（JLS 8.4.1），所以"哪个参数是变参"不需要每个参数各带一个位：`MethodDecl#varargs` 加 `variadicParam()`（就是 `params.getLast()`）表达同一件事，而且**类型系统层面就说不出"两个变参"这种非法状态**。反过来，参数级标志允许 `p1.varargs && p2.varargs`，而每个读者还得在参数列表里找那个带标记的——这是把不变式下放给了每个调用方。
+
+`...` 也不能从类型推出来：`f(int[])` 与 `f(int...)` 参数类型完全相同（前者是 `VarargsOverloads.fixed`，后者是 `apply`，测试里两个都断言了），所以这个标志必须存在，只是位置在声明上更省事。
+
+代价是标志与参数列表可能脱节——transformer 删掉最后那个参数、或在它后面插入一个参数。因此 normalize 有一条 `repairVarargs`：`varargs` 置位但最后参数不存在或不是数组类型时，记 `[NEKO-4131]` 并**清掉标志**（不猜、不静默保留）。清掉之后 IR 的不变式是干净的：`varargs ⇒ 最后参数的类型是 JavaArrayType`，后端不必再做防御。
 
 ### 5.3 P2：三个具名位置入口，`TypeAdapter` 无位置
 
@@ -366,6 +389,7 @@ public interface IrTransformContext {
    - `Getter.accessor` / `Setter.accessor` 不在 `methods` 中 → 丢弃该节点；
    - 同一 `name` 的 Getter 与 Setter 都没了 → 属性整体消失，`field` 视图一并撤。
 3. **重复 `CodePath` 检测** → `[NEKO-4130]`。
+4. **`varargs` 一致性修复**：`varargs` 置位但最后参数不存在、或它的类型不是 `JavaArrayType` → 记 `[NEKO-4131]` 并清掉标志（见 §5.2.2）。
 
 ### 5.6 内置 transformer：位置型注解
 
@@ -397,7 +421,7 @@ default void transformParameter(IrTransformContext context, MethodDecl method, M
 | `4100–4109` | IR 构造/校验（非法 path、空 bounds、未知 `Type` 实现） |
 | `4110–4119` | 类型映射（`4110` override 返回 null、`4111` 未知 `reflect.Type` 实现） |
 | `4120–4129` | 生成与 transform（`4120` 插件回调异常、`4121` 继承签名不可达、`4122` 单类生成失败） |
-| `4130–4139` | normalize（悬空 Bean、重复 `CodePath`、`compareTo` 与 `equals` 不一致） |
+| `4130–4139` | normalize（`4130` 重复 `CodePath`、`4131` `varargs` 与参数列表脱节、悬空 Bean、`compareTo` 与 `equals` 不一致） |
 | `4140–4149` | 生成结果（`4140` 降级声明与 omission、`4141` 仅测试用的 dump 无法渲染） |
 
 `4065`（非法 `@ScriptTypeView`）是 `api` 层已有的诊断，生成期捕获后记入诊断并回退到原始类型，不中断整类。
@@ -478,12 +502,13 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 | 12 | 充分性后端 `ReferenceBackend`（`src/test`）：只依赖公共 API，逐类/逐成员/逐类型形状渲染，`<unsupported>` 兜底即失败 |
 | — | `ir.gen.JavaContracts`（契约解析 + per-run 缓存）、`Docs`（注解 → `Comment`）、`IrDiagnostic` / `IrGenerationResult` |
 
-实现期发现并修正的四处：
+实现期发现并修正的五处：
 
 1. `PackageDecl` 删除后，`ClassDecl.parent` 的类型改为 `IrRoot`；`IrRoot.add` 负责接线。
 2. `BeanNaming` 被抽成独立类：P1 的配对逻辑与 `BeanDecl.resyncName` 必须用同一套命名规则，否则两处会漂移。
 3. **`MethodDecl.source` 的类型从 `Method` 改成 `Executable`**。构造器同样需要溯源，而 `Constructor` 不是 `Method`；`isConstructor` 负责区分。
 4. **Bean 配对比旧实现简单**：因为 `Setter` 节点自带 accessor，不再需要旧 `findSetterParamSlot` 去猜"这一对的写类型"——配对退化成"排好序后按属性名分组"，一次性完成。
+5. **varargs 参数不再在 IR 里扁平化成组件类型**（旧 `probe` 是那样做的，理由见 §5.2.1）。`Param#type` 记录反射给出的声明类型 `T[]`，`...` 由 `MethodDecl#varargs` 记录——**挂在声明上而不是参数上**（§5.2.2）：Java 只允许一个变参且在最后，`variadicParam()` 就是 `params.getLast()`。旧做法带来两个真实的坑：反射路径与"契约恢复路径"必须各自记得剥一层，否则同一个方法会因为签名是否被恢复而得到不同的参数类型（实现期真的撞上了）；并且 `of(int)` 与 `of(int...)` 在 IR 里同型，排序键必须额外打标记才不撞键。后端要元素类型时做一次结构化解包（`instanceof JavaArrayType`）即可，`ReferenceBackend` 就是这么做的，正好证明这一点不需要反射兜底。
 
 新增的便利方法（非契约）：`ClassDecl.addMethod` / `addConstructor` / `addField` / `addBean` 会顺手写完 `parent`（以及 constructor 的 `isConstructor`），避免公共可变列表与子节点反向指针不一致——这是 `IrDump` 的 golden 第一次跑就抓到的真问题。
 

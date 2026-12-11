@@ -48,6 +48,17 @@ public class MethodDecl implements Code {
 
     public boolean isConstructor;
 
+    /// `true` when the declaration was written with a variable-arity last parameter.
+    ///
+    /// Java permits at most one such parameter and only in the last position, so the flag belongs
+    /// to the declaration: a per-parameter flag would also allow stating two, and every reader
+    /// would have to search the parameter list for the marked one. [#variadicParam] is the single
+    /// definition of which parameter that is.
+    ///
+    /// The flag is not derivable from the types: `f(int[])` and `f(int...)` are different
+    /// signatures with identical parameter types, and `...` is what a backend must render.
+    public boolean varargs;
+
     /// `true` for a member excluded from the script surface, such as `@HideFromJS`.
     public boolean hidden;
 
@@ -89,6 +100,12 @@ public class MethodDecl implements Code {
         return source == null ? null : source.getDeclaringClass();
     }
 
+    /// @return the variable-arity parameter — the last one — or `null` when [#varargs] is unset or
+    ///     there are no parameters at all
+    public @Nullable Param variadicParam() {
+        return varargs && !params.isEmpty() ? params.getLast() : null;
+    }
+
     @Nullable
     @Override
     public ClassDecl parent() {
@@ -104,10 +121,16 @@ public class MethodDecl implements Code {
         public final @Nullable Parameter source;
 
         public String name;
+        /// The declared type, as reflection reports it — for a varargs parameter that is the array
+        /// type `T[]`, not its component.
+        ///
+        /// [#MethodDecl#varargs] records the `...` separately instead of the type system collapsing
+        /// the two. A declared type is the more faithful thing to store: it is what
+        /// `Method#getGenericParameterTypes()` answers, so a restored contract and a reflected
+        /// signature agree without a translation step, and two overloads never collide on a key.
+        /// A backend that needs the element type unwraps one level, which is a structural test
+        /// (`JavaArrayType#component`), not string surgery.
         public @Nullable Type type;
-        /// A varargs parameter is flattened to its component type; this flag records that it was
-        /// declared with `...` so the backend can render the spread again.
-        public boolean varargs;
         public boolean optional;
 
         /// The input shape a script may pass instead of the declared type.
@@ -117,19 +140,14 @@ public class MethodDecl implements Code {
         /// it renders input declarations.
         public @Nullable AdapterInputShape inputShape;
 
-        public Param(@Nullable Parameter source, String name, @Nullable Type type, boolean varargs) {
+        public Param(@Nullable Parameter source, String name, @Nullable Type type) {
             this.source = source;
             this.name = Objects.requireNonNull(name, "name == null");
             this.type = type;
-            this.varargs = varargs;
-        }
-
-        public Param(String name, @Nullable Type type, boolean varargs) {
-            this(null, name, type, varargs);
         }
 
         public Param(String name, @Nullable Type type) {
-            this(null, name, type, false);
+            this(null, name, type);
         }
     }
 

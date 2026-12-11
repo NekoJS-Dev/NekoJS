@@ -130,13 +130,17 @@ public final class ReferenceBackend {
 
     private static void renderCallable(MethodDecl decl, ClassDecl owner, String indent, List<String> lines) {
         StringJoiner params = new StringJoiner(", ", "(", ")");
+        MethodDecl.Param variadic = decl.variadicParam();
         for (MethodDecl.Param param : decl.params) {
             StringBuilder rendered = new StringBuilder(param.name);
             if (param.optional) {
                 rendered.append('?');
             }
-            rendered.append(" : ").append(type(param.type));
-            if (param.varargs) {
+            // The declared type of a varargs parameter is `T[]`; the element type is one unwrap
+            // away. Doing it here rather than expecting the IR to pre-strip is what proves the
+            // declared model is sufficient without a backend falling back to reflection.
+            rendered.append(" : ").append(type(param == variadic ? elementType(param) : param.type));
+            if (param == variadic) {
                 rendered.append("...");
             }
             if (param.inputShape != null) {
@@ -175,6 +179,14 @@ public final class ReferenceBackend {
     private static String doc(Comment comment) {
         String parameter = comment.parameterName();
         return parameter == null ? comment.text() : parameter + " = " + comment.text();
+    }
+
+    /// @return the element type for the variadic parameter, the declared type otherwise
+    private static Type elementType(MethodDecl.Param param) {
+        if (param.type instanceof JavaArrayType array) {
+            return array.component;
+        }
+        return param.type;
     }
 
     private static String type(Type type) {

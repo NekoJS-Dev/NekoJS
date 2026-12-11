@@ -31,7 +31,6 @@ import org.jetbrains.annotations.Nullable;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
-import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
@@ -182,6 +181,37 @@ public final class IrGen {
         for (ClassDecl decl : root.types.values()) {
             sortMembers(decl);
             removeDanglingBeans(decl);
+            for (MethodDecl member : decl.methods) {
+                repairVarargs(decl, member);
+            }
+            for (MethodDecl member : decl.constructors) {
+                repairVarargs(decl, member);
+            }
+        }
+    }
+
+    /// Keeps `varargs` coherent with the parameter list a transformer may have edited.
+    ///
+    /// The flag is stored on the declaration — Java allows one variadic parameter, in last position
+    /// — so it says "the last parameter is variadic". A transformer that drops that parameter, or
+    /// appends one after it, breaks the correspondence; without this check a backend would render
+    /// `...` on something that cannot be spread. The flag is cleared rather than guessed at, and
+    /// the edit is reported.
+    private void repairVarargs(ClassDecl decl, MethodDecl member) {
+        if (!member.varargs) {
+            return;
+        }
+        if (member.variadicParam() == null) {
+            record("NEKO-4131", decl.path.joinBy(".") + "#" + member.name,
+                "varargs is set but there is no parameter to be variadic");
+            member.varargs = false;
+            return;
+        }
+        if (!(member.variadicParam().type instanceof JavaArrayType)) {
+            record("NEKO-4131", decl.path.joinBy(".") + "#" + member.name,
+                "varargs is set but the last parameter is not an array type: "
+                    + member.variadicParam().type);
+            member.varargs = false;
         }
     }
 
@@ -282,7 +312,7 @@ public final class IrGen {
                 continue;
             }
             FieldDecl member = new FieldDecl(field, field.getName());
-            member.type = fieldType(field);
+            member.type = types.fromJava(field.getGenericType());
             member.isStatic = Modifier.isStatic(field.getModifiers());
             member.isFinal = Modifier.isFinal(field.getModifiers());
             member.docs.addAll(Docs.field(field));
@@ -315,9 +345,10 @@ public final class IrGen {
             member.renameTo = jsName;
         }
         member.isStatic = Modifier.isStatic(method.getModifiers());
-        member.returnType = returnType(method);
+        member.returnType = returnType(method, method.getGenericReturnType());
         member.docs.addAll(Docs.executable(method));
         member.overloads.addAll(Docs.overloads(method));
+
         addTypeParameters(member, List.of(method.getTypeParameters()));
         addParameters(member, method);
 
@@ -344,23 +375,11 @@ public final class IrGen {
         addTypeParameters(member, signature.typeParameters());
         member.returnType = returnType(signature.method(), signature.returnType());
         for (int index = 0; index < member.params.size(); index++) {
-            java.lang.reflect.Type declared = signature.parameterTypes().get(index);
-            MethodDecl.Param param = member.params.get(index);
-            if (param.varargs) {
-                declared = componentOf(declared);
-            }
-            param.type = types.fromJava(declared);
+            // No special case for varargs: a restored signature carries the same `T[]` the reflected
+            // one does, and [MethodDecl#varargs] keeps the `...` on its own. Stripping the array
+            // here would make the parameter type depend on whether a contract was restored.
+            member.params.get(index).type = types.fromJava(signature.parameterTypes().get(index));
         }
-    }
-
-    private static java.lang.reflect.Type componentOf(java.lang.reflect.Type type) {
-        if (type instanceof GenericArrayType array) {
-            return array.getGenericComponentType();
-        }
-        if (type instanceof Class<?> cls && cls.isArray()) {
-            return cls.getComponentType();
-        }
-        return type;
     }
 
     private void addTypeParameters(MethodDecl member, List<TypeVariable<?>> variables) {
@@ -396,37 +415,18 @@ public final class IrGen {
     }
 
     private void addParameters(MethodDecl member, Executable executable) {
-        boolean varargs = executable.isVarArgs();
         Parameter[] parameters = executable.getParameters();
+        member.varargs = executable.isVarArgs();
         for (int index = 0; index < parameters.length; index++) {
             Parameter parameter = parameters[index];
-            boolean last = index == parameters.length - 1;
-            java.lang.reflect.Type declared;
-            if (varargs && last && parameter.getType().isArray()) {
-                // A varargs parameter must take the generic path: getType() yields the raw component
-                // and drops its type arguments, so `MemoryModuleType<?>...` would become a bare
-                // MemoryModuleType.
-                declared = componentOf(parameter.getParameterizedType());
-            } else {
-                declared = parameter.getParameterizedType();
-            }
             member.params.add(new MethodDecl.Param(
                 parameter,
                 parameter.isNamePresent() ? parameter.getName() : "arg" + index,
-                parameterType(declared, parameter),
-                varargs && last));
+                types.fromJava(parameter.getParameterizedType())));
         }
     }
 
     // ------------------------------------------------------------------ types by position
-
-    /// The declared type of a returned value.
-    ///
-    /// Differs from a parameter by the output view — a `@ScriptTypeView` class is declared as the
-    /// interface it exposes — and by the `null` union of a `@ScriptNullable` method.
-    public Type returnType(Method method) {
-        return returnType(method, method.getGenericReturnType());
-    }
 
     private Type returnType(Method method, java.lang.reflect.Type declared) {
         Type mapped = types.fromJava(projected(declared));
@@ -445,19 +445,6 @@ public final class IrGen {
             }
         }
         return declared;
-    }
-
-    /// The declared type of a parameter.
-    ///
-    /// `declared` is already resolved: for a varargs parameter the caller passes the component type,
-    /// because the IR flattens the spread and records it on `MethodDecl.Param#varargs` instead.
-    public Type parameterType(java.lang.reflect.Type declared, Parameter parameter) {
-        return types.fromJava(declared);
-    }
-
-    /// The declared type of a field. Fields are neither inputs nor outputs, so no projection applies.
-    public Type fieldType(Field field) {
-        return types.fromJava(field.getGenericType());
     }
 
     // ------------------------------------------------------------------ enumeration
@@ -681,19 +668,24 @@ public final class IrGen {
         return member.name + '|' + paramsKey(member) + "->" + typeKey(member.returnType);
     }
 
-    /// The varargs and optional flags belong to the key: a varargs parameter is flattened to its
-    /// component type, so without them `of(int)` and `of(int...)` share a key and the stable sort
-    /// falls back to JVM order.
-    private static String paramsKey(MethodDecl member) {
+    /// The varargs and optional flags belong to the key because they belong to the Java signature
+    /// and nothing else distinguishes those overloads: `of(int)` and an optional `of(int?)` differ
+    /// only by the flag, and a synthetic `of(int[])` can sit next to a real `of(int...)` with the
+    /// same declared type.
+    ///
+    /// Package-private so [IrGenTest] can assert the underlying invariant directly — two distinct
+    /// Java signatures never share a key — instead of relying on the JVM's reflection order to make
+    /// a collision observable.
+    static String paramsKey(MethodDecl member) {
         StringBuilder key = new StringBuilder();
         for (MethodDecl.Param param : member.params) {
             key.append('|').append(typeKey(param.type));
-            if (param.varargs) {
-                key.append("[]");
-            }
             if (param.optional) {
                 key.append('?');
             }
+        }
+        if (member.varargs) {
+            key.append("...");
         }
         return key.toString();
     }
@@ -729,25 +721,6 @@ public final class IrGen {
         diagnostics.add(new IrDiagnostic(code, target, message));
     }
 
-    private static String describe(@Nullable Code target) {
-        if (target == null) {
-            return "";
-        }
-        if (target instanceof ClassDecl decl) {
-            return decl.path.joinBy(".");
-        }
-        if (target instanceof MethodDecl member) {
-            return member.name + (member.parent == null ? "" : " in " + member.parent.path.joinBy("."));
-        }
-        if (target instanceof FieldDecl member) {
-            return member.name + (member.parent == null ? "" : " in " + member.parent.path.joinBy("."));
-        }
-        if (target instanceof BeanDecl member) {
-            return member.name + (member.parent == null ? "" : " in " + member.parent.path.joinBy("."));
-        }
-        return target.toString();
-    }
-
     private final class GenerationContext implements IrTransformContext {
 
         @Override
@@ -772,7 +745,21 @@ public final class IrGen {
 
         @Override
         public void error(@Nullable Code target, String code, String message) {
-            record(code, describe(target), message);
+            String description;
+            if (target == null) {
+                description = "";
+            } else if (target instanceof ClassDecl decl) {
+                description = decl.path.joinBy(".");
+            } else if (target instanceof MethodDecl member) {
+                description = member.name + (member.parent == null ? "" : " in " + member.parent.path.joinBy("."));
+            } else if (target instanceof FieldDecl member) {
+                description = member.name + (member.parent == null ? "" : " in " + member.parent.path.joinBy("."));
+            } else if (target instanceof BeanDecl member) {
+                description = member.name + (member.parent == null ? "" : " in " + member.parent.path.joinBy("."));
+            } else {
+                description = target.toString();
+            }
+            record(code, description, message);
         }
     }
 }

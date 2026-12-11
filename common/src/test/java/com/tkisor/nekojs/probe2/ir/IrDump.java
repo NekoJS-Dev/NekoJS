@@ -95,9 +95,10 @@ public final class IrDump {
 
     private static void printMethod(MethodDecl decl, String indent, List<String> lines) {
         StringJoiner params = new StringJoiner(", ", "(", ")");
+        MethodDecl.Param variadic = decl.variadicParam();
         for (MethodDecl.Param param : decl.params) {
             String rendered = param.name + (param.optional ? "?" : "") + ": " + printType(param.type);
-            params.add(param.varargs ? "..." + rendered : rendered);
+            params.add(param == variadic ? "..." + rendered : rendered);
         }
         StringBuilder line = new StringBuilder(indent)
             .append(decl.isConstructor ? "constructor " : "method ")

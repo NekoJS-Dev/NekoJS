@@ -11,6 +11,7 @@ import com.tkisor.nekojs.probe2.ir.IrDump;
 import com.tkisor.nekojs.probe2.ir.MethodDecl;
 import com.tkisor.nekojs.probe2.ir.transform.IrTransformContext;
 import com.tkisor.nekojs.probe2.ir.transform.IrTransformer;
+import com.tkisor.nekojs.probe2.ir.type.JavaArrayType;
 import com.tkisor.nekojs.probe2.ir.type.JavaClassType;
 import com.tkisor.nekojs.probe2.ir.type.JavaParameterizedType;
 import com.tkisor.nekojs.probe2.ir.type.JavaVariableType;
@@ -412,5 +413,96 @@ class IrGenTest {
     public enum Sample {
         SECOND,
         FIRST
+    }
+
+    /// Declared varargs-first on purpose: a key that ignores the flag ties, and the stable sort then
+    /// keeps this order instead of the canonical one. `fixed` is the control case — same declared
+    /// type as `apply`, no `...`.
+    public static class VarargsOverloads {
+        public void apply(int... values) {
+        }
+
+        public void apply(int value) {
+        }
+
+        public void fixed(int[] values) {
+        }
+
+        public void spread(String... values) {
+        }
+
+        public void spread(String value) {
+        }
+    }
+
+    @Test
+    void varargsKeepsTheDeclaredArrayTypeAndTheFlag() {
+        ClassDecl decl = only(IrGen.generate(List.of(VarargsOverloads.class)), VarargsOverloads.class);
+
+        List<String> signatures = decl.methods.stream()
+            .map(member -> member.name + member.params.stream()
+                .map(param -> (param == member.variadicParam() ? "..." : "") + IrDump.printType(param.type))
+                .collect(java.util.stream.Collectors.joining(", ", "(", ")")))
+            .toList();
+
+        assertEquals(List.of(
+            "apply(java:int)",
+            "apply(...java:int[])",
+            "fixed(java:int[])",
+            "spread(java:java.lang.String)",
+            "spread(...java:java.lang.String[])"), signatures,
+            "the declared type is what reflection reports; `...` is a separate flag");
+
+        MethodDecl variadic = decl.methods.stream()
+            .filter(member -> member.name.equals("apply") && member.varargs)
+            .findFirst()
+            .orElseThrow();
+        assertTrue(variadic.varargs, "the flag belongs to the declaration");
+        assertEquals(variadic.params.getLast(), variadic.variadicParam(),
+            "the variadic parameter is the last one, by definition");
+        assertInstanceOf(JavaArrayType.class, variadic.variadicParam().type,
+            "a backend unwraps the component instead of being handed a pre-stripped type");
+
+        assertEquals(false, method(decl, "fixed").varargs,
+            "an array parameter is not variadic: the types are equal, the flag is what differs");
+        assertEquals(IrDump.printType(method(decl, "fixed").params.getFirst().type),
+            IrDump.printType(variadic.variadicParam().type),
+            "which is exactly why the flag cannot be derived from the parameter types");
+
+        assertEquals(5, decl.methods.stream().map(IrGen::paramsKey).distinct().count(),
+            "every declared signature needs its own key, otherwise ordering falls back to JVM order");
+    }
+
+    public static class EditedVarargs {
+        public void take(int... values) {
+        }
+
+        public void empty(String... values) {
+        }
+    }
+
+    @Test
+    void aTransformerThatBreaksTheVariadicParameterIsReportedAndTheFlagIsDropped() {
+        IrTransformer breaker = new IrTransformer() {
+            @Override
+            public void transformMethod(IrTransformContext context, MethodDecl decl) {
+                if (decl.name.equals("take")) {
+                    decl.params.clear();
+                    decl.params.add(new MethodDecl.Param("value", new JavaClassType(String.class)));
+                }
+                if (decl.name.equals("empty")) {
+                    decl.params.clear();
+                }
+            }
+        };
+
+        IrGenerationResult result = new IrGen(List.of(), List.of(breaker)).run(List.of(EditedVarargs.class));
+
+        assertEquals(2, result.diagnostics().size(), () -> result.diagnostics().toString());
+        assertTrue(result.diagnostics().stream().allMatch(diagnostic -> diagnostic.code().equals("NEKO-4131")),
+            () -> result.diagnostics().toString());
+        assertFalse(method(only(result, EditedVarargs.class), "take").varargs,
+            "a backend must never render `...` on something that cannot be spread");
+        assertFalse(method(only(result, EditedVarargs.class), "empty").varargs);
     }
 }

@@ -114,7 +114,7 @@ class ReferenceBackendTest {
         assertTrue(rendered.contains("(java.lang.String | null)"),
             "@ScriptNullable widens the return into a union: " + rendered);
         assertTrue(rendered.contains("values : java.lang.String..."),
-            "a varargs parameter keeps both the flag and the component type: " + rendered);
+            "the declared type is the array and the flag carries the `...`; the backend unwraps: " + rendered);
         assertTrue(rendered.contains("fn generic(value : A) : A"),
             "a method type variable renders by symbol: " + rendered);
         assertTrue(rendered.contains("constant"), "enum constants are marked: " + rendered);
