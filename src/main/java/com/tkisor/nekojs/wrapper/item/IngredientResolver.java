@@ -2,6 +2,7 @@
 // file of the same name under versions/1.21.1/src, so changing this file's behavior means updating it too.
 package com.tkisor.nekojs.wrapper.item;
 
+import com.mojang.datafixers.util.Either;
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.api.data.ValueConversionException;
@@ -35,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
@@ -47,13 +49,12 @@ public final class IngredientResolver {
     private static final HolderLookup.RegistryLookup<Item> ITEM_LOOKUP =
         RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY).lookupOrThrow(Registries.ITEM);
 
-//? if >=26.4 {
-/*    private static final TagKey<Item> EMPTY_INGREDIENT_TAG =
+    private static final TagKey<Item> EMPTY_INGREDIENT_TAG =
         TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("nekojs", "empty"));
 
-    private static final HolderSet<Item> EMPTY_HOLDER_SET = new HolderSet.Named<>(ITEM_LOOKUP, EMPTY_INGREDIENT_TAG) {
+    private static final HolderSet<Item> EMPTY_HOLDER_SET = new HolderSet.ListBacked<>() {
         @Override
-        public List<Holder<Item>> contents() {
+        protected List<Holder<Item>> contents() {
             return List.of();
         }
 
@@ -63,27 +64,28 @@ public final class IngredientResolver {
         }
 
         @Override
+        public Either<TagKey<Item>, List<Holder<Item>>> unwrap() {
+            return Either.left(EMPTY_INGREDIENT_TAG);
+        }
+
+        @Override
+        public Optional<TagKey<Item>> unwrapKey() {
+            return Optional.of(EMPTY_INGREDIENT_TAG);
+        }
+
+        @Override
         public boolean contains(Holder<Item> value) {
             return false;
         }
     };
-*///?}
 
     private static Ingredient emptyIngredient() {
-//? if >=26.4 {
-/*        return Ingredient.of(EMPTY_HOLDER_SET);
-*///?} else {
-        return Ingredient.of(new net.minecraft.world.level.ItemLike[0]);
-//?}
+        return Ingredient.of(EMPTY_HOLDER_SET);
     }
 
     private static Ingredient ingredientOfItems(Item[] items) {
-//? if >=26.4 {
-/*        Item[] valid = java.util.Arrays.stream(items).filter(item -> item != null && item != Items.AIR).toArray(Item[]::new);
+        Item[] valid = java.util.Arrays.stream(items).filter(item -> item != null && item != Items.AIR).toArray(Item[]::new);
         return valid.length == 0 ? emptyIngredient() : Ingredient.of(valid);
-*///?} else {
-        return Ingredient.of(items);
-//?}
     }
 
     /**
