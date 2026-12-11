@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /// Wiring regression for the client compat layer: shared code obtains the per-node compat
 /// implementation through [CompatServiceLoader]. When the services file is missing or duplicated,
 /// the first call throws [IllegalStateException] at runtime. This test verifies directly on the
-/// test classpath that every node (NeoForge 1.21.1/26.1.2/26.2.0 and Fabric 26.1.2/26.2.0) provides
+/// test classpath that every node (NeoForge 1.21.1/26.1.2–26.4.0 and Fabric 26.1.2–26.4.0) provides
 /// a unique provider without initializing Minecraft classes.
 class McClientCompatWiringTest {
 

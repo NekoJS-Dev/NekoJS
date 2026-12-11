@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Cache invalidation fixture for post-effect generation swaps (shared by all five nodes). It drives
+ * Cache invalidation fixture for post-effect generation swaps (shared by all nine nodes). It drives
  * only the invalidation decision and the install surface of the adapter and loads no GPU resources, so
  * no registry is needed.
  *

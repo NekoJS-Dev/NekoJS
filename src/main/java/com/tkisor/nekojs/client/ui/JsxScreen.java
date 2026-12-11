@@ -12,10 +12,17 @@ public final class JsxScreen extends AbstractJsxScreen {
         super(title, pausesGame, adapter);
     }
 
+//? if >=26.4 {
+/*    @Override
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        renderJsx(graphics, graphics.mouseX(), graphics.mouseY());
+    }
+*///?} else {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         renderJsx(graphics, mouseX, mouseY);
     }
+//?}
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {

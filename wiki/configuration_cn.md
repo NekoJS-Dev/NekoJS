@@ -80,6 +80,7 @@ enabled = false
 改了 `jsxAutomaticRuntime` 之后，再执行一次 `/nekojs probe`，让编辑器的 `jsconfig.json` 跟着更新。
 
 <a id="language-pipelines"></a>
+<a id="wiki-section-5"></a>
 ## 脚本语言流水线
 
 可在 `engine.toml` 中按扩展名单独配置。带点的键加引号；`.js`、`.mjs` 和 `.cjs` 是不同的键。以下仅使用内置前端和检查器：
@@ -102,7 +103,7 @@ probe = { language = "typescript", backend = "builtin" }
 
 前端与 backend 必须有一项相同的编写能力。多个扩展名可以指向同一对语言和 backend，但不能为同一目标语言指定不同的 backend。引擎所选 backend 的输出目录不能重叠。选择优先级和重启要求见 [Probe 命令](probe-type-generation_cn#wiki-section-3)。
 
-<a id="wiki-section-5"></a>
+<a id="wiki-section-6"></a>
 ## 安全建议
 
 - 只运行你信任的脚本和脚本包。
@@ -112,7 +113,7 @@ probe = { language = "typescript", backend = "builtin" }
 - 脚本不能修改 `nekojs/config/` 里的文件。
 - AI 服务的访问令牌保存在 `nekojs/config/ai.token`。不要把它提交到代码仓库，也不要随整合包分发。
 
-<a id="wiki-section-6"></a>
+<a id="wiki-section-7"></a>
 ## 旧版配置
 
 **旧文件位置。** 早期版本把引擎配置放在 `config/nekojs-engine.toml`。只有 `nekojs/config/engine.toml` 不存在时，NekoJS 才会读取旧文件，并在日志里提示迁移。旧文件只读，不会被自动移动或修改。请手动把内容搬到 `nekojs/config/engine.toml`，然后删掉旧文件。

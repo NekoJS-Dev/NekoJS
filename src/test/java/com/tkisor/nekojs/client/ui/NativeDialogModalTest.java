@@ -132,7 +132,7 @@ class NativeDialogModalTest {
             assertTrue(fixture.adapter.dispatchAt(15, 15, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertEquals("[\"first\"]", json(fixture, "events"));
             Painter painter = painter();
-            fixture.screen.extractRenderState(painter, 15, 15, 0);
+            NativeUiScreenFixture.extractScreen(fixture.screen, painter, 15, 15);
             assertEquals(painter.pushes, painter.pops);
             assertTrue(painter.clips.isEmpty());
             assertTrue(painter.texts.contains("First"));

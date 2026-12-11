@@ -91,21 +91,21 @@ class NativeControlEnhancementsTest {
             node.focused = true;
             node.collapseSelection(0);
             // Simulate a non-QWERTY layout where physical KEY_A produces logical Z, not A.
-            fixture.base.screen.keyPressed(new KeyEvent(InputConstants.KEY_A, InputConstants.KEYCODE_Z, modControl));
+            fixture.base.screen.keyPressed(NativeUiScreenFixture.keyEvent(InputConstants.KEY_A, InputConstants.KEYCODE_Z, modControl));
             assertFalse(node.hasSelection(), "physical KEY_A with logical Z shortcutKey must not select all");
 
-            assertTrue(fixture.base.screen.keyPressed(new KeyEvent(InputConstants.KEY_Q, InputConstants.KEYCODE_A, modControl)));
+            assertTrue(fixture.base.screen.keyPressed(NativeUiScreenFixture.keyEvent(InputConstants.KEY_Q, InputConstants.KEYCODE_A, modControl)));
             assertEquals(0, node.selectionStart());
             assertEquals(5, node.selectionEnd());
 
-            assertTrue(fixture.base.screen.keyPressed(new KeyEvent(InputConstants.KEY_I, InputConstants.KEYCODE_C, modControl)));
+            assertTrue(fixture.base.screen.keyPressed(NativeUiScreenFixture.keyEvent(InputConstants.KEY_I, InputConstants.KEYCODE_C, modControl)));
             assertEquals("hello", fixture.clipboard.value);
 
-            assertTrue(fixture.base.screen.keyPressed(new KeyEvent(InputConstants.KEY_B, InputConstants.KEYCODE_X, modControl)));
+            assertTrue(fixture.base.screen.keyPressed(NativeUiScreenFixture.keyEvent(InputConstants.KEY_B, InputConstants.KEYCODE_X, modControl)));
             assertEquals("", node.inputValue);
 
             fixture.clipboard.value = "world";
-            assertTrue(fixture.base.screen.keyPressed(new KeyEvent(InputConstants.KEY_PERIOD, InputConstants.KEYCODE_V, modControl)));
+            assertTrue(fixture.base.screen.keyPressed(NativeUiScreenFixture.keyEvent(InputConstants.KEY_PERIOD, InputConstants.KEYCODE_V, modControl)));
             assertEquals("world", node.inputValue);
         }
     }
@@ -416,7 +416,7 @@ class NativeControlEnhancementsTest {
             painter.fills = new ArrayList<>();
             painter.outlines = new ArrayList<>();
             painter.texts = new ArrayList<>();
-            base.screen.extractRenderState(painter, mouseX, mouseY, 0);
+            NativeUiScreenFixture.extractScreen(base.screen, painter, mouseX, mouseY);
             return painter;
         }
 

@@ -1,5 +1,5 @@
 {
-  "step": 221,
+  "step": 223,
   "topology": "star",
   "nodes": [
     {
@@ -476,11 +476,11 @@
         },
         {
           "id": "neoforge_nodes",
-          "label": "NeoForge Nodes (1.21.1 / 26.1.2 / 26.2.0)",
+          "label": "NeoForge Nodes (1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0)",
           "status": "solid",
           "type": "adapter",
           "stage": "",
-          "spec": "Primary NeoForge entrypoint (NekoJSMod) wiring native registry listeners, Mixin workspace preparation, FML plugin scanning, and per-node overrides under versions/<node>/src.",
+          "spec": "Primary NeoForge entrypoint (NekoJSMod) across 5 NeoForge nodes (1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0 on Gradle 9.8.2), wiring native registry listeners, Mixin workspace preparation, FML plugin scanning, and per-node overrides under versions/<node>/src.",
           "file_path": [
             "src/main/java/com/tkisor/nekojs/NekoJSMod.java",
             "buildSrc/src/main/kotlin/nekojs.neoforge-node.gradle.kts",
@@ -496,11 +496,11 @@
         },
         {
           "id": "fabric_nodes",
-          "label": "Fabric Nodes (26.1.2 / 26.2.0)",
+          "label": "Fabric Nodes (26.1.2 / 26.2.0 / 26.3.0 / 26.4.0)",
           "status": "solid",
           "type": "adapter",
           "stage": "",
-          "spec": "Fabric entrypoint (NekoJSFabricMod) using raw non-Stonecutter src/fabric sources plus versions/<node> overrides, ordered registry draining, and fabric.mod.json plugin entrypoints.",
+          "spec": "Fabric entrypoint (NekoJSFabricMod) across 4 Fabric nodes (26.1.2-fabric / 26.2.0-fabric / 26.3.0-fabric / 26.4.0-fabric on Gradle 9.8.2 + Fabric Loom 1.19.7), using raw non-Stonecutter src/fabric sources plus versions/<node> overrides, ordered registry draining, and fabric.mod.json plugin entrypoints.",
           "file_path": [
             "src/fabric/java/com/tkisor/nekojs/fabric/NekoJSFabricMod.java",
             "buildSrc/src/main/kotlin/nekojs.fabric-node.gradle.kts",
@@ -520,7 +520,7 @@
           "status": "solid",
           "type": "gate",
           "stage": "",
-          "spec": "Layers shared src/main, optional raw src/fabric, and node-local versions/<node>/src overrides (with node-local precedence), using 26.1.2 as the active direct-compilation reference node.",
+          "spec": "Layers shared src/main, optional raw src/fabric, and node-local versions/<node>/src overrides (with node-local precedence) across all 9 nodes on Gradle 9.8.2 + Fabric Loom 1.19.7, using 26.1.2 as the active direct-compilation reference node.",
           "file_path": [
             "settings.gradle.kts",
             "stonecutter.gradle.kts",
@@ -1224,7 +1224,7 @@
           "status": "solid",
           "type": "reality_gate",
           "stage": "",
-          "spec": "Enforces common MC/loader isolation (checkCommonIsolation + guardLint), dimension-based @PlatformAvailability (loaders/minMc/maxMc) coverage via SpecCoverageProcessor (-Anekojs.loader/-Anekojs.mc) across all 5 nodes, PluginHookPairingTest, ApiManifestGoldenTest, and tools/nekojs-ci-gates.py.",
+          "spec": "Enforces common MC/loader isolation (checkCommonIsolation + guardLint), dimension-based @PlatformAvailability (loaders/minMc/maxMc) coverage via SpecCoverageProcessor (-Anekojs.loader/-Anekojs.mc) across all 9 nodes (NeoForge 1.21.1/26.1.2/26.2.0/26.3.0/26.4.0 and Fabric 26.1.2-fabric/26.2.0-fabric/26.3.0-fabric/26.4.0-fabric), PluginHookPairingTest, ApiManifestGoldenTest, and tools/nekojs-ci-gates.py.",
           "file_path": [
             "common/build.gradle",
             "common-api-processor/src/main/java/com/tkisor/nekojs/api/spec/processor/SpecCoverageProcessor.java",

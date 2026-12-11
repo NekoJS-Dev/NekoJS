@@ -17,6 +17,7 @@ import com.tkisor.nekojs.core.villager.VillagerTradeSetSnapshot;
 import com.tkisor.nekojs.core.villager.VillagerTradeUnavailableException;
 import com.tkisor.nekojs.core.villager.VillagerTradesFacade;
 import it.unimi.dsi.fastutil.objects.Reference2IntMap;
+import it.unimi.dsi.fastutil.objects.ReferenceSets;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.MappedRegistry;
@@ -689,7 +690,7 @@ public final class VillagerTradeDomainOwner
         for (int i = 0; i < byId.size(); i++) {
             toId.put(byId.get(i).value(), i);
         }
-        writeField(holder, "tags", Set.of());
+        writeField(holder, "tags", ReferenceSets.emptySet());
         return true;
     }
 

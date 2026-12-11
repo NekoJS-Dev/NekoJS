@@ -26,13 +26,13 @@ class Ticket41NativeAccessibilityTest {
                     }), host, { id: 'narration-root', viewport: { width: 100, height: 100 } });
                     host.bindRoot(root);
                     """);
-            fixture.screen.keyPressed(new KeyEvent(InputConstants.KEY_TAB, 0, 0));
+            fixture.screen.keyPressed(NativeUiScreenFixture.keyEvent(InputConstants.KEY_TAB, 0, 0));
             assertTrue(fixture.narrate().stream().anyMatch(message -> message.contains("Healthy button")));
-            fixture.screen.keyPressed(new KeyEvent(InputConstants.KEY_TAB, 0, 0));
+            fixture.screen.keyPressed(NativeUiScreenFixture.keyEvent(InputConstants.KEY_TAB, 0, 0));
             assertTrue(fixture.narrate().stream().anyMatch(message -> message.contains("Narrated input")));
             fixture.context.eval("js", "visible.set(false)");
             assertFalse(fixture.narrate().stream().anyMatch(message -> message.contains("Narrated input")));
-            fixture.screen.keyPressed(new KeyEvent(InputConstants.KEY_TAB, 0, 0));
+            fixture.screen.keyPressed(NativeUiScreenFixture.keyEvent(InputConstants.KEY_TAB, 0, 0));
             assertTrue(fixture.narrate().stream().anyMatch(message -> message.contains("Healthy button")));
         }
     }

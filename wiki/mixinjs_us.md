@@ -86,7 +86,7 @@ Declaration files run in a separate, restricted environment:
 <a id="wiki-section-5"></a>
 ## 2. Generate and load the injection
 
-**NeoForge 26.1.2 and 26.2.0: generated for you.** Put your declarations in `nekojs/mixins/` and start the game. NekoJS generates `mods/nekojs-mixins-auto-<hash>.jar`, then stops this launch with `NEKO-4090` and asks you to restart. After the next start, the injection is active.
+**NeoForge 26.1.2, 26.2.0, 26.3.0 and 26.4.0: generated for you.** Put your declarations in `nekojs/mixins/` and start the game. NekoJS generates `mods/nekojs-mixins-auto-<hash>.jar`, then stops this launch with `NEKO-4090` and asks you to restart. After the next start, the injection is active.
 
 - The jar does not appear in the mod list, and you do not install it yourself.
 - Every time you change a declaration, it is regenerated and you need to restart once more.
@@ -113,7 +113,7 @@ Declaration files run in a separate, restricted environment:
 ```
 
 - Replace `--classes` with a jar or folder that contains the target classes' bytecode.
-- Versions must match the running environment exactly. On a 26.2.0 environment, the Minecraft version is `26.2`. For Fabric, use `--loader fabric` and set `--loader-version` to the Fabric Loader version, not the Fabric API version.
+- Versions must match the running environment exactly. On 26.2.0 / 26.3.0 / 26.4.0 environments, the Minecraft version is `26.2` / `26.3` / `26.4`. For Fabric, use `--loader fabric` and set `--loader-version` to the Fabric Loader version, not the Fabric API version.
 - `--side client` is for the client (including a single-player world's built-in server) and may contain both SERVER and CLIENT hooks. `--side server` is for a dedicated server and cannot contain CLIENT hooks.
 
 Once validation passes, change `validate` to `build`, add `"--output", "build/demo-mixins.jar"` and run the same command. An existing output file is never overwritten, so pick a new path.

@@ -83,7 +83,7 @@ class Ticket41MouseSelectionTest {
             fixture.screen.mouseReleased(mouse(24.25, 25, InputConstants.MOUSE_BUTTON_LEFT, 0));
             fixture.screen.mouseClicked(mouse(33.9, 25, InputConstants.MOUSE_BUTTON_LEFT, McClientCompat.get().modShift()), false);
             assertTrue(fixture.paint().fills.contains(new Fill(24, 24, 34, 40, 0xFF4A6A95)));
-            assertTrue(fixture.screen.keyPressed(new KeyEvent(
+            assertTrue(fixture.screen.keyPressed(NativeUiScreenFixture.keyEvent(
                     InputConstants.KEY_LEFT, 0, McClientCompat.get().modShift())));
             assertTrue(fixture.paint().fills.contains(new Fill(24, 24, 26, 40, 0xFF4A6A95)));
             fixture.screen.charTyped(new CharacterEvent('X'));
@@ -229,7 +229,7 @@ class Ticket41MouseSelectionTest {
         try (ScreenFixture fixture = new ScreenFixture("WiZ")) {
             fixture.addSecondInput("WiZ");
             fixture.hideFirstInput();
-            assertTrue(fixture.screen.keyPressed(new KeyEvent(
+            assertTrue(fixture.screen.keyPressed(NativeUiScreenFixture.keyEvent(
                     InputConstants.KEY_TAB, 0, 0)));
             assertTrue(fixture.screen.charTyped(new CharacterEvent('X')));
             assertEquals("WiZX", fixture.paint().text);
@@ -272,7 +272,7 @@ class Ticket41MouseSelectionTest {
                     () -> fixture.screen.mouseDragged(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0), 175.75, 75),
                     () -> fixture.screen.mouseReleased(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0)),
                     () -> fixture.screen.charTyped(new CharacterEvent('Q')),
-                    () -> fixture.screen.keyPressed(new KeyEvent(
+                    () -> fixture.screen.keyPressed(NativeUiScreenFixture.keyEvent(
                             InputConstants.KEY_BACKSPACE, 0, 0)),
                     () -> fixture.screen.mouseScrolled(24.25, 25, 0, -1));
             for (Callable<Boolean> inputEvent : inputs) {
@@ -302,7 +302,7 @@ class Ticket41MouseSelectionTest {
                     () -> fixture.screen.mouseDragged(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0), 175.75, 75),
                     () -> fixture.screen.mouseReleased(mouse(200, 100, InputConstants.MOUSE_BUTTON_LEFT, 0)),
                     () -> fixture.screen.charTyped(new CharacterEvent('Q')),
-                    () -> fixture.screen.keyPressed(new KeyEvent(
+                    () -> fixture.screen.keyPressed(NativeUiScreenFixture.keyEvent(
                             InputConstants.KEY_BACKSPACE, 0, 0)),
                     () -> fixture.screen.mouseScrolled(24.25, 25, 0, -1));
             for (Callable<Boolean> inputEvent : inputs) {
@@ -552,7 +552,7 @@ class Ticket41MouseSelectionTest {
         private RecordingGraphics paint() throws Exception {
             RecordingGraphics graphics = allocate(RecordingGraphics.class);
             graphics.fills = new ArrayList<>();
-            screen.extractRenderState(graphics, -1, -1, 0);
+            NativeUiScreenFixture.extractScreen(screen, graphics, -1, -1);
             return graphics;
         }
 

@@ -23,6 +23,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 //? if neoforge {
 import net.neoforged.neoforge.common.crafting.CompoundIngredient;
@@ -45,6 +46,45 @@ public final class IngredientResolver {
     /** The 26.x DefaultedRegistry has no asLookup(); the lookup comes from the vanilla RegistryAccess. */
     private static final HolderLookup.RegistryLookup<Item> ITEM_LOOKUP =
         RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY).lookupOrThrow(Registries.ITEM);
+
+//? if >=26.4 {
+/*    private static final TagKey<Item> EMPTY_INGREDIENT_TAG =
+        TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("nekojs", "empty"));
+
+    private static final HolderSet<Item> EMPTY_HOLDER_SET = new HolderSet.Named<>(ITEM_LOOKUP, EMPTY_INGREDIENT_TAG) {
+        @Override
+        public List<Holder<Item>> contents() {
+            return List.of();
+        }
+
+        @Override
+        public boolean isBound() {
+            return true;
+        }
+
+        @Override
+        public boolean contains(Holder<Item> value) {
+            return false;
+        }
+    };
+*///?}
+
+    private static Ingredient emptyIngredient() {
+//? if >=26.4 {
+/*        return Ingredient.of(EMPTY_HOLDER_SET);
+*///?} else {
+        return Ingredient.of(new net.minecraft.world.level.ItemLike[0]);
+//?}
+    }
+
+    private static Ingredient ingredientOfItems(Item[] items) {
+//? if >=26.4 {
+/*        Item[] valid = java.util.Arrays.stream(items).filter(item -> item != null && item != Items.AIR).toArray(Item[]::new);
+        return valid.length == 0 ? emptyIngredient() : Ingredient.of(valid);
+*///?} else {
+        return Ingredient.of(items);
+//?}
+    }
 
     /**
      * Script-supplied regex source -> precompiled Pattern cache. The {@code /regex/} syntax and the {@code {regex: ...}}
@@ -121,7 +161,7 @@ public final class IngredientResolver {
     }
 
     public static Ingredient fromStack(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return Ingredient.of();
+        if (stack == null || stack.isEmpty()) return emptyIngredient();
 //? if neoforge {
         return ((ItemStackExtension) (Object) stack).neko$asIngredient();
 //?} else {
@@ -164,15 +204,15 @@ public final class IngredientResolver {
 /*        // fabric has no DifferenceIngredient: wildcard snapshot minus the excluded match set (equivalent at the expansion level)
         @SuppressWarnings("deprecation")
         var excludedItems = excluded.items().map(Holder::value).collect(java.util.stream.Collectors.toSet());
-        return Ingredient.of(ITEM_LOOKUP.listElements().map(Holder::value)
-                .filter(item -> !excludedItems.contains(item)).toArray(Item[]::new));
+        return ingredientOfItems(ITEM_LOOKUP.listElements().map(Holder::value)
+                .filter(item -> item != Items.AIR && !excludedItems.contains(item)).toArray(Item[]::new));
 *///?}
     }
 
     // ===================== fromValue entry point (string/object/array/host) =====================
 
     public static Ingredient fromValue(Value value) {
-        if (value == null || value.isNull()) return Ingredient.of();
+        if (value == null || value.isNull()) return emptyIngredient();
         if (value.isString()) return fromString(value.asString());
         if (value.isHostObject()) {
             Object obj = value.asHostObject();
@@ -181,7 +221,7 @@ public final class IngredientResolver {
             if (obj instanceof ItemStack stack) return fromStack(stack);
             if (obj instanceof Item item) return fromItem(item);
             if (obj instanceof NekoId id) return fromNekoId(id);
-            if (obj == null) return Ingredient.of();
+            if (obj == null) return emptyIngredient();
         }
         if (value.hasArrayElements()) return compound(value);
         if (value.hasMembers()) return fromObject(value);
@@ -207,7 +247,7 @@ public final class IngredientResolver {
         if (value.hasMember("all")) return intersection(value.getMember("all"));
         if (value.hasMember("not")) {
 //? if neoforge {
-            Ingredient all = ingredientOfHolders(new AnyHolderSet<>(ITEM_LOOKUP));
+            Ingredient all = allItemsSnapshot();
             return DifferenceIngredient.of(all, fromValue(value.getMember("not")));
 //?} else {
 /*            return not(fromValue(value.getMember("not")));
@@ -243,7 +283,7 @@ public final class IngredientResolver {
             Ingredient ing = fromValue(value.getArrayElement(i));
             if (!ing.isEmpty()) list.add(ing);
         }
-        if (list.isEmpty()) return Ingredient.of();
+        if (list.isEmpty()) return emptyIngredient();
         if (list.size() == 1) return list.get(0);
 //? if neoforge {
         return new CompoundIngredient(list).toVanilla();
@@ -266,20 +306,21 @@ public final class IngredientResolver {
 /*            result = (result == null) ? ing : intersectItems(result, ing);
 *///?}
         }
-        return result == null ? Ingredient.of() : result;
+        return result == null ? emptyIngredient() : result;
     }
 
     private static Ingredient ingredientOfHolders(HolderSet<Item> holders) {
         Item[] items = holders.stream().map(Holder::value).toArray(Item[]::new);
-        return Ingredient.of(items);
+        return ingredientOfItems(items);
     }
 
     /** Snapshot of all registered items (neoforge flattens a live AnyHolderSet, fabric enumerates the lookup directly -- both are snapshots). */
     private static Ingredient allItemsSnapshot() {
-//? if neoforge {
+//? if neoforge && <26.4 {
         return ingredientOfHolders(new AnyHolderSet<>(ITEM_LOOKUP));
 //?} else {
-/*        return Ingredient.of(ITEM_LOOKUP.listElements().map(Holder::value).toArray(Item[]::new));
+/*        return ingredientOfItems(ITEM_LOOKUP.listElements().map(Holder::value)
+                .filter(item -> item != Items.AIR).toArray(Item[]::new));
 *///?}
     }
 
@@ -287,14 +328,14 @@ public final class IngredientResolver {
     @SuppressWarnings("deprecation")
     private static Ingredient intersectItems(Ingredient a, Ingredient b) {
         var set = b.items().map(Holder::value).collect(Collectors.toSet());
-        return Ingredient.of(a.items().map(Holder::value).filter(set::contains).toArray(Item[]::new));
+        return ingredientOfItems(a.items().map(Holder::value).filter(set::contains).toArray(Item[]::new));
     }
 
     // ===================== Legacy combine used by IngredientJS.or() (kept compatible) =====================
 
     public static Ingredient combine(List<Ingredient> alternatives) {
         List<Ingredient> present = alternatives.stream().filter(i -> i != null && !i.isEmpty()).toList();
-        if (present.isEmpty()) return Ingredient.of();
+        if (present.isEmpty()) return emptyIngredient();
         if (present.size() == 1) return present.getFirst();
         List<Holder<Item>> holders = new ArrayList<>();
         for (Ingredient ingredient : present) {
@@ -303,10 +344,10 @@ public final class IngredientResolver {
             List<Holder<Item>> expanded = ingredient.items().toList();
             holders.addAll(expanded);
         }
-        if (holders.isEmpty()) return Ingredient.of();
+        if (holders.isEmpty()) return emptyIngredient();
         // holders is List<Holder<Item>> and must be unwrapped into Item[] first, otherwise toArray(new Item[0])
         // throws arraycopy: element type mismatch because the element type is Holder.
-        return Ingredient.of(holders.stream().map(Holder::value).toArray(Item[]::new));
+        return ingredientOfItems(holders.stream().map(Holder::value).toArray(Item[]::new));
     }
 
     // ===================== Legacy id normalize (kept as API, IngredientJS may use it) =====================

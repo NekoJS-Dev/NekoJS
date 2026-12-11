@@ -5,7 +5,7 @@ import com.tkisor.nekojs.api.data.AttachedData;
 import com.tkisor.nekojs.api.spec.inject.PlayerSpec;
 import com.tkisor.nekojs.api.stage.StageHandle;
 //? if >=26 {
-import net.minecraft.commands.Commands;
+import net.minecraft.server.permissions.Permissions;
 //?}
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -27,7 +27,7 @@ public interface PlayerExtension extends PlayerSpec {
     @Override
     default boolean neko$isOp() {
 //? if >=26 {
-        return Commands.LEVEL_GAMEMASTERS.check(neko$self().permissions());
+        return neko$self().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
 //?} else {
         /*return neko$self().hasPermissions(2);
 *///?}

@@ -38,16 +38,37 @@ public abstract class ServerLootReloadRegistryMixin<T> extends RegistryLoadTask<
         super(data, lifecycle, loadingErrors);
     }
 
+//? if >=26.4 {
+//    @ModifyVariable(
+//            method = "load(Lnet/minecraft/core/HolderGetter$Provider;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;",
+//            at = @At("HEAD"),
+//            argsOnly = true
+//    )
+//?} else {
     @ModifyVariable(
             method = "load(Lnet/minecraft/resources/RegistryOps$RegistryInfoLookup;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;",
             at = @At("HEAD"),
             argsOnly = true
     )
+//?}
     private Executor nekojs$selectLootExecutor(Executor executor) {
         return ServerLootReloadExecutor.forRegistryKey(executor, this.registryKey());
     }
 
-//? if fabric {
+//? if fabric && >=26.4 {
+//    @Unique
+//    private net.minecraft.core.HolderGetter.Provider nekojs$infoLookup;
+//
+//    @Inject(
+//            method = "load(Lnet/minecraft/core/HolderGetter$Provider;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;",
+//            at = @At("HEAD")
+//    )
+//    private void nekojs$captureInfoLookup(net.minecraft.core.HolderGetter.Provider context, Executor executor,
+//                                          CallbackInfoReturnable<?> cir) {
+//        this.nekojs$infoLookup = context;
+//    }
+//?}
+//? if fabric && <26.4 {
 //    @Unique
 //    private RegistryOps.RegistryInfoLookup nekojs$infoLookup;
 //
@@ -59,6 +80,8 @@ public abstract class ServerLootReloadRegistryMixin<T> extends RegistryLoadTask<
 //                                          CallbackInfoReturnable<?> cir) {
 //        this.nekojs$infoLookup = context;
 //    }
+//?}
+//? if fabric {
 //
 //    @Inject(
 //            method = "lambda$load$3(Ljava/util/Map;)V",

@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code BlockEvents.modification}: group name, event name, payload class, side, and the
  * cancel and dispatch capabilities still come from the existing catalog derivation path. No
  * second event bus and no copied wrapper are added; event names and payloads are unchanged.
- * No vanilla registry dependency (only bus metadata is read), so it runs on all five nodes
+ * No vanilla registry dependency (only bus metadata is read), so it runs on all nine nodes
  * (the block half on >=26).
  *
  * <p>Dispatch timing (the event is posted only from the domain owner's two legal collection

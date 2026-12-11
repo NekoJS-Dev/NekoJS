@@ -1,7 +1,11 @@
 //? if >=26 {
 package com.tkisor.nekojs.mixin;
 
-//? if >=26.3 {
+//? if >=26.4 {
+/*import com.mojang.blaze3d.pipeline.ShaderSource;
+import com.mojang.renderpearl.api.pipeline.ShaderType;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
+*///?} elif >=26.3 {
 /*import com.mojang.renderpearl.api.pipeline.ShaderSource;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
@@ -47,7 +51,11 @@ public abstract class ShaderManagerMixin {
             method = "apply",
             at = @At(
                     value = "INVOKE",
+//? if >=26.4 {
+//                    target = "Lcom/mojang/blaze3d/pipeline/PipelineCache;<init>(Lcom/mojang/blaze3d/pipeline/PipelineBuilder;Lcom/mojang/blaze3d/pipeline/ShaderSource;)V"
+//?} else {
                     target = "Lcom/mojang/blaze3d/pipeline/PipelineCache;<init>(Lcom/mojang/renderpearl/api/device/GpuDevice;Lcom/mojang/renderpearl/api/pipeline/ShaderSource;)V"
+//?}
             ),
             index = 1
     )

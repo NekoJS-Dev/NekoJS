@@ -76,9 +76,16 @@ public abstract class AbstractErrorDashboardScreen extends Screen {
         var rect = view.layout().search();
         searchBox.setX(rect.x() + 13); searchBox.setY(rect.y() + Math.max(3, (rect.height() - 8) / 2));
         searchBox.setWidth(Math.max(1, rect.width() - 17));
+//? if >=26.4 {
+/*        boolean visible = !view.collapsed() && !view.modal();
+        searchBox.setVisible(visible);
+        searchBox.active = visible;
+        boolean focused = visible && view.focus() == DashboardView.Action.SEARCH;
+*///?} else {
         searchBox.visible = !view.collapsed() && !view.modal();
         searchBox.active = searchBox.visible;
         boolean focused = searchBox.visible && view.focus() == DashboardView.Action.SEARCH;
+//?}
         setFocused(focused ? searchBox : null);
         searchBox.setFocused(focused);
     }

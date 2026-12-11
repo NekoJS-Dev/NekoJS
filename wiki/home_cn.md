@@ -56,8 +56,8 @@ console.info('Hello, NekoJS!')
 | 加载器 | Minecraft | Java |
 |---|---|---|
 | NeoForge | 1.21.1 | 21 |
-| NeoForge | 26.1.2、26.2.0 | 25 |
-| Fabric | 26.1.2、26.2 | 25 |
+| NeoForge | 26.1.2、26.2.0、26.3.0、26.4.0 | 25 |
+| Fabric | 26.1.2、26.2、26.3、26.4 | 25 |
 
 Fabric 版本能运行脚本、改配方、用大部分常用事件，但还缺少一些 NeoForge 上才有的功能。用 Fabric 前请看 [平台与兼容性](platform-compatibility_cn)。可下载的版本以 [Releases](https://github.com/NekoJS-Dev/NekoJS/releases) 为准。
 

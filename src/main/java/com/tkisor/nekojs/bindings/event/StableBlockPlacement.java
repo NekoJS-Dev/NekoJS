@@ -13,7 +13,11 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.DoubleHighBlockItem;
 import net.minecraft.world.item.GameMasterBlockItem;
 import net.minecraft.world.item.HangingSignItem;
+//? if >=26.4 {
+/*import net.minecraft.world.item.PlaceOnFluidBlockItem;
+*///?} else {
 import net.minecraft.world.item.PlaceOnWaterBlockItem;
+//?}
 import net.minecraft.world.item.PlayerHeadItem;
 import net.minecraft.world.item.ScaffoldingBlockItem;
 //? if <26.3 {
@@ -54,7 +58,11 @@ public final class StableBlockPlacement {
             BooleanSupplier hasListeners,
             Predicate<Attempt> poster) {
         Level level = context.getLevel();
+//? if >=26.4 {
+/*        if (level.isClientSide() || !hasListeners.getAsBoolean()) return false;
+*///?} else {
         if (level.isClientSide() || level.isDebug() || !hasListeners.getAsBoolean()) return false;
+//?}
 
         Class<?> itemType = item.getClass();
         Class<?> blockType = state.getBlock().getClass();
@@ -86,10 +94,15 @@ public final class StableBlockPlacement {
 
     private static boolean isSingleBlockItem(Class<?> type) {
         return type == BlockItem.class || type == StandingAndWallBlockItem.class || type == BannerItem.class
-                || type == GameMasterBlockItem.class || type == HangingSignItem.class || type == PlaceOnWaterBlockItem.class
-//? if >=26.3 {
-/*                || type == PlayerHeadItem.class || type == ScaffoldingBlockItem.class;
+                || type == GameMasterBlockItem.class || type == HangingSignItem.class
+//? if >=26.4 {
+/*                || type == PlaceOnFluidBlockItem.class
+                || type == PlayerHeadItem.class || type == ScaffoldingBlockItem.class;
+*///?} elif >=26.3 {
+/*                || type == PlaceOnWaterBlockItem.class
+                || type == PlayerHeadItem.class || type == ScaffoldingBlockItem.class;
 *///?} else {
+                || type == PlaceOnWaterBlockItem.class
                 || type == PlayerHeadItem.class || type == ScaffoldingBlockItem.class || type == SignItem.class;
 //?}
     }

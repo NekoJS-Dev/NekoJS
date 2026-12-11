@@ -1,4 +1,4 @@
-# Contract/spec coverage read-only baseline — loader=neoforge (shared by 1.21.1 / 26.1.2 / 26.2.0).
+# Contract/spec coverage read-only baseline — loader=neoforge (shared by 1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0).
 # Derived by PlatformSpecContractGateTest from each node's real compiled output (spec declarations + api.inject reflection).
 # owner: Managed Surface/Probe owner (specs); build convention owner (wiring).
 # scope uses PlatformAvailabilityMatcher.describe(...); required uses PlatformAvailabilityMatcher.matches(...).

@@ -61,7 +61,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * answers an explicit <i>unavailable</i> instead of a silent no-op.
  *
  * <p>The catalog assertions need no vanilla registry (bus metadata only), so they really run
- * on all five nodes; the adapter-level assertions are gated by {@link VanillaRegistryProbe}
+ * on all nine nodes; the adapter-level assertions are gated by {@link VanillaRegistryProbe}
  * where they would need Minecraft class initialization.
  */
 class Ticket22VillagerTradeEventSurfaceTest {

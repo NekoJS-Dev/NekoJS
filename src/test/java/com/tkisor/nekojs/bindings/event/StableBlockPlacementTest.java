@@ -59,7 +59,9 @@ class StableBlockPlacementTest {
             customSubclassItem = allocate(CustomBlockItem.class);
         }
         setField(Level.class, level, "isClientSide", false);
+//? if <26.4 {
         setField(Level.class, level, "isDebug", false);
+//?}
         setField(Level.class, level, "dimensionTypeRegistration", Holder.direct(createDimensionType()));
 
         BlockPos pos = new BlockPos(0, 64, 0);

@@ -47,8 +47,8 @@
 | 加载器 | Minecraft | Java | 状态 |
 |---|---|---|---|
 | NeoForge | 1.21.1 | 21 | 支持 |
-| NeoForge | 26.1.2、26.2.0、26.3.0 | 25 | 支持，功能最全 |
-| Fabric | 26.1.2、26.2、26.3 | 25 | 支持，部分功能还没移植 |
+| NeoForge | 26.1.2、26.2.0、26.3.0、26.4.0 | 25 | 支持，功能最全 |
+| Fabric | 26.1.2、26.2、26.3、26.4 | 25 | 支持，部分功能还没移植 |
 
 所有版本都需要前置模组 [Graal](https://www.curseforge.com/minecraft/mc-mods/graal)：**Fabric 和 NeoForge 均要求 GraalMC 25.5.0 或更高**，请使用[对应加载器的下载](wiki/quick-start_cn.md#wiki-section-2)。各平台的具体差异见 [平台与兼容性](wiki/platform-compatibility_cn.md)。
 

@@ -386,8 +386,11 @@ public class EntityTypeBuilder extends RegistryObjectBuilder<EntityType<?>>
                 .sized(width, height)
                 .clientTrackingRange(trackingRange)
                 .updateInterval(updateInterval);
-//? if neoforge {
-// setShouldReceiveVelocityUpdates is a NeoForge patch method; fabric has no equivalent setting
+//? if >=26.4 {
+/*        if (!receiveVelocityUpdates) {
+            builder.dontTrackDeltas();
+        }
+*///?} else if neoforge {
         builder.setShouldReceiveVelocityUpdates(receiveVelocityUpdates);
 //?}
 
@@ -426,7 +429,12 @@ public class EntityTypeBuilder extends RegistryObjectBuilder<EntityType<?>>
         registry.additional(Registries.ITEM, eggId, () -> new SpawnEggItem(
                 new Item.Properties()
                         .setId(ResourceKey.create(Registries.ITEM, eggId))
+//? if >=26.4 {
+/*                        .spawns(this.get())
+                        .dispensed(net.minecraft.core.dispenser.DispenseBehaviorIds.SPAWN_EGG)));
+*///?} else {
                         .spawnEgg(this.get())));
+//?}
     }
 
     /**

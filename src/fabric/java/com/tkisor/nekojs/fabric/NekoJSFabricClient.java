@@ -104,9 +104,7 @@ public final class NekoJSFabricClient implements ClientModInitializer {
     }
 
     /** Registers the configured visible renderer for every startup entity type. */
-    @SuppressWarnings("deprecation")
     private static void registerScriptEntityRenderers() {
-        EntityTypeBuilder.registeredEntityTypes().forEach(type ->
-                EntityRenderers.register(type, NekoEntityRenderers.provider(EntityTypeBuilder.renderConfiguration(type))));
+        FabricEntityRendererRegistration.register();
     }
 }

@@ -14,6 +14,15 @@ import java.util.WeakHashMap;
 public final class NeoForgeCommandRegistration {
     private static final Map<CommandDispatcher<CommandSourceStack>, Registration> PENDING = new WeakHashMap<>();
 
+//? if >=26.4 {
+/*    /// Duck interface implemented by `NeoForgeCommandsMixin` on 26.4 `Commands` instances.
+    public interface CommandBoxHandle {
+        CommandDispatcher<CommandSourceStack> nekojs$dispatcher();
+
+        void nekojs$rebuildCommandBoxes();
+    }
+*///?}
+
     private NeoForgeCommandRegistration() {}
 
     private record Registration(Commands.CommandSelection environment, CommandBuildContext registries) {}
@@ -31,7 +40,14 @@ public final class NeoForgeCommandRegistration {
 
     public static void postInstalled(MinecraftServer server) {
         if (server == null || !server.isSameThread()) return;
+//? if >=26.4 {
+/*        var commands = server.getCommands();
+        if (!(commands instanceof CommandBoxHandle handle)) return;
+        var dispatcher = handle.nekojs$dispatcher();
+        if (dispatcher == null) return;
+*///?} else {
         var dispatcher = server.getCommands().getDispatcher();
+//?}
         StableCommandBridge.deactivateDispatcher(dispatcher);
         Registration registration;
         synchronized (PENDING) {
@@ -41,6 +57,13 @@ public final class NeoForgeCommandRegistration {
             CommandEvents.REGISTER.postStableModuleNotification(
                     new InstalledRegistration(dispatcher, registration), ScriptType.SERVER);
         }
+//? if >=26.4 {
+/*        handle.nekojs$rebuildCommandBoxes();
+        var playerList = server.getPlayerList();
+        if (playerList != null) {
+            playerList.getPlayers().forEach(commands::sendCommands);
+        }
+*///?}
     }
 
     private static final class InstalledRegistration extends RegisterCommandsEvent {

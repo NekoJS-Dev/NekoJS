@@ -94,7 +94,9 @@ class MixinPreparationTest {
         for (var profile : List.of(
                 new MixinPlan.Profile("26.2", "neoforge", "26.2.0.57", "runtime", "server"),
                 new MixinPlan.Profile("26.3", "neoforge", "26.3.0.119", "runtime", "server"),
-                new MixinPlan.Profile("26.3.0", "neoforge", "26.3.0.119", "runtime", "server"))) {
+                new MixinPlan.Profile("26.3.0", "neoforge", "26.3.0.119", "runtime", "server"),
+                new MixinPlan.Profile("26.4", "neoforge", "26.4.0.16-beta", "runtime", "server"),
+                new MixinPlan.Profile("26.4.0", "neoforge", "26.4.0.16-beta", "runtime", "server"))) {
             Path isolated = Files.createTempDirectory(game, "neoforge-" + profile.minecraft() + "-");
             Path decl = isolated.resolve("nekojs/mixins/demo.mixin.js");
             Files.createDirectories(decl.getParent());
@@ -123,7 +125,8 @@ class MixinPreparationTest {
         for (var profile : List.of(
                 new MixinPlan.Profile("26.1.2", "fabric", "0.19.3", "runtime", "client"),
                 new MixinPlan.Profile("26.2", "fabric", "0.19.3", "runtime", "server"),
-                new MixinPlan.Profile("26.3", "fabric", "0.20.1", "runtime", "server"))) {
+                new MixinPlan.Profile("26.3", "fabric", "0.20.1", "runtime", "server"),
+                new MixinPlan.Profile("26.4", "fabric", "0.20.1", "runtime", "server"))) {
             Path isolated = Files.createTempDirectory(game, "fabric-" + profile.minecraft() + "-");
             Path decl = isolated.resolve("nekojs/mixins/demo.mixin.js");
             Files.createDirectories(decl.getParent());

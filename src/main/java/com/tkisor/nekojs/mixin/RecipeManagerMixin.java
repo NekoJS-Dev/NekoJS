@@ -501,7 +501,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
                 ? NekoErrorUIHelper.getSuccessComponent()
                 : NekoErrorUIHelper.getErrorComponent(ScriptErrorReporter.errorCount());
         target.getPlayerList().getPlayers().forEach(player -> {
-            if (Commands.LEVEL_GAMEMASTERS.check(player.permissions())) {
+            if (player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) {
                 player.sendSystemMessage(message);
             }
         });

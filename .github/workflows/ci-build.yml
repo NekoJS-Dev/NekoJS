@@ -147,8 +147,8 @@ jobs:
       fail-fast: false
       matrix:
         # Keep in sync with settings.gradle.kts:
-        # NeoForge: 1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 (build.gradle.kts)
-        # Fabric: 26.1.2-fabric / 26.2.0-fabric / 26.3.0-fabric (fabric.gradle.kts)
+        # NeoForge: 1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0 (build.gradle.kts)
+        # Fabric: 26.1.2-fabric / 26.2.0-fabric / 26.3.0-fabric / 26.4.0-fabric (fabric.gradle.kts)
         include:
           - node: 1.21.1
             platform: neoforge
@@ -166,6 +166,10 @@ jobs:
             platform: neoforge
             has_recipe_filter: false
             has_native_jsx: true
+          - node: 26.4.0
+            platform: neoforge
+            has_recipe_filter: false
+            has_native_jsx: true
           - node: 26.1.2-fabric
             platform: fabric
             has_recipe_filter: false
@@ -175,6 +179,10 @@ jobs:
             has_recipe_filter: false
             has_native_jsx: false
           - node: 26.3.0-fabric
+            platform: fabric
+            has_recipe_filter: false
+            has_native_jsx: false
+          - node: 26.4.0-fabric
             platform: fabric
             has_recipe_filter: false
             has_native_jsx: false
@@ -399,6 +407,7 @@ jobs:
           - 26.1.2-fabric
           - 26.2.0-fabric
           - 26.3.0-fabric
+          - 26.4.0-fabric
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -432,6 +441,7 @@ jobs:
             26.1.2-fabric) mc_version=26.1.2; fabric_api=0.155.2+26.1.2 ;;
             26.2.0-fabric) mc_version=26.2; fabric_api=0.159.0+26.2 ;;
             26.3.0-fabric) mc_version=26.3; fabric_api=0.169.0+26.3 ;;
+            26.4.0-fabric) mc_version=26.4; fabric_api=0.169.3+26.4 ;;
             *) echo "unknown Fabric node: $node" >&2; exit 1 ;;
           esac
           mapfile -t artifacts < <(find "versions/$node/build/libs" -maxdepth 1 -type f \
@@ -549,7 +559,7 @@ jobs:
 
 
   common-jdk21:
-    name: Common checks (JDK 21)
+    name: Common checks (JDK 25 daemon / Java 21 toolchain)
     runs-on: ubuntu-latest
     permissions:
 
@@ -558,11 +568,11 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
+      - name: Set up JDK 25
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -574,8 +584,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Run common checks
-        # 主 job 的 Gradle 守护进程跑在 JDK 25 上；这里用 JDK 21 跑同一组检查（工具链同为 21），
-        # 捕捉对守护进程 JVM 版本的隐性依赖（toolchain 漂移）；任务列表与主 job 保持一致
+        # Gradle 9.8.2 + Loom 1.19.7 requires JDK 25 for the Gradle daemon while common targets the Java 21 toolchain.
         run: ./gradlew :common:check :common-api-processor:test --console=plain -Dorg.gradle.jvmargs=-Xmx4g
 
   release:
@@ -734,6 +743,18 @@ jobs:
           game-versions: 26.3.0
           changelog: ${{ steps.changelog.outputs.notes }}
 
+      - name: Publish NeoForge 26.4.0 file
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          curseforge-id: '1518701'
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          files: artifacts/nekojs-neoforge-26.4.0-*.jar
+          name: NekoJS ${{ needs.analyze.outputs.version }} (NeoForge 26.4.0)
+          version-type: ${{ needs.analyze.outputs.channel }}
+          loaders: neoforge
+          game-versions: 26.4.0
+          changelog: ${{ steps.changelog.outputs.notes }}
+
       - name: Publish NeoForge 1.21.1 file
         uses: Kir-Antipov/mc-publish@v3.3
         with:
@@ -746,7 +767,7 @@ jobs:
           game-versions: 1.21.1
           changelog: ${{ steps.changelog.outputs.notes }}
 
-      # Fabric 26.1.2/26.2.0 的 jar 与 server smoke 已通过，但外部发布仍按计划关闭。
+      # Fabric 26.1.2/26.2.0/26.3.0/26.4.0 的 jar 与 server smoke 已通过，但外部发布仍按计划关闭。
       # 能发布时去掉对应注释块即可（fabric.mod.json 会让 mc-publish 自动校验依赖）。
       # - name: Publish Fabric 26.1.2 file
       #   uses: Kir-Antipov/mc-publish@v3.3
@@ -778,7 +799,7 @@ jobs:
           name: NekoJS ${{ needs.analyze.outputs.version }}
           version-type: ${{ needs.analyze.outputs.channel }}
           loaders: neoforge
-          game-versions: 26.1.2;26.2.0;26.3.0;1.21.1
+          game-versions: 26.1.2;26.2.0;26.3.0;26.4.0;1.21.1
           changelog: ${{ steps.changelog.outputs.notes }}
 
   windows-common-test:

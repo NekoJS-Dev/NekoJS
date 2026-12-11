@@ -28,7 +28,7 @@ Graal 版本太低或缺少正则语言 provider。安装满足[对应加载器�
 <a id="wiki-section-6"></a>
 ### 支持哪些版本？
 
-NeoForge 1.21.1、26.1.2、26.2.0，以及 Fabric 26.1.2、26.2。Fabric 版本缺少部分功能，见 [平台与兼容性](platform-compatibility_cn)。
+NeoForge 1.21.1、26.1.2、26.2.0、26.3.0、26.4.0，以及 Fabric 26.1.2、26.2、26.3、26.4。Fabric 版本缺少部分功能，见 [平台与兼容性](platform-compatibility_cn)。
 
 <a id="wiki-section-7"></a>
 ## 脚本没有效果

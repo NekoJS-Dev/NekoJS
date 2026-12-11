@@ -14,13 +14,13 @@ Everything here redraws every frame, which suits displaying information. For int
 <a id="wiki-section-2"></a>
 ## What each platform supports
 
-| Feature | NeoForge 1.21.1 | NeoForge 26.1.2 | NeoForge 26.2.0 | Fabric 26.x |
-|---|---|---|---|---|
-| `ClientEvents.hud` / `screenRender`: draw on the HUD and screens | Yes | Yes | Yes | Yes |
-| `ClientEvents.hudRender`: named HUD renderers | Yes | Yes | Yes | No |
-| `ClientEvents.worldRender`: outlines in the world | Yes | Yes | Yes | No |
-| `ClientEvents.postEffects` / `PostEffects`: post effects | Yes (legacy format) | Yes | Yes | No |
-| `KeyBindEvents`: custom key bindings | No | Yes | Yes | Yes |
+| Feature | NeoForge 1.21.1 | NeoForge 26.1.2–26.4.0 | Fabric 26.x |
+|---|---|---|---|
+| `ClientEvents.hud` / `screenRender`: draw on the HUD and screens | Yes | Yes | Yes |
+| `ClientEvents.hudRender`: named HUD renderers | Yes | Yes | No |
+| `ClientEvents.worldRender`: outlines in the world | Yes | Yes | No |
+| `ClientEvents.postEffects` / `PostEffects`: post effects | Yes (legacy format) | Yes | No |
+| `KeyBindEvents`: custom key bindings | No | Yes | Yes |
 
 Check [Platforms and compatibility](platform-compatibility_us) before copying an example to another loader.
 
@@ -120,7 +120,7 @@ After a reload, go near `(0, 64, 0)` to see the box. It is only drawn lines; no 
 
 Use one `box` call rather than twelve `line` calls. Every call has a fixed cost, so fewer calls per frame is better.
 
-> On 26.2, lines drawn in the `late` layer may not be hidden behind blocks. If an outline should be hidden by walls, use the `normal` layer.
+> On 26.2+, lines drawn in the `late` layer may not be hidden behind blocks. If an outline should be hidden by walls, use the `normal` layer.
 
 <a id="wiki-section-7"></a>
 ## Post effects (NeoForge)

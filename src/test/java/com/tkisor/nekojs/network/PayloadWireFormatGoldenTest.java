@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * test red. That is an intended change: it has to go through the wire migration table and the
  * fixture gate, and no golden may be edited in passing.
  *
- * <p>How the field order reads in the hex (all five nodes of this dependency set encode the
+ * <p>How the field order reads in the hex (all nine nodes of this dependency set encode the
  * buffer first and the value after it in {@code StreamEncoder.encode}):
  * <ul>
  *   <li>script_payload: UTF8(channel) + NBT(data);</li>
@@ -92,7 +92,7 @@ class PayloadWireFormatGoldenTest {
     }
 
     // ---- Codec helpers (decode takes one argument; encode puts the buffer first and the value
-    // after it on all five nodes of this dependency set, measured the same on 26.1/26.2/1.21.1) ----
+    // after it on all nine nodes of this dependency set, measured the same on 26.x/1.21.1) ----
 
     private static String drainHex(ByteBuf buf) {
         byte[] bytes = new byte[buf.readableBytes()];

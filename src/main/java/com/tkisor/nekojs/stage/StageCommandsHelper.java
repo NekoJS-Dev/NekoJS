@@ -30,7 +30,11 @@ import com.tkisor.nekojs.core.stage.gate.CompiledStageGateSnapshot;
 import com.tkisor.nekojs.core.stage.gate.InlineRecipeStageRegistry;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
+//? if >=26.4 {
+/*import net.minecraft.commands.suggestions.SuggestionContext;
+*///?} else {
 import net.minecraft.commands.SharedSuggestionProvider;
+//?}
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -765,7 +769,11 @@ public final class StageCommandsHelper {
         for (InlineRecipeStageRegistry.InlineEntry inline : snapshot.inlineRecipes().values()) {
             known.add(inline.stage());
         }
+//? if >=26.4 {
+        /*return SuggestionContext.suggest(known, builder);
+*///?} else {
         return SharedSuggestionProvider.suggest(known, builder);
+//?}
     }
 
     private static CompletableFuture<Suggestions> suggestRuleIds(
@@ -780,7 +788,11 @@ public final class StageCommandsHelper {
         for (NekoId inlineId : snapshot.inlineRecipes().keySet()) {
             ids.add(inlineId.toString());
         }
+//? if >=26.4 {
+        /*return SuggestionContext.suggest(ids, builder);
+*///?} else {
         return SharedSuggestionProvider.suggest(ids, builder);
+//?}
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> literal(String name) {

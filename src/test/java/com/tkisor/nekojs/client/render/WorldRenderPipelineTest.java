@@ -43,7 +43,7 @@ class WorldRenderPipelineTest {
             repository = repository.getParent();
             if (repository == null) throw new IllegalStateException("Cannot locate repository root");
         }
-        for (String node : List.of("26.2.0", "26.2.0-fabric", "26.3.0", "26.3.0-fabric")) {
+        for (String node : List.of("26.2.0", "26.2.0-fabric", "26.3.0", "26.3.0-fabric", "26.4.0", "26.4.0-fabric")) {
             Path root = temporary.resolve(node);
             Files.createDirectories(root);
             List<String> arguments = new ArrayList<>(List.of("-proc:none", "-d", root.toString()));
@@ -288,6 +288,13 @@ class WorldRenderPipelineTest {
                     @Override void close();
                 }
                 """);
+        sources.put("net/minecraft/client/renderer/RenderPassLayouts", """
+                package net.minecraft.client.renderer;
+                public final class RenderPassLayouts {
+                    public static final Object COLOR_DEPTH = "color_depth";
+                    public static final Object COLOR_ONLY = "color_only";
+                }
+                """);
         sources.put("com/mojang/blaze3d/systems/RenderSystem", """
                 package com.mojang.blaze3d.systems;
                 public class RenderSystem {
@@ -300,6 +307,15 @@ class WorldRenderPipelineTest {
                     public static class CommandEncoder {
                         public com.mojang.renderpearl.api.commands.RenderPass createRenderPass(
                                 java.util.function.Supplier<String> label,
+                                Object colorView,
+                                java.util.Optional<Integer> clearColor,
+                                Object depthView,
+                                java.util.OptionalDouble clearDepth) {
+                            return () -> {};
+                        }
+                        public com.mojang.renderpearl.api.commands.RenderPass createRenderPass(
+                                java.util.function.Supplier<String> label,
+                                Object layout,
                                 Object colorView,
                                 java.util.Optional<Integer> clearColor,
                                 Object depthView,

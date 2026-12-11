@@ -61,23 +61,23 @@
     },
     "platform_version_tree": {
       "label": "多版本树与加载器适配层",
-      "spec": "基于 Stonecutter 0.9.7 的单仓 5 节点架构（NeoForge 1.21.1 / 26.1.2 / 26.2.0 与 Fabric 26.1.2 / 26.2.0），通过 IPlatform 与 ServiceLoader 兼容门面隔离加载器入口与版本差异。"
+      "spec": "基于 Stonecutter 0.9.7（Gradle 9.8.2 + Fabric Loom 1.19.7）的单仓 9 节点架构（NeoForge 1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0 与 Fabric 26.1.2-fabric / 26.2.0-fabric / 26.3.0-fabric / 26.4.0-fabric），通过 IPlatform 与 ServiceLoader 兼容门面隔离加载器入口与版本差异。"
     },
     "platform_facades": {
       "label": "IPlatform 与版本兼容门面",
       "spec": "通过启动期安装的 IPlatform SPI 与 ServiceLoader 门面 McPlatformCompat、McClientCompat（仅客户端）及 McVersionCompat（26.x 服务端安全）连接引擎与 Minecraft，避免业务代码中散落版本守卫。"
     },
     "neoforge_nodes": {
-      "label": "NeoForge 节点 (1.21.1 / 26.1.2 / 26.2.0)",
-      "spec": "NeoForge 主入口（NekoJSMod），负责挂载原生注册表监听器、准备 Mixin 工作区、FML 插件扫描以及 versions/<node>/src 节点专属覆写。"
+      "label": "NeoForge 节点 (1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0)",
+      "spec": "覆盖 5 个 NeoForge 节点（1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0，基于 Gradle 9.8.2）的 NeoForge 主入口（NekoJSMod），负责挂载原生注册表监听器、准备 Mixin 工作区、FML 插件扫描以及 versions/<node>/src 节点专属覆写。"
     },
     "fabric_nodes": {
-      "label": "Fabric 节点 (26.1.2 / 26.2.0)",
-      "spec": "Fabric 入口（NekoJSFabricMod），采用未经 Stonecutter 预处理的 src/fabric 源码树与 versions/<node> 覆写，按依赖顺序排空注册批处理，并读取 fabric.mod.json 插件入口。"
+      "label": "Fabric 节点 (26.1.2 / 26.2.0 / 26.3.0 / 26.4.0)",
+      "spec": "覆盖 4 个 Fabric 节点（26.1.2-fabric / 26.2.0-fabric / 26.3.0-fabric / 26.4.0-fabric，基于 Gradle 9.8.2 + Fabric Loom 1.19.7）的 Fabric 入口（NekoJSFabricMod），采用未经 Stonecutter 预处理的 src/fabric 源码树与 versions/<node> 覆写，按依赖顺序排空注册批处理，并读取 fabric.mod.json 插件入口。"
     },
     "stonecutter_source_layering": {
       "label": "Stonecutter 源码分层机制",
-      "spec": "按优先级叠加共享 src/main、原生 src/fabric 以及节点本地 versions/<node>/src 覆写（节点本地优先），并以 26.1.2 作为默认直接编译参考节点。"
+      "spec": "在 Gradle 9.8.2 + Fabric Loom 1.19.7 上覆盖全部 9 个节点，按优先级叠加共享 src/main、原生 src/fabric 以及节点本地 versions/<node>/src 覆写（节点本地优先），并以 26.1.2 作为默认直接编译参考节点。"
     },
     "events_gameplay_recipes": {
       "label": "事件、配方与游戏玩法子系统",
@@ -165,7 +165,7 @@
     },
     "compile_and_ci_gates": {
       "label": "隔离性、钩子配对与 CI 质量门禁",
-      "spec": "强制执行 common 无 MC/加载器依赖隔离（checkCommonIsolation + guardLint）、@PlatformAvailability 覆盖校验（NeoForge 启用 SpecCoverageProcessor）、PluginHookPairingTest、ApiManifestGoldenTest 及 5 节点 CI 脚本。"
+      "spec": "强制执行 common 无 MC/加载器依赖隔离（checkCommonIsolation + guardLint）、跨全部 9 个节点（NeoForge 1.21.1/26.1.2/26.2.0/26.3.0/26.4.0 与 Fabric 26.1.2-fabric/26.2.0-fabric/26.3.0-fabric/26.4.0-fabric）的维度化 @PlatformAvailability 覆盖校验（SpecCoverageProcessor -Anekojs.loader/-Anekojs.mc）、PluginHookPairingTest、ApiManifestGoldenTest 及 tools/nekojs-ci-gates.py。"
     },
     "nekujs_addon": {
       "label": "NekuJS 兼容扩展 (1.21.1)",
@@ -316,6 +316,18 @@
     "GT-12": {
       "fact": "ClientData 同步严格为服务端到客户端单向通道（键长 <= 256、JSON <= 32,768 字符、后写覆盖、JsonNull 占位），并在客户端主线程更新 common 层的 ClientDataStore.SHARED。",
       "constraint": "ClientData 存储与只读绑定必须留在无 Minecraft 依赖的 common/；畸形 JSON 必须丢弃并记录日志而不向网络线程抛异常，并在退出世界时清理。"
+    },
+    "GT-22": {
+      "fact": "Stonecutter 0.9.7（Gradle 9.8.2 + Fabric Loom 1.19.7）基于单棵源码树构建 9 个节点（NeoForge 1.21.1/26.1.2/26.2.0/26.3.0/26.4.0 与 Fabric 26.1.2-fabric/26.2.0-fabric/26.3.0-fabric/26.4.0-fabric），其中 src/fabric 为原生非预处理源码且 versions/<node> 拥有覆写优先级。",
+      "constraint": "优先通过 IPlatform 与 ServiceLoader 兼容门面（McPlatformCompat/McClientCompat/McVersionCompat）或节点覆写处理差异，禁止在业务代码中散落内联版本守卫，且切勿在专用服务端加载 McClientCompat。"
+    },
+    "GT-23": {
+      "fact": "MixinJS ABI 3（载体 FORMAT 4）在全部 9 个 NeoForge/Fabric 节点（含 26.4.0 与 26.4.0-fabric）上完成纯 SpongePowered Mixin 覆盖：INJECT（HEAD、TAIL、RETURN+ordinal、INVOKE+shift、FIELD+opcode+shift、<init> 构造器、@Mixin 优先级）、MODIFY_ARG（HEAD @ModifyVariable / INVOKE @ModifyArg）、MODIFY_CONSTANT（@ModifyConstant int/long/float/double/String）以及 REDIRECT（INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC 上的 @Redirect，未启用或未修改时自动回退原调用）。",
+      "constraint": "REDIRECT 严格限定于 INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC（拒绝 INVOKESPECIAL 与 <init> 调用），拒绝在 <init> 构造器上使用 HEAD，并在生成载体前针对目标字节码校验全部 INVOKE/FIELD/RETURN-ordinal/CONSTANT 钩子。"
+    },
+    "GT-24": {
+      "fact": "在 Gradle 9.8.2 + Fabric Loom 1.19.7 上新增 MC 26.4 节点（NeoForge 26.4.0.16-beta、Fabric API 0.169.3+26.4、JEI 32.2.0.2），将矩阵扩展至 9 节点：AddressArgument 适配为 SerializableArgument；通过 FabricArgumentTypes/FabricClientHooks/FabricEntityRendererRegistration 隔离未预处理 src/fabric；接入 RenderPassLayouts、ExternalTextureProvider 与 Permissions.COMMANDS_*；26.4 统一流体去除 FluidType；VillagerTradeDomainOwner 适配 ReferenceSets。",
+      "constraint": "保持未预处理 src/fabric 通过 FabricArgumentTypes、FabricClientHooks 与 FabricEntityRendererRegistration 隔离 26.4 API 差异；在 26.4 上对 AddressArgument 使用 SerializableArgument，采用 RenderPassLayouts/ExternalTextureProvider/Permissions.COMMANDS_*、无 FluidType 统一流体，并在 VillagerTradeDomainOwner 中使用 ReferenceSets。"
     }
   },
   "graveyard": {

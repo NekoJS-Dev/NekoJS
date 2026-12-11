@@ -255,6 +255,7 @@ GREETING.post(new GreetingView("Hello"));
 
 Versioned 目标同样可用 `api.versioned().view(GreetingView.class, converter)`。投递仍使用原始源总线及其源载荷类型。
 
+<a id="wiki-section-12"></a>
 ### 事件接口迁移
 
 | 旧写法 | 现在的写法 |
@@ -274,7 +275,7 @@ Versioned 目标同样可用 `api.versioned().view(GreetingView.class, converter
 
 自定义引擎事件虚拟模块命名空间恰有 `stable` 和 `versioned` 两个类别，并可在末尾带所有者；表中列出了官方与插件路径。旧事件路径没有别名。Java 事件组不自动成为全局变量，也不从 Binding 聚合模块导出。此事件路径调整不改变普通 Binding 的全局或模块路径；脚本创建的动态事件组仍保留全局。下文的 `ScriptEvents` 注册器从 `nekojs:event/versioned` 导入，其声明和投递行为不变。旧原生处理器不能直接改用 stable：可移植视图可能不含原生成员和控制操作。
 
-<a id="wiki-section-12"></a>
+<a id="wiki-section-13"></a>
 ## ScriptEvents：在脚本里定义事件
 
 脚本作者不写 Java，也能声明自己的事件组。在启动脚本里声明，然后在服务端或客户端脚本里监听和触发：
@@ -320,7 +321,7 @@ MyClientEvents.hudRefresh.post({ reason: 'manual' })
 
 如果插件已经注册了一个叫 `MyEvents` 的事件组，脚本就不能再用这个组名。
 
-<a id="wiki-section-13"></a>
+<a id="wiki-section-14"></a>
 ### 从旧写法迁移
 
 旧版 `register` 的第三个参数可以是 NeoForge 事件类，用来直接挂原生事件。这种写法没法在 Fabric 上实现，已经移除：
@@ -331,14 +332,14 @@ MyClientEvents.hudRefresh.post({ reason: 'manual' })
 | `event.register({ group, name, event, priority, receiveCancelled })` | `NativeEvents.onEvent(priority, receiveCancelled, eventClass, handler)`（仅 NeoForge） |
 | 需要命名事件组并跨加载器 | `event.register('G', 'n')`，在合适的时机自己调用 `G.n.post(payload)` |
 
-<a id="wiki-section-14"></a>
+<a id="wiki-section-15"></a>
 ## 设计建议
 
 - **事件对象尽量简单。** 普通类或 record 反射出来的脚本成员最干净。可以用 `@Remap`、`@HideFromJS` 调整成员，用 `@Doc` 给 probe 生成说明，见 [注解体系](annotations_cn)。
 - **构造代价高时先检查监听器。** 在热点路径上先调用 `EventBusJS.hasListeners()`，没有脚本监听就不要创建事件对象。
 - **监听器的异常不会传到你的代码。** `post` 会捕获并记录监听器里的异常，然后返回 `false`。
 
-<a id="wiki-section-15"></a>
+<a id="wiki-section-16"></a>
 ## 下一步
 
 - [插件开发](plugin-development_cn)：`registerEvents` 和其他插件钩子。

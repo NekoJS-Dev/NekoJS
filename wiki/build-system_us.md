@@ -28,15 +28,17 @@ Requirements:
 <a id="wiki-section-3"></a>
 ## Nodes
 
-NekoJS uses [Stonecutter](https://stonecutter.kikugie.dev/) to build several versions from one repository. Each combination of Minecraft version and loader is called a **node**. `settings.gradle.kts` defines five:
+NekoJS uses [Stonecutter](https://stonecutter.kikugie.dev/) to build several versions from one repository. Each combination of Minecraft version and loader is called a **node**. `settings.gradle.kts` defines nine:
 
 ```kotlin
 stonecutter {
     kotlinController = true
     create(rootProject) {
-        versions("1.21.1", "26.1.2", "26.2.0")                                // NeoForge
+        versions("1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.4.0")           // NeoForge
         version("26.1.2-fabric", "26.1.2").buildscript = "fabric.gradle.kts"  // Fabric
         version("26.2.0-fabric", "26.2.0").buildscript = "fabric.gradle.kts"
+        version("26.3.0-fabric", "26.3.0").buildscript = "fabric.gradle.kts"
+        version("26.4.0-fabric", "26.4.0").buildscript = "fabric.gradle.kts"
     }
 }
 ```
@@ -46,12 +48,16 @@ stonecutter {
 | `1.21.1` | NeoForge 21.1 | 21 |
 | `26.1.2` | NeoForge 26.1.2 | 25 |
 | `26.2.0` | NeoForge 26.2.0 | 25 |
+| `26.3.0` | NeoForge 26.3.0 | 25 |
+| `26.4.0` | NeoForge 26.4.0 | 25 |
 | `26.1.2-fabric` | Fabric | 25 |
 | `26.2.0-fabric` | Fabric | 25 |
+| `26.3.0-fabric` | Fabric | 25 |
+| `26.4.0-fabric` | Fabric | 25 |
 
 Gradle task paths use the node ID, such as `:26.2.0-fabric:build`. A node ID isn't always the Minecraft version: `26.2.0-fabric` depends on `deps.minecraft=26.2`.
 
-Besides the five nodes there are two ordinary, unversioned subprojects, `common` and `common-api-processor`, plus the separately shipped `:addons:nekujs`.
+Besides the nine nodes there are two ordinary, unversioned subprojects, `common` and `common-api-processor`, plus the separately shipped `:addons:nekujs`.
 
 <a id="wiki-section-4"></a>
 ### The active node
@@ -197,9 +203,9 @@ The main flow in `.github/workflows/ci-build.yml`:
 
 1. `:common:check` and `:common-api-processor:test`
 2. `guardLint`
-3. `nbtSmokeTest` on the three NeoForge nodes
+3. `nbtSmokeTest` on the five NeoForge nodes
 4. `npm run test:probe-types` (TypeScript type checks on generated declarations)
-5. `build` on all five nodes
+5. `build` on all nine nodes
 6. Extra checks: native recipe probe, JSX declarations, per-node source override selection, and the build gate report (`tools/nekojs-ci-gates.py`)
 7. For each Fabric node: build and verify the node-local final artifact with `jar` (26.x needs no remapping), then run a development server smoke test. Normal Fabric Dev-Jars remain CI artifacts; no separate smoke jar artifact is uploaded.
 

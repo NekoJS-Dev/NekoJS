@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Structural guard for snapshot ownership and for the old path being closed. It needs no
- * vanilla registry, so it runs on 26.1.2 / 26.1.2-fabric / 1.21.1 / 26.2.0 / 26.2.0-fabric.
+ * vanilla registry, so it runs on all nine NeoForge and Fabric nodes (1.21.1 and 26.1.2–26.4.0).
  *
  * <p>These assertions check machine-checkable facts of the form "the old path is no longer
  * there", not behavior: the process-wide static {@code SNAPSHOTS}, the {@code fire()}

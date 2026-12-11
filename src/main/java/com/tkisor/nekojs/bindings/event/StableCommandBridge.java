@@ -86,7 +86,11 @@ public final class StableCommandBridge {
                 return;
             }
             LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal(name)
+//? if >=26.4 {
+/*                    .requires(Commands.hasPermission(new SlotPermissionCheck(slot)))
+*///?} else {
                     .requires(source -> slot.isActive() && hasPermission(source, slot.permissionLevel()))
+//?}
                     .executes(ctx -> slot.execute(new SourceStackContext(ctx.getSource(), "")))
                     .then(Commands.argument("args", StringArgumentType.greedyString())
                             .executes(ctx -> slot.execute(new SourceStackContext(
@@ -187,14 +191,28 @@ public final class StableCommandBridge {
         if (level <= 0) return true;
         if (permissions == null) return false;
         return switch (level) {
-            case 1 -> Commands.LEVEL_MODERATORS.check(permissions);
-            case 2 -> Commands.LEVEL_GAMEMASTERS.check(permissions);
-            case 3 -> Commands.LEVEL_ADMINS.check(permissions);
-            case 4 -> Commands.LEVEL_OWNERS.check(permissions);
+            case 1 -> permissions.hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_MODERATOR);
+            case 2 -> permissions.hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
+            case 3 -> permissions.hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_ADMIN);
+            case 4 -> permissions.hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_OWNER);
             default -> false;
         };
     }
 //?}
+
+//? if >=26.4 {
+/*    private record SlotPermissionCheck(Slot slot) implements net.minecraft.server.permissions.PermissionCheck {
+        @Override
+        public boolean check(net.minecraft.server.permissions.PermissionSet permissions) {
+            return slot.isActive() && hasPermission(permissions, slot.permissionLevel());
+        }
+
+        @Override
+        public com.mojang.serialization.MapCodec<? extends net.minecraft.server.permissions.PermissionCheck> codec() {
+            throw new UnsupportedOperationException("NekoJS dynamic command permission checks are not serializable");
+        }
+    }
+*///?}
 
     private record SourceStackContext(CommandSourceStack source, String args) implements StableCommandContext {
         @Override

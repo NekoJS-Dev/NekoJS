@@ -28,7 +28,7 @@ Graal is too old or lacks the regex language provider. Install a build that meet
 <a id="wiki-section-6"></a>
 ### Which versions are supported?
 
-NeoForge 1.21.1, 26.1.2 and 26.2.0, plus Fabric 26.1.2 and 26.2. The Fabric builds are missing some features; see [Platforms and compatibility](platform-compatibility_us).
+NeoForge 1.21.1, 26.1.2, 26.2.0, 26.3.0 and 26.4.0, plus Fabric 26.1.2, 26.2, 26.3 and 26.4. The Fabric builds are missing some features; see [Platforms and compatibility](platform-compatibility_us).
 
 <a id="wiki-section-7"></a>
 ## Scripts have no effect

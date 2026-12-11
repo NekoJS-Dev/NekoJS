@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Checks that script-side cancellation of {@code EntityEvents.damagePre} is a real lever and
  * not a silent no-op. NeoForge's native {@code LivingDamageEvent.Pre} does not implement
- * {@code ICancellableEvent} (checked on 21.1.227 / 26.1.2.71 / 26.2.0.57), so the family
+ * {@code ICancellableEvent} (checked across all NeoForge 1.21.1 and 26.x nodes), so the family
  * declares the bus explicitly cancellable and the FORGE_BRIDGE maps the bus's cancel result to
  * {@code setNewDamage(0)}, the documented zero-damage lever. The native damage sequence itself
  * still completes: damagePost keeps firing with zero damage.

@@ -30,7 +30,7 @@ ClientEvents.worldRender("nekojs:origin-box", {
   - HUD layers: `"background"`, `"normal"` (default), `"foreground"`.
   - World layers: `"early"`, `"normal"` (default), `"late"`. Note that vanilla may clear the depth buffer before `late` (`AfterLevel`), so prefer `"normal"` for depth-occluded world outlines.
   - `priority`: finite 32-bit signed integer (default `0`, sorted ascending within each layer). Unknown keys, invalid layer names, or non-integer priorities fail registration.
-- **Frame rules**: render contexts, matrices, and buffers are valid only for the current frame—never store them across frames. World `line` and `box` take world coordinates (camera offset is subtracted automatically). On NeoForge 26.2, each draw helper allocates a temporary GPU stage (~256 KiB minimum), so prefer one `ctx.box(...)` call over twelve `ctx.line(...)` calls.
+- **Frame rules**: render contexts, matrices, and buffers are valid only for the current frame—never store them across frames. World `line` and `box` take world coordinates (camera offset is subtracted automatically). On NeoForge 26.2+, each draw helper allocates a temporary GPU stage (~256 KiB minimum), so prefer one `ctx.box(...)` call over twelve `ctx.line(...)` calls.
 
 ## Post-effect declarations and runtime control
 

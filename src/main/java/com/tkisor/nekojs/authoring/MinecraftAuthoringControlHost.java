@@ -176,6 +176,18 @@ public final class MinecraftAuthoringControlHost implements AuthoringControlHost
         CommandOutcome outcome = new CommandOutcome();
         CommandSource feedback = new RequestFeedback(output, stillCurrent);
         var source = AuthoringCommandPlatform.createSource(server, feedback).withCallback(outcome::record);
+//? if >=26.4 {
+/*        var parsed = server.getCommands().parseBox().parse(command, net.minecraft.commands.ParseContext.of(source));
+        try {
+            parsed.unpack();
+        } catch (CommandSyntaxException failure) {
+            feedback.sendSystemMessage(Component.literal(failure.getRawMessage().getString()));
+            return CompletableFuture.completedFuture(new CommandResult(0, false));
+        }
+        requireCurrent(server, expectedEpoch);
+        // Callbacks can report multiple branches before dispatch finishes; none is completion by itself.
+        Commands.performCommand(source, parsed, command);
+*///?} else {
         var parsed = server.getCommands().getDispatcher().parse(command, source);
         try {
             Commands.validateParseResults(parsed);
@@ -186,6 +198,7 @@ public final class MinecraftAuthoringControlHost implements AuthoringControlHost
         requireCurrent(server, expectedEpoch);
         // Callbacks can report multiple branches before dispatch finishes; none is completion by itself.
         server.getCommands().performCommand(parsed, command);
+//?}
         requireCurrent(server, expectedEpoch);
         // Rejected or incomplete commands may return without a callback and must complete as failures.
         return CompletableFuture.completedFuture(outcome.result());

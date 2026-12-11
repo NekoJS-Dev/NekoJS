@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Cross-platform contract for the ItemStack injection interface: this test layer is mounted by the
- * 1.21.1, 26.1 and 26.2 platforms, and each classpath's {@code ItemStackExtension} (maintained in
+ * 1.21.1 and 26.x platforms, and each classpath's {@code ItemStackExtension} (maintained in
  * its own source tree) must have the same shape.
  *
  * <ul>

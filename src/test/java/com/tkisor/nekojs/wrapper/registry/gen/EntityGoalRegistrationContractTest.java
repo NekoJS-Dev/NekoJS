@@ -53,10 +53,22 @@ class EntityGoalRegistrationContractTest {
 
     @Test
     void fabricClientRegistersACompletedEntityRendererForScriptTypes() throws Exception {
-        Path source = repoRoot().resolve("src/fabric/java/com/tkisor/nekojs/fabric/NekoJSFabricClient.java");
-        String text = Files.readString(source, StandardCharsets.UTF_8);
-        assertTrue(text.contains("EntityTypeBuilder.registeredEntityTypes()"));
-        assertTrue(text.contains("EntityRenderers.register"),
-                "Fabric must install a renderer for every script-defined entity type");
+        Path root = repoRoot();
+        String clientEntry = Files.readString(
+                root.resolve("src/fabric/java/com/tkisor/nekojs/fabric/NekoJSFabricClient.java"),
+                StandardCharsets.UTF_8);
+        assertTrue(clientEntry.contains("FabricEntityRendererRegistration.register();"),
+                "Fabric client entrypoint must delegate entity renderer registration to FabricEntityRendererRegistration");
+
+        for (String relativePath : new String[] {
+                "src/fabric/java/com/tkisor/nekojs/fabric/FabricEntityRendererRegistration.java",
+                "versions/26.4.0-fabric/src/main/java/com/tkisor/nekojs/fabric/FabricEntityRendererRegistration.java"
+        }) {
+            String text = Files.readString(root.resolve(relativePath), StandardCharsets.UTF_8);
+            assertTrue(text.contains("EntityTypeBuilder.registeredEntityTypes()"),
+                    relativePath + " must iterate registered script entity types");
+            assertTrue(text.contains("EntityRenderers.register"),
+                    relativePath + " must install a renderer for every script-defined entity type");
+        }
     }
 }

@@ -1,0 +1,15 @@
+# Script-visible BlockEvents members (26.3.0; 26.x includes the 26-only modification member). Update when the API changes.
+blockEntityTick
+broken
+entityMultiPlaced
+entityPlaced
+farmlandTrample
+fluidPlaced
+leftClicked
+neighborNotify
+placed
+portalSpawn
+randomTick
+rightClicked
+toolModification
+modification

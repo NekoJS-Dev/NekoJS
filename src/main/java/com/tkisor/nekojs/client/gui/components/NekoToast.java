@@ -17,7 +17,7 @@ public class NekoToast {
 
     public void render(GuiGraphicsExtractor g, Font font, int screenWidth, int screenHeight) {
         if (System.currentTimeMillis() >= expiryTime) return;
-        float yAnim = Mth.clamp((2000f - (expiryTime - System.currentTimeMillis())) / 150f, 0, 1);
+        float yAnim = Math.clamp((2000f - (expiryTime - System.currentTimeMillis())) / 150f, 0f, 1f);
         int tw = font.width(message) + 20;
         int ty = screenHeight - 30 - (int) (15 * yAnim);
         g.fill(screenWidth / 2 - tw / 2, ty, screenWidth / 2 + tw / 2, ty + 16, 0xCC000000);

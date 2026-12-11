@@ -50,7 +50,7 @@ class NativeInputFrameRegressionTest {
                 assertTrue(control.focused);
             }
             RecordingGraphics graphics = graphics();
-            fixture.screen.extractRenderState(graphics, -1, -1, 0);
+            NativeUiScreenFixture.extractScreen(fixture.screen, graphics, -1, -1);
             int color = focused ? 0xFFFFFFFF : "button".equals(type) ? 0xFF9AA7B5 : 0xFF707780;
             assertFrame(graphics, control.x, control.y, control.width, control.height, color);
         }
@@ -112,7 +112,7 @@ class NativeInputFrameRegressionTest {
             assertEquals(110d, fixture.context.eval("js", "resizeEvents[0].width").asDouble());
             assertEquals(115d, fixture.context.eval("js", "resizeEvents[0].height").asDouble());
             RecordingGraphics first = graphics();
-            fixture.screen.extractRenderState(first, -1, -1, 0);
+            NativeUiScreenFixture.extractScreen(fixture.screen, first, -1, -1);
             assertFrame(first, 18, 42, 98, 20, 0xFFFFFFFF);
             assertEquals(Integer.valueOf(0xFF3A536F), first.pixels.get(pixel(15, 34)),
                     "the configured titlebar must paint through its effective height");
@@ -122,7 +122,7 @@ class NativeInputFrameRegressionTest {
             assertEquals(130d, fixture.context.eval("js", "resizeEvents[1].width").asDouble());
             assertEquals(135d, fixture.context.eval("js", "resizeEvents[1].height").asDouble());
             RecordingGraphics second = graphics();
-            fixture.screen.extractRenderState(second, -1, -1, 0);
+            NativeUiScreenFixture.extractScreen(fixture.screen, second, -1, -1);
             assertFrame(second, 18, 42, 118, 20, 0xFFFFFFFF);
             assertTrue(fixture.adapter.dispatchRelease(141, 146, InputConstants.MOUSE_BUTTON_LEFT));
             assertFalse(fixture.adapter.dispatchDrag(151, 156, InputConstants.MOUSE_BUTTON_LEFT), "release must end the corner capture");
@@ -162,7 +162,7 @@ class NativeInputFrameRegressionTest {
             assertTrue(fixture.adapter.dispatchAt(24, 48, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertTrue(fixture.adapter.dispatchRelease(24, 48, InputConstants.MOUSE_BUTTON_LEFT));
             RecordingGraphics normal = graphics();
-            fixture.screen.extractRenderState(normal, -1, -1, 0);
+            NativeUiScreenFixture.extractScreen(fixture.screen, normal, -1, -1);
             assertFrame(normal, 18, 42, 78, 20, 0xFFFFFFFF);
 
             // Right-to-left slots are close, maximize/restore, then minimize; each slot is 18 GUI pixels.
@@ -175,14 +175,14 @@ class NativeInputFrameRegressionTest {
             assertEquals(240, maximized.width);
             assertEquals(200, maximized.height);
             RecordingGraphics full = graphics();
-            fixture.screen.extractRenderState(full, -1, -1, 0);
+            NativeUiScreenFixture.extractScreen(fixture.screen, full, -1, -1);
             assertFrame(full, 6, 30, 228, 20, 0xFFFFFFFF);
 
             assertTrue(fixture.adapter.dispatchAt(213, 12, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             fixture.adapter.dispatchRelease(213, 12, InputConstants.MOUSE_BUTTON_LEFT);
             assertEquals("normal", fixture.context.eval("js", "workspace.snapshot().windows[0].mode").asString());
             RecordingGraphics restored = graphics();
-            fixture.screen.extractRenderState(restored, -1, -1, 0);
+            NativeUiScreenFixture.extractScreen(fixture.screen, restored, -1, -1);
             assertFrame(restored, 18, 42, 78, 20, 0xFFFFFFFF);
 
             assertTrue(fixture.adapter.dispatchAt(57, 24, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
@@ -199,7 +199,7 @@ class NativeInputFrameRegressionTest {
             assertTrue(fixture.adapter.dispatchAt(24, 48, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertTrue(fixture.adapter.dispatchRelease(24, 48, InputConstants.MOUSE_BUTTON_LEFT));
             RecordingGraphics finalFrame = graphics();
-            fixture.screen.extractRenderState(finalFrame, -1, -1, 0);
+            NativeUiScreenFixture.extractScreen(fixture.screen, finalFrame, -1, -1);
             assertFrame(finalFrame, 18, 42, 78, 20, 0xFFFFFFFF);
         }
     }
@@ -236,7 +236,7 @@ class NativeInputFrameRegressionTest {
 
             boolean dragged = fixture.adapter.dispatchDrag(121, 126, InputConstants.MOUSE_BUTTON_LEFT);
             RecordingGraphics frame = graphics();
-            fixture.screen.extractRenderState(frame, -1, -1, 0);
+            NativeUiScreenFixture.extractScreen(fixture.screen, frame, -1, -1);
             assertAll("publication must fence window capture without clearing focused child input",
                     () -> assertFalse(dragged, "a maximized publication must cancel the previous normal resize capture"),
                     () -> assertEquals(0, fixture.context.eval("js", "resizeEvents.length").asInt()),
@@ -256,7 +256,7 @@ class NativeInputFrameRegressionTest {
                     host.bindRoot(root);
                     """);
             RecordingGraphics graphics = graphics();
-            fixture.screen.extractRenderState(graphics, -1, -1, 0);
+            NativeUiScreenFixture.extractScreen(fixture.screen, graphics, -1, -1);
             // Native pixels use nearest rectangle edges, not independently rounded origin and size.
             // Logical [12.75, 73.25) x [12.75, 33.25) becomes pixel [13, 73) x [13, 33).
             assertFrame(graphics, 13, 13, 60, 20, 0xFF707780);
@@ -294,12 +294,12 @@ class NativeInputFrameRegressionTest {
                     """);
             List<Executable> frames = new ArrayList<>();
             RecordingGraphics unfocused = graphics();
-            fixture.screen.extractRenderState(unfocused, -1, -1, 0);
+            NativeUiScreenFixture.extractScreen(fixture.screen, unfocused, -1, -1);
             frames.add(() -> assertFrame(unfocused, 18, 38, 60, 20, 0xFF707780));
             assertTrue(fixture.adapter.dispatchAt(24, 44, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertTrue(fixture.adapter.dispatchRelease(24, 44, InputConstants.MOUSE_BUTTON_LEFT));
             RecordingGraphics focused = graphics();
-            fixture.screen.extractRenderState(focused, -1, -1, 0);
+            NativeUiScreenFixture.extractScreen(fixture.screen, focused, -1, -1);
             frames.add(() -> assertFrame(focused, 18, 38, 60, 20, 0xFFFFFFFF));
 
             assertTrue(fixture.adapter.dispatchAt(32, 17, "click", InputConstants.MOUSE_BUTTON_LEFT, 0), "the native titlebar must capture the drag");
@@ -317,7 +317,7 @@ class NativeInputFrameRegressionTest {
                 assertEquals(movement.requestedY(), fixture.context.eval("js", "workspace.snapshot().windows[0].rect.y").asDouble());
                 for (int repaint = 0; repaint < 2; repaint++) {
                     RecordingGraphics frame = graphics();
-                    fixture.screen.extractRenderState(frame, -1, -1, 0);
+                    NativeUiScreenFixture.extractScreen(fixture.screen, frame, -1, -1);
                     frames.add(() -> assertFrame(frame, movement.inputX(), movement.inputY(), 60, 20, 0xFFFFFFFF));
                 }
             }
@@ -326,7 +326,7 @@ class NativeInputFrameRegressionTest {
             assertTrue(fixture.adapter.dispatchAt(56, 98, "click", InputConstants.MOUSE_BUTTON_LEFT, 0));
             assertTrue(fixture.adapter.dispatchRelease(56, 98, InputConstants.MOUSE_BUTTON_LEFT));
             RecordingGraphics blurred = graphics();
-            fixture.screen.extractRenderState(blurred, -1, -1, 0);
+            NativeUiScreenFixture.extractScreen(fixture.screen, blurred, -1, -1);
             frames.add(() -> assertFrame(blurred, 50, 66, 60, 20, 0xFF707780));
             assertAll("input borders must survive every native drag frame and repaint", frames);
         }

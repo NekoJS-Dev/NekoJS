@@ -38,14 +38,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /// Source trace for the assets and lang surfaces: records, per node, what actually exists so the
 /// platform differences are documented facts instead of silent gaps.
 ///
-/// - **event surface**: the five-node golden rows are read back (ordinary tests only read the
+/// - **event surface**: the nine-node golden rows are read back (ordinary tests only read the
 ///   golden, never update it). Every baseline node—both NeoForge and Fabric—carries
 ///   `ClientEvents.generateAssets` and `ClientEvents.lang` (Fabric bridges both in
 ///   `FabricClientEventBindings` and wires them into the `openFull` reload lifecycle);
 /// - **typed `Assets` binding**: the only production registration line sits inside a `>=26` guard
 ///   in the NeoForge-only core plugin, so 1.21.1 evaluates it away and no fabric source tree
 ///   registers it. The binding stays NeoForge `>=26`-only (absent on 1.21.1 and Fabric) while
-///   `ClientEvents.generateAssets` and `ClientEvents.lang` are exposed across all five nodes
+///   `ClientEvents.generateAssets` and `ClientEvents.lang` are exposed across all nine nodes
 ///   (asserted at runtime by this fixture's 26.x leg and its 1.21.1 companion, and by source trace
 ///   on Fabric);
 /// - **runtime pins on the executing node**: this 26.x-shared fixture asserts the binding and both
@@ -54,7 +54,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 ///   there while both buses stay.
 ///
 /// This fixture records the existing cross-node surface without widening or narrowing any platform
-/// contract (`ClientEvents.generateAssets` and `ClientEvents.lang` are present across all five
+/// contract (`ClientEvents.generateAssets` and `ClientEvents.lang` are present across all nine
 /// baseline nodes, while the typed `Assets` binding remains NeoForge `>=26`-only).
 class Ticket29AssetsLangCapabilityTraceTest {
 
@@ -163,7 +163,7 @@ class Ticket29AssetsLangCapabilityTraceTest {
         return atNeedle;
     }
 
-    // ---- 1. event surface: five-node golden readback ----
+    // ---- 1. event surface: nine-node golden readback ----
 
     @Test
     void eventSurfaceGoldenPinsAssetsAndLangStancePerNode() throws IOException {
@@ -183,9 +183,10 @@ class Ticket29AssetsLangCapabilityTraceTest {
             assertEquals(1, names.stream().filter("lang"::equals).count(),
                     "ClientEvents.lang must be declared exactly once for " + node);
         }
-        assertEquals(Set.of("1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric"),
+        assertEquals(Set.of("1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.4.0",
+                        "26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric", "26.4.0-fabric"),
                 clientEventsNodes,
-                "the assets/lang capability rows must stay derived from all seven baseline nodes"
+                "the assets/lang capability rows must stay derived from all nine baseline nodes"
                         + " (a node list change must revisit the ticket 29 capability table too)");
     }
 
@@ -250,7 +251,8 @@ class Ticket29AssetsLangCapabilityTraceTest {
                 root.resolve("src/fabric/java"),
                 root.resolve("versions/26.1.2-fabric/src"),
                 root.resolve("versions/26.2.0-fabric/src"),
-                root.resolve("versions/26.3.0-fabric/src")))) {
+                root.resolve("versions/26.3.0-fabric/src"),
+                root.resolve("versions/26.4.0-fabric/src")))) {
             for (Path file : walk.toList()) {
                 String code = codeLinesOnly(read(file));
                 assetRegistrations += countOccurrences(code, "new AssetGeneratorJS(");

@@ -1,7 +1,11 @@
 //? if neoforge {
 package com.tkisor.nekojs.command;
 
+//? if >=26.4 {
+/*import net.minecraft.commands.arguments.SerializableArgument;
+*///?} else {
 import net.minecraft.commands.synchronization.ArgumentTypeInfos;
+//?}
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -33,6 +37,15 @@ class AddressArgumentSerializationRegistrationTest {
 
     @Test
     void addressArgumentIsRecognized() {
+//? if >=26.4 {
+        /*assertNotNull(AddressArgument.TYPE,
+                "AddressArgument.TYPE must be non-null for minecraft:command_argument_type registration");
+        SerializableArgument<?> unwrapped = SerializableArgument.unwrapOrThrow(AddressArgument.address());
+        assertNotNull(unwrapped,
+                "SerializableArgument.unwrapOrThrow must resolve AddressArgument");
+        assertTrue(unwrapped.type() == AddressArgument.TYPE,
+                "AddressArgument#type must return the singleton AddressArgument.TYPE registered in COMMAND_ARGUMENT_TYPE");
+*///?} else {
         NekoJSArgumentTypes.addressArgumentInfo();
 
         assertTrue(ArgumentTypeInfos.isClassRecognized(AddressArgument.class),
@@ -41,38 +54,56 @@ class AddressArgumentSerializationRegistrationTest {
         // unpack() is the exact frame the regression hit (ArgumentTypeInfos.unpack -> byClass).
         assertNotNull(ArgumentTypeInfos.unpack(AddressArgument.address()),
                 "unpack must resolve a wire template for the trust address argument");
+//?}
     }
 
     @Test
     void argumentTypeRegistrationIsWiredInEveryLoaderEntry() throws IOException {
         Path root = repoRoot();
 
-        // NeoForge shared entry: all three NeoForge nodes funnel through this constructor.
+        // NeoForge shared entry: all NeoForge nodes funnel through this constructor.
         String neoforgeEntry = read(root.resolve(
                 "src/main/java/com/tkisor/nekojs/NekoJSMod.java"));
         assertTrue(neoforgeEntry.contains("NekoJSArgumentTypes.register(modEventBus);"),
                 "NekoJSMod must wire the argument-type registration during mod construction");
 
-        // The registration unit itself: one DeferredRegister supplier doing both the class map
-        // (registerByClass) and the minecraft:command_argument_type registry entry, so the wire
-        // id and the class map refer to the same info instance.
+        // The registration unit itself: populates minecraft:command_argument_type (and on <26.4
+        // also populates ArgumentTypeInfos.BY_CLASS with the same info instance).
         String registration = read(root.resolve(
                 "src/main/java/com/tkisor/nekojs/command/NekoJSArgumentTypes.java"));
-        assertTrue(registration.contains("ArgumentTypeInfos.registerByClass(AddressArgument.class,"),
-                "the info supplier must populate ArgumentTypeInfos.BY_CLASS for AddressArgument");
         assertTrue(registration.contains("BuiltInRegistries.COMMAND_ARGUMENT_TYPE"),
-                "the info must be registered in minecraft:command_argument_type (numeric wire id)");
+                "the argument type must be registered in minecraft:command_argument_type (numeric wire id)");
+        assertTrue(registration.contains("ArgumentTypeInfos.registerByClass(AddressArgument.class,"),
+                "the <26.4 info supplier must populate ArgumentTypeInfos.BY_CLASS for AddressArgument");
         assertTrue(registration.contains("NekoJSArgumentTypes::addressArgumentInfo"),
-                "the register supplier and the class-map call must be the same instance");
+                "the <26.4 register supplier and the class-map call must be the same instance");
+        assertTrue(registration.contains("NekoJSArgumentTypes::addressArgumentType")
+                        && registration.contains("return AddressArgument.TYPE;"),
+                "the >=26.4 registration must register AddressArgument.TYPE in COMMAND_ARGUMENT_TYPE");
 
-        // Fabric entry: same vanilla serialization path, registered via fabric-command-api.
+        // Fabric entry: delegates to FabricArgumentTypes.register(), whose default implementation
+        // uses fabric-command-api (26.1-26.3) and whose 26.4 override registers AddressArgument.TYPE
+        // directly in BuiltInRegistries.COMMAND_ARGUMENT_TYPE.
         String fabricEntry = read(root.resolve(
                 "src/fabric/java/com/tkisor/nekojs/fabric/NekoJSFabricMod.java"));
-        assertTrue(fabricEntry.contains("ArgumentTypeRegistry.registerArgumentType(")
-                        && fabricEntry.contains("AddressArgument.class"),
-                "the fabric entrypoint must register AddressArgument for command sync");
+        assertTrue(fabricEntry.contains("FabricArgumentTypes.register();"),
+                "the fabric entrypoint must wire FabricArgumentTypes.register() for command sync");
         assertFalse(fabricEntry.contains("ArgumentTypeInfos.registerByClass"),
-                "fabric must use fabric's ArgumentTypeRegistry, not the NeoForge registerByClass hook");
+                "fabric must not call NeoForge's ArgumentTypeInfos.registerByClass hook");
+
+        String fabricLegacyRegistration = read(root.resolve(
+                "src/fabric/java/com/tkisor/nekojs/fabric/FabricArgumentTypes.java"));
+        assertTrue(fabricLegacyRegistration.contains("ArgumentTypeRegistry.registerArgumentType(")
+                        && fabricLegacyRegistration.contains("AddressArgument.class"),
+                "FabricArgumentTypes (26.1-26.3) must register AddressArgument via ArgumentTypeRegistry");
+        assertFalse(fabricLegacyRegistration.contains("ArgumentTypeInfos.registerByClass"),
+                "FabricArgumentTypes (26.1-26.3) must use fabric's ArgumentTypeRegistry, not registerByClass");
+
+        String fabric264Registration = read(root.resolve(
+                "versions/26.4.0-fabric/src/main/java/com/tkisor/nekojs/fabric/FabricArgumentTypes.java"));
+        assertTrue(fabric264Registration.contains("BuiltInRegistries.COMMAND_ARGUMENT_TYPE")
+                        && fabric264Registration.contains("AddressArgument.TYPE"),
+                "FabricArgumentTypes (26.4) must register AddressArgument.TYPE in BuiltInRegistries.COMMAND_ARGUMENT_TYPE");
     }
 
     private static Path repoRoot() {

@@ -27,13 +27,6 @@
 - [GT-04] NekoSharedHostAccess uses HostAccess.ALL for semi-trusted scripts; ClassFilter only gates class lookup, and SandboxPolicy protects nekojs/config/ and gameDir write bounds. -> 架构约束：Never treat ClassFilter as an object-capability sandbox; preserve SandboxPolicy write bans on nekojs/config/ and keep virtual/prepared module sources read-only.
   - 来源：common/src/main/java/com/tkisor/nekojs/core/NekoSharedHostAccess.java · 日期：2026-11-30
 
-## 作用域 · platform_version_tree
-
-- [GT-05] Stonecutter 0.9.7 builds 5 nodes (NeoForge 1.21.1/26.1.2/26.2.0 and Fabric 26.1.2/26.2.0) from one tree, with src/fabric raw and versions/<node> taking override precedence. -> 架构约束：Use IPlatform and ServiceLoader compat facades (McPlatformCompat/McClientCompat/McVersionCompat) or node overrides instead of inline version guards; never load McClientCompat on a dedicated server.
-  - 来源：settings.gradle.kts#L28-L45 · 日期：2026-11-30
-- [GT-13] Closed as NeoForge-only: Fabric API 0.155.2+26.1.2 and 0.159.0+26.2 provide no native fluid registration/FluidType API (only Transfer FluidVariantAttributes and client FluidRenderingRegistry over vanilla FlowingFluid). Per user architectural decision, Fabric will not emulate FluidBuilder. -> 架构约束：Keep FluidBuilder NeoForge-only unless Fabric introduces a native fluid registration API; do not fabricate a custom vanilla FlowingFluid wrapper on Fabric.
-  - 来源：待办项 OI-10 · 日期：2026-12-03
-
 ## 作用域 · events_gameplay_recipes
 
 - [GT-06] EventGroups freeze after bootstrap and publish stable (88 events across 9 groups) and versioned views over the same underlying bus; RecipeManagerMixin replays script edits from cached raw JSON. -> 架构约束：Keep event groups out of automatic globals (import via nekojs:event/stable or nekojs:event/versioned), keep filtering distinct from native cancellation, and always replay recipes from immutable source JSON copies.
@@ -52,13 +45,20 @@
   - 来源：common/src/main/java/com/tkisor/nekojs/core/pack/sync/PackSyncClient.java · 日期：2026-11-30
 - [GT-12] ClientData sync is strictly S2C (key <= 256 chars, JSON <= 32,768 chars, last-write-wins, JsonNull occupies key slot) and updates common ClientDataStore.SHARED on the client main thread. -> 架构约束：Keep ClientData storage and read bindings in common/ free of Minecraft types; drop malformed JSON without throwing across the network thread and clear state on world exit.
   - 来源：common/src/main/java/com/tkisor/nekojs/wrapper/clientdata/ClientDataStore.java · 日期：2026-11-30
-- [GT-21] MixinJS ABI 3 (carrier FORMAT 4) completes pure SpongePowered Mixin coverage across all 7 NeoForge/Fabric nodes: INJECT (HEAD, TAIL, RETURN+ordinal, INVOKE+shift, FIELD+opcode+shift, <init> constructors, @Mixin priority), MODIFY_ARG (HEAD @ModifyVariable / INVOKE @ModifyArg), MODIFY_CONSTANT (@ModifyConstant int/long/float/double/String), and REDIRECT (@Redirect on INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC with automatic original-call fallback when disabled or unchanged). -> 架构约束：Keep REDIRECT restricted to INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC (reject INVOKESPECIAL and <init> calls), reject HEAD on <init> constructors, and validate every INVOKE/FIELD/RETURN-ordinal/CONSTANT hook against target bytecode before carrier generation.
-  - 来源：common/src/main/java/com/tkisor/nekojs/core/mixin/MixinPlan.java · 日期：2026-12-10 · 取代：GT-20
+- [GT-23] MixinJS ABI 3 (carrier FORMAT 4) completes pure SpongePowered Mixin coverage across all 9 NeoForge/Fabric nodes (including 26.4.0 and 26.4.0-fabric): INJECT (HEAD, TAIL, RETURN+ordinal, INVOKE+shift, FIELD+opcode+shift, <init> constructors, @Mixin priority), MODIFY_ARG (HEAD @ModifyVariable / INVOKE @ModifyArg), MODIFY_CONSTANT (@ModifyConstant int/long/float/double/String), and REDIRECT (@Redirect on INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC with automatic original-call fallback when disabled or unchanged). -> 架构约束：Keep REDIRECT restricted to INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC (reject INVOKESPECIAL and <init> calls), reject HEAD on <init> constructors, and validate every INVOKE/FIELD/RETURN-ordinal/CONSTANT hook against target bytecode before carrier generation.
+  - 来源：common/src/main/java/com/tkisor/nekojs/core/mixin/MixinPlan.java · 日期：2026-12-11 · 取代：GT-21
 
 ## 作用域 · registry_content_resources
 
 - [GT-11] CapabilityResolver enforces a single eligible provider per environment (zero -> unavailable, >1 -> failure); portable NbtValue excludes native Minecraft types and long arrays with finite floats/doubles and homogeneous lists. -> 架构约束：Validate environment containment and provider uniqueness before activating capabilities; bound native NBT binary codecs with NbtBinaryLimits.
   - 来源：common/src/main/java/com/tkisor/nekojs/api/capability/CapabilityResolver.java · 日期：2026-11-30
+
+## 作用域 · platform_version_tree
+
+- [GT-13] Closed as NeoForge-only: Fabric API 0.155.2+26.1.2 and 0.159.0+26.2 provide no native fluid registration/FluidType API (only Transfer FluidVariantAttributes and client FluidRenderingRegistry over vanilla FlowingFluid). Per user architectural decision, Fabric will not emulate FluidBuilder. -> 架构约束：Keep FluidBuilder NeoForge-only unless Fabric introduces a native fluid registration API; do not fabricate a custom vanilla FlowingFluid wrapper on Fabric.
+  - 来源：待办项 OI-10 · 日期：2026-12-03
+- [GT-22] Stonecutter 0.9.7 (Gradle 9.8.2 + Fabric Loom 1.19.7) builds 9 nodes (NeoForge 1.21.1/26.1.2/26.2.0/26.3.0/26.4.0 and Fabric 26.1.2-fabric/26.2.0-fabric/26.3.0-fabric/26.4.0-fabric) from one tree, with src/fabric raw and versions/<node> taking override precedence. -> 架构约束：Use IPlatform and ServiceLoader compat facades (McPlatformCompat/McClientCompat/McVersionCompat) or node overrides instead of inline version guards; never load McClientCompat on a dedicated server.
+  - 来源：settings.gradle.kts#L28-L45 · 日期：2026-12-11 · 取代：GT-05
 
 ## 作用域 · script_compilers, module_pipeline
 
@@ -74,6 +74,8 @@
 
 - [GT-18] Consolidated 16 duplicated per-version Fabric tests into src/fabric/test/java (-2,367 LOC) and added NeoForge 26.3.0 (26.3.0.119, ModDevGradle 2.0.150) + Fabric 26.3.0-fabric (Loader 0.20.1, Fabric API 0.169.0+26.3, JEI 31.25.0.136) for a 7-node matrix. Eliminated all org.lwjgl.glfw imports from 26.x shared src/main & src/test via InputConstants + McClientCompat (SDL3 scancodes, KeyEvent#shortcutKey() for layout-independent Ctrl/Cmd+A/C/V/X, SDL3 modifier masks, TextInputManager lifecycle), adapted Blaze3D->RenderPearl, ShaderManager PipelineCache.<init> @ModifyArg, Enderman rename, BlockTransformer tool modification, DataComponents.COOKING_FUEL/COMPOSTABLE, and 26.3 datapack recipe/loot/trade registries. -> 架构约束：Keep 26.x shared src/main and src/test free of org.lwjgl.glfw imports (route modifiers, keyName, shortcutKey, and TextInputManager through McClientCompat + InputConstants); keep shared Fabric tests in src/fabric/test/java rather than per-version copies; do not use @ModifyArg on NEW injection points (target <init> INVOKE instead).
   - 来源：Stage 1 commit 95228d35 + MC 26.3.0 port; 7-node :build + :common:check + guardLint + npm run test:probe-types + test:probe-native-jsx + verify-active-node-sources.py · 日期：2026-12-10
+- [GT-24] Added MC 26.4 nodes (NeoForge 26.4.0.16-beta, Fabric API 0.169.3+26.4, JEI 32.2.0.2) on Gradle 9.8.2 + Fabric Loom 1.19.7, expanding the matrix to 9 nodes: adapted AddressArgument to SerializableArgument, isolated raw unpreprocessed src/fabric via FabricArgumentTypes/FabricClientHooks/FabricEntityRendererRegistration, adopted RenderPassLayouts, ExternalTextureProvider, and Permissions.COMMANDS_*, unified fluids without FluidType on 26.4, and updated VillagerTradeDomainOwner to ReferenceSets. -> 架构约束：Keep raw unpreprocessed src/fabric isolated from 26.4 API changes through FabricArgumentTypes, FabricClientHooks, and FabricEntityRendererRegistration; use SerializableArgument for AddressArgument, RenderPassLayouts/ExternalTextureProvider/Permissions.COMMANDS_* on 26.4, unified fluids without FluidType on 26.4, and ReferenceSets in VillagerTradeDomainOwner.
+  - 来源：9-node :check + :common:check + :guardLint + nekojs-ci-gates.py + probe-types · 日期：2026-12-11
 
 ## 作用域 · fabric_nodes
 
@@ -82,5 +84,9 @@
 
 ## 已被取代（focus / export-task 默认不展示）
 
+- [GT-05] Stonecutter 0.9.7 builds 5 nodes (NeoForge 1.21.1/26.1.2/26.2.0 and Fabric 26.1.2/26.2.0) from one tree, with src/fabric raw and versions/<node> taking override precedence. -> 架构约束：Use IPlatform and ServiceLoader compat facades (McPlatformCompat/McClientCompat/McVersionCompat) or node overrides instead of inline version guards; never load McClientCompat on a dedicated server.
+  - 作用域：platform_version_tree · 由 GT-22 取代
 - [GT-20] MixinJS ABI 2 (carrier FORMAT 3) supports INVOKE injection points (with bytecode-validated target and ordinal), modifyArg at HEAD (@ModifyVariable argsOnly=true) and INVOKE (@ModifyArg), and exact 64-bit long/BigInt ABI across all NeoForge (1.21.1, 26.1.2, 26.2.0, 26.3.0) and Fabric (26.1.2-fabric, 26.2.0-fabric, 26.3.0-fabric) nodes using pure SpongePowered Mixin without MixinExtras. -> 架构约束：Keep carrier generation strictly on standard SpongePowered Mixin annotations (@Inject/@ModifyArg/@ModifyVariable), validate INVOKE targets against method bytecode before emitting carriers, and convert J descriptors via fitsInLong()/asLong() before double fallback.
   - 作用域：sync_persistence_mixin · 由 GT-21 取代
+- [GT-21] MixinJS ABI 3 (carrier FORMAT 4) completes pure SpongePowered Mixin coverage across all 7 NeoForge/Fabric nodes: INJECT (HEAD, TAIL, RETURN+ordinal, INVOKE+shift, FIELD+opcode+shift, <init> constructors, @Mixin priority), MODIFY_ARG (HEAD @ModifyVariable / INVOKE @ModifyArg), MODIFY_CONSTANT (@ModifyConstant int/long/float/double/String), and REDIRECT (@Redirect on INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC with automatic original-call fallback when disabled or unchanged). -> 架构约束：Keep REDIRECT restricted to INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC (reject INVOKESPECIAL and <init> calls), reject HEAD on <init> constructors, and validate every INVOKE/FIELD/RETURN-ordinal/CONSTANT hook against target bytecode before carrier generation.
+  - 作用域：sync_persistence_mixin · 由 GT-23 取代

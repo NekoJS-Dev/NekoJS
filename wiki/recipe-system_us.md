@@ -319,7 +319,7 @@ Rules:
 <a id="wiki-section-13"></a>
 ## Writing a schema for a custom recipe type
 
-A schema describes the fields of a recipe type. Data-pack JSON schemas work on NeoForge and on both Fabric nodes (`26.1.2-fabric` and `26.2.0-fabric`).
+A schema describes the fields of a recipe type. Data-pack JSON schemas work on NeoForge and on all four Fabric nodes (`26.1.2-fabric`–`26.4.0-fabric`).
 
 A schema lets you pass positional arguments, checks required fields, lets `replaceInput` / `replaceOutput` recognize the fields, and gives `/nekojs probe` the information for completion.
 

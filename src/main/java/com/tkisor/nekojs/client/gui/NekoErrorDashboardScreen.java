@@ -24,6 +24,33 @@ public final class NekoErrorDashboardScreen extends AbstractErrorDashboardScreen
     }
     @Override public void updateErrors(List<ErrorSummaryDTO> errors) { super.updateErrors(errors); }
 
+//? if >=26.4 {
+/*    @Override
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        view.paint(new DashboardView.Canvas() {
+            @Override public void fill(DashboardLayout.Rect r, int color) {
+                if (r.width() > 0 && r.height() > 0) graphics.fill(r.x(), r.y(), r.right(), r.bottom(), color);
+            }
+            @Override public void text(String text, int x, int y, int color) {
+                graphics.text(font, Component.literal(text), x, y, color, false);
+            }
+            @Override public void clip(DashboardLayout.Rect r) { graphics.enableScissor(r.x(), r.y(), r.right(), r.bottom()); }
+            @Override public void unclip() { graphics.disableScissor(); }
+        }, mouseX, mouseY);
+        if (searchBox.isVisible()) {
+            var r = view.layout().search(); graphics.enableScissor(r.x(), r.y(), r.right(), r.bottom());
+            try {
+                searchBox.extractRenderState(graphics);
+            } finally {
+                graphics.disableScissor();
+            }
+        }
+        String tooltip = view.tooltip(mouseX, mouseY);
+        if (!tooltip.isEmpty()) graphics.setTooltipForNextFrame(font, Component.literal(DashboardText.display(tooltip)), mouseX, mouseY);
+    }
+*///?} else {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         view.paint(new DashboardView.Canvas() {
@@ -47,6 +74,7 @@ public final class NekoErrorDashboardScreen extends AbstractErrorDashboardScreen
         String tooltip = view.tooltip(mouseX, mouseY);
         if (!tooltip.isEmpty()) graphics.setTooltipForNextFrame(font, Component.literal(DashboardText.display(tooltip)), mouseX, mouseY);
     }
+//?}
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {

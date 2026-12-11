@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * End-to-end fixture for the item half of the modification flow. All five nodes share this
+ * End-to-end fixture for the item half of the modification flow. All nine nodes share this
  * code, and the test runs only where a vanilla registry is available. A real script collects
  * declarations through the {@code ItemEvents.modification} event surface, and the platform
  * {@link ModificationDomainOwner} Adapter applies them to the real {@code Item} at commit, so

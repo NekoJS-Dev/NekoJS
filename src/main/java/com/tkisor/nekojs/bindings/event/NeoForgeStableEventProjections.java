@@ -260,11 +260,19 @@ public final class NeoForgeStableEventProjections {
 
     public static StableCommandExecuteEvent commandExecute(CommandEvent event) {
         var parse = event.getParseResults();
+//? if >=26.4 {
+/*        String input = parse == null ? "" : parse.commandString();
+        var source = CommandEventThread.currentSource();
+        String sourceName = source == null ? "" : source.getTextName();
+        return new StableCommandExecuteEvent(input, sourceName,
+                StableEntities.wrap(source == null ? null : source.getEntity()));
+*///?} else {
         String input = parse == null ? "" : parse.getReader().getString();
         var source = parse == null ? null : parse.getContext().getSource();
         String sourceName = source == null ? "" : source.getTextName();
         return new StableCommandExecuteEvent(input, sourceName,
                 StableEntities.wrap(source == null ? null : source.getEntity()));
+//?}
     }
 
     public static StableBlockEvent blockBroken(BlockBrokenEventJS event) {

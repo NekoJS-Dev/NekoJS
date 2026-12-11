@@ -46,9 +46,9 @@ class RuntimeCommandLifecycleSourceTraceTest {
         String legacyNeoForge = read(commandFiles.get(1));
         String fabric = read(commandFiles.get(2));
         String support = read(supportFile);
-        assertTrue(modernNeoForge.contains("Commands.LEVEL_GAMEMASTERS.check(source.permissions())"));
+        assertTrue(modernNeoForge.contains("source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)"));
         assertTrue(legacyNeoForge.contains("source.hasPermission(2)"));
-        assertTrue(fabric.contains("Commands.LEVEL_GAMEMASTERS.check(source.permissions())"));
+        assertTrue(fabric.contains("source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)"));
         for (Path path : commandFiles) {
             String source = read(path);
             assertTrue(source.contains("NekoJSCommandSupport.register("),

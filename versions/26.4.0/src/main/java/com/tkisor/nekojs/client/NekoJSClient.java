@@ -1,0 +1,161 @@
+package com.tkisor.nekojs.client;
+
+import com.tkisor.nekojs.NekoJS;
+import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.bindings.event.client.ClientEvents;
+import com.tkisor.nekojs.client.gui.ErrorDashboardScreens;
+import com.tkisor.nekojs.client.posteffect.PostEffectDomainOwner;
+import com.tkisor.nekojs.client.renderer.NekoEntityRenderers;
+import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
+import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
+import com.tkisor.nekojs.core.plugin.PluginGenerationHooks;
+import com.tkisor.nekojs.core.stage.ClientStageMirror;
+import com.tkisor.nekojs.core.stage.gate.StageWireProtocol;
+import com.tkisor.nekojs.platform.compat.McClientCompat;
+import com.tkisor.nekojs.resource.NekoJSPackLoader;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
+import com.tkisor.nekojs.wrapper.DataGeneratorJS;
+import com.tkisor.nekojs.wrapper.LangGeneratorJS;
+import com.tkisor.nekojs.wrapper.clientdata.ClientDataStore;
+import com.tkisor.nekojs.wrapper.pdata.PDataSyncService;
+import com.tkisor.nekojs.wrapper.registry.gen.EntityTypeBuilder;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.core.registries.ClientRegistries;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.event.lifecycle.FMLConstructModEvent;
+import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.registries.RegisterEvent;
+
+import java.nio.file.Path;
+
+/// Client-side mod setup for NeoForge 26.4 registering renderers via [ClientRegistries],
+/// resource reload listeners, and client event handlers.
+public class NekoJSClient {
+
+    /// Registers client mod-bus listeners, reload hooks, and rendering integrations on the given event bus.
+    public static void register(IEventBus modEventBus, NekoRuntimeRoot root) {
+        ErrorDashboardScreens.install(
+                () -> root.openBuiltinUiSession(McClientCompat.get()::scheduleClientTask),
+                McClientCompat.get());
+        NeoForge.EVENT_BUS.addListener((RegisterClientCommandsEvent event) ->
+                event.getDispatcher().register(Commands.literal("nekojs")
+                        .then(Commands.literal("browse").executes(context -> BrowseCommand.open()))));
+        modEventBus.addListener((FMLConstructModEvent event) -> onClientSetup(event, root));
+        modEventBus.addListener((AddClientReloadListenersEvent event) -> onClientResourceReload(event, root));
+        modEventBus.addListener(NekoJSClient::onRegisterEntityRenderers);
+        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> onClientTickPost(event, root));
+        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingIn event) -> onClientLoggingIn(event, root));
+        NeoForge.EVENT_BUS.addListener(NekoJSClient::onLevelUnload);
+        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
+            ClientStageMirror.SHARED.clear();
+            StageWireProtocol.clearCachedSummary(ClientStageMirror.SHARED);
+        });
+        ClientEvents.bindModBus(modEventBus);
+    }
+
+    /// Some events need a very early point in time, such as RegisterKeyMappingsEvent.
+    static void onClientSetup(FMLConstructModEvent event, NekoRuntimeRoot root) {
+        event.enqueueWork(() -> {
+            NekoJS.LOGGER.debug("Client environment ready, loading CLIENT scripts...");
+            root.load(ScriptType.CLIENT);
+            ScriptTypeEnv.logger(ScriptType.CLIENT).debug("Early script injection...");
+            PostEffectDomainOwner postEffects = postEffectDomain(root);
+            if (postEffects != null) {
+                postEffects.applyInitialPlan();
+            }
+        });
+    }
+
+    private static PostEffectDomainOwner postEffectDomain(NekoRuntimeRoot root) {
+        var collector = root == null ? null : root.domainCollector(PostEffectDomainOwner.DOMAIN);
+        return collector instanceof PostEffectDomainOwner owner ? owner : null;
+    }
+
+    private static void onRegisterEntityRenderers(RegisterEvent event) {
+        event.register(ClientRegistries.ENTITY_RENDERER, helper ->
+                EntityTypeBuilder.registeredEntityTypes().forEach(type -> {
+                    Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
+                    helper.register(id, NekoEntityRenderers.provider(EntityTypeBuilder.renderConfiguration(type)));
+                }));
+    }
+
+    private static void onClientLoggingIn(ClientPlayerNetworkEvent.LoggingIn event, NekoRuntimeRoot root) {
+        var player = event.getPlayer();
+        if (player != null) {
+            ClientStageMirror.SHARED.setLocalPlayer(player.getStringUUID(), player.getScoreboardName());
+        }
+        if (!event.getConnection().isMemoryConnection() || ScriptPackRegistry.get().worldPacks().isEmpty()) {
+            return;
+        }
+        try {
+            root.reload(ScriptType.CLIENT);
+        } catch (Exception failure) {
+            NekoJS.LOGGER.error("[NEKO-1017] CLIENT reload after local world pack activation failed", failure);
+            root.errorTracker().recordCallbackError(ScriptType.CLIENT, "world_pack_login", failure);
+        }
+    }
+
+    private static void onClientTickPost(ClientTickEvent.Post event, NekoRuntimeRoot root) {
+        var player = Minecraft.getInstance().player;
+        if (player != null) {
+            ClientStageMirror.SHARED.setLocalPlayer(player.getStringUUID(), player.getScoreboardName());
+        }
+        ClientStageMirror.SHARED.tickClient();
+        root.flushReadyNodeTimers(ScriptType.CLIENT);
+    }
+
+    private static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel().isClientSide()) {
+            PDataSyncService.clearClientMirrors();
+            ClientDataStore.SHARED.clear();
+        }
+    }
+
+    private static void onClientResourceReload(AddClientReloadListenersEvent event, NekoRuntimeRoot root) {
+        Identifier listenerId = Identifier.fromNamespaceAndPath(NekoJS.MODID, "client_scripts_reload");
+
+        event.addListener(listenerId, (ResourceManagerReloadListener) resourceManager -> {
+            NekoJS.LOGGER.debug("Detected client resource reload (F3 + T), reloading CLIENT scripts...");
+            try {
+                root.reload(ScriptType.CLIENT);
+            } catch (Exception e) {
+                NekoJS.LOGGER.error("CLIENT script reload (F3+T) failed", e);
+                root.errorTracker().recordCallbackError(ScriptType.CLIENT, "client_reload", e);
+            }
+            postClientGeneration(root);
+        });
+    }
+
+    private static void postClientGeneration(NekoRuntimeRoot root) {
+        try {
+            Path assets = NekoJSPaths.get().assets();
+            DataGeneratorJS generator = new DataGeneratorJS(assets, "after_mods");
+            NekoJSPackLoader.prepareItemAssets(PackType.CLIENT_RESOURCES);
+            PluginGenerationHooks.fireGenerateAssets(generator);
+            ClientEvents.GENERATE_ASSETS.post(generator, "after_mods");
+            BlockModelGenerator.generateDefaultModels(generator);
+            BlockModelGenerator.generateSpawnEggModels(generator);
+            var langs = PluginGenerationHooks.resolveGeneratedLangs(ClientEvents.LANG.registeredKeys());
+            for (String lang : langs) {
+                LangGeneratorJS langGenerator = new LangGeneratorJS(lang);
+                PluginGenerationHooks.fireGenerateLang(langGenerator);
+                ClientEvents.LANG.post(langGenerator, lang);
+                langGenerator.writeTo(assets, lang);
+            }
+        } catch (Exception e) {
+            NekoJS.LOGGER.error("Client asset generation failed", e);
+            root.errorTracker().recordCallbackError(ScriptType.CLIENT, "generate_assets", e);
+        }
+    }
+}

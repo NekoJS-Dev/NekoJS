@@ -6,7 +6,7 @@ package com.tkisor.nekojs.listener;
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.event.ScriptErrorReporter;
 import com.tkisor.nekojs.core.error.NekoErrorUIHelper;
-import net.minecraft.commands.Commands;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -23,7 +23,7 @@ public class PlayerEventListener {
             // root-owned ErrorTracker that the shared assembly function installs; the code does not touch the
             // static root directly.
             int errorCount = ScriptErrorReporter.errorCount();
-            if (Commands.LEVEL_GAMEMASTERS.check(player.permissions()) && errorCount > 0) {
+            if (player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER) && errorCount > 0) {
 
                 player.sendSystemMessage(NekoErrorUIHelper.getErrorComponent(errorCount), false);
             }

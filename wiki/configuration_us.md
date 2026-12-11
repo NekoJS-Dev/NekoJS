@@ -80,6 +80,7 @@ When editing TOML:
 After changing `jsxAutomaticRuntime`, run `/nekojs probe` once so the editor's `jsconfig.json` matches.
 
 <a id="language-pipelines"></a>
+<a id="wiki-section-5"></a>
 ## Language pipelines
 
 Use an optional table per extension in `engine.toml`. Quote dotted keys; `.js`, `.mjs` and `.cjs` are separate. This example uses only built-ins:
@@ -102,7 +103,7 @@ probe = { language = "typescript", backend = "builtin" }
 
 The frontend and backend must share an authoring capability. Multiple extensions may select the same pair, but they cannot select different backends for the same target language. Output directories for engine-selected backends cannot overlap. See [Probe commands](probe-type-generation_us#wiki-section-3) for selection order and when a restart is required.
 
-<a id="wiki-section-5"></a>
+<a id="wiki-section-6"></a>
 ## Safety advice
 
 - Only run scripts and script packs you trust.
@@ -112,7 +113,7 @@ The frontend and backend must share an authoring capability. Multiple extensions
 - Scripts cannot modify files in `nekojs/config/`.
 - The AI service access token is stored in `nekojs/config/ai.token`. Do not commit it to a repository or ship it in a modpack.
 
-<a id="wiki-section-6"></a>
+<a id="wiki-section-7"></a>
 ## Old configuration
 
 **Old file location.** Early versions kept the engine settings in `config/nekojs-engine.toml`. NekoJS reads that file only when `nekojs/config/engine.toml` does not exist, and logs a reminder to migrate. The old file is read-only and is never moved or changed. Copy its contents to `nekojs/config/engine.toml` yourself, then delete the old file.

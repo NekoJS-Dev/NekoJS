@@ -31,7 +31,12 @@ class NekoJSCommandsEditorRemovalTest {
         // The root is only captured by the command executor lambda and is not dereferenced while the tree
         // is built. This test asserts the command tree shape only, so it passes null instead of
         // pulling in a full assembly fixture.
-        NekoJSCommands.register(new RegisterCommandsEvent(dispatcher, Commands.CommandSelection.ALL, CommandBuildContext.simple(RegistryAccess.EMPTY, FeatureFlagSet.of())), null);
+//? if >=26.4 {
+/*        CommandBuildContext buildContext = CommandBuildContext.simple(FeatureFlagSet.of());
+*///?} else {
+        CommandBuildContext buildContext = CommandBuildContext.simple(RegistryAccess.EMPTY, FeatureFlagSet.of());
+//?}
+        NekoJSCommands.register(new RegisterCommandsEvent(dispatcher, Commands.CommandSelection.ALL, buildContext), null);
 
         CommandNode<CommandSourceStack> root = dispatcher.getRoot().getChild("nekojs");
         assertNotNull(root, "/nekojs root command must remain registered");

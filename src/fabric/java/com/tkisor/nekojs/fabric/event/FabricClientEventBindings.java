@@ -238,7 +238,7 @@ public final class FabricClientEventBindings {
     private static void installScreenPainter(Event<ScreenEvents.AfterExtract> extracts) {
         synchronized (SCREEN_HOOKS) {
             if (SCREEN_HOOKS.add(extracts)) {
-                extracts.register(FabricClientEventBindings::dispatchScreen);
+                FabricClientHooks.registerScreenExtract(extracts, FabricClientEventBindings::dispatchScreen);
             }
         }
     }
@@ -276,8 +276,7 @@ public final class FabricClientEventBindings {
             }
         });
         // Fabric's HUD layer API is the native 26.x equivalent of HUD rendering.
-        HudElementRegistry.attachElementAfter(
-                VanillaHudElements.BOSS_BAR, HUD_ELEMENT_ID, FabricClientEventBindings::dispatchHud);
+        FabricClientHooks.attachHudAfterBossBar(HUD_ELEMENT_ID, FabricClientEventBindings::dispatchHud);
         // Flush CLIENT-side node timers on the client tick.
         ClientTickEvents.END_CLIENT_TICK.register(client ->
                 NekoJSFabricMod.flushClientNodeTimers());
@@ -307,7 +306,7 @@ public final class FabricClientEventBindings {
         if (!COMMAND_REGISTRY.hasStableModuleListeners(ScriptType.CLIENT)) {
             return;
         }
-        var context = CommandBuildContext.simple(listener.registryAccess(), listener.enabledFeatures());
+        var context = FabricClientHooks.commandBuildContext(listener);
         COMMAND_REGISTRY.postStableModuleNotification(new ClientCommandTreeEvent(dispatcher, context), ScriptType.CLIENT);
     }
 
@@ -412,9 +411,9 @@ public final class FabricClientEventBindings {
                 attack, useItem, pickBlock, hand, Minecraft.getInstance().player));
     }
 
-    private static void dispatchHud(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
+    private static void dispatchHud(GuiGraphicsExtractor graphics, float partialTick) {
         if (HUD.hasListeners()) {
-            HUD.post(new PainterJS(graphics, deltaTracker.getGameTimeDeltaPartialTick(false)));
+            HUD.post(new PainterJS(graphics, partialTick));
         }
     }
 

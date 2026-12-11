@@ -47,8 +47,8 @@ If you've used KubeJS or CraftTweaker, here's what you might be looking for:
 | Loader | Minecraft | Java | Status |
 |---|---|---|---|
 | NeoForge | 1.21.1 | 21 | Supported |
-| NeoForge | 26.1.2, 26.2.0, 26.3.0 | 25 | Supported, most complete |
-| Fabric | 26.1.2, 26.2, 26.3 | 25 | Supported, some features not yet ported |
+| NeoForge | 26.1.2, 26.2.0, 26.3.0, 26.4.0 | 25 | Supported, most complete |
+| Fabric | 26.1.2, 26.2, 26.3, 26.4 | 25 | Supported, some features not yet ported |
 
 Every version requires the [Graal](https://www.curseforge.com/minecraft/mc-mods/graal) library mod: **GraalMC 25.5.0 or later for both Fabric and NeoForge**; use the [loader-specific downloads](wiki/quick-start_us.md#wiki-section-2). For per-platform differences, see [Platform Compatibility](wiki/platform-compatibility_us.md).
 

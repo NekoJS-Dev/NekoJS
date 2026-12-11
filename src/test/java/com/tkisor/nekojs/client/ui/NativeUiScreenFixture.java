@@ -10,6 +10,7 @@ import graal.graalvm.polyglot.Context;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.FormattedText;
@@ -314,10 +315,32 @@ final class NativeUiScreenFixture implements AutoCloseable {
         return paint(mouseX, mouseY, false);
     }
 
+    static KeyEvent keyEvent(int key, int scancode, int modifiers) {
+//? if >=26.4 {
+/*        return new KeyEvent(key, scancode, modifiers, false);
+*///?} else {
+        return new KeyEvent(key, scancode, modifiers);
+//?}
+    }
+
+    static void extractScreen(JsxScreen screen, GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+//? if >=26.4 {
+/*        try {
+            setField(graphics, "mouseX", mouseX);
+            setField(graphics, "mouseY", mouseY);
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to initialize GuiGraphicsExtractor mouse coordinates", e);
+        }
+        screen.extractRenderState(graphics);
+*///?} else {
+        screen.extractRenderState(graphics, mouseX, mouseY, 0);
+//?}
+    }
+
     private RecordingGraphics paint(int mouseX, int mouseY, boolean region) throws Exception {
         RecordingGraphics graphics = recordingGraphics();
         if (region) adapter.render(graphics, mouseX, mouseY);
-        else screen.extractRenderState(graphics, mouseX, mouseY, 0);
+        else extractScreen(screen, graphics, mouseX, mouseY);
         return graphics;
     }
 
@@ -381,7 +404,11 @@ final class NativeUiScreenFixture implements AutoCloseable {
         public int width(FormattedText text) {
             measurementCalls++;
             int[] width = new int[1];
+//? if >=26.4 {
+/*            text.visitUnbounded((style, segment) -> {
+*///?} else {
             text.visit((style, segment) -> {
+//?}
                 measuredCharacters += segment.length();
                 boolean custom = style.getFont() instanceof FontDescription.Resource resource
                         && (resource.id().equals(Identifier.parse("demo:wide"))

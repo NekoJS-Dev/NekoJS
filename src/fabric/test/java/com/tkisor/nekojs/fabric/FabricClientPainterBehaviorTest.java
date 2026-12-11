@@ -3,7 +3,6 @@ package com.tkisor.nekojs.fabric;
 import com.tkisor.nekojs.fabric.event.FabricClientEventBindings;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.event.Event;
-import net.fabricmc.fabric.api.event.EventFactory;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import org.junit.jupiter.api.Test;
@@ -33,10 +32,10 @@ class FabricClientPainterBehaviorTest {
         });
         try {
             RecordingGraphics graphics = allocate(RecordingGraphics.class);
-            Event<ScreenEvents.AfterExtract> first = extractionEvent();
+            Event<ScreenEvents.AfterExtract> first = FabricScreenExtractTestHelper.extractionEvent();
             install.invoke(null, first);
             install.invoke(null, first);
-            first.invoker().afterExtract(null, graphics, 3, 7, 0.5F);
+            FabricScreenExtractTestHelper.fireAfterExtract(first, null, graphics, 3, 7, 0.5F);
             assertEquals(1, frames.get(), "first screen initialization must register one callback");
             assertEquals(0xFF55AA33, graphics.color);
             assertEquals(3, graphics.left);
@@ -46,10 +45,10 @@ class FabricClientPainterBehaviorTest {
             assertEquals(8, graphics.outlineWidth);
             assertEquals(4, graphics.outlineHeight);
 
-            Event<ScreenEvents.AfterExtract> resized = extractionEvent();
+            Event<ScreenEvents.AfterExtract> resized = FabricScreenExtractTestHelper.extractionEvent();
             install.invoke(null, resized);
             install.invoke(null, resized);
-            resized.invoker().afterExtract(null, graphics, 10, 12, 0.25F);
+            FabricScreenExtractTestHelper.fireAfterExtract(resized, null, graphics, 10, 12, 0.25F);
             assertEquals(2, frames.get(), "replacement native event must be reattached once");
             assertEquals(10, graphics.left);
             assertEquals(12, graphics.top);
@@ -71,9 +70,9 @@ class FabricClientPainterBehaviorTest {
                 event.getPainter().textureFull("minecraft:textures/block/stone.png", 10, 20, 8, 4));
         try {
             RecordingGraphics graphics = allocate(RecordingGraphics.class);
-            Event<ScreenEvents.AfterExtract> frame = extractionEvent();
+            Event<ScreenEvents.AfterExtract> frame = FabricScreenExtractTestHelper.extractionEvent();
             install.invoke(null, frame);
-            frame.invoker().afterExtract(null, graphics, 0, 0, 0.5F);
+            FabricScreenExtractTestHelper.fireAfterExtract(frame, null, graphics, 0, 0, 0.5F);
             assertEquals(10, graphics.left);
             assertEquals(20, graphics.top);
             assertEquals(18, graphics.right);
@@ -88,15 +87,6 @@ class FabricClientPainterBehaviorTest {
         }
     }
 
-    private static Event<ScreenEvents.AfterExtract> extractionEvent() {
-        return EventFactory.createArrayBacked(ScreenEvents.AfterExtract.class,
-                callbacks -> (screen, graphics, mouseX, mouseY, partialTick) -> {
-                    for (ScreenEvents.AfterExtract callback : callbacks) {
-                        callback.afterExtract(screen, graphics, mouseX, mouseY, partialTick);
-                    }
-                });
-    }
-
     private static final class RecordingGraphics extends GuiGraphicsExtractor {
         int color;
         int left;
@@ -109,6 +99,10 @@ class FabricClientPainterBehaviorTest {
         float u1;
         float v0;
         float v1;
+
+        public float partialTicks() {
+            return 0.5F;
+        }
 
         @Override
         public void blit(Identifier texture, int left, int top, int right, int bottom,

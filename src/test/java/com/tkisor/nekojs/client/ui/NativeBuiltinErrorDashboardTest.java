@@ -123,7 +123,7 @@ class NativeBuiltinErrorDashboardTest {
             });
             host.dispatchAt(button.x + 2, button.y + 2, "click", InputConstants.MOUSE_BUTTON_LEFT, 0);
             assertNotNull(find(host.roots(), "dashboard-dialog"));
-            screen.keyPressed(new KeyEvent(InputConstants.KEY_ESCAPE, 0, 0));
+            screen.keyPressed(NativeUiScreenFixture.keyEvent(InputConstants.KEY_ESCAPE, 0, 0));
             assertNull(find(host.roots(), "dashboard-dialog"));
             assertSame(screen, fixture.dashboardScreens.currentScreen());
             screen.onClose();
@@ -142,7 +142,7 @@ class NativeBuiltinErrorDashboardTest {
             assertNotNull(find(emptyHost.roots(), "dashboard-empty"));
             assertNotNull(find(emptyHost.roots(), "dashboard-search"));
             assertNull(find(emptyHost.roots(), "dashboard-copy-full"));
-            emptyScreen.keyPressed(new KeyEvent(InputConstants.KEY_ESCAPE, 0, 0));
+            emptyScreen.keyPressed(NativeUiScreenFixture.keyEvent(InputConstants.KEY_ESCAPE, 0, 0));
             fixture.flushClientTasks();
             assertNull(fixture.dashboardScreens.currentScreen());
             assertTrue(session.get().isClosed());

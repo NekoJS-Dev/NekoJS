@@ -255,6 +255,7 @@ GREETING.post(new GreetingView("Hello"));
 
 A versioned target can likewise use `api.versioned().view(GreetingView.class, converter)`. Posting still uses the original source bus and its source payload type.
 
+<a id="wiki-section-12"></a>
 ### Event API migration
 
 | Previous form | Current form |
@@ -274,7 +275,7 @@ A versioned target can likewise use `api.versioned().view(GreetingView.class, co
 
 The custom engine event virtual-module namespace has exactly two categories, `stable` and `versioned`, with an optional owner suffix; the table shows both official and plugin forms. The old event routes have no aliases. Java Event Groups have no automatic globals or Binding aggregate aliases. Ordinary Binding globals and module routes are unchanged by this event-route redesign, and script-created dynamic groups remain global. The `ScriptEvents` registrar below is imported from `nekojs:event/versioned`; its declaration/post behavior is unchanged. Native handlers must not switch blindly to stable: a portable view may omit native members and controls.
 
-<a id="wiki-section-12"></a>
+<a id="wiki-section-13"></a>
 ## ScriptEvents: defining events in scripts
 
 Script authors can declare their own event groups without Java. Declare them in a startup script, then listen to and fire them from server or client scripts:
@@ -320,7 +321,7 @@ These cases fail with an error:
 
 If a plugin already registers an event group called `MyEvents`, scripts can't use that group name.
 
-<a id="wiki-section-13"></a>
+<a id="wiki-section-14"></a>
 ### Migrating from the old form
 
 The old `register` accepted a NeoForge event class as a third argument to attach a native event directly. That can't work on Fabric, so it was removed:
@@ -331,14 +332,14 @@ The old `register` accepted a NeoForge event class as a third argument to attach
 | `event.register({ group, name, event, priority, receiveCancelled })` | `NativeEvents.onEvent(priority, receiveCancelled, eventClass, handler)` (NeoForge only) |
 | A named event group that works on every loader | `event.register('G', 'n')`, then call `G.n.post(payload)` yourself at the right moment |
 
-<a id="wiki-section-14"></a>
+<a id="wiki-section-15"></a>
 ## Design tips
 
 - **Keep event objects simple.** Plain classes and records give the cleanest script members. Adjust members with `@Remap` and `@HideFromJS`, and add probe docs with `@Doc`; see [Annotations](annotations_us).
 - **Check for listeners when the payload is expensive.** On hot paths, call `EventBusJS.hasListeners()` first and skip building the event object when no script is listening.
 - **Listener exceptions don't reach your code.** `post` catches and logs exceptions thrown by listeners, then returns `false`.
 
-<a id="wiki-section-15"></a>
+<a id="wiki-section-16"></a>
 ## Next steps
 
 - [Plugin development](plugin-development_us): `registerEvents` and the other plugin hooks.

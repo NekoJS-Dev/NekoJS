@@ -7,7 +7,7 @@
 
 在 NekoJS 里，你可以直接用 JSX 写游戏内的交互界面：按钮、输入框、滑块、页签、弹窗，甚至多窗口桌面。你只需要声明界面长什么样、状态怎么变，排版、渲染、焦点切换和键鼠事件都由 NekoJS 自动处理。
 
-> **平台要求**：仅在 **NeoForge 26.1.2 / 26.2.0** 的客户端可用。脚本放在 `client_scripts/` 下，通过全局对象 `ClientUI` 创建界面。Fabric、NeoForge 1.21.1 及专用服务端没有 `ClientUI`（详见 [平台与兼容性](platform-compatibility_cn)）。
+> **平台要求**：仅在 **NeoForge 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0** 的客户端可用。脚本放在 `client_scripts/` 下，通过全局对象 `ClientUI` 创建界面。Fabric、NeoForge 1.21.1 及专用服务端没有 `ClientUI`（详见 [平台与兼容性](platform-compatibility_cn)）。
 
 <a id="wiki-section-2"></a>
 ## 1. 准备工作

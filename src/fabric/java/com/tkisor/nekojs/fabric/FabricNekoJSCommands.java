@@ -8,7 +8,11 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
+//? if >=26.4 {
+/*import net.minecraft.commands.Commands;
+import net.minecraft.server.permissions.PermissionCheck;
+*///?}
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
 
@@ -29,7 +33,11 @@ public final class FabricNekoJSCommands {
     private static void register(CommandDispatcher<CommandSourceStack> dispatcher, Supplier<NekoRuntimeRoot> rootProvider) {
         NekoJSCommandSupport.register(
                 dispatcher,
-                source -> Commands.LEVEL_GAMEMASTERS.check(source.permissions()),
+//? if >=26.4 {
+/*                Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)),
+*///?} else {
+                source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER),
+//?}
                 rootProvider,
                 task -> FabricClientReloadExecutor.execute(task),
                 FabricNekoJSCommands::containedFluid,

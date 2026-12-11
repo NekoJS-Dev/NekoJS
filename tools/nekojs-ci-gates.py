@@ -103,12 +103,12 @@ SUBSET_SPEC = {
     "neoforge-nbt": {
         "purpose": "NeoForge-only portable binary NBT smoke (Fabric conventions do not register nbtSmokeTest)",
         "owner": "neoforge-nbt/CI-build owner",
-        "expect": ["1.21.1", "26.1.2", "26.2.0", "26.3.0"],
+        "expect": ["1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.4.0"],
         "expectPlatform": "neoforge",
-        "skip": ["26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric"],
+        "skip": ["26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric", "26.4.0-fabric"],
         "commands": [":${{ matrix.node }}:nbtSmokeTest"],
         "steps": ["Build version nodes"],
-        "workflow": ["node: 1.21.1", "node: 26.1.2", "node: 26.2.0", "node: 26.3.0"],
+        "workflow": ["node: 1.21.1", "node: 26.1.2", "node: 26.2.0", "node: 26.3.0", "node: 26.4.0"],
         "intentionalSkip": [
             "Fabric nodes are excluded from this subset: Fabric conventions do not register nbtSmokeTest "
             "(NBT codecs are provided by NeoForge platform adapters; Fabric uses IPlatform default unsupported semantics)"],
@@ -116,13 +116,13 @@ SUBSET_SPEC = {
     "fabric-artifact-smoke": {
         "purpose": "Fabric artifact entrypoint/NeoForge leak verification + development runtime smoke",
         "owner": "fabric-artifact/CI-build owner",
-        "expect": ["26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric"],
+        "expect": ["26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric", "26.4.0-fabric"],
         "expectPlatform": "fabric",
-        "skip": ["1.21.1", "26.1.2", "26.2.0", "26.3.0"],
+        "skip": ["1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.4.0"],
         "commands": [":${{ matrix.node }}:jar"],
         "steps": ["Build Fabric smoke artifact", "Verify packaged Fabric artifact",
                   "Run Fabric development runtime smoke"],
-        "workflow": ["- 26.1.2-fabric", "- 26.2.0-fabric", "- 26.3.0-fabric",
+        "workflow": ["- 26.1.2-fabric", "- 26.2.0-fabric", "- 26.3.0-fabric", "- 26.4.0-fabric",
                      'find "versions/$node/build/libs"'],
         "intentionalSkip": [
             "Each Fabric matrix job builds its own jar without publishing an intermediate "
@@ -135,25 +135,27 @@ SUBSET_SPEC = {
         "purpose": "All-node build (compileJava -> test -> check, including isolation gates / "
                    "verifyDevModSourceSets / artifact verification)",
         "owner": "build-convention/CI-build owner",
-        "expect": ["1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric"],
+        "expect": ["1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.4.0",
+                   "26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric", "26.4.0-fabric"],
         "expectPlatform": None,
         "skip": [],
         "commands": [":${{ matrix.node }}:build"],
         "steps": ["Build version nodes"],
-        "workflow": ["node: 1.21.1", "node: 26.1.2", "node: 26.2.0", "node: 26.3.0",
-                     "node: 26.1.2-fabric", "node: 26.2.0-fabric", "node: 26.3.0-fabric"],
+        "workflow": ["node: 1.21.1", "node: 26.1.2", "node: 26.2.0", "node: 26.3.0", "node: 26.4.0",
+                     "node: 26.1.2-fabric", "node: 26.2.0-fabric", "node: 26.3.0-fabric", "node: 26.4.0-fabric"],
         "intentionalSkip": [],
     },
     "release-publish": {
         "purpose": "Release channel publishes NeoForge node artifacts; Fabric jars remain CI-only artifacts",
         "owner": "release/CI-publish owner",
-        "expect": ["1.21.1", "26.1.2", "26.2.0", "26.3.0"],
+        "expect": ["1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.4.0"],
         "expectPlatform": "neoforge",
-        "skip": ["26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric"],
+        "skip": ["26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric", "26.4.0-fabric"],
         "commands": [],
         "steps": ["Create GitHub release", "Publish to CurseForge"],
         "workflow": ["artifacts/nekojs-neoforge-26.1.2-", "artifacts/nekojs-neoforge-26.2.0-",
-                     "artifacts/nekojs-neoforge-26.3.0-", "artifacts/nekojs-neoforge-1.21.1-"],
+                     "artifacts/nekojs-neoforge-26.3.0-", "artifacts/nekojs-neoforge-26.4.0-",
+                     "artifacts/nekojs-neoforge-1.21.1-"],
         "intentionalSkip": [
             "Fabric artifacts do not enter public releases: CurseForge Fabric publish blocks remain "
             "commented out by plan; Prepare artifacts skips nekojs-fabric-* on release builds"],

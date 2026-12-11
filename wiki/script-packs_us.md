@@ -195,7 +195,7 @@ The archive holds the manifest, signature, the four script folders and `assets/`
 
 The output goes to `nekojs/exports/`. The JAR is an ordinary content mod that depends on NekoJS: drop it in `mods/` and its pack shows up as `MOD:id`.
 
-- Supported targets: NeoForge `1.21.1`, `26.1.2`, `26.2`; Fabric `26.1.2`, `26.2`.
+- Supported targets: NeoForge `1.21.1`, `26.1.2`, `26.2`, `26.3`, `26.4`; Fabric `26.1.2`, `26.2`, `26.3`, `26.4`.
 - The mod ID is the pack ID, with stricter rules: 2–48 characters, only lowercase letters, digits and underscores, starting with a letter.
 - Players still need NekoJS installed.
 - Packs inside a mod JAR are not sent to players by multiplayer sync. If the client needs it too, players must install the JAR themselves.

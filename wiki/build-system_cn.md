@@ -28,15 +28,17 @@
 <a id="wiki-section-3"></a>
 ## 节点
 
-NekoJS 用 [Stonecutter](https://stonecutter.kikugie.dev/) 在一个仓库里构建多个版本。每个 Minecraft 版本加加载器的组合叫一个**节点**。`settings.gradle.kts` 里定义了五个：
+NekoJS 用 [Stonecutter](https://stonecutter.kikugie.dev/) 在一个仓库里构建多个版本。每个 Minecraft 版本加加载器的组合叫一个**节点**。`settings.gradle.kts` 里定义了九个：
 
 ```kotlin
 stonecutter {
     kotlinController = true
     create(rootProject) {
-        versions("1.21.1", "26.1.2", "26.2.0")                                // NeoForge
+        versions("1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.4.0")           // NeoForge
         version("26.1.2-fabric", "26.1.2").buildscript = "fabric.gradle.kts"  // Fabric
         version("26.2.0-fabric", "26.2.0").buildscript = "fabric.gradle.kts"
+        version("26.3.0-fabric", "26.3.0").buildscript = "fabric.gradle.kts"
+        version("26.4.0-fabric", "26.4.0").buildscript = "fabric.gradle.kts"
     }
 }
 ```
@@ -46,12 +48,16 @@ stonecutter {
 | `1.21.1` | NeoForge 21.1 | 21 |
 | `26.1.2` | NeoForge 26.1.2 | 25 |
 | `26.2.0` | NeoForge 26.2.0 | 25 |
+| `26.3.0` | NeoForge 26.3.0 | 25 |
+| `26.4.0` | NeoForge 26.4.0 | 25 |
 | `26.1.2-fabric` | Fabric | 25 |
 | `26.2.0-fabric` | Fabric | 25 |
+| `26.3.0-fabric` | Fabric | 25 |
+| `26.4.0-fabric` | Fabric | 25 |
 
 Gradle 任务路径用的是节点 ID，比如 `:26.2.0-fabric:build`。节点 ID 不一定等于 Minecraft 版本：`26.2.0-fabric` 依赖的是 `deps.minecraft=26.2`。
 
-除了这五个节点，还有两个普通子项目 `common`、`common-api-processor`（不分版本），以及独立发布的 `:addons:nekujs`。
+除了这九个节点，还有两个普通子项目 `common`、`common-api-processor`（不分版本），以及独立发布的 `:addons:nekujs`。
 
 <a id="wiki-section-4"></a>
 ### active 节点
@@ -197,9 +203,9 @@ NekoJS 模组 jar 不内嵌 ICU4J。两个加载器均要求 GraalMC 25.5.0 或�
 
 1. `:common:check`、`:common-api-processor:test`
 2. `guardLint`
-3. 三个 NeoForge 节点的 `nbtSmokeTest`
+3. 五个 NeoForge 节点的 `nbtSmokeTest`
 4. `npm run test:probe-types`（对生成的声明文件做 TypeScript 类型检查）
-5. 五个节点的 `build`
+5. 九个节点的 `build`
 6. 原生配方 probe、JSX 声明、各节点源码覆盖选择、构建门禁报告（`tools/nekojs-ci-gates.py`）等额外检查
 7. 每个 Fabric 节点：通过 `jar` 任务构建并校验本 job 的最终产物（26.x 无需重映射），再跑开发服务端冒烟测试；常规 Fabric Dev-Jars 仍作为 CI 产物，不上传单独的冒烟 jar 产物。
 

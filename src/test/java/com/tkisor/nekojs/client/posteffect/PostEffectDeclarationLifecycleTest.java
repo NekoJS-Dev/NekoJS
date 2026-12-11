@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * End-to-end fixture for post-effect declarations, shared by all five nodes. Real CLIENT scripts
+ * End-to-end fixture for post-effect declarations, shared by all nine nodes. Real CLIENT scripts
  * declare register/unregister through {@code ClientEvents.postEffects}; declarations stay inert while
  * the candidate is built, and at the commit point the platform {@link PostEffectDomainOwner} adapter
  * installs the new generation and retires the old one.

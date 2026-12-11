@@ -42,7 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * not rejected and no undecided merge policy is added). Item declarations that are removed no
  * longer stay stale.
  *
- * <p>registry-free part (plan layer, run on five nodes): declaration order is preserved,
+ * <p>registry-free part (plan layer, run on all nine nodes): declaration order is preserved,
  * declarations are applied in declaration order, and a later declaration replaces an earlier
  * one entirely (the view emits only explicitly set properties, and the Adapter rule is
  * "restore the baseline first, then apply in declaration order"). The registry-gated part

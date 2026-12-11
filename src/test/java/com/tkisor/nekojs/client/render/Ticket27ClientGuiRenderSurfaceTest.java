@@ -205,7 +205,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
                 }
             }
         }
-        assertTrue(clientEventsRows >= 5, "the baseline covers all five nodes: " + clientEventsRows);
+        assertTrue(clientEventsRows >= 5, "the baseline covers all nodes: " + clientEventsRows);
     }
 
     /** Golden row format: {@code <group> | <node> = present | buses=a,b,c}; comment lines start with #. */

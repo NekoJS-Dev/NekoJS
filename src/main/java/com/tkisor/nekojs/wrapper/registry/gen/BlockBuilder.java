@@ -7,7 +7,12 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.Block;
+//? if >=26.4 {
+/*import net.minecraft.world.level.block.sounds.BlockSoundSet;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
+*///?} else {
 import net.minecraft.world.level.block.SoundType;
+//?}
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import java.util.HashMap;
 import java.util.Map;
@@ -222,6 +227,22 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
                 itemBuilder.blockItemSupplier(() -> new BlockItem(BlockBuilder.this.get(), itemBuilder.buildProperties())));
     }
 
+//? if >=26.4 {
+    /*private static ResourceKey<BlockSoundSet> resolveSound(String name) {
+        return switch (name == null ? "stone" : name.toLowerCase()) {
+            case "wood" -> BlockSoundSets.WOOD;
+            case "gravel" -> BlockSoundSets.GRAVEL;
+            case "grass" -> BlockSoundSets.GRASS;
+            case "metal" -> BlockSoundSets.METAL;
+            case "glass" -> BlockSoundSets.GLASS;
+            case "wool" -> BlockSoundSets.WOOL;
+            case "sand" -> BlockSoundSets.SAND;
+            case "snow" -> BlockSoundSets.SNOW;
+            case "amethyst" -> BlockSoundSets.AMETHYST_BLOCK;
+            default -> BlockSoundSets.STONE;
+        };
+    }
+*///?} else {
     private static SoundType resolveSound(String name) {
         return switch (name == null ? "stone" : name.toLowerCase()) {
             case "wood" -> SoundType.WOOD;
@@ -236,6 +257,7 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
             default -> SoundType.STONE;
         };
     }
+//?}
 
     /** Maps common MapColor names to constants. Falls back to STONE on a miss (keeps the default). */
     private static MapColor resolveMapColor(String name) {

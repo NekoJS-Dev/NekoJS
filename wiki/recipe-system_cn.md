@@ -319,7 +319,7 @@ ServerEvents.recipes(event => {
 <a id="wiki-section-13"></a>
 ## 给自定义配方类型写 schema
 
-schema 描述一种配方有哪些字段。NeoForge 以及两个 Fabric 版本节点（`26.1.2-fabric`、`26.2.0-fabric`）都支持数据包中的 JSON schema。
+schema 描述一种配方有哪些字段。NeoForge 以及四个 Fabric 版本节点（`26.1.2-fabric`–`26.4.0-fabric`）都支持数据包中的 JSON schema。
 
 有了 schema，就可以按位置传参、检查必填字段，`replaceInput` / `replaceOutput` 能认出这些字段，`/nekojs probe` 也能给出补全。
 

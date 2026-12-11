@@ -1,4 +1,4 @@
-# Ticket 25 query tools capability matrix — fabric（26.1.2-fabric / 26.2.0-fabric 共用）。
+# Ticket 25 query tools capability matrix — fabric (shared by 26.1.2-fabric / 26.2.0-fabric / 26.3.0-fabric / 26.4.0-fabric).
 # 每行由 QueryToolCapabilityMatrixTest 的真实探针派生（fabric 节点运行时选本文件，
 # neoforge 节点选 capability-matrix-neoforge.txt），status 词汇 = CapabilityStatus 三态。
 # 口径：SUPPORTED 行必须有**真实探针**（真实进 FabricPluginLoader 内置清单 + 真实注册进

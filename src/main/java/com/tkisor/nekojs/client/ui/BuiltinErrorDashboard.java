@@ -19,10 +19,17 @@ public final class BuiltinErrorDashboard extends AbstractBuiltinErrorDashboard {
         super(session, errors, screens);
     }
 
+//? if >=26.4 {
+/*    @Override
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        renderDashboard(graphics, graphics.mouseX(), graphics.mouseY());
+    }
+*///?} else {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         renderDashboard(graphics, mouseX, mouseY);
     }
+//?}
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {

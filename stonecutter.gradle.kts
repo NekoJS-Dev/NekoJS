@@ -4,7 +4,7 @@ plugins {
     id("dev.kikugie.stonecutter")
     // fabric 节点的 loom-back-compat 从控制器脚本读取 Loom 插件版本（它按 MC 版本挑变体，
     // 自己不硬编码 Loom 版本）——apply false，只声明坐标
-    id("net.fabricmc.fabric-loom") version "1.17.20" apply false
+    id("net.fabricmc.fabric-loom") version "1.19.7" apply false
 }
 
 // 切版本用 `gradlew switchVersion -Pnode=<节点>`；勿手改本行、勿在本文件做含本行的全局替换

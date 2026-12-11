@@ -1,10 +1,10 @@
 // NekoJS —— 多 MC 版本 × 多加载器单仓。
 //
-// Version graph (stonecutter 0.9.7): seven nodes share one source tree src/; version
+// Version graph (stonecutter 0.9.7): nine nodes share one source tree src/; version
 // differences are expressed via guards and replacements, and loader differences via
 // `//? if neoforge` / `//? if fabric`.
-//   1.21.1 / 26.1.2 / 26.2.0 / 26.3.0            - NeoForge nodes, entry build.gradle.kts
-//   26.1.2-fabric / 26.2.0-fabric / 26.3.0-fabric - Fabric nodes, entry fabric.gradle.kts.
+//   1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0                  - NeoForge nodes, entry build.gradle.kts
+//   26.1.2-fabric / 26.2.0-fabric / 26.3.0-fabric / 26.4.0-fabric - Fabric nodes, entry fabric.gradle.kts.
 //                                                  Suffixed ids avoid colliding with NeoForge
 //                                                  nodes; all Fabric nodes share raw loader root
 //                                                  src/fabric (mounted by the fabric convention;
@@ -38,10 +38,11 @@ rootProject.name = "NekoJS"
 stonecutter {
     kotlinController = true
     create(rootProject) {
-        versions("1.21.1", "26.1.2", "26.2.0", "26.3.0")
+        versions("1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.4.0")
         version("26.1.2-fabric", "26.1.2").buildscript = "fabric.gradle.kts"
         version("26.2.0-fabric", "26.2.0").buildscript = "fabric.gradle.kts"
         version("26.3.0-fabric", "26.3.0").buildscript = "fabric.gradle.kts"
+        version("26.4.0-fabric", "26.4.0").buildscript = "fabric.gradle.kts"
     }
 }
 

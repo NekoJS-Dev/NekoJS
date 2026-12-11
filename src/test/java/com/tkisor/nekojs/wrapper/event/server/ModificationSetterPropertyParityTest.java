@@ -43,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * </ul>
  *
  * <p>No vanilla registry dependency: the view and the declaration fingerprint never touch a
- * registry. Nodes actually run: 26.1.2 / 26.1.2-fabric / 1.21.1 / 26.2.0 / 26.2.0-fabric.
+ * registry. Nodes actually run: all nine NeoForge and Fabric nodes (1.21.1 and 26.1.2–26.4.0).
  * The 26.x view has the food and tool members; the 1.21.1 view has only the four basic
  * properties. The guards express that member difference, and the basic-property parity face
  * is the same on both sides.

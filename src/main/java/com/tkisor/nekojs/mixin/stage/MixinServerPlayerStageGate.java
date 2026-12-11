@@ -15,7 +15,7 @@ import java.util.OptionalInt;
 public abstract class MixinServerPlayerStageGate {
     // Check the created menu before either of NeoForge's open packet paths.
     @Inject(
-//? if neoforge {
+//? if neoforge && <26.4 {
             method = "openMenu(Lnet/minecraft/world/MenuProvider;Ljava/util/function/Consumer;)Ljava/util/OptionalInt;",
 //?} else {
             /*method = "openMenu(Lnet/minecraft/world/MenuProvider;)Ljava/util/OptionalInt;",

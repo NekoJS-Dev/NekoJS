@@ -11,7 +11,11 @@ import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
+//? if >=26.4 {
+/*import net.minecraft.commands.suggestions.SuggestionContext;
+*///?} else {
 import net.minecraft.commands.SharedSuggestionProvider;
+//?}
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.Registry;
@@ -44,13 +48,23 @@ public final class InformationCommands {
                 .then(literal("inventory").executes(context -> inventory(context.getSource(), Inventory.INVENTORY_SIZE)))
                 .then(literal("list-tag")
                         .then(identifier("registry")
-                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                                        context.getSource().registryAccess().registries()
-                                                .map(entry -> InformationCommandPlatform.keyId(entry.key())), builder))
+                                .suggests((context, builder) ->
+//? if >=26.4 {
+/*                                        SuggestionContext.suggest(
+*///?} else {
+                                        SharedSuggestionProvider.suggest(
+//?}
+                                                registryAccess(context.getSource()).registries()
+                                                        .map(entry -> InformationCommandPlatform.keyId(entry.key())), builder))
                                 .executes(context -> listTags(context.getSource(), registry(context)))
                                 .then(identifier("tag")
-                                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                                                registry(context).listTagIds().map(tag -> tag.location().toString()), builder))
+                                        .suggests((context, builder) ->
+//? if >=26.4 {
+/*                                                SuggestionContext.suggest(
+*///?} else {
+                                                SharedSuggestionProvider.suggest(
+//?}
+                                                        registry(context).listTagIds().map(tag -> tag.location().toString()), builder))
                                         .executes(context -> listTag(context.getSource(), registry(context),
                                                 context.getArgument("tag", Identifier.class))))));
     }
@@ -70,11 +84,12 @@ public final class InformationCommands {
             source.sendSystemMessage(Component.translatable("nekojs.command.info.empty_hand"));
             return 1;
         }
-        JsonElement data = stackData(source.registryAccess(), stack);
+        var registries = registryAccess(source);
+        JsonElement data = stackData(registries, stack);
         source.sendSystemMessage(Component.translatable("nekojs.command.info.hand"));
-        sendCopy(source, new JsonPrimitive(itemString(source.registryAccess(), stack)).toString(), "item", ChatFormatting.GREEN);
+        sendCopy(source, new JsonPrimitive(itemString(registries, stack)).toString(), "item", ChatFormatting.GREEN);
         sendCopy(source, data.toString(), "stack_data", ChatFormatting.WHITE);
-        describeTags(source, source.registryAccess().lookupOrThrow(Registries.ITEM), stack.getItem());
+        describeTags(source, registries.lookupOrThrow(Registries.ITEM), stack.getItem());
         String namespace = BuiltInRegistries.ITEM.getKey(stack.getItem()).getNamespace();
         long namespaceSize = BuiltInRegistries.ITEM.stream()
                 .filter(item -> BuiltInRegistries.ITEM.getKey(item).getNamespace().equals(namespace)).count();
@@ -92,14 +107,14 @@ public final class InformationCommands {
         if (stack.getItem() instanceof BlockItem item) {
             source.sendSystemMessage(Component.translatable("nekojs.command.info.block"));
             sendCopy(source, new JsonPrimitive(BuiltInRegistries.BLOCK.getKey(item.getBlock()).toString()).toString(), "id", ChatFormatting.GREEN);
-            describeTags(source, source.registryAccess().lookupOrThrow(Registries.BLOCK), item.getBlock());
+            describeTags(source, registries.lookupOrThrow(Registries.BLOCK), item.getBlock());
         }
         // Inspect a copy: capability providers must never receive the player's live stack.
         Fluid fluid = containedFluid.apply(stack.copy());
         if (fluid != null) {
             source.sendSystemMessage(Component.translatable("nekojs.command.info.fluid"));
             sendCopy(source, new JsonPrimitive(BuiltInRegistries.FLUID.getKey(fluid).toString()).toString(), "id", ChatFormatting.GREEN);
-            describeTags(source, source.registryAccess().lookupOrThrow(Registries.FLUID), fluid);
+            describeTags(source, registries.lookupOrThrow(Registries.FLUID), fluid);
         }
         return 1;
     }
@@ -117,9 +132,10 @@ public final class InformationCommands {
         Inventory inventory = source.getPlayerOrException().getInventory();
         JsonArray data = new JsonArray();
         JsonArray items = new JsonArray();
+        var registries = registryAccess(source);
         for (ItemStack stack : selectedItems(inventory::getItem, size)) {
-            data.add(stackData(source.registryAccess(), stack));
-            items.add(itemString(source.registryAccess(), stack));
+            data.add(stackData(registries, stack));
+            items.add(itemString(registries, stack));
         }
         source.sendSystemMessage(Component.translatable(size == Inventory.getSelectionSize()
                 ? "nekojs.command.info.hotbar" : "nekojs.command.info.inventory"));
@@ -151,8 +167,16 @@ public final class InformationCommands {
     private static HolderLookup.RegistryLookup<Object> registry(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         Identifier id = context.getArgument("registry", Identifier.class);
         ResourceKey<Registry<Object>> key = ResourceKey.createRegistryKey(id);
-        return context.getSource().registryAccess().lookup(key)
+        return registryAccess(context.getSource()).lookup(key)
                 .orElseThrow(() -> failure("nekojs.command.info.unknown_registry", id.toString()));
+    }
+
+    private static net.minecraft.core.RegistryAccess registryAccess(CommandSourceStack source) {
+//? if >=26.4 {
+/*        return source.getServer().registryAccess();
+*///?} else {
+        return source.registryAccess();
+//?}
     }
 
     private static int listTags(CommandSourceStack source, HolderLookup.RegistryLookup<?> registry) {

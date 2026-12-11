@@ -2,10 +2,12 @@
 
 > **中文** · [English](data-and-state_us)
 
+<a id="wiki-section-1"></a>
 # 数据、状态与持久化
 
 写整合包脚本经常需要“存点东西”：小到临时计数器，大到玩家的任务进度、物品的专属绑定信息或全局配置文件。不同方案的**存活时间、存档隔离性和联机同步能力**完全不同，选错会导致重启丢数据或多人服串档。
 
+<a id="wiki-section-2"></a>
 ## 1. 一张表选对存储方案
 
 | 你的需求 | 推荐方案 | 数据存在哪 / 保留多久 |
@@ -20,6 +22,7 @@
 
 > 以上各对象的完整方法签名也可查阅 [全局绑定](global-bindings_cn)。
 
+<a id="wiki-section-3"></a>
 ## 2. `global` 与 `shared`：纯内存临时共享
 
 默认每个脚本文件的变量只在文件内部可见。要跨文件共享内存变量，挂在 `global` 或 `shared` 上（注意：不要往标准 JS 的 `globalThis` 上挂，不会跨文件共享）：
@@ -37,6 +40,7 @@ console.info('服务端脚本已加载次数：' + global.loads)
   - **reload 时的清理规则**：每次重载成功后，上一次脚本存进 `global` 的**复杂 JS 对象、数组和函数会被自动剔除**，只有数字、字符串、布尔值这类基础原始值会留下来。如果要跨 reload 保存结构化数据，请转成 JSON 字符串存，或在每次脚本加载时重新初始化。
   - **reload 失败时**：顶层新的 `global.xxx = ...` 赋值不会生效；但如果报错前已经原地修改了旧对象的内部属性（如 `global.box.v = 2`），该原地修改会留下。
 
+<a id="wiki-section-4"></a>
 ## 3. `JsonIO`：读写本地 JSON 文件
 
 如果你想保存重启游戏后依然存在的全局配置或统计记录，用 `JsonIO` 把数据写进 `nekojs/data/` 目录：
@@ -58,10 +62,12 @@ JsonIO.write('example_store/visits.json', { visits: visits + 1 })
 3. **跨存档共用**：这里的文件跟着游戏实例走，**不按世界存档隔离**。需要区分存档时，请自己在文件名里拼上世界标识。
 4. **体积上限**：嵌套最多 64 层、最多 10,000 个节点、文本总长约 100 万字符；超限、包含函数或循环引用都会直接报错。
 
+<a id="wiki-section-5"></a>
 ## 4. `PData`：跟随意体与物品进存档
 
 `PData` 是附加在实体（玩家、生物）或物品栈上的一块专属 NBT 数据，由游戏存档自动持久化。键名强烈建议带上你自己的命名空间前缀（如 `'mymod:mana'`），防止与其他脚本或模组撞名。
 
+<a id="wiki-section-6"></a>
 ### 玩家与生物实体（`entity.pdata()`）
 
 ```javascript
@@ -91,6 +97,7 @@ PlayerEvents.loggedIn(event => {
 
 > **旧版 Fabric 存档兼容提示**：极早期 Fabric 版本曾把实体 PData 多包了一层存进 `NekoJSPersistentData` 同名子复合标签下。新版不会强行改写旧档结构；若升级后发现读不到老存档数据，可先检查 `data.getCompound('NekoJSPersistentData')`，备份存档后再做迁移。
 
+<a id="wiki-section-7"></a>
 ### 物品栈（`stack.pdata()`）
 
 ```javascript
@@ -102,8 +109,10 @@ stack.pdata().putString('example:owner', 'Steve')
 - **慎用 `clear()`**：其他模组或原版数据包也可能往 `minecraft:custom_data` 里写字段。平时删除自己的数据请用 `remove('mymod:key')`；调用 `clear()` 会把整个 `custom_data` 组件连同别人的数据一锅端掉！
 - 修改物品数据请始终在**服务端脚本**进行，客户端改物品不会同步回服务端真实背包。
 
+<a id="wiki-section-8"></a>
 ## 5. 联机通信：`ClientData` 与 `Network`
 
+<a id="wiki-section-9"></a>
 ### `ClientData`：服务端向客户端单向推状态
 
 最适合“服务端算好数值（如自定义法力值、副本倒计时、全局阶段），推给客户端画 HUD 或 JSX 界面”：
@@ -130,6 +139,7 @@ function readStatus() {
 - 同名 key 再次推送会覆盖旧值。`key` 最长 256 字符；`value` 必须是可 JSON 序列化的数据（序列化后上限 32,768 字符，超限直接报错）。
 - 客户端脚本 reload 不会丢失 `clientData`，但**玩家退出世界或断线重连时会全部清空**——所以记得在 `PlayerEvents.loggedIn` 里给刚进服的玩家补发一次初始状态。
 
+<a id="wiki-section-10"></a>
 ### `Network` + `NetworkEvents`：双端收发自定义消息
 
 当需要“客户端按下某按钮通知服务端办事”或“服务端触发客户端播放一次性特效”这类动作型通信时，按频道名（最长 64 字符）收发网络包：
@@ -152,3 +162,9 @@ NetworkEvents.server('example:refresh', event => {
 - **发送端**：客户端调 `Network.sendToServer(channel, data)`；服务端调 `Network.sendToPlayer(player, channel, data)` 或 `Network.sendToAll(channel, data)`（`data` 可传普通 JS 对象或 `null`）。
 - **接收端**：服务端用 `NetworkEvents.server(channel, cb)`，客户端用 `NetworkEvents.client(channel, cb)`。
 - ⚠️ **服务端防作弊铁律**：任何来自客户端的消息都可能被外挂伪造！服务端处理 `NetworkEvents.server` 时，**永远以 `event.player` 判定是谁发的包**（别信 `event.data` 里写的玩家名），并务必校验该玩家当前是否有权限、发包频率是否异常、数值是否越界。
+
+<!-- wiki-nav -->
+
+---
+
+[上一篇: 全局绑定](global-bindings_cn) · [目录](Home) · [下一篇: Python 脚本](python-scripts_cn)

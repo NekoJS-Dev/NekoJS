@@ -44,6 +44,20 @@ class FluidBuilderInitializationTest {
             ids.add(id.toString());
             first.add(supplier);
         });
+//? if >=26.4 {
+/*        assertEquals(List.of("nekojs:fluid_initialization", "nekojs:custom_bucket"), ids);
+        assertEquals(1, builder.idReads);
+
+        List<Supplier<?>> second = new ArrayList<>();
+        builder.handleAdditionalObjects((registry, id, supplier) -> second.add(supplier));
+        for (int index = 0; index < 2; index++) assertSame(first.get(index), second.get(index));
+        assertEquals(1, builder.idReads);
+        builder.noBlock();
+        builder.noBucket();
+        List<String> reduced = new ArrayList<>();
+        builder.handleAdditionalObjects((registry, id, supplier) -> reduced.add(id.toString()));
+        assertEquals(List.of(), reduced);
+*///?} else {
         assertEquals(List.of("nekojs:custom_flowing", "nekojs:fluid_initialization",
                 "nekojs:custom_bucket", "nekojs:fluid_initialization"), ids);
         assertEquals(2, builder.idReads);
@@ -57,6 +71,7 @@ class FluidBuilderInitializationTest {
         List<String> reduced = new ArrayList<>();
         builder.handleAdditionalObjects((registry, id, supplier) -> reduced.add(id.toString()));
         assertEquals(List.of("nekojs:custom_flowing", "nekojs:fluid_initialization"), reduced);
+//?}
     }
 }
 //?}

@@ -97,7 +97,7 @@ Mixin.target("net.minecraft.world.entity.LivingEntity", target => {
 <a id="wiki-section-5"></a>
 ## 2. 生成并加载注入
 
-**NeoForge 26.1.2 和 26.2.0：自动生成。** 把声明放进 `nekojs/mixins/` 后启动游戏。NekoJS 会自动生成 `mods/nekojs-mixins-auto-<hash>.jar`，然后以 `NEKO-4090` 停止这次启动，提示你重启。再次启动后注入就生效了。
+**NeoForge 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0：自动生成。** 把声明放进 `nekojs/mixins/` 后启动游戏。NekoJS 会自动生成 `mods/nekojs-mixins-auto-<hash>.jar`，然后以 `NEKO-4090` 停止这次启动，提示你重启。再次启动后注入就生效了。
 
 - 这个 jar 不会出现在模组列表里，不用手动安装。
 - 以后每次改了声明，都会重新生成并要求重启一次。
@@ -124,7 +124,7 @@ Mixin.target("net.minecraft.world.entity.LivingEntity", target => {
 ```
 
 - `--classes` 换成包含目标类字节码的 jar 或目录。
-- 版本号要和运行环境完全一致。26.2.0 环境里 Minecraft 版本写 `26.2`。Fabric 写 `--loader fabric`，`--loader-version` 填 Fabric Loader 的版本，不是 Fabric API 的版本。
+- 版本号要和运行环境完全一致。26.2.0 / 26.3.0 / 26.4.0 环境里 Minecraft 版本分别写 `26.2` / `26.3` / `26.4`。Fabric 写 `--loader fabric`，`--loader-version` 填 Fabric Loader 的版本，不是 Fabric API 的版本。
 - `--side client` 用于客户端（单人游戏的内置服务器也算），可以包含 SERVER 和 CLIENT 两种 Hook。`--side server` 用于专用服务器，不能包含 CLIENT Hook。
 
 校验通过后，把 `validate` 改成 `build`，再加上 `"--output", "build/demo-mixins.jar"`，运行同一条命令。输出文件已存在时不会覆盖，要换一个路径。

@@ -30,19 +30,26 @@ class FabricClientPainterSurfaceTest {
 
     @Test
     void painterAdapterUsesNativeFabricRenderCallbacks() throws Exception {
-        Path source = Path.of("src/fabric/java/com/tkisor/nekojs/fabric/event/FabricClientEventBindings.java");
-        if (!Files.exists(source)) {
-            source = Path.of("../../src/fabric/java/com/tkisor/nekojs/fabric/event/FabricClientEventBindings.java");
-        }
-        String code = Files.readString(source);
+        Path root = Path.of("src/fabric/java/com/tkisor/nekojs/fabric/event/FabricClientEventBindings.java");
+        Path repoRoot = Files.exists(root) ? Path.of(".") : Path.of("../..");
+        String bindings = Files.readString(
+                repoRoot.resolve("src/fabric/java/com/tkisor/nekojs/fabric/event/FabricClientEventBindings.java"));
+        String sharedHooks = Files.readString(
+                repoRoot.resolve("src/fabric/java/com/tkisor/nekojs/fabric/event/FabricClientHooks.java"));
+        String hooks264 = Files.readString(
+                repoRoot.resolve("versions/26.4.0-fabric/src/main/java/com/tkisor/nekojs/fabric/event/FabricClientHooks.java"));
 
-        assertTrue(code.contains("HudElementRegistry.attachElementAfter"),
-                "HUD Painter must be mounted through Fabric's real HUD layer API");
-        assertTrue(code.contains("ScreenEvents.AFTER_INIT"),
+        assertTrue(bindings.contains("FabricClientHooks.attachHudAfterBossBar("),
+                "HUD Painter must delegate HUD layer attachment through FabricClientHooks");
+        assertTrue(sharedHooks.contains("HudElementRegistry.attachElementAfter"),
+                "HUD Painter (26.1-26.3) must be mounted through Fabric's real HUD layer API");
+        assertTrue(hooks264.contains("HudElementRegistry.attachElementAfter"),
+                "HUD Painter (26.4) must be mounted through Fabric's real HUD layer API");
+        assertTrue(bindings.contains("ScreenEvents.AFTER_INIT"),
                 "screen Painter must be mounted through Fabric screen lifecycle");
-        assertTrue(code.contains("ScreenEvents.afterExtract"),
+        assertTrue(bindings.contains("ScreenEvents.afterExtract"),
                 "screen Painter must run after native screen extraction");
-        assertTrue(code.contains("new PainterJS(graphics"),
+        assertTrue(bindings.contains("new PainterJS(graphics"),
                 "native graphics must be wrapped instead of silently ignored");
     }
 }

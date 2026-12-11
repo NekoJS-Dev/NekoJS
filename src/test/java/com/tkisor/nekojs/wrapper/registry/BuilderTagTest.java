@@ -214,9 +214,15 @@ class BuilderTagTest {
 
         RecordingAdder adder = new RecordingAdder();
         BuilderTags.flushInto(id("minecraft:fluid"), adder);
+//? if >=26.4 {
+/*        assertEquals(
+                List.of(id("mymod:molten_iron")),
+                adder.added.get(id("c:molten_iron")));
+*///?} else {
         assertEquals(
                 List.of(id("mymod:molten_iron"), id("mymod:flowing_molten_iron")),
                 adder.added.get(id("c:molten_iron")));
+//?}
     }
     //?}
 

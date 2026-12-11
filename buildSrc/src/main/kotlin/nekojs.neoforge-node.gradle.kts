@@ -1,6 +1,6 @@
-// NeoForge 节点的构建约定（对 1.21.1 / 26.1.2 / 26.2.0 各求值一次）。节点入口
-// build.gradle.kts 只有一行 plugins 声明，节点间差异全部来自 versions/<node>/gradle.properties
-// 的 deps.* 键。
+// Build convention for NeoForge nodes (evaluated for 1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0).
+// Each node's build.gradle.kts has only a single plugins block; per-node differences come from
+// the deps.* keys in versions/<node>/gradle.properties.
 //
 // 节点的源码由两部分组成：所有节点共用的 src/main/java，加上本节点专属的
 // versions/<node>/src/main/{java,resources}（放版本 compat 实现和差异过大不便用守卫表达的

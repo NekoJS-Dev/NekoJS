@@ -46,8 +46,12 @@ class NekoJSCommandsTrustArgumentAndUsageTest {
                 "net.minecraft.commands.Commands not initializable in this JVM; tree-shape assertions skipped");
 
         CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
-        NekoJSCommands.register(new RegisterCommandsEvent(dispatcher, Commands.CommandSelection.ALL,
-                CommandBuildContext.simple(RegistryAccess.EMPTY, FeatureFlagSet.of())), null);
+//? if >=26.4 {
+/*        CommandBuildContext buildContext = CommandBuildContext.simple(FeatureFlagSet.of());
+*///?} else {
+        CommandBuildContext buildContext = CommandBuildContext.simple(RegistryAccess.EMPTY, FeatureFlagSet.of());
+//?}
+        NekoJSCommands.register(new RegisterCommandsEvent(dispatcher, Commands.CommandSelection.ALL, buildContext), null);
 
         CommandNode<CommandSourceStack> root = dispatcher.getRoot().getChild("nekojs");
         assertNotNull(root, "/nekojs root must remain registered");

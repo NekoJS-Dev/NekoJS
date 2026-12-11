@@ -45,7 +45,7 @@ import java.lang.reflect.Field;
 import java.util.Set;
 
 /**
- * End-to-end harness for the script path (version-tree test tree; all five nodes share this
+ * End-to-end harness for the script path (version-tree test tree; all nine nodes share this
  * code and the tests run only where a vanilla registry is available): a real root, the real
  * Graal pipeline and the <b>real</b> {@link ModificationDomainOwner} (platform Adapter).
  * Scripts collect declarations through the {@code ItemEvents.modification} event surface, and

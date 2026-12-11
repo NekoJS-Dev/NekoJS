@@ -1,4 +1,4 @@
-# Ticket 25 query tools capability matrix — neoforge（1.21.1 / 26.1.2 / 26.2.0 共用）。
+# Ticket 25 query tools capability matrix — neoforge (shared by 1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0).
 # 每行由 QueryToolCapabilityMatrixTest 的真实探针派生，status 词汇 = CapabilityStatus 三态。
 # 口径：SUPPORTED 行必须有**真实探针**（真实注册进真实 registry / 真实类可加载性）；
 # 只有 source trace、未经运行时探测的行一律记 PARTIAL 并在 evidence 写明「仅 source trace、

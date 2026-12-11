@@ -68,11 +68,11 @@ class PackToolsTest {
         assertThrows(IOException.class, () -> PackTools.validatePath("client_scripts/node_modules/lib.js", false));
     }
 
-    @Test void sevenJarTargetsKeepContentAndLoaderDiscoveryMaterializesReadOnlySource() throws Exception {
+    @Test void nineJarTargetsKeepContentAndLoaderDiscoveryMaterializesReadOnlySource() throws Exception {
         Path pack = PackTools.create(temporary.resolve("source"), "demopack", List.of(ScriptType.SERVER));
         Files.createDirectories(pack.resolve("assets/demopack"));
         Files.writeString(pack.resolve("assets/demopack/fixture.json"), "{}");
-        for (String target : List.of("neoforge:1.21.1", "neoforge:26.1.2", "neoforge:26.2", "neoforge:26.3", "fabric:26.1.2", "fabric:26.2", "fabric:26.3")) {
+        for (String target : List.of("neoforge:1.21.1", "neoforge:26.1.2", "neoforge:26.2", "neoforge:26.3", "neoforge:26.4", "fabric:26.1.2", "fabric:26.2", "fabric:26.3", "fabric:26.4")) {
             String[] parts = target.split(":"); Path output = temporary.resolve(target.replace(':', '-') + ".jar");
             PackTools.modJar(pack, output, parts[0], parts[1]);
             try (var zip = new ZipFile(output.toFile())) {

@@ -261,6 +261,48 @@
         "GT-20"
       ],
       "detail": ""
+    },
+    {
+      "id": "GT-22",
+      "scope": [
+        "platform_version_tree"
+      ],
+      "text": "Stonecutter 0.9.7 (Gradle 9.8.2 + Fabric Loom 1.19.7) builds 9 nodes (NeoForge 1.21.1/26.1.2/26.2.0/26.3.0/26.4.0 and Fabric 26.1.2-fabric/26.2.0-fabric/26.3.0-fabric/26.4.0-fabric) from one tree, with src/fabric raw and versions/<node> taking override precedence.",
+      "constraint": "Use IPlatform and ServiceLoader compat facades (McPlatformCompat/McClientCompat/McVersionCompat) or node overrides instead of inline version guards; never load McClientCompat on a dedicated server.",
+      "source": "settings.gradle.kts#L28-L45",
+      "date": "2026-12-11",
+      "supersedes": [
+        "GT-05"
+      ],
+      "detail": ""
+    },
+    {
+      "id": "GT-23",
+      "scope": [
+        "sync_persistence_mixin"
+      ],
+      "text": "MixinJS ABI 3 (carrier FORMAT 4) completes pure SpongePowered Mixin coverage across all 9 NeoForge/Fabric nodes (including 26.4.0 and 26.4.0-fabric): INJECT (HEAD, TAIL, RETURN+ordinal, INVOKE+shift, FIELD+opcode+shift, <init> constructors, @Mixin priority), MODIFY_ARG (HEAD @ModifyVariable / INVOKE @ModifyArg), MODIFY_CONSTANT (@ModifyConstant int/long/float/double/String), and REDIRECT (@Redirect on INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC with automatic original-call fallback when disabled or unchanged).",
+      "constraint": "Keep REDIRECT restricted to INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC (reject INVOKESPECIAL and <init> calls), reject HEAD on <init> constructors, and validate every INVOKE/FIELD/RETURN-ordinal/CONSTANT hook against target bytecode before carrier generation.",
+      "source": "common/src/main/java/com/tkisor/nekojs/core/mixin/MixinPlan.java",
+      "date": "2026-12-11",
+      "supersedes": [
+        "GT-21"
+      ],
+      "detail": ""
+    },
+    {
+      "id": "GT-24",
+      "scope": [
+        "platform_facades",
+        "neoforge_nodes",
+        "fabric_nodes"
+      ],
+      "text": "Added MC 26.4 nodes (NeoForge 26.4.0.16-beta, Fabric API 0.169.3+26.4, JEI 32.2.0.2) on Gradle 9.8.2 + Fabric Loom 1.19.7, expanding the matrix to 9 nodes: adapted AddressArgument to SerializableArgument, isolated raw unpreprocessed src/fabric via FabricArgumentTypes/FabricClientHooks/FabricEntityRendererRegistration, adopted RenderPassLayouts, ExternalTextureProvider, and Permissions.COMMANDS_*, unified fluids without FluidType on 26.4, and updated VillagerTradeDomainOwner to ReferenceSets.",
+      "constraint": "Keep raw unpreprocessed src/fabric isolated from 26.4 API changes through FabricArgumentTypes, FabricClientHooks, and FabricEntityRendererRegistration; use SerializableArgument for AddressArgument, RenderPassLayouts/ExternalTextureProvider/Permissions.COMMANDS_* on 26.4, unified fluids without FluidType on 26.4, and ReferenceSets in VillagerTradeDomainOwner.",
+      "source": "9-node :check + :common:check + :guardLint + nekojs-ci-gates.py + probe-types",
+      "date": "2026-12-11",
+      "supersedes": [],
+      "detail": ""
     }
   ],
   "graveyard": [

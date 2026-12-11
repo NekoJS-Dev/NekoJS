@@ -132,7 +132,7 @@ class NativeItemVisualTest {
             Field field = Unsafe.class.getDeclaredField("theUnsafe");
             field.setAccessible(true);
             Painter painter = (Painter) ((Unsafe) field.get(null)).allocateInstance(Painter.class);
-            base.screen.extractRenderState(painter, x, y, 0);
+            NativeUiScreenFixture.extractScreen(base.screen, painter, x, y);
             return painter;
         }
 

@@ -36,6 +36,11 @@ import com.tkisor.nekojs.resource.ScriptPackDataManager;
 import com.tkisor.nekojs.stage.StageCommandsHelper;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+//? if >=26.4 {
+/*import net.minecraft.server.permissions.PermissionCheck;
+import net.minecraft.server.permissions.PermissionProviderCheck;
+import net.minecraft.server.permissions.Permissions;
+*///?}
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
@@ -89,7 +94,13 @@ public final class NekoJSCommandSupport {
         Objects.requireNonNull(postServerReload, "postServerReload");
         dispatcher.register(InformationCommands.addTo(
                 Commands.literal("nekojs")
+//? if >=26.4 {
+/*                        .requires(permissionCheck instanceof PermissionProviderCheck<CommandSourceStack> check
+                                ? check
+                                : Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)))
+*///?} else {
                         .requires(permissionCheck)
+//?}
                         .executes(context -> sendRootUsage(context.getSource(), dispatcher))
                         .then(reloadCommand(rootProvider, clientExecutor, postServerReload))
                         .then(Commands.literal("test")
@@ -224,8 +235,8 @@ public final class NekoJSCommandSupport {
         for (String loader : List.of("neoforge", "fabric")) {
             var target = Commands.literal(loader);
             List<String> versions = loader.equals("neoforge")
-                    ? List.of("1.21.1", "26.1.2", "26.2", "26.3")
-                    : List.of("26.1.2", "26.2", "26.3");
+                    ? List.of("1.21.1", "26.1.2", "26.2", "26.3", "26.4")
+                    : List.of("26.1.2", "26.2", "26.3", "26.4");
             for (String minecraft : versions) {
                 target.then(Commands.literal(minecraft).then(Commands.argument("id", StringArgumentType.greedyString())
                         .executes(context -> reportPackTool(context.getSource(), rootProvider.get(), "jar",

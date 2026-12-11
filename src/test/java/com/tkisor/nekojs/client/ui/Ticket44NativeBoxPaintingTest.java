@@ -226,7 +226,7 @@ class Ticket44NativeBoxPaintingTest {
         private List<Fill> paint() throws Exception {
             RecordingGraphics graphics = allocate(RecordingGraphics.class);
             graphics.fills = new ArrayList<>();
-            screen.extractRenderState(graphics, -1, -1, 0);
+            NativeUiScreenFixture.extractScreen(screen, graphics, -1, -1);
             return graphics.fills;
         }
 

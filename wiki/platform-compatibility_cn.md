@@ -15,8 +15,12 @@ NekoJS 支持 NeoForge 和 Fabric 两种加载器。NeoForge 版本功能最完�
 | NeoForge | 1.21.1 | 21 | 完整支持 |
 | NeoForge | 26.1.2 | 25 | 完整支持，主力版本 |
 | NeoForge | 26.2.0 | 25 | 完整支持，主力版本 |
+| NeoForge | 26.3.0 | 25 | 完整支持，主力版本 |
+| NeoForge | 26.4.0 | 25 | 完整支持，主力版本 |
 | Fabric | 26.1.2 | 25 | 部分功能缺失，见下表 |
 | Fabric | 26.2 | 25 | 部分功能缺失，见下表 |
+| Fabric | 26.3 | 25 | 部分功能缺失，见下表 |
+| Fabric | 26.4 | 25 | 部分功能缺失，见下表 |
 
 所有版本都需要安装对应版本的 [Graal](https://www.curseforge.com/minecraft/mc-mods/graal) 前置模组，见 [快速开始](quick-start_cn)。可下载的版本以 [Releases](https://github.com/NekoJS-Dev/NekoJS/releases) 为准。
 

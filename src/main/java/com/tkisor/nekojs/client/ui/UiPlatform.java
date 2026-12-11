@@ -10,7 +10,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+//? if >=26.4 {
+/*import net.minecraft.client.renderer.pipeline.RenderPipelines;
+*///?} else {
 import net.minecraft.client.renderer.RenderPipelines;
+//?}
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -80,8 +84,13 @@ final class UiPlatform {
     static void blitTexture(GuiGraphicsExtractor graphics, Identifier texture, int x, int y, int width, int height,
                             float sourceX, float sourceY, int sourceWidth, int sourceHeight,
                             int textureWidth, int textureHeight, int argb) {
+//? if >=26.4 {
+/*        graphics.blit(net.minecraft.client.gui.GuiPipeline.DEFAULT, texture, x, y, sourceX, sourceY, width, height,
+                sourceWidth, sourceHeight, textureWidth, textureHeight, argb);
+*///?} else {
         graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, sourceX, sourceY, width, height,
                 sourceWidth, sourceHeight, textureWidth, textureHeight, argb);
+//?}
     }
 
     static void drawItem(GuiGraphicsExtractor graphics, Font font, ItemStack stack, int x, int y) {

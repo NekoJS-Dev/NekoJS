@@ -1,7 +1,7 @@
-// Fabric 节点的构建约定（26.x-fabric）。两个节点共享的 raw loader 源根是仓库级
-// `src/fabric`（实施交接单 W8 已批准锚点），由本 convention 显式挂载；loom-back-compat
-// 在本插件体内 apply——它按 MC 版本挑选 Loom 变体，版本号从控制器脚本
-// stonecutter.gradle.kts 的 `apply false` 声明读取。
+// Build convention for Fabric nodes (26.x-fabric). All four Fabric nodes share the repository-level
+// raw loader root `src/fabric` (mounted explicitly by this convention); loom-back-compat is applied
+// inside this plugin and selects the Loom variant by MC version from the controller script
+// stonecutter.gradle.kts (`apply false`).
 //
 // 两个环境限制：libs 访问器要通过 LibrariesForLibs 取；loom / loomx 扩展在本插件的编译期
 // 类型面上不存在，只能用 withGroovyBuilder 动态访问。
@@ -96,12 +96,12 @@ dependencies {
 // separate platform implementations; raw Fabric counterparts live in src/fabric.
 // Remaining NeoForge-prefixed implementations are also excluded from the Fabric source set.
 //
-// `src/fabric` 是两个 Fabric 节点唯一共享的 raw loader root（交接单 W8 锚点，票 31 迁入）：
-// java/resources 由本 convention 显式注入，templates/access widener 同根取材。该目录在
-// 共享树的 source set 布局（src/main|test）之外，stonecutter **不做预处理**——版本差异
-// 由共享树的 compat facade（McVersionCompat 等）或 versions/<node>/src 的节点 override 承担，
-// raw root 里的文件必须同时编过 26.1.2 与 26.2。迁移前的 versions/26.1.2-fabric 借用式
-// bridge（deps.fabric_source_node）已按票 32 的五层 trace 与门禁证据删除。
+// `src/fabric` is the single raw loader root shared by all Fabric nodes (26.1.2-fabric through
+// 26.4.0-fabric): java/resources are mounted here, and templates/access widener are read from the
+// same root. Because it sits outside Stonecutter's shared source-set layout (src/main|test),
+// Stonecutter does not preprocess it—version differences live in shared compat facades
+// (McVersionCompat, etc.) or per-node overrides under versions/<node>/src, so files in this raw
+// root must compile across 26.1.2, 26.2, 26.3, and 26.4.
 //
 // 注意票 01 的教训仍然成立：若把 raw root 文件放回 versions/<node>/src/main，
 // stonecutter 的节点本地挂载会与本注入叠成双 copy root，processResources 冷构建确定性失败。

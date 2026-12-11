@@ -287,7 +287,11 @@ public final class FluidResolver {
     }
 
     private static FluidIngredient allFluids() {
+//? if >=26.4 {
+/*        return FluidIngredient.of(FLUID_LOOKUP.listElements().map(Holder::value).toArray(Fluid[]::new));
+*///?} else {
         return ingredientOfHolders(new AnyHolderSet<>(FLUID_LOOKUP));
+//?}
     }
 
     private static FluidIngredient filterFluids(Value fn) {

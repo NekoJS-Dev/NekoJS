@@ -178,7 +178,7 @@ public interface ItemStackExtension extends ItemStackSpec {
     }
 
     default Ingredient neko$asIngredient() {
-        if (self().isEmpty()) return Ingredient.of();
+        if (self().isEmpty()) return Ingredient.of(new net.minecraft.world.level.ItemLike[0]);
         if (self().getComponentsPatch().isEmpty()) {
             // builtInRegistryHolder is deprecated: wrap an equivalent holder from the registry (the 26.x
             // ItemStack has no getItemHolder)

@@ -80,10 +80,10 @@ class SourceRootsInvocationTest(unittest.TestCase):
 
 
 class ActiveNodeMatrixGateTest(unittest.TestCase):
-    def test_parse_nodes_and_subsets_cover_all_seven_nodes(self):
+    def test_parse_nodes_and_subsets_cover_all_nine_nodes(self):
         expected = [
-            "1.21.1", "26.1.2", "26.2.0", "26.3.0",
-            "26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric",
+            "1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.4.0",
+            "26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric", "26.4.0-fabric",
         ]
         node_ids = [node["id"] for node in gates.parse_nodes()]
         self.assertEqual(expected, node_ids)
