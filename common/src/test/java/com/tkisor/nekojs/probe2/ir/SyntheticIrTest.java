@@ -78,11 +78,11 @@ class SyntheticIrTest {
             .addBean(new BeanDecl.Getter(getter));
         assertEquals("foo", bean.name);
 
-        getter.renameTo = "retrieveFoo";
+        getter.name = "retrieveFoo";
         assertFalse(bean.resyncName(), "a name the bean rules cannot explain must not wipe the property");
         assertEquals("foo", bean.name, "the stored name survives a failed resync");
 
-        getter.renameTo = "getBar";
+        getter.name = "getBar";
         assertTrue(bean.resyncName());
         assertEquals("bar", bean.name);
     }

@@ -17,9 +17,8 @@ public class FieldDecl implements Code {
     /// The reflected Java field, `null` for a plugin-created declaration.
     public final @Nullable Field source;
 
+    /// The name the script surface sees; see [MethodDecl#name] for why there is only one field.
     public String name;
-
-    public @Nullable String renameTo;
 
     public @Nullable Type type;
 
@@ -46,9 +45,9 @@ public class FieldDecl implements Code {
         this.name = name;
     }
 
-    /// @return [#renameTo] when set, otherwise [#name]
-    public String effectiveName() {
-        return renameTo != null ? renameTo : name;
+    /// The name Java gave this field, `null` for a plugin-created one. See [MethodDecl#javaName].
+    public @Nullable String javaName() {
+        return source == null ? null : source.getName();
     }
 
     /// The class that declared the underlying Java field, `null` for a plugin-created member.

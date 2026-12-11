@@ -339,11 +339,9 @@ public final class IrGen {
     }
 
     private MethodDecl reflect(Class<?> cls, Method method) {
-        MethodDecl member = new MethodDecl(method, method.getName());
         String jsName = jsName(method);
-        if (jsName != null && !jsName.equals(method.getName())) {
-            member.renameTo = jsName;
-        }
+        // The script name is the declaration's name; the Java one survives through `source`.
+        MethodDecl member = new MethodDecl(method, jsName == null ? method.getName() : jsName);
         member.isStatic = Modifier.isStatic(method.getModifiers());
         member.returnType = returnType(method, method.getGenericReturnType());
         member.docs.addAll(Docs.executable(method));
@@ -616,7 +614,7 @@ public final class IrGen {
             if (member.isStatic || member.hidden || member.isConstructor) {
                 continue;
             }
-            String name = member.effectiveName();
+            String name = member.name;
             if (member.params.isEmpty()) {
                 String property = BeanNaming.propertyNameFromGetter(name);
                 if (property != null) {
@@ -646,7 +644,7 @@ public final class IrGen {
 
     private static @Nullable FieldDecl backingField(ClassDecl decl, String property) {
         for (FieldDecl field : decl.fields) {
-            if (!field.isStatic && field.effectiveName().equals(property)) {
+            if (!field.isStatic && field.name.equals(property)) {
                 return field;
             }
         }
@@ -656,16 +654,29 @@ public final class IrGen {
     // ------------------------------------------------------------------ ordering
 
     /// Sorts every member list so output never depends on the order the JVM returns methods in.
+    ///
+    /// Every key ends in the Java name. Now that [MethodDecl#name] is the script name, two members
+    /// can share one — `@RemapByPrefix("neko$")` turns `neko$getId` and a plain `getId` into the same
+    /// `getId` — and without the tie-breaker the stable sort would fall back to JVM order and the
+    /// output would differ between JVMs. A synthetic member has no Java name and sorts first.
     private static void sortMembers(ClassDecl decl) {
         decl.constructors.sort(Comparator.comparing(IrGen::paramsKey));
-        decl.fields.sort(Comparator.comparing(field -> field.name));
+        decl.fields.sort(Comparator.comparing((FieldDecl field) -> field.name)
+            .thenComparing(field -> javaNameKey(field.javaName())));
         decl.methods.sort(Comparator.comparing(IrGen::methodKey));
         decl.beans.sort(Comparator.comparing((BeanDecl bean) -> bean.name)
             .thenComparing(bean -> bean instanceof BeanDecl.Getter ? 0 : 1));
     }
 
-    private static String methodKey(MethodDecl member) {
-        return member.name + '|' + paramsKey(member) + "->" + typeKey(member.returnType);
+    /// Package-private so [IrGenTest] can assert that two members which remap to one name still get
+    /// distinct keys — the property that keeps their order from depending on JVM reflection order.
+    static String methodKey(MethodDecl member) {
+        return member.name + '|' + paramsKey(member) + "->" + typeKey(member.returnType)
+            + '@' + javaNameKey(member.javaName());
+    }
+
+    private static String javaNameKey(@Nullable String javaName) {
+        return javaName == null ? "" : javaName;
     }
 
     /// The varargs and optional flags belong to the key because they belong to the Java signature

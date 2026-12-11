@@ -92,7 +92,7 @@ public final class ReferenceBackend {
         }
         for (FieldDecl field : decl.fields) {
             StringBuilder line = new StringBuilder(body)
-                .append("field ").append(field.effectiveName())
+                .append("field ").append(field.name)
                 .append(" : ").append(type(field.type));
             if (field.isStatic) {
                 line.append(" static");
@@ -116,7 +116,7 @@ public final class ReferenceBackend {
                 .append(property instanceof BeanDecl.Getter ? "get " : "set ")
                 .append(property.name);
             if (property.field != null) {
-                line.append(" from field ").append(property.field.effectiveName());
+                line.append(" from field ").append(property.field.name);
             }
             if (property.readable()) {
                 line.append(" readable");
@@ -150,7 +150,7 @@ public final class ReferenceBackend {
         }
         StringBuilder line = new StringBuilder(indent)
             .append(decl.isConstructor ? "new" : "fn")
-            .append(' ').append(decl.effectiveName()).append(params);
+            .append(' ').append(decl.name).append(params);
         if (decl.returnType != null) {
             line.append(" : ").append(type(decl.returnType));
         }

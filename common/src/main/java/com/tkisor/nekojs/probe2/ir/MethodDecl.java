@@ -28,11 +28,16 @@ public class MethodDecl implements Code {
     /// The reflected Java method or constructor, `null` for a plugin-created declaration.
     public final @Nullable Executable source;
 
-    /// Java name. Rendered only when [#renameTo] is unset.
+    /// The name the script surface sees: the Java name, or the one `@Remap` / `@RemapByPrefix`
+    /// declared, already resolved during generation.
+    ///
+    /// One field, because the two names are one decision. Keeping a Java name plus a `renameTo`
+    /// override forces every reader to pick between them — the sort key, the Bean pairing, the
+    /// diagnostics and the renderer all had to know which one they wanted — and a synthetic member,
+    /// which has no Java name to fall back to, had to leave one of the two unset. A reflected
+    /// member that a transformer renames keeps its Java identity in [source], reachable through
+    /// [#javaName]; a synthetic member has no other name to preserve.
     public String name;
-
-    /// JavaScript-side name from `@Remap` / `@RemapByPrefix`; `null` keeps [#name].
-    public @Nullable String renameTo;
 
     public final List<Param> params = new ArrayList<>();
 
@@ -87,9 +92,13 @@ public class MethodDecl implements Code {
         this.name = name;
     }
 
-    /// @return [#renameTo] when set, otherwise [#name]
-    public String effectiveName() {
-        return renameTo != null ? renameTo : name;
+    /// The name Java gave this member, `null` for a plugin-created one.
+    ///
+    /// The only thing a rename could otherwise destroy: [name] is what the script sees, so a member
+    /// remapped by an annotation or renamed by a transformer still answers its Java name here. It is
+    /// also the tie-breaker that keeps ordering deterministic when two members remap to one name.
+    public @Nullable String javaName() {
+        return source == null ? null : source.getName();
     }
 
     /// The class that declared the underlying Java method, `null` for a plugin-created member.

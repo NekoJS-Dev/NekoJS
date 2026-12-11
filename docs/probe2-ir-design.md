@@ -185,13 +185,18 @@ public class ClassDecl implements Code {
 
 `source` 是 `final` 的溯源字段。`package-info` 的规则"public final fields for the identifier"同样适用于它——身份不可被改写，只有内容可变。
 
+**只有一个 `name`，没有 `renameTo`。** 旧 `probe` 用 `name`（Java 名）+ `renameTo`（JS 名）+ `effectiveName()` 三件套，代价是每个读者都要选一个：排序按 Java 名、`Bean` 配对按 JS 名、渲染按 `effectiveName()`、诊断按 `name`——这正是最容易漂的一类接口。probe2 的取舍是：
+
+- **`name` 就是脚本看到的名字**，`@Remap` / `@RemapByPrefix` 在生成期解析完直接写入；人工构造的 decl 只有一个名字要填，不必两个字段互相约束。
+- **Java 名不丢**：反射成员仍持有 `source`，`javaName()` 取回（`source.getName()`）；人工成员本来就没有 Java 名，`javaName()` 为 `null` 是正确回答，而不是"少存了一个字段"。
+- **确定性靠排序键收尾**：`name` 现在是脚本名，`@RemapByPrefix("neko$")` 会把 `neko$getId` 与同名同签名的 `getId` 变成两个 `getId`，键相同就退回 JVM 顺序。因此 `methodKey` / 字段排序键都以 `javaName()` 收尾（人工成员为空串，排最前）。
+
 ### 4.4 `MethodDecl` / `FieldDecl`
 
 ```java
 public class MethodDecl implements Code {
     public final @Nullable Executable source;
-    public String name;
-    public @Nullable String renameTo;
+    public String name;                            // the script-facing name, remap already applied
     public final List<Param> params = new ArrayList<>();
     public @Nullable Type returnType;              // null for constructors
     public final List<String> typeParams = new ArrayList<>();
@@ -204,6 +209,9 @@ public class MethodDecl implements Code {
     public final List<Overload> overloads = new ArrayList<>();
     public @Nullable ClassDecl parent;
 
+    /// The Java name of the source member; null for synthetic members.
+    public @Nullable String javaName();
+
     /// Declaring class of the underlying Java method; null for synthetic members.
     public @Nullable Class<?> origin();
 
@@ -214,11 +222,12 @@ public class MethodDecl implements Code {
 public class FieldDecl implements Code {
     public final @Nullable Field source;
     public String name;
-    public @Nullable String renameTo;
     public @Nullable Type type;
     public boolean isStatic, isFinal, isEnumConstant, hidden;
     public final List<Comment> docs = new ArrayList<>();
     public @Nullable ClassDecl parent;
+
+    public @Nullable String javaName();
 }
 ```
 
@@ -303,7 +312,7 @@ P4 单独存在的原因：插件可以增删成员，所以排序必须在全�
 | 12 | 方法级类型参数与边界（跳过 `Object` 界） | `reflectTypeParameters` |
 | 13 | 类级类型参数与边界（第一界单独存，其余作 additional） | `typeParametersOf` |
 | 14 | varargs 泛型保真：变参必须走 `getParameterizedType()` 拿到 `GenericArrayType`，而不是 `getType()` 的裸数组类（`MemoryModuleType<?>...` 会丢成裸 `MemoryModuleType`）；**但存下来的是完整数组类型 `T[]`，`...` 另由 `Param#varargs` 记录** | `reflectParamsInto` |
-| 15 | JS 名映射：`JavaMemberIndex.remapName`；null ⇔ `@HideFromJS`；不等 → `renameTo` | `jsName` |
+| 15 | JS 名映射：`JavaMemberIndex.remapName`；null ⇔ `@HideFromJS`；否则映射结果**直接写进 `name`**（Java 名留在 `source`，经 `javaName()` 取回） | `jsName` |
 | 16 | Bean 配对：每属性只留一个 getter；setter 类型按"声明类优先 + 确定性次序"选 | `findSetterParamSlot` |
 | 17 | 注解文档：`@Doc`（可多次）、`@Param`、`@Return`、`@Overload` | `AnnotatedDocs` |
 
@@ -447,7 +456,7 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 
 1. **结构断言（主力）**。旧 `probe/ir` 下有 27 个测试 / 4659 行，但其中 **20 个 `TypeScript*Test` ≈ 3.96k 行**是 TS 渲染器测试寄生在 `ir/` 下；真正面向反射→IR 的只有 5 个文件 / 677 行，且 4/5 同时断言 TS 文本（`assertTrue(output.contains("decode(value: U): U;"))`）。**可继承的是用例集，不是断言方式。** 重点搬迁：
    - bridge 过滤（协变 override 的 Object bridge）；
-   - `@RemapByPrefix` → `renameTo`，`@HideFromJS` → 不出现；
+   - `@RemapByPrefix` → `name` 变成映射后的名字、`javaName()` 仍是原 Java 名，`@HideFromJS` → 不出现；
    - raw vs parameterized contract 冲突（`TypeReflectorReturnContractTest` 的 14 个嵌套 fixture）；
    - 继承方法的类型变量替换；注解文档传递。
 2. **测试专用 `IrDump`**。`src/test` 内的 canonical 缩进文本 dumper（约 60 行），配**内联 golden 字符串**（不做外部资源文件，避免来回跳转）。它不进 `src/main`、不是 backend、不在公共 API 里——`package-info` 说"formatting 是 backend 的活"，这是对边界的一次**显式例外**，仅服务于"复杂结构一眼可 diff"。
@@ -502,13 +511,15 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 | 12 | 充分性后端 `ReferenceBackend`（`src/test`）：只依赖公共 API，逐类/逐成员/逐类型形状渲染，`<unsupported>` 兜底即失败 |
 | — | `ir.gen.JavaContracts`（契约解析 + per-run 缓存）、`Docs`（注解 → `Comment`）、`IrDiagnostic` / `IrGenerationResult` |
 
-实现期发现并修正的五处：
+实现期发现并修正的六处：
 
 1. `PackageDecl` 删除后，`ClassDecl.parent` 的类型改为 `IrRoot`；`IrRoot.add` 负责接线。
 2. `BeanNaming` 被抽成独立类：P1 的配对逻辑与 `BeanDecl.resyncName` 必须用同一套命名规则，否则两处会漂移。
 3. **`MethodDecl.source` 的类型从 `Method` 改成 `Executable`**。构造器同样需要溯源，而 `Constructor` 不是 `Method`；`isConstructor` 负责区分。
 4. **Bean 配对比旧实现简单**：因为 `Setter` 节点自带 accessor，不再需要旧 `findSetterParamSlot` 去猜"这一对的写类型"——配对退化成"排好序后按属性名分组"，一次性完成。
 5. **varargs 参数不再在 IR 里扁平化成组件类型**（旧 `probe` 是那样做的，理由见 §5.2.1）。`Param#type` 记录反射给出的声明类型 `T[]`，`...` 由 `MethodDecl#varargs` 记录——**挂在声明上而不是参数上**（§5.2.2）：Java 只允许一个变参且在最后，`variadicParam()` 就是 `params.getLast()`。旧做法带来两个真实的坑：反射路径与"契约恢复路径"必须各自记得剥一层，否则同一个方法会因为签名是否被恢复而得到不同的参数类型（实现期真的撞上了）；并且 `of(int)` 与 `of(int...)` 在 IR 里同型，排序键必须额外打标记才不撞键。后端要元素类型时做一次结构化解包（`instanceof JavaArrayType`）即可，`ReferenceBackend` 就是这么做的，正好证明这一点不需要反射兜底。
+
+6. **`name` / `renameTo` 合并成一个 `name`**（§4.4）。`name` 现在是脚本看到的名字，Java 名经 `javaName()` 从 `source` 取回；旧的三件套让排序、Bean 配对、渲染、诊断各自选一个名字，属于典型的漂移源。代价是重映射可能让两个成员同名，因此 `methodKey` 与字段排序键都以 `javaName()` 收尾，`IrGenTest#twoMembersThatRemapToOneNameStillGetDistinctKeys` 守这条不变式。
 
 新增的便利方法（非契约）：`ClassDecl.addMethod` / `addConstructor` / `addField` / `addBean` 会顺手写完 `parent`（以及 constructor 的 `isConstructor`），避免公共可变列表与子节点反向指针不一致——这是 `IrDump` 的 golden 第一次跑就抓到的真问题。
 

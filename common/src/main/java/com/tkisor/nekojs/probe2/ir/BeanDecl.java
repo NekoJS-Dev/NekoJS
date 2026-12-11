@@ -85,7 +85,7 @@ public abstract class BeanDecl implements Code {
     protected static String requireDerivedName(@Nullable String derived, MethodDecl accessor) {
         if (derived == null || derived.isEmpty()) {
             throw new IllegalArgumentException("accessor does not follow the bean naming rules: "
-                + accessor.effectiveName());
+                + accessor.name);
         }
         return derived;
     }
@@ -101,7 +101,7 @@ public abstract class BeanDecl implements Code {
 
         public Getter(MethodDecl getter, @Nullable FieldDecl field) {
             this(getter, field, requireDerivedName(
-                BeanNaming.propertyNameFromGetter(requireAccessor(getter).effectiveName()), getter));
+                BeanNaming.propertyNameFromGetter(requireAccessor(getter).name), getter));
         }
 
         public Getter(MethodDecl getter, @Nullable FieldDecl field, String name) {
@@ -130,7 +130,7 @@ public abstract class BeanDecl implements Code {
 
         @Override
         protected @Nullable String derivedName() {
-            return BeanNaming.propertyNameFromGetter(getter.effectiveName());
+            return BeanNaming.propertyNameFromGetter(getter.name);
         }
     }
 
@@ -145,7 +145,7 @@ public abstract class BeanDecl implements Code {
 
         public Setter(MethodDecl setter, @Nullable FieldDecl field) {
             this(setter, field, requireDerivedName(
-                BeanNaming.propertyNameFromSetter(requireAccessor(setter).effectiveName()), setter));
+                BeanNaming.propertyNameFromSetter(requireAccessor(setter).name), setter));
         }
 
         public Setter(MethodDecl setter, @Nullable FieldDecl field, String name) {
@@ -174,7 +174,7 @@ public abstract class BeanDecl implements Code {
 
         @Override
         protected @Nullable String derivedName() {
-            return BeanNaming.propertyNameFromSetter(setter.effectiveName());
+            return BeanNaming.propertyNameFromSetter(setter.name);
         }
     }
 }

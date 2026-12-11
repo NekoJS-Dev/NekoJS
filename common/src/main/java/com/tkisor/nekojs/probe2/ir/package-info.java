@@ -37,6 +37,13 @@
 /// intersections, literals, raw text — must not implement `JavaType`. That single rule is what
 /// keeps synthetic IR constructible while still allowing read-only Java data to flow through.
 ///
+/// ## Names
+/// [com.tkisor.nekojs.probe2.ir.MethodDecl#name] is the name the script surface sees: a `@Remap` or
+/// `@RemapByPrefix` mapping is resolved during generation, so there is no second field to keep in
+/// sync. A member that came from reflection still answers its Java name through `javaName()`, which
+/// is also what keeps ordering deterministic when two members remap onto one name. A synthetic
+/// member has no Java name, and `null` is the correct answer rather than a missing field.
+///
 /// ## Collections
 /// Declarations are collected into a [java.util.TreeMap] keyed by `CodePath` inside
 /// [com.tkisor.nekojs.probe2.ir.IrRoot], so iteration order is defined once. Packages are a derived

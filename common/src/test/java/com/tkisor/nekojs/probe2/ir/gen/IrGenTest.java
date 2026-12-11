@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -39,11 +40,11 @@ class IrGenTest {
         return decl;
     }
 
-    private static MethodDecl method(ClassDecl decl, String effectiveName) {
+    private static MethodDecl method(ClassDecl decl, String name) {
         return decl.methods.stream()
-            .filter(candidate -> candidate.effectiveName().equals(effectiveName))
+            .filter(candidate -> candidate.name.equals(name))
             .findFirst()
-            .orElseThrow(() -> new AssertionError("no method " + effectiveName + " in " + IrDump.print(decl)));
+            .orElseThrow(() -> new AssertionError("no method " + name + " in " + IrDump.print(decl)));
     }
 
     // ------------------------------------------------------------------ naming and hiding
@@ -71,13 +72,39 @@ class IrGenTest {
     }
 
     @Test
-    void remapByPrefixBecomesTheRenderedName() {
+    void remapByPrefixBecomesTheNameAndTheJavaNameStaysReachable() {
         ClassDecl decl = only(IrGen.generate(List.of(Remapped.class)), Remapped.class);
 
         MethodDecl data = method(decl, "data");
-        assertEquals("neko$data", data.name, "the Java name stays for identity and sorting");
-        assertNull(method(decl, "plainMethod").renameTo,
-            "an unremapped name keeps renameTo null instead of a redundant copy");
+        assertEquals("neko$data", data.javaName(), "the Java name survives through the source member");
+        assertEquals("plainMethod", method(decl, "plainMethod").javaName(),
+            "an unremapped member answers its own name in both fields");
+    }
+
+    /// Declared so that JVM declaration order is the reverse of the canonical one: ordering has to
+    /// come from the key, not from reflection.
+    @RemapByPrefix("neko$")
+    public static class RemapCollision {
+        public String value() {
+            return "plain";
+        }
+
+        public String neko$value() {
+            return "remapped";
+        }
+    }
+
+    @Test
+    void twoMembersThatRemapToOneNameStillGetDistinctKeys() {
+        ClassDecl decl = only(IrGen.generate(List.of(RemapCollision.class)), RemapCollision.class);
+
+        assertEquals(List.of("value", "value"), decl.methods.stream().map(member -> member.name).toList(),
+            "the remapped name is the script name, so both members are called value");
+        assertNotEquals(IrGen.methodKey(decl.methods.get(0)), IrGen.methodKey(decl.methods.get(1)),
+            "a shared name would otherwise leave the order to JVM reflection order");
+        assertEquals(List.of("neko$value", "value"),
+            decl.methods.stream().map(MethodDecl::javaName).toList(),
+            "the Java name breaks the tie, so the order is reproducible");
     }
 
     @Test
@@ -305,7 +332,7 @@ class IrGenTest {
         BeanDecl nameGetter = decl.beans.stream()
             .filter(bean -> bean.name.equals("name") && bean instanceof BeanDecl.Getter)
             .findFirst().orElseThrow();
-        assertEquals("name", nameGetter.field.effectiveName());
+        assertEquals("name", nameGetter.field.name);
         assertTrue(nameGetter.writable());
 
         BeanDecl countGetter = decl.beans.stream()
@@ -404,7 +431,7 @@ class IrGenTest {
         IrGenerationResult result = IrGen.generate(List.of(BeanFixture.class, Sample.class));
         ClassDecl decl = only(result, Sample.class);
 
-        List<String> fields = decl.fields.stream().map(FieldDecl::effectiveName).toList();
+        List<String> fields = decl.fields.stream().map(field -> field.name).toList();
         assertEquals(List.of("FIRST", "SECOND"), fields, "fields are ordered by name, not by JVM order");
         assertTrue(decl.fields.stream().allMatch(field -> field.isEnumConstant));
         assertTrue(decl.fields.stream().allMatch(field -> field.type.equals(new JavaClassType(Sample.class))));

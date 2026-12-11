@@ -102,7 +102,7 @@ public final class IrDump {
         }
         StringBuilder line = new StringBuilder(indent)
             .append(decl.isConstructor ? "constructor " : "method ")
-            .append(decl.effectiveName())
+            .append(decl.name)
             .append(params);
         if (decl.returnType != null) {
             line.append(": ").append(printType(decl.returnType));
@@ -125,7 +125,7 @@ public final class IrDump {
 
     private static void printField(FieldDecl decl, String indent, List<String> lines) {
         StringBuilder line = new StringBuilder(indent)
-            .append("field ").append(decl.effectiveName())
+            .append("field ").append(decl.name)
             .append(": ").append(printType(decl.type));
         appendFlags(line, decl.isStatic ? "static" : null, decl.isFinal ? "final" : null,
             decl.isEnumConstant ? "enum-constant" : null, decl.hidden ? "hidden" : null);
@@ -140,9 +140,9 @@ public final class IrDump {
         StringBuilder line = new StringBuilder(indent)
             .append("bean ").append(decl.name)
             .append(decl instanceof BeanDecl.Getter ? " getter" : " setter")
-            .append(" -> ").append(accessor == null ? "<none>" : accessor.effectiveName());
+            .append(" -> ").append(accessor == null ? "<none>" : accessor.name);
         if (decl.field != null) {
-            line.append(" field=").append(decl.field.effectiveName());
+            line.append(" field=").append(decl.field.name);
         }
         appendFlags(line, decl.readable() ? "readable" : null, decl.writable() ? "writable" : null);
         lines.add(line.toString());
