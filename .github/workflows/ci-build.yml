@@ -309,6 +309,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -348,7 +349,7 @@ jobs:
           python3 tools/nekojs-ci-gates.py all --out build/nekojs-gates-report.json
 
       - name: Upload build/CI gate report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && failure() }}
         uses: actions/upload-artifact@v4
         with:
           name: nekojs-platform-gates
@@ -400,6 +401,23 @@ jobs:
           path: artifacts/*.jar
           if-no-files-found: error
           retention-days: ${{ needs.analyze.outputs.is_release == 'true' && 90 || 14 }}
+
+      - name: Clean up intermediate handoff artifacts
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Remove intermediate handoff artifacts so successful runs keep only the final JAR bundle.
+          while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/${id}" || echo "Failed to delete artifact ${id}" >&2
+          done < <(
+            gh api --paginate "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+              --jq '.artifacts[] | select((.name | startswith("node-output-")) or .name == "common-gate-evidence") | .id'
+          )
 
   fabric-runtime-smoke:
     name: Fabric artifact and development smoke (${{ matrix.node }})
