@@ -13,10 +13,8 @@ import java.util.Set;
 
 /// Fluent builder for block and crop stage gate declarations.
 @Doc("Fluent builder for block and crop stage gate declarations.")
-public final class BlockGateBuilder extends AbstractGateBuilder<BlockGateBuilder> {
+public final class BlockGateBuilder extends AbstractTaggedGateBuilder<BlockGateBuilder> {
     private final Set<NekoId> blocks = new LinkedHashSet<>();
-    private final Set<NekoId> tags = new LinkedHashSet<>();
-    private final Set<String> namespaces = new LinkedHashSet<>();
     private boolean allowBreak = false;
     private boolean allowPlace = false;
     private boolean allowInteract = false;
@@ -40,7 +38,7 @@ public final class BlockGateBuilder extends AbstractGateBuilder<BlockGateBuilder
     @Param(name = "blocks", value = "One or more block ids.")
     @Return("This builder for chaining.")
     public BlockGateBuilder blocks(NekoId... blocks) {
-        StageGateKind.addIds(this.blocks, blocks, "blocks");
+        StageGateSupport.addIds(this.blocks, blocks, "blocks");
         return this;
     }
 
@@ -49,36 +47,6 @@ public final class BlockGateBuilder extends AbstractGateBuilder<BlockGateBuilder
     @Return("This builder for chaining.")
     public BlockGateBuilder block(NekoId block) {
         return blocks(block);
-    }
-
-    @Doc("Adds target block tag identifiers to this gate.")
-    @Param(name = "tags", value = "One or more block tag ids.")
-    @Return("This builder for chaining.")
-    public BlockGateBuilder tags(NekoId... tags) {
-        StageGateKind.addTagIds(this.tags, tags);
-        return this;
-    }
-
-    @Doc("Adds a single target block tag identifier to this gate.")
-    @Param(name = "tag", value = "Target block tag id.")
-    @Return("This builder for chaining.")
-    public BlockGateBuilder tag(NekoId tag) {
-        return tags(tag);
-    }
-
-    @Doc("Adds target mod namespaces to match all blocks belonging to those namespaces.")
-    @Param(name = "modIds", value = "One or more namespace strings matching [a-z0-9_.-]+.")
-    @Return("This builder for chaining.")
-    public BlockGateBuilder namespaces(String... modIds) {
-        StageGateKind.addNamespaces(this.namespaces, modIds);
-        return this;
-    }
-
-    @Doc("Adds a single target mod namespace to this gate.")
-    @Param(name = "modId", value = "Namespace string matching [a-z0-9_.-]+.")
-    @Return("This builder for chaining.")
-    public BlockGateBuilder namespace(String modId) {
-        return namespaces(modId);
     }
 
     @Doc("Allows breaking gated blocks without the required stage.")

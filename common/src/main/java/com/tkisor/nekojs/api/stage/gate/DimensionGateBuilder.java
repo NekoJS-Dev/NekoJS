@@ -24,7 +24,7 @@ public final class DimensionGateBuilder extends AbstractGateBuilder<DimensionGat
     @Param(name = "dimensions", value = "One or more dimension ids.")
     @Return("This builder for chaining.")
     public DimensionGateBuilder dimensions(NekoId... dimensions) {
-        StageGateKind.addIds(this.dimensions, dimensions, "dimensions");
+        StageGateSupport.addIds(this.dimensions, dimensions, "dimensions");
         return this;
     }
 

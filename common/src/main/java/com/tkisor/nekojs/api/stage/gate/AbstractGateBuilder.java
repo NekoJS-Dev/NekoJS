@@ -5,8 +5,10 @@ import com.tkisor.nekojs.api.annotation.HideFromJS;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
+import com.tkisor.nekojs.api.annotation.ScriptNullable;
 import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.api.stage.StageScope;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
 
@@ -21,8 +23,8 @@ public abstract class AbstractGateBuilder<SELF extends AbstractGateBuilder<SELF>
 
     @ScriptInternalConstructor
     protected AbstractGateBuilder(NekoId id, String stage) {
-        this.id = StageGateKind.requireRuleId(id);
-        this.stage = StageGateKind.requireStage(stage);
+        this.id = StageGateSupport.requireRuleId(id);
+        this.stage = StageGateSupport.requireStage(stage);
     }
 
     @SuppressWarnings("unchecked")
@@ -60,14 +62,14 @@ public abstract class AbstractGateBuilder<SELF extends AbstractGateBuilder<SELF>
 
     @HideFromJS
     public SELF scope(StageScope scope) {
-        this.scope = StageGateKind.requireScope(scope);
+        this.scope = StageGateSupport.requireScope(scope);
         return self();
     }
 
     @Doc("Sets a custom feedback message displayed when a gated action is blocked.")
     @Param(name = "message", value = "Custom locked message, or empty to use default feedback.")
     @Return("This builder for chaining.")
-    public SELF lockedMessage(String message) {
+    public SELF lockedMessage(@ScriptNullable @Nullable String message) {
         this.lockedMessage = Objects.requireNonNullElse(message, "");
         return self();
     }

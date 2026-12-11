@@ -18,7 +18,7 @@ import com.tkisor.nekojs.api.stage.gate.LootGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.RecipeGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.RegionGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.StageGateDeclaration;
-import com.tkisor.nekojs.api.stage.gate.StageGateKind;
+import com.tkisor.nekojs.api.stage.gate.StageGateSupport;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -52,7 +52,7 @@ public final class StableStageGatesEvent {
     @Param(name = "menuIds", value = "One or more container menu type ids.")
     @Return("This event for chaining.")
     public StableStageGatesEvent whitelistContainer(NekoId... menuIds) {
-        StageGateKind.addIds(this.whitelistedContainers, menuIds, "whitelisted container menuIds");
+        StageGateSupport.addIds(this.whitelistedContainers, menuIds, "whitelisted container menuIds");
         return this;
     }
 

@@ -5,8 +5,6 @@ import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.api.stage.StageScope;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -70,15 +68,15 @@ public sealed interface StageGateDeclaration permits
             String lockedName
     ) implements StageGateDeclaration {
         public ItemGate {
-            StageGateKind.requireRuleId(id);
-            stage = StageGateKind.requireStage(stage);
-            scope = StageGateKind.requireScope(scope);
+            StageGateSupport.requireRuleId(id);
+            stage = StageGateSupport.requireStage(stage);
+            scope = StageGateSupport.requireScope(scope);
             lockedMessage = Objects.requireNonNullElse(lockedMessage, "");
-            items = StageGateKind.immutableSet(items, "items", UnaryOperator.identity());
-            tags = StageGateKind.immutableSet(tags, "tags", StageGateKind::normalizeTagId);
-            namespaces = StageGateKind.immutableSet(namespaces, "namespaces", StageGateKind::validateNamespace);
+            items = StageGateSupport.immutableSet(items, "items", UnaryOperator.identity());
+            tags = StageGateSupport.immutableSet(tags, "tags", StageGateSupport::normalizeTagId);
+            namespaces = StageGateSupport.immutableSet(namespaces, "namespaces", StageGateSupport::validateNamespace);
             lockedName = Objects.requireNonNullElse(lockedName, "");
-            StageGateKind.requireTarget(id, !items.isEmpty() || !tags.isEmpty() || !namespaces.isEmpty());
+            StageGateSupport.requireTarget(id, !items.isEmpty() || !tags.isEmpty() || !namespaces.isEmpty());
         }
 
         @Override
@@ -106,18 +104,18 @@ public sealed interface StageGateDeclaration permits
             @Nullable Integer minAge
     ) implements StageGateDeclaration {
         public BlockGate {
-            StageGateKind.requireRuleId(id);
-            stage = StageGateKind.requireStage(stage);
-            scope = StageGateKind.requireScope(scope);
+            StageGateSupport.requireRuleId(id);
+            stage = StageGateSupport.requireStage(stage);
+            scope = StageGateSupport.requireScope(scope);
             lockedMessage = Objects.requireNonNullElse(lockedMessage, "");
-            blocks = StageGateKind.immutableSet(blocks, "blocks", UnaryOperator.identity());
-            tags = StageGateKind.immutableSet(tags, "tags", StageGateKind::normalizeTagId);
-            namespaces = StageGateKind.immutableSet(namespaces, "namespaces", StageGateKind::validateNamespace);
+            blocks = StageGateSupport.immutableSet(blocks, "blocks", UnaryOperator.identity());
+            tags = StageGateSupport.immutableSet(tags, "tags", StageGateSupport::normalizeTagId);
+            namespaces = StageGateSupport.immutableSet(namespaces, "namespaces", StageGateSupport::validateNamespace);
             if (minAge != null && minAge < 0) {
                 throw new IllegalArgumentException(
                         "[NEKO-4071] Stage gate '" + id + "' minAge cannot be negative: " + minAge);
             }
-            StageGateKind.requireTarget(id, !blocks.isEmpty() || !tags.isEmpty() || !namespaces.isEmpty());
+            StageGateSupport.requireTarget(id, !blocks.isEmpty() || !tags.isEmpty() || !namespaces.isEmpty());
         }
 
         @Override
@@ -143,16 +141,16 @@ public sealed interface StageGateDeclaration permits
             boolean showInViewer
     ) implements StageGateDeclaration {
         public RecipeGate {
-            StageGateKind.requireRuleId(id);
-            stage = StageGateKind.requireStage(stage);
-            scope = StageGateKind.requireScope(scope);
+            StageGateSupport.requireRuleId(id);
+            stage = StageGateSupport.requireStage(stage);
+            scope = StageGateSupport.requireScope(scope);
             lockedMessage = Objects.requireNonNullElse(lockedMessage, "");
-            recipeIds = StageGateKind.immutableSet(recipeIds, "recipeIds", UnaryOperator.identity());
-            outputItems = StageGateKind.immutableSet(outputItems, "outputItems", UnaryOperator.identity());
-            outputTags = StageGateKind.immutableSet(outputTags, "outputTags", StageGateKind::normalizeTagId);
-            recipeTypes = StageGateKind.immutableSet(recipeTypes, "recipeTypes", UnaryOperator.identity());
-            namespaces = StageGateKind.immutableSet(namespaces, "namespaces", StageGateKind::validateNamespace);
-            StageGateKind.requireTarget(
+            recipeIds = StageGateSupport.immutableSet(recipeIds, "recipeIds", UnaryOperator.identity());
+            outputItems = StageGateSupport.immutableSet(outputItems, "outputItems", UnaryOperator.identity());
+            outputTags = StageGateSupport.immutableSet(outputTags, "outputTags", StageGateSupport::normalizeTagId);
+            recipeTypes = StageGateSupport.immutableSet(recipeTypes, "recipeTypes", UnaryOperator.identity());
+            namespaces = StageGateSupport.immutableSet(namespaces, "namespaces", StageGateSupport::validateNamespace);
+            StageGateSupport.requireTarget(
                     id,
                     !recipeIds.isEmpty()
                             || !outputItems.isEmpty()
@@ -180,12 +178,12 @@ public sealed interface StageGateDeclaration permits
             Set<NekoId> menus
     ) implements StageGateDeclaration {
         public ContainerGate {
-            StageGateKind.requireRuleId(id);
-            stage = StageGateKind.requireStage(stage);
-            scope = StageGateKind.requireScope(scope);
+            StageGateSupport.requireRuleId(id);
+            stage = StageGateSupport.requireStage(stage);
+            scope = StageGateSupport.requireScope(scope);
             lockedMessage = Objects.requireNonNullElse(lockedMessage, "");
-            menus = StageGateKind.immutableSet(menus, "menus", UnaryOperator.identity());
-            StageGateKind.requireTarget(id, !menus.isEmpty());
+            menus = StageGateSupport.immutableSet(menus, "menus", UnaryOperator.identity());
+            StageGateSupport.requireTarget(id, !menus.isEmpty());
         }
 
         @Override
@@ -206,12 +204,12 @@ public sealed interface StageGateDeclaration permits
             Set<NekoId> dimensions
     ) implements StageGateDeclaration {
         public DimensionGate {
-            StageGateKind.requireRuleId(id);
-            stage = StageGateKind.requireStage(stage);
-            scope = StageGateKind.requireScope(scope);
+            StageGateSupport.requireRuleId(id);
+            stage = StageGateSupport.requireStage(stage);
+            scope = StageGateSupport.requireScope(scope);
             lockedMessage = Objects.requireNonNullElse(lockedMessage, "");
-            dimensions = StageGateKind.immutableSet(dimensions, "dimensions", UnaryOperator.identity());
-            StageGateKind.requireTarget(id, !dimensions.isEmpty());
+            dimensions = StageGateSupport.immutableSet(dimensions, "dimensions", UnaryOperator.identity());
+            StageGateSupport.requireTarget(id, !dimensions.isEmpty());
         }
 
         @Override
@@ -236,22 +234,12 @@ public sealed interface StageGateDeclaration permits
             boolean allowInteract
     ) implements StageGateDeclaration {
         public RegionGate {
-            StageGateKind.requireRuleId(id);
-            stage = StageGateKind.requireStage(stage);
-            scope = StageGateKind.requireScope(scope);
+            StageGateSupport.requireRuleId(id);
+            stage = StageGateSupport.requireStage(stage);
+            scope = StageGateSupport.requireScope(scope);
             lockedMessage = Objects.requireNonNullElse(lockedMessage, "");
-            if (shapes == null) {
-                throw new IllegalArgumentException("[NEKO-4071] Stage gate shapes list cannot be null");
-            }
-            List<RegionShape> copy = new ArrayList<>(shapes.size());
-            for (RegionShape shape : shapes) {
-                if (shape == null) {
-                    throw new IllegalArgumentException("[NEKO-4071] Stage gate shape entry cannot be null");
-                }
-                copy.add(shape);
-            }
-            shapes = Collections.unmodifiableList(copy);
-            StageGateKind.requireTarget(id, !shapes.isEmpty());
+            shapes = StageGateSupport.immutableList(shapes, "shapes", "shape");
+            StageGateSupport.requireTarget(id, !shapes.isEmpty());
         }
 
         @Override
@@ -277,14 +265,14 @@ public sealed interface StageGateDeclaration permits
             boolean allowMount
     ) implements StageGateDeclaration {
         public EntityGate {
-            StageGateKind.requireRuleId(id);
-            stage = StageGateKind.requireStage(stage);
-            scope = StageGateKind.requireScope(scope);
+            StageGateSupport.requireRuleId(id);
+            stage = StageGateSupport.requireStage(stage);
+            scope = StageGateSupport.requireScope(scope);
             lockedMessage = Objects.requireNonNullElse(lockedMessage, "");
-            entityTypes = StageGateKind.immutableSet(entityTypes, "entityTypes", UnaryOperator.identity());
-            tags = StageGateKind.immutableSet(tags, "tags", StageGateKind::normalizeTagId);
-            namespaces = StageGateKind.immutableSet(namespaces, "namespaces", StageGateKind::validateNamespace);
-            StageGateKind.requireTarget(id, !entityTypes.isEmpty() || !tags.isEmpty() || !namespaces.isEmpty());
+            entityTypes = StageGateSupport.immutableSet(entityTypes, "entityTypes", UnaryOperator.identity());
+            tags = StageGateSupport.immutableSet(tags, "tags", StageGateSupport::normalizeTagId);
+            namespaces = StageGateSupport.immutableSet(namespaces, "namespaces", StageGateSupport::validateNamespace);
+            StageGateSupport.requireTarget(id, !entityTypes.isEmpty() || !tags.isEmpty() || !namespaces.isEmpty());
         }
 
         @Override
@@ -305,12 +293,12 @@ public sealed interface StageGateDeclaration permits
             Set<NekoId> effects
     ) implements StageGateDeclaration {
         public EffectGate {
-            StageGateKind.requireRuleId(id);
-            stage = StageGateKind.requireStage(stage);
-            scope = StageGateKind.requireScope(scope);
+            StageGateSupport.requireRuleId(id);
+            stage = StageGateSupport.requireStage(stage);
+            scope = StageGateSupport.requireScope(scope);
             lockedMessage = Objects.requireNonNullElse(lockedMessage, "");
-            effects = StageGateKind.immutableSet(effects, "effects", UnaryOperator.identity());
-            StageGateKind.requireTarget(id, !effects.isEmpty());
+            effects = StageGateSupport.immutableSet(effects, "effects", UnaryOperator.identity());
+            StageGateSupport.requireTarget(id, !effects.isEmpty());
         }
 
         @Override
@@ -332,16 +320,16 @@ public sealed interface StageGateDeclaration permits
             int minLevel
     ) implements StageGateDeclaration {
         public EnchantGate {
-            StageGateKind.requireRuleId(id);
-            stage = StageGateKind.requireStage(stage);
-            scope = StageGateKind.requireScope(scope);
+            StageGateSupport.requireRuleId(id);
+            stage = StageGateSupport.requireStage(stage);
+            scope = StageGateSupport.requireScope(scope);
             lockedMessage = Objects.requireNonNullElse(lockedMessage, "");
-            enchants = StageGateKind.immutableSet(enchants, "enchants", UnaryOperator.identity());
+            enchants = StageGateSupport.immutableSet(enchants, "enchants", UnaryOperator.identity());
             if (minLevel < 1) {
                 throw new IllegalArgumentException(
                         "[NEKO-4071] Stage gate '" + id + "' minLevel must be >= 1, got: " + minLevel);
             }
-            StageGateKind.requireTarget(id, !enchants.isEmpty());
+            StageGateSupport.requireTarget(id, !enchants.isEmpty());
         }
 
         @Override
@@ -366,15 +354,15 @@ public sealed interface StageGateDeclaration permits
             @Nullable NekoId replacementItem
     ) implements StageGateDeclaration {
         public LootGate {
-            StageGateKind.requireRuleId(id);
-            stage = StageGateKind.requireStage(stage);
-            scope = StageGateKind.requireScope(scope);
+            StageGateSupport.requireRuleId(id);
+            stage = StageGateSupport.requireStage(stage);
+            scope = StageGateSupport.requireScope(scope);
             lockedMessage = Objects.requireNonNullElse(lockedMessage, "");
-            items = StageGateKind.immutableSet(items, "items", UnaryOperator.identity());
-            tags = StageGateKind.immutableSet(tags, "tags", StageGateKind::normalizeTagId);
-            fromLootTables = StageGateKind.immutableSet(fromLootTables, "fromLootTables", UnaryOperator.identity());
-            fromEntities = StageGateKind.immutableSet(fromEntities, "fromEntities", UnaryOperator.identity());
-            StageGateKind.requireTarget(
+            items = StageGateSupport.immutableSet(items, "items", UnaryOperator.identity());
+            tags = StageGateSupport.immutableSet(tags, "tags", StageGateSupport::normalizeTagId);
+            fromLootTables = StageGateSupport.immutableSet(fromLootTables, "fromLootTables", UnaryOperator.identity());
+            fromEntities = StageGateSupport.immutableSet(fromEntities, "fromEntities", UnaryOperator.identity());
+            StageGateSupport.requireTarget(
                     id,
                     !items.isEmpty()
                             || !tags.isEmpty()

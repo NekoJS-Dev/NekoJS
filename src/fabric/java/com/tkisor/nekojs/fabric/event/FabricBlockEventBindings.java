@@ -134,12 +134,10 @@ public final class FabricBlockEventBindings {
                         return InteractionResult.PASS;
                     }
                     var state = level.getBlockState(pos);
-                    if (!player.isSpectator()) {
-                        if (!StageGateEnforcer.allowAttackWithItem(player, player.getItemInHand(hand))
-                                || !StageGateEnforcer.allowInteractBlock(player, level, pos, state)
-                                || !StageGateEnforcer.allowBreakBlock(player, level, pos, state)) {
-                            return InteractionResult.FAIL;
-                        }
+                    if (!player.isSpectator()
+                            && !StageGateEnforcer.allowLeftClickBlock(
+                                    player, level, pos, state, player.getItemInHand(hand))) {
+                        return InteractionResult.FAIL;
                     }
                     boolean cancelled = listener.apply(
                             new BlockLeftClickEventJS(player, level, pos, state, hand), state.getBlock());

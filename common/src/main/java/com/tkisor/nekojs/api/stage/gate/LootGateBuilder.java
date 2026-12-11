@@ -5,6 +5,7 @@ import com.tkisor.nekojs.api.annotation.HideFromJS;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
+import com.tkisor.nekojs.api.annotation.ScriptNullable;
 import com.tkisor.nekojs.api.data.NekoId;
 import org.jetbrains.annotations.Nullable;
 
@@ -29,7 +30,7 @@ public final class LootGateBuilder extends AbstractGateBuilder<LootGateBuilder> 
     @Param(name = "items", value = "One or more loot item ids.")
     @Return("This builder for chaining.")
     public LootGateBuilder items(NekoId... items) {
-        StageGateKind.addIds(this.items, items, "items");
+        StageGateSupport.addIds(this.items, items, "items");
         return this;
     }
 
@@ -44,7 +45,7 @@ public final class LootGateBuilder extends AbstractGateBuilder<LootGateBuilder> 
     @Param(name = "tags", value = "One or more item tag ids.")
     @Return("This builder for chaining.")
     public LootGateBuilder tags(NekoId... tags) {
-        StageGateKind.addTagIds(this.tags, tags);
+        StageGateSupport.addTagIds(this.tags, tags);
         return this;
     }
 
@@ -59,7 +60,7 @@ public final class LootGateBuilder extends AbstractGateBuilder<LootGateBuilder> 
     @Param(name = "tables", value = "One or more loot table ids.")
     @Return("This builder for chaining.")
     public LootGateBuilder fromLootTables(NekoId... tables) {
-        StageGateKind.addIds(this.fromLootTables, tables, "fromLootTables");
+        StageGateSupport.addIds(this.fromLootTables, tables, "fromLootTables");
         return this;
     }
 
@@ -81,7 +82,7 @@ public final class LootGateBuilder extends AbstractGateBuilder<LootGateBuilder> 
     @Param(name = "entityTypes", value = "One or more entity type ids.")
     @Return("This builder for chaining.")
     public LootGateBuilder fromEntities(NekoId... entityTypes) {
-        StageGateKind.addIds(this.fromEntities, entityTypes, "fromEntities");
+        StageGateSupport.addIds(this.fromEntities, entityTypes, "fromEntities");
         return this;
     }
 
@@ -102,7 +103,7 @@ public final class LootGateBuilder extends AbstractGateBuilder<LootGateBuilder> 
     @Doc("Replaces blocked loot stacks with the specified item (preserving stack count) instead of removing them.")
     @Param(name = "replacementItem", value = "Replacement item id, or null to remove blocked drops.")
     @Return("This builder for chaining.")
-    public LootGateBuilder replaceWith(@Nullable NekoId replacementItem) {
+    public LootGateBuilder replaceWith(@ScriptNullable @Nullable NekoId replacementItem) {
         this.replacementItem = replacementItem;
         return this;
     }
@@ -110,7 +111,7 @@ public final class LootGateBuilder extends AbstractGateBuilder<LootGateBuilder> 
     @Doc("Replaces blocked loot stacks with the specified item (preserving stack count) instead of removing them.")
     @Param(name = "replacementItem", value = "Replacement item id, or null to remove blocked drops.")
     @Return("This builder for chaining.")
-    public LootGateBuilder replacementItem(@Nullable NekoId replacementItem) {
+    public LootGateBuilder replacementItem(@ScriptNullable @Nullable NekoId replacementItem) {
         this.replacementItem = replacementItem;
         return this;
     }

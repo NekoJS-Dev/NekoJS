@@ -24,7 +24,7 @@ public final class ContainerGateBuilder extends AbstractGateBuilder<ContainerGat
     @Param(name = "menuIds", value = "One or more menu type ids.")
     @Return("This builder for chaining.")
     public ContainerGateBuilder menus(NekoId... menuIds) {
-        StageGateKind.addIds(this.menus, menuIds, "menus");
+        StageGateSupport.addIds(this.menus, menuIds, "menus");
         return this;
     }
 

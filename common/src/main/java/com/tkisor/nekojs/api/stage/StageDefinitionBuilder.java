@@ -41,17 +41,14 @@ public final class StageDefinitionBuilder {
     private @Nullable Consumer<StageTickContext> whenExpired;
 
     StageDefinitionBuilder(String stage, boolean temporary, long defaultTicks) {
-        if (stage == null || stage.isBlank()) {
-            throw new IllegalArgumentException("[NEKO-4070] Stage identifier cannot be null or blank");
-        }
-        String trimmed = stage.trim();
+        String trimmed = StageEventSupport.requireStage(stage);
         if (temporary && defaultTicks <= 0L) {
             throw new IllegalArgumentException(
                     "[NEKO-4071] Temporary stage '" + trimmed + "' requires defaultTicks > 0, got: " + defaultTicks);
         }
         this.stage = trimmed;
         this.temporary = temporary;
-        this.defaultTicks = temporary ? defaultTicks : 0L;
+        this.defaultTicks = defaultTicks;
     }
 
     /**
@@ -104,7 +101,9 @@ public final class StageDefinitionBuilder {
     @Param(name = "options", value = "notification options to apply as stage defaults")
     @Return("this builder")
     public StageDefinitionBuilder notifyOnGrant(StageNotifyOptions options) {
-        Objects.requireNonNull(options, "options");
+        if (options == null) {
+            throw new IllegalArgumentException("[NEKO-4071] Stage notification options cannot be null");
+        }
         if (Boolean.TRUE.equals(options.silent())) {
             this.showTitle = false;
             this.showChat = false;

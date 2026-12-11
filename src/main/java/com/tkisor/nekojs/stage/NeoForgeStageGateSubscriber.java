@@ -151,7 +151,6 @@ public final class NeoForgeStageGateSubscriber {
         LevelAccessor levelAccessor = event.getLevel();
         if (levelAccessor instanceof Level level
                 && !level.isClientSide()
-                && event.getPlayer() != null
                 && !StageGateEnforcer.allowBreakBlock(
                         event.getPlayer(), level, event.getPos(), event.getState())) {
             event.setCanceled(true);
@@ -162,7 +161,6 @@ public final class NeoForgeStageGateSubscriber {
         LevelAccessor levelAccessor = event.getLevel();
         if (levelAccessor instanceof Level level
                 && !level.isClientSide()
-                && event.getPlayer() != null
                 && !StageGateEnforcer.allowBreakBlock(
                         event.getPlayer(), level, event.getPos(), event.getState())) {
             event.setCanceled(true);
@@ -263,7 +261,7 @@ public final class NeoForgeStageGateSubscriber {
     }
 
     private static void onEntityTravelToDimension(EntityTravelToDimensionEvent event) {
-        if (!event.getEntity().level().isClientSide() && event.getDimension() != null) {
+        if (!event.getEntity().level().isClientSide()) {
             NekoId targetDimId = MinecraftStageRegistryAccess.fromResourceKey(event.getDimension());
             if (!StageGateEnforcer.allowEnterDimension(event.getEntity(), targetDimId)) {
                 event.setCanceled(true);
@@ -273,7 +271,6 @@ public final class NeoForgeStageGateSubscriber {
 
     private static void onMobEffectApplicable(MobEffectEvent.Applicable event) {
         if (!event.getEntity().level().isClientSide()
-                && event.getEffectInstance() != null
                 && !StageGateEnforcer.allowApplyEffect(
                         event.getEntity(), event.getEffectInstance().getEffect())) {
             event.setResult(MobEffectEvent.Applicable.Result.DO_NOT_APPLY);

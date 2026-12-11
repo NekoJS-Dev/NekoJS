@@ -24,7 +24,7 @@ public final class EffectGateBuilder extends AbstractGateBuilder<EffectGateBuild
     @Param(name = "effects", value = "One or more mob effect ids.")
     @Return("This builder for chaining.")
     public EffectGateBuilder effects(NekoId... effects) {
-        StageGateKind.addIds(this.effects, effects, "effects");
+        StageGateSupport.addIds(this.effects, effects, "effects");
         return this;
     }
 

@@ -154,26 +154,44 @@ public final class StageCommandsHelper {
                         )));
     }
 
+    private enum TimerOperation {
+        SET("set"),
+        ADD("add"),
+        RESET("reset");
+
+        private final String literal;
+
+        TimerOperation(String literal) {
+            this.literal = literal;
+        }
+
+        String literal() {
+            return literal;
+        }
+    }
+
     private static LiteralArgumentBuilder<CommandSourceStack> buildTimerNode() {
         return literal("timer")
-                .then(buildTimerOperation("set"))
-                .then(buildTimerOperation("add"))
-                .then(buildTimerOperation("reset"))
+                .then(buildTimerOperation(TimerOperation.SET, false))
+                .then(buildTimerOperation(TimerOperation.ADD, false))
+                .then(buildTimerOperation(TimerOperation.RESET, false))
                 .then(argument("targets", EntityArgument.players())
                         .then(stageTicksBranch("stage", (ctx, stage, ticks, silent) -> executePlayerTimer(
-                                ctx.getSource(), EntityArgument.getPlayers(ctx, "targets"), stage, "set", ticks, silent
+                                ctx.getSource(), EntityArgument.getPlayers(ctx, "targets"),
+                                stage, TimerOperation.SET, ticks, silent
                         ))));
     }
 
-    private static LiteralArgumentBuilder<CommandSourceStack> buildTimerOperation(String operation) {
-        LiteralArgumentBuilder<CommandSourceStack> command = literal(operation);
-        if (operation.equals("reset")) {
-            command.then(literal("--server")
-                    .then(argument("serverStage", string())
-                            .suggests(KNOWN_STAGES_SUGGESTIONS)
-                            .executes(ctx -> executeServerTimer(
-                                    ctx.getSource(), getString(ctx, "serverStage"), operation, 0L, false
-                            ))));
+    private static LiteralArgumentBuilder<CommandSourceStack> buildTimerOperation(
+            TimerOperation operation,
+            boolean serverOnly
+    ) {
+        LiteralArgumentBuilder<CommandSourceStack> command = literal(operation.literal());
+        if (serverOnly) {
+            return command.then(serverTimerTarget(operation, "stage"));
+        }
+        command.then(literal("--server").then(serverTimerTarget(operation, "serverStage")));
+        if (operation == TimerOperation.RESET) {
             command.then(argument("targets", EntityArgument.players())
                     .then(argument("stage", string())
                             .suggests(KNOWN_STAGES_SUGGESTIONS)
@@ -183,15 +201,27 @@ public final class StageCommandsHelper {
                             ))));
             return command;
         }
-        command.then(literal("--server")
-                .then(stageTicksBranch("serverStage", (ctx, stage, ticks, silent) -> executeServerTimer(
-                        ctx.getSource(), stage, operation, ticks, silent
-                ))));
         command.then(argument("targets", EntityArgument.players())
                 .then(stageTicksBranch("stage", (ctx, stage, ticks, silent) -> executePlayerTimer(
                         ctx.getSource(), EntityArgument.getPlayers(ctx, "targets"), stage, operation, ticks, silent
                 ))));
         return command;
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, String> serverTimerTarget(
+            TimerOperation operation,
+            String stageArg
+    ) {
+        if (operation == TimerOperation.RESET) {
+            return argument(stageArg, string())
+                    .suggests(KNOWN_STAGES_SUGGESTIONS)
+                    .executes(ctx -> executeServerTimer(
+                            ctx.getSource(), getString(ctx, stageArg), operation, 0L, false
+                    ));
+        }
+        return stageTicksBranch(stageArg, (ctx, stage, ticks, silent) -> executeServerTimer(
+                ctx.getSource(), stage, operation, ticks, silent
+        ));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildServerNode() {
@@ -205,22 +235,11 @@ public final class StageCommandsHelper {
                 .then(literal("list")
                         .executes(ctx -> executeServerList(ctx.getSource())))
                 .then(literal("timer")
-                        .then(literal("set")
-                                .then(stageTicksBranch("stage", (ctx, stage, ticks, silent) -> executeServerTimer(
-                                        ctx.getSource(), stage, "set", ticks, silent
-                                ))))
-                        .then(literal("add")
-                                .then(stageTicksBranch("stage", (ctx, stage, ticks, silent) -> executeServerTimer(
-                                        ctx.getSource(), stage, "add", ticks, silent
-                                ))))
-                        .then(literal("reset")
-                                .then(argument("stage", string())
-                                        .suggests(KNOWN_STAGES_SUGGESTIONS)
-                                        .executes(ctx -> executeServerTimer(
-                                                ctx.getSource(), getString(ctx, "stage"), "reset", 0L, false
-                                        ))))
+                        .then(buildTimerOperation(TimerOperation.SET, true))
+                        .then(buildTimerOperation(TimerOperation.ADD, true))
+                        .then(buildTimerOperation(TimerOperation.RESET, true))
                         .then(stageTicksBranch("stage", (ctx, stage, ticks, silent) -> executeServerTimer(
-                                ctx.getSource(), stage, "set", ticks, silent
+                                ctx.getSource(), stage, TimerOperation.SET, ticks, silent
                         ))));
     }
 
@@ -329,7 +348,7 @@ public final class StageCommandsHelper {
             CommandSourceStack source,
             Collection<ServerPlayer> targets,
             String rawStage,
-            String operation,
+            TimerOperation operation,
             long ticks,
             boolean silent
     ) {
@@ -341,7 +360,7 @@ public final class StageCommandsHelper {
         return forEachPlayerStage(
                 source, targets,
                 handle -> applyTimerOperation(handle, stage, operation, ticks, options),
-                updated -> Component.literal("Applied timer " + operation + " for stage '" + stage + "' to "
+                updated -> Component.literal("Applied timer " + operation.literal() + " for stage '" + stage + "' to "
                         + updated + "/" + targets.size() + " player(s).")
                         .withStyle(updated > 0 ? ChatFormatting.GREEN : ChatFormatting.GRAY)
         );
@@ -405,7 +424,7 @@ public final class StageCommandsHelper {
     private static int executeServerTimer(
             CommandSourceStack source,
             String rawStage,
-            String operation,
+            TimerOperation operation,
             long ticks,
             boolean silent
     ) {
@@ -419,7 +438,7 @@ public final class StageCommandsHelper {
         );
         source.sendSuccess(
                 () -> Component.literal(changed
-                        ? "Applied timer " + operation + " to server stage '" + stage + "'."
+                        ? "Applied timer " + operation.literal() + " to server stage '" + stage + "'."
                         : "Server stage '" + stage + "' was unchanged.")
                         .withStyle(changed ? ChatFormatting.GREEN : ChatFormatting.GRAY),
                 true
@@ -476,20 +495,20 @@ public final class StageCommandsHelper {
     private static boolean applyTimerOperation(
             StageHandle handle,
             String stage,
-            String operation,
+            TimerOperation operation,
             long ticks,
             StageNotifyOptions options
     ) {
         return switch (operation) {
-            case "set" -> handle.grantTemporary(stage, ticks, options);
-            case "add" -> {
+            case SET -> handle.grantTemporary(stage, ticks, options);
+            case ADD -> {
                 long remaining = handle.remainingTicks(stage);
                 if (remaining < 0L || Long.MAX_VALUE - remaining < ticks) {
                     yield false;
                 }
                 yield handle.grantTemporary(stage, remaining + ticks, options);
             }
-            case "reset" -> {
+            case RESET -> {
                 StageDefinition definition = StageDomainOwner.activeStore().definition(stage);
                 if (definition == null || !definition.temporary() || definition.defaultTicks() <= 0L
                         || (handle.has(stage) && !handle.isTemporary(stage))) {
@@ -497,7 +516,6 @@ public final class StageCommandsHelper {
                 }
                 yield handle.grantTemporary(stage, definition.defaultTicks(), options);
             }
-            default -> false;
         };
     }
 
@@ -511,7 +529,7 @@ public final class StageCommandsHelper {
             return 0;
         }
 
-        NekoId id = Objects.requireNonNull(StageGateEnforcer.itemId(stack));
+        NekoId id = Objects.requireNonNull(MinecraftStageRegistryAccess.itemId(stack));
 
         CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
         StageGateEnforcer.StageViews views = StageGateEnforcer.viewsFor(player);

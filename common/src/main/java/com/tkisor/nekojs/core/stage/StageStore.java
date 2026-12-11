@@ -17,7 +17,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -59,6 +58,7 @@ public final class StageStore {
     private final ReentrantLock lock = new ReentrantLock();
     private final StageBucket serverBucket = new StageBucket();
     private final Map<String, PlayerStageBucket> playerBuckets = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Object> playerLoadLocks = new ConcurrentHashMap<>();
     private final StageHandle serverHandleInstance = new ServerStageHandle();
 
     private volatile StagePlatformHooks hooks;
@@ -82,9 +82,7 @@ public final class StageStore {
         this.hooks = hooks != null ? hooks : StagePlatformHooks.NOOP;
         if (worldStageDir != null) {
             StagePersistence.StageData serverData = StagePersistence.readServer(worldStageDir);
-            serverBucket.permanent.addAll(serverData.permanent());
-            serverBucket.temporary.putAll(serverData.temporary());
-            serverBucket.dirty = false;
+            serverBucket.loadFrom(serverData.permanent(), serverData.temporary());
         }
     }
 
@@ -197,55 +195,27 @@ public final class StageStore {
 
     /// Returns an immutable snapshot of permanent server stages.
     public Set<String> serverPermanentSnapshot() {
-        lock.lock();
-        try {
-            return serverBucket.permanentSnapshot();
-        } finally {
-            lock.unlock();
-        }
+        return serverBucket.permanentSnapshot();
     }
 
     /// Returns an immutable snapshot of temporary server stages and remaining ticks.
     public Map<String, Long> serverTemporarySnapshot() {
-        lock.lock();
-        try {
-            return serverBucket.temporarySnapshot();
-        } finally {
-            lock.unlock();
-        }
+        return serverBucket.temporarySnapshot();
     }
 
     /// Returns an immutable snapshot of permanent stages for `playerUuid` (loading from disk if needed).
     public Set<String> playerPermanentSnapshot(String playerUuid) {
-        String uuid = requirePlayerUuid(playerUuid);
-        lock.lock();
-        try {
-            return getOrLoadPlayerBucketLocked(uuid, null).permanentSnapshot();
-        } finally {
-            lock.unlock();
-        }
+        return getOrLoadPlayerBucket(requirePlayerUuid(playerUuid), null).permanentSnapshot();
     }
 
     /// Returns an immutable snapshot of temporary stages for `playerUuid` (loading from disk if needed).
     public Map<String, Long> playerTemporarySnapshot(String playerUuid) {
-        String uuid = requirePlayerUuid(playerUuid);
-        lock.lock();
-        try {
-            return getOrLoadPlayerBucketLocked(uuid, null).temporarySnapshot();
-        } finally {
-            lock.unlock();
-        }
+        return getOrLoadPlayerBucket(requirePlayerUuid(playerUuid), null).temporarySnapshot();
     }
 
-    /// Returns an atomic single-lock snapshot of both permanent and temporary stages for `playerUuid`.
+    /// Returns an atomic snapshot of both permanent and temporary stages for `playerUuid`.
     public StageSnapshot playerSnapshot(String playerUuid) {
-        String uuid = requirePlayerUuid(playerUuid);
-        lock.lock();
-        try {
-            return getOrLoadPlayerBucketLocked(uuid, null).snapshot();
-        } finally {
-            lock.unlock();
-        }
+        return getOrLoadPlayerBucket(requirePlayerUuid(playerUuid), null).stageSnapshot();
     }
 
     /// Flushes server stages to `server.json` if dirty and `worldStageDir` is configured.
@@ -275,14 +245,7 @@ public final class StageStore {
             return;
         }
         saveServer();
-        List<String> loadedUuids;
-        lock.lock();
-        try {
-            loadedUuids = new ArrayList<>(playerBuckets.keySet());
-        } finally {
-            lock.unlock();
-        }
-        for (String uuid : loadedUuids) {
+        for (String uuid : playerBuckets.keySet()) {
             savePlayer(uuid);
         }
     }
@@ -383,33 +346,15 @@ public final class StageStore {
                 }
             }
         }
-        if (bucket.temporary.isEmpty()) {
-            return;
-        }
-        Iterator<Map.Entry<String, Long>> it = bucket.temporary.entrySet().iterator();
-        List<String> newlyExpired = null;
-        while (it.hasNext()) {
-            Map.Entry<String, Long> entry = it.next();
-            String stage = entry.getKey();
-            long nextTicks = entry.getValue() - 1L;
-            bucket.dirty = true;
-            if (nextTicks > 0L) {
-                entry.setValue(nextTicks);
-                StageDefinition def = activeDefs.get(stage);
-                if (def != null && def.everyTick() != null) {
-                    tickCallbacks.add(new PendingTickCallback(
-                            def.everyTick(), stage, playerUuid, fallbackPlayerName, nextTicks));
-                }
-            } else {
-                it.remove();
-                if (newlyExpired == null) {
-                    newlyExpired = new ArrayList<>();
-                }
-                newlyExpired.add(stage);
+        List<String> newlyExpired = bucket.tick((stage, nextTicks) -> {
+            StageDefinition def = activeDefs.get(stage);
+            if (def != null && def.everyTick() != null) {
+                tickCallbacks.add(new PendingTickCallback(
+                        def.everyTick(), stage, playerUuid, fallbackPlayerName, nextTicks));
             }
-        }
-        if (newlyExpired != null) {
-            StageSnapshot serverSnapshot = playerUuid == null ? bucket.snapshot() : null;
+        });
+        if (!newlyExpired.isEmpty()) {
+            StageSnapshot serverSnapshot = playerUuid == null ? bucket.stageSnapshot() : null;
             for (String stage : newlyExpired) {
                 expiredEntries.add(new ExpiredEntry(playerUuid, fallbackPlayerName, stage, serverSnapshot));
             }
@@ -423,7 +368,7 @@ public final class StageStore {
             if (!bucket.dirty) {
                 return;
             }
-            snapshot = bucket.snapshot();
+            snapshot = bucket.stageSnapshot();
             bucket.dirty = false;
         } finally {
             lock.unlock();
@@ -442,27 +387,20 @@ public final class StageStore {
     }
 
     private FullSnapshot captureFullSnapshot(String normalizedUuid, @Nullable String playerName) {
-        lock.lock();
-        try {
-            PlayerStageBucket bucket = getOrLoadPlayerBucketLocked(normalizedUuid, playerName);
-            return new FullSnapshot(
-                    bucket.permanentSnapshot(),
-                    bucket.temporarySnapshot(),
-                    serverBucket.permanentSnapshot(),
-                    serverBucket.temporarySnapshot());
-        } finally {
-            lock.unlock();
-        }
+        PlayerStageBucket bucket = getOrLoadPlayerBucket(normalizedUuid, playerName);
+        return captureFullSnapshot(bucket);
     }
 
     private FullSnapshot captureFullSnapshot(PlayerStageBucket bucket) {
         lock.lock();
         try {
+            StageBucket.Snapshot playerSnap = bucket.snapshot();
+            StageBucket.Snapshot serverSnap = serverBucket.snapshot();
             return new FullSnapshot(
-                    bucket.permanentSnapshot(),
-                    bucket.temporarySnapshot(),
-                    serverBucket.permanentSnapshot(),
-                    serverBucket.temporarySnapshot());
+                    playerSnap.permanent(),
+                    playerSnap.temporary(),
+                    serverSnap.permanent(),
+                    serverSnap.temporary());
         } finally {
             lock.unlock();
         }
@@ -479,36 +417,44 @@ public final class StageStore {
         String uuid = rawUuid.trim();
         PlayerStageBucket existing = playerBuckets.get(uuid);
         if (existing != null) {
-            if (hintName != null && !hintName.isBlank()) {
-                existing.lastKnownName = hintName;
-            }
+            updateHintName(existing, hintName);
             return existing;
         }
-        lock.lock();
-        try {
-            return getOrLoadPlayerBucketLocked(uuid, hintName);
-        } finally {
-            lock.unlock();
+        Object loadLock = playerLoadLocks.computeIfAbsent(uuid, ignored -> new Object());
+        synchronized (loadLock) {
+            try {
+                existing = playerBuckets.get(uuid);
+                if (existing != null) {
+                    updateHintName(existing, hintName);
+                    return existing;
+                }
+                PlayerStageBucket created = new PlayerStageBucket(uuid, hintName != null ? hintName : "");
+                if (worldStageDir != null) {
+                    StagePersistence.StageData data = StagePersistence.readPlayer(worldStageDir, uuid);
+                    created.loadFrom(data.permanent(), data.temporary());
+                }
+                PlayerStageBucket raced;
+                lock.lock();
+                try {
+                    raced = playerBuckets.putIfAbsent(uuid, created);
+                } finally {
+                    lock.unlock();
+                }
+                if (raced != null) {
+                    updateHintName(raced, hintName);
+                    return raced;
+                }
+                return created;
+            } finally {
+                playerLoadLocks.remove(uuid, loadLock);
+            }
         }
     }
 
-    private PlayerStageBucket getOrLoadPlayerBucketLocked(String uuid, @Nullable String hintName) {
-        PlayerStageBucket existing = playerBuckets.get(uuid);
-        if (existing != null) {
-            if (hintName != null && !hintName.isBlank()) {
-                existing.lastKnownName = hintName;
-            }
-            return existing;
+    private static void updateHintName(PlayerStageBucket bucket, @Nullable String hintName) {
+        if (hintName != null && !hintName.isBlank()) {
+            bucket.lastKnownName = hintName;
         }
-        PlayerStageBucket created = new PlayerStageBucket(uuid, hintName != null ? hintName : "");
-        if (worldStageDir != null) {
-            StagePersistence.StageData data = StagePersistence.readPlayer(worldStageDir, uuid);
-            created.permanent.addAll(data.permanent());
-            created.temporary.putAll(data.temporary());
-            created.dirty = false;
-        }
-        playerBuckets.put(uuid, created);
-        return created;
     }
 
     private String resolvePlayerName(String uuid, String fallbackName) {
@@ -599,23 +545,12 @@ public final class StageStore {
             if (stage == null || stage.isBlank()) {
                 return false;
             }
-            String key = stage.trim();
-            lock.lock();
-            try {
-                return bucket().has(key);
-            } finally {
-                lock.unlock();
-            }
+            return bucket().has(stage.trim());
         }
 
         @Override
         public List<String> getAll() {
-            lock.lock();
-            try {
-                return bucket().snapshotAll();
-            } finally {
-                lock.unlock();
-            }
+            return bucket().snapshotAll();
         }
 
         @Override
@@ -623,13 +558,7 @@ public final class StageStore {
             if (stage == null || stage.isBlank()) {
                 return 0L;
             }
-            String key = stage.trim();
-            lock.lock();
-            try {
-                return bucket().remainingTicks(key);
-            } finally {
-                lock.unlock();
-            }
+            return bucket().remainingTicks(stage.trim());
         }
 
         @Override
@@ -637,20 +566,37 @@ public final class StageStore {
             rejectCandidateMutation();
             String normalized = validateStageName(stage);
             StageNotifyOptions opts = options != null ? options : StageNotifyOptions.DEFAULT;
+            return addValidated(normalized, opts);
+        }
+
+        @Override
+        public boolean addAll(Collection<String> stages, @Nullable StageNotifyOptions options) {
+            rejectCandidateMutation();
+            List<String> validated = validateAllStageNames(stages);
+            if (validated.isEmpty()) {
+                return false;
+            }
+            StageNotifyOptions opts = options != null ? options : StageNotifyOptions.DEFAULT;
+            boolean changed = false;
+            for (String stage : validated) {
+                changed |= addValidated(stage, opts);
+            }
+            return changed;
+        }
+
+        private boolean addValidated(String normalized, StageNotifyOptions opts) {
             StageDefinition def = definitionTable.byName().get(normalized);
             if (def != null && def.temporary() && def.defaultTicks() > 0L) {
-                return grantTemporary(normalized, def.defaultTicks(), opts);
+                return grantTemporaryValidated(normalized, def.defaultTicks(), opts);
             }
 
             StageSnapshot syncSnapshot;
             lock.lock();
             try {
                 StageBucket b = bucket();
-                if (b.permanent.contains(normalized)) {
+                if (!b.addPermanent(normalized)) {
                     return false;
                 }
-                b.temporary.remove(normalized);
-                b.permanent.add(normalized);
                 b.dirty = true;
                 syncSnapshot = captureSyncSnapshotLocked();
             } finally {
@@ -662,19 +608,6 @@ public final class StageStore {
         }
 
         @Override
-        public boolean addAll(Collection<String> stages, @Nullable StageNotifyOptions options) {
-            List<String> validated = validateAllStageNames(stages);
-            if (validated.isEmpty()) {
-                return false;
-            }
-            boolean changed = false;
-            for (String stage : validated) {
-                changed |= add(stage, options);
-            }
-            return changed;
-        }
-
-        @Override
         public boolean grantTemporary(String stage, long ticks, @Nullable StageNotifyOptions options) {
             rejectCandidateMutation();
             String normalized = validateStageName(stage);
@@ -683,16 +616,15 @@ public final class StageStore {
                         "[NEKO-4070] Temporary stage ticks must be > 0, got: " + ticks);
             }
             StageNotifyOptions opts = options != null ? options : StageNotifyOptions.DEFAULT;
+            return grantTemporaryValidated(normalized, ticks, opts);
+        }
 
+        private boolean grantTemporaryValidated(String normalized, long ticks, StageNotifyOptions opts) {
             StageSnapshot syncSnapshot;
             lock.lock();
             try {
                 StageBucket b = bucket();
-                if (b.permanent.contains(normalized)) {
-                    return false;
-                }
-                Long previous = b.temporary.put(normalized, ticks);
-                if (previous != null && previous == ticks) {
+                if (!b.addTemporary(normalized, ticks)) {
                     return false;
                 }
                 b.dirty = true;
@@ -711,18 +643,35 @@ public final class StageStore {
             rejectCandidateMutation();
             String normalized = validateStageName(stage);
             StageNotifyOptions opts = options != null ? options : StageNotifyOptions.DEFAULT;
-            boolean wasTemporary;
+            return removeValidated(normalized, opts);
+        }
+
+        @Override
+        public boolean removeAll(Collection<String> stages, @Nullable StageNotifyOptions options) {
+            rejectCandidateMutation();
+            List<String> validated = validateAllStageNames(stages);
+            if (validated.isEmpty()) {
+                return false;
+            }
+            StageNotifyOptions opts = options != null ? options : StageNotifyOptions.DEFAULT;
+            boolean changed = false;
+            for (String stage : validated) {
+                changed |= removeValidated(stage, opts);
+            }
+            return changed;
+        }
+
+        private boolean removeValidated(String normalized, StageNotifyOptions opts) {
+            ReplacementChange removed;
             StageSnapshot syncSnapshot;
 
             lock.lock();
             try {
                 StageBucket b = bucket();
-                boolean removedPerm = b.permanent.remove(normalized);
-                Long removedTemp = b.temporary.remove(normalized);
-                if (!removedPerm && removedTemp == null) {
+                removed = b.remove(normalized);
+                if (removed == null) {
                     return false;
                 }
-                wasTemporary = !removedPerm && removedTemp != null;
                 b.dirty = true;
                 syncSnapshot = captureSyncSnapshotLocked();
             } finally {
@@ -731,44 +680,24 @@ public final class StageStore {
 
             StageDefinition def = definitionTable.byName().get(normalized);
             syncSingleDelta("remove", normalized, 0L, syncSnapshot);
-            StableStageChangeEvent event = createChangeEvent(normalized, wasTemporary, 0L, "manual");
+            StableStageChangeEvent event = createChangeEvent(normalized, removed.temporary(), 0L, "manual");
             StageEvents.REMOVED.post(event, normalized);
             hooks.notifyStageChange(scopeName(), playerUuidOrNull(), normalized, false, def, opts);
             return true;
         }
 
         @Override
-        public boolean removeAll(Collection<String> stages, @Nullable StageNotifyOptions options) {
-            List<String> validated = validateAllStageNames(stages);
-            if (validated.isEmpty()) {
-                return false;
-            }
-            boolean changed = false;
-            for (String stage : validated) {
-                changed |= remove(stage, options);
-            }
-            return changed;
-        }
-
-        @Override
         public boolean clear() {
             rejectCandidateMutation();
-            List<RemovedSnapshot> removed;
+            List<ReplacementChange> removed;
             StageSnapshot syncSnapshot;
             lock.lock();
             try {
                 StageBucket b = bucket();
-                if (b.isEmpty()) {
+                removed = b.drainAll();
+                if (removed.isEmpty()) {
                     return false;
                 }
-                removed = new ArrayList<>(b.permanent.size() + b.temporary.size());
-                for (String stage : b.permanent) {
-                    removed.add(new RemovedSnapshot(stage, false));
-                }
-                for (String stage : b.temporary.keySet()) {
-                    removed.add(new RemovedSnapshot(stage, true));
-                }
-                b.clear();
                 b.dirty = true;
                 syncSnapshot = captureSyncSnapshotLocked();
             } finally {
@@ -776,7 +705,7 @@ public final class StageStore {
             }
 
             syncSingleDelta("clear", "", 0L, syncSnapshot);
-            for (RemovedSnapshot item : removed) {
+            for (ReplacementChange item : removed) {
                 StableStageChangeEvent event =
                         createChangeEvent(item.stage(), item.temporary(), 0L, "clear");
                 StageEvents.REMOVED.post(event, item.stage());
@@ -811,7 +740,7 @@ public final class StageStore {
                     return false;
                 }
                 changes = b.diffReplacement(targetPermanent, targetTemporary);
-                b.replaceValidated(targetPermanent, targetTemporary);
+                b.replaceWith(targetPermanent, targetTemporary);
                 b.dirty = true;
             } finally {
                 lock.unlock();
@@ -921,7 +850,7 @@ public final class StageStore {
 
         @Override
         protected StageSnapshot captureSyncSnapshotLocked() {
-            return serverBucket.snapshot();
+            return serverBucket.stageSnapshot();
         }
 
         @Override
@@ -940,13 +869,7 @@ public final class StageStore {
             if (!hooks.hasSyncRecipient(null)) {
                 return false;
             }
-            StageSnapshot snapshot;
-            lock.lock();
-            try {
-                snapshot = serverBucket.snapshot();
-            } finally {
-                lock.unlock();
-            }
+            StageBucket.Snapshot snapshot = serverBucket.snapshot();
             hooks.syncReplacement(null, snapshot.permanent(), snapshot.temporary(), List.of());
             return true;
         }
@@ -1003,9 +926,6 @@ public final class StageStore {
                     snapshot.serverTemporary());
             return true;
         }
-    }
-
-    private record RemovedSnapshot(String stage, boolean temporary) {
     }
 
     private record PendingTickCallback(

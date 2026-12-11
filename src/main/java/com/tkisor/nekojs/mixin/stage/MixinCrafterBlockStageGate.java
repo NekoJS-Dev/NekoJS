@@ -1,8 +1,8 @@
 package com.tkisor.nekojs.mixin.stage;
 
 import com.tkisor.nekojs.api.data.NekoId;
-import com.tkisor.nekojs.platform.NekoIdCompat;
 import com.tkisor.nekojs.platform.compat.McRecipeCompat;
+import com.tkisor.nekojs.stage.MinecraftStageRegistryAccess;
 import com.tkisor.nekojs.stage.StageGateEnforcer;
 //? if >=26 {
 import net.minecraft.server.level.ServerLevel;
@@ -60,11 +60,7 @@ public abstract class MixinCrafterBlockStageGate {
             return;
         }
         RecipeHolder<CraftingRecipe> holder = result.get();
-//? if >=26 {
-        NekoId recipeId = NekoIdCompat.fromPlatformId(holder.id().identifier());
-//?} else {
-        /*NekoId recipeId = NekoIdCompat.fromPlatformId(holder.id());
-*///?}
+        NekoId recipeId = MinecraftStageRegistryAccess.fromRecipeHolder(holder);
         ItemStack output = McRecipeCompat.assemble(holder.value(), input, level);
         if (!StageGateEnforcer.allowCrafterRecipe(recipeId, NEKOJS$CRAFTING_TYPE, output)) {
             cir.setReturnValue(Optional.empty());

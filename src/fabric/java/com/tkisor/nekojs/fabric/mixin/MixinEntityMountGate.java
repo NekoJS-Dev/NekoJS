@@ -24,7 +24,7 @@ public abstract class MixinEntityMountGate {
             CallbackInfoReturnable<Boolean> cir
     ) {
         Entity self = (Entity) (Object) this;
-        if (self.level() != null && self.level().isClientSide()) {
+        if (self.level().isClientSide()) {
             return;
         }
         if (!StageGateEnforcer.allowMountEntity(self, vehicle)) {
@@ -42,7 +42,7 @@ public abstract class MixinEntityMountGate {
             CallbackInfoReturnable<Boolean> cir
     ) {
         Entity self = (Entity) (Object) this;
-        if (self.level() != null && self.level().isClientSide()) {
+        if (self.level().isClientSide()) {
             return;
         }
         if (!StageGateEnforcer.allowMountEntity(self, vehicle)) {

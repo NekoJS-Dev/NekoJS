@@ -31,18 +31,14 @@ public final class StageJsonCodec {
     private StageJsonCodec() {
     }
 
-    /// Normalizes, deduplicates, and lexicographically sorts permanent stage names.
-    public static Set<String> normalizePermanent(@Nullable Collection<String> stages, boolean validateNames) {
+    /// Normalizes, validates, deduplicates, and lexicographically sorts permanent stage names.
+    public static Set<String> normalizePermanent(@Nullable Collection<String> stages) {
         if (stages == null || stages.isEmpty()) {
             return Set.of();
         }
         Set<String> sorted = new TreeSet<>();
         for (String stage : stages) {
-            if (validateNames) {
-                sorted.add(StageStore.validateStageName(stage));
-            } else if (stage != null && !stage.isBlank()) {
-                sorted.add(stage.trim());
-            }
+            sorted.add(StageStore.validateStageName(stage));
         }
         return sorted;
     }
@@ -57,36 +53,30 @@ public final class StageJsonCodec {
     }
 
     /// Encodes permanent stage names into a deterministically sorted `JsonArray`.
-    public static JsonArray encodePermanent(@Nullable Collection<String> stages, boolean validateNames) {
-        return encodePermanentSorted(normalizePermanent(stages, validateNames));
+    public static JsonArray encodePermanent(@Nullable Collection<String> stages) {
+        return encodePermanentSorted(normalizePermanent(stages));
     }
 
     /// Encodes positive-duration temporary stages into a deterministically sorted `JsonObject`,
-    /// omitting any stage already present in `permanent`.
+    /// omitting any stage already present in `permanent` and rejecting invalid names or durations.
     public static JsonObject encodeTemporary(
             @Nullable Map<String, Long> temporary,
-            @Nullable Set<String> permanent,
-            boolean validateNames
+            @Nullable Set<String> permanent
     ) {
         JsonObject obj = new JsonObject();
         if (temporary == null || temporary.isEmpty()) {
             return obj;
         }
-        Set<String> excluded = normalizePermanent(permanent, false);
+        Set<String> excluded = normalizePermanent(permanent);
         Map<String, Long> sorted = new TreeMap<>();
         for (Map.Entry<String, Long> entry : temporary.entrySet()) {
-            String rawKey = entry.getKey();
-            String name;
-            if (validateNames) {
-                name = StageStore.validateStageName(rawKey);
-            } else {
-                if (rawKey == null || rawKey.isBlank()) {
-                    continue;
-                }
-                name = rawKey.trim();
-            }
+            String name = StageStore.validateStageName(entry.getKey());
             Long ticks = entry.getValue();
-            if (ticks != null && ticks > 0L && !excluded.contains(name)) {
+            if (ticks == null || ticks <= 0L) {
+                throw new IllegalArgumentException(
+                        "[NEKO-4072] Temporary stage ticks for '" + name + "' must be > 0, got: " + ticks);
+            }
+            if (!excluded.contains(name)) {
                 sorted.put(name, ticks);
             }
         }
@@ -98,7 +88,6 @@ public final class StageJsonCodec {
     public static Set<String> decodePermanent(
             @Nullable JsonElement element,
             boolean required,
-            boolean validateNames,
             String fieldDescription,
             Function<String, RuntimeException> errorFactory
     ) {
@@ -118,11 +107,7 @@ public final class StageJsonCodec {
             if (!item.isJsonPrimitive() || !item.getAsJsonPrimitive().isString()) {
                 throw errorFactory.apply("[NEKO-4072] Expected string element in " + fieldDescription);
             }
-            String raw = item.getAsString();
-            String normalized = validateNames
-                    ? StageStore.validateStageName(raw)
-                    : requireNonBlank(raw, fieldDescription, errorFactory);
-            out.add(normalized);
+            out.add(StageStore.validateStageName(item.getAsString()));
         }
         return out.isEmpty() ? Set.of() : Collections.unmodifiableSet(out);
     }
@@ -132,7 +117,6 @@ public final class StageJsonCodec {
             @Nullable JsonElement element,
             Set<String> permanent,
             boolean required,
-            boolean validateNames,
             OverlapPolicy overlapPolicy,
             String fieldDescription,
             Function<String, RuntimeException> errorFactory
@@ -152,10 +136,7 @@ public final class StageJsonCodec {
         }
         Map<String, Long> out = new LinkedHashMap<>();
         for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
-            String rawKey = entry.getKey();
-            String stage = validateNames
-                    ? StageStore.validateStageName(rawKey)
-                    : requireNonBlank(rawKey, fieldDescription, errorFactory);
+            String stage = StageStore.validateStageName(entry.getKey());
             long ticks = requireExactLong(
                     entry.getValue(),
                     "Temporary stage ticks for '" + stage + "'",
@@ -209,16 +190,5 @@ public final class StageJsonCodec {
             throw errorFactory.apply(
                     "[NEKO-4072] " + fieldDescription + " must be an exact integer, got: " + element);
         }
-    }
-
-    private static String requireNonBlank(
-            @Nullable String raw,
-            String fieldDescription,
-            Function<String, RuntimeException> errorFactory
-    ) {
-        if (raw == null || raw.isBlank()) {
-            throw errorFactory.apply("[NEKO-4072] Blank stage name in " + fieldDescription);
-        }
-        return raw.trim();
     }
 }

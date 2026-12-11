@@ -55,11 +55,11 @@ public final class StageCandidatePlan implements CandidateStatePlan {
     private final StageRegistryAccess registries;
     private final @Nullable BiConsumer<List<StageDefinition>, CompiledStageGateSnapshot> commitCallback;
 
-    private volatile @Nullable String collectionFailure;
-    private volatile @Nullable Throwable collectionError;
-    private volatile @Nullable CompiledStageGateSnapshot preflightSnapshot;
+    private @Nullable String collectionFailure;
+    private @Nullable Throwable collectionError;
+    private @Nullable CompiledStageGateSnapshot preflightSnapshot;
     private volatile boolean published;
-    private volatile boolean discarded;
+    private boolean discarded;
 
     /// Creates a candidate stage plan wired to a `StageStore`, `InlineRecipeStageRegistry`,
     /// `StageRegistryAccess`, and active snapshot commit callback.
@@ -115,12 +115,15 @@ public final class StageCandidatePlan implements CandidateStatePlan {
     ) {
         this.registries = Objects.requireNonNull(registries, "registries");
         if (definitions != null) {
+            requireNoNullElements(definitions, "definition");
             this.definitions.addAll(definitions);
         }
         if (declarations != null) {
+            requireNoNullElements(declarations, "declaration");
             this.declarations.addAll(declarations);
         }
         if (whitelistedContainers != null) {
+            requireNoNullElements(whitelistedContainers, "menuId");
             this.whitelistedContainers.addAll(whitelistedContainers);
         }
         this.stageStore = stageStore;
@@ -185,15 +188,26 @@ public final class StageCandidatePlan implements CandidateStatePlan {
     public synchronized void addWhitelistedContainerSlots(Map<NekoId, Set<Integer>> menuSlots) {
         ensureMutable();
         Objects.requireNonNull(menuSlots, "menuSlots");
-        this.preflightSnapshot = null;
         for (var entry : menuSlots.entrySet()) {
-            NekoId menuId = entry.getKey();
+            NekoId menuId = Objects.requireNonNull(entry.getKey(), "menuId");
             Set<Integer> slots = entry.getValue();
             if (slots == null || slots.isEmpty()) {
                 throw new IllegalArgumentException(
                         "[NEKO-4071] Whitelisted container requires at least one slot ID: " + menuId);
             }
-            whitelistedContainerSlots.computeIfAbsent(menuId, key -> new LinkedHashSet<>()).addAll(slots);
+            for (Integer slotId : slots) {
+                if (slotId == null || slotId < 0) {
+                    throw new IllegalArgumentException(
+                            "[NEKO-4071] Invalid whitelisted container slot ID " + slotId + " for " + menuId
+                    );
+                }
+            }
+        }
+        this.preflightSnapshot = null;
+        for (var entry : menuSlots.entrySet()) {
+            whitelistedContainerSlots
+                    .computeIfAbsent(entry.getKey(), key -> new LinkedHashSet<>())
+                    .addAll(entry.getValue());
         }
     }
 
@@ -251,7 +265,7 @@ public final class StageCandidatePlan implements CandidateStatePlan {
 
         validateDefinitions(this.definitions);
         validateWhitelistedContainers(this.whitelistedContainers, this.registries);
-        validateWhitelistedContainerSlots(this.whitelistedContainerSlots, this.registries);
+        validateWhitelistedContainers(this.whitelistedContainerSlots.keySet(), this.registries);
         validateDeclarations(this.declarations, this.registries);
 
         var inline = this.inlineRecipes.snapshot();
@@ -331,9 +345,6 @@ public final class StageCandidatePlan implements CandidateStatePlan {
     private static void validateDefinitions(List<StageDefinition> definitions) {
         Set<String> seenStages = new LinkedHashSet<>(definitions.size());
         for (StageDefinition def : definitions) {
-            if (def == null) {
-                throw new IllegalArgumentException("[NEKO-4071] Stage definition entry cannot be null");
-            }
             String stage = def.stage();
             validateStageLength(stage, "stage customization");
             if (!seenStages.add(stage)) {
@@ -349,31 +360,10 @@ public final class StageCandidatePlan implements CandidateStatePlan {
             StageRegistryAccess registries
     ) {
         for (NekoId menuId : whitelistedContainers) {
-            if (menuId == null) {
-                throw new IllegalArgumentException(
-                        "[NEKO-4071] Whitelisted container menu ID cannot be null"
-                );
-            }
             if (!registries.menuExists(menuId)) {
                 throw new IllegalArgumentException(
                         "[NEKO-4071] Unknown menu '" + menuId + "' in stage gate whitelistedContainers"
                 );
-            }
-        }
-    }
-
-    private static void validateWhitelistedContainerSlots(
-            Map<NekoId, Set<Integer>> menuSlots,
-            StageRegistryAccess registries
-    ) {
-        validateWhitelistedContainers(menuSlots.keySet(), registries);
-        for (var entry : menuSlots.entrySet()) {
-            for (Integer slotId : entry.getValue()) {
-                if (slotId == null || slotId < 0) {
-                    throw new IllegalArgumentException(
-                            "[NEKO-4071] Invalid whitelisted container slot ID " + slotId + " for " + entry.getKey()
-                    );
-                }
             }
         }
     }
@@ -386,9 +376,6 @@ public final class StageCandidatePlan implements CandidateStatePlan {
         boolean worldRegistriesBound = registries.worldRegistriesBound();
         boolean recipeTableBound = registries.recipeTableBound();
         for (StageGateDeclaration decl : declarations) {
-            if (decl == null) {
-                throw new IllegalArgumentException("[NEKO-4071] Stage gate declaration cannot be null");
-            }
             NekoId ruleId = decl.id();
             if (!seenRuleIds.add(ruleId)) {
                 throw new IllegalArgumentException("[NEKO-4071] Duplicate stage gate id: " + ruleId);

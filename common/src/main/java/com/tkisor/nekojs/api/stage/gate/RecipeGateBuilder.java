@@ -29,7 +29,7 @@ public final class RecipeGateBuilder extends AbstractGateBuilder<RecipeGateBuild
     @Param(name = "recipeIds", value = "One or more recipe ids.")
     @Return("This builder for chaining.")
     public RecipeGateBuilder recipeIds(NekoId... recipeIds) {
-        StageGateKind.addIds(this.recipeIds, recipeIds, "recipeIds");
+        StageGateSupport.addIds(this.recipeIds, recipeIds, "recipeIds");
         return this;
     }
 
@@ -51,7 +51,7 @@ public final class RecipeGateBuilder extends AbstractGateBuilder<RecipeGateBuild
     @Param(name = "items", value = "One or more output item ids.")
     @Return("This builder for chaining.")
     public RecipeGateBuilder outputItems(NekoId... items) {
-        StageGateKind.addIds(this.outputItems, items, "outputItems");
+        StageGateSupport.addIds(this.outputItems, items, "outputItems");
         return this;
     }
 
@@ -73,7 +73,7 @@ public final class RecipeGateBuilder extends AbstractGateBuilder<RecipeGateBuild
     @Param(name = "tags", value = "One or more output item tag ids.")
     @Return("This builder for chaining.")
     public RecipeGateBuilder outputTags(NekoId... tags) {
-        StageGateKind.addTagIds(this.outputTags, tags);
+        StageGateSupport.addTagIds(this.outputTags, tags);
         return this;
     }
 
@@ -95,7 +95,7 @@ public final class RecipeGateBuilder extends AbstractGateBuilder<RecipeGateBuild
     @Param(name = "types", value = "One or more recipe type ids.")
     @Return("This builder for chaining.")
     public RecipeGateBuilder recipeTypes(NekoId... types) {
-        StageGateKind.addIds(this.recipeTypes, types, "recipeTypes");
+        StageGateSupport.addIds(this.recipeTypes, types, "recipeTypes");
         return this;
     }
 
@@ -117,7 +117,7 @@ public final class RecipeGateBuilder extends AbstractGateBuilder<RecipeGateBuild
     @Param(name = "modIds", value = "One or more namespace strings matching [a-z0-9_.-]+.")
     @Return("This builder for chaining.")
     public RecipeGateBuilder namespaces(String... modIds) {
-        StageGateKind.addNamespaces(this.namespaces, modIds);
+        StageGateSupport.addNamespaces(this.namespaces, modIds);
         return this;
     }
 

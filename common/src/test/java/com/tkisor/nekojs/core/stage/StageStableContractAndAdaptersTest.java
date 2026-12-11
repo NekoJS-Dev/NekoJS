@@ -22,6 +22,7 @@ import com.tkisor.nekojs.api.stage.StageScope;
 import com.tkisor.nekojs.api.stage.StageTickContext;
 import com.tkisor.nekojs.api.stage.StagesFacade;
 import com.tkisor.nekojs.api.stage.gate.AbstractGateBuilder;
+import com.tkisor.nekojs.api.stage.gate.AbstractTaggedGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.BlockGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.ContainerGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.DimensionGateBuilder;
@@ -35,6 +36,7 @@ import com.tkisor.nekojs.api.stage.gate.RegionGateBuilder;
 import com.tkisor.nekojs.api.stage.gate.RegionShape;
 import com.tkisor.nekojs.api.stage.gate.StageGateDeclaration;
 import com.tkisor.nekojs.api.stage.gate.StageGateKind;
+import com.tkisor.nekojs.api.stage.gate.StageGateSupport;
 import com.tkisor.nekojs.api.data.ModulePublicTypes;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Value;
@@ -100,6 +102,7 @@ class StageStableContractAndAdaptersTest {
             StageTickContext.class,
             StagesFacade.class,
             AbstractGateBuilder.class,
+            AbstractTaggedGateBuilder.class,
             BlockGateBuilder.class,
             ContainerGateBuilder.class,
             DimensionGateBuilder.class,
@@ -123,7 +126,8 @@ class StageStableContractAndAdaptersTest {
             StageGateDeclaration.EffectGate.class,
             StageGateDeclaration.EnchantGate.class,
             StageGateDeclaration.LootGate.class,
-            StageGateKind.class
+            StageGateKind.class,
+            StageGateSupport.class
     );
 
     private record MockPlatformPlayer(String uuid, String name, boolean fake, boolean clientSide) {

@@ -32,8 +32,7 @@ public abstract class ServerPlayerDimensionMixin {
     private void nekojs$checkDimensionGate(TeleportTransition transition,
                                            CallbackInfoReturnable<ServerPlayer> cir) {
         ServerPlayer self = (ServerPlayer) (Object) this;
-        if (transition != null && transition.newLevel() != null
-                && (self.level() == null || !transition.newLevel().dimension().equals(self.level().dimension()))) {
+        if (!transition.newLevel().dimension().equals(self.level().dimension())) {
             var dimId = transition.newLevel().dimension().identifier();
             NekoId targetDim = NekoId.of(dimId.getNamespace(), dimId.getPath());
             if (!StageGateEnforcer.allowEnterDimension(self, targetDim)) {

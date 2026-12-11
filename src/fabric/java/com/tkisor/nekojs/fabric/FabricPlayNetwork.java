@@ -29,6 +29,8 @@ import com.tkisor.nekojs.client.gui.ErrorDashboardScreens;
 import com.tkisor.nekojs.network.NekoScriptPayload;
 import com.tkisor.nekojs.network.NetworkMessageHandler;
 
+import java.util.Objects;
+
 /// Fabric bridge for play-phase networking: sets up the [PlayPacketDispatcher] send side and
 /// registers the play payload types (the S2C sync packets and the bidirectional script channel) with
 /// their receivers. The payload classes and wire format come from the shared tree.
@@ -83,6 +85,8 @@ public final class FabricPlayNetwork {
     private static final class ClientOnly {
 
         private static StageClientSession stageClientSession;
+        private static String syncedPlayerUuid;
+        private static String syncedPlayerName;
 
         /// Clears only when the client leaves an old world; the null-to-level change on first join does not
         /// clear. See [ClientLevelWatch].
@@ -109,8 +113,7 @@ public final class FabricPlayNetwork {
                 if (stageClientSession != null && stageClientSession.connection() != handler) clearClientStages();
                 stageClientSession = new StageClientSession(handler, sender);
                 if (client.player != null && client.player.connection == handler) {
-                    ClientStageMirror.SHARED.setLocalPlayer(
-                            client.player.getStringUUID(), client.player.getScoreboardName());
+                    syncLocalPlayer(client.player.getStringUUID(), client.player.getScoreboardName());
                 }
             });
             ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
@@ -130,16 +133,26 @@ public final class FabricPlayNetwork {
                 }
                 if (stageClientSession != null && client.player != null
                         && client.player.connection == stageClientSession.connection()) {
-                    ClientStageMirror.SHARED.setLocalPlayer(
-                            client.player.getStringUUID(), client.player.getScoreboardName());
+                    syncLocalPlayer(client.player.getStringUUID(), client.player.getScoreboardName());
                     if (client.level != null) ClientStageMirror.SHARED.tickClient();
                 }
             });
         }
 
+        private static void syncLocalPlayer(String uuid, String name) {
+            if (Objects.equals(syncedPlayerUuid, uuid) && Objects.equals(syncedPlayerName, name)) {
+                return;
+            }
+            syncedPlayerUuid = uuid;
+            syncedPlayerName = name;
+            ClientStageMirror.SHARED.setLocalPlayer(uuid, name);
+        }
+
         private record StageClientSession(ClientPacketListener connection, PacketSender sender) {}
 
         private static void clearClientStages() {
+            syncedPlayerUuid = null;
+            syncedPlayerName = null;
             ClientStageMirror.SHARED.clear();
             StageWireProtocol.clearCachedSummary(ClientStageMirror.SHARED);
         }

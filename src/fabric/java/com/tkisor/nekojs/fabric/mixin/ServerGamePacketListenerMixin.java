@@ -64,9 +64,13 @@ public abstract class ServerGamePacketListenerMixin {
             cancellable = true, require = 1, allow = 1)
     private void nekojs$onHandleInteract(ServerboundInteractPacket packet, CallbackInfo ci,
                                          @Local Entity target, @Local InteractionHand hand) {
-        if (!StageGateEnforcer.allowInteractEntity(player, target, player.getItemInHand(hand))
-                || FabricPlayerEventBindings.postEntityInteract(player, target, hand)
-                || FabricItemEventBindingsV2.postEntityInteracted(player, target, player.getItemInHand(hand), hand)) {
+        ItemStack held = player.getItemInHand(hand);
+        if (!StageGateEnforcer.allowInteractEntity(player, target, held)) {
+            ci.cancel();
+            return;
+        }
+        if (FabricPlayerEventBindings.postEntityInteract(player, target, hand)
+                || FabricItemEventBindingsV2.postEntityInteracted(player, target, held, hand)) {
             ci.cancel();
         }
     }
@@ -86,7 +90,7 @@ public abstract class ServerGamePacketListenerMixin {
         ItemStack stack = player.getItemInHand(packet.getHand());
         if (!StageGateEnforcer.allowUseItem(player, stack)) {
             player.inventoryMenu.broadcastChanges();
-            if (player.containerMenu != null && player.containerMenu != player.inventoryMenu) {
+            if (player.containerMenu != player.inventoryMenu) {
                 player.containerMenu.broadcastChanges();
             }
             ci.cancel();

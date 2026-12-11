@@ -2,8 +2,11 @@ package com.tkisor.nekojs.core.stage;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.data.NekoId;
+import com.tkisor.nekojs.api.event.EventListenerToken;
+import com.tkisor.nekojs.api.stage.StableStageChangeEvent;
 import com.tkisor.nekojs.api.stage.StageCustomizeEvent;
 import com.tkisor.nekojs.api.stage.StageDefinition;
+import com.tkisor.nekojs.api.stage.StageEvents;
 import com.tkisor.nekojs.api.stage.StageHandle;
 import com.tkisor.nekojs.api.stage.StageNotifyOptions;
 import com.tkisor.nekojs.api.stage.StagePlayerRef;
@@ -22,6 +25,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -429,6 +438,122 @@ class StageStorePersistenceTest {
         assertThrows(NullPointerException.class, () -> StageHandle.clientReadOnly(null));
     }
 
+    @Test
+    void concurrentOffLockPlayerLoadAndLockFreeReadsRemainConsistent(@TempDir Path tempDir) throws Exception {
+        Path stageDir = StagePersistence.resolveWorldStageDir(tempDir);
+        StagePersistence.writePlayer(
+                stageDir,
+                PLAYER_UUID,
+                Set.of("iron_age", "nether_unlocked"),
+                Map.of("haste_trial", 50L)
+        );
+
+        StageStore store = new StageStore(stageDir);
+        int threads = 8;
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        try {
+            List<Future<StageHandle>> futures = new ArrayList<>(threads);
+            for (int i = 0; i < threads; i++) {
+                final int idx = i;
+                Callable<StageHandle> task = () -> {
+                    ready.countDown();
+                    assertTrue(start.await(5, TimeUnit.SECONDS));
+                    StageHandle handle = store.playerHandle(StagePlayerRef.of(PLAYER_UUID, "Alex" + idx));
+                    assertTrue(handle.has("iron_age"));
+                    assertEquals(50L, handle.remainingTicks("haste_trial"));
+                    assertEquals(Set.of("iron_age", "nether_unlocked"), store.playerPermanentSnapshot(PLAYER_UUID));
+                    assertEquals(Map.of("haste_trial", 50L), store.playerTemporarySnapshot(PLAYER_UUID));
+                    StageStore.StageSnapshot snap = store.playerSnapshot(PLAYER_UUID);
+                    assertEquals(Set.of("iron_age", "nether_unlocked"), snap.permanent());
+                    assertEquals(Map.of("haste_trial", 50L), snap.temporary());
+                    return handle;
+                };
+                futures.add(executor.submit(task));
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+
+            StageHandle first = futures.get(0).get(5, TimeUnit.SECONDS);
+            for (int i = 1; i < threads; i++) {
+                assertSame(first, futures.get(i).get(5, TimeUnit.SECONDS),
+                        "All concurrent loaders for the same UUID must share one player bucket handle");
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+
+        /// Failed off-lock disk load must not poison future loads once the corrupt file is fixed.
+        String corruptUuid = "00000000-0000-0000-0000-0000000000b2";
+        Path corruptFile = StagePersistence.playerFile(stageDir, corruptUuid);
+        Files.createDirectories(corruptFile.getParent());
+        Files.writeString(corruptFile, "{corrupt", StandardCharsets.UTF_8);
+
+        IllegalStateException loadError = assertThrows(
+                IllegalStateException.class,
+                () -> store.playerSnapshot(corruptUuid)
+        );
+        assertTrue(loadError.getMessage().contains("[NEKO-4072]"), loadError.getMessage());
+
+        Files.delete(corruptFile);
+        StageStore.StageSnapshot recovered = store.playerSnapshot(corruptUuid);
+        assertEquals(Set.of(), recovered.permanent());
+        assertEquals(Map.of(), recovered.temporary());
+    }
+
+    @Test
+    void clientMirrorFullSnapshotPostsClientAddedOnTemporaryToPermanentUpgrade() {
+        ClientStageMirror mirror = new ClientStageMirror();
+        mirror.setLocalPlayer(PLAYER_UUID, "Alex");
+        List<StableStageChangeEvent> added = new ArrayList<>();
+        List<StableStageChangeEvent> removed = new ArrayList<>();
+
+        EventListenerToken<StableStageChangeEvent> addToken = StageEvents.CLIENT_ADDED.bus().listen(added::add);
+        EventListenerToken<StableStageChangeEvent> removeToken = StageEvents.CLIENT_REMOVED.bus().listen(removed::add);
+        try {
+            mirror.applyFullSnapshot(
+                    Set.of(),
+                    Map.of("trial_pass", 40L, "expiring_buff", 10L),
+                    Set.of(),
+                    Map.of(),
+                    true
+            );
+            assertTrue(added.isEmpty());
+            assertTrue(removed.isEmpty());
+            assertEquals(40L, mirror.playerView().remainingTicks("trial_pass"));
+
+            mirror.applyFullSnapshot(
+                    Set.of("trial_pass"),
+                    Map.of(),
+                    Set.of(),
+                    Map.of(),
+                    false
+            );
+
+            assertEquals(-1L, mirror.playerView().remainingTicks("trial_pass"));
+            assertFalse(mirror.playerView().has("expiring_buff"));
+            assertEquals(1, removed.size());
+            assertEquals("expiring_buff", removed.get(0).getStage());
+            assertTrue(removed.get(0).isTemporary());
+
+            assertEquals(1, added.size(), "Upgrading temporary stage to permanent must emit CLIENT_ADDED");
+            assertEquals("trial_pass", added.get(0).getStage());
+            assertFalse(added.get(0).isTemporary());
+            assertEquals(-1L, added.get(0).getRemainingTicks());
+            assertEquals("replace", added.get(0).getReason());
+
+            mirror.applyPlayerDelta("clear", "", 0L);
+            assertEquals(List.of(), mirror.playerView().getAll());
+            assertEquals(2, removed.size());
+            assertEquals("trial_pass", removed.get(1).getStage());
+            assertEquals("clear", removed.get(1).getReason());
+        } finally {
+            StageEvents.CLIENT_ADDED.bus().unregister(addToken);
+            StageEvents.CLIENT_REMOVED.bus().unregister(removeToken);
+        }
+    }
+
     private static void assertClientMutationRejected(Runnable mutation) {
         IllegalStateException ex = assertThrows(IllegalStateException.class, mutation::run);
         assertTrue(ex.getMessage().contains("[NEKO-4070]"), ex.getMessage());
@@ -464,6 +589,20 @@ class StageStorePersistenceTest {
                 Map<String, Long> fullServerTemporary
         ) {
             serverDeltas.add(action + ":" + stage + ":" + remainingTicks);
+        }
+
+        @Override
+        public void syncReplacement(
+                @Nullable String playerUuid,
+                Set<String> permanent,
+                Map<String, Long> temporary,
+                List<StagePlatformHooks.ReplacementChange> changes
+        ) {
+            if (playerUuid != null) {
+                playerDeltas.add(playerUuid + ":replace::0");
+            } else {
+                serverDeltas.add("replace::0");
+            }
         }
 
         @Override

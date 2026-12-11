@@ -14,15 +14,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.OptionalInt;
 
-/**
- * Fabric hook points for container stage gate enforcement and
- * {@code PlayerEvents.containerOpened/containerClosed}.
- *
- * <p>All three open methods inject at {@code @At("RETURN")} and read {@code containerMenu}. When
- * {@link StageGateEnforcer#allowOpenContainer} denies opening the menu, {@code closeContainer()}
- * closes it immediately without dispatching {@code containerOpened} or a spurious
- * {@code containerClosed} event.
- */
+/// Fabric hook points for container stage gate enforcement and
+/// `PlayerEvents.containerOpened/containerClosed`.
+///
+/// Standard `openMenu` stage gating is already enforced before packet dispatch by
+/// `MixinServerPlayerStageGate`; mount inventory opens (`openHorseInventory`,
+/// `openNautilusInventory`) still gate here and close immediately without dispatching spurious
+/// open/close events when denied.
 @Mixin(ServerPlayer.class)
 public abstract class ServerPlayerContainerMixin {
 
@@ -34,11 +32,7 @@ public abstract class ServerPlayerContainerMixin {
     private void nekojs$onContainerOpened(CallbackInfoReturnable<OptionalInt> cir) {
         ServerPlayer self = (ServerPlayer) (Object) this;
         AbstractContainerMenu menu = self.containerMenu;
-        if (menu != null && menu != self.inventoryMenu && cir.getReturnValue().isPresent()) {
-            if (!StageGateEnforcer.allowOpenContainer(self, menu)) {
-                nekojs$closeBlockedContainer(self);
-                return;
-            }
+        if (menu != self.inventoryMenu && cir.getReturnValue().isPresent()) {
             FabricPlayerEventBindings.postContainerOpened(self, menu);
         }
     }
@@ -46,23 +40,20 @@ public abstract class ServerPlayerContainerMixin {
     @Inject(method = "openHorseInventory(Lnet/minecraft/world/entity/animal/equine/AbstractHorse;Lnet/minecraft/world/Container;)V",
             at = @At("RETURN"))
     private void nekojs$onHorseContainerOpened(CallbackInfo ci) {
-        ServerPlayer self = (ServerPlayer) (Object) this;
-        AbstractContainerMenu menu = self.containerMenu;
-        if (menu != null && menu != self.inventoryMenu) {
-            if (!StageGateEnforcer.allowOpenContainer(self, menu)) {
-                nekojs$closeBlockedContainer(self);
-                return;
-            }
-            FabricPlayerEventBindings.postContainerOpened(self, menu);
-        }
+        nekojs$onMountContainerOpened();
     }
 
     @Inject(method = "openNautilusInventory(Lnet/minecraft/world/entity/animal/nautilus/AbstractNautilus;Lnet/minecraft/world/Container;)V",
             at = @At("RETURN"))
     private void nekojs$onNautilusContainerOpened(CallbackInfo ci) {
+        nekojs$onMountContainerOpened();
+    }
+
+    @Unique
+    private void nekojs$onMountContainerOpened() {
         ServerPlayer self = (ServerPlayer) (Object) this;
         AbstractContainerMenu menu = self.containerMenu;
-        if (menu != null && menu != self.inventoryMenu) {
+        if (menu != self.inventoryMenu) {
             if (!StageGateEnforcer.allowOpenContainer(self, menu)) {
                 nekojs$closeBlockedContainer(self);
                 return;

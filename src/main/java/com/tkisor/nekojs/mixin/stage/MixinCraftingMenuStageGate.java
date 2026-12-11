@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.mixin.stage;
 
 import com.tkisor.nekojs.api.data.NekoId;
-import com.tkisor.nekojs.platform.NekoIdCompat;
+import com.tkisor.nekojs.stage.MinecraftStageRegistryAccess;
 import com.tkisor.nekojs.stage.StageGateEnforcer;
 //? if >=26 {
 import net.minecraft.server.level.ServerLevel;
@@ -70,24 +70,11 @@ public abstract class MixinCraftingMenuStageGate {
         if (output.isEmpty() && matched == null) {
             return;
         }
-        NekoId recipeId = nekojs$extractRecipeId(matched);
+        NekoId recipeId = MinecraftStageRegistryAccess.fromRecipeHolder(matched);
         if (!StageGateEnforcer.allowAssembleRecipe(player, recipeId, NEKOJS$CRAFTING_TYPE, output)) {
             resultSlots.setRecipeUsed(null);
             resultSlots.setItem(0, ItemStack.EMPTY);
             menu.broadcastChanges();
         }
-    }
-
-    @Unique
-    @Nullable
-    private static NekoId nekojs$extractRecipeId(@Nullable RecipeHolder<?> holder) {
-        if (holder == null) {
-            return null;
-        }
-//? if >=26 {
-        return NekoIdCompat.fromPlatformId(holder.id().identifier());
-//?} else {
-        /*return NekoIdCompat.fromPlatformId(holder.id());
-*///?}
     }
 }

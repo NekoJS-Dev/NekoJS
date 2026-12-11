@@ -19,17 +19,16 @@ import net.minecraft.world.item.Item;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.HashMap;
 import java.util.Map;
-import java.util.WeakHashMap;
 
 public final class LegacyStageNotificationClient {
     private static final String FONT_PREFIX = "stage_notification/";
     private static final ResourceLocation ICON_FONT = ResourceLocation.fromNamespaceAndPath(NekoJS.MODID, "stage_notification");
-    private static final Map<ResourceLocation, IconFont> ICON_FONTS = new WeakHashMap<>();
+    private static final Map<ResourceLocation, IconFont> ICON_FONTS = new HashMap<>();
     private static final char ICON_CHARACTER = '\u00a0';
     private static final GlyphInfo.SpaceGlyphInfo ICON_ADVANCE = () -> 10.0F;
     private static final GlyphInfo.SpaceGlyphInfo NO_ADVANCE = () -> 0.0F;
-    private static long nextFontId;
 
     private LegacyStageNotificationClient() {}
 
@@ -38,7 +37,7 @@ public final class LegacyStageNotificationClient {
         if (client.getConnection() != context.listener()) {
             return;
         }
-        ResourceLocation font = createIconFont(client, notification.icon());
+        ResourceLocation font = getOrCreateIconFont(client, notification.icon());
         notification.title().ifPresent(title -> {
             client.gui.setTimes(10, 60, 10);
             client.gui.setTitle(withIcon(title, font));
@@ -48,14 +47,18 @@ public final class LegacyStageNotificationClient {
         notification.chat().ifPresent(text -> client.getChatListener().handleSystemMessage(withIcon(text, font), false));
     }
 
-    private static @Nullable ResourceLocation createIconFont(Minecraft client, ResourceLocation icon) {
+    private static @Nullable ResourceLocation getOrCreateIconFont(Minecraft client, ResourceLocation icon) {
+        ResourceLocation fontId = ICON_FONT.withPath(FONT_PREFIX + icon.getNamespace() + "/" + icon.getPath());
+        IconFont existing = ICON_FONTS.get(fontId);
+        if (existing != null) {
+            return existing.currentGlyph() != null ? fontId : null;
+        }
         BakedGlyph glyph = resolveGlyph(client, icon);
         if (glyph == null) {
             return null;
         }
-        ResourceLocation name = ICON_FONT.withPath(FONT_PREFIX + nextFontId++);
-        ICON_FONTS.put(name, new IconFont(client, icon, glyph));
-        return name;
+        ICON_FONTS.put(fontId, new IconFont(client, icon, glyph));
+        return fontId;
     }
 
     private static Component withIcon(Component text, @Nullable ResourceLocation font) {
@@ -70,6 +73,7 @@ public final class LegacyStageNotificationClient {
     }
 
     static void clear() {
+        ICON_FONTS.values().forEach(FontSet::close);
         ICON_FONTS.clear();
     }
 

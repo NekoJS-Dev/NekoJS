@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.mixin.stage;
 
 import com.tkisor.nekojs.api.data.NekoId;
-import com.tkisor.nekojs.platform.NekoIdCompat;
+import com.tkisor.nekojs.stage.MinecraftStageRegistryAccess;
 import com.tkisor.nekojs.stage.StageGateEnforcer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -65,7 +65,7 @@ public abstract class MixinStonecutterMenuStageGate {
         if (output.isEmpty() && holder == null) {
             return;
         }
-        NekoId recipeId = nekojs$extractRecipeId(holder);
+        NekoId recipeId = MinecraftStageRegistryAccess.fromRecipeHolder(holder);
         if (!StageGateEnforcer.allowAssembleRecipe(player, recipeId, NEKOJS$STONECUTTING_TYPE, output)) {
             if (resultSlot.container instanceof ResultContainer rc) {
                 rc.setRecipeUsed(null);
@@ -73,18 +73,5 @@ public abstract class MixinStonecutterMenuStageGate {
             resultSlot.set(ItemStack.EMPTY);
             self.broadcastChanges();
         }
-    }
-
-    @Unique
-    @Nullable
-    private static NekoId nekojs$extractRecipeId(@Nullable RecipeHolder<?> holder) {
-        if (holder == null) {
-            return null;
-        }
-//? if >=26 {
-        return NekoIdCompat.fromPlatformId(holder.id().identifier());
-//?} else {
-        /*return NekoIdCompat.fromPlatformId(holder.id());
-*///?}
     }
 }

@@ -78,10 +78,10 @@ public final class StageWireProtocol {
         if (stateOnly) {
             root.addProperty("stateOnly", true);
         }
-        root.add("playerPermanent", StageJsonCodec.encodePermanent(playerPermanent, false));
-        root.add("playerTemporary", StageJsonCodec.encodeTemporary(playerTemporary, playerPermanent, false));
-        root.add("serverPermanent", StageJsonCodec.encodePermanent(serverPermanent, false));
-        root.add("serverTemporary", StageJsonCodec.encodeTemporary(serverTemporary, serverPermanent, false));
+        root.add("playerPermanent", StageJsonCodec.encodePermanent(playerPermanent));
+        root.add("playerTemporary", StageJsonCodec.encodeTemporary(playerTemporary, playerPermanent));
+        root.add("serverPermanent", StageJsonCodec.encodePermanent(serverPermanent));
+        root.add("serverTemporary", StageJsonCodec.encodeTemporary(serverTemporary, serverPermanent));
         if (snapshot != null) {
             root.add("gates", buildGateSummaryObject(snapshot));
         }
@@ -174,10 +174,10 @@ public final class StageWireProtocol {
         root.addProperty("stage", stage == null ? "" : stage.trim());
         root.addProperty("remainingTicks", remainingTicks);
         if (fullPermanent != null) {
-            root.add("permanent", StageJsonCodec.encodePermanent(fullPermanent, false));
+            root.add("permanent", StageJsonCodec.encodePermanent(fullPermanent));
         }
         if (fullTemporary != null) {
-            root.add("temporary", StageJsonCodec.encodeTemporary(fullTemporary, fullPermanent, false));
+            root.add("temporary", StageJsonCodec.encodeTemporary(fullTemporary, fullPermanent));
         }
         return root;
     }
@@ -222,11 +222,13 @@ public final class StageWireProtocol {
                 Map<String, Long> playerTemp = decodeTemporaryMap(root.get("playerTemporary"), playerPerm);
                 Set<String> serverPerm = decodeStageSet(root.get("serverPermanent"));
                 Map<String, Long> serverTemp = decodeTemporaryMap(root.get("serverTemporary"), serverPerm);
-                mirror.applyFullSnapshot(playerPerm, playerTemp, serverPerm, serverTemp,
-                        optionalBoolean(root, "stateOnly", false));
+                boolean stateOnly = optionalBoolean(root, "stateOnly", false);
+                ClientGateSummary summary = root.has("gates")
+                        ? decodeGateSummaryObject(requireObject(root.get("gates"), "'gates' in full stage sync"))
+                        : null;
 
-                if (root.has("gates") && root.get("gates").isJsonObject()) {
-                    ClientGateSummary summary = decodeGateSummaryObject(root.getAsJsonObject("gates"));
+                mirror.applyFullSnapshot(playerPerm, playerTemp, serverPerm, serverTemp, stateOnly);
+                if (summary != null) {
                     CLIENT_GATE_CACHE.put(mirror, summary);
                     applyEvaluatedSummary(summary, mirror);
                 } else {
@@ -268,8 +270,18 @@ public final class StageWireProtocol {
                 }
                 ClientGateSummary changed = decodeGateSummaryObject(root);
                 ClientGateSummary summary = new ClientGateSummary(
-                        mergeGateEntries(old.items(), changed.items(), decodeStageSet(root.get("itemsRemoved")), WireItemEntry::itemId),
-                        mergeGateEntries(old.recipes(), changed.recipes(), decodeStageSet(root.get("recipesRemoved")), WireRecipeEntry::recipeId));
+                        mergeGateEntries(
+                                old.items(),
+                                changed.items(),
+                                decodeIdStringSet(root.get("itemsRemoved"), "'itemsRemoved'"),
+                                WireItemEntry::itemId
+                        ),
+                        mergeGateEntries(
+                                old.recipes(),
+                                changed.recipes(),
+                                decodeIdStringSet(root.get("recipesRemoved"), "'recipesRemoved'"),
+                                WireRecipeEntry::recipeId
+                        ));
                 CLIENT_GATE_CACHE.put(mirror, summary);
                 applyEvaluatedSummary(summary, mirror);
             }
@@ -287,9 +299,7 @@ public final class StageWireProtocol {
 
     /// Clears any cached client gate summary associated with `mirror`.
     public static void clearCachedSummary(ClientStageMirror mirror) {
-        if (mirror != null) {
-            CLIENT_GATE_CACHE.remove(mirror);
-        }
+        CLIENT_GATE_CACHE.remove(Objects.requireNonNull(mirror, "mirror"));
     }
 
     // ---- Gate summary encoding & client evaluation ----
@@ -449,7 +459,7 @@ public final class StageWireProtocol {
                     }
                 }
                 Set<String> req = StageJsonCodec.decodePermanent(
-                        obj.get("req"), false, false, "item required stages 'req'", IllegalArgumentException::new);
+                        obj.get("req"), false, "item required stages 'req'", IllegalArgumentException::new);
                 items.add(new WireItemEntry(itemId, List.copyOf(rules), List.copyOf(req)));
             }
         }
@@ -470,9 +480,11 @@ public final class StageWireProtocol {
                         rules.add(new WireRecipeRule(stage, scope));
                     }
                 }
-                if (!rules.isEmpty()) {
-                    recipes.add(new WireRecipeEntry(recipeId, List.copyOf(rules)));
+                if (rules.isEmpty()) {
+                    throw new IllegalArgumentException(
+                            "[NEKO-4072] Wire recipe entry '" + recipeId + "' must include at least one rule in 'r'");
                 }
+                recipes.add(new WireRecipeEntry(recipeId, List.copyOf(rules)));
             }
         }
 
@@ -494,11 +506,7 @@ public final class StageWireProtocol {
             boolean hidden = false;
             String lockedName = null;
             for (WireItemRule rule : entry.winningRules()) {
-                boolean unlocked = rule.scope().evaluate(
-                        playerView.has(rule.stage()),
-                        serverView.has(rule.stage())
-                );
-                if (!unlocked) {
+                if (!CompiledStageGateSnapshot.isUnlocked(rule.stage(), rule.scope(), playerView, serverView)) {
                     if (!rule.showInViewer()) {
                         hidden = true;
                     }
@@ -532,7 +540,7 @@ public final class StageWireProtocol {
 
     private static Set<String> decodeStageSet(@Nullable JsonElement element) {
         return StageJsonCodec.decodePermanent(
-                element, false, false, "permanent stages", IllegalArgumentException::new);
+                element, false, "permanent stages", IllegalArgumentException::new);
     }
 
     private static Map<String, Long> decodeTemporaryMap(
@@ -540,8 +548,29 @@ public final class StageWireProtocol {
             Set<String> permanent
     ) {
         return StageJsonCodec.decodeTemporary(
-                element, permanent, false, false,
+                element, permanent, false,
                 OverlapPolicy.PREFER_PERMANENT, "temporary stages", IllegalArgumentException::new);
+    }
+
+    private static Set<String> decodeIdStringSet(@Nullable JsonElement element, String fieldDescription) {
+        if (element == null || element.isJsonNull()) {
+            return Set.of();
+        }
+        if (!element.isJsonArray()) {
+            throw new IllegalArgumentException("[NEKO-4072] Expected JSON array for " + fieldDescription);
+        }
+        Set<String> out = new LinkedHashSet<>();
+        for (JsonElement item : element.getAsJsonArray()) {
+            if (!item.isJsonPrimitive() || !item.getAsJsonPrimitive().isString()) {
+                throw new IllegalArgumentException("[NEKO-4072] Expected string element in " + fieldDescription);
+            }
+            String raw = item.getAsString();
+            if (raw.isBlank()) {
+                throw new IllegalArgumentException("[NEKO-4072] Blank ID in " + fieldDescription);
+            }
+            out.add(raw.trim());
+        }
+        return out.isEmpty() ? Set.of() : Collections.unmodifiableSet(out);
     }
 
     private static List<ReplacementChange> decodeReplacementChanges(JsonElement element) {

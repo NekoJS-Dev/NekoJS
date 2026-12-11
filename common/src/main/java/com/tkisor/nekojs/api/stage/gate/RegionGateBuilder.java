@@ -9,6 +9,7 @@ import com.tkisor.nekojs.api.data.NekoId;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 /// Fluent builder for spatial region stage gate declarations.
 @Doc("Fluent builder for spatial region stage gate declarations.")
@@ -68,15 +69,7 @@ public final class RegionGateBuilder extends AbstractGateBuilder<RegionGateBuild
     @Param(name = "shapes", value = "One or more RegionShape definitions.")
     @Return("This builder for chaining.")
     public RegionGateBuilder shapes(RegionShape... shapes) {
-        if (shapes == null) {
-            throw new IllegalArgumentException("[NEKO-4071] Stage gate shapes array cannot be null");
-        }
-        for (RegionShape shape : shapes) {
-            if (shape == null) {
-                throw new IllegalArgumentException("[NEKO-4071] Stage gate shape entry cannot be null");
-            }
-            this.shapes.add(shape);
-        }
+        StageGateSupport.addValidated(this.shapes, shapes, "shapes", "shape", UnaryOperator.identity());
         return this;
     }
 

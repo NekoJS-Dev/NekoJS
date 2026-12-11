@@ -5,7 +5,9 @@ import com.tkisor.nekojs.api.annotation.HideFromJS;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
+import com.tkisor.nekojs.api.annotation.ScriptNullable;
 import com.tkisor.nekojs.api.data.NekoId;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.LinkedHashSet;
 import java.util.Objects;
@@ -13,10 +15,8 @@ import java.util.Set;
 
 /// Fluent builder for item and armor stage gate declarations.
 @Doc("Fluent builder for item and armor stage gate declarations.")
-public final class ItemGateBuilder extends AbstractGateBuilder<ItemGateBuilder> {
+public final class ItemGateBuilder extends AbstractTaggedGateBuilder<ItemGateBuilder> {
     private final Set<NekoId> items = new LinkedHashSet<>();
-    private final Set<NekoId> tags = new LinkedHashSet<>();
-    private final Set<String> namespaces = new LinkedHashSet<>();
     private boolean allowInventoryStorage = false;
     private boolean allowContainerStorage = false;
     private boolean allowPickup = false;
@@ -52,7 +52,7 @@ public final class ItemGateBuilder extends AbstractGateBuilder<ItemGateBuilder> 
     @Param(name = "items", value = "One or more item ids.")
     @Return("This builder for chaining.")
     public ItemGateBuilder items(NekoId... items) {
-        StageGateKind.addIds(this.items, items, "items");
+        StageGateSupport.addIds(this.items, items, "items");
         return this;
     }
 
@@ -61,36 +61,6 @@ public final class ItemGateBuilder extends AbstractGateBuilder<ItemGateBuilder> 
     @Return("This builder for chaining.")
     public ItemGateBuilder item(NekoId item) {
         return items(item);
-    }
-
-    @Doc("Adds target item tag identifiers to this gate.")
-    @Param(name = "tags", value = "One or more item tag ids.")
-    @Return("This builder for chaining.")
-    public ItemGateBuilder tags(NekoId... tags) {
-        StageGateKind.addTagIds(this.tags, tags);
-        return this;
-    }
-
-    @Doc("Adds a single target item tag identifier to this gate.")
-    @Param(name = "tag", value = "Target item tag id.")
-    @Return("This builder for chaining.")
-    public ItemGateBuilder tag(NekoId tag) {
-        return tags(tag);
-    }
-
-    @Doc("Adds target mod namespaces to match all items belonging to those namespaces.")
-    @Param(name = "modIds", value = "One or more namespace strings matching [a-z0-9_.-]+.")
-    @Return("This builder for chaining.")
-    public ItemGateBuilder namespaces(String... modIds) {
-        StageGateKind.addNamespaces(this.namespaces, modIds);
-        return this;
-    }
-
-    @Doc("Adds a single target mod namespace to this gate.")
-    @Param(name = "modId", value = "Namespace string matching [a-z0-9_.-]+.")
-    @Return("This builder for chaining.")
-    public ItemGateBuilder namespace(String modId) {
-        return namespaces(modId);
     }
 
     @Doc("Allows holding gated items inside player inventory slots without the required stage.")
@@ -256,7 +226,7 @@ public final class ItemGateBuilder extends AbstractGateBuilder<ItemGateBuilder> 
     @Doc("Sets an obfuscated or replacement display name shown while the stage is locked.")
     @Param(name = "lockedName", value = "Display name when locked, or empty for default formatting.")
     @Return("This builder for chaining.")
-    public ItemGateBuilder lockedName(String lockedName) {
+    public ItemGateBuilder lockedName(@ScriptNullable @Nullable String lockedName) {
         this.lockedName = Objects.requireNonNullElse(lockedName, "");
         return this;
     }

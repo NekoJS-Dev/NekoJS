@@ -25,7 +25,7 @@ public abstract class MixinLivingEntityEffectGate {
             CallbackInfoReturnable<Boolean> cir
     ) {
         LivingEntity self = (LivingEntity) (Object) this;
-        if (effectInstance == null || (self.level() != null && self.level().isClientSide())) {
+        if (self.level().isClientSide()) {
             return;
         }
         if (!StageGateEnforcer.allowApplyEffect(self, effectInstance.getEffect())) {

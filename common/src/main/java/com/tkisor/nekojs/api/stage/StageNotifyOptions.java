@@ -80,60 +80,43 @@ public record StageNotifyOptions(
         return silent ? SILENT : DEFAULT;
     }
 
-    /**
-     * Resolves whether a title notification should be shown for the given stage definition.
-     *
-     * @param def optional stage definition providing default notification settings
-     * @return true if the title notification should be displayed
-     */
+    /// Resolves whether a title notification should be shown for the given stage definition.
+    ///
+    /// @param def optional stage definition providing default notification settings
+    /// @return true if the title notification should be displayed
     @Doc("Resolves whether a title notification should be shown for the given stage definition.")
     @Param(name = "def", value = "optional stage definition providing default notification settings")
     @Return("true if the title notification should be displayed")
     public boolean showTitle(@Nullable StageDefinition def) {
-        if (Boolean.TRUE.equals(silent)) {
-            return false;
-        }
-        if (title != null) {
-            return title;
-        }
-        return def != null && def.showTitle();
+        return resolveChannel(title, def != null && def.showTitle());
     }
 
-    /**
-     * Resolves whether a chat notification should be shown for the given stage definition.
-     *
-     * @param def optional stage definition providing default notification settings
-     * @return true if the chat notification should be displayed
-     */
+    /// Resolves whether a chat notification should be shown for the given stage definition.
+    ///
+    /// @param def optional stage definition providing default notification settings
+    /// @return true if the chat notification should be displayed
     @Doc("Resolves whether a chat notification should be shown for the given stage definition.")
     @Param(name = "def", value = "optional stage definition providing default notification settings")
     @Return("true if the chat notification should be displayed")
     public boolean showChat(@Nullable StageDefinition def) {
-        if (Boolean.TRUE.equals(silent)) {
-            return false;
-        }
-        if (chat != null) {
-            return chat;
-        }
-        return def != null && def.showChat();
+        return resolveChannel(chat, def != null && def.showChat());
     }
 
-    /**
-     * Resolves whether an action-bar notification should be shown for the given stage definition.
-     *
-     * @param def optional stage definition providing default notification settings
-     * @return true if the action-bar notification should be displayed
-     */
+    /// Resolves whether an action-bar notification should be shown for the given stage definition.
+    ///
+    /// @param def optional stage definition providing default notification settings
+    /// @return true if the action-bar notification should be displayed
     @Doc("Resolves whether an action-bar notification should be shown for the given stage definition.")
     @Param(name = "def", value = "optional stage definition providing default notification settings")
     @Return("true if the action-bar notification should be displayed")
     public boolean showActionBar(@Nullable StageDefinition def) {
+        return resolveChannel(actionBar, def != null && def.showActionBar());
+    }
+
+    private boolean resolveChannel(@Nullable Boolean override, boolean defaultValue) {
         if (Boolean.TRUE.equals(silent)) {
             return false;
         }
-        if (actionBar != null) {
-            return actionBar;
-        }
-        return def != null && def.showActionBar();
+        return override != null ? override : defaultValue;
     }
 }

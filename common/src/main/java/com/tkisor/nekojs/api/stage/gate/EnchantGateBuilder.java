@@ -25,7 +25,7 @@ public final class EnchantGateBuilder extends AbstractGateBuilder<EnchantGateBui
     @Param(name = "enchants", value = "One or more enchantment ids.")
     @Return("This builder for chaining.")
     public EnchantGateBuilder enchants(NekoId... enchants) {
-        StageGateKind.addIds(this.enchants, enchants, "enchants");
+        StageGateSupport.addIds(this.enchants, enchants, "enchants");
         return this;
     }
 

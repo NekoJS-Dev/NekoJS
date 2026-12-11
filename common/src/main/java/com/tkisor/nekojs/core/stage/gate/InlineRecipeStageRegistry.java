@@ -2,6 +2,7 @@ package com.tkisor.nekojs.core.stage.gate;
 
 import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.api.stage.StageScope;
+import com.tkisor.nekojs.core.stage.StageStore;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collections;
@@ -71,11 +72,7 @@ public final class InlineRecipeStageRegistry {
     public record InlineEntry(NekoId recipeId, String stage, StageScope scope) {
         public InlineEntry {
             Objects.requireNonNull(recipeId, "recipeId");
-            if (stage == null || stage.isBlank()) {
-                throw new IllegalArgumentException(
-                        "[NEKO-4070] Inline recipe stage name must not be blank for recipe " + recipeId);
-            }
-            stage = stage.trim();
+            stage = StageStore.validateStageName(stage);
             Objects.requireNonNull(scope, "scope");
         }
     }

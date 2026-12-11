@@ -75,6 +75,10 @@ public interface StageHandle extends StageReadView {
         }
     };
 
+    /// Read-only no-op client stage handle returned for client events without a player UUID.
+    @HideFromJS
+    StageHandle CLIENT_EMPTY = clientReadOnly(EMPTY);
+
     /// Wraps a [StageReadView] into a client-side handle that permits reads and rejects all mutations.
     ///
     /// @param delegate non-null read view backing client stage queries

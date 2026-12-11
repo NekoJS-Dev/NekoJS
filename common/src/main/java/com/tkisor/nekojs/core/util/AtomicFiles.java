@@ -50,6 +50,7 @@ public final class AtomicFiles {
                     StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING
             );
+            tempFile = null;
         } finally {
             if (tempFile != null) {
                 try {

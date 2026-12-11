@@ -4,7 +4,9 @@ import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.event.DispatchKey;
 import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroup;
+import com.tkisor.nekojs.api.event.EventPublication;
 
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -28,75 +30,35 @@ public final class StageEvents {
             });
 
     public static final EventBusJS<StableStageChangeEvent, String> ADDED =
-            GROUP.server(
-                    "added",
-                    StableStageChangeEvent.class,
-                    DispatchKey.of(String.class, StableStageChangeEvent::getStage),
-                    api -> {
-                        api.versioned();
-                        api.stable()
-                                .view(StableStageChangeEvent.class, Function.identity())
-                                .selector(String.class, Function.identity())
-                                .scriptTypes(ScriptType.SERVER);
-                    }
-            );
+            changeEvent("added", ScriptType.SERVER);
 
     public static final EventBusJS<StableStageChangeEvent, String> REMOVED =
-            GROUP.server(
-                    "removed",
-                    StableStageChangeEvent.class,
-                    DispatchKey.of(String.class, StableStageChangeEvent::getStage),
-                    api -> {
-                        api.versioned();
-                        api.stable()
-                                .view(StableStageChangeEvent.class, Function.identity())
-                                .selector(String.class, Function.identity())
-                                .scriptTypes(ScriptType.SERVER);
-                    }
-            );
+            changeEvent("removed", ScriptType.SERVER);
 
     public static final EventBusJS<StableStageChangeEvent, String> EXPIRED =
-            GROUP.server(
-                    "expired",
-                    StableStageChangeEvent.class,
-                    DispatchKey.of(String.class, StableStageChangeEvent::getStage),
-                    api -> {
-                        api.versioned();
-                        api.stable()
-                                .view(StableStageChangeEvent.class, Function.identity())
-                                .selector(String.class, Function.identity())
-                                .scriptTypes(ScriptType.SERVER);
-                    }
-            );
+            changeEvent("expired", ScriptType.SERVER);
 
     public static final EventBusJS<StableStageChangeEvent, String> CLIENT_ADDED =
-            GROUP.client(
-                    "clientAdded",
-                    StableStageChangeEvent.class,
-                    DispatchKey.of(String.class, StableStageChangeEvent::getStage),
-                    api -> {
-                        api.versioned();
-                        api.stable()
-                                .view(StableStageChangeEvent.class, Function.identity())
-                                .selector(String.class, Function.identity())
-                                .scriptTypes(ScriptType.CLIENT);
-                    }
-            );
+            changeEvent("clientAdded", ScriptType.CLIENT);
 
     public static final EventBusJS<StableStageChangeEvent, String> CLIENT_REMOVED =
-            GROUP.client(
-                    "clientRemoved",
-                    StableStageChangeEvent.class,
-                    DispatchKey.of(String.class, StableStageChangeEvent::getStage),
-                    api -> {
-                        api.versioned();
-                        api.stable()
-                                .view(StableStageChangeEvent.class, Function.identity())
-                                .selector(String.class, Function.identity())
-                                .scriptTypes(ScriptType.CLIENT);
-                    }
-            );
+            changeEvent("clientRemoved", ScriptType.CLIENT);
 
     private StageEvents() {
+    }
+
+    private static EventBusJS<StableStageChangeEvent, String> changeEvent(String name, ScriptType scriptType) {
+        DispatchKey<StableStageChangeEvent, String> key =
+                DispatchKey.of(String.class, StableStageChangeEvent::getStage);
+        Consumer<EventPublication<StableStageChangeEvent>> configure = api -> {
+            api.versioned();
+            api.stable()
+                    .view(StableStageChangeEvent.class, Function.identity())
+                    .selector(String.class, Function.identity())
+                    .scriptTypes(scriptType);
+        };
+        return scriptType == ScriptType.CLIENT
+                ? GROUP.client(name, StableStageChangeEvent.class, key, configure)
+                : GROUP.server(name, StableStageChangeEvent.class, key, configure);
     }
 }

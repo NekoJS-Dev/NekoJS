@@ -329,6 +329,20 @@
         "GT-25"
       ],
       "detail": ""
+    },
+    {
+      "id": "GT-27",
+      "scope": [
+        "global"
+      ],
+      "text": "Stage Wave 3 refactor complete: lifted AbstractTaggedGateBuilder + StageGateSupport, switched StageBucket/StageStore/ClientStageMirror hot-path reads to lock-free volatile Snapshots with off-lock per-UUID player persistence loading and locked bucket publish/full-snapshot capture, switched StageGateEnforcer to single-pass denied*Rule lookups, decomposed StageRuntime into 5 package-private collaborators (StageResourceReloadCoordinator, StageRegionGuard, PeriodicStageEnforcer, StageFeedbackThrottler, StageNotificationSender), consolidated NeoForge/Fabric JEI sync into JeiStageVisibilityCoordinator, collapsed 3 1.21.1 loot/mining mixin duplicates into src/main with Stonecutter guards, and fixed Fabric drop-denial item loss, 1.21.1 FontSet leak, unregistered registry key NPEs, and TYPE_FULL atomic gate decode.",
+      "constraint": "Keep StageWireProtocol TYPE_FULL decoding gates before mutating ClientStageMirror; guard BuiltInRegistries.*.getKey() for null in MinecraftStageRegistryAccess and JeiStageVisibilityCoordinator; hold StageStore.lock when publishing loaded player buckets or capturing paired player+server snapshots; gate allowInteractEntity in Fabric ServerGamePacketListenerMixin before posting script events.",
+      "source": "Wave 3 Stage 5x dev-inherit + 5x 1:1 dsh-sol-xhigh ACP review + full Gradle/guardLint/probe-types verification",
+      "date": "2026-12-11",
+      "supersedes": [
+        "GT-26"
+      ],
+      "detail": ""
     }
   ],
   "graveyard": [

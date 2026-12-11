@@ -41,30 +41,28 @@ public final class StageHandleResolver {
         serverResolver = () -> StageHandle.EMPTY;
     }
 
-    /**
-     * Resolves a {@link StageHandle} for the given player reference, returning {@link StageHandle#EMPTY}
-     * when {@code ref} is null, fake, or unbound.
-     *
-     * @param ref player stage reference
-     * @return non-null stage handle
-     */
+    /// Resolves a [StageHandle] for the given player reference, returning [StageHandle#EMPTY]
+    /// when `ref` is null or fake.
+    ///
+    /// @param ref player stage reference
+    /// @return non-null stage handle
     @HideFromJS
     public static StageHandle resolvePlayer(@Nullable StagePlayerRef ref) {
-        if (ref == null || ref.fake() || ref.uuid().isBlank()) {
+        if (ref == null || ref.fake()) {
             return StageHandle.EMPTY;
         }
-        StageHandle resolved = playerResolver.apply(ref);
-        return resolved != null ? resolved : StageHandle.EMPTY;
+        return Objects.requireNonNull(
+                playerResolver.apply(ref),
+                "[NEKO-4070] Player stage resolver returned null for " + ref);
     }
 
-    /**
-     * Resolves the global server {@link StageHandle}, returning {@link StageHandle#EMPTY} when unbound.
-     *
-     * @return non-null server stage handle
-     */
+    /// Resolves the global server [StageHandle].
+    ///
+    /// @return non-null server stage handle
     @HideFromJS
     public static StageHandle resolveServer() {
-        StageHandle resolved = serverResolver.get();
-        return resolved != null ? resolved : StageHandle.EMPTY;
+        return Objects.requireNonNull(
+                serverResolver.get(),
+                "[NEKO-4070] Server stage resolver returned null");
     }
 }

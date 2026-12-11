@@ -192,8 +192,8 @@ public final class ClientStageMirror {
         lock.lock();
         try {
             if (stateOnly) {
-                playerBucket.replaceValidated(nextPlayer.permanent(), nextPlayer.temporary());
-                serverBucket.replaceValidated(nextServer.permanent(), nextServer.temporary());
+                playerBucket.replaceWith(nextPlayer.permanent(), nextPlayer.temporary());
+                serverBucket.replaceWith(nextServer.permanent(), nextServer.temporary());
             } else {
                 replaceScopeSnapshot("player", playerBucket, nextPlayer, removed, added);
                 replaceScopeSnapshot("server", serverBucket, nextServer, removed, added);
@@ -216,31 +216,15 @@ public final class ClientStageMirror {
             NormalizedStages next,
             List<StableStageChangeEvent> removed,
             List<StableStageChangeEvent> added) {
-        Set<String> oldPermanent = new LinkedHashSet<>(bucket.permanent);
-        Set<String> oldTemporary = new LinkedHashSet<>(bucket.temporary.keySet());
-        bucket.replaceValidated(next.permanent(), next.temporary());
-
-        for (String stage : oldPermanent) {
-            if (!bucket.has(stage)) {
-                removed.add(buildClientEvent(scope, stage, false, 0L, "replace"));
-            }
-        }
-        for (String stage : oldTemporary) {
-            if (!oldPermanent.contains(stage) && !bucket.has(stage)) {
-                removed.add(buildClientEvent(scope, stage, true, 0L, "replace"));
-            }
-        }
-        for (String stage : bucket.permanent) {
-            if (!oldPermanent.contains(stage) && !oldTemporary.contains(stage)) {
-                added.add(buildClientEvent(scope, stage, false, -1L, "replace"));
-            }
-        }
-        for (Map.Entry<String, Long> entry : bucket.temporary.entrySet()) {
-            String stage = entry.getKey();
-            if (!bucket.permanent.contains(stage)
-                    && !oldPermanent.contains(stage)
-                    && !oldTemporary.contains(stage)) {
-                added.add(buildClientEvent(scope, stage, true, entry.getValue(), "replace"));
+        List<ReplacementChange> changes = bucket.diffReplacement(next.permanent(), next.temporary());
+        bucket.replaceWith(next.permanent(), next.temporary());
+        for (ReplacementChange change : changes) {
+            StableStageChangeEvent event = buildClientEvent(
+                    scope, change.stage(), change.temporary(), change.remainingTicks(), "replace");
+            if (change.removed()) {
+                removed.add(event);
+            } else {
+                added.add(event);
             }
         }
     }
@@ -278,25 +262,18 @@ public final class ClientStageMirror {
         switch (normalizedAction) {
             case "add" -> {
                 String key = StageStore.validateStageName(stage);
-                boolean changed = false;
+                boolean changed;
                 boolean temporary;
                 long effectiveTicks;
 
                 lock.lock();
                 try {
                     if (remainingTicks > 0L) {
-                        if (!bucket.permanent.contains(key)) {
-                            Long prev = bucket.temporary.put(key, remainingTicks);
-                            changed = prev == null || prev != remainingTicks;
-                            temporary = true;
-                            effectiveTicks = remainingTicks;
-                        } else {
-                            temporary = false;
-                            effectiveTicks = -1L;
-                        }
+                        changed = bucket.addTemporary(key, remainingTicks);
+                        temporary = changed;
+                        effectiveTicks = changed ? remainingTicks : -1L;
                     } else {
-                        bucket.temporary.remove(key);
-                        changed = bucket.permanent.add(key);
+                        changed = bucket.addPermanent(key);
                         temporary = false;
                         effectiveTicks = -1L;
                     }
@@ -313,24 +290,20 @@ public final class ClientStageMirror {
             }
             case "remove", "expire" -> {
                 String key = StageStore.validateStageName(stage);
-                boolean removed;
-                boolean wasTemporary;
+                ReplacementChange removed;
 
                 lock.lock();
                 try {
-                    boolean removedPerm = bucket.permanent.remove(key);
-                    Long removedTemp = bucket.temporary.remove(key);
-                    removed = removedPerm || removedTemp != null;
-                    wasTemporary = !removedPerm && removedTemp != null;
+                    removed = bucket.remove(key);
                 } finally {
                     lock.unlock();
                 }
 
-                if (removed) {
+                if (removed != null) {
                     StableStageChangeEvent event = buildClientEvent(
                             canonicalScope,
                             key,
-                            wasTemporary,
+                            removed.temporary(),
                             0L,
                             "expire".equals(normalizedAction) ? "expired" : "manual");
                     StageEvents.CLIENT_REMOVED.post(event, key);
@@ -338,24 +311,16 @@ public final class ClientStageMirror {
                 }
             }
             case "clear" -> {
-                List<RemovedClientEntry> cleared = new ArrayList<>();
+                List<ReplacementChange> cleared;
                 lock.lock();
                 try {
-                    for (String s : bucket.permanent) {
-                        cleared.add(new RemovedClientEntry(s, false));
-                    }
-                    for (String s : bucket.temporary.keySet()) {
-                        if (!bucket.permanent.contains(s)) {
-                            cleared.add(new RemovedClientEntry(s, true));
-                        }
-                    }
-                    bucket.clear();
+                    cleared = bucket.drainAll();
                 } finally {
                     lock.unlock();
                 }
 
                 if (!cleared.isEmpty()) {
-                    for (RemovedClientEntry entry : cleared) {
+                    for (ReplacementChange entry : cleared) {
                         StableStageChangeEvent event = buildClientEvent(
                                 canonicalScope, entry.stage(), entry.temporary(), 0L, "clear");
                         StageEvents.CLIENT_REMOVED.post(event, entry.stage());
@@ -391,7 +356,7 @@ public final class ClientStageMirror {
             events = changes == null
                     ? bucket.diffReplacement(normalized.permanent(), normalized.temporary())
                     : changes;
-            bucket.replaceValidated(normalized.permanent(), normalized.temporary());
+            bucket.replaceWith(normalized.permanent(), normalized.temporary());
         } finally {
             lock.unlock();
         }
@@ -453,23 +418,12 @@ public final class ClientStageMirror {
                 if (stage == null || stage.isBlank()) {
                     return false;
                 }
-                String key = stage.trim();
-                lock.lock();
-                try {
-                    return bucket.has(key);
-                } finally {
-                    lock.unlock();
-                }
+                return bucket.has(stage.trim());
             }
 
             @Override
             public List<String> getAll() {
-                lock.lock();
-                try {
-                    return bucket.snapshotAll();
-                } finally {
-                    lock.unlock();
-                }
+                return bucket.snapshotAll();
             }
 
             @Override
@@ -477,13 +431,7 @@ public final class ClientStageMirror {
                 if (stage == null || stage.isBlank()) {
                     return 0L;
                 }
-                String key = stage.trim();
-                lock.lock();
-                try {
-                    return bucket.remainingTicks(key);
-                } finally {
-                    lock.unlock();
-                }
+                return bucket.remainingTicks(stage.trim());
             }
         };
     }
@@ -575,8 +523,5 @@ public final class ClientStageMirror {
         }
         return StableStageChangeEvent.forClient(
                 scope, stage, localPlayerUuid, localPlayerName, temporary, remainingTicks, reason, playerView());
-    }
-
-    private record RemovedClientEntry(String stage, boolean temporary) {
     }
 }

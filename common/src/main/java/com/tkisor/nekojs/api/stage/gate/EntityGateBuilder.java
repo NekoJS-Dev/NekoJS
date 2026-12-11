@@ -12,10 +12,8 @@ import java.util.Set;
 
 /// Fluent builder for entity stage gate declarations.
 @Doc("Fluent builder for entity stage gate declarations.")
-public final class EntityGateBuilder extends AbstractGateBuilder<EntityGateBuilder> {
+public final class EntityGateBuilder extends AbstractTaggedGateBuilder<EntityGateBuilder> {
     private final Set<NekoId> entityTypes = new LinkedHashSet<>();
-    private final Set<NekoId> tags = new LinkedHashSet<>();
-    private final Set<String> namespaces = new LinkedHashSet<>();
     private boolean allowAttack = false;
     private boolean allowInteract = false;
     private boolean allowMount = false;
@@ -29,7 +27,7 @@ public final class EntityGateBuilder extends AbstractGateBuilder<EntityGateBuild
     @Param(name = "entityTypes", value = "One or more entity type ids.")
     @Return("This builder for chaining.")
     public EntityGateBuilder entityTypes(NekoId... entityTypes) {
-        StageGateKind.addIds(this.entityTypes, entityTypes, "entityTypes");
+        StageGateSupport.addIds(this.entityTypes, entityTypes, "entityTypes");
         return this;
     }
 
@@ -52,36 +50,6 @@ public final class EntityGateBuilder extends AbstractGateBuilder<EntityGateBuild
     @Return("This builder for chaining.")
     public EntityGateBuilder entity(NekoId entityType) {
         return entityTypes(entityType);
-    }
-
-    @Doc("Adds target entity type tag identifiers to this gate.")
-    @Param(name = "tags", value = "One or more entity type tag ids.")
-    @Return("This builder for chaining.")
-    public EntityGateBuilder tags(NekoId... tags) {
-        StageGateKind.addTagIds(this.tags, tags);
-        return this;
-    }
-
-    @Doc("Adds a single target entity type tag identifier to this gate.")
-    @Param(name = "tag", value = "Target entity type tag id.")
-    @Return("This builder for chaining.")
-    public EntityGateBuilder tag(NekoId tag) {
-        return tags(tag);
-    }
-
-    @Doc("Adds target mod namespaces to match all entities belonging to those namespaces.")
-    @Param(name = "modIds", value = "One or more namespace strings matching [a-z0-9_.-]+.")
-    @Return("This builder for chaining.")
-    public EntityGateBuilder namespaces(String... modIds) {
-        StageGateKind.addNamespaces(this.namespaces, modIds);
-        return this;
-    }
-
-    @Doc("Adds a single target mod namespace to this gate.")
-    @Param(name = "modId", value = "Namespace string matching [a-z0-9_.-]+.")
-    @Return("This builder for chaining.")
-    public EntityGateBuilder namespace(String modId) {
-        return namespaces(modId);
     }
 
     @Doc("Allows attacking gated entities without the required stage.")

@@ -11,6 +11,16 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.world.level.block.state.properties.Property;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collections;
@@ -101,9 +111,103 @@ public final class MinecraftStageRegistryAccess implements StageRegistryAccess {
 *///?}
     }
 
-    /** Converts a {@link ResourceKey}'s target location into a portable {@link NekoId}. */
+    /// Converts a [ResourceKey]'s target location into a portable [NekoId].
     public static NekoId fromResourceKey(ResourceKey<?> key) {
         return fromMcId(keyLocation(key));
+    }
+
+    /// Extracts the portable [NekoId] from a [RecipeHolder] across 1.21.1 and 26.x.
+    public static @Nullable NekoId fromRecipeHolder(@Nullable RecipeHolder<?> holder) {
+        if (holder == null) {
+            return null;
+        }
+//? if >=26 {
+        return fromMcId(holder.id().identifier());
+//?} else {
+        /*return fromMcId(holder.id());
+*///?}
+    }
+
+    /// Resolves the portable [NekoId] for a non-empty [ItemStack]'s item.
+    public static @Nullable NekoId itemId(@Nullable ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return null;
+        }
+        var key = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        return key == null ? null : fromMcId(key);
+    }
+
+    /// Resolves the portable [NekoId] for a [BlockState]'s block.
+    public static @Nullable NekoId blockId(@Nullable BlockState state) {
+        if (state == null) {
+            return null;
+        }
+        var key = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        return key == null ? null : fromMcId(key);
+    }
+
+    /// Resolves the portable [NekoId] for an [Entity]'s type.
+    public static @Nullable NekoId entityTypeId(@Nullable Entity entity) {
+        if (entity == null) {
+            return null;
+        }
+        var key = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+        return key == null ? null : fromMcId(key);
+    }
+
+    /// Resolves the portable dimension [NekoId] of `level`.
+    public static @Nullable NekoId dimensionId(@Nullable Level level) {
+        if (level == null) {
+            return null;
+        }
+        return fromResourceKey(level.dimension());
+    }
+
+    /// Resolves the portable [NekoId] of a [Holder] wrapping a [MobEffect].
+    public static @Nullable NekoId resolveEffectId(@Nullable Holder<MobEffect> effectHolder) {
+        if (effectHolder == null) {
+            return null;
+        }
+        NekoId unwrapped = effectHolder.unwrapKey()
+                .map(MinecraftStageRegistryAccess::fromResourceKey)
+                .orElse(null);
+        if (unwrapped != null) {
+            return unwrapped;
+        }
+        if (effectHolder.isBound()) {
+            Identifier key = BuiltInRegistries.MOB_EFFECT.getKey(effectHolder.value());
+            if (key != null) {
+                return fromMcId(key);
+            }
+        }
+        return null;
+    }
+
+    /// Resolves the portable [NekoId] of an [AbstractContainerMenu]'s registered [MenuType].
+    public static @Nullable NekoId resolveMenuId(AbstractContainerMenu menu) {
+        MenuType<?> menuType;
+        try {
+            menuType = menu.getType();
+        } catch (UnsupportedOperationException unregistered) {
+            return null;
+        }
+        if (menuType == null) {
+            return null;
+        }
+        Identifier key = BuiltInRegistries.MENU.getKey(menuType);
+        return key != null ? fromMcId(key) : null;
+    }
+
+    /// Extracts the integer `age` property from `state`, returning `0` when absent.
+    public static int extractCropAge(@Nullable BlockState state) {
+        if (state == null) {
+            return 0;
+        }
+        Property<?> property = state.getBlock().getStateDefinition().getProperty("age");
+        if (property instanceof IntegerProperty ageProperty && state.hasProperty(ageProperty)) {
+            return state.getValue(ageProperty);
+        }
+        return 0;
     }
 
     @Override

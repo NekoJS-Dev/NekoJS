@@ -2,10 +2,12 @@ package com.tkisor.nekojs.stage;
 
 import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.api.inject.PlayerExtension;
-import com.tkisor.nekojs.api.stage.StageDefinition;
 import com.tkisor.nekojs.api.stage.StageHandle;
 import com.tkisor.nekojs.api.stage.StageReadView;
 import com.tkisor.nekojs.api.stage.gate.StageGateDeclaration;
+import com.tkisor.nekojs.api.stage.gate.StageGateDeclaration.BlockGate;
+import com.tkisor.nekojs.api.stage.gate.StageGateDeclaration.EntityGate;
+import com.tkisor.nekojs.api.stage.gate.StageGateDeclaration.ItemGate;
 import com.tkisor.nekojs.api.stage.gate.StageGateDeclaration.RegionGate;
 import com.tkisor.nekojs.core.stage.ClientStageMirror;
 import com.tkisor.nekojs.core.stage.gate.CompiledStageGateSnapshot;
@@ -16,7 +18,6 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -24,7 +25,6 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.InventoryMenu;
-import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -32,31 +32,21 @@ import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.IntegerProperty;
-import net.minecraft.world.level.block.state.properties.Property;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
-/**
- * Shared loader-neutral stage gate enforcement helper with throttled player feedback.
- *
- * <p>Evaluates item, block, crop, recipe, crafter, container, dimension, region, entity, mob effect,
- * enchantment, anvil, loot drop, and client tooltip checks against {@link StageDomainOwner#activeSnapshot()}
- * and {@link ClientStageMirror#SHARED}. Locked actions send an action-bar message at most once per
- * {@code 20} game ticks per {@code (UUID, actionKey)} pair.
- */
+/// Shared loader-neutral stage gate enforcement helper with throttled player feedback.
+///
+/// Evaluates item, block, crop, recipe, crafter, container, dimension, region, entity, mob effect,
+/// enchantment, anvil, loot drop, and client tooltip checks against [StageDomainOwner#activeSnapshot()]
+/// and [ClientStageMirror#SHARED].
 public final class StageGateEnforcer {
 
-    private static final long FEEDBACK_COOLDOWN_TICKS = 20L;
-    private static final Map<CooldownKey, Long> FEEDBACK_COOLDOWNS = new ConcurrentHashMap<>();
     private static final ClassValue<Boolean> FAKE_PLAYER_CLASS = new ClassValue<>() {
         @Override
         protected Boolean computeValue(Class<?> type) {
@@ -106,42 +96,9 @@ public final class StageGateEnforcer {
         return FAKE_PLAYER_CLASS.get(player.getClass());
     }
 
-    @FunctionalInterface
-    private interface ItemActionCheck {
-        boolean isAllowed(
-                CompiledStageGateSnapshot snapshot,
-                NekoId itemId,
-                StageGateDeclaration.ItemGate locked,
-                StageViews views
-        );
-    }
-
-    @FunctionalInterface
-    private interface BlockActionCheck {
-        boolean isAllowed(
-                CompiledStageGateSnapshot snapshot,
-                NekoId blockId,
-                @Nullable Integer cropAge,
-                StageGateDeclaration.BlockGate locked,
-                StageViews views
-        );
-    }
-
-    @FunctionalInterface
-    private interface EntityActionCheck {
-        boolean isAllowed(
-                CompiledStageGateSnapshot snapshot,
-                NekoId entityTypeId,
-                StageGateDeclaration.EntityGate locked,
-                StageViews views
-        );
-    }
-
     /// Checks whether right-click using `stack` is permitted for `player`.
     public static boolean allowUseItem(@Nullable Player player, ItemStack stack) {
-        return allowItemAction(player, stack, "item_use:",
-                (snapshot, id, locked, views) -> locked.allowUse()
-                        && snapshot.canUseItem(id, views.player(), views.server()));
+        return allowItemAction(player, stack, "item_use:", ItemGate::allowUse);
     }
 
     private static boolean allowUseItem(
@@ -150,37 +107,28 @@ public final class StageGateEnforcer {
             CompiledStageGateSnapshot snapshot,
             StageViews views
     ) {
-        return allowItemAction(player, stack, snapshot, views, "item_use:",
-                (snap, id, locked, v) -> locked.allowUse() && snap.canUseItem(id, v.player(), v.server()));
+        return allowItemAction(player, stack, snapshot, views, "item_use:", ItemGate::allowUse);
     }
 
+    /// Checks whether equipping `stack` is permitted for `player`.
     public static boolean allowEquipItem(@Nullable Player player, ItemStack stack) {
         return allowItemAction(player, stack, "item_equip:",
-                (snapshot, id, locked, views) -> locked.allowEquip()
-                        && locked.allowInventoryStorage()
-                        && snapshot.canEquipItem(id, views.player(), views.server())
-                        && snapshot.canStoreInInventory(id, views.player(), views.server()));
+                rule -> rule.allowEquip() && rule.allowInventoryStorage());
     }
 
     /// Checks whether picking up `stack` from the world is permitted for `player`.
     public static boolean allowPickUpItem(@Nullable Player player, ItemStack stack) {
-        return allowItemAction(player, stack, "item_pickup:",
-                (snapshot, id, locked, views) -> locked.allowPickup()
-                        && snapshot.canPickUpItem(id, views.player(), views.server()));
+        return allowItemAction(player, stack, "item_pickup:", ItemGate::allowPickup);
     }
 
     /// Checks whether dropping `stack` is permitted for `player`.
     public static boolean allowDropItem(@Nullable Player player, ItemStack stack) {
-        return allowItemAction(player, stack, "item_drop:",
-                (snapshot, id, locked, views) -> locked.allowDrop()
-                        && snapshot.canDropItem(id, views.player(), views.server()));
+        return allowItemAction(player, stack, "item_drop:", ItemGate::allowDrop);
     }
 
     /// Checks whether attacking with `stack` is permitted for `player`.
     public static boolean allowAttackWithItem(@Nullable Player player, ItemStack stack) {
-        return allowItemAction(player, stack, "item_attack:",
-                (snapshot, id, locked, views) -> locked.allowAttack()
-                        && snapshot.canAttackWithItem(id, views.player(), views.server()));
+        return allowItemAction(player, stack, "item_attack:", ItemGate::allowAttack);
     }
 
     private static boolean allowAttackWithItem(
@@ -189,11 +137,11 @@ public final class StageGateEnforcer {
             CompiledStageGateSnapshot snapshot,
             StageViews views
     ) {
-        return allowItemAction(player, stack, snapshot, views, "item_attack:",
-                (snap, id, locked, v) -> locked.allowAttack() && snap.canAttackWithItem(id, v.player(), v.server()));
+        return allowItemAction(player, stack, snapshot, views, "item_attack:", ItemGate::allowAttack);
     }
 
-    static boolean allowLeftClickBlock(
+    /// Checks whether left-clicking `state` at `pos` while holding `heldStack` is permitted for `player`.
+    public static boolean allowLeftClickBlock(
             @Nullable Player player,
             Level level,
             BlockPos pos,
@@ -228,12 +176,9 @@ public final class StageGateEnforcer {
             StageViews views
     ) {
         return allowBlockAction(
-                player, level, pos, state, extractCropAge(state), snapshot, views,
-                "block_break:",
-                (snap, blockId, cropAge, locked, v) -> locked.allowBreak()
-                        && snap.canBreakBlock(blockId, cropAge, v.player(), v.server()),
-                "region_break:",
-                RegionGate::allowBreak
+                player, level, pos, state, MinecraftStageRegistryAccess.extractCropAge(state), snapshot, views,
+                "block_break:", BlockGate::allowBreak,
+                "region_break:", RegionGate::allowBreak
         );
     }
 
@@ -246,11 +191,8 @@ public final class StageGateEnforcer {
     ) {
         return allowBlockAction(
                 player, level, pos, state, 0, StageDomainOwner.activeSnapshot(), viewsFor(player),
-                "block_place:",
-                (snap, blockId, cropAge, locked, v) -> locked.allowPlace()
-                        && snap.canPlaceBlock(blockId, v.player(), v.server()),
-                "region_place:",
-                RegionGate::allowPlace
+                "block_place:", BlockGate::allowPlace,
+                "region_place:", RegionGate::allowPlace
         );
     }
 
@@ -273,12 +215,9 @@ public final class StageGateEnforcer {
             StageViews views
     ) {
         return allowBlockAction(
-                player, level, pos, state, extractCropAge(state), snapshot, views,
-                "block_interact:",
-                (snap, blockId, cropAge, locked, v) -> locked.allowInteract()
-                        && snap.canInteractBlock(blockId, cropAge, v.player(), v.server()),
-                "region_interact:",
-                RegionGate::allowInteract
+                player, level, pos, state, MinecraftStageRegistryAccess.extractCropAge(state), snapshot, views,
+                "block_interact:", BlockGate::allowInteract,
+                "region_interact:", RegionGate::allowInteract
         );
     }
 
@@ -290,12 +229,9 @@ public final class StageGateEnforcer {
             BlockState state
     ) {
         return allowBlockAction(
-                player, level, pos, state, null, StageDomainOwner.activeSnapshot(), viewsFor(player),
-                "block_tool:",
-                (snap, blockId, cropAge, locked, v) -> locked.allowToolModify()
-                        && snap.canToolModifyBlock(blockId, v.player(), v.server()),
-                "region_tool:",
-                RegionGate::allowInteract
+                player, level, pos, state, 0, StageDomainOwner.activeSnapshot(), viewsFor(player),
+                "block_tool:", BlockGate::allowToolModify,
+                "region_tool:", RegionGate::allowInteract
         );
     }
 
@@ -311,14 +247,19 @@ public final class StageGateEnforcer {
         }
         CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
         StageViews views = viewsFor(player);
-        var locked = snapshot.lockedRecipeRule(recipeId, recipeTypeId, itemId(output), views.player(), views.server());
+        var locked = snapshot.lockedRecipeRule(
+                recipeId, recipeTypeId, MinecraftStageRegistryAccess.itemId(output), views.player(), views.server());
         if (locked == null) {
             return true;
         }
         if (locked.declaration() != null) {
-            notifyLockedRule(player, locked.declaration(), "recipe:" + recipeId);
+            StageFeedbackThrottler.notifyLockedRule(player, locked.declaration(), "recipe:" + recipeId);
         } else {
-            notifyLockedMessage(player, "Requires stage: " + formatStageLabel(locked.stage()), "recipe:" + recipeId);
+            StageFeedbackThrottler.notifyLockedMessage(
+                    player,
+                    "Requires stage: " + StageFeedbackThrottler.formatStageLabel(locked.stage()),
+                    "recipe:" + recipeId
+            );
         }
         return false;
     }
@@ -334,7 +275,8 @@ public final class StageGateEnforcer {
         }
         CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
         StageReadView serverView = StageDomainOwner.activeStore().serverHandle();
-        return snapshot.canAssembleRecipe(recipeId, recipeTypeId, itemId(output), serverView, serverView);
+        return snapshot.canAssembleRecipe(
+                recipeId, recipeTypeId, MinecraftStageRegistryAccess.itemId(output), serverView, serverView);
     }
 
     /// Checks whether opening `menu` is permitted for `player`.
@@ -345,7 +287,7 @@ public final class StageGateEnforcer {
         if (menu == null || menu instanceof InventoryMenu) {
             return true;
         }
-        NekoId menuId = resolveMenuId(menu);
+        NekoId menuId = MinecraftStageRegistryAccess.resolveMenuId(menu);
         if (menuId == null) {
             return true;
         }
@@ -368,24 +310,25 @@ public final class StageGateEnforcer {
     }
 
     public static boolean allowContainerSlotClick(
-            @Nullable Player player, @Nullable AbstractContainerMenu menu, int slot, ItemStack stack
+            @Nullable Player player,
+            @Nullable AbstractContainerMenu menu,
+            int slot,
+            ItemStack stack
     ) {
         if (menu == null || menu instanceof InventoryMenu) {
             return true;
         }
-        NekoId id = itemId(stack);
+        NekoId id = MinecraftStageRegistryAccess.itemId(stack);
         if (id == null) {
             return true;
         }
-        NekoId menuId = resolveMenuId(menu);
+        NekoId menuId = MinecraftStageRegistryAccess.resolveMenuId(menu);
         CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
         if (menuId != null && ((slot >= 0 && snapshot.isContainerSlotWhitelisted(menuId, slot))
                 || snapshot.whitelistedContainers().contains(menuId))) {
             return true;
         }
-        return allowItemAction(player, id, snapshot, viewsFor(player), "container_store:",
-                (snap, itemId, locked, views) -> locked.allowContainerStorage()
-                        && snap.canStoreInContainer(itemId, menuId, views.player(), views.server()));
+        return allowItemAction(player, id, snapshot, viewsFor(player), "container_store:", ItemGate::allowContainerStorage);
     }
 
     /// Checks whether `entity` may travel into `targetDimensionId`.
@@ -422,9 +365,7 @@ public final class StageGateEnforcer {
             CompiledStageGateSnapshot snapshot,
             StageViews views
     ) {
-        return allowEntityAction(player, target, snapshot, views, "entity_attack:",
-                (snap, typeId, locked, v) -> locked.allowAttack()
-                        && snap.canAttackEntity(typeId, v.player(), v.server()));
+        return allowEntityAction(player, target, snapshot, views, "entity_attack:", EntityGate::allowAttack);
     }
 
     /// Checks whether `player` may right-click interact with `target` while holding `heldStack`.
@@ -438,9 +379,7 @@ public final class StageGateEnforcer {
         if (!allowUseItem(player, heldStack, snapshot, views)) {
             return false;
         }
-        return allowEntityAction(player, target, snapshot, views, "entity_interact:",
-                (snap, typeId, locked, v) -> locked.allowInteract()
-                        && snap.canInteractEntity(typeId, v.player(), v.server()));
+        return allowEntityAction(player, target, snapshot, views, "entity_interact:", EntityGate::allowInteract);
     }
 
     /// Checks whether `rider` may mount `mount`.
@@ -448,9 +387,9 @@ public final class StageGateEnforcer {
         if (!(rider instanceof Player player)) {
             return true;
         }
-        return allowEntityAction(player, mount, StageDomainOwner.activeSnapshot(), viewsFor(player), "entity_mount:",
-                (snap, typeId, locked, v) -> locked.allowMount()
-                        && snap.canMountEntity(typeId, v.player(), v.server()));
+        return allowEntityAction(
+                player, mount, StageDomainOwner.activeSnapshot(), viewsFor(player),
+                "entity_mount:", EntityGate::allowMount);
     }
 
     /// Checks whether mob effect `effectHolder` may be applied to `entity`.
@@ -461,7 +400,7 @@ public final class StageGateEnforcer {
         if (!(entity instanceof Player player)) {
             return true;
         }
-        NekoId effectId = resolveEffectId(effectHolder);
+        NekoId effectId = MinecraftStageRegistryAccess.resolveEffectId(effectHolder);
         if (effectId == null) {
             return true;
         }
@@ -477,14 +416,13 @@ public final class StageGateEnforcer {
     /// Checks whether `player` may claim anvil `output`, verifying both item gates and
     /// direct/stored enchantment gates on the resulting stack.
     public static boolean allowAnvilResult(@Nullable Player player, ItemStack output) {
-        if (output == null || output.isEmpty()) {
+        if (output.isEmpty()) {
             return true;
         }
         CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
         StageViews views = viewsFor(player);
 
-        if (!allowItemAction(player, output, snapshot, views, "anvil_item:",
-                (snap, id, locked, v) -> locked.allowUse() && snap.canUseItem(id, v.player(), v.server()))) {
+        if (!allowItemAction(player, output, snapshot, views, "anvil_item:", ItemGate::allowUse)) {
             return false;
         }
 
@@ -497,10 +435,8 @@ public final class StageGateEnforcer {
         return checkEnchantmentComponent(player, storedEnchants, snapshot, views);
     }
 
-    /**
-     * Filters entity death {@code drops} in-place against active {@code LootGate} declarations,
-     * removing disallowed drops or replacing them with configured fallback items.
-     */
+    /// Filters entity death `drops` in-place against active `LootGate` declarations,
+    /// removing disallowed drops or replacing them with configured fallback items.
     public static void filterEntityDrops(
             @Nullable LivingEntity victim,
             @Nullable Entity attacker,
@@ -515,21 +451,28 @@ public final class StageGateEnforcer {
             @Nullable NekoId lootTableId,
             Collection<ItemEntity> drops
     ) {
-        if (drops == null || drops.isEmpty()) return;
-        Player killer = attacker instanceof Player player ? player : null;
+        if (drops == null || drops.isEmpty()) {
+            return;
+        }
+        Player killer = StageDamageActors.fromEntity(attacker);
         CompiledStageGateSnapshot snapshot = StageDomainOwner.activeSnapshot();
         StageViews views = viewsFor(killer);
-        NekoId sourceEntityTypeId = victim == null ? null : entityTypeId(victim);
+        NekoId sourceEntityTypeId = victim == null ? null : MinecraftStageRegistryAccess.entityTypeId(victim);
         Iterator<ItemEntity> iterator = drops.iterator();
         while (iterator.hasNext()) {
             ItemEntity drop = iterator.next();
-            if (drop == null || drop.getItem().isEmpty()) continue;
+            if (drop == null || drop.getItem().isEmpty()) {
+                continue;
+            }
             ItemStack original = drop.getItem();
             NekoId sourceTable = drop instanceof StageLootDrop loot ? loot.nekojs$takeLootTableId() : null;
             ItemStack filtered = filterLootStack(
                     killer, sourceTable == null ? lootTableId : sourceTable, sourceEntityTypeId, original, snapshot, views);
-            if (filtered.isEmpty()) iterator.remove();
-            else if (filtered != original) drop.setItem(filtered);
+            if (filtered.isEmpty()) {
+                iterator.remove();
+            } else if (filtered != original) {
+                drop.setItem(filtered);
+            }
         }
     }
 
@@ -539,11 +482,13 @@ public final class StageGateEnforcer {
             @Nullable Entity sourceEntity,
             ItemStack stack
     ) {
-        if (stack.isEmpty()) return stack;
+        if (stack.isEmpty()) {
+            return stack;
+        }
         return filterLootStack(
                 actor,
                 lootTableId,
-                sourceEntity == null ? null : entityTypeId(sourceEntity),
+                sourceEntity == null ? null : MinecraftStageRegistryAccess.entityTypeId(sourceEntity),
                 stack,
                 StageDomainOwner.activeSnapshot(),
                 viewsFor(actor)
@@ -558,13 +503,17 @@ public final class StageGateEnforcer {
             CompiledStageGateSnapshot snapshot,
             StageViews views
     ) {
-        NekoId id = itemId(stack);
-        if (id == null) return stack;
+        NekoId id = MinecraftStageRegistryAccess.itemId(stack);
+        if (id == null) {
+            return stack;
+        }
         var locked = snapshot.lockedLootRule(
                 id, lootTableId, sourceEntityTypeId,
                 views.player(), views.server());
-        if (locked == null) return stack;
-        notifyLockedRule(actor, locked, "loot:" + locked.id());
+        if (locked == null) {
+            return stack;
+        }
+        StageFeedbackThrottler.notifyLockedRule(actor, locked, "loot:" + locked.id());
         Item replacement = resolveReplacementItem(locked.replacementItem());
         return replacement == null || replacement == Items.AIR
                 ? ItemStack.EMPTY : new ItemStack(replacement, stack.getCount());
@@ -573,22 +522,21 @@ public final class StageGateEnforcer {
     /// Appends stage requirement lines (and applies optional locked display name masking) to client
     /// item tooltips using [ClientStageMirror#SHARED].
     public static void appendClientItemStageTooltip(ItemStack stack, List<Component> tooltipLines) {
-        if (tooltipLines == null) {
-            return;
-        }
-        NekoId id = itemId(stack);
+        NekoId id = MinecraftStageRegistryAccess.itemId(stack);
         if (id == null) {
             return;
         }
 
         ClientStageMirror mirror = ClientStageMirror.SHARED;
-        StageReadView playerView = mirror.playerView();
-        StageReadView serverView = mirror.serverView();
-
         boolean hidden = mirror.isItemHidden(id);
         String lockedName = mirror.lockedItemName(id);
         List<String> requiredStages = mirror.requiredStagesForItem(id);
+        if (!hidden && (lockedName == null || lockedName.isBlank()) && requiredStages.isEmpty()) {
+            return;
+        }
 
+        StageReadView playerView = mirror.playerView();
+        StageReadView serverView = mirror.serverView();
         List<String> missingStages = new ArrayList<>();
         for (String stage : requiredStages) {
             if (!playerView.has(stage) && !serverView.has(stage)) {
@@ -616,104 +564,18 @@ public final class StageGateEnforcer {
         }
     }
 
-    // ---- Shared internal helpers ----
-
-    /** Resolves the portable {@link NekoId} for a non-empty {@link ItemStack}'s item. */
-    public static @Nullable NekoId itemId(@Nullable ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
-            return null;
-        }
-        Identifier key = BuiltInRegistries.ITEM.getKey(stack.getItem());
-        return key != null ? MinecraftStageRegistryAccess.fromMcId(key) : null;
-    }
-
-    /** Resolves the portable dimension {@link NekoId} of {@code level}. */
-    public static @Nullable NekoId dimensionId(@Nullable Level level) {
-        if (level == null || level.dimension() == null) {
-            return null;
-        }
-        return MinecraftStageRegistryAccess.fromResourceKey(level.dimension());
-    }
-
-    /** Resolves the portable {@link NekoId} of a {@link Holder} wrapping a {@link MobEffect}. */
-    public static @Nullable NekoId resolveEffectId(@Nullable Holder<MobEffect> effectHolder) {
-        if (effectHolder == null) {
-            return null;
-        }
-        NekoId unwrapped = effectHolder.unwrapKey()
-                .map(MinecraftStageRegistryAccess::fromResourceKey)
-                .orElse(null);
-        if (unwrapped != null) {
-            return unwrapped;
-        }
-        if (effectHolder.isBound()) {
-            Identifier key = BuiltInRegistries.MOB_EFFECT.getKey(effectHolder.value());
-            if (key != null) {
-                return MinecraftStageRegistryAccess.fromMcId(key);
-            }
-        }
-        return null;
-    }
-
-    static void notifyLockedRule(
-            @Nullable Player player,
-            @Nullable StageGateDeclaration rule,
-            String cooldownKey
-    ) {
-        if (!(player instanceof ServerPlayer serverPlayer)) {
-            return;
-        }
-        String message;
-        if (rule != null && !rule.lockedMessage().isBlank()) {
-            message = rule.lockedMessage();
-        } else if (rule != null) {
-            message = "Requires stage: " + formatStageLabel(rule.stage());
-        } else {
-            message = "Action locked by progression stage";
-        }
-        notifyLockedMessage(serverPlayer, message, cooldownKey);
-    }
-
-    static void notifyLockedMessage(
-            @Nullable Player player,
-            String rawMessage,
-            String cooldownKey
-    ) {
-        if (!(player instanceof ServerPlayer serverPlayer)) {
-            return;
-        }
-        long nowTick = serverPlayer.level().getGameTime();
-        CooldownKey key = new CooldownKey(serverPlayer.getUUID(), cooldownKey);
-        Long previousTick = FEEDBACK_COOLDOWNS.get(key);
-        if (previousTick != null && Math.abs(nowTick - previousTick) < FEEDBACK_COOLDOWN_TICKS) {
-            return;
-        }
-        FEEDBACK_COOLDOWNS.put(key, nowTick);
-        String formatted = rawMessage.replace("{player}", serverPlayer.getScoreboardName());
-        MinecraftStagePlatformHooks.sendActionBar(
-                serverPlayer,
-                Component.literal(formatted).withStyle(ChatFormatting.RED)
-        );
-    }
-
-    static void clearCooldowns() {
-        FEEDBACK_COOLDOWNS.clear();
-    }
-
-    static void clearCooldownsFor(UUID playerUuid) {
-        if (playerUuid == null) {
-            return;
-        }
-        FEEDBACK_COOLDOWNS.keySet().removeIf(entry -> playerUuid.equals(entry.playerUuid()));
-    }
-
     public static boolean allowUseEnchantment(@Nullable Player actor, Holder<Enchantment> enchantment, int level) {
         StageViews views = viewsFor(actor);
         return allowUseEnchantment(actor, enchantment, level, StageDomainOwner.activeSnapshot(), views);
     }
 
-    private static boolean allowUseEnchantment(@Nullable Player actor, Holder<Enchantment> enchantment,
-                                               int level, CompiledStageGateSnapshot snapshot, StageViews views) {
+    private static boolean allowUseEnchantment(
+            @Nullable Player actor,
+            Holder<Enchantment> enchantment,
+            int level,
+            CompiledStageGateSnapshot snapshot,
+            StageViews views
+    ) {
         NekoId id = enchantment.unwrapKey().map(MinecraftStageRegistryAccess::fromResourceKey).orElse(null);
         if (id == null) {
             return true;
@@ -725,17 +587,19 @@ public final class StageGateEnforcer {
         );
     }
 
+    // ---- Shared internal helpers ----
+
     private static boolean allowItemAction(
             @Nullable Player player,
             @Nullable ItemStack stack,
             String actionPrefix,
-            ItemActionCheck check
+            Predicate<ItemGate> actionAllowed
     ) {
-        NekoId id = itemId(stack);
+        NekoId id = MinecraftStageRegistryAccess.itemId(stack);
         if (id == null) {
             return true;
         }
-        return allowItemAction(player, id, StageDomainOwner.activeSnapshot(), viewsFor(player), actionPrefix, check);
+        return allowItemAction(player, id, StageDomainOwner.activeSnapshot(), viewsFor(player), actionPrefix, actionAllowed);
     }
 
     private static boolean allowItemAction(
@@ -744,13 +608,13 @@ public final class StageGateEnforcer {
             CompiledStageGateSnapshot snapshot,
             StageViews views,
             String actionPrefix,
-            ItemActionCheck check
+            Predicate<ItemGate> actionAllowed
     ) {
-        NekoId id = itemId(stack);
+        NekoId id = MinecraftStageRegistryAccess.itemId(stack);
         if (id == null) {
             return true;
         }
-        return allowItemAction(player, id, snapshot, views, actionPrefix, check);
+        return allowItemAction(player, id, snapshot, views, actionPrefix, actionAllowed);
     }
 
     private static boolean allowItemAction(
@@ -759,13 +623,13 @@ public final class StageGateEnforcer {
             CompiledStageGateSnapshot snapshot,
             StageViews views,
             String actionPrefix,
-            ItemActionCheck check
+            Predicate<ItemGate> actionAllowed
     ) {
-        var locked = snapshot.lockedItemRule(id, views.player(), views.server());
-        if (locked == null || check.isAllowed(snapshot, id, locked, views)) {
-            return true;
-        }
-        return denyIfLocked(player, locked, actionPrefix + id);
+        return denyIfLocked(
+                player,
+                snapshot.deniedItemRule(id, views.player(), views.server(), actionAllowed),
+                actionPrefix + id
+        );
     }
 
     private static boolean allowBlockAction(
@@ -773,22 +637,22 @@ public final class StageGateEnforcer {
             @Nullable Level level,
             @Nullable BlockPos pos,
             @Nullable BlockState state,
-            @Nullable Integer cropAge,
+            int cropAge,
             CompiledStageGateSnapshot snapshot,
             StageViews views,
             String blockActionPrefix,
-            BlockActionCheck blockCheck,
+            Predicate<BlockGate> blockAllowed,
             String regionActionPrefix,
             Predicate<RegionGate> regionPermission
     ) {
-        NekoId blockId = blockId(state);
+        NekoId blockId = MinecraftStageRegistryAccess.blockId(state);
         if (blockId != null) {
-            var locked = snapshot.lockedBlockRule(blockId, cropAge, views.player(), views.server());
-            if (locked != null && !blockCheck.isAllowed(snapshot, blockId, cropAge, locked, views)) {
-                return denyIfLocked(player, locked, blockActionPrefix + blockId);
+            var denied = snapshot.deniedBlockRule(blockId, cropAge, views.player(), views.server(), blockAllowed);
+            if (denied != null) {
+                return denyIfLocked(player, denied, blockActionPrefix + blockId);
             }
         }
-        NekoId dimId = dimensionId(level);
+        NekoId dimId = MinecraftStageRegistryAccess.dimensionId(level);
         if (dimId == null || pos == null) {
             return true;
         }
@@ -803,17 +667,17 @@ public final class StageGateEnforcer {
             CompiledStageGateSnapshot snapshot,
             StageViews views,
             String actionPrefix,
-            EntityActionCheck check
+            Predicate<EntityGate> actionAllowed
     ) {
-        NekoId typeId = entityTypeId(target);
+        NekoId typeId = MinecraftStageRegistryAccess.entityTypeId(target);
         if (typeId == null) {
             return true;
         }
-        var locked = snapshot.lockedEntityRule(typeId, views.player(), views.server());
-        if (locked == null || check.isAllowed(snapshot, typeId, locked, views)) {
-            return true;
-        }
-        return denyIfLocked(player, locked, actionPrefix + typeId);
+        return denyIfLocked(
+                player,
+                snapshot.deniedEntityRule(typeId, views.player(), views.server(), actionAllowed),
+                actionPrefix + typeId
+        );
     }
 
     private static boolean denyIfLocked(
@@ -824,13 +688,8 @@ public final class StageGateEnforcer {
         if (locked == null) {
             return true;
         }
-        notifyLockedRule(player, locked, cooldownKey);
+        StageFeedbackThrottler.notifyLockedRule(player, locked, cooldownKey);
         return false;
-    }
-
-    private static String formatStageLabel(String stage) {
-        StageDefinition def = StageDomainOwner.activeStore().definition(stage);
-        return def != null && !def.displayName().isBlank() ? def.displayName() : stage;
     }
 
     private static boolean checkEnchantmentComponent(
@@ -839,7 +698,7 @@ public final class StageGateEnforcer {
             CompiledStageGateSnapshot snapshot,
             StageViews views
     ) {
-        if (enchantments == null || enchantments.isEmpty()) {
+        if (enchantments.isEmpty()) {
             return true;
         }
         for (Holder<Enchantment> holder : enchantments.keySet()) {
@@ -847,50 +706,11 @@ public final class StageGateEnforcer {
             if (level <= 0) {
                 continue;
             }
-            if (!allowUseEnchantment(player, holder, level, snapshot, views)) return false;
+            if (!allowUseEnchantment(player, holder, level, snapshot, views)) {
+                return false;
+            }
         }
         return true;
-    }
-
-    private static @Nullable NekoId blockId(@Nullable BlockState state) {
-        if (state == null) {
-            return null;
-        }
-        Identifier key = BuiltInRegistries.BLOCK.getKey(state.getBlock());
-        return key != null ? MinecraftStageRegistryAccess.fromMcId(key) : null;
-    }
-
-    private static @Nullable NekoId entityTypeId(@Nullable Entity entity) {
-        if (entity == null) {
-            return null;
-        }
-        Identifier key = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
-        return key != null ? MinecraftStageRegistryAccess.fromMcId(key) : null;
-    }
-
-    private static @Nullable Integer extractCropAge(@Nullable BlockState state) {
-        if (state == null) {
-            return null;
-        }
-        Property<?> property = state.getBlock().getStateDefinition().getProperty("age");
-        if (property instanceof IntegerProperty ageProperty && state.hasProperty(ageProperty)) {
-            return state.getValue(ageProperty);
-        }
-        return null;
-    }
-
-    private static @Nullable NekoId resolveMenuId(AbstractContainerMenu menu) {
-        MenuType<?> menuType;
-        try {
-            menuType = menu.getType();
-        } catch (UnsupportedOperationException unregistered) {
-            return null;
-        }
-        if (menuType == null) {
-            return null;
-        }
-        Identifier key = BuiltInRegistries.MENU.getKey(menuType);
-        return key != null ? MinecraftStageRegistryAccess.fromMcId(key) : null;
     }
 
     private static @Nullable Item resolveReplacementItem(@Nullable NekoId replacementId) {
@@ -899,8 +719,5 @@ public final class StageGateEnforcer {
             return null;
         }
         return BuiltInRegistries.ITEM.getOptional(mcId).orElse(null);
-    }
-
-    private record CooldownKey(UUID playerUuid, String actionKey) {
     }
 }

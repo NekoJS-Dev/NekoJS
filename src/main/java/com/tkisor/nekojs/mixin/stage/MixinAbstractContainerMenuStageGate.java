@@ -37,7 +37,7 @@ public abstract class MixinAbstractContainerMenuStageGate {
             Player player,
             CallbackInfo ci
     ) {
-        if (player == null || player.level().isClientSide()) {
+        if (player.level().isClientSide()) {
             return;
         }
         AbstractContainerMenu self = (AbstractContainerMenu) (Object) this;

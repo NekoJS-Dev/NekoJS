@@ -76,7 +76,7 @@ public final class StablePlayerEvent {
             String playerName, String playerUuid, String dimension, double x, double y, double z, boolean clientSide,
             @Nullable StablePlayer player, @Nullable StablePlayer originalPlayer, @Nullable StableEntity target) {
         this.playerName = Objects.requireNonNullElse(playerName, "");
-        this.playerUuid = Objects.requireNonNullElse(playerUuid, "");
+        this.playerUuid = playerUuid == null ? "" : playerUuid.trim();
         this.dimension = Objects.requireNonNullElse(dimension, "");
         this.x = x;
         this.y = y;
@@ -197,8 +197,8 @@ public final class StablePlayerEvent {
     @Doc("Returns the stage handle for this player.")
     @Return("non-null player stage handle")
     public StageHandle getStages() {
-        if (playerUuid.isBlank()) {
-            return clientSide ? StageHandle.clientReadOnly(StageHandle.EMPTY) : StageHandle.EMPTY;
+        if (playerUuid.isEmpty()) {
+            return clientSide ? StageHandle.CLIENT_EMPTY : StageHandle.EMPTY;
         }
         StagePlayerRef playerRef = clientSide
                 ? StagePlayerRef.client(playerUuid, playerName)
@@ -220,12 +220,13 @@ public final class StablePlayerEvent {
                 && Objects.equals(this.dimension, that.dimension)
                 && Double.compare(this.x, that.x) == 0
                 && Double.compare(this.y, that.y) == 0
-                && Double.compare(this.z, that.z) == 0;
+                && Double.compare(this.z, that.z) == 0
+                && this.clientSide == that.clientSide;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(playerName, playerUuid, dimension, x, y, z);
+        return Objects.hash(playerName, playerUuid, dimension, x, y, z, clientSide);
     }
 
     @Override

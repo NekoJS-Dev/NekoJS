@@ -121,7 +121,12 @@ public final class StagePersistence {
                 throw new JsonParseException("Expected JSON object at root of stage file");
             }
             return parseObject(parsed.getAsJsonObject());
-        } catch (IOException | JsonParseException | IllegalArgumentException | IllegalStateException e) {
+        } catch (IllegalStateException e) {
+            if (e.getMessage() != null && e.getMessage().startsWith("[NEKO-4072]")) {
+                throw e;
+            }
+            throw new IllegalStateException("[NEKO-4072] Failed to read stage data from " + path, e);
+        } catch (IOException | JsonParseException | IllegalArgumentException e) {
             throw new IllegalStateException("[NEKO-4072] Failed to read stage data from " + path, e);
         }
     }
@@ -134,9 +139,9 @@ public final class StagePersistence {
         JsonObject root = new JsonObject();
         root.addProperty("schemaVersion", SCHEMA_VERSION);
 
-        Set<String> normalizedPermanent = StageJsonCodec.normalizePermanent(permanent, true);
+        Set<String> normalizedPermanent = StageJsonCodec.normalizePermanent(permanent);
         root.add("permanent", StageJsonCodec.encodePermanentSorted(normalizedPermanent));
-        root.add("temporary", StageJsonCodec.encodeTemporary(temporary, normalizedPermanent, true));
+        root.add("temporary", StageJsonCodec.encodeTemporary(temporary, normalizedPermanent));
 
         byte[] bytes = (GSON.toJson(root) + "\n").getBytes(StandardCharsets.UTF_8);
         Path normalizedTarget = path.toAbsolutePath().normalize();
@@ -160,9 +165,9 @@ public final class StagePersistence {
         }
 
         Set<String> permanent = StageJsonCodec.decodePermanent(
-                obj.get("permanent"), true, true, "'permanent'", IllegalStateException::new);
+                obj.get("permanent"), true, "'permanent'", IllegalStateException::new);
         Map<String, Long> temporary = StageJsonCodec.decodeTemporary(
-                obj.get("temporary"), permanent, true, true,
+                obj.get("temporary"), permanent, true,
                 OverlapPolicy.REJECT, "'temporary'", IllegalStateException::new);
 
         return new StageData(version, permanent, temporary);

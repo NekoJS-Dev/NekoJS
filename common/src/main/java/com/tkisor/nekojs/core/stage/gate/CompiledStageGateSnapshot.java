@@ -502,6 +502,17 @@ public final class CompiledStageGateSnapshot {
         return itemRules.firstDenied(itemId, playerStages, serverStages, null);
     }
 
+    /// Returns the highest-priority locked `ItemGate` matching `itemId` where `actionAllowed`
+    /// returns `false`, or `null` if none deny the action.
+    public @Nullable ItemGate deniedItemRule(
+            NekoId itemId,
+            StageReadView playerStages,
+            StageReadView serverStages,
+            Predicate<ItemGate> actionAllowed
+    ) {
+        return itemRules.firstDenied(itemId, playerStages, serverStages, actionAllowed);
+    }
+
     // ---- Block queries ----
 
     /// Checks whether breaking `blockId` (with optional `cropAge`) is allowed.
@@ -562,6 +573,20 @@ public final class CompiledStageGateSnapshot {
         return blockRules.firstDenied(
                 blockId, cropAge, CompiledStageGateSnapshot::blockAppliesToAge,
                 playerStages, serverStages, null);
+    }
+
+    /// Returns the highest-priority locked `BlockGate` matching `blockId` and `cropAge` where
+    /// `actionAllowed` returns `false`, or `null` if none deny the action.
+    public @Nullable BlockGate deniedBlockRule(
+            NekoId blockId,
+            int cropAge,
+            StageReadView playerStages,
+            StageReadView serverStages,
+            Predicate<BlockGate> actionAllowed
+    ) {
+        return blockRules.firstDeniedInt(
+                blockId, cropAge, CompiledStageGateSnapshot::blockAppliesToAgeInt,
+                playerStages, serverStages, actionAllowed);
     }
 
     // ---- Recipe & viewer queries ----
@@ -796,6 +821,17 @@ public final class CompiledStageGateSnapshot {
         return entityRules.firstDenied(entityTypeId, playerStages, serverStages, null);
     }
 
+    /// Returns the highest-priority locked `EntityGate` matching `entityTypeId` where
+    /// `actionAllowed` returns `false`, or `null` if none deny the action.
+    public @Nullable EntityGate deniedEntityRule(
+            NekoId entityTypeId,
+            StageReadView playerStages,
+            StageReadView serverStages,
+            Predicate<EntityGate> actionAllowed
+    ) {
+        return entityRules.firstDenied(entityTypeId, playerStages, serverStages, actionAllowed);
+    }
+
     /// Checks whether applying or retaining mob effect `effectId` is allowed.
     public boolean canApplyEffect(NekoId effectId, StageReadView playerStages, StageReadView serverStages) {
         return effectRules.isAllowed(effectId, playerStages, serverStages, null);
@@ -858,31 +894,37 @@ public final class CompiledStageGateSnapshot {
             StageReadView serverStages
     ) {
         Objects.requireNonNull(itemId, "itemId");
-        List<IndexedRule<LootGate>> byItem = lootRulesByItem.get(itemId);
-        if (isEmpty(byItem) && wildcardItemLootRules.isEmpty()) {
+        List<IndexedRule<LootGate>> byItem = lootRulesByItem.getOrDefault(itemId, List.of());
+        List<IndexedRule<LootGate>> wildcard = wildcardItemLootRules;
+        if (byItem.isEmpty() && wildcard.isEmpty()) {
             return null;
         }
 
-        Integer topPriority = maxLootPriority(byItem, wildcardItemLootRules, lootTableId, sourceEntityTypeId);
-        if (topPriority == null) {
-            return null;
+        int i = 0;
+        int j = 0;
+        boolean hasTier = false;
+        int tier = 0;
+        while (i < byItem.size() || j < wildcard.size()) {
+            IndexedRule<LootGate> entry = j >= wildcard.size()
+                    || (i < byItem.size() && IndexedRule.COMPARATOR.compare(byItem.get(i), wildcard.get(j)) <= 0)
+                    ? byItem.get(i++)
+                    : wildcard.get(j++);
+            if (hasTier && entry.priority() < tier) {
+                break;
+            }
+            LootGate rule = entry.rule();
+            if (!lootRuleMatchesOrigin(rule, lootTableId, sourceEntityTypeId)) {
+                continue;
+            }
+            if (!hasTier) {
+                hasTier = true;
+                tier = entry.priority();
+            }
+            if (!isUnlocked(rule.stage(), rule.scope(), playerStages, serverStages)) {
+                return rule;
+            }
         }
-
-        IndexedRule<LootGate> itemLocked = firstLockedLootAtPriority(
-                byItem, topPriority, lootTableId, sourceEntityTypeId, playerStages, serverStages);
-        IndexedRule<LootGate> wildcardLocked = firstLockedLootAtPriority(
-                wildcardItemLootRules, topPriority, lootTableId, sourceEntityTypeId, playerStages, serverStages);
-
-        IndexedRule<LootGate> winner;
-        if (itemLocked == null) {
-            winner = wildcardLocked;
-        } else if (wildcardLocked == null) {
-            winner = itemLocked;
-        } else {
-            winner = itemLocked.order() <= wildcardLocked.order() ? itemLocked : wildcardLocked;
-        }
-
-        return winner == null ? null : winner.rule();
+        return null;
     }
 
     // ---- Inspection helpers (/nekojs stages hand & /nekojs stages inspect) ----
@@ -921,16 +963,7 @@ public final class CompiledStageGateSnapshot {
             }
         }
 
-        List<CompiledRecipeRule> outputRules = recipeRulesByOutputItem.get(itemId);
-        if (!isEmpty(outputRules)) {
-            int topRecipePriority = outputRules.getFirst().priority();
-            for (CompiledRecipeRule rule : outputRules) {
-                if (rule.priority() < topRecipePriority) {
-                    break;
-                }
-                stages.add(rule.stage());
-            }
-        }
+        appendOutputRecipeStages(itemId, stages);
 
         return stages.isEmpty() ? List.of() : List.copyOf(stages);
     }
@@ -947,14 +980,17 @@ public final class CompiledStageGateSnapshot {
 
         List<WireItemEntry> entries = new ArrayList<>(allItems.size());
         for (NekoId itemId : allItems) {
-            List<ItemGate> matching = matchingItemRules(itemId);
+            List<IndexedRule<ItemGate>> mergedItems = itemRules.rulesFor(itemId);
             List<WireItemRule> winningRules = new ArrayList<>();
-            if (!matching.isEmpty()) {
-                int topPriority = matching.getFirst().priority();
-                for (ItemGate gate : matching) {
-                    if (gate.priority() < topPriority) {
+            Set<String> requiredStages = new LinkedHashSet<>();
+            if (!isEmpty(mergedItems)) {
+                int topPriority = mergedItems.getFirst().priority();
+                for (IndexedRule<ItemGate> entry : mergedItems) {
+                    if (entry.priority() < topPriority) {
                         break;
                     }
+                    ItemGate gate = entry.rule();
+                    requiredStages.add(gate.stage());
                     if (!gate.showInViewer() || !gate.lockedName().isEmpty()) {
                         winningRules.add(new WireItemRule(
                                 gate.stage(),
@@ -965,12 +1001,29 @@ public final class CompiledStageGateSnapshot {
                     }
                 }
             }
-            List<String> required = requiredStagesForItem(itemId);
-            if (!winningRules.isEmpty() || !required.isEmpty()) {
-                entries.add(new WireItemEntry(itemId, List.copyOf(winningRules), required));
+            appendOutputRecipeStages(itemId, requiredStages);
+            if (!winningRules.isEmpty() || !requiredStages.isEmpty()) {
+                entries.add(new WireItemEntry(
+                        itemId,
+                        winningRules.isEmpty() ? List.of() : List.copyOf(winningRules),
+                        requiredStages.isEmpty() ? List.of() : List.copyOf(requiredStages)
+                ));
             }
         }
         return List.copyOf(entries);
+    }
+
+    private void appendOutputRecipeStages(NekoId itemId, Set<String> stages) {
+        List<CompiledRecipeRule> outputRules = recipeRulesByOutputItem.get(itemId);
+        if (!isEmpty(outputRules)) {
+            int topRecipePriority = outputRules.getFirst().priority();
+            for (CompiledRecipeRule rule : outputRules) {
+                if (rule.priority() < topRecipePriority) {
+                    break;
+                }
+                stages.add(rule.stage());
+            }
+        }
     }
 
     List<WireRecipeEntry> exportClientRecipeEntries() {
@@ -1063,14 +1116,15 @@ public final class CompiledStageGateSnapshot {
     }
 
     private static boolean blockAppliesToAge(BlockGate gate, @Nullable Integer cropAge) {
+        return blockAppliesToAgeInt(gate, cropAge == null ? -1 : cropAge);
+    }
+
+    private static boolean blockAppliesToAgeInt(BlockGate gate, int cropAge) {
         Integer minAge = gate.minAge();
         if (minAge == null) {
             return true;
         }
-        if (cropAge == null) {
-            return minAge == 0;
-        }
-        return cropAge >= minAge;
+        return cropAge < 0 ? minAge == 0 : cropAge >= minAge;
     }
 
     private static boolean enchantAppliesToLevel(EnchantGate gate, int level) {
@@ -1197,64 +1251,6 @@ public final class CompiledStageGateSnapshot {
             return false;
         }
         return true;
-    }
-
-    private static @Nullable Integer maxLootPriority(
-            @Nullable List<IndexedRule<LootGate>> byItem,
-            List<IndexedRule<LootGate>> wildcard,
-            @Nullable NekoId lootTableId,
-            @Nullable NekoId sourceEntityTypeId
-    ) {
-        Integer pA = firstMatchingLootPriority(byItem, lootTableId, sourceEntityTypeId);
-        Integer pB = firstMatchingLootPriority(wildcard, lootTableId, sourceEntityTypeId);
-        if (pA == null) {
-            return pB;
-        }
-        if (pB == null) {
-            return pA;
-        }
-        return Math.max(pA, pB);
-    }
-
-    private static @Nullable Integer firstMatchingLootPriority(
-            @Nullable List<IndexedRule<LootGate>> list,
-            @Nullable NekoId lootTableId,
-            @Nullable NekoId sourceEntityTypeId
-    ) {
-        if (isEmpty(list)) {
-            return null;
-        }
-        for (IndexedRule<LootGate> entry : list) {
-            if (lootRuleMatchesOrigin(entry.rule(), lootTableId, sourceEntityTypeId)) {
-                return entry.priority();
-            }
-        }
-        return null;
-    }
-
-    private static @Nullable IndexedRule<LootGate> firstLockedLootAtPriority(
-            @Nullable List<IndexedRule<LootGate>> list,
-            int topPriority,
-            @Nullable NekoId lootTableId,
-            @Nullable NekoId sourceEntityTypeId,
-            StageReadView playerStages,
-            StageReadView serverStages
-    ) {
-        if (isEmpty(list)) {
-            return null;
-        }
-        for (IndexedRule<LootGate> entry : list) {
-            if (entry.priority() < topPriority) {
-                break;
-            }
-            LootGate gate = entry.rule();
-            if (entry.priority() == topPriority
-                    && lootRuleMatchesOrigin(gate, lootTableId, sourceEntityTypeId)
-                    && !isUnlocked(gate.stage(), gate.scope(), playerStages, serverStages)) {
-                return entry;
-            }
-        }
-        return null;
     }
 
     private static boolean isEmpty(@Nullable List<?> list) {

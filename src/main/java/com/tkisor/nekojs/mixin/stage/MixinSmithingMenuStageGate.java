@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.mixin.stage;
 
 import com.tkisor.nekojs.api.data.NekoId;
-import com.tkisor.nekojs.platform.NekoIdCompat;
+import com.tkisor.nekojs.stage.MinecraftStageRegistryAccess;
 import com.tkisor.nekojs.stage.StageGateEnforcer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ContainerLevelAccess;
@@ -66,7 +66,7 @@ public abstract class MixinSmithingMenuStageGate extends ItemCombinerMenu {
 
     @Inject(method = "createResult()V", at = @At("TAIL"))
     private void nekojs$enforceSmithingStageGate(CallbackInfo ci) {
-        if (this.player == null || this.player.level().isClientSide()) {
+        if (this.player.level().isClientSide()) {
             return;
         }
         ItemStack output = this.resultSlots.getItem(0);
@@ -78,7 +78,7 @@ public abstract class MixinSmithingMenuStageGate extends ItemCombinerMenu {
         if (output.isEmpty() && holder == null) {
             return;
         }
-        NekoId recipeId = nekojs$extractRecipeId(holder);
+        NekoId recipeId = MinecraftStageRegistryAccess.fromRecipeHolder(holder);
         if (!StageGateEnforcer.allowAssembleRecipe(this.player, recipeId, NEKOJS$SMITHING_TYPE, output)) {
 //? if <26 {
             /*this.selectedRecipe = null;
@@ -87,18 +87,5 @@ public abstract class MixinSmithingMenuStageGate extends ItemCombinerMenu {
             this.resultSlots.setItem(0, ItemStack.EMPTY);
             this.broadcastChanges();
         }
-    }
-
-    @Unique
-    @Nullable
-    private static NekoId nekojs$extractRecipeId(@Nullable RecipeHolder<?> holder) {
-        if (holder == null) {
-            return null;
-        }
-//? if >=26 {
-        return NekoIdCompat.fromPlatformId(holder.id().identifier());
-//?} else {
-        /*return NekoIdCompat.fromPlatformId(holder.id());
-*///?}
     }
 }
