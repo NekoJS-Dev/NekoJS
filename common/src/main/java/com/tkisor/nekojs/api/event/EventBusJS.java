@@ -148,7 +148,10 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         }
         if (bus instanceof DispatchEventBusImpl<?, ?> dispatch) return !dispatch.isEmpty();
         if (bus instanceof DispatchCancellableEventBusImpl<?, ?> dispatch) return !dispatch.isEmpty();
-        return bus instanceof EventBusBase<?, ?> base && !base.isEmpty();
+        if (bus instanceof EventBusBase<?, ?> base) return !base.isEmpty();
+        // Unknown custom EventBus implementations cannot be queried for direct Java listeners,
+        // so treat them as potentially non-empty to avoid dropping events.
+        return true;
     }
 
     @ApiStatus.Internal

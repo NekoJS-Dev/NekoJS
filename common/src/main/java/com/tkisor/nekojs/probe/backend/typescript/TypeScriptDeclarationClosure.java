@@ -7,6 +7,7 @@ import com.tkisor.nekojs.probe.events.ProbeModifyTypeEventJS;
 import com.tkisor.nekojs.probe.ir.TypeDecl;
 import com.tkisor.nekojs.probe.ir.TypeReflector;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,6 +25,8 @@ final class TypeScriptDeclarationClosure {
     private final Map<String, List<String>> incompleteMembers = new LinkedHashMap<>();
     private final Set<String> hidden = new LinkedHashSet<>();
     private final ClassLoader loader;
+    private final TypeReflector reflector = new TypeReflector();
+    private final Map<String, Class<?>> loadedClasses = new HashMap<>();
 
     TypeScriptDeclarationClosure(ProbeContext context, IndexFileGenerator generator) {
         this(context, generator, Thread.currentThread().getContextClassLoader());
@@ -78,7 +81,12 @@ final class TypeScriptDeclarationClosure {
                 try {
                     declaration = declarations.get(name);
                     if (declaration == null) {
-                        declaration = new TypeReflector().reflect(Class.forName(name, false, loader));
+                        Class<?> cls = loadedClasses.get(name);
+                        if (cls == null) {
+                            cls = Class.forName(name, false, loader);
+                            loadedClasses.put(name, cls);
+                        }
+                        declaration = reflector.reflect(cls);
                         declarations.put(name, declaration);
                     }
                 } catch (RuntimeException | LinkageError | ClassNotFoundException failure) {
@@ -103,7 +111,10 @@ final class TypeScriptDeclarationClosure {
     }
 
     /** Releases reflected types after all declaration rendering has completed. */
-    void clearCaches() { declarations.clear(); }
+    void clearCaches() {
+        declarations.clear();
+        loadedClasses.clear();
+    }
 
     Map<String, String> unavailable() { return Map.copyOf(unavailable); }
 

@@ -25,7 +25,6 @@ import graal.graalvm.polyglot.proxy.ProxyExecutable;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -36,8 +35,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import com.tkisor.nekojs.script.ScriptContextRegistry;
 import java.util.Collection;
 import java.util.Locale;
@@ -54,9 +51,6 @@ import java.util.Locale;
  * This layer does not create the Context or determine HostAccess.
  */
 public final class NekoScriptModuleLoaderHost {
-    private static final Pattern STACK_LOCATION = Pattern.compile(
-            "(?m)^\\s*at\\s+(.+?):(\\d+):(\\d+)\\s*(?:\\)|$)");
-
     private final Context context;
     private final NekoModuleResolver resolver;
     private final NekoModulePipelineCache preparationCache;
@@ -634,7 +628,7 @@ public final class NekoScriptModuleLoaderHost {
             }
         }
         if (line < 0) {
-            StackLocation stackLocation = stackLocation(failure.getMessage());
+            StackTraceMapper.StackLocation stackLocation = StackTraceMapper.firstScriptLocation(failure.getMessage());
             if (stackLocation != null) {
                 line = stackLocation.line() - generatedLineOffset;
                 column = stackLocation.column();
@@ -735,32 +729,6 @@ public final class NekoScriptModuleLoaderHost {
         String displayPath = virtualModules.displayPath(generatedPath);
         return displayPath == null || displayPath.isBlank() ? generatedPath : displayPath;
     }
-
-    private StackLocation stackLocation(String message) {
-        if (message == null || message.isBlank()) {
-            return null;
-        }
-        Matcher matcher = STACK_LOCATION.matcher(message);
-        while (matcher.find()) {
-            String path = matcher.group(1);
-            if (path.indexOf(' ') >= 0 || path.indexOf('(') >= 0 || path.endsWith(".java") || path.endsWith(".class")) {
-                // Java-style frames (including host frames embedded in a guest message) carry a
-                // declaring method, never a script location.
-                continue;
-            }
-            if (path.startsWith("file:")) {
-                try {
-                    path = Path.of(new URI(path)).toString();
-                } catch (URISyntaxException | IllegalArgumentException ignored) {
-                    // Keep the original stack spelling for the virtual registry filename index.
-                }
-            }
-            return new StackLocation(path, Integer.parseInt(matcher.group(2)), Integer.parseInt(matcher.group(3)));
-        }
-        return null;
-    }
-
-    private record StackLocation(String path, int line, int column) {}
 
     /**
      * Authored module identity: strips the synthetic virtual-module suffixes the ESM rewriter adds

@@ -223,7 +223,6 @@ public final class IngredientResolver {
             if (obj instanceof ItemStack stack) return fromStack(stack);
             if (obj instanceof Item item) return fromItem(item);
             if (obj instanceof NekoId id) return fromNekoId(id);
-            if (obj == null) return emptyIngredient();
         }
         if (value.hasArrayElements()) return compound(value);
         if (value.hasMembers()) return fromObject(value);
@@ -248,12 +247,7 @@ public final class IngredientResolver {
         if (value.hasMember("any")) return compound(value.getMember("any"));
         if (value.hasMember("all")) return intersection(value.getMember("all"));
         if (value.hasMember("not")) {
-//? if neoforge {
-            Ingredient all = allItemsSnapshot();
-            return DifferenceIngredient.of(all, fromValue(value.getMember("not")));
-//?} else {
-/*            return not(fromValue(value.getMember("not")));
-*///?}
+            return not(fromValue(value.getMember("not")));
         }
         if (value.hasMember("wildcard") && value.getMember("wildcard").asBoolean()) {
             return wildcard();
@@ -350,23 +344,6 @@ public final class IngredientResolver {
         // holders is List<Holder<Item>> and must be unwrapped into Item[] first, otherwise toArray(new Item[0])
         // throws arraycopy: element type mismatch because the element type is Holder.
         return ingredientOfItems(holders.stream().map(Holder::value).toArray(Item[]::new));
-    }
-
-    // ===================== Legacy id normalize (kept as API, IngredientJS may use it) =====================
-
-    public static String normalizeItemId(String raw) {
-        String id = normalizeRaw(raw);
-        if (id.startsWith("#")) {
-            throw new ValueConversionException(Ingredient.class, "item id (no '#' prefix)", raw,
-                "expected item id but got tag id");
-        }
-        return id.contains(":") ? id : "minecraft:" + id;
-    }
-
-    public static String normalizeTagId(String raw) {
-        String id = normalizeRaw(raw);
-        String tag = id.startsWith("#") ? id.substring(1) : id;
-        return "#" + (tag.contains(":") ? tag : "minecraft:" + tag);
     }
 
     private static String normalizeRaw(String raw) {

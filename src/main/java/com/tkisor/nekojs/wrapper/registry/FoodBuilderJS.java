@@ -1,13 +1,13 @@
-// 26.x implementation; no version guard should appear in this file again. The 1.21.1 implementation is the
-// file of the same name under versions/1.21.1/src, so changing this file's behavior means updating it too.
 package com.tkisor.nekojs.wrapper.registry;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.food.FoodProperties;
+//? if >=26 {
 import net.minecraft.world.item.component.Consumable;
 import net.minecraft.world.item.consume_effects.ApplyStatusEffectsConsumeEffect;
+//?}
 import java.util.ArrayList;
 import java.util.List;
 import com.tkisor.nekojs.api.annotation.HideFromJS;
@@ -67,9 +67,20 @@ public class FoodBuilderJS {
         if (this.alwaysEat) {
             builder.alwaysEdible();
         }
+        //? if <26 {
+        /*if (this.fastEat) {
+            builder.fast();
+        }
+        for (EffectEntry e : effects) {
+            BuiltInRegistries.MOB_EFFECT.getHolder(e.effectId()).ifPresent(effectHolder ->
+                    builder.effect(() -> new MobEffectInstance(effectHolder, e.durationTicks(), e.amplifier()), e.probability())
+            );
+        }
+        *///?}
         return builder.build();
     }
 
+    //? if >=26 {
     public Consumable buildConsumable() {
         Consumable.Builder builder = Consumable.builder();
 
@@ -85,4 +96,5 @@ public class FoodBuilderJS {
         }
         return builder.build();
     }
+    //?}
 }

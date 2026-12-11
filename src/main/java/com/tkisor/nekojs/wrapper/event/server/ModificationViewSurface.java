@@ -1,6 +1,6 @@
 package com.tkisor.nekojs.wrapper.event.server;
 
-import com.tkisor.nekojs.core.bridge.ScriptNumberCoercion;
+import com.tkisor.nekojs.wrapper.ScriptValueCoercion;
 import graal.graalvm.polyglot.Value;
 import graal.graalvm.polyglot.proxy.ProxyExecutable;
 import graal.graalvm.polyglot.proxy.ProxyObject;
@@ -135,7 +135,7 @@ public final class ModificationViewSurface implements ProxyObject {
         } catch (IllegalAccessException e) {
             throw new IllegalStateException("cannot read '" + getter.getName() + "' of " + viewTypeName(), e);
         } catch (InvocationTargetException e) {
-            throw asInvocationError(getter.getName(), e);
+            throw ScriptValueCoercion.asInvocationError(getter.getName(), e);
         }
     }
 
@@ -145,7 +145,7 @@ public final class ModificationViewSurface implements ProxyObject {
         } catch (IllegalAccessException e) {
             throw new IllegalStateException("cannot write '" + name + "' of " + viewTypeName(), e);
         } catch (InvocationTargetException e) {
-            throw asInvocationError(name, e);
+            throw ScriptValueCoercion.asInvocationError(name, e);
         }
     }
 
@@ -179,7 +179,7 @@ public final class ModificationViewSurface implements ProxyObject {
                 } catch (IllegalAccessException e) {
                     throw new IllegalStateException("cannot invoke '" + name + "' of " + viewTypeName(), e);
                 } catch (InvocationTargetException e) {
-                    throw asInvocationError(name, e);
+                    throw ScriptValueCoercion.asInvocationError(name, e);
                 }
             }
             Object argument = coerce(args[0], method.getParameterTypes()[0], name);
@@ -188,78 +188,13 @@ public final class ModificationViewSurface implements ProxyObject {
         }
     }
 
-    /**
-     * Coerces a JS value to the setter's parameter type, including the member name and expected
-     * type in error messages (matching {@code BuilderSurface}). Numeric parameters go through
-     * {@link ScriptNumberCoercion} because JS numbers are doubles and Graal's lossy
-     * {@code asInt}/{@code asLong}/{@code asFloat} checks reject valid values like
-     * {@code friction = 0.9} with a raw engine exception.
-     */
     private static Object coerce(Value value, Class<?> target, String what) {
-        if (Consumer.class.isAssignableFrom(target) && value.canExecute()) {
-            return consumerOf(value);
-        }
-        if (value.isNull()) {
-            if (target.isPrimitive()) {
-                throw new IllegalArgumentException(what + ": null is not a valid " + target.getSimpleName());
-            }
-            return null;
-        }
-        if (target == int.class || target == Integer.class) {
-            return ScriptNumberCoercion.toInt(value, what);
-        }
-        if (target == long.class || target == Long.class) {
-            return ScriptNumberCoercion.toLong(value, what);
-        }
-        if (target == float.class || target == Float.class) {
-            return ScriptNumberCoercion.toFloat(value, what);
-        }
-        if (target == double.class || target == Double.class) {
-            requireNumber(value, what);
-            return value.asDouble();
-        }
-        if (target == boolean.class || target == Boolean.class) {
-            if (!value.isBoolean()) {
-                throw new IllegalArgumentException(what + " expects a boolean");
-            }
-            return value.asBoolean();
-        }
-        if (target == String.class || target == CharSequence.class) {
-            if (!value.isString()) {
-                throw new IllegalArgumentException(what + " expects a string");
-            }
-            return value.asString();
-        }
-        if (target == Object.class) {
-            return value.isString() ? value.asString() : value.as(target);
-        }
-        Object host = value.isHostObject() ? value.asHostObject() : null;
-        if (host != null && target.isInstance(host)) {
-            return host;
-        }
-        try {
-            return value.as(target);
-        } catch (Exception e) {
-            throw new IllegalArgumentException(
-                    what + " expects " + target.getSimpleName() + " but the value cannot be converted", e);
-        }
-    }
-
-    private static void requireNumber(Value value, String what) {
-        if (!value.isNumber()) {
-            throw new IllegalArgumentException(what + " expects a number");
-        }
+        return ScriptValueCoercion.coerce(value, target, what, ModificationViewSurface::consumerOf);
     }
 
     /** Adapts a JS function to a Java {@link Consumer}, unwrapping wrapped view arguments. */
     private static Consumer<Object> consumerOf(Value function) {
         return argument -> function.execute(ModificationViewSurface.unwrap(argument));
-    }
-
-    private static RuntimeException asInvocationError(String member, InvocationTargetException e) {
-        Throwable cause = e.getCause();
-        return cause instanceof RuntimeException runtime ? runtime
-                : new IllegalArgumentException("member '" + member + "' failed: " + cause, cause);
     }
 
     /** Method names declared on {@link ProxyObject}, filtered out when building a {@link MemberCatalog}. */

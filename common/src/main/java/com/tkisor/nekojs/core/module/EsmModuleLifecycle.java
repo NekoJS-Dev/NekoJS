@@ -6,20 +6,11 @@ import com.tkisor.nekojs.core.module.esm.NekoEsmLinkMetadata;
 import com.tkisor.nekojs.core.module.esm.NekoEsmModuleRecord;
 import com.tkisor.nekojs.core.module.esm.NekoEsmModuleRecordCache;
 import com.tkisor.nekojs.core.module.esm.NekoEsmModuleState;
-import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Source;
 import graal.graalvm.polyglot.Value;
 
 import java.io.IOException;
-
-/**
- * Manages the ESM module lifecycle, including loading, linking, namespace capturing,
- * and marking asynchronous descendants.
- *
- * <p>Extracted from {@link NekoScriptModuleLoaderHost} to handle ESM-specific record
- * creation, dependency linking, and TLA propagation.
- */
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -96,23 +87,7 @@ public final class EsmModuleLifecycle {
     }
 
     public NekoEsmModuleRecord beginEsmModule(NekoResolvedModule resolved, NekoPreparedModule prepared) throws IOException {
-        long rev = revision.apply(resolved.id());
-        NekoEsmModuleRecord cached = esmRecordCache.get(resolved.id(), rev);
-        if (cached != null && !samePrepared(cached, prepared)) {
-            esmRecordCache.removeAll(resolved.id());
-            cached = null;
-        }
-        if (cached != null) {
-            if (cached.state() == NekoEsmModuleState.FAILED) {
-                throw new IOException("Native ESM module failed earlier: " + resolved.id(), cached.failure());
-            }
-            if (cached.linkMetadata() != null) {
-                return cached;
-            }
-        }
-
-        NekoEsmModuleRecord record = cached == null ? esmRecordCache.getOrCreate(resolved.id(), rev, resolved.path(), prepared) : cached;
-        linkRecord(record, resolved, rev, prepared);
+        NekoEsmModuleRecord record = linkedEsmRecord(resolved, prepared);
         try {
             markAsyncDescendant(record, new HashSet<>());
             return record;
@@ -120,10 +95,6 @@ public final class EsmModuleLifecycle {
             record.failure(e);
             esmRecordCache.removeAll(resolved.id());
             throw e;
-        } catch (Throwable throwable) {
-            record.failure(throwable);
-            esmRecordCache.removeAll(resolved.id());
-            throw new IOException("Failed to link native ESM module: " + resolved.id(), throwable);
         }
     }
 
@@ -163,10 +134,6 @@ public final class EsmModuleLifecycle {
                 record.failure(e);
                 esmRecordCache.removeAll(resolved.id());
                 throw e;
-            } catch (Throwable throwable) {
-                record.failure(throwable);
-                esmRecordCache.removeAll(resolved.id());
-                throw new IOException("Failed to link native ESM module: " + resolved.id(), throwable);
             }
         }
     }
@@ -190,10 +157,6 @@ public final class EsmModuleLifecycle {
             record.failure(e);
             esmRecordCache.removeAll(record.id());
             throw e;
-        } catch (Throwable throwable) {
-            record.failure(throwable);
-            esmRecordCache.removeAll(record.id());
-            throw new IOException("Failed to evaluate native ESM module: " + record.id(), throwable);
         }
     }
 
@@ -217,10 +180,6 @@ public final class EsmModuleLifecycle {
             record.failure(e);
             esmRecordCache.removeAll(record.id());
             throw e;
-        } catch (Throwable throwable) {
-            record.failure(throwable);
-            esmRecordCache.removeAll(record.id());
-            throw new IOException("Failed to evaluate native ESM module: " + record.id(), throwable);
         }
     }
 

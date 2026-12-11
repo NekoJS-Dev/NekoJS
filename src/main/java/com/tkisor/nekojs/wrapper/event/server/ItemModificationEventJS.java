@@ -3,10 +3,11 @@
 //? if >=26 {
 package com.tkisor.nekojs.wrapper.event.server;
 
-import com.tkisor.nekojs.bindings.event.ItemEvents;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
+import com.tkisor.nekojs.api.data.ValueConversionException;
 import com.tkisor.nekojs.core.modification.ModificationCandidatePlan;
 import com.tkisor.nekojs.core.modification.ModificationDeclaration;
+import com.tkisor.nekojs.js.type_adapter.ParseIds;
 import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -90,15 +91,11 @@ public class ItemModificationEventJS {
         if (itemId == null || itemId.isBlank()) {
             throw new IllegalArgumentException("Item id must not be empty");
         }
-        String id = itemId.trim();
-        if (!id.contains(":")) {
-            id = "minecraft:" + id;
+        try {
+            return ParseIds.parseItemOrBlockId(itemId);
+        } catch (ValueConversionException e) {
+            throw new IllegalArgumentException("Invalid item id: " + itemId, e);
         }
-        Identifier location = Identifier.tryParse(id);
-        if (location == null) {
-            throw new IllegalArgumentException("Invalid item id: " + itemId);
-        }
-        return location;
     }
 
     // builtInRegistryHolder() has no non-deprecated equivalent for rebinding default components.

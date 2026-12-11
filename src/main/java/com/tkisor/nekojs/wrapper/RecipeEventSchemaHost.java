@@ -26,6 +26,8 @@ import graal.graalvm.polyglot.Value;
  * {@link RecipeFieldKind} (resolving ingredients/fluids and serializing Minecraft stacks).
  */
 final class RecipeEventSchemaHost implements RecipeSchemaHost {
+    private static final ItemStackAdapter ITEM_STACK_ADAPTER = new ItemStackAdapter();
+
     private final RecipeEventJS event;
 
     RecipeEventSchemaHost(RecipeEventJS event) {
@@ -74,7 +76,7 @@ final class RecipeEventSchemaHost implements RecipeSchemaHost {
             case NUMBER -> new JsonPrimitive(requireNumber(value));
             case BOOLEAN -> new JsonPrimitive(requireBoolean(value));
             case INGREDIENT -> event.serializeIngredient(IngredientResolver.fromValue(value));
-            case ITEM_STACK -> event.serializeResult(new ItemStackAdapter().apply(value));
+            case ITEM_STACK -> event.serializeResult(ITEM_STACK_ADAPTER.apply(value));
 //? if neoforge {
             case FLUID_STACK -> event.serializeFluidStack(FluidResolver.stackFromValue(value));
             case FLUID_INGREDIENT -> event.serializeFluidIngredient(FluidResolver.ingredientFromValue(value));

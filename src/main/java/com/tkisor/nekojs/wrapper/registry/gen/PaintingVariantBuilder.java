@@ -1,15 +1,17 @@
-// 26.x implementation. No version guards belong in this file. The 1.21.1 implementation is the file
-// with the same name under versions/1.21.1/src; whenever you change behavior here, change that file too.
 package com.tkisor.nekojs.wrapper.registry.gen;
 
 import com.tkisor.nekojs.wrapper.registry.TaggableBuilder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+//? if >=26 {
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.decoration.painting.PaintingVariant;
 import java.util.Optional;
-import net.minecraft.resources.Identifier;
-import net.minecraft.network.chat.Component;
+//?} else {
+/*import net.minecraft.world.entity.decoration.PaintingVariant;
+*///?}
 
 /**
  * Painting variant builder: width and height in pixels, a multiple of 16, and a texture resource id
@@ -25,8 +27,10 @@ public class PaintingVariantBuilder extends RegistryObjectBuilder<PaintingVarian
     private int height = 16;
     /** Texture resource id. Defaults to the registration id. */
     private String assetId = null;
+    //? if >=26 {
     private String title = null;
     private String author = null;
+    //?}
 
     public PaintingVariantBuilder(Identifier id) {
         super(id);
@@ -60,6 +64,7 @@ public class PaintingVariantBuilder extends RegistryObjectBuilder<PaintingVarian
         this.assetId = assetId == null || assetId.isBlank() ? null : assetId;
     }
 
+    //? if >=26 {
     public String getTitle() {
         return title;
     }
@@ -75,6 +80,7 @@ public class PaintingVariantBuilder extends RegistryObjectBuilder<PaintingVarian
     public void setAuthor(String author) {
         this.author = author;
     }
+    //?}
 
     private static void requirePositive(String what, int value) {
         if (value < 1) {
@@ -97,8 +103,12 @@ public class PaintingVariantBuilder extends RegistryObjectBuilder<PaintingVarian
     @Override
     public PaintingVariant build() {
         Identifier asset = assetId == null || assetId.isBlank() ? id : Identifier.parse(assetId);
+        //? if >=26 {
         return new PaintingVariant(width, height, asset,
                 Optional.ofNullable(title).map(Component::literal),
                 Optional.ofNullable(author).map(Component::literal));
+        //?} else {
+        /*return new PaintingVariant(width, height, asset);
+        *///?}
     }
 }

@@ -1,14 +1,12 @@
 package com.tkisor.nekojs.core.compiler.python;
 
-import com.tkisor.nekojs.core.compiler.SourceMapVlq;
+import com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /// Builds a v3 source-map JSON mapping generated JS lines back to the original Python source at
-/// statement granularity, for [PythonToJsCompiler]. Each generated line that begins a statement
-/// carries one 4-field segment (genCol, sourceIdx, origLine, origCol); all other lines are
-/// unmapped. VLQ-encoded per the source-map v3 spec.
+/// statement granularity, for [PythonToJsCompiler]. Delegates VLQ encoding and v3 JSON assembly
+/// to [NekoSourceMapBuilder].
 final class PythonSourceMap {
 
     private PythonSourceMap() {}
@@ -18,51 +16,6 @@ final class PythonSourceMap {
     /// @param mappings   `{generatedJsLine0Based, originalPythonLine0Based}` pairs
     /// @param totalLines number of generated (JS) lines
     static String build(String file, String source, List<int[]> mappings, int totalLines) {
-        List<int[]> sorted = new ArrayList<>(mappings);
-        sorted.sort((a, b) -> Integer.compare(a[0], b[0]));
-
-        StringBuilder msb = new StringBuilder();
-        int prevOrigLine = 0;   // 0-based, running delta baseline
-        int mi = 0;
-        for (int g = 0; g < totalLines; g++) {
-            if (g > 0) msb.append(';');
-            if (mi < sorted.size() && sorted.get(mi)[0] == g) {
-                int origLine0 = sorted.get(mi)[1];
-                SourceMapVlq.encode(msb, 0);                        // generated column (always 0)
-                SourceMapVlq.encode(msb, 0);                        // source index delta (single source)
-                SourceMapVlq.encode(msb, origLine0 - prevOrigLine); // original line delta
-                SourceMapVlq.encode(msb, 0);                        // original column (always 0)
-                prevOrigLine = origLine0;
-                mi++;
-            }
-            // else: empty segment (line carries no mapping)
-        }
-
-        return "{\"version\":3"
-                + ",\"file\":" + jsStr(file)
-                + ",\"sourceRoot\":\"\""
-                + ",\"sources\":[" + jsStr(file) + "]"
-                + ",\"sourcesContent\":[" + jsStr(source) + "]"
-                + ",\"names\":[]"
-                + ",\"mappings\":\"" + msb + "\"}";
-    }
-
-    private static String jsStr(String s) {
-        StringBuilder sb = new StringBuilder(s.length() + 2).append('"');
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
-                case '"' -> sb.append("\\\"");
-                case '\\' -> sb.append("\\\\");
-                case '\n' -> sb.append("\\n");
-                case '\r' -> sb.append("\\r");
-                case '\t' -> sb.append("\\t");
-                default -> {
-                    if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
-                    else sb.append(c);
-                }
-            }
-        }
-        return sb.append('"').toString();
+        return NekoSourceMapBuilder.fromLineMappings(file, source, mappings, totalLines);
     }
 }

@@ -23,10 +23,9 @@ import net.minecraft.network.chat.HoverEvent;
  *       show-text HoverEvent is {@code HoverEvent.ShowText} in 26.x and
  *       {@code new HoverEvent(Action, ...)} in 1.21.1.</li>
  * </ul>
- * The implementations live in the per-version modules ({@code Nf1211ClientCompat} /
- * {@code Nf261ClientCompat} / {@code Nf262ClientCompat}, deliberately with different class names
- * because the drift comparison forbids the same name with a different body) and are resolved by
- * ServiceLoader through {@code META-INF/services} on first use.
+ * The implementations live in the shared compat package ({@code Nf1211ClientCompat} for 1.21.1 and
+ * {@code Mc26ClientCompat} for 26.x on both NeoForge and Fabric) and are resolved by ServiceLoader
+ * through {@code META-INF/services} on first use.
  *
  * <p><strong>Reference this class only on client code paths</strong>: its signatures contain
  * client-only types, so loading this class on a dedicated server throws NoClassDefFoundError.

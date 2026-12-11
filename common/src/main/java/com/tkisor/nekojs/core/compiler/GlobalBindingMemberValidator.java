@@ -1,13 +1,7 @@
 package com.tkisor.nekojs.core.compiler;
 
 import com.tkisor.nekojs.api.JavaMemberIndex;
-import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
-import com.tkisor.nekojs.api.event.ScriptErrorReporter;
-import com.tkisor.nekojs.core.fs.ScriptPathProvider;
-import com.tkisor.nekojs.core.module.esm.NekoEsmDiagnostic;
-import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
-import com.tkisor.nekojs.core.module.esm.NekoEsmSpan;
 
 import java.lang.reflect.Type;
 import java.nio.file.Path;
@@ -146,19 +140,7 @@ public final class GlobalBindingMemberValidator {
         }
         // Name extraction and child recursion must stay independent: a declaration inside an arrow/function body
         // (a callback's const local, say) is file-visible too, so collecting parameters alone would report it as unknown.
-        if (node instanceof ValNode.VarDecl decl) collectDeclaredNames(decl.init(), out);
-        if (node instanceof ValNode.Block b) for (ValNode s : b.stmts()) collectDeclaredNames(s, out);
-        if (node instanceof ValNode.CallExpr c) {
-            collectDeclaredNames(c.callee(), out);
-            for (ValNode a : c.args()) collectDeclaredNames(a, out);
-        }
-        if (node instanceof ValNode.ArrowFunc af) for (ValNode s : af.body()) collectDeclaredNames(s, out);
-        if (node instanceof ValNode.FuncDecl fd) for (ValNode s : fd.body()) collectDeclaredNames(s, out);
-        if (node instanceof ValNode.MemberAccess m) collectDeclaredNames(m.object(), out);
-        if (node instanceof ValNode.ComputedMemberAccess m) {
-            collectDeclaredNames(m.object(), out);
-            collectDeclaredNames(m.key(), out);
-        }
+        node.forEachChild(child -> collectDeclaredNames(child, out));
     }
 
     /** Declarations the AST cannot cover: ESM import names, class names, catch parameters, destructuring declarations, for-of/in variables. */
@@ -195,36 +177,22 @@ public final class GlobalBindingMemberValidator {
     }
 
     private static void collectRemaps(ValNode node, Map<String, String> remap) {
+        if (node == null) return;
         if (node instanceof ValNode.VarDecl decl && decl.init() instanceof ValNode.Identifier init) {
             remap.put(decl.name(), init.name());
         }
-        if (node instanceof ValNode.VarDecl decl) collectRemaps(decl.init(), remap);
-        if (node instanceof ValNode.Block b) for (ValNode s : b.stmts()) collectRemaps(s, remap);
-        if (node instanceof ValNode.FuncDecl fd) for (ValNode s : fd.body()) collectRemaps(s, remap);
-        if (node instanceof ValNode.CallExpr c) for (ValNode a : c.args()) collectRemaps(a, remap);
-        if (node instanceof ValNode.ArrowFunc af) for (ValNode s : af.body()) collectRemaps(s, remap);
+        node.forEachChild(child -> collectRemaps(child, remap));
     }
 
     /** Local variable -> the type of its initializer (propagated through bindings and other resolved locals; collectLocalTypes runs twice to cover dependencies between declarations). */
     private static void collectLocalTypes(ValNode node, Map<String, ScriptBindingSchema.BindingMembers> schema,
                                           Map<String, String> remap, Map<String, Set<Class<?>>> out) {
+        if (node == null) return;
         if (node instanceof ValNode.VarDecl decl && decl.init() != null) {
             Set<Class<?>> types = resolveType(decl.init(), schema, remap, out);
             if (types != null && !types.isEmpty()) out.put(decl.name(), types);
         }
-        if (node instanceof ValNode.VarDecl decl) collectLocalTypes(decl.init(), schema, remap, out);
-        if (node instanceof ValNode.Block b) for (ValNode s : b.stmts()) collectLocalTypes(s, schema, remap, out);
-        if (node instanceof ValNode.CallExpr c) {
-            collectLocalTypes(c.callee(), schema, remap, out);
-            for (ValNode a : c.args()) collectLocalTypes(a, schema, remap, out);
-        }
-        if (node instanceof ValNode.ArrowFunc af) for (ValNode s : af.body()) collectLocalTypes(s, schema, remap, out);
-        if (node instanceof ValNode.FuncDecl fd) for (ValNode s : fd.body()) collectLocalTypes(s, schema, remap, out);
-        if (node instanceof ValNode.MemberAccess m) collectLocalTypes(m.object(), schema, remap, out);
-        if (node instanceof ValNode.ComputedMemberAccess m) {
-            collectLocalTypes(m.object(), schema, remap, out);
-            collectLocalTypes(m.key(), schema, remap, out);
-        }
+        node.forEachChild(child -> collectLocalTypes(child, schema, remap, out));
     }
 
     // ==================== Check body ====================
@@ -236,30 +204,14 @@ public final class GlobalBindingMemberValidator {
                                    Set<String> known,
                                    Path file, String source, Set<String> reported,
                                    ScriptBindingSchema.View view) {
+        if (node == null) return;
         if (node instanceof ValNode.MemberAccess access) {
             checkMemberAccess(access, schema, remap, localTypes, known, file, source, reported, view);
         }
         if (node instanceof ValNode.CallExpr call && call.callee() instanceof ValNode.Identifier id) {
             checkUnknownIdentifier(id, schema, remap, known, file, source, reported, view);
         }
-        if (node instanceof ValNode.VarDecl decl) {
-            checkBlock(decl.init(), schema, remap, localTypes, known, file, source, reported, view);
-        }
-        if (node instanceof ValNode.Block b) for (ValNode s : b.stmts()) checkBlock(s, schema, remap, localTypes, known, file, source, reported, view);
-        if (node instanceof ValNode.CallExpr c) {
-            for (ValNode a : c.args()) checkBlock(a, schema, remap, localTypes, known, file, source, reported, view);
-            checkBlock(c.callee(), schema, remap, localTypes, known, file, source, reported, view);
-        }
-        if (node instanceof ValNode.ArrowFunc af) for (ValNode s : af.body()) checkBlock(s, schema, remap, localTypes, known, file, source, reported, view);
-        if (node instanceof ValNode.FuncDecl fd) for (ValNode s : fd.body()) checkBlock(s, schema, remap, localTypes, known, file, source, reported, view);
-        // Chained intermediate nodes: an outer MemberAccess only checks its own level, so every level on the object() side must be visited on its own
-        if (node instanceof ValNode.MemberAccess m) {
-            checkBlock(m.object(), schema, remap, localTypes, known, file, source, reported, view);
-        }
-        if (node instanceof ValNode.ComputedMemberAccess computed) {
-            checkBlock(computed.object(), schema, remap, localTypes, known, file, source, reported, view);
-            checkBlock(computed.key(), schema, remap, localTypes, known, file, source, reported, view);
-        }
+        node.forEachChild(child -> checkBlock(child, schema, remap, localTypes, known, file, source, reported, view));
     }
 
     /**
@@ -376,32 +328,19 @@ public final class GlobalBindingMemberValidator {
     // ==================== Reporting ====================
 
     private static String suggestion(Set<String> candidates, String member) {
-        String s = JavaMemberIndex.suggestMember(candidates, member);
-        return s != null ? " Did you mean '" + s + "'?" : "";
+        return SourceValidationReporter.suggestion(candidates, member, " ");
     }
 
     private static String classNames(Set<Class<?>> classes) {
-        StringJoiner joiner = new StringJoiner("/");
-        for (Class<?> cls : classes) joiner.add(cls.getSimpleName());
-        return joiner.toString();
+        return SourceValidationReporter.classNames(classes);
     }
 
     private static void report(Path file, String source, Set<String> reported,
                                int offset, int length, String msg, String dedupKey,
                                ScriptBindingSchema.View view) {
         if (!reported.add(dedupKey)) return;
-        try {
-            int[] lc = NekoSourceLexerBase.lineColumn(source, offset);
-            ScriptType type = file == null ? null : ScriptPathProvider.typeOf(file.normalize());
-            NekoEsmLinkException error = new NekoEsmLinkException(new NekoEsmDiagnostic(
-                    file, new NekoEsmSpan(offset, offset + length), lc[0], lc[1], msg));
-            if (view == null) {
-                ScriptErrorReporter.recordCallbackError(type, "binding-preflight " + dedupKey, error);
-            } else {
-                view.report(type, "binding-preflight " + dedupKey, error);
-            }
-        } catch (Exception ignored) {
-            NekoJS.LOGGER.warn("Binding preflight report failed for {}", dedupKey, ignored);
-        }
+        SourceValidationReporter.report(file, source, offset, length, msg,
+                "binding-preflight " + dedupKey, view,
+                "Binding preflight report failed for " + dedupKey);
     }
 }

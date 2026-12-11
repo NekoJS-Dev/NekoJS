@@ -2,8 +2,10 @@ package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.error.NekoSourceMapView;
-import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
 
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.file.Path;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -12,12 +14,40 @@ import java.util.regex.Pattern;
  */
 final class StackTraceMapper {
     private static final Pattern STACK_LOCATION = Pattern.compile("(\\()([^()\\s]+):(\\d+)(?::(\\d+))?(\\))");
+    private static final Pattern AT_STACK_LOCATION = Pattern.compile(
+            "(?m)^\\s*at\\s+(.+?):(\\d+):(\\d+)\\s*(?:\\)|$)");
     private final NekoSourceMapView sourceMaps;
     private final NekoVirtualModuleView virtualModules;
+
+    record StackLocation(String path, int line, int column) {}
 
     StackTraceMapper(NekoSourceMapView sourceMaps, NekoVirtualModuleView virtualModules) {
         this.sourceMaps = sourceMaps;
         this.virtualModules = virtualModules;
+    }
+
+    static StackLocation firstScriptLocation(String message) {
+        if (message == null || message.isBlank()) {
+            return null;
+        }
+        Matcher matcher = AT_STACK_LOCATION.matcher(message);
+        while (matcher.find()) {
+            String path = matcher.group(1);
+            if (path.indexOf(' ') >= 0 || path.indexOf('(') >= 0 || path.endsWith(".java") || path.endsWith(".class")) {
+                // Java-style frames (including host frames embedded in a guest message) carry a
+                // declaring method, never a script location.
+                continue;
+            }
+            if (path.startsWith("file:")) {
+                try {
+                    path = Path.of(new URI(path)).toString();
+                } catch (URISyntaxException | IllegalArgumentException ignored) {
+                    // Keep the original stack spelling for the virtual registry filename index.
+                }
+            }
+            return new StackLocation(path, Integer.parseInt(matcher.group(2)), Integer.parseInt(matcher.group(3)));
+        }
+        return null;
     }
 
     String mapStackText(String stack) {

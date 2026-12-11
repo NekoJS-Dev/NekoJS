@@ -10,6 +10,7 @@ import com.tkisor.nekojs.probe.ir.TypeReflector;
 import com.tkisor.nekojs.probe.ir.TypeScriptClassRenderer;
 import com.tkisor.nekojs.probe.types.TypeAliasRegistry;
 import com.tkisor.nekojs.probe.types.TypeScriptDeclarationFormatter;
+import com.tkisor.nekojs.probe.types.TypeScriptTypeExpressions;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.reflect.JavaGenericTypes;
 
@@ -135,16 +136,6 @@ public final class EventDeclarationGenerator {
         return sb.toString();
     }
 
-    /**
-     * Gets the TypeScript identifier for a class (a nested class uses the Parent$Child form).
-     */
-    private static String getTsClassName(Class<?> cls) {
-        if (cls.getEnclosingClass() != null && !cls.isAnonymousClass()) {
-            return getTsClassName(cls.getEnclosingClass()) + "$" + cls.getSimpleName();
-        }
-        return cls.getSimpleName();
-    }
-
     /** Renders module namespaces without declaring legacy global event groups. */
     public String generateModuleNamespaces(List<EventCatalogEntry> events) {
         return generateModuleNamespaces(events, List.of());
@@ -262,7 +253,7 @@ public final class EventDeclarationGenerator {
         if (payload != null) {
             eventType = payload.name();
         } else if (event.eventType() != null) {
-            eventType = moduleAliases.reference(event.eventType().getName(), "$" + getTsClassName(event.eventType()));
+            eventType = moduleAliases.reference(event.eventType().getName(), "$" + TypeScriptTypeExpressions.tsClassName(event.eventType()));
             // Handle generics
             List<TypeVariable<?>> typeParams = JavaGenericTypes.parameters(event.eventType());
             if (!typeParams.isEmpty()) {

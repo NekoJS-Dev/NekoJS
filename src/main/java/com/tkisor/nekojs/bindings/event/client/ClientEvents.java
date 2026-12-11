@@ -19,16 +19,22 @@ import com.tkisor.nekojs.wrapper.LangGeneratorJS;
 import com.tkisor.nekojs.wrapper.client.PainterJS;
 import com.tkisor.nekojs.wrapper.client.ScreenRenderEventJS;
 import net.minecraft.client.Minecraft;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
+//? if >=26.4 {
+/*import net.minecraft.client.core.registries.ClientRegistries;
+import net.neoforged.neoforge.client.event.RenderHudEvent;
+import net.neoforged.neoforge.registries.RegisterEvent;
+*///?} else {
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
-import net.neoforged.neoforge.client.event.InputEvent;
-import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
-import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
+//?}
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.InputEvent;
+import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
@@ -179,7 +185,53 @@ public interface ClientEvents {
                         .scriptTypes(ScriptType.CLIENT);
             });
 
-    /** Fired on the mod bus to register menu screens. */
+    //? if >=26.4 {
+    /*/// Fired on the mod bus to register menu screens via [ClientRegistries#MENU_SCREEN].
+    @Doc("Fired to register container menu screens.")
+    EventBusJS<RegisterEvent, Void> REGISTER_MENU_SCREENS =
+            GROUP.client("registerMenuScreens", RegisterEvent.class, api -> {
+                api.versioned();
+                api.stable()
+                        .when(event -> ClientEventThread.isCurrent())
+                        .view(StableClientEvent.class, e -> NeoForgeClientStableEventProjections.stage("register_menu_screens"))
+                        .scriptTypes(ScriptType.CLIENT);
+            });
+
+    /// Fired on the mod bus to register entity and block entity renderers via [ClientRegistries].
+    @Doc("Fired to register entity and block entity renderers.")
+    EventBusJS<RegisterEvent, Void> REGISTER_RENDERERS =
+            GROUP.client("registerRenderers", RegisterEvent.class, api -> {
+                api.versioned();
+                api.stable()
+                        .when(event -> ClientEventThread.isCurrent())
+                        .view(StableClientEvent.class, e -> NeoForgeClientStableEventProjections.stage("register_renderers"))
+                        .scriptTypes(ScriptType.CLIENT);
+            });
+
+    /// Legacy alias for [#REGISTER_RENDERERS] scoped to [ClientRegistries#ENTITY_RENDERER].
+    @Doc("Deprecated alias for registerRenderers.")
+    @Deprecated
+    EventBusJS<RegisterEvent, Void> REGISTER_ENTITY_RENDERERS =
+            GROUP.client("registerEntityRenderers", RegisterEvent.class, api -> api.versioned());
+
+    /// Legacy alias for [#REGISTER_RENDERERS] scoped to [ClientRegistries#BLOCK_ENTITY_RENDERER].
+    @Doc("Deprecated alias for registerRenderers.")
+    @Deprecated
+    EventBusJS<RegisterEvent, Void> REGISTER_BLOCK_ENTITY_RENDERERS =
+            GROUP.client("registerBlockEntityRenderers", RegisterEvent.class, api -> api.versioned());
+
+    /// Fired on the mod bus to register particle providers via [ClientRegistries#PARTICLE_PROVIDER].
+    @Doc("Fired to register particle providers.")
+    EventBusJS<RegisterEvent, Void> REGISTER_PARTICLE_PROVIDERS =
+            GROUP.client("registerParticleProviders", RegisterEvent.class, api -> {
+                api.versioned();
+                api.stable()
+                        .when(event -> ClientEventThread.isCurrent())
+                        .view(StableClientEvent.class, e -> NeoForgeClientStableEventProjections.stage("register_particle_providers"))
+                        .scriptTypes(ScriptType.CLIENT);
+            });
+    *///?} else {
+    /// Fired on the mod bus to register menu screens.
     @Doc("Fired to register container menu screens.")
     EventBusJS<RegisterMenuScreensEvent, Void> REGISTER_MENU_SCREENS =
             GROUP.client("registerMenuScreens", RegisterMenuScreensEvent.class, api -> {
@@ -190,7 +242,7 @@ public interface ClientEvents {
                         .scriptTypes(ScriptType.CLIENT);
             });
 
-    /** Fired on the mod bus to register entity and block entity renderers. */
+    /// Fired on the mod bus to register entity and block entity renderers.
     @Doc("Fired to register entity and block entity renderers.")
     EventBusJS<EntityRenderersEvent.RegisterRenderers, Void> REGISTER_RENDERERS =
             GROUP.client("registerRenderers", EntityRenderersEvent.RegisterRenderers.class, api -> {
@@ -201,25 +253,21 @@ public interface ClientEvents {
                         .scriptTypes(ScriptType.CLIENT);
             });
 
-    /**
-     * Legacy alias for {@link #REGISTER_RENDERERS}. Entities and block entities share one renderer
-     * registration bus; scripts should migrate to {@code registerRenderers}.
-     */
+    /// Legacy alias for [#REGISTER_RENDERERS]. Entities and block entities share one renderer
+    /// registration bus; scripts should migrate to `registerRenderers`.
     @Doc("Deprecated alias for registerRenderers.")
     @Deprecated
     EventBusJS<EntityRenderersEvent.RegisterRenderers, Void> REGISTER_ENTITY_RENDERERS =
             GROUP.client("registerEntityRenderers", EntityRenderersEvent.RegisterRenderers.class, api -> api.versioned());
 
-    /**
-     * Legacy alias for {@link #REGISTER_RENDERERS}. Entities and block entities share one renderer
-     * registration bus; scripts should migrate to {@code registerRenderers}.
-     */
+    /// Legacy alias for [#REGISTER_RENDERERS]. Entities and block entities share one renderer
+    /// registration bus; scripts should migrate to `registerRenderers`.
     @Doc("Deprecated alias for registerRenderers.")
     @Deprecated
     EventBusJS<EntityRenderersEvent.RegisterRenderers, Void> REGISTER_BLOCK_ENTITY_RENDERERS =
             GROUP.client("registerBlockEntityRenderers", EntityRenderersEvent.RegisterRenderers.class, api -> api.versioned());
 
-    /** Fired on the mod bus to register particle providers. */
+    /// Fired on the mod bus to register particle providers.
     @Doc("Fired to register particle providers.")
     EventBusJS<RegisterParticleProvidersEvent, Void> REGISTER_PARTICLE_PROVIDERS =
             GROUP.client("registerParticleProviders", RegisterParticleProvidersEvent.class, api -> {
@@ -229,6 +277,7 @@ public interface ClientEvents {
                         .view(StableClientEvent.class, e -> NeoForgeClientStableEventProjections.stage("register_particle_providers"))
                         .scriptTypes(ScriptType.CLIENT);
             });
+    //?}
 
     DispatchKey<DataGeneratorJS, String> ASSET_STAGE_KEY = new DispatchKey<>() {
         @Override
@@ -324,12 +373,30 @@ public interface ClientEvents {
             .bind(LOGGED_OUT)
             .bind(CLONED)
             .bind(COMMAND_REGISTRY, NeoForgeClientStableEventProjections::prepareClientCommandRegistry)
+            //? if >=26.4 {
+            /*.bindTransformed(HUD, event -> new PainterJS(event.getGuiGraphics(),
+                    Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false)), RenderHudEvent.Post.class)
+            .bindTransformed(SCREEN_RENDER, event -> new ScreenRenderEventJS(
+                    new PainterJS(event.getGuiGraphics(), event.getGuiGraphics().partialTicks()),
+                    event.getScreen(), event.getGuiGraphics().mouseX(), event.getGuiGraphics().mouseY()), ScreenEvent.Render.Post.class);
+            *///?} else {
             .bindTransformed(HUD, event -> new PainterJS(event.getGuiGraphics(), event.getPartialTick().getGameTimeDeltaPartialTick(false)), RenderGuiEvent.Post.class)
             .bindTransformed(SCREEN_RENDER, event -> new ScreenRenderEventJS(
                     new PainterJS(event.getGuiGraphics(), event.getPartialTick()),
                     event.getScreen(), event.getMouseX(), event.getMouseY()), ScreenEvent.Render.Post.class);
+            //?}
 
     static void bindModBus(IEventBus modEventBus) {
+        //? if >=26.4 {
+        /*EventBusForgeBridge.create(modEventBus)
+                .bind(REGISTER_KEY_MAPPINGS)
+                .bind(REGISTER_MENU_SCREENS, e -> e.getRegistryKey().equals(ClientRegistries.MENU_SCREEN))
+                .bind(REGISTER_RENDERERS, e -> e.getRegistryKey().equals(ClientRegistries.ENTITY_RENDERER)
+                        || e.getRegistryKey().equals(ClientRegistries.BLOCK_ENTITY_RENDERER))
+                .bind(REGISTER_ENTITY_RENDERERS, e -> e.getRegistryKey().equals(ClientRegistries.ENTITY_RENDERER))
+                .bind(REGISTER_BLOCK_ENTITY_RENDERERS, e -> e.getRegistryKey().equals(ClientRegistries.BLOCK_ENTITY_RENDERER))
+                .bind(REGISTER_PARTICLE_PROVIDERS, e -> e.getRegistryKey().equals(ClientRegistries.PARTICLE_PROVIDER));
+        *///?} else {
         EventBusForgeBridge.create(modEventBus)
                 .bind(REGISTER_KEY_MAPPINGS)
                 .bind(REGISTER_MENU_SCREENS)
@@ -337,6 +404,7 @@ public interface ClientEvents {
                 .bind(REGISTER_ENTITY_RENDERERS)
                 .bind(REGISTER_BLOCK_ENTITY_RENDERERS)
                 .bind(REGISTER_PARTICLE_PROVIDERS);
+        //?}
     }
 }
 //?}

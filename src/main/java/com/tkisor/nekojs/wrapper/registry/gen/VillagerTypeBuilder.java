@@ -1,10 +1,11 @@
-// Implementation for 26.x; this file must not contain version guards. The 1.21.1 implementation is
-// the file of the same name under versions/1.21.1/src, and it must be kept in sync when behavior
-// here changes.
 package com.tkisor.nekojs.wrapper.registry.gen;
 
 import net.minecraft.resources.Identifier;
+//? if >=26 {
 import net.minecraft.world.entity.npc.villager.VillagerType;
+//?} else {
+/*import net.minecraft.world.entity.npc.VillagerType;
+*///?}
 
 /**
  * Builder for villager types. A villager type is a pure marker with no configuration fields, and
@@ -20,6 +21,10 @@ public class VillagerTypeBuilder extends RegistryObjectBuilder<VillagerType> {
 
     @Override
     public VillagerType build() {
+        //? if >=26 {
         return new VillagerType();
+        //?} else {
+        /*return new VillagerType(id.getPath());
+        *///?}
     }
 }

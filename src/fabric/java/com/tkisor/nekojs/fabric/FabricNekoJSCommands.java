@@ -41,7 +41,7 @@ public final class FabricNekoJSCommands {
                 rootProvider,
                 task -> FabricClientReloadExecutor.execute(task),
                 FabricNekoJSCommands::containedFluid,
-                FabricServerEventBindings::refreshGeneratedData
+                FabricServerEventBindings::refreshGeneratedDataForReload
         );
     }
 

@@ -1,26 +1,32 @@
-// 26.x implementation. Version guards should not appear in this file again. The 1.21.1 implementation
-// is the file of the same name under versions/1.21.1/src; when changing behavior here, update it too.
 //? if neoforge {
 // fabric: no implementation yet; keep the whole-file guard until the port is done, then remove it
 package com.tkisor.nekojs.wrapper.registry.gen;
 
+import com.tkisor.nekojs.api.annotation.ScriptNullable;
+//? if <26 {
+/*import com.tkisor.nekojs.client.ClientBlockRenderTypes;
+import com.tkisor.nekojs.platform.compat.McPlatformCompat;
+*///?}
 import com.tkisor.nekojs.wrapper.registry.TaggableBuilder;
 import java.util.List;
+import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+//? if >=26.4 {
+/*import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.LevelReader;
+*///?} else {
+import net.neoforged.neoforge.fluids.FluidType;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
+//?}
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.material.FlowingFluid;
 import net.minecraft.world.level.material.Fluid;
 import net.neoforged.neoforge.fluids.BaseFlowingFluid;
-import net.neoforged.neoforge.fluids.FluidType;
-import net.neoforged.neoforge.registries.NeoForgeRegistries;
-import java.util.function.Supplier;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
-import net.minecraft.core.Registry;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.world.level.material.FlowingFluid;
 
 /**
  * Fluid builder: one {@code event.fluid(id, cb)} call registers four side objects.
@@ -50,14 +56,49 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
     /** Whether the fluid can create source blocks endlessly (vanilla water defaults to off in 1.21). */
     private boolean canConvertToSource = false;
 
+    //? if >=26.4 {
+    /*private int slopeFindDistance = BaseFlowingFluid.DEFAULT_SLOPE_FIND_DISTANCE;
+    private int levelDecreasePerBlock = BaseFlowingFluid.DEFAULT_DROP_OFF;
+    private float explosionResistance = 100.0F;
+    private int tickRate = BaseFlowingFluid.DEFAULT_TICK_DELAY;
+    *///?} else {
     private int slopeFindDistance = 4;
     private int levelDecreasePerBlock = 1;
     private float explosionResistance = 100.0F;
     private int tickRate = 5;
+    //?}
 
     private boolean bucket = true;
     private boolean block = true;
 
+    //? if >=26.4 {
+    /*private record AdditionalBuilders(RegistryObjectBuilder<LiquidBlock> liquidBlock,
+                                      RegistryObjectBuilder<BucketItem> bucketItem) {}
+
+    private AdditionalBuilders additionalBuilders;
+
+    public FluidBuilder(Identifier id) {
+        super(id);
+    }
+
+    private AdditionalBuilders additionalBuilders() {
+        if (additionalBuilders != null) return additionalBuilders;
+        RegistryObjectBuilder<LiquidBlock> liquidBlock = new RegistryObjectBuilder<>(id) {
+            @Override
+            public LiquidBlock build() {
+                return FluidBuilder.this.createLiquidBlock();
+            }
+        };
+        RegistryObjectBuilder<BucketItem> bucketItem = new RegistryObjectBuilder<>(getBucketId()) {
+            @Override
+            public BucketItem build() {
+                return FluidBuilder.this.createBucketItem();
+            }
+        };
+        additionalBuilders = new AdditionalBuilders(liquidBlock, bucketItem);
+        return additionalBuilders;
+    }
+    *///?} else {
     private record AdditionalBuilders(RegistryObjectBuilder<Fluid> flowing,
             RegistryObjectBuilder<LiquidBlock> liquidBlock, RegistryObjectBuilder<BucketItem> bucketItem) {}
 
@@ -68,7 +109,7 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
         super(id);
     }
 
-    /** Defers overridable ID reads until use and publishes the sibling builders together. */
+    /// Defers overridable ID reads until use and publishes the sibling builders together.
     private AdditionalBuilders additionalBuilders() {
         if (additionalBuilders != null) return additionalBuilders;
         RegistryObjectBuilder<Fluid> flowing = new RegistryObjectBuilder<>(getFlowingId()) {
@@ -92,6 +133,7 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
         additionalBuilders = new AdditionalBuilders(flowing, liquidBlock, bucketItem);
         return additionalBuilders;
     }
+    //?}
 
     /** {@link TaggableBuilder}: the fluid tag (such as {@code minecraft:water}) belongs to the FLUID
      * registry. */
@@ -112,7 +154,11 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
      */
     @Override
     public List<Identifier> getTagTargets() {
+        //? if >=26.4 {
+        /*return List.of(id);
+        *///?} else {
         return List.of(id, getFlowingId());
+        //?}
     }
 
     // ---- Data properties: the explicit setter and the JavaBean property write through the same path ----
@@ -239,9 +285,13 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
         setBlock(false);
     }
 
-    /** Id of the flowing fluid: {@code flowing_<path>}, in the same namespace. */
+    /** Id of the flowing fluid: {@code flowing_<path>} pre-26.4, or the unified id in 26.4+. */
     public Identifier getFlowingId() {
+        //? if >=26.4 {
+        /*return id;
+        *///?} else {
         return Identifier.fromNamespaceAndPath(id.getNamespace(), "flowing_" + id.getPath());
+        //?}
     }
 
     /** Bucket item id: {@code <path>_bucket}. */
@@ -249,14 +299,70 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
         return Identifier.fromNamespaceAndPath(id.getNamespace(), id.getPath() + "_bucket");
     }
 
+    //? if >=26.4 {
+    /*@Override
+    public Fluid build() {
+        AdditionalBuilders builders = additionalBuilders();
+        Fluid.Properties props = Fluid.Properties.of()
+                .explosionResistance(explosionResistance)
+                .lightEmission(lightLevel);
+        if (displayName != null && !displayName.isBlank()) {
+            props.descriptionId(displayName);
+        }
+        if (bucket) {
+            props.bucketItem(ResourceKey.create(Registries.ITEM, getBucketId()));
+        }
+        boolean convertToSource = this.canConvertToSource;
+        int slope = this.slopeFindDistance;
+        int dropOff = this.levelDecreasePerBlock;
+        int delay = this.tickRate;
+        return new BaseFlowingFluid(props, block ? builders.liquidBlock::get : null) {
+            @Override
+            protected boolean canConvertToSource(ServerLevel level) {
+                return convertToSource;
+            }
+
+            @Override
+            protected int getSlopeFindDistance(LevelReader worldIn) {
+                return slope;
+            }
+
+            @Override
+            protected int getDropOff(LevelReader worldIn) {
+                return dropOff;
+            }
+
+            @Override
+            public int getTickDelay(LevelReader level) {
+                return delay;
+            }
+        };
+    }
+
+    @Override
+    public void handleAdditionalObjects(RegistryObjectBuilder.AdditionalObjectRegistry registry) {
+        AdditionalBuilders builders = additionalBuilders();
+        if (block) {
+            registry.additional(Registries.BLOCK, builders.liquidBlock.id, builders.liquidBlock);
+        }
+        if (bucket) {
+            registry.additional(Registries.ITEM, builders.bucketItem.id, builders.bucketItem);
+        }
+    }
+    *///?} else {
     @Override
     public Fluid build() {
         Fluid source = new BaseFlowingFluid.Source(properties());
+        //? if <26 {
+        /*if (McPlatformCompat.get().isClientDist()) {
+            ClientBlockRenderTypes.applyFluid(source, "translucent");
+        }
+        *///?}
         return source;
     }
 
-    /** Registers the side objects: flowing (appended in the same FLUID pass), block (BLOCK), bucket (ITEM),
-     * type (FLUID_TYPES). */
+    /// Registers the side objects: flowing (appended in the same FLUID pass), block (BLOCK),
+    /// bucket (ITEM), type (FLUID_TYPES).
     @Override
     public void handleAdditionalObjects(RegistryObjectBuilder.AdditionalObjectRegistry registry) {
         AdditionalBuilders builders = additionalBuilders();
@@ -270,8 +376,8 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
         registry.additional(NeoForgeRegistries.FLUID_TYPES.key(), id, this::createType);
     }
 
-    /** Creates and caches the FluidType singleton: FLUID_TYPES registration and the fluid Properties share
-     * one instance. */
+    /// Creates and caches the FluidType singleton: FLUID_TYPES registration and the fluid Properties
+    /// share one instance.
     public FluidType createType() {
         if (cachedType != null) {
             return cachedType;
@@ -305,24 +411,40 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
                 .tickRate(tickRate);
         return props;
     }
+    //?}
 
     /** The liquid block: it uses the source fluid, has no collision, resists explosions strongly and has
      * no loot table (the same setup as vanilla water and lava). */
     private LiquidBlock createLiquidBlock() {
+        //? if >=26 {
         BlockBehaviour.Properties props = BlockBehaviour.Properties.of()
                 .setId(ResourceKey.create(Registries.BLOCK, id))
                 .noCollision()
                 .strength(100.0F)
                 .noLootTable();
+        return new LiquidBlock((FlowingFluid) get(), props);
+        //?} else {
+        /*BlockBehaviour.Properties props = BlockBehaviour.Properties.of()
+                .noCollission()
+                .strength(100.0F)
+                .noLootTable();
         LiquidBlock liquid = new LiquidBlock((FlowingFluid) get(), props);
+        if (McPlatformCompat.get().isClientDist()) {
+            ClientBlockRenderTypes.apply(liquid, "translucent");
+        }
         return liquid;
+        *///?}
     }
 
     /** The bucket item: it uses the source fluid and is limited to one per stack. */
     private BucketItem createBucketItem() {
+        //? if >=26 {
         ResourceKey<Item> key =
                 ResourceKey.create(Registries.ITEM, getBucketId());
         Item.Properties props = new Item.Properties().setId(key).stacksTo(1);
+        //?} else {
+        /*Item.Properties props = new Item.Properties().stacksTo(1);
+        *///?}
         return new BucketItem(get(), props);
     }
 }

@@ -729,6 +729,34 @@ public final class FabricServerEventBindings {
         return result;
     }
 
+    /// Runs post-reload generated-data refresh and returns whether data generation and any
+    /// hook-triggered server resource reload (including its recipe replay) completed cleanly.
+    public static boolean refreshGeneratedDataForReload(MinecraftServer server) {
+        Objects.requireNonNull(server, "server");
+        var previousRecipeManager = server.getRecipeManager();
+        IRecipeManagerExtension.ReplayObservation replay = previousRecipeManager instanceof IRecipeManagerExtension extension
+                ? extension.nekojs$observeScriptReplays() : () -> false;
+        AtomicReference<CompletableFuture<Void>> reloadFuture = new AtomicReference<>();
+        DataGenerationBatch.PublishResult result = refreshGeneratedData(NekoJSPaths.get().data(), () -> {
+            List<String> selectedIds = List.copyOf(server.getPackRepository().getSelectedIds());
+            reloadFuture.set(server.reloadResources(selectedIds));
+        });
+        CompletableFuture<Void> future = reloadFuture.get();
+        if (future != null) {
+            if (server.isSameThread()) {
+                server.managedBlock(future::isDone);
+            }
+            future.join();
+            var currentRecipeManager = server.getRecipeManager();
+            boolean replaySucceeded = currentRecipeManager == previousRecipeManager ? replay.succeeded()
+                    : currentRecipeManager instanceof IRecipeManagerExtension extension
+                    && extension.nekojs$scriptReplaysSucceededSinceCreation();
+            return result != null && replaySucceeded;
+        }
+        FabricCommandEventBindings.postInstalledRegistration(server);
+        return result != null;
+    }
+
     /// Runs `lootTables` and `generateData` into `dataRoot` and invokes `triggerDataPackReload`
     /// (with duplicate `START_DATA_PACK_RELOAD` dispatch suppressed) when at least one file was
     /// published or a `ServerEvents.lootTables` listener is registered.

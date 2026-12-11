@@ -1,5 +1,3 @@
-// 26.x implementation; version guards must not reappear in this file. The 1.21.1 implementation
-// is the file with the same name under versions/1.21.1/src, so change it too when behavior here changes.
 package com.tkisor.nekojs.api.inject;
 
 import com.tkisor.nekojs.api.annotation.RemapByPrefix;
@@ -9,9 +7,11 @@ import net.minecraft.network.chat.*;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.ItemStackTemplate;
 import org.jetbrains.annotations.Nullable;
+//? if >=26 {
+import net.minecraft.world.item.ItemStackTemplate;
 import java.net.URI;
+//?}
 
 /**
  * @author ZZZank
@@ -154,18 +154,24 @@ public interface MutableComponentExtension extends Component, MutableComponentSp
 
     @Override
     default Object neko$font(@Nullable String font) {
+        //? if >=26 {
         FontDescription desc = null;
         if (font != null) {
             var id = Identifier.tryParse(font);
             if (id != null) desc = new FontDescription.Resource(id);
         }
         return setStyle(getStyle().withFont(desc));
+        //?} else {
+        /*Identifier loc = font == null ? null : Identifier.tryParse(font);
+        return setStyle(getStyle().withFont(loc));
+        *///?}
     }
 
     default MutableComponent neko$click(@Nullable ClickEvent s) {
         return setStyle(getStyle().withClickEvent(s));
     }
 
+    //? if >=26 {
     default MutableComponent neko$clickSuggestCommand(String command) {
         return neko$click(new ClickEvent.SuggestCommand(command));
     }
@@ -185,11 +191,33 @@ public interface MutableComponentExtension extends Component, MutableComponentSp
     default MutableComponent neko$clickOpenFile(String path) {
         return neko$click(new ClickEvent.OpenFile(path));
     }
+    //?} else {
+    /*default MutableComponent neko$clickSuggestCommand(String command) {
+        return neko$click(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, command));
+    }
+
+    default MutableComponent neko$clickCopy(String text) {
+        return neko$click(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, text));
+    }
+
+    default MutableComponent neko$clickChangePage(int page) {
+        return neko$click(new ClickEvent(ClickEvent.Action.CHANGE_PAGE, Integer.toString(page)));
+    }
+
+    default MutableComponent neko$clickOpenUrl(String url) {
+        return neko$click(new ClickEvent(ClickEvent.Action.OPEN_URL, url));
+    }
+
+    default MutableComponent neko$clickOpenFile(String path) {
+        return neko$click(new ClickEvent(ClickEvent.Action.OPEN_FILE, path));
+    }
+    *///?}
 
     default MutableComponent neko$hover(@Nullable HoverEvent hover) {
         return setStyle(getStyle().withHoverEvent(hover));
     }
 
+    //? if >=26 {
     default MutableComponent neko$hoverText(Component text) {
         return neko$hover(new HoverEvent.ShowText(text));
     }
@@ -201,4 +229,17 @@ public interface MutableComponentExtension extends Component, MutableComponentSp
     default MutableComponent neko$hoverEntity(Entity entity) {
         return neko$hover(new HoverEvent.ShowEntity(new HoverEvent.EntityTooltipInfo(entity.getType(), entity.getUUID(), entity.getName())));
     }
+    //?} else {
+    /*default MutableComponent neko$hoverText(Component text) {
+        return neko$hover(new HoverEvent(HoverEvent.Action.SHOW_TEXT, text));
+    }
+
+    default MutableComponent neko$hoverItem(ItemStack stack) {
+        return neko$hover(new HoverEvent(HoverEvent.Action.SHOW_ITEM, new HoverEvent.ItemStackInfo(stack)));
+    }
+
+    default MutableComponent neko$hoverEntity(Entity entity) {
+        return neko$hover(new HoverEvent(HoverEvent.Action.SHOW_ENTITY, new HoverEvent.EntityTooltipInfo(entity.getType(), entity.getUUID(), entity.getName())));
+    }
+    *///?}
 }

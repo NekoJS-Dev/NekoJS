@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
@@ -49,8 +48,8 @@ public final class TypeScriptClassRenderer {
     private Set<BeanAliasExclusionCatalogEntry> beanAliasExclusions = Set.of();
     private Map<Class<?>, Set<BeanExclusionKey>> beanAliasExclusionsByTarget = Map.of();
     private Set<BeanMethodProjectionCatalogEntry> beanMethodProjections = Set.of();
+    private Map<Class<?>, List<BeanMethodProjectionCatalogEntry>> beanMethodProjectionsByTarget = Map.of();
     private ConcurrentHashMap<TypeDecl, Set<String>> beanPropertyConflictsCache = new ConcurrentHashMap<>();
-    private ConcurrentHashMap<String, Optional<Class<?>>> classCache = new ConcurrentHashMap<>();
     private Map<String, Set<String>> covariantTypeParameters = Map.of();
     private TypeScriptStaticInheritance staticInheritance = new TypeScriptStaticInheritance(Map.of());
     private TypeScriptMethodSelectors methodSelectors = new TypeScriptMethodSelectors(Map.of());
@@ -78,7 +77,7 @@ public final class TypeScriptClassRenderer {
         return declarations.values().stream().filter(declaration -> staticInheritance.project(declaration) != null
                         || hasInheritedBeanProjection(declaration) || selectorTypes.contains(declaration.fqn)
                         || captureTypes.contains(declaration.fqn) || captureOutputs(declaration)
-                        || beanMethodProjections.stream().anyMatch(rule -> rule.targetType() == declaration.sourceClass))
+                        || (declaration.sourceClass != null && beanMethodProjectionsByTarget.containsKey(declaration.sourceClass)))
                 .map(declaration -> declaration.fqn).collect(Collectors.toUnmodifiableSet());
     }
 
@@ -86,11 +85,6 @@ public final class TypeScriptClassRenderer {
     public void setCovariantTypeParameters(Map<String, Set<String>> parameters) {
         covariantTypeParameters = parameters.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey, entry -> Set.copyOf(entry.getValue())));
-    }
-
-    /** Shares a run-scoped Class.forName cache across renderers and closure expansion. */
-    public void setClassCache(ConcurrentHashMap<String, Optional<Class<?>>> classCache) {
-        this.classCache = classCache != null ? classCache : new ConcurrentHashMap<>();
     }
 
     /** Replaces the per-snapshot rules; matching never expands to subclasses or same-name properties. */
@@ -113,6 +107,16 @@ public final class TypeScriptClassRenderer {
     /** Replaces exact method-to-Bean rules for this snapshot without editing shared declarations. */
     public void setBeanMethodProjections(List<BeanMethodProjectionCatalogEntry> projections) {
         beanMethodProjections = Set.copyOf(projections);
+        if (projections.isEmpty()) {
+            beanMethodProjectionsByTarget = Map.of();
+        } else {
+            Map<Class<?>, List<BeanMethodProjectionCatalogEntry>> grouped = new HashMap<>();
+            for (BeanMethodProjectionCatalogEntry entry : projections) {
+                grouped.computeIfAbsent(entry.targetType(), k -> new ArrayList<>()).add(entry);
+            }
+            grouped.replaceAll((k, v) -> List.copyOf(v));
+            beanMethodProjectionsByTarget = Map.copyOf(grouped);
+        }
         refreshMethodSelectors();
     }
 
@@ -135,12 +139,14 @@ public final class TypeScriptClassRenderer {
 
     /** The retained getter must come from the visible edited lineage, never fresh reflection. */
     private boolean projectsBeanMethod(TypeDecl declaration, MethodDecl method) {
-        if (beanMethodProjections.isEmpty() || method.hidden || method.isStatic || method.isConstructor || method.isGetter || method.explicitlyEdited
+        if (beanMethodProjectionsByTarget.isEmpty() || declaration.sourceClass == null || method.hidden || method.isStatic || method.isConstructor || method.isGetter || method.explicitlyEdited
                 || method.sourceMethod == null || method.sourceMethod.getParameterCount() != 0
                 || !method.params.isEmpty() || !method.typeParams.isEmpty() || !method.overloads.isEmpty()
                 || !method.name.equals(method.effectiveName())) return false;
-        for (var rule : beanMethodProjections) {
-            if (rule.targetType() != declaration.sourceClass || !rule.methodName().equals(method.name)
+        List<BeanMethodProjectionCatalogEntry> rules = beanMethodProjectionsByTarget.get(declaration.sourceClass);
+        if (rules == null) return false;
+        for (var rule : rules) {
+            if (!rule.methodName().equals(method.name)
                     || method.sourceMethod.getDeclaringClass() != rule.targetType() || !unchangedResult(method)) continue;
             List<TypeDecl> lineage = new ArrayList<>();
             lineage.add(declaration);
@@ -261,8 +267,8 @@ public final class TypeScriptClassRenderer {
         scoped.beanAliasExclusions = beanAliasExclusions;
         scoped.beanAliasExclusionsByTarget = beanAliasExclusionsByTarget;
         scoped.beanMethodProjections = beanMethodProjections;
+        scoped.beanMethodProjectionsByTarget = beanMethodProjectionsByTarget;
         scoped.beanPropertyConflictsCache = beanPropertyConflictsCache;
-        scoped.classCache = classCache;
         scoped.covariantTypeParameters = covariantTypeParameters;
         scoped.staticInheritance = staticInheritance;
         scoped.methodSelectors = methodSelectors;
@@ -518,7 +524,7 @@ public final class TypeScriptClassRenderer {
                 MethodDecl method = overload.method();
                 ApiTypeRef owner = methodSelectors.inheritedOwner(method);
                 return !method.overloads.isEmpty() && owner != null
-                        ? renderTypeRef(owner, aliases, false, this.classCache) + "[" + new JsonPrimitive(methodSelectors.inheritedName(method)) + "]"
+                        ? renderTypeRef(owner, aliases, false) + "[" + new JsonPrimitive(methodSelectors.inheritedName(method)) + "]"
                         : "{\n" + formatMethod(method, false, null) + "        }";
             })
                     .distinct().collect(Collectors.joining(" & "))).append(";\n");
@@ -845,7 +851,7 @@ public final class TypeScriptClassRenderer {
                         aliases.reference(container, captureViews.name(container)) + "<" + bound + ">");
             }
         }
-        String rendered = renderTypeRef(projectedRef(slot), slot.overridden ? aliases.withRawValueReferences() : aliases, input, this.classCache);
+        String rendered = renderTypeRef(projectedRef(slot), slot.overridden ? aliases.withRawValueReferences() : aliases, input);
         return input ? rendered : appendCaptureReturnFacets(slot, rendered);
     }
 
@@ -856,7 +862,7 @@ public final class TypeScriptClassRenderer {
             // Keep the concrete return first: direct callers retain their narrower element type.
             String facets = captureReturns.bounds(slot).stream().map(bound ->
                     aliases.reference(container, captureViews.name(container)) + "<"
-                            + renderTypeRef(bound, aliases, false, this.classCache) + ">")
+                            + renderTypeRef(bound, aliases, false) + ">")
                     .collect(Collectors.joining(" & "));
             return rendered + " & " + facets;
         }
@@ -875,7 +881,7 @@ public final class TypeScriptClassRenderer {
         var wildcard = (WildcardType) parameterized.getActualTypeArguments()[0];
         Type bound = wildcard.getUpperBounds()[0];
         return renderTypeRef(JavaTypeScriptProjection.project(bound,
-                reference), aliases, false, this.classCache);
+                reference), aliases, false);
     }
 
     /** True when a declaration references one of the complete capture views. */
@@ -917,7 +923,7 @@ public final class TypeScriptClassRenderer {
             // Inheritance names the host itself; its generic arguments are still value positions.
             return renderHostSymbol(reference, names, new LinkedHashSet<>());
         }
-        return renderTypeRef(reference, names, false, this.classCache);
+        return renderTypeRef(reference, names, false);
     }
 
     /** Simple ApiTypeRef → TS (no alias registry; used for declarations like probe.add_global). */
@@ -969,24 +975,18 @@ public final class TypeScriptClassRenderer {
     private enum InputProjection { NATIVE_PARAMETER, DECLARED_INPUT }
 
     /** Converter-owned declarations recursively project inputs; erased Java adapters retain host arguments. */
-    private static String renderTypeRef(ApiTypeRef ref, TypeAliasRegistry aliases, boolean input,
-                                        ConcurrentHashMap<String, Optional<Class<?>>> classCache) {
-        return renderTypeRef(ref, aliases, input, new LinkedHashSet<>(), InputProjection.NATIVE_PARAMETER, classCache);
-    }
-
     public static String renderDeclaredInputType(ApiTypeRef ref, TypeAliasRegistry aliases) {
-        return renderTypeRef(ref, aliases, true, new LinkedHashSet<>(), InputProjection.DECLARED_INPUT, null);
+        return renderTypeRef(ref, aliases, true, new LinkedHashSet<>(), InputProjection.DECLARED_INPUT);
     }
 
     /** Internal recursive renderer carrying functional-alias recursion state. */
     public static String renderTypeRef(ApiTypeRef ref, TypeAliasRegistry aliases, boolean input,
                                       Set<String> expandingFunctionalAliases) {
-        return renderTypeRef(ref, aliases, input, expandingFunctionalAliases, InputProjection.NATIVE_PARAMETER, null);
+        return renderTypeRef(ref, aliases, input, expandingFunctionalAliases, InputProjection.NATIVE_PARAMETER);
     }
 
     private static String renderTypeRef(ApiTypeRef ref, TypeAliasRegistry aliases, boolean input,
-                                       Set<String> expandingFunctionalAliases, InputProjection projection,
-                                       ConcurrentHashMap<String, Optional<Class<?>>> classCache) {
+                                       Set<String> expandingFunctionalAliases, InputProjection projection) {
         if (ref == null) return "any";
         return switch (ref.kind()) {
             case VOID -> "void";
@@ -994,29 +994,28 @@ public final class TypeScriptClassRenderer {
             case TYPE_VARIABLE -> aliases == null ? ref.name() : aliases.typeVariable(ref.name());
             case ARRAY -> {
                 ApiTypeRef element = ref.arguments().getFirst();
-                String rendered = renderTypeRef(element, aliases, input, expandingFunctionalAliases, projection, classCache);
+                String rendered = renderTypeRef(element, aliases, input, expandingFunctionalAliases, projection);
                 yield TypeScriptTypeExpressions.arrayOf(rendered);
             }
             case UNION -> ref.arguments().stream()
-                    .map(a -> renderTypeRef(a, aliases, input, expandingFunctionalAliases, projection, classCache))
+                    .map(a -> renderTypeRef(a, aliases, input, expandingFunctionalAliases, projection))
                     .collect(Collectors.joining(" | "));
-            case SYMBOL -> renderSymbol(ref, aliases, input, expandingFunctionalAliases, projection, classCache);
+            case SYMBOL -> renderSymbol(ref, aliases, input, expandingFunctionalAliases, projection);
             case CALLBACK -> "(...args: any[]) => any";
         };
     }
 
     private static String renderSymbol(ApiTypeRef ref, TypeAliasRegistry aliases, boolean input,
-                                       Set<String> expandingFunctionalAliases, InputProjection projection,
-                                       ConcurrentHashMap<String, Optional<Class<?>>> classCache) {
+                                       Set<String> expandingFunctionalAliases, InputProjection projection) {
         String fqn = fqnOfSymbol(ref.name());
         boolean projectArguments = input && projection == InputProjection.DECLARED_INPUT
-                && !ref.arguments().isEmpty() && !preservesDeclaredPayload(fqn, aliases, classCache);
+                && !ref.arguments().isEmpty() && !preservesDeclaredPayload(fqn, aliases);
         if (input && aliases != null) {
             String registeredAlias = aliases.getRegisteredAlias(fqn);
             if (registeredAlias != null) {
                 return aliases.renderRegisteredAlias(fqn, ref.arguments().stream()
                         .map(argument -> renderTypeRef(argument, aliases, projectArguments,
-                                expandingFunctionalAliases, projection, classCache)).toList());
+                                expandingFunctionalAliases, projection)).toList());
             }
         }
         List<ApiTypeRef> scalarValues = ref.arguments().isEmpty() && (aliases == null || aliases.projectsScalarValues())
@@ -1026,7 +1025,7 @@ public final class TypeScriptClassRenderer {
                     ? aliases.getFunctionalInterfaceAlias(fqn) : null;
             String host = functionalAlias == null ? renderHostSymbol(ref, aliases, expandingFunctionalAliases)
                     : FunctionalInterfaceAliasGenerator.renderInputType(ref, functionalAlias, aliases, expandingFunctionalAliases);
-            return "(" + scalarValues.stream().map(value -> renderTypeRef(value, aliases, false, expandingFunctionalAliases, InputProjection.NATIVE_PARAMETER, classCache))
+            return "(" + scalarValues.stream().map(value -> renderTypeRef(value, aliases, false, expandingFunctionalAliases, InputProjection.NATIVE_PARAMETER))
                     .collect(Collectors.joining(" | ")) + " | " + host + ")";
         }
         if (input && aliases != null) {
@@ -1036,10 +1035,10 @@ public final class TypeScriptClassRenderer {
             }
             if (!ref.arguments().isEmpty()) {
                 String[] hostArgs = ref.arguments().stream()
-                        .map(a -> renderTypeRef(a, aliases, false, expandingFunctionalAliases, InputProjection.NATIVE_PARAMETER, classCache)).toArray(String[]::new);
+                        .map(a -> renderTypeRef(a, aliases, false, expandingFunctionalAliases, InputProjection.NATIVE_PARAMETER)).toArray(String[]::new);
                 String[] inputArgs = ref.arguments().stream()
                         .map(a -> renderTypeRef(a, aliases, projection == InputProjection.NATIVE_PARAMETER || projectArguments,
-                                expandingFunctionalAliases, projection, classCache)).toArray(String[]::new);
+                                expandingFunctionalAliases, projection)).toArray(String[]::new);
                 String declaredAlias = TypeAliasRegistry.collectionInputAlias(fqn);
                 if (projection == InputProjection.DECLARED_INPUT && declaredAlias != null) {
                     return aliases.reference(fqn, declaredAlias) + "<" + String.join(", ", inputArgs) + ">";
@@ -1054,30 +1053,22 @@ public final class TypeScriptClassRenderer {
         if (projectArguments) {
             ApiTypeRef raw = new ApiTypeRef(ApiTypeRef.Kind.SYMBOL, ref.name(), List.of(), null);
             return renderHostSymbol(raw, aliases, expandingFunctionalAliases) + "<" + ref.arguments().stream()
-                    .map(argument -> renderTypeRef(argument, aliases, true, expandingFunctionalAliases, projection, classCache))
+                    .map(argument -> renderTypeRef(argument, aliases, true, expandingFunctionalAliases, projection))
                     .collect(Collectors.joining(", ")) + ">";
         }
         return renderHostSymbol(ref, aliases, expandingFunctionalAliases);
     }
 
-    private static boolean preservesDeclaredPayload(String fqn, TypeAliasRegistry aliases,
-                                                    ConcurrentHashMap<String, Optional<Class<?>>> cache) {
+    private static boolean preservesDeclaredPayload(String fqn, TypeAliasRegistry aliases) {
         if (PRESERVED_DECLARED_PAYLOAD_TYPES.contains(fqn)
                 || (aliases != null && aliases.getFunctionalInterfaceAlias(fqn) != null)) return true;
         Class<?> raw;
-        if (cache != null) {
-            Optional<Class<?>> resolved = cache.computeIfAbsent(fqn, name -> {
-                try {
-                    return Optional.of(Class.forName(name, false, Thread.currentThread().getContextClassLoader()));
-                } catch (ClassNotFoundException | LinkageError unavailable) {
-                    return Optional.empty();
-                }
-            });
-            if (resolved.isEmpty()) {
+        if (aliases != null) {
+            raw = aliases.resolveClass(fqn);
+            if (raw == null) {
                 // Missing metadata must not broaden a callback payload into an input value domain.
                 return true;
             }
-            raw = resolved.get();
         } else {
             try {
                 raw = Class.forName(fqn, false, Thread.currentThread().getContextClassLoader());
@@ -1153,14 +1144,6 @@ public final class TypeScriptClassRenderer {
 
     /** Class name for rendering: prioritize renameTo (modify_type), otherwise fallback to sourceClass simple name. */
     private static String effectiveClassName(TypeDecl d) {
-        return d.effectiveTypeName() != null ? d.effectiveTypeName() : tsClassName(d.sourceClass);
-    }
-
-    private static String tsClassName(Class<?> cls) {
-        if (cls == null) return "Unknown";
-        if (cls.getEnclosingClass() != null && !cls.isAnonymousClass()) {
-            return tsClassName(cls.getEnclosingClass()) + "$" + cls.getSimpleName();
-        }
-        return cls.getSimpleName();
+        return d.effectiveTypeName() != null ? d.effectiveTypeName() : TypeScriptTypeExpressions.tsClassName(d.sourceClass);
     }
 }

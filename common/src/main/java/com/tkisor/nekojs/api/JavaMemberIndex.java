@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.lang.reflect.Modifier;
@@ -41,6 +42,7 @@ public final class JavaMemberIndex {
     private static final Map<Class<?>, Set<String>> PROPERTY_MEMBERS_CACHE = new ConcurrentHashMap<>();
     private static final Map<Class<?>, Set<String>> ALL_MEMBERS_CACHE = new ConcurrentHashMap<>();
     private static final Map<Class<?>, ExposedMembers> EXPOSED_MEMBERS_CACHE = new ConcurrentHashMap<>();
+    private static final Map<Class<?>, ConcurrentHashMap<String, Optional<Class<?>>>> MEMBER_TYPE_CACHE = new ConcurrentHashMap<>();
 
     // ==================== Typed member index (for chained expression resolution) ====================
 
@@ -222,21 +224,31 @@ public final class JavaMemberIndex {
         if (clazz == null || key == null || key.isBlank()) {
             return null;
         }
+        return MEMBER_TYPE_CACHE
+                .computeIfAbsent(clazz, ignored -> new ConcurrentHashMap<>())
+                .computeIfAbsent(key, name -> resolveRawMemberType(clazz, name))
+                .orElse(null);
+    }
+
+    private static Optional<Class<?>> resolveRawMemberType(Class<?> clazz, String key) {
         String cap = Character.toUpperCase(key.charAt(0)) + key.substring(1);
         try {
-            return clazz.getMethod("get" + cap).getReturnType();
+            return Optional.of(clazz.getMethod("get" + cap).getReturnType());
         } catch (NoSuchMethodException ignored) {
         }
         try {
-            return clazz.getMethod("is" + cap).getReturnType();
+            return Optional.of(clazz.getMethod("is" + cap).getReturnType());
         } catch (NoSuchMethodException ignored) {
         }
         try {
-            return clazz.getMethod("has" + cap).getReturnType();
+            return Optional.of(clazz.getMethod("has" + cap).getReturnType());
         } catch (NoSuchMethodException ignored) {
         }
-        Field field = findField(clazz, key);
-        return field != null ? field.getType() : null;
+        try {
+            return Optional.of(clazz.getField(key).getType());
+        } catch (NoSuchFieldException ignored) {
+            return Optional.empty();
+        }
     }
 
     // ==================== Annotation-driven member name remapping (shared primitives) ====================
@@ -381,14 +393,6 @@ public final class JavaMemberIndex {
             return Character.toLowerCase(methodName.charAt(3)) + methodName.substring(4);
         }
         return null;
-    }
-
-    private static Field findField(Class<?> clazz, String name) {
-        try {
-            return clazz.getField(name);
-        } catch (NoSuchFieldException e) {
-            return null;
-        }
     }
 
     private static String suggest(String key, Set<String> members) {

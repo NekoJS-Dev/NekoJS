@@ -59,7 +59,7 @@ public final class FunctionalInterfaceAliasGenerator {
         for (String fqn : ordered) {
             if (registry.getRegisteredAlias(fqn) != null) continue;
             try {
-                Class<?> cls = load(fqn);
+                Class<?> cls = registry.resolveClass(fqn);
                 if (cls == null || !cls.isInterface()) continue;
                 // Graal converts Iterable through iterator interop rather than executable-to-SAM conversion.
                 if (cls == Iterable.class) continue;
@@ -69,7 +69,7 @@ public final class FunctionalInterfaceAliasGenerator {
                 Set<String> signatureImports = new LinkedHashSet<>();
                 for (Type parameter : signature.parameterTypes()) collectClasses(parameter, signatureImports);
                 collectClasses(signature.returnType(), signatureImports);
-                String aliasName = "$" + tsClassName(cls) + "_";
+                String aliasName = "$" + TypeScriptTypeExpressions.tsClassName(cls) + "_";
                 TypeAliasRegistry.FunctionalInterfaceAlias alias =
                         new TypeAliasRegistry.FunctionalInterfaceAlias(aliasName, cls, signature, visibleClasses);
                 aliases.put(fqn, alias);
@@ -150,7 +150,7 @@ public final class FunctionalInterfaceAliasGenerator {
         }
         callback.append(") => ").append(returnsVoid ? "void" : "CallbackResult");
 
-        StringBuilder host = new StringBuilder(registry.reference(fqn, "$" + tsClassName(cls)));
+        StringBuilder host = new StringBuilder(registry.reference(fqn, "$" + TypeScriptTypeExpressions.tsClassName(cls)));
         if (variables.length > 0) {
             host.append('<');
             for (int index = 0; index < variables.length; index++) {
@@ -276,7 +276,7 @@ public final class FunctionalInterfaceAliasGenerator {
         int hostCount = variables.length;
         int parameterCount = signature.parameterTypes().size();
         String result = arguments.size() == hostCount + parameterCount ? "void" : arguments.getLast();
-        return new InputShape(registry.reference(alias.interfaceClass().getName(), "$" + tsClassName(alias.interfaceClass())),
+        return new InputShape(registry.reference(alias.interfaceClass().getName(), "$" + TypeScriptTypeExpressions.tsClassName(alias.interfaceClass())),
                 arguments.subList(0, hostCount), arguments.subList(hostCount, hostCount + parameterCount),
                 result, signature.method(), alias.interfaceClass().isSealed(), arguments.size() == hostCount + parameterCount);
     }
@@ -402,7 +402,7 @@ public final class FunctionalInterfaceAliasGenerator {
                 if (collectionAlias != null) return collectionAlias;
                 // An ordinary host container cannot convert its invariant type arguments independently.
                 // Conversion belongs to the outer parameter or callback return, not the container's contents.
-                return registry.reference(raw.getName(), "$" + tsClassName(raw))
+                return registry.reference(raw.getName(), "$" + TypeScriptTypeExpressions.tsClassName(raw))
                         + "<" + String.join(", ", hostArguments) + ">";
             }
         }
@@ -425,7 +425,7 @@ public final class FunctionalInterfaceAliasGenerator {
 
     private static String renderHostType(Type declared, Class<?> raw, TypeAliasRegistry registry,
                                          Set<String> generatedTypes) {
-        StringBuilder host = new StringBuilder(registry.reference(raw.getName(), "$" + tsClassName(raw)));
+        StringBuilder host = new StringBuilder(registry.reference(raw.getName(), "$" + TypeScriptTypeExpressions.tsClassName(raw)));
         Type[] arguments = declared instanceof ParameterizedType parameterized
                 ? JavaGenericTypes.arguments(parameterized).toArray(Type[]::new) : new Type[0];
         if (raw.getTypeParameters().length > 0) {
@@ -443,7 +443,7 @@ public final class FunctionalInterfaceAliasGenerator {
     }
 
     private static String renderHostType(ApiTypeRef declared, Class<?> raw, TypeAliasRegistry registry) {
-        StringBuilder host = new StringBuilder(registry.reference(raw.getName(), "$" + tsClassName(raw)));
+        StringBuilder host = new StringBuilder(registry.reference(raw.getName(), "$" + TypeScriptTypeExpressions.tsClassName(raw)));
         if (raw.getTypeParameters().length > 0) {
             host.append('<');
             for (int index = 0; index < raw.getTypeParameters().length; index++) {
@@ -524,20 +524,5 @@ public final class FunctionalInterfaceAliasGenerator {
             for (Type upper : wildcard.getUpperBounds()) collectClasses(upper, imports);
             for (Type lower : wildcard.getLowerBounds()) collectClasses(lower, imports);
         }
-    }
-
-    private static Class<?> load(String fqn) {
-        try {
-            return Class.forName(fqn, false, Thread.currentThread().getContextClassLoader());
-        } catch (ClassNotFoundException | LinkageError unavailable) {
-            return null;
-        }
-    }
-
-    private static String tsClassName(Class<?> cls) {
-        if (cls.getEnclosingClass() != null && !cls.isAnonymousClass()) {
-            return tsClassName(cls.getEnclosingClass()) + "$" + cls.getSimpleName();
-        }
-        return cls.getSimpleName();
     }
 }

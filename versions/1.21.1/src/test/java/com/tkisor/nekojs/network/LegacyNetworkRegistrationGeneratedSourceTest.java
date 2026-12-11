@@ -1,4 +1,3 @@
-//? if neoforge && <26 {
 package com.tkisor.nekojs.network;
 
 import org.junit.jupiter.api.Test;
@@ -27,4 +26,3 @@ class LegacyNetworkRegistrationGeneratedSourceTest {
                 "1.21.1 generated network subscriber must use the MOD bus");
     }
 }
-//?}

@@ -57,6 +57,7 @@ public final class RegistryBuilderContract {
             "getLocation", "getTagRegistry", "getTagTargets", "entityType", "buildProperties");
 
     private static final Map<Class<?>, RegistryBuilderContract> CACHE = new ConcurrentHashMap<>();
+    private static final Gson GSON = new Gson();
 
     /** Member kind: writable property, read-only property, or method (including the explicit setters). */
     public enum MemberKind { WRITABLE_PROPERTY, READ_ONLY_PROPERTY, METHOD }
@@ -261,7 +262,7 @@ public final class RegistryBuilderContract {
             return "null";
         }
         if (value instanceof Map<?, ?> || value instanceof List<?>) {
-            return new Gson().toJson(value);
+            return GSON.toJson(value);
         }
         if (value instanceof RegistryObjectBuilder<?> nested) {
             if (!seen.add(nested)) {

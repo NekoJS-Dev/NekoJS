@@ -24,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -122,21 +123,6 @@ public final class ScriptPackDataManager {
 
         activeEntries = List.copyOf(entries);
         return new ActivationResult(true, RESOURCE_STATE.select(repository, nextSignature));
-    }
-
-    /** True when all active nekojs pack ids are currently part of the repository selection. */
-    public static boolean isSelectionIntact(MinecraftServer server) {
-        PackRepository repository = server.getPackRepository();
-        if (installedRepository != repository || activeEntries.isEmpty()) {
-            return activeEntries.isEmpty();
-        }
-        Set<String> selected = Set.copyOf(repository.getSelectedIds());
-        for (DataEntry entry : activeEntries) {
-            if (!selected.contains(entry.packId())) {
-                return false;
-            }
-        }
-        return true;
     }
 
     /** Drops all mounted state (server stopped: the repository dies with the server). */
@@ -280,7 +266,9 @@ public final class ScriptPackDataManager {
         }
         Set<RepositorySource> updated = new LinkedHashSet<>(sources);
         updated.add(REPOSITORY_SOURCE);
-        writeField(repository, "sources", updated);
+        if (!writeSources(repository, updated)) {
+            return false;
+        }
         installedRepository = repository;
         return true;
     }
@@ -351,11 +339,7 @@ public final class ScriptPackDataManager {
                 digest.update(Files.readAllBytes(file));
                 digest.update((byte) 0);
             }
-            StringBuilder hex = new StringBuilder();
-            for (byte b : digest.digest()) {
-                hex.append(String.format("%02x", b));
-            }
-            return hex.toString();
+            return HexFormat.of().formatHex(digest.digest());
         } catch (Exception e) {
             NekoJS.LOGGER.warn("Failed to hash script pack data directory {}", dataDir, e);
             return null;
@@ -376,74 +360,115 @@ public final class ScriptPackDataManager {
 
     @SuppressWarnings("unchecked")
     private static Set<RepositorySource> readSources(PackRepository repository) {
-        Object raw = readField(repository, "sources");
-        return raw instanceof Set<?> set ? (Set<RepositorySource>) set : null;
-    }
-
-    // ------------------------------------------------------------------
-    // Minimal reflective field IO (final fields on PackRepository need the
-    // sun.misc.Unsafe fallback — same strategy Katton's ReflectUtil uses).
-    // ------------------------------------------------------------------
-
-    private static Object readField(Object target, String name) {
-        Field field = findField(target.getClass(), name);
+        Field field = SourcesReflection.FIELD;
         if (field == null) {
             return null;
         }
+        Object raw;
         try {
-            field.setAccessible(true);
-            return field.get(target);
+            raw = field.get(repository);
         } catch (Exception e) {
+            raw = UnsafeSourcesFallback.get(repository);
+        }
+        return raw instanceof Set<?> set ? (Set<RepositorySource>) set : null;
+    }
+
+    private static boolean writeSources(PackRepository repository, Set<RepositorySource> value) {
+        Field field = SourcesReflection.FIELD;
+        if (field == null) {
+            NekoJS.LOGGER.warn("Cannot write field 'sources' on {}", repository.getClass().getName());
+            return false;
+        }
+        try {
+            field.set(repository, value);
+            return true;
+        } catch (Exception e) {
+            if (UnsafeSourcesFallback.put(repository, value)) {
+                return true;
+            }
+            NekoJS.LOGGER.warn("Failed to write field 'sources' on {}", repository.getClass().getName(), e);
+            return false;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Cached reflective access to PackRepository#sources. Standard
+    // Field.get/set is always attempted first; sun.misc.Unsafe is loaded
+    // lazily only if standard reflection fails (e.g. on a final field).
+    // ------------------------------------------------------------------
+
+    private static final class SourcesReflection {
+        private static final Field FIELD = findSourcesField();
+
+        private static Field findSourcesField() {
+            for (Class<?> c = PackRepository.class; c != null; c = c.getSuperclass()) {
+                try {
+                    Field f = c.getDeclaredField("sources");
+                    try {
+                        f.setAccessible(true);
+                    } catch (Exception ignored) {
+                        // Fall back to Unsafe offset access only if standard reflection fails.
+                    }
+                    return f;
+                } catch (NoSuchFieldException ignored) {
+                }
+            }
+            return null;
+        }
+    }
+
+    private static final class UnsafeSourcesFallback {
+        @SuppressWarnings("removal")
+        private static final Unsafe UNSAFE = resolveUnsafe();
+        @SuppressWarnings("removal")
+        private static final long OFFSET = resolveOffset();
+
+        @SuppressWarnings("removal")
+        private static Unsafe resolveUnsafe() {
             try {
-                return unsafeGet(field, target);
-            } catch (Exception ex) {
+                Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
+                unsafeField.setAccessible(true);
+                return (Unsafe) unsafeField.get(null);
+            } catch (Exception | LinkageError ignored) {
                 return null;
             }
         }
-    }
 
-    private static void writeField(Object target, String name, Object value) {
-        Field field = findField(target.getClass(), name);
-        if (field == null) {
-            NekoJS.LOGGER.warn("Cannot write field '{}' on {}", name, target.getClass().getName());
-            return;
-        }
-        try {
-            field.setAccessible(true);
-            field.set(target, value);
-        } catch (Exception e) {
+        @SuppressWarnings("removal")
+        private static long resolveOffset() {
+            if (UNSAFE == null || SourcesReflection.FIELD == null) {
+                return -1L;
+            }
             try {
-                unsafePutObject(field, target, value);
-            } catch (Exception ex) {
-                NekoJS.LOGGER.warn("Failed to write field '{}' on {}", name, target.getClass().getName(), ex);
+                return UNSAFE.objectFieldOffset(SourcesReflection.FIELD);
+            } catch (Exception | LinkageError ignored) {
+                return -1L;
             }
         }
-    }
 
-    private static Field findField(Class<?> type, String name) {
-        for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+        @SuppressWarnings("removal")
+        private static Object get(Object target) {
+            if (UNSAFE == null || OFFSET < 0) {
+                return null;
+            }
             try {
-                return c.getDeclaredField(name);
-            } catch (NoSuchFieldException ignored) {
+                return UNSAFE.getObject(target, OFFSET);
+            } catch (Exception | LinkageError ignored) {
+                return null;
             }
         }
-        return null;
-    }
 
-    @SuppressWarnings("removal")
-    private static Unsafe theUnsafe() throws Exception {
-        Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
-        return (Unsafe) unsafeField.get(null);
-    }
-
-    @SuppressWarnings("removal")
-    private static Object unsafeGet(Field field, Object target) throws Exception {
-        return theUnsafe().getObject(target, theUnsafe().objectFieldOffset(field));
-    }
-
-    @SuppressWarnings("removal")
-    private static void unsafePutObject(Field field, Object target, Object value) throws Exception {
-        theUnsafe().putObject(target, theUnsafe().objectFieldOffset(field), value);
+        @SuppressWarnings("removal")
+        private static boolean put(Object target, Object value) {
+            if (UNSAFE == null || OFFSET < 0) {
+                return false;
+            }
+            try {
+                UNSAFE.putObject(target, OFFSET, value);
+                return true;
+            } catch (Exception | LinkageError ignored) {
+                return false;
+            }
+        }
     }
 }

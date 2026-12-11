@@ -3,6 +3,8 @@ package com.tkisor.nekojs.stage;
 import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.api.inject.PlayerExtension;
 import com.tkisor.nekojs.api.stage.StageReadView;
+import com.tkisor.nekojs.api.stage.gate.StageGateDeclaration;
+import com.tkisor.nekojs.api.stage.gate.StageGateDeclaration.EffectGate;
 import com.tkisor.nekojs.api.stage.gate.StageGateDeclaration.ItemGate;
 import com.tkisor.nekojs.core.stage.gate.CompiledStageGateSnapshot;
 import net.minecraft.core.Holder;
@@ -33,7 +35,34 @@ final class PeriodicStageEnforcer {
             EquipmentSlot.OFFHAND
     };
 
+    private record SnapshotFlags(CompiledStageGateSnapshot snapshot, boolean hasItemRules, boolean hasEffectRules) {
+    }
+
+    private static volatile SnapshotFlags cachedFlags;
+
     private PeriodicStageEnforcer() {
+    }
+
+    private static SnapshotFlags flagsFor(CompiledStageGateSnapshot snapshot) {
+        SnapshotFlags cached = cachedFlags;
+        if (cached != null && cached.snapshot == snapshot) {
+            return cached;
+        }
+        boolean hasItems = false;
+        boolean hasEffects = false;
+        for (StageGateDeclaration decl : snapshot.allDeclarations()) {
+            if (decl instanceof ItemGate) {
+                hasItems = true;
+            } else if (decl instanceof EffectGate) {
+                hasEffects = true;
+            }
+            if (hasItems && hasEffects) {
+                break;
+            }
+        }
+        SnapshotFlags computed = new SnapshotFlags(snapshot, hasItems, hasEffects);
+        cachedFlags = computed;
+        return computed;
     }
 
     static boolean isGateEnforcedPlayer(ServerPlayer player) {
@@ -50,80 +79,86 @@ final class PeriodicStageEnforcer {
             StageReadView serverView,
             StageRegionGuard regionGuard
     ) {
+        SnapshotFlags flags = flagsFor(currentSnapshot);
         StageReadView playerView = ((PlayerExtension) player).neko$getStages();
-        boolean inventoryChanged = false;
-        Inventory inventory = player.getInventory();
 
-        // 1a. Enforce equipped armor and offhand slots.
-        for (EquipmentSlot slot : GATED_EQUIPMENT_SLOTS) {
-            ItemStack equipped = player.getItemBySlot(slot);
-            if (equipped.isEmpty()) {
-                continue;
-            }
-            NekoId itemId = MinecraftStageRegistryAccess.itemId(equipped);
-            if (itemId == null) {
-                continue;
-            }
-            ItemGate deniedStore = currentSnapshot.deniedItemRule(
-                    itemId, playerView, serverView, ItemGate::allowInventoryStorage);
-            if (deniedStore != null) {
-                player.setItemSlot(slot, ItemStack.EMPTY);
-                dropAndNotifyLockedItem(player, equipped, itemId, deniedStore);
-                inventoryChanged = true;
-            } else {
-                ItemGate deniedEquip = currentSnapshot.deniedItemRule(
-                        itemId, playerView, serverView, ItemGate::allowEquip);
-                if (deniedEquip != null) {
+        if (flags.hasItemRules()) {
+            boolean inventoryChanged = false;
+            Inventory inventory = player.getInventory();
+
+            // 1a. Enforce equipped armor and offhand slots.
+            for (EquipmentSlot slot : GATED_EQUIPMENT_SLOTS) {
+                ItemStack equipped = player.getItemBySlot(slot);
+                if (equipped.isEmpty()) {
+                    continue;
+                }
+                NekoId itemId = MinecraftStageRegistryAccess.itemId(equipped);
+                if (itemId == null) {
+                    continue;
+                }
+                ItemGate deniedStore = currentSnapshot.deniedItemRule(
+                        itemId, playerView, serverView, ItemGate::allowInventoryStorage);
+                if (deniedStore != null) {
                     player.setItemSlot(slot, ItemStack.EMPTY);
-                    if (!inventory.add(equipped) || !equipped.isEmpty()) {
-                        dropLockedItem(player, equipped);
+                    dropAndNotifyLockedItem(player, equipped, itemId, deniedStore);
+                    inventoryChanged = true;
+                } else {
+                    ItemGate deniedEquip = currentSnapshot.deniedItemRule(
+                            itemId, playerView, serverView, ItemGate::allowEquip);
+                    if (deniedEquip != null) {
+                        player.setItemSlot(slot, ItemStack.EMPTY);
+                        if (!inventory.add(equipped) || !equipped.isEmpty()) {
+                            dropLockedItem(player, equipped);
+                        }
+                        StageFeedbackThrottler.notifyLockedRule(player, deniedEquip, "item_equip:" + itemId);
+                        inventoryChanged = true;
                     }
-                    StageFeedbackThrottler.notifyLockedRule(player, deniedEquip, "item_equip:" + itemId);
+                }
+            }
+
+            // 1b. Enforce main inventory slots (hotbar + main inventory).
+            for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) {
+                ItemStack stack = inventory.getItem(i);
+                if (stack.isEmpty()) {
+                    continue;
+                }
+                NekoId itemId = MinecraftStageRegistryAccess.itemId(stack);
+                if (itemId == null) {
+                    continue;
+                }
+                ItemGate deniedStore = currentSnapshot.deniedItemRule(
+                        itemId, playerView, serverView, ItemGate::allowInventoryStorage);
+                if (deniedStore != null) {
+                    inventory.setItem(i, ItemStack.EMPTY);
+                    dropAndNotifyLockedItem(player, stack, itemId, deniedStore);
                     inventoryChanged = true;
                 }
             }
-        }
 
-        // 1b. Enforce main inventory slots (hotbar + main inventory).
-        for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) {
-            ItemStack stack = inventory.getItem(i);
-            if (stack.isEmpty()) {
-                continue;
+            if (inventoryChanged) {
+                player.inventoryMenu.broadcastChanges();
             }
-            NekoId itemId = MinecraftStageRegistryAccess.itemId(stack);
-            if (itemId == null) {
-                continue;
-            }
-            ItemGate deniedStore = currentSnapshot.deniedItemRule(
-                    itemId, playerView, serverView, ItemGate::allowInventoryStorage);
-            if (deniedStore != null) {
-                inventory.setItem(i, ItemStack.EMPTY);
-                dropAndNotifyLockedItem(player, stack, itemId, deniedStore);
-                inventoryChanged = true;
-            }
-        }
-
-        if (inventoryChanged) {
-            player.inventoryMenu.broadcastChanges();
         }
 
         // 2. Enforce active mob effects.
-        Collection<MobEffectInstance> activeEffects = player.getActiveEffects();
-        if (!activeEffects.isEmpty()) {
-            List<Holder<MobEffect>> disallowedEffects = null;
-            for (MobEffectInstance effectInstance : activeEffects) {
-                Holder<MobEffect> holder = effectInstance.getEffect();
-                NekoId effectId = MinecraftStageRegistryAccess.resolveEffectId(holder);
-                if (effectId != null && !currentSnapshot.canApplyEffect(effectId, playerView, serverView)) {
-                    if (disallowedEffects == null) {
-                        disallowedEffects = new ArrayList<>();
+        if (flags.hasEffectRules()) {
+            Collection<MobEffectInstance> activeEffects = player.getActiveEffects();
+            if (!activeEffects.isEmpty()) {
+                List<Holder<MobEffect>> disallowedEffects = null;
+                for (MobEffectInstance effectInstance : activeEffects) {
+                    Holder<MobEffect> holder = effectInstance.getEffect();
+                    NekoId effectId = MinecraftStageRegistryAccess.resolveEffectId(holder);
+                    if (effectId != null && !currentSnapshot.canApplyEffect(effectId, playerView, serverView)) {
+                        if (disallowedEffects == null) {
+                            disallowedEffects = new ArrayList<>();
+                        }
+                        disallowedEffects.add(holder);
                     }
-                    disallowedEffects.add(holder);
                 }
-            }
-            if (disallowedEffects != null) {
-                for (Holder<MobEffect> holder : disallowedEffects) {
-                    player.removeEffect(holder);
+                if (disallowedEffects != null) {
+                    for (Holder<MobEffect> holder : disallowedEffects) {
+                        player.removeEffect(holder);
+                    }
                 }
             }
         }

@@ -5,6 +5,8 @@ import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.authoring.AuthoringControlHost;
 import com.tkisor.nekojs.api.recipe.IRecipeManagerExtension;
+import com.tkisor.nekojs.bindings.event.StableCommandBridge;
+import com.tkisor.nekojs.command.NekoJSCommandSupport;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
 import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
 import com.tkisor.nekojs.mixin.accessor.CommandsAccessor;
@@ -20,6 +22,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import com.tkisor.nekojs.core.lifecycle.RuntimeCommandResultFormatter;
 
@@ -28,18 +31,26 @@ public final class MinecraftAuthoringControlHost implements AuthoringControlHost
     private final NekoRuntimeRoot root;
     private final Supplier<MinecraftServer> currentServer;
     private final AuthoringClientExecutor client;
+    private final Predicate<MinecraftServer> postServerReload;
     private WeakReference<MinecraftServer> observedServer = new WeakReference<>(null);
     private long observedEpoch = -1;
 
     public MinecraftAuthoringControlHost(NekoRuntimeRoot root, Supplier<MinecraftServer> currentServer) {
-        this(root, currentServer, null);
+        this(root, currentServer, null, NekoJSCommandSupport::runPostServerReload);
     }
 
     public MinecraftAuthoringControlHost(NekoRuntimeRoot root, Supplier<MinecraftServer> currentServer,
                                          AuthoringClientExecutor client) {
+        this(root, currentServer, client, NekoJSCommandSupport::runPostServerReload);
+    }
+
+    public MinecraftAuthoringControlHost(NekoRuntimeRoot root, Supplier<MinecraftServer> currentServer,
+                                         AuthoringClientExecutor client,
+                                         Predicate<MinecraftServer> postServerReload) {
         this.root = Objects.requireNonNull(root);
         this.currentServer = Objects.requireNonNull(currentServer);
         this.client = client;
+        this.postServerReload = Objects.requireNonNull(postServerReload, "postServerReload");
     }
 
     @Override
@@ -106,6 +117,9 @@ public final class MinecraftAuthoringControlHost implements AuthoringControlHost
             return new ReloadResult(false, false);
         }
         if (candidate.success()) {
+            if (type == ScriptType.CLIENT) {
+                StableCommandBridge.deactivateClient();
+            }
             output.accept("NekoJS " + type + " reload committed: generation=" + candidate.generation());
         } else {
             output.accept("[NEKO-1008] " + type + " candidate did not commit; inspect local diagnostics.");
@@ -223,6 +237,7 @@ public final class MinecraftAuthoringControlHost implements AuthoringControlHost
             output.accept("[NEKO-1008] SERVER candidate did not commit.");
             return CompletableFuture.completedFuture(new ReloadResult(false, false));
         }
+        StableCommandBridge.deactivateServer();
         output.accept("NekoJS SERVER reload committed: generation=" + candidate.generation());
         try {
             requireCurrent(server, expectedEpoch);
@@ -240,7 +255,11 @@ public final class MinecraftAuthoringControlHost implements AuthoringControlHost
             }
             requireCurrent(server, expectedEpoch);
             if (!activation.reloadRequired()) {
-                return CompletableFuture.completedFuture(new ReloadResult(true, recipesApplied));
+                boolean postReloadSucceeded = postServerReload.test(server);
+                if (!postReloadSucceeded) {
+                    output.accept("[NEKO-1022] SERVER committed, but post-reload follow-up did not complete.");
+                }
+                return CompletableFuture.completedFuture(new ReloadResult(true, recipesApplied && postReloadSucceeded));
             }
             BooleanSupplier stillCurrent = () -> isCurrent(server, expectedEpoch);
             // A resource reload replays recipes again; its future alone does not report swallowed script failures.

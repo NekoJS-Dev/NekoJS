@@ -5,7 +5,6 @@ import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.wrapper.fluid.FluidResolver;
-import graal.graalvm.polyglot.Value;
 import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
 
 /**
@@ -22,7 +21,7 @@ public class FluidIngredientJS {
         com.tkisor.nekojs.wrapper.fluid.FluidIngredientJS wrapper = new com.tkisor.nekojs.wrapper.fluid.FluidIngredientJS();
         if (values != null) {
             for (Object value : values) {
-                wrapper.or(FluidResolver.ingredientFromValue(toValue(value)));
+                wrapper.or(FluidResolver.ingredientFromValue(IngredientFactory.toValue(value)));
             }
         }
         return wrapper;
@@ -49,7 +48,7 @@ public class FluidIngredientJS {
     @Param(name = "value", value = "fluid id, stack, or {fluid|id, amount} JS object")
     @Return("the resolved SizedFluidIngredient")
     public SizedFluidIngredient sized(Object value) {
-        return FluidResolver.sizedFromValue(toValue(value));
+        return FluidResolver.sizedFromValue(IngredientFactory.toValue(value));
     }
 
     /** Resolves a sized fluid ingredient from a fluid value and an explicit amount in mB. */
@@ -58,11 +57,7 @@ public class FluidIngredientJS {
     @Param(name = "amount", value = "required amount in millibuckets")
     @Return("the resolved SizedFluidIngredient with the given amount")
     public SizedFluidIngredient sized(Object value, int amount) {
-        return FluidResolver.sizedFromIngredient(FluidResolver.ingredientFromValue(toValue(value)), amount);
-    }
-
-    private static Value toValue(Object value) {
-        return value == null ? null : Value.asValue(value);
+        return FluidResolver.sizedFromIngredient(FluidResolver.ingredientFromValue(IngredientFactory.toValue(value)), amount);
     }
 }
 //?}

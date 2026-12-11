@@ -146,7 +146,7 @@ public final class KeyBindEvents {
             try {
                 NeoForge.EVENT_BUS.addListener(KeyBindEvents::onClientTickPost);
                 gameBusSubscribed = true;
-            } catch (Throwable t) {
+            } catch (RuntimeException | LinkageError t) {
                 NekoJS.LOGGER.warn("KeyBindEvents: failed to subscribe ClientTickEvent.Post", t);
             }
         }
@@ -156,7 +156,7 @@ public final class KeyBindEvents {
                 try {
                     modEventBus.addListener(KeyBindEvents::onRegisterKeyMappings);
                     modBusSubscribed = true;
-                } catch (Throwable t) {
+                } catch (RuntimeException | LinkageError t) {
                     NekoJS.LOGGER.warn("KeyBindEvents: failed to subscribe RegisterKeyMappingsEvent", t);
                 }
             }
@@ -166,7 +166,7 @@ public final class KeyBindEvents {
     private static IEventBus modEventBusOrNull() {
         try {
             return NekoJSMod.modEventBus;
-        } catch (Throwable t) {
+        } catch (RuntimeException | LinkageError t) {
             // NekoJSMod failed to initialize (e.g. bare JUnit): treat as unavailable
             return null;
         }
@@ -209,7 +209,7 @@ public final class KeyBindEvents {
                 active.register(binding.mapping);
                 binding.installed = true;
                 return;
-            } catch (Throwable t) {
+            } catch (RuntimeException | LinkageError t) {
                 NekoJS.LOGGER.error(
                         "KeyBindEvents: RegisterKeyMappingsEvent.register failed for '{}'; falling back",
                         binding.id, t);
@@ -233,7 +233,7 @@ public final class KeyBindEvents {
             grown[current.length] = binding.mapping;
             options.keyMappings = grown;
             binding.installed = true;
-        } catch (Throwable t) {
+        } catch (RuntimeException | LinkageError t) {
             // mark installed anyway: retrying every tick would only spam the same error
             binding.installed = true;
             NekoJS.LOGGER.error(
@@ -264,7 +264,7 @@ public final class KeyBindEvents {
                 }
             } catch (IllegalArgumentException alreadyRegistered) {
                 // a value-equal category is already known to the game — nothing to do
-            } catch (Throwable t) {
+            } catch (RuntimeException | LinkageError t) {
                 NekoJS.LOGGER.warn("KeyBindEvents: failed to register key category '{}'", category.id(), t);
             }
         }
@@ -299,7 +299,7 @@ public final class KeyBindEvents {
         try {
             Minecraft minecraft = Minecraft.getInstance();
             return minecraft == null ? null : minecraft.options;
-        } catch (Throwable t) {
+        } catch (RuntimeException | LinkageError t) {
             // dedicated server / bare JVM: KeyBindEvents is client-only, this is unreachable there
             return null;
         }

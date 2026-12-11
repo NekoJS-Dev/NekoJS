@@ -6,7 +6,6 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 //? if neoforge {
-import net.neoforged.neoforge.common.crafting.CompoundIngredient;
 import net.neoforged.neoforge.common.crafting.DifferenceIngredient;
 import net.neoforged.neoforge.common.crafting.IntersectionIngredient;
 //?}
@@ -15,6 +14,7 @@ import java.util.List;
 
 public class IngredientJS implements NekoWrapper<Ingredient> {
     private final List<Ingredient> alternatives = new ArrayList<>();
+    private Ingredient cached;
 
     public IngredientJS() {}
 
@@ -35,16 +35,19 @@ public class IngredientJS implements NekoWrapper<Ingredient> {
 
     public IngredientJS or(String id) {
         this.alternatives.add(IngredientResolver.fromString(id));
+        this.cached = null;
         return this;
     }
 
     public IngredientJS or(NekoId id) {
         this.alternatives.add(IngredientResolver.fromNekoId(id));
+        this.cached = null;
         return this;
     }
 
     public IngredientJS or(Item item) {
         this.alternatives.add(IngredientResolver.fromItem(item));
+        this.cached = null;
         return this;
     }
 
@@ -54,7 +57,10 @@ public class IngredientJS implements NekoWrapper<Ingredient> {
 
     public IngredientJS or(Ingredient ingredient) {
         Ingredient resolved = IngredientResolver.fromIngredient(ingredient);
-        if (resolved != null && !resolved.isEmpty()) this.alternatives.add(resolved);
+        if (resolved != null && !resolved.isEmpty()) {
+            this.alternatives.add(resolved);
+            this.cached = null;
+        }
         return this;
     }
 
@@ -140,7 +146,10 @@ public class IngredientJS implements NekoWrapper<Ingredient> {
 *///?}
     @Override
     public Ingredient unwrap() {
-        return IngredientResolver.combine(alternatives);
+        if (cached == null) {
+            cached = IngredientResolver.combine(alternatives);
+        }
+        return cached;
     }
 }
 

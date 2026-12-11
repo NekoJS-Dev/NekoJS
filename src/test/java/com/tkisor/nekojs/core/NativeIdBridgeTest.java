@@ -29,11 +29,7 @@ class NativeIdBridgeTest {
 
     @Test
     void realProfileAdapterRoundTripsStrictIdsAndRejectsLookalikes() {
-//? if neoforge {
-        NekoIdCompat.Adapter adapter = new com.tkisor.nekojs.platform.NeoForgeIdCompat();
-//?} else {
-        /*NekoIdCompat.Adapter adapter = new com.tkisor.nekojs.platform.FabricIdCompat();
-*///?}
+        NekoIdCompat.Adapter adapter = new com.tkisor.nekojs.platform.MinecraftIdCompat();
         NekoIdCompat.init(adapter);
         var bridge = new NativeBridgeJS().getIds();
         var id = NekoId.resource("minecraft:stone");

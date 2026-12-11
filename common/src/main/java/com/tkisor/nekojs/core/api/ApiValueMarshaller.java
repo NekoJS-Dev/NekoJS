@@ -21,12 +21,12 @@ import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class ApiValueMarshaller {
 
@@ -34,37 +34,23 @@ public final class ApiValueMarshaller {
     private final ApiGuestErrorFactory guestErrorFactory;
 
     /**
-     * Parsed {@link ApiSymbolId} per SYMBOL {@link ApiTypeRef}, keyed by object identity.
+     * Parsed {@link ApiSymbolId} per SYMBOL {@link ApiTypeRef}.
      *
-     * <p>{@link ApiTypeRef} is a record, so its {@code equals} is structural: two distinct
-     * instances may compare equal while having unrelated identities. The cache is therefore
-     * deliberately keyed by identity ({@link IdentityHashMap}) — it stores the parse result
-     * for the exact type ref objects this marshaller has seen, so {@code "kind:name"} is
-     * parsed once per distinct type ref instead of on every argument, signature score, and
-     * return conversion. For SYMBOL type refs the parse result depends only on {@code name()},
-     * so identity granularity is safe (equal refs would parse to equal ids as well).
-     *
-     * <p>Facade member calls may run concurrently, hence the {@link Collections#synchronizedMap}
-     * wrapper. A marshaller is constructed per {@link ApiFacadeProxy}
-     * (see {@code ApiFacadeProxy.of}) and the type refs it encounters are the stable
-     * frozen-registry objects of that facade's contract, so this map stays bounded by the
-     * contract size for the marshaller's lifetime.
+     * <p>{@link ApiTypeRef} is an immutable value record, and for SYMBOL refs the parsed id
+     * depends only on {@code name()}. Backing the cache with a {@link ConcurrentHashMap}
+     * avoids global monitor contention on concurrent facade member calls while keeping the
+     * cache bounded by the frozen facade contract size.
      */
-    private final Map<ApiTypeRef, ApiSymbolId> symbolIdCache =
-            Collections.synchronizedMap(new IdentityHashMap<>());
+    private final Map<ApiTypeRef, ApiSymbolId> symbolIdCache = new ConcurrentHashMap<>();
 
     /**
      * Memoized arity facts per {@link ApiSignature}: {@code [0]} = required (non-optional,
      * non-varargs) parameter count, {@code [1]} = whether the last parameter is varargs.
      *
-     * <p>Computed with the same identity-keyed rationale as {@link #symbolIdCache}: the
-     * signature objects a marshaller sees are the stable frozen-registry objects of its
-     * facade's contract, so the map stays bounded, and recomputing the stream filter for
-     * every candidate signature on every call is avoided. {@code ApiSignature} lives in
-     * common-api (not editable here), so the memoization lives on the marshaller side.
+     * <p>Backed by a {@link ConcurrentHashMap} for lock-free concurrent reads across facade
+     * calls; {@code ApiSignature} is an immutable value record bounded by the facade contract.
      */
-    private final Map<ApiSignature, int[]> signatureArityCache =
-            Collections.synchronizedMap(new IdentityHashMap<>());
+    private final Map<ApiSignature, int[]> signatureArityCache = new ConcurrentHashMap<>();
 
     public ApiValueMarshaller(ApiRuntimeView runtimeView) {
         this(runtimeView, null);

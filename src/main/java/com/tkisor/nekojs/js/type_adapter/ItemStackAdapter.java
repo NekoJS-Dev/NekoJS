@@ -18,6 +18,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -162,7 +163,7 @@ public final class ItemStackAdapter implements JSTypeAdapter<ItemStack> {
     }
 
     private static ItemStack itemToItemStack(Item item, int count) {
-        if (item == BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace("air"))) return ItemStack.EMPTY;
+        if (item == Items.AIR) return ItemStack.EMPTY;
         // builtInRegistryHolder is deprecated: wrapping from the registry gives an equivalent holder
         Holder<Item> holder = BuiltInRegistries.ITEM.wrapAsHolder(item);
         return new ItemStack(holder, count, DataComponentPatch.EMPTY);

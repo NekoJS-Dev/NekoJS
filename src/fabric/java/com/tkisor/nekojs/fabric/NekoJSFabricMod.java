@@ -14,7 +14,7 @@ import com.tkisor.nekojs.fabric.event.FabricEntityEventBindings;
 import com.tkisor.nekojs.fabric.event.FabricLevelEventBindings;
 import com.tkisor.nekojs.fabric.event.FabricPlayerEventBindings;
 import com.tkisor.nekojs.fabric.event.FabricServerEventBindings;
-import com.tkisor.nekojs.platform.FabricIdCompat;
+import com.tkisor.nekojs.platform.MinecraftIdCompat;
 import com.tkisor.nekojs.platform.FabricPlatform;
 import com.tkisor.nekojs.platform.NekoIdCompat;
 import com.tkisor.nekojs.platform.Platform;
@@ -78,7 +78,7 @@ public final class NekoJSFabricMod extends NekoJS implements ModInitializer {
 
     static {
         Platform.init(new FabricPlatform());
-        NekoIdCompat.init(new FabricIdCompat());
+        NekoIdCompat.init(new MinecraftIdCompat());
         // Platform data source for the probe/workspace catalog (registry types, host extensions,
         // snippets). Runtime member remapping is shared; without this only typings and docs are
         // missing (see docs/fabric-port-status.md).

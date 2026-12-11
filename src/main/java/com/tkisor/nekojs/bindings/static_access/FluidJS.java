@@ -5,7 +5,6 @@ import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.wrapper.fluid.FluidResolver;
-import graal.graalvm.polyglot.Value;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
@@ -23,7 +22,7 @@ public class FluidJS {
     @Param(name = "value", value = "fluid id, fluid/fluid stack object, or {fluid|id, amount} JS object")
     @Return("the resolved FluidStack; empty when the value is null/empty (amount defaults to one bucket)")
     public FluidStack of(Object value) {
-        return FluidResolver.stackFromValue(toValue(value));
+        return FluidResolver.stackFromValue(IngredientFactory.toValue(value));
     }
 
     /** Same as {@link #of(Object)}, but overrides the amount in mB; a non-positive amount throws. */
@@ -44,7 +43,7 @@ public class FluidJS {
     @Doc("Creates a water stack of one bucket.")
     @Return("a FluidStack of water, 1000 mB")
     public FluidStack water() {
-        return water(FluidResolver.stackFromFluid(Fluids.WATER).getAmount());
+        return FluidResolver.stackFromFluid(Fluids.WATER);
     }
 
     /** Water of the given amount in mB. */
@@ -59,7 +58,7 @@ public class FluidJS {
     @Doc("Creates a lava stack of one bucket.")
     @Return("a FluidStack of lava, 1000 mB")
     public FluidStack lava() {
-        return lava(FluidResolver.stackFromFluid(Fluids.LAVA).getAmount());
+        return FluidResolver.stackFromFluid(Fluids.LAVA);
     }
 
     /** Lava of the given amount in mB. */
@@ -85,7 +84,7 @@ public class FluidJS {
         FluidIngredientJS wrapper = new FluidIngredientJS();
         if (values != null) {
             for (Object value : values) {
-                wrapper.or(FluidResolver.ingredientFromValue(toValue(value)));
+                wrapper.or(FluidResolver.ingredientFromValue(IngredientFactory.toValue(value)));
             }
         }
         return wrapper;
@@ -96,7 +95,7 @@ public class FluidJS {
     @Param(name = "value", value = "fluid id, stack, or {fluid|id, amount} JS object")
     @Return("the resolved SizedFluidIngredient")
     public SizedFluidIngredient sizedIngredient(Object value) {
-        return FluidResolver.sizedFromValue(toValue(value));
+        return FluidResolver.sizedFromValue(IngredientFactory.toValue(value));
     }
 
     /** Resolves a sized fluid ingredient from a fluid value and an explicit amount in mB. */
@@ -105,11 +104,7 @@ public class FluidJS {
     @Param(name = "amount", value = "required amount in millibuckets")
     @Return("the resolved SizedFluidIngredient with the given amount")
     public SizedFluidIngredient sizedIngredient(Object value, int amount) {
-        return FluidResolver.sizedFromIngredient(FluidResolver.ingredientFromValue(toValue(value)), amount);
-    }
-
-    private static Value toValue(Object value) {
-        return value == null ? null : Value.asValue(value);
+        return FluidResolver.sizedFromIngredient(FluidResolver.ingredientFromValue(IngredientFactory.toValue(value)), amount);
     }
 }
 //?}

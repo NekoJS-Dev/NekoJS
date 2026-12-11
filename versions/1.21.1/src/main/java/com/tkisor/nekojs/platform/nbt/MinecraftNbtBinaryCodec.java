@@ -1,7 +1,5 @@
 // 1.21.1 implementation, paired with the same-named 26.x file under the version tree src/. Its
 // content is that file as evaluated at this node. Keep this file in sync when the 26.x side changes.
-// guard-exempt(20): NBT binary encoding and decoding differ densely between the two eras. When the
-// same topic shows up in a third file, extract a facade per ADR-0008 and drop this exemption.
 package com.tkisor.nekojs.platform.nbt;
 
 import com.tkisor.nekojs.api.data.NbtValue;

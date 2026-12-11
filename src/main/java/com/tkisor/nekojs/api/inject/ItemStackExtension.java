@@ -1,5 +1,3 @@
-// 26.x implementation. The 1.21.1 implementation is the file of the same name under
-// versions/1.21.1/src; keep it in sync when changing behavior here.
 // There are three loader forks (the server-side access to the dynamic enchantment registry in
 // enchantById/hasEnchantment, and the component-matching ingredient in componentIngredient). All of
 // them are inline loader guards: the other side's compilation unit disappears entirely (guardLint
@@ -21,16 +19,20 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.util.Unit;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemLore;
-import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.level.ItemLike;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.enchantment.Enchantment;
+//? if >=26 {
+import net.minecraft.util.Unit;
+import net.minecraft.world.item.enchantment.ItemEnchantments;
+//?} else {
+/*import net.minecraft.world.item.component.Unbreakable;
+*///?}
 //? if neoforge {
 import net.neoforged.neoforge.common.crafting.DataComponentIngredient;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
@@ -173,17 +175,27 @@ public interface ItemStackExtension extends ItemStackSpec {
     }
 
     default boolean neko$hasEnchantment(Holder<Enchantment> enchantment, int level) {
+        //? if >=26 {
         // 26.x removed ItemStack#getEnchantmentLevel; the level is read from the ItemEnchantments component
         return self().getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY).getLevel(enchantment) >= level;
+        //?} else {
+        /*return self().getEnchantmentLevel(enchantment) >= level;
+        *///?}
     }
 
     default Ingredient neko$asIngredient() {
+        //? if >=26 {
         if (self().isEmpty()) return Ingredient.of(new net.minecraft.world.level.ItemLike[0]);
         if (self().getComponentsPatch().isEmpty()) {
             // builtInRegistryHolder is deprecated: wrap an equivalent holder from the registry (the 26.x
             // ItemStack has no getItemHolder)
             return Ingredient.of(HolderSet.direct(BuiltInRegistries.ITEM.wrapAsHolder(self().getItem())));
         }
+        //?} else {
+        /*if (self().getComponentsPatch().isEmpty()) {
+            return Ingredient.of(self().getItem());
+        }
+        *///?}
         return neko$weakNBT();
     }
 
@@ -196,14 +208,28 @@ public interface ItemStackExtension extends ItemStackSpec {
     }
 
     private Ingredient componentIngredient(boolean strict) {
-        //? if neoforge {
+        //? if neoforge && >=26 {
         return DataComponentIngredient.of(strict, self().getComponentsPatch().split().added(), HolderSet.direct(BuiltInRegistries.ITEM.wrapAsHolder(self().getItem())));
         //?}
+        //? if neoforge && <26 {
+        /*DataComponentMap.Builder components = DataComponentMap.builder();
+        for (var entry : self().getComponentsPatch().entrySet()) {
+            entry.getValue().ifPresent(value -> setComponent(components, entry.getKey(), value));
+        }
+        return DataComponentIngredient.of(strict, components.build(), HolderSet.direct(BuiltInRegistries.ITEM.wrapAsHolder(self().getItem())));
+        *///?}
         /* Fabric has no strict distinction: DefaultCustomIngredients.components matches the whole stack's components exactly */
         //? if fabric {
         /*return DefaultCustomIngredients.components(self());*/
         //?}
     }
+
+    //? if neoforge && <26 {
+    /*@SuppressWarnings({"unchecked", "rawtypes"})
+    private static void setComponent(DataComponentMap.Builder components, DataComponentType type, Object value) {
+        components.set(type, value);
+    }
+    *///?}
 
     @Override
     default boolean neko$matches(Object other) {
@@ -247,7 +273,11 @@ public interface ItemStackExtension extends ItemStackSpec {
     @Override
     default void neko$setUnbreakable(boolean unbreakable) {
         if (unbreakable) {
+            //? if >=26 {
             self().set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
+            //?} else {
+            /*self().set(DataComponents.UNBREAKABLE, new Unbreakable(true));
+            *///?}
         } else {
             self().remove(DataComponents.UNBREAKABLE);
         }

@@ -1,5 +1,3 @@
-// 26.x implementation. Version guards should not appear in this file again. The 1.21.1 implementation
-// is the file of the same name under versions/1.21.1/src; when changing behavior here, update it too.
 package com.tkisor.nekojs.wrapper.registry.gen;
 
 import com.tkisor.nekojs.wrapper.registry.TaggableBuilder;
@@ -161,7 +159,11 @@ public class EnchantmentBuilder extends RegistryObjectBuilder<Enchantment>
         }
         // 26.x: Registry<T> implements HolderGetter; ENCHANTMENT registers after ITEM registration and item tag
         // binding
+        //? if >=26 {
         return BuiltInRegistries.ITEM.getOrThrow(TagKey.create(Registries.ITEM, tagId));
+        //?} else {
+        /*return BuiltInRegistries.ITEM.getOrCreateTag(TagKey.create(Registries.ITEM, tagId));
+        *///?}
     }
 
     private static EquipmentSlotGroup resolveSlots(String value) {

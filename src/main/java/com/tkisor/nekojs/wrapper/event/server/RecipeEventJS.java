@@ -26,11 +26,13 @@ import com.tkisor.nekojs.api.stage.StageScope;
 import com.tkisor.nekojs.core.stage.gate.InlineRecipeStageRegistry;
 import com.tkisor.nekojs.wrapper.RecipeRegistryProxy;
 import com.tkisor.nekojs.wrapper.item.IngredientResolver;
+import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
@@ -72,13 +74,18 @@ import java.util.stream.Collectors;
  */
 public class RecipeEventJS implements RecipeLifecycleContext {
 
+    private static final Set<String> DEFAULT_INPUT_KEYS = Set.of("ingredient", "ingredients", "input", "inputs", "key");
+    private static final Set<String> DEFAULT_OUTPUT_KEYS = Set.of("result", "results", "output", "outputs");
+
     private final Map<Identifier, JsonElement> jsons;
     private final Map<Identifier, RecipeCreationContext> contexts = new HashMap<>();
     private final HolderLookup.Provider registries;
+    private final @Nullable RegistryOps<JsonElement> jsonOps;
     private final RecipeTypeDefinitionRegistry baseRecipeTypeDefinitions;
     private final Map<String, RecipeTypeDefinition> scriptRecipeDefinitions = new LinkedHashMap<>();
     private RecipeTypeDefinitionRegistry scriptRecipeTypeDefinitions = RecipeTypeDefinitionRegistry.EMPTY;
     private RecipeTypeDefinitionRegistry recipeTypeDefinitions;
+    private Map<String, RecipeTypeDefinition> recipeTypeByType;
     private int recipeCounter = 0;
     private final Deque<Runnable> beforeEncode = new ArrayDeque<>();
     private boolean preparingRecipes;
@@ -104,8 +111,10 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         // RecipeJsonBuilder would overwrite that recipe.
         this.takenIds.addAll(jsons.keySet());
         this.registries = registries;
+        this.jsonOps = registries == null ? null : registries.createSerializationContext(JsonOps.INSTANCE);
         this.baseRecipeTypeDefinitions = recipeTypeDefinitions == null ? RecipeTypeDefinitionRegistry.EMPTY : recipeTypeDefinitions;
         this.recipeTypeDefinitions = this.baseRecipeTypeDefinitions;
+        this.recipeTypeByType = indexByType(this.recipeTypeDefinitions);
     }
 
     public Map<Identifier, JsonElement> getFinalJsons() { return this.jsons; }
@@ -192,6 +201,7 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         this.scriptRecipeDefinitions.values().forEach(builder::add);
         this.scriptRecipeTypeDefinitions = builder.build();
         this.recipeTypeDefinitions = this.baseRecipeTypeDefinitions.merge(this.scriptRecipeTypeDefinitions);
+        this.recipeTypeByType = indexByType(this.recipeTypeDefinitions);
         RecipeTypeDefinitionStorage.updateScriptDraft(this.scriptRecipeTypeDefinitions);
     }
 
@@ -258,7 +268,7 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     }
 
     public JsonElement serializeResult(ItemStack stack) {
-        return ItemStack.CODEC.encodeStart(registries.createSerializationContext(JsonOps.INSTANCE), stack).getOrThrow(JsonParseException::new);
+        return ItemStack.CODEC.encodeStart(jsonOps, stack).getOrThrow(JsonParseException::new);
     }
 
     public JsonElement serializeIngredient(Ingredient ingredient) {
@@ -277,21 +287,21 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         // B5: always go through Ingredient.CODEC so the JSON shape matches NF1.21.1
         // (array/object form). Removed the previous serializeTagIngredient special-case
         // that produced JsonPrimitive("#"+key) for single-tag ingredients.
-        return Ingredient.CODEC.encodeStart(registries.createSerializationContext(JsonOps.INSTANCE),
+        return Ingredient.CODEC.encodeStart(jsonOps,
                 ingredient).getOrThrow(JsonParseException::new);
     }
 
 //? if neoforge {
     public JsonElement serializeFluidStack(FluidStack stack) {
-        return FluidStack.CODEC.encodeStart(registries.createSerializationContext(JsonOps.INSTANCE), stack).getOrThrow(JsonParseException::new);
+        return FluidStack.CODEC.encodeStart(jsonOps, stack).getOrThrow(JsonParseException::new);
     }
 
     public JsonElement serializeFluidIngredient(FluidIngredient ingredient) {
-        return FluidIngredient.CODEC.encodeStart(registries.createSerializationContext(JsonOps.INSTANCE), ingredient).getOrThrow(JsonParseException::new);
+        return FluidIngredient.CODEC.encodeStart(jsonOps, ingredient).getOrThrow(JsonParseException::new);
     }
 
     public JsonElement serializeSizedFluidIngredient(SizedFluidIngredient ingredient) {
-        return SizedFluidIngredient.CODEC.encodeStart(registries.createSerializationContext(JsonOps.INSTANCE), ingredient).getOrThrow(JsonParseException::new);
+        return SizedFluidIngredient.CODEC.encodeStart(jsonOps, ingredient).getOrThrow(JsonParseException::new);
     }
 //?}
 
@@ -312,18 +322,24 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     public void replaceInput(RecipeFilter filter, Ingredient match, Ingredient replacement) {
         if (match == null || replacement == null) return;
         JsonElement replacementJson = serializeIngredient(replacement);
+        Set<Item> matchItems = collectItems(match);
         int replaced = 0;
         for (var entry : jsons.entrySet()) {
             if (!entry.getValue().isJsonObject()) continue;
             JsonObject jsonObj = entry.getValue().getAsJsonObject();
             if (filter != null && !passFilter(entry.getKey(), jsonObj, filter)) continue;
             Set<String> inputKeys = inputKeysFor(jsonObj);
-            if (replaceInputInJson(jsonObj, match, replacementJson, false, inputKeys)) replaced++;
+            if (replaceInputInJson(jsonObj, match, matchItems, replacementJson, false, inputKeys)) replaced++;
         }
         NekoJS.LOGGER.debug("Successfully intercepted JSON tree and replaced input ingredients in {} recipes", replaced);
     }
 
-    private boolean replaceInputInJson(JsonElement element, Ingredient match, JsonElement replacementJson, boolean inputContext, Set<String> inputKeys) {
+    @SuppressWarnings("deprecation")
+    private static Set<Item> collectItems(Ingredient ingredient) {
+        return ingredient.items().map(Holder::value).collect(Collectors.toSet());
+    }
+
+    private boolean replaceInputInJson(JsonElement element, Ingredient match, Set<Item> matchItems, JsonElement replacementJson, boolean inputContext, Set<String> inputKeys) {
         if (element == null || element.isJsonNull()) return false;
         if (element.isJsonArray()) {
             boolean modified = false;
@@ -335,7 +351,7 @@ public class RecipeEventJS implements RecipeLifecycleContext {
                 if (inputContext && testSingleIngredient(child, match)) {
                     array.set(i, replacementJson.deepCopy());
                     modified = true;
-                } else if (replaceInputInJson(child, match, replacementJson, inputContext, inputKeys)) {
+                } else if (replaceInputInJson(child, match, matchItems, replacementJson, inputContext, inputKeys)) {
                     modified = true;
                 }
             }
@@ -345,13 +361,13 @@ public class RecipeEventJS implements RecipeLifecycleContext {
 
         boolean modified = false;
         JsonObject object = element.getAsJsonObject();
-        for (String key : new ArrayList<>(object.keySet())) {
+        for (String key : object.keySet()) {
             JsonElement child = object.get(key);
             boolean childInputContext = inputContext || inputKeys.contains(key);
-            if (childInputContext && testIngredientNode(child, match)) {
+            if (childInputContext && testIngredientNode(child, matchItems)) {
                 object.add(key, replacementJson.deepCopy());
                 modified = true;
-            } else if (replaceInputInJson(child, match, replacementJson, childInputContext, inputKeys)) {
+            } else if (replaceInputInJson(child, match, matchItems, replacementJson, childInputContext, inputKeys)) {
                 modified = true;
             }
         }
@@ -363,7 +379,7 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     @SuppressWarnings("deprecation")
     private boolean testSingleIngredient(JsonElement node, Ingredient match) {
         try {
-            Ingredient nodeIng = Ingredient.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), node).getOrThrow();
+            Ingredient nodeIng = Ingredient.CODEC.parse(jsonOps, node).getOrThrow();
             // For single-element matching: the node must contain the match, not be exactly equal
             return !nodeIng.isEmpty() && nodeIng.items().anyMatch(h -> match.test(new ItemStack(h)));
         } catch (Exception e) {
@@ -373,14 +389,13 @@ public class RecipeEventJS implements RecipeLifecycleContext {
 
     // items() has no equivalent non-deprecated API (getValues().stream() does not expand custom ingredients), so it is kept on purpose
     @SuppressWarnings("deprecation")
-    private boolean testIngredientNode(JsonElement node, Ingredient match) {
+    private boolean testIngredientNode(JsonElement node, Set<Item> matchItems) {
+        if (matchItems.isEmpty()) return false;
         try {
-            Ingredient nodeIng = Ingredient.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), node).getOrThrow();
-            List<String> nodeItems = nodeIng.items().map(h -> BuiltInRegistries.ITEM.getKey(h.value()).toString()).toList();
-            List<String> matchItems = match.items().map(h -> BuiltInRegistries.ITEM.getKey(h.value()).toString()).toList();
+            Ingredient nodeIng = Ingredient.CODEC.parse(jsonOps, node).getOrThrow();
             // Partial match: a non-empty intersection suffices — the size-equality guard
             // was the common "tag ingredient fails because it has more items than match" trap.
-            return !nodeItems.isEmpty() && !matchItems.isEmpty() && nodeItems.stream().anyMatch(matchItems::contains);
+            return !nodeIng.isEmpty() && nodeIng.items().anyMatch(h -> matchItems.contains(h.value()));
         } catch (Exception e) {
             return false;
         }
@@ -420,7 +435,7 @@ public class RecipeEventJS implements RecipeLifecycleContext {
 
         boolean modified = false;
         JsonObject object = element.getAsJsonObject();
-        for (String key : new ArrayList<>(object.keySet())) {
+        for (String key : object.keySet()) {
             JsonElement child = object.get(key);
             boolean childOutputContext = outputContext || outputKeys.contains(key);
             if (childOutputContext && testOutputNode(child, match)) {
@@ -454,7 +469,7 @@ public class RecipeEventJS implements RecipeLifecycleContext {
 
     private boolean testOutputNode(JsonElement node, Ingredient match) {
         try {
-            ItemStack outputStack = ItemStack.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), node).getOrThrow();
+            ItemStack outputStack = ItemStack.CODEC.parse(jsonOps, node).getOrThrow();
             return !outputStack.isEmpty() && match.test(outputStack);
         } catch (Exception e) {
             if (node.isJsonPrimitive() && node.getAsJsonPrimitive().isString()) {
@@ -475,34 +490,29 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     /// (classic ingredient slots) plus any schema field tagged `role=INPUT` (both field name and
     /// leaf JSON path key) for this recipe type.
     Set<String> inputKeysFor(JsonObject json) {
-        Set<String> keys = new HashSet<>();
-        keys.add("ingredient");
-        keys.add("ingredients");
-        keys.add("input");
-        keys.add("inputs");
-        keys.add("key");
         RecipeTypeDefinition def = definitionOf(json);
-        if (def != null) {
-            for (RecipeFieldDefinition field : def.fields().values()) {
-                if (field.role() == RecipeFieldRole.INPUT) addFieldKey(keys, field);
+        if (def == null) return DEFAULT_INPUT_KEYS;
+        Set<String> keys = null;
+        for (RecipeFieldDefinition field : def.fields().values()) {
+            if (field.role() == RecipeFieldRole.INPUT) {
+                if (keys == null) keys = new HashSet<>(DEFAULT_INPUT_KEYS);
+                addFieldKey(keys, field);
             }
         }
-        return keys;
+        return keys == null ? DEFAULT_INPUT_KEYS : keys;
     }
 
     Set<String> outputKeysFor(JsonObject json) {
-        Set<String> keys = new HashSet<>();
-        keys.add("result");
-        keys.add("results");
-        keys.add("output");
-        keys.add("outputs");
         RecipeTypeDefinition def = definitionOf(json);
-        if (def != null) {
-            for (RecipeFieldDefinition field : def.fields().values()) {
-                if (field.role() == RecipeFieldRole.OUTPUT) addFieldKey(keys, field);
+        if (def == null) return DEFAULT_OUTPUT_KEYS;
+        Set<String> keys = null;
+        for (RecipeFieldDefinition field : def.fields().values()) {
+            if (field.role() == RecipeFieldRole.OUTPUT) {
+                if (keys == null) keys = new HashSet<>(DEFAULT_OUTPUT_KEYS);
+                addFieldKey(keys, field);
             }
         }
-        return keys;
+        return keys == null ? DEFAULT_OUTPUT_KEYS : keys;
     }
 
     private static void addFieldKey(Set<String> keys, RecipeFieldDefinition field) {
@@ -514,6 +524,19 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         }
     }
 
+    private static Map<String, RecipeTypeDefinition> indexByType(RecipeTypeDefinitionRegistry registry) {
+        Map<String, RecipeTypeDefinition> index = new HashMap<>();
+        for (String namespace : registry.namespaces()) {
+            for (String name : registry.types(namespace)) {
+                RecipeTypeDefinition def = registry.get(namespace, name);
+                if (def != null && def.type() != null) {
+                    index.putIfAbsent(def.type(), def);
+                }
+            }
+        }
+        return index;
+    }
+
     private RecipeTypeDefinition definitionOf(JsonObject json) {
         if (json == null || !json.has("type") || !json.get("type").isJsonPrimitive()) return null;
         String type = json.get("type").getAsString();
@@ -522,15 +545,7 @@ public class RecipeEventJS implements RecipeLifecycleContext {
             RecipeTypeDefinition direct = recipeTypeDefinitions.get(type.substring(0, colon), type.substring(colon + 1));
             if (direct != null) return direct;
         }
-        for (String namespace : recipeTypeDefinitions.namespaces()) {
-            for (String name : recipeTypeDefinitions.types(namespace)) {
-                RecipeTypeDefinition candidate = recipeTypeDefinitions.get(namespace, name);
-                if (candidate != null && type.equals(candidate.type())) {
-                    return candidate;
-                }
-            }
-        }
-        return null;
+        return recipeTypeByType.get(type);
     }
 
     public void remove(RecipeFilter filter) {
@@ -639,7 +654,15 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     }
 
     public int count(RecipeFilter filter) {
-        return find(filter).size();
+        if (filter == null) return 0;
+        int matched = 0;
+        for (Map.Entry<Identifier, JsonElement> entry : jsons.entrySet()) {
+            if (!entry.getValue().isJsonObject()) continue;
+            if (passFilter(entry.getKey(), entry.getValue().getAsJsonObject(), filter)) {
+                matched++;
+            }
+        }
+        return matched;
     }
 
     public boolean exists(String id) {
@@ -648,7 +671,14 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     }
 
     public boolean exists(RecipeFilter filter) {
-        return !find(filter).isEmpty();
+        if (filter == null) return false;
+        for (Map.Entry<Identifier, JsonElement> entry : jsons.entrySet()) {
+            if (!entry.getValue().isJsonObject()) continue;
+            if (passFilter(entry.getKey(), entry.getValue().getAsJsonObject(), filter)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public List<RecipeEntryJS> find(RecipeFilter filter) {
@@ -681,12 +711,16 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     }
 
     private boolean passFilter(Identifier id, JsonObject jsonObj, RecipeFilter filter) {
+        Boolean fast = filter.testRaw(id, jsonObj);
+        if (fast != null) {
+            return fast;
+        }
         Recipe<?> recipe;
         try {
 //? if >=26.3 {
-/*            recipe = Recipe.DIRECT_CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), jsonObj).getOrThrow();
+/*            recipe = Recipe.DIRECT_CODEC.parse(jsonOps, jsonObj).getOrThrow();
 *///?} else {
-            recipe = Recipe.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), jsonObj).getOrThrow();
+            recipe = Recipe.CODEC.parse(jsonOps, jsonObj).getOrThrow();
 //?}
         } catch (Exception invalidRecipe) {
             return false;
@@ -699,9 +733,9 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     public void validateRecipe(Identifier id, JsonObject json) {
         try {
 //? if >=26.3 {
-/*            Recipe.DIRECT_CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), json).getOrThrow(JsonParseException::new);
+/*            Recipe.DIRECT_CODEC.parse(jsonOps, json).getOrThrow(JsonParseException::new);
 *///?} else {
-            Recipe.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), json).getOrThrow(JsonParseException::new);
+            Recipe.CODEC.parse(jsonOps, json).getOrThrow(JsonParseException::new);
 //?}
         } catch (Exception e) {
             throw new IllegalArgumentException(formatRecipeError("Invalid recipe", id, json, e), e);
@@ -878,14 +912,8 @@ public class RecipeEventJS implements RecipeLifecycleContext {
             boolean matches = ingredient.values.unwrap().map(
                     key -> key.equals(tagKey),
                     list -> {
-                        var targetTagSet = itemRegistry.get(tagKey);
-                        if (targetTagSet.isPresent()) {
-                            for (var h : list) {
-                                Identifier hId = BuiltInRegistries.ITEM.getKey(h.value());
-                                for (var tagH : targetTagSet.get()) {
-                                    if (BuiltInRegistries.ITEM.getKey(tagH.value()).equals(hId)) return true;
-                                }
-                            }
+                        for (var h : list) {
+                            if (h.is(tagKey)) return true;
                         }
                         return false;
                     }

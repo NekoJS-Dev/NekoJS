@@ -1,16 +1,9 @@
 package com.tkisor.nekojs.core.compiler;
 
 import com.tkisor.nekojs.api.JavaMemberIndex;
-import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.event.EventSchemaRegistry;
 import com.tkisor.nekojs.api.event.ManagedCallbackSchemaRegistry;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
-import com.tkisor.nekojs.api.event.ScriptErrorReporter;
-import com.tkisor.nekojs.api.surface.ApiTypeRef;
-import com.tkisor.nekojs.core.fs.ScriptPathProvider;
-import com.tkisor.nekojs.core.module.esm.NekoEsmDiagnostic;
-import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
-import com.tkisor.nekojs.core.module.esm.NekoEsmSpan;
 import com.tkisor.nekojs.core.reflect.FunctionalInterfaceResolver;
 
 import java.lang.reflect.Method;
@@ -23,7 +16,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.StringJoiner;
 import com.tkisor.nekojs.NekoJS;
 import graal.graalvm.polyglot.proxy.ProxyObject;
 
@@ -70,30 +62,7 @@ public final class EventCallbackSourceValidator {
                         checkCallbackArgs(call, ident.name(), schema, file, source, reported, view);
             }
         }
-        // DEFECT-D9: recurse into ALL block-bearing and expression-bearing children.
-        // Previously only Block.stmts, ArrowFunc.body, and CallExpr.args were visited,
-        // which missed callbacks nested inside function declarations, nested member
-        // accesses, computed keys, variable initializers, and call callees. ValNode's
-        // sealed hierarchy only exposes these node types (no if/for/while/try—the
-        // simplified ValParser does not model them), so we exhaustively visit every
-        // child the hierarchy actually defines.
-        if (node instanceof ValNode.Block b) {
-            for (ValNode s : b.stmts()) scanNode(s, schema, file, source, reported, view);
-        } else if (node instanceof ValNode.ArrowFunc af) {
-            for (ValNode s : af.body()) scanNode(s, schema, file, source, reported, view);
-        } else if (node instanceof ValNode.FuncDecl fd) {
-            for (ValNode s : fd.body()) scanNode(s, schema, file, source, reported, view);
-        } else if (node instanceof ValNode.CallExpr call) {
-            scanNode(call.callee(), schema, file, source, reported, view);
-            for (ValNode a : call.args()) scanNode(a, schema, file, source, reported, view);
-        } else if (node instanceof ValNode.MemberAccess access) {
-            scanNode(access.object(), schema, file, source, reported, view);
-        } else if (node instanceof ValNode.ComputedMemberAccess computed) {
-            scanNode(computed.object(), schema, file, source, reported, view);
-            scanNode(computed.key(), schema, file, source, reported, view);
-        } else if (node instanceof ValNode.VarDecl decl) {
-            scanNode(decl.init(), schema, file, source, reported, view);
-        }
+        node.forEachChild(child -> scanNode(child, schema, file, source, reported, view));
     }
 
     /**
@@ -140,7 +109,7 @@ public final class EventCallbackSourceValidator {
                 callbackParamTypes = callbackParamTypes(schema, group, member, call.args().size(), argIndex, params);
                 if (callbackParamTypes.isEmpty()) continue;
                 Set<Class<?>> first = callbackParamTypes.values().iterator().next();
-                displayName = classNames(first);
+                displayName = SourceValidationReporter.classNames(first);
             }
 
             Env env = new Env();
@@ -182,12 +151,6 @@ public final class EventCallbackSourceValidator {
         return out;
     }
 
-    private static String classNames(Set<Class<?>> classes) {
-        StringJoiner joiner = new StringJoiner("/");
-        for (Class<?> cls : classes) joiner.add(cls.getSimpleName());
-        return joiner.toString();
-    }
-
     // ==================== Lexical environment: const aliases and constant strings ====================
 
     /** Block-scoped lexical binding: only const bindings whose initializer can be evaluated directly
@@ -211,19 +174,15 @@ public final class EventCallbackSourceValidator {
     }
 
     private static void collectDecls(ValNode node, String param, Env env) {
+        if (node == null) return;
         if (node instanceof ValNode.VarDecl decl) {
             if (decl.kind() == ValNode.DeclarationKind.CONST) {
                 env.put(decl.name(), constBindingOf(decl.init()));
             } else {
                 env.put(decl.name(), new Binding.Unknown());
             }
-        } else if (node instanceof ValNode.Block b) {
-            for (ValNode s : b.stmts()) collectDecls(s, param, env);
-        } else if (node instanceof ValNode.CallExpr call) {
-            for (ValNode a : call.args()) collectDecls(a, param, env);
-        } else if (node instanceof ValNode.ArrowFunc af) {
-            for (ValNode s : af.body()) collectDecls(s, param, env);
         }
+        node.forEachChild(child -> collectDecls(child, param, env));
     }
 
     private static Binding constBindingOf(ValNode init) {
@@ -255,12 +214,15 @@ public final class EventCallbackSourceValidator {
 
     /** Result of resolving an expression: a set of known Java types (empty means no concrete type,
      *  and nothing is reported), a set of API member names, or unknown. */
-    private sealed interface ResolvedValue permits ResolvedValue.JavaTypes, ResolvedValue.ApiMembers, ResolvedValue.WideApiMembers, ResolvedValue.Unknown {
+    private sealed interface ResolvedValue permits ResolvedValue.JavaTypes, ResolvedValue.NamedMembers, ResolvedValue.Unknown {
+        sealed interface NamedMembers extends ResolvedValue permits ApiMembers, WideApiMembers {
+            Set<String> memberNames();
+        }
         record JavaTypes(Set<Class<?>> classes) implements ResolvedValue {}
-        record ApiMembers(Set<String> memberNames) implements ResolvedValue {}
+        record ApiMembers(Set<String> memberNames) implements NamedMembers {}
         /** Union of root members (contract fields plus reflected members). Checked by member name only;
          *  types are not resolved further. */
-        record WideApiMembers(Set<String> memberNames) implements ResolvedValue {}
+        record WideApiMembers(Set<String> memberNames) implements NamedMembers {}
         record Unknown() implements ResolvedValue {}
     }
 
@@ -297,26 +259,7 @@ public final class EventCallbackSourceValidator {
     private static void resolveStatement(ValNode node, String param, Env env, TypeContext context) {
         if (node == null) return;
         resolveExpr(node, param, env, context);
-        // DEFECT-D9: recurse into every child-bearing node so callbacks nested inside
-        // function declarations, member accesses, computed keys, variable initializers,
-        // and call callees are also validated — not just Block/CallExpr/ArrowFunc.
-        if (node instanceof ValNode.Block b) {
-            for (ValNode s : b.stmts()) resolveStatement(s, param, env, context);
-        } else if (node instanceof ValNode.CallExpr call) {
-            resolveStatement(call.callee(), param, env, context);
-            for (ValNode a : call.args()) resolveStatement(a, param, env, context);
-        } else if (node instanceof ValNode.ArrowFunc af) {
-            for (ValNode s : af.body()) resolveStatement(s, param, env, context);
-        } else if (node instanceof ValNode.FuncDecl fd) {
-            for (ValNode s : fd.body()) resolveStatement(s, param, env, context);
-        } else if (node instanceof ValNode.MemberAccess access) {
-            resolveStatement(access.object(), param, env, context);
-        } else if (node instanceof ValNode.ComputedMemberAccess computed) {
-            resolveStatement(computed.object(), param, env, context);
-            resolveStatement(computed.key(), param, env, context);
-        } else if (node instanceof ValNode.VarDecl decl) {
-            resolveStatement(decl.init(), param, env, context);
-        }
+        node.forEachChild(child -> resolveStatement(child, param, env, context));
     }
 
     /** Resolves an expression and returns its type flow, reporting any unknown member access found
@@ -445,15 +388,10 @@ public final class EventCallbackSourceValidator {
             if (classes.isEmpty()) {
                 return new ResolvedValue.Unknown();
             }
-            Set<String> known = new LinkedHashSet<>();
             List<Class<?>> nextClasses = new ArrayList<>();
             boolean anyKnown = false;
             for (Class<?> c : classes) {
                 JavaMemberIndex.ExposedMembers exposed = JavaMemberIndex.exposedMembersOf(c);
-                Set<String> members = new LinkedHashSet<>(exposed.methods().keySet());
-                members.addAll(exposed.propertyGetters().keySet());
-                members.addAll(exposed.fields().keySet());
-                known.addAll(members);
                 if (exposed.hasMember(member)) {
                     anyKnown = true;
                     for (Type type : exposed.propertyTypes(member)) {
@@ -462,44 +400,25 @@ public final class EventCallbackSourceValidator {
                 }
             }
             if (!anyKnown) {
-                if (!context.reported.contains(member)) {
-                    context.reported.add(member);
-                    String suggest = JavaMemberIndex.suggestMember(known, member);
-                    report(context, offset, context.group + " callback: '" + member
-                            + "' not in " + context.displayName
-                            + (suggest != null ? ". Did you mean '" + suggest + "'?" : ""));
+                if (context.reported.add(member)) {
+                    Set<String> known = new LinkedHashSet<>();
+                    for (Class<?> c : classes) {
+                        JavaMemberIndex.ExposedMembers exposed = JavaMemberIndex.exposedMembersOf(c);
+                        known.addAll(exposed.methods().keySet());
+                        known.addAll(exposed.propertyGetters().keySet());
+                        known.addAll(exposed.fields().keySet());
+                    }
+                    reportUnknownMember(context, offset, member, known, true);
                 }
                 return new ResolvedValue.Unknown();
             }
             return new ResolvedValue.JavaTypes(new LinkedHashSet<>(nextClasses));
         }
-        if (obj instanceof ResolvedValue.ApiMembers apiMembers) {
-            if (!apiMembers.memberNames().contains(member)) {
-                if (!context.reported.contains(member)) {
-                    context.reported.add(member);
-                    String suggest = JavaMemberIndex.suggestMember(apiMembers.memberNames(), member);
-                    report(context, offset, context.group + " callback: '" + member
-                            + "' not in " + context.displayName
-                            + (suggest != null ? ". Did you mean '" + suggest + "'?" : ""));
-                }
-                return new ResolvedValue.Unknown();
+        if (obj instanceof ResolvedValue.NamedMembers named) {
+            if (!named.memberNames().contains(member) && context.reported.add(member)) {
+                reportUnknownMember(context, offset, member, named.memberNames(), true);
             }
-            // An API symbol type carries no deeper type information, so chained access is not resolved
-            return new ResolvedValue.Unknown();
-        }
-        if (obj instanceof ResolvedValue.WideApiMembers wide) {
-            if (!wide.memberNames().contains(member)) {
-                if (!context.reported.contains(member)) {
-                    context.reported.add(member);
-                    String suggest = JavaMemberIndex.suggestMember(wide.memberNames(), member);
-                    report(context, offset, context.group + " callback: '" + member
-                            + "' not in " + context.displayName
-                            + (suggest != null ? ". Did you mean '" + suggest + "'?" : ""));
-                }
-                return new ResolvedValue.Unknown();
-            }
-            // Contract field types live in fieldTypes; the root union path has that detail, so it returns
-            // unknown
+            // API symbol / wide root members carry no deeper type information, so chained access is not resolved.
             return new ResolvedValue.Unknown();
         }
         return new ResolvedValue.Unknown();
@@ -511,12 +430,10 @@ public final class EventCallbackSourceValidator {
             if (classes.isEmpty()) {
                 return new ResolvedValue.Unknown();
             }
-            Set<String> known = new LinkedHashSet<>();
             List<Class<?>> nextClasses = new ArrayList<>();
             boolean anyKnown = false;
             for (Class<?> c : classes) {
                 JavaMemberIndex.ExposedMembers exposed = JavaMemberIndex.exposedMembersOf(c);
-                known.addAll(exposed.methods().keySet());
                 List<Type> returns = exposed.callReturnTypes(member, argCount);
                 if (!returns.isEmpty()) {
                     anyKnown = true;
@@ -526,55 +443,35 @@ public final class EventCallbackSourceValidator {
                 }
             }
             if (!anyKnown) {
-                if (!context.reported.contains(member)) {
-                    context.reported.add(member);
-                    String suggest = JavaMemberIndex.suggestMember(known, member);
-                    report(context, offset, context.group + " callback: '" + member
-                            + "' not in " + context.displayName
-                            + (suggest != null ? ". Did you mean '" + suggest + "'?" : ""));
+                if (context.reported.add(member)) {
+                    Set<String> known = new LinkedHashSet<>();
+                    for (Class<?> c : classes) {
+                        known.addAll(JavaMemberIndex.exposedMembersOf(c).methods().keySet());
+                    }
+                    reportUnknownMember(context, offset, member, known, true);
                 }
                 return new ResolvedValue.Unknown();
             }
             return new ResolvedValue.JavaTypes(new LinkedHashSet<>(nextClasses));
         }
-        if (obj instanceof ResolvedValue.ApiMembers apiMembers) {
-            if (!apiMembers.memberNames().contains(member)) {
-                if (!context.reported.contains(member)) {
-                    context.reported.add(member);
-                    report(context, offset, context.group + " callback: '" + member
-                            + "' not in " + context.displayName);
-                }
-                return new ResolvedValue.Unknown();
-            }
-            return new ResolvedValue.Unknown();
-        }
-        if (obj instanceof ResolvedValue.WideApiMembers wide) {
-            if (!wide.memberNames().contains(member)) {
-                if (!context.reported.contains(member)) {
-                    context.reported.add(member);
-                    report(context, offset, context.group + " callback: '" + member
-                            + "' not in " + context.displayName);
-                }
-                return new ResolvedValue.Unknown();
+        if (obj instanceof ResolvedValue.NamedMembers named) {
+            if (!named.memberNames().contains(member) && context.reported.add(member)) {
+                reportUnknownMember(context, offset, member, named.memberNames(), false);
             }
             return new ResolvedValue.Unknown();
         }
         return new ResolvedValue.Unknown();
     }
 
-    private static void report(TypeContext context, int offset, String msg) {
-        try {
-            int[] lc = NekoSourceLexerBase.lineColumn(context.source, offset);
-            ScriptType type = context.file == null ? null : ScriptPathProvider.typeOf(context.file.normalize());
-            NekoEsmLinkException error = new NekoEsmLinkException(new NekoEsmDiagnostic(
-                    context.file, new NekoEsmSpan(offset, offset), lc[0], lc[1], msg));
-            if (context.schemaView == null) {
-                ScriptErrorReporter.recordCallbackError(type, "event-cb-preflight", error);
-            } else {
-                context.schemaView.report(type, "event-cb-preflight", error);
-            }
-        } catch (Exception ignored) {
-            NekoJS.LOGGER.warn("Event callback preflight report failed", ignored);
-        }
+    private static void reportUnknownMember(TypeContext context, int offset, String member,
+                                            Set<String> knownMembers, boolean includeSuggestion) {
+        String suffix = includeSuggestion
+                ? SourceValidationReporter.suggestion(knownMembers, member, ". ")
+                : "";
+        SourceValidationReporter.report(
+                context.file, context.source, offset, 0,
+                context.group + " callback: '" + member + "' not in " + context.displayName + suffix,
+                "event-cb-preflight", context.schemaView,
+                "Event callback preflight report failed");
     }
 }

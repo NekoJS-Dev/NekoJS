@@ -8,6 +8,15 @@ public final class TypeScriptTypeExpressions {
         return (isPrimary(element) || isGrouped(element) ? element : "(" + element + ")") + "[]";
     }
 
+    /** TypeScript identifier for a class; nested classes use the {@code Parent$Child} form. */
+    public static String tsClassName(Class<?> cls) {
+        if (cls == null) return "Unknown";
+        if (cls.getEnclosingClass() != null && !cls.isAnonymousClass()) {
+            return tsClassName(cls.getEnclosingClass()) + "$" + cls.getSimpleName();
+        }
+        return cls.getSimpleName();
+    }
+
     private static boolean isPrimary(String type) {
         if (type.isEmpty() || type.indexOf('`') >= 0) return false;
         int index = 0;

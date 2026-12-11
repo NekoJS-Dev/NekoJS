@@ -7,12 +7,9 @@ import net.minecraft.world.entity.EntityType;
  *
  * <p>26.1 and 26.2 differ by pure compile-time renames (such as {@code EntityType.LIGHTNING_BOLT} →
  * {@code EntityTypes.LIGHTNING_BOLT}), so shared code that references either side directly fails to
- * compile on the other. Such references go through this facade instead. The implementations live in
- * the per-version modules ({@code Nf261VersionCompat} / {@code Nf262VersionCompat} on the NeoForge
- * side, {@code Fabric261VersionCompat} / {@code Fabric262VersionCompat} on the Fabric side,
- * deliberately with different class names because the 26.1↔26.2 drift comparison forbids the same
- * name with a different body) and are resolved by ServiceLoader through {@code META-INF/services}
- * on first use.
+ * compile on the other. Such references go through this facade instead. The shared 26.x
+ * implementation ({@code Mc26VersionCompat}) is compiled for both NeoForge and Fabric and resolved
+ * by ServiceLoader through {@code META-INF/services} on first use.
  *
  * <p>This class may only reference types that exist on both sides and are
  * <strong>loadable on the server</strong> ({@code api.inject.LevelExtension} injects Level and is

@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.wrapper.registry.gen;
 //~ mc_legacy_api
 
-import com.tkisor.nekojs.core.bridge.ScriptNumberCoercion;
+import com.tkisor.nekojs.wrapper.ScriptValueCoercion;
 import graal.graalvm.polyglot.Value;
 import graal.graalvm.polyglot.proxy.ProxyExecutable;
 import graal.graalvm.polyglot.proxy.ProxyObject;
@@ -141,7 +141,7 @@ public final class BuilderSurface implements ProxyObject {
         } catch (IllegalAccessException e) {
             throw new IllegalStateException("cannot write '" + member.name() + "' of " + builderTypeName(), e);
         } catch (InvocationTargetException e) {
-            throw asInvocationError(member.name(), e);
+            throw ScriptValueCoercion.asInvocationError(member.name(), e);
         }
     }
 
@@ -184,7 +184,7 @@ public final class BuilderSurface implements ProxyObject {
             } catch (IllegalAccessException e) {
                 throw new IllegalStateException("cannot invoke '" + member.name() + "' of " + builderTypeName(), e);
             } catch (InvocationTargetException e) {
-                throw asInvocationError(member.name(), e);
+                throw ScriptValueCoercion.asInvocationError(member.name(), e);
             }
         }
 
@@ -243,74 +243,8 @@ public final class BuilderSurface implements ProxyObject {
 
     // ---- Value conversion ----
 
-    /**
-     * Converts a JS value to a setter or method argument. Errors name the member and the expected type.
-     * Numeric members normalize through {@link ScriptNumberCoercion}: script numbers are doubles, and
-     * the lossy checks in {@code asInt/asLong/asFloat} would reject valid values like
-     * {@code hardness = 0.9} with a raw engine exception.
-     */
     private static Object coerce(Value value, Class<?> target, String what) {
-        if (Consumer.class.isAssignableFrom(target) && value.canExecute()) {
-            return consumerOf(value);
-        }
-        if (value.isNull()) {
-            if (target.isPrimitive()) {
-                throw new IllegalArgumentException(what + ": null is not a valid " + target.getSimpleName());
-            }
-            return null;
-        }
-        if (target == int.class || target == Integer.class) {
-            return ScriptNumberCoercion.toInt(value, what);
-        }
-        if (target == long.class || target == Long.class) {
-            return ScriptNumberCoercion.toLong(value, what);
-        }
-        if (target == float.class || target == Float.class) {
-            return ScriptNumberCoercion.toFloat(value, what);
-        }
-        if (target == double.class || target == Double.class) {
-            requireNumber(value, what);
-            return value.asDouble();
-        }
-        if (target == boolean.class || target == Boolean.class) {
-            if (!value.isBoolean()) {
-                throw new IllegalArgumentException(what + " expects a boolean");
-            }
-            return value.asBoolean();
-        }
-        if (target == String.class || target == CharSequence.class) {
-            if (!value.isString()) {
-                throw new IllegalArgumentException(what + " expects a string");
-            }
-            return value.asString();
-        }
-        if (target == Object.class) {
-            return value.isString() ? value.asString() : value.as(Object.class);
-        }
-        if (target.isInstance(unwrapHost(value))) {
-            return unwrapHost(value);
-        }
-        Object host = value.isHostObject() ? value.asHostObject() : null;
-        if (host != null && target.isInstance(host)) {
-            return host;
-        }
-        try {
-            return value.as(target);
-        } catch (Exception e) {
-            throw new IllegalArgumentException(
-                    what + " expects " + target.getSimpleName() + " but the value cannot be converted", e);
-        }
-    }
-
-    private static Object unwrapHost(Value value) {
-        if (value.isProxyObject()) return unwrap(value.asProxyObject());
-        return value.isHostObject() ? value.asHostObject() : null;
-    }
-
-    private static void requireNumber(Value value, String what) {
-        if (!value.isNumber()) {
-            throw new IllegalArgumentException(what + " expects a number");
-        }
+        return ScriptValueCoercion.coerce(value, target, what, BuilderSurface::consumerOf, BuilderSurface::unwrap);
     }
 
     /** Wraps a JS function as a Java {@link Consumer}. A callback argument that is a wrapped builder is
@@ -329,11 +263,5 @@ public final class BuilderSurface implements ProxyObject {
             return BuilderSurface.of(result);
         }
         return result;
-    }
-
-    private static RuntimeException asInvocationError(String member, InvocationTargetException e) {
-        Throwable cause = e.getCause();
-        return cause instanceof RuntimeException runtime ? runtime
-                : new IllegalArgumentException("member '" + member + "' failed: " + cause, cause);
     }
 }

@@ -1,26 +1,27 @@
-// 26.x implementation; no version guard should appear in this file again. The 1.21.1 implementation
-// is the file of the same name under versions/1.21.1/src; keep it in sync when changing behavior
-// here.
 package com.tkisor.nekojs.api.inject;
 
 import com.tkisor.nekojs.api.annotation.RemapByPrefix;
 import com.tkisor.nekojs.api.data.AttachedData;
 import com.tkisor.nekojs.api.spec.inject.LevelSpec;
-import com.tkisor.nekojs.platform.compat.McVersionCompat;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import java.util.List;
+//? if >=26 {
+import com.tkisor.nekojs.platform.compat.McVersionCompat;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.clock.WorldClocks;
+import net.minecraft.world.entity.EntitySpawnReason;
+//?} else {
+/*import net.minecraft.world.entity.MobSpawnType;
+*///?}
 
 /**
  * @author ZZZank
@@ -38,12 +39,21 @@ public interface LevelExtension extends LevelSpec {
 
     default Entity neko$spawnEntity(EntityType<?> type, double x, double y, double z) {
         if (self() instanceof ServerLevel serverLevel) {
+            //? if >=26 {
             var entity = type.create(serverLevel, EntitySpawnReason.EVENT);
             if (entity == null) {
                 return null;
             }
 
             entity.setPos(x, y, z);
+            //?} else {
+            /*var entity = type.create(serverLevel, null, BlockPos.containing(x, y, z), MobSpawnType.EVENT, true, false);
+            if (entity == null) {
+                return null;
+            }
+
+            entity.moveTo(x, y, z, entity.getYRot(), entity.getXRot());
+            *///?}
             serverLevel.addFreshEntity(entity);
             return entity;
         }
@@ -51,11 +61,19 @@ public interface LevelExtension extends LevelSpec {
     }
 
     default Entity neko$spawnLightning(double x, double y, double z) {
+        //? if >=26 {
         return neko$spawnEntity(McVersionCompat.get().lightningBoltType(), x, y, z);
+        //?} else {
+        /*return neko$spawnEntity(EntityType.LIGHTNING_BOLT, x, y, z);
+        *///?}
     }
 
     default String neko$getId() {
+        //? if >=26 {
         return self().dimension().identifier().toString();
+        //?} else {
+        /*return self().dimension().location().toString();
+        *///?}
     }
 
     /**
@@ -91,20 +109,28 @@ public interface LevelExtension extends LevelSpec {
      * ({@link Level#getOverworldClockTime()}).
      */
     default long neko$getTime() {
+        //? if >=26 {
         return self().getOverworldClockTime();
+        //?} else {
+        /*return self().getDayTime();
+        *///?}
     }
 
     /**
      * Sets the day time. It only works on a {@link ServerLevel} (through {@code setTotalTicks} on
-     * the overworld clock). A call on a client world is a no-op.
+     * the overworld clock in 26.x, or {@code setDayTime} in 1.21.1). A call on a client world is a no-op.
      */
     default void neko$setTime(long time) {
         if (self() instanceof ServerLevel serverLevel) {
+            //? if >=26 {
             var clockManager = serverLevel.getServer().clockManager();
             serverLevel.registryAccess()
                     .lookupOrThrow(Registries.WORLD_CLOCK)
                     .get(WorldClocks.OVERWORLD)
                     .ifPresent(clock -> clockManager.setTotalTicks(clock, time));
+            //?} else {
+            /*serverLevel.setDayTime(time);
+            *///?}
         }
     }
 
@@ -125,7 +151,13 @@ public interface LevelExtension extends LevelSpec {
      * server worlds.
      */
     default void neko$setRaining(boolean raining) {
+        //? if >=26 {
         self().setRainLevel(raining ? 1.0F : 0.0F);
+        //?} else {
+        /*if (self() instanceof ServerLevel serverLevel) {
+            serverLevel.setWeatherParameters(0, raining ? 600 : 0, raining, false);
+        }
+        *///?}
     }
 
     /**
@@ -135,8 +167,12 @@ public interface LevelExtension extends LevelSpec {
      * {@code time % 24000}.
      */
     default boolean neko$isDay() {
+        //? if >=26 {
         long time = self().getOverworldClockTime();
         return (time % 24000L) < 13000L;
+        //?} else {
+        /*return self().isDay();
+        *///?}
     }
 
     /**

@@ -34,26 +34,65 @@ public final class TypeAliasRegistry {
      * {@code registerClassAlias(fqn, "$" + SimpleName + "_")} for every enum FQN at startup, and it
      * does not depend on processing order.
      */
-    private final Map<String, String> enumAliasCache = new ConcurrentHashMap<>();
+    private static final Object BOOTSTRAP_LOADER_KEY = new Object();
+    private final Map<Object, ConcurrentHashMap<String, String>> enumAliasCacheByLoader;
+    /** Run-scoped Class.forName cache keyed by class-loader identity + FQN; cleared on {@link #clear()}. */
+    private final Map<Object, ConcurrentHashMap<String, Optional<Class<?>>>> classCacheByLoader;
 
     public TypeAliasRegistry() {
+        this.enumAliasCacheByLoader = new WeakHashMap<>();
+        this.classCacheByLoader = new WeakHashMap<>();
         registerDefaults();
+    }
+
+    private TypeAliasRegistry(Map<Object, ConcurrentHashMap<String, String>> enumAliasCacheByLoader,
+                              Map<Object, ConcurrentHashMap<String, Optional<Class<?>>>> classCacheByLoader) {
+        this.enumAliasCacheByLoader = enumAliasCacheByLoader;
+        this.classCacheByLoader = classCacheByLoader;
     }
 
     /** Creates an independent rendering view; module-local names never mutate the shared alias registry. */
     public TypeAliasRegistry withReferences(BiFunction<String, String, String> references) {
-        TypeAliasRegistry view = new TypeAliasRegistry();
-        view.classAliases.clear();
+        TypeAliasRegistry view = new TypeAliasRegistry(enumAliasCacheByLoader, classCacheByLoader);
         view.classAliases.putAll(classAliases);
         view.adapterTypeParameters.putAll(adapterTypeParameters);
-        view.collectionAliases.clear();
         view.collectionAliases.putAll(collectionAliases);
         view.functionalAliases.putAll(functionalAliases);
-        view.enumAliasCache.putAll(enumAliasCache);
         view.references = references;
         view.projectScalarValues = projectScalarValues;
         view.typeVariables = typeVariables;
         return view;
+    }
+
+    /** Resolves a class by FQN using the current context class loader and this registry's run-scoped cache. */
+    public Class<?> resolveClass(String className) {
+        return resolveClass(className, Thread.currentThread().getContextClassLoader());
+    }
+
+    /** Resolves a class by FQN using the given loader (null for bootstrap) and this registry's run-scoped cache. */
+    public Class<?> resolveClass(String className, ClassLoader loader) {
+        if (className == null) return null;
+        return classCacheFor(loader).computeIfAbsent(className, name -> {
+            try {
+                return Optional.of(Class.forName(name, false, loader));
+            } catch (ClassNotFoundException | LinkageError ignored) {
+                return Optional.empty();
+            }
+        }).orElse(null);
+    }
+
+    private ConcurrentHashMap<String, Optional<Class<?>>> classCacheFor(ClassLoader loader) {
+        Object key = loader != null ? loader : BOOTSTRAP_LOADER_KEY;
+        synchronized (classCacheByLoader) {
+            return classCacheByLoader.computeIfAbsent(key, ignored -> new ConcurrentHashMap<>());
+        }
+    }
+
+    private ConcurrentHashMap<String, String> enumAliasCacheFor(ClassLoader loader) {
+        Object key = loader != null ? loader : BOOTSTRAP_LOADER_KEY;
+        synchronized (enumAliasCacheByLoader) {
+            return enumAliasCacheByLoader.computeIfAbsent(key, ignored -> new ConcurrentHashMap<>());
+        }
     }
 
     /** Instantiates owner variables for a derived declaration without rewriting shared Java metadata. */
@@ -160,7 +199,12 @@ public final class TypeAliasRegistry {
         adapterTypeParameters.clear();
         collectionAliases.clear();
         functionalAliases.clear();
-        enumAliasCache.clear();
+        synchronized (enumAliasCacheByLoader) {
+            enumAliasCacheByLoader.clear();
+        }
+        synchronized (classCacheByLoader) {
+            classCacheByLoader.clear();
+        }
         registerDefaults();
     }
 
@@ -196,28 +240,17 @@ public final class TypeAliasRegistry {
      */
     private String enumInputAlias(String className) {
         if (className == null) return null;
-        String cached = enumAliasCache.get(className);
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        ConcurrentHashMap<String, String> loaderCache = enumAliasCacheFor(loader);
+        String cached = loaderCache.get(className);
         if (cached != null) return cached.isEmpty() ? null : cached;
         String alias = null;
-        try {
-            Class<?> cls = Class.forName(className, false, Thread.currentThread().getContextClassLoader());
-            if (cls.isEnum()) {
-                alias = "$" + tsClassName(cls) + "_";
-            }
-        } catch (ClassNotFoundException | LinkageError ignored) {
-            // Not loadable, including a NoClassDefFoundError: behave as if no alias were registered, so the
-            // type is not widened and renders as $Foo
+        Class<?> cls = resolveClass(className, loader);
+        if (cls != null && cls.isEnum()) {
+            alias = "$" + TypeScriptTypeExpressions.tsClassName(cls) + "_";
         }
-        enumAliasCache.put(className, alias == null ? "" : alias);
+        loaderCache.put(className, alias == null ? "" : alias);
         return alias;
-    }
-
-    /** TypeScript identifier of a class; a nested class uses the Parent$Child form that the generators produce. */
-    private static String tsClassName(Class<?> cls) {
-        if (cls.getEnclosingClass() != null && !cls.isAnonymousClass()) {
-            return tsClassName(cls.getEnclosingClass()) + "$" + cls.getSimpleName();
-        }
-        return cls.getSimpleName();
     }
 
     /**

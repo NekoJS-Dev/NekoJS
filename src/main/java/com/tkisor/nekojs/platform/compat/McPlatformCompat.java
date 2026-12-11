@@ -19,10 +19,9 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
  *       arguments in 26.x (one handler per direction) and only 3 in 1.21.1 (the handler tells the
  *       direction from the flow), so the whole registration moves down into the implementation.</li>
  * </ul>
- * The implementations live in the per-version modules ({@code Nf1211PlatformCompat} /
- * {@code Nf261PlatformCompat} / {@code Nf262PlatformCompat}, deliberately with different class
- * names because the drift comparison forbids the same name with a different body) and are resolved
- * by ServiceLoader through {@code META-INF/services} on first use.
+ * The implementations live in the shared compat package ({@code Nf1211PlatformCompat} for 1.21.1
+ * and {@code NeoForge26PlatformCompat} for 26.x) and are resolved by ServiceLoader through
+ * {@code META-INF/services} on first use.
  *
  * <p>The signatures only reference types that exist on both sides and load on both sides;
  * client-only symbols go through {@link McClientCompat}.

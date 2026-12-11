@@ -89,7 +89,7 @@ public final class AdapterAliasGenerator {
             List<TypeDecl.TypeParam> typeParameters = declaration == null
                     ? TypeReflector.typeParametersOf(entry.targetType()) : List.copyOf(declaration.typeParams);
             parameters.put(fqn, typeParameters);
-            aliasRegistry.registerAdapterAlias(fqn, "$" + tsClassName(entry.targetType()) + "_",
+            aliasRegistry.registerAdapterAlias(fqn, "$" + TypeScriptTypeExpressions.tsClassName(entry.targetType()) + "_",
                     typeParameters.size());
         }
 
@@ -132,7 +132,7 @@ public final class AdapterAliasGenerator {
 
     private AdapterAlias renderAlias(AdapterCatalogEntry entry, List<TypeDecl.TypeParam> typeParameters) {
         Class<?> target = entry.targetType();
-        String selfSimple = tsClassName(target);
+        String selfSimple = TypeScriptTypeExpressions.tsClassName(target);
         String selfPackage = target.getPackageName();
         Set<String> imports = new LinkedHashSet<>();
         Set<String> references = new LinkedHashSet<>();
@@ -278,7 +278,7 @@ public final class AdapterAliasGenerator {
                 }
                 String hostAlias = nested && context.inputHosts() ? aliasRegistry.getAlias(hostCls.getName()) : null;
                 if (hostAlias != null) yield hostAlias;
-                String host = aliasRegistry.reference(hostCls.getName(), "$" + tsClassName(hostCls));
+                String host = aliasRegistry.reference(hostCls.getName(), "$" + TypeScriptTypeExpressions.tsClassName(hostCls));
                 int arity = TypeReflector.typeParametersOf(hostCls).size();
                 yield arity == 0 ? host : host + "<" + String.join(", ", Collections.nCopies(arity, "any")) + ">";
             }
@@ -434,13 +434,5 @@ public final class AdapterAliasGenerator {
             if (!Character.isJavaIdentifierPart(name.charAt(i))) return "\"" + name + "\"";
         }
         return name;
-    }
-
-    /** TypeScript identifier for a class; a nested class uses the Parent$Child form, as in the other generators. */
-    private static String tsClassName(Class<?> cls) {
-        if (cls.getEnclosingClass() != null && !cls.isAnonymousClass()) {
-            return tsClassName(cls.getEnclosingClass()) + "$" + cls.getSimpleName();
-        }
-        return cls.getSimpleName();
     }
 }

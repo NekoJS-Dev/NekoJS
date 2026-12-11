@@ -128,17 +128,29 @@ public final class AuthoringJson {
     }
 
     static String canonical(JsonElement value) {
+        return GSON.toJson(canonicalElement(value));
+    }
+
+    private static JsonElement canonicalElement(JsonElement value) {
+        if (value == null || value.isJsonNull()) {
+            return JsonNull.INSTANCE;
+        }
         if (value.isJsonObject()) {
+            JsonObject src = value.getAsJsonObject();
             JsonObject sorted = new JsonObject();
-            new TreeSet<>(value.getAsJsonObject().keySet()).forEach(key -> sorted.add(key,
-                    JsonParser.parseString(canonical(value.getAsJsonObject().get(key)))));
-            return sorted.toString();
+            for (String key : new TreeSet<>(src.keySet())) {
+                sorted.add(key, canonicalElement(src.get(key)));
+            }
+            return sorted;
         }
         if (value.isJsonArray()) {
-            JsonArray array = new JsonArray();
-            value.getAsJsonArray().forEach(item -> array.add(JsonParser.parseString(canonical(item))));
-            return array.toString();
+            JsonArray src = value.getAsJsonArray();
+            JsonArray array = new JsonArray(src.size());
+            for (JsonElement item : src) {
+                array.add(canonicalElement(item));
+            }
+            return array;
         }
-        return value.toString();
+        return value;
     }
 }

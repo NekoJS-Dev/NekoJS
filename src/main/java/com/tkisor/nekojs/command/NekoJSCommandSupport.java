@@ -81,7 +81,15 @@ import java.util.stream.Collectors;
 /// client-thread task executor, and read-only contained-fluid inspector.
 public final class NekoJSCommandSupport {
 
+    private static volatile Predicate<MinecraftServer> activePostServerReload = server -> true;
+
     private NekoJSCommandSupport() {}
+
+    /// Runs the platform post-server-reload hook registered by the active loader's command entrypoint
+    /// and returns whether postprocessing (including any hook-triggered reload) succeeded.
+    public static boolean runPostServerReload(MinecraftServer server) {
+        return activePostServerReload.test(server);
+    }
 
     /// Registers the `/nekojs` command tree onto the given Brigadier dispatcher.
     public static void register(
@@ -90,7 +98,7 @@ public final class NekoJSCommandSupport {
             Supplier<NekoRuntimeRoot> rootProvider,
             Consumer<Runnable> clientExecutor,
             Function<ItemStack, Fluid> containedFluid) {
-        register(dispatcher, permissionCheck, rootProvider, clientExecutor, containedFluid, server -> {});
+        register(dispatcher, permissionCheck, rootProvider, clientExecutor, containedFluid, (Predicate<MinecraftServer>) server -> true);
     }
 
     /// Registers the `/nekojs` command tree onto the given Brigadier dispatcher with an optional
@@ -104,6 +112,23 @@ public final class NekoJSCommandSupport {
             Function<ItemStack, Fluid> containedFluid,
             Consumer<MinecraftServer> postServerReload) {
         Objects.requireNonNull(postServerReload, "postServerReload");
+        register(dispatcher, permissionCheck, rootProvider, clientExecutor, containedFluid, (Predicate<MinecraftServer>) server -> {
+            postServerReload.accept(server);
+            return true;
+        });
+    }
+
+    /// Registers the `/nekojs` command tree onto the given Brigadier dispatcher with a follow-up hook
+    /// that returns whether post-reload processing (and any hook-triggered reload) succeeded.
+    public static void register(
+            CommandDispatcher<CommandSourceStack> dispatcher,
+            Predicate<CommandSourceStack> permissionCheck,
+            Supplier<NekoRuntimeRoot> rootProvider,
+            Consumer<Runnable> clientExecutor,
+            Function<ItemStack, Fluid> containedFluid,
+            Predicate<MinecraftServer> postServerReload) {
+        Objects.requireNonNull(postServerReload, "postServerReload");
+        activePostServerReload = postServerReload;
         dispatcher.register(InformationCommands.addTo(
                 Commands.literal("nekojs")
 //? if >=26.4 {
@@ -419,7 +444,7 @@ public final class NekoJSCommandSupport {
     private static LiteralArgumentBuilder<CommandSourceStack> reloadCommand(
             Supplier<NekoRuntimeRoot> rootProvider,
             Consumer<Runnable> clientExecutor,
-            Consumer<MinecraftServer> postServerReload) {
+            Predicate<MinecraftServer> postServerReload) {
         LiteralArgumentBuilder<CommandSourceStack> reload = Commands.literal("reload")
                 .executes(context -> reloadType(context.getSource(), ScriptType.SERVER, rootProvider.get(),
                         clientExecutor, postServerReload));
@@ -431,7 +456,7 @@ public final class NekoJSCommandSupport {
 
     private static void addReloadType(LiteralArgumentBuilder<CommandSourceStack> reload, ScriptType type,
                                       Supplier<NekoRuntimeRoot> rootProvider, Consumer<Runnable> clientExecutor,
-                                      Consumer<MinecraftServer> postServerReload) {
+                                      Predicate<MinecraftServer> postServerReload) {
         reload.then(Commands.literal(type.name)
                 .executes(context -> reloadType(context.getSource(), type, rootProvider.get(),
                         clientExecutor, postServerReload))
@@ -470,7 +495,7 @@ public final class NekoJSCommandSupport {
 
     private static int reloadType(CommandSourceStack source, ScriptType type, NekoRuntimeRoot root,
                                   Consumer<Runnable> clientExecutor,
-                                  Consumer<MinecraftServer> postServerReload) {
+                                  Predicate<MinecraftServer> postServerReload) {
         if (!canReloadHere(source, type)) {
             return 0;
         }
@@ -491,19 +516,20 @@ public final class NekoJSCommandSupport {
             boolean recipeBroadcast = false;
             if (type == ScriptType.SERVER && reloadResult.success()) {
                 StableCommandBridge.deactivateServer();
+                boolean postReloadSucceeded = true;
                 try {
                     recipeBroadcast = replay.succeeded();
                     // SERVER domain plans are committed with the generation before platform follow-up.
                     MinecraftServer server = source.getServer();
                     var packs = ScriptPackRegistry.get().enabledPacks();
                     boolean dataPacksReloaded = false;
-                    if (ScriptPackDataManager.hasDataPacks(packs)
-                            && ScriptPackDataManager.activateForServer(server, packs)) {
+                    // Always refresh pack activation so disabling the last mounted data pack still reloads.
+                    if (ScriptPackDataManager.activateForServer(server, packs)) {
                         ScriptPackDataManager.reloadServerResources(server);
                         dataPacksReloaded = true;
                     }
                     if (!dataPacksReloaded) {
-                        postServerReload.accept(server);
+                        postReloadSucceeded = postServerReload.test(server);
                     }
                 } catch (Exception postReloadFailure) {
                     return reportPostReloadFailure(source, root, reloadResult,
@@ -511,6 +537,9 @@ public final class NekoJSCommandSupport {
                 }
                 if (!recipeBroadcast) {
                     return reportPostReloadFailure(source, root, reloadResult, "recipe replay", null);
+                }
+                if (!postReloadSucceeded) {
+                    return reportPostReloadFailure(source, root, reloadResult, "post-reload processing", null);
                 }
             }
             // Recipe reload has its own broadcast; report the committed generation as well.
@@ -522,14 +551,10 @@ public final class NekoJSCommandSupport {
             }
             return reportReloadResult(source, root, reloadResult);
         } catch (NekoReloadException e) {
-            NekoJS.LOGGER.error("Reloading {} scripts failed", type.name, e);
-            source.sendFailure(Component.literal(RuntimeCommandResultFormatter.reloadFailure(
-                    e.report(), root.isActiveFailed(type))));
-            return 0;
+            return reportReloadFailure(source, root, type, "Reloading " + type.name + " scripts failed", e);
         } catch (Exception e) {
-            NekoJS.LOGGER.error("Reloading {} scripts failed fatally", type.name, e);
-            source.sendFailure(Component.literal("Reloading NekoJS " + type.name + " scripts failed fatally."));
-            return 0;
+            return reportFatalFailure(source, "Reloading " + type.name + " scripts failed fatally",
+                    "Reloading NekoJS " + type.name + " scripts failed fatally.", e);
         }
     }
 
@@ -552,14 +577,10 @@ public final class NekoJSCommandSupport {
             sendReloadResult(source, root, message);
             return 1;
         } catch (NekoReloadException e) {
-            NekoJS.LOGGER.error("Running test scripts failed", e);
-            source.sendFailure(Component.literal(RuntimeCommandResultFormatter.reloadFailure(
-                    e.report(), root.isActiveFailed(ScriptType.TEST))));
-            return 0;
+            return reportReloadFailure(source, root, ScriptType.TEST, "Running test scripts failed", e);
         } catch (Exception e) {
-            NekoJS.LOGGER.error("Running test scripts failed fatally", e);
-            source.sendFailure(Component.literal("Running NekoJS test scripts failed fatally."));
-            return 0;
+            return reportFatalFailure(source, "Running test scripts failed fatally",
+                    "Running NekoJS test scripts failed fatally.", e);
         }
     }
 
@@ -579,16 +600,30 @@ public final class NekoJSCommandSupport {
                 }
                 source.getServer().execute(() -> reportReloadResult(source, root, result));
             } catch (NekoReloadException e) {
-                NekoJS.LOGGER.error("Reloading {} scripts failed", type.name, e);
-                source.getServer().execute(() -> source.sendFailure(Component.literal(
-                        RuntimeCommandResultFormatter.reloadFailure(e.report(), root.isActiveFailed(type)))));
+                source.getServer().execute(() -> reportReloadFailure(
+                        source, root, type, "Reloading " + type.name + " scripts failed", e));
             } catch (Exception e) {
-                NekoJS.LOGGER.error("Reloading {} scripts failed fatally", type.name, e);
-                source.getServer().execute(() -> source.sendFailure(Component.literal(
-                        "Reloading NekoJS " + type.name + " scripts failed fatally.")));
+                source.getServer().execute(() -> reportFatalFailure(
+                        source, "Reloading " + type.name + " scripts failed fatally",
+                        "Reloading NekoJS " + type.name + " scripts failed fatally.", e));
             }
         });
         return 1;
+    }
+
+    private static int reportReloadFailure(CommandSourceStack source, NekoRuntimeRoot root,
+                                           ScriptType type, String logMessage, NekoReloadException e) {
+        NekoJS.LOGGER.error(logMessage, e);
+        source.sendFailure(Component.literal(RuntimeCommandResultFormatter.reloadFailure(
+                e.report(), root.isActiveFailed(type))));
+        return 0;
+    }
+
+    private static int reportFatalFailure(CommandSourceStack source, String logMessage,
+                                          String userMessage, Exception e) {
+        NekoJS.LOGGER.error(logMessage, e);
+        source.sendFailure(Component.literal(userMessage));
+        return 0;
     }
 
     private static int reportPostReloadFailure(CommandSourceStack source, NekoRuntimeRoot root,
@@ -641,14 +676,12 @@ public final class NekoJSCommandSupport {
             }
             return reportReloadResult(source, root, result);
         } catch (NekoReloadException e) {
-            NekoJS.LOGGER.error("Reloading {} script file {} failed", type.name, filePath, e);
-            source.sendFailure(Component.literal(RuntimeCommandResultFormatter.reloadFailure(
-                    e.report(), root.isActiveFailed(type))));
-            return 0;
+            return reportReloadFailure(source, root, type,
+                    "Reloading " + type.name + " script file " + filePath + " failed", e);
         } catch (Exception e) {
-            NekoJS.LOGGER.error("Reloading {} script file {} failed fatally", type.name, filePath, e);
-            source.sendFailure(Component.literal("Reloading NekoJS " + type.name + " script file failed fatally."));
-            return 0;
+            return reportFatalFailure(source,
+                    "Reloading " + type.name + " script file " + filePath + " failed fatally",
+                    "Reloading NekoJS " + type.name + " script file failed fatally.", e);
         }
     }
 
@@ -730,22 +763,8 @@ public final class NekoJSCommandSupport {
         // reset_config: deletes backend-managed editor configs (jsconfig/pyrightconfig/snippets) while keeping
         // shared .vscode/settings.json and user content, rebuilds factory defaults, and immediately runs probe.
         probe.then(Commands.literal("reset_config")
-                .executes(context -> {
-                    CommandSourceStack source = context.getSource();
-                    NekoRuntimeRoot root = rootProvider.get();
-                    if (root == null) {
-                        source.sendFailure(Component.literal("NekoJS runtime is not available."));
-                        return 0;
-                    }
-                    ProbeCoordinator.Request request = ProbeCoordinator.select(root.probeBackends(), null, null);
-                    if (request.problem() != null) {
-                        return runProbe(source, request);
-                    }
-                    int backends = ProbeCoordinator.resetEditorConfigs();
-                    source.sendSystemMessage(Component.literal(
-                            "Editor configs reset (" + backends + " backend(s)); regenerating probe..."));
-                    return runProbe(source, request);
-                }));
+                .executes(context -> runSelectedProbe(context.getSource(), rootProvider,
+                        backends -> ProbeCoordinator.select(backends, null, null), true)));
         probe.then(Commands.literal("enable")
                 .executes(context -> enableProbe(context.getSource())));
         probe.then(Commands.literal("disable")
@@ -772,12 +791,25 @@ public final class NekoJSCommandSupport {
     private static int runSelectedProbe(CommandSourceStack source,
                                         Supplier<NekoRuntimeRoot> rootProvider,
                                         Function<ProbeBackendSelector, ProbeCoordinator.Request> requestBuilder) {
+        return runSelectedProbe(source, rootProvider, requestBuilder, false);
+    }
+
+    private static int runSelectedProbe(CommandSourceStack source,
+                                        Supplier<NekoRuntimeRoot> rootProvider,
+                                        Function<ProbeBackendSelector, ProbeCoordinator.Request> requestBuilder,
+                                        boolean resetConfigs) {
         NekoRuntimeRoot root = rootProvider.get();
         if (root == null) {
             source.sendFailure(Component.literal("NekoJS runtime is not available."));
             return 0;
         }
-        return runProbe(source, requestBuilder.apply(root.probeBackends()));
+        ProbeCoordinator.Request request = requestBuilder.apply(root.probeBackends());
+        if (resetConfigs && request.problem() == null) {
+            int backends = ProbeCoordinator.resetEditorConfigs();
+            source.sendSystemMessage(Component.literal(
+                    "Editor configs reset (" + backends + " backend(s)); regenerating probe..."));
+        }
+        return runProbe(source, request);
     }
 
     private static int runProbe(CommandSourceStack source, ProbeCoordinator.Request request) {

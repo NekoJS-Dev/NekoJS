@@ -3,6 +3,8 @@
 // no version guards.
 package com.tkisor.nekojs.api.recipe;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -37,11 +39,30 @@ public interface RecipeFilter {
 
     boolean test(RecipeHolder<?> holder, HolderLookup.Provider registries);
 
+    /**
+     * Evaluates this filter directly from the recipe id and raw JSON when possible, avoiding
+     * {@code Recipe.CODEC} parsing. Returns {@code null} when full recipe parsing is required.
+     */
+    default @Nullable Boolean testRaw(Identifier id, JsonObject json) {
+        return null;
+    }
+
     record And(List<RecipeFilter> filters) implements RecipeFilter {
         @Override
         public boolean test(RecipeHolder<?> holder, HolderLookup.Provider registries) {
             for (RecipeFilter f : filters) if (!f.test(holder, registries)) return false;
             return true;
+        }
+
+        @Override
+        public @Nullable Boolean testRaw(Identifier id, JsonObject json) {
+            boolean needsFullParse = false;
+            for (RecipeFilter f : filters) {
+                Boolean raw = f.testRaw(id, json);
+                if (Boolean.FALSE.equals(raw)) return Boolean.FALSE;
+                if (raw == null) needsFullParse = true;
+            }
+            return needsFullParse ? null : Boolean.TRUE;
         }
     }
 
@@ -51,12 +72,29 @@ public interface RecipeFilter {
             for (RecipeFilter f : filters) if (f.test(holder, registries)) return true;
             return false;
         }
+
+        @Override
+        public @Nullable Boolean testRaw(Identifier id, JsonObject json) {
+            boolean needsFullParse = false;
+            for (RecipeFilter f : filters) {
+                Boolean raw = f.testRaw(id, json);
+                if (Boolean.TRUE.equals(raw)) return Boolean.TRUE;
+                if (raw == null) needsFullParse = true;
+            }
+            return needsFullParse ? null : Boolean.FALSE;
+        }
     }
 
     record Not(RecipeFilter filter) implements RecipeFilter {
         @Override
         public boolean test(RecipeHolder<?> holder, HolderLookup.Provider registries) {
             return !filter.test(holder, registries);
+        }
+
+        @Override
+        public @Nullable Boolean testRaw(Identifier id, JsonObject json) {
+            Boolean raw = filter.testRaw(id, json);
+            return raw == null ? null : !raw;
         }
     }
 
@@ -109,6 +147,11 @@ public interface RecipeFilter {
         public boolean test(RecipeHolder<?> holder, HolderLookup.Provider registries) {
             return RecipeEventJS.recipeHolderId(holder).getNamespace().equals(modId);
         }
+
+        @Override
+        public Boolean testRaw(Identifier id, JsonObject json) {
+            return id.getNamespace().equals(modId);
+        }
     }
 
     record ByGroup(String group) implements RecipeFilter {
@@ -116,6 +159,7 @@ public interface RecipeFilter {
         public boolean test(RecipeHolder<?> holder, HolderLookup.Provider registries) {
             return RecipeEventJS.recipeGroup(holder.value()).equals(group);
         }
+        // Custom serializers may derive, default, or ignore raw JSON "group", so inherit testRaw() == null.
     }
 
     record ById(String recipeId, Identifier target) implements RecipeFilter {
@@ -127,12 +171,22 @@ public interface RecipeFilter {
         public boolean test(RecipeHolder<?> holder, HolderLookup.Provider registries) {
             return target != null && RecipeEventJS.recipeHolderId(holder).equals(target);
         }
+
+        @Override
+        public Boolean testRaw(Identifier id, JsonObject json) {
+            return target != null && id.equals(target);
+        }
     }
 
     record ByIdStartsWith(String prefix) implements RecipeFilter {
         @Override
         public boolean test(RecipeHolder<?> holder, HolderLookup.Provider registries) {
             return RecipeEventJS.recipeHolderId(holder).toString().startsWith(prefix);
+        }
+
+        @Override
+        public Boolean testRaw(Identifier id, JsonObject json) {
+            return id.toString().startsWith(prefix);
         }
     }
 
@@ -141,12 +195,22 @@ public interface RecipeFilter {
         public boolean test(RecipeHolder<?> holder, HolderLookup.Provider registries) {
             return RecipeEventJS.recipeHolderId(holder).toString().endsWith(suffix);
         }
+
+        @Override
+        public Boolean testRaw(Identifier id, JsonObject json) {
+            return id.toString().endsWith(suffix);
+        }
     }
 
     record ByIdContains(String text) implements RecipeFilter {
         @Override
         public boolean test(RecipeHolder<?> holder, HolderLookup.Provider registries) {
             return RecipeEventJS.recipeHolderId(holder).toString().contains(text);
+        }
+
+        @Override
+        public Boolean testRaw(Identifier id, JsonObject json) {
+            return id.toString().contains(text);
         }
     }
 
@@ -157,6 +221,17 @@ public interface RecipeFilter {
         @Override
         public boolean test(RecipeHolder<?> holder, HolderLookup.Provider registries) {
             return type.equals(String.valueOf(BuiltInRegistries.RECIPE_SERIALIZER.getKey(holder.value().getSerializer())));
+        }
+
+        @Override
+        public @Nullable Boolean testRaw(Identifier id, JsonObject json) {
+            if (json == null) return null;
+            JsonElement element = json.get("type");
+            if (element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+                Identifier parsed = Identifier.tryParse(element.getAsString());
+                if (parsed != null) return type.equals(parsed.toString());
+            }
+            return null;
         }
     }
 

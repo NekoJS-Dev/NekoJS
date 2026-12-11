@@ -29,7 +29,7 @@ public class IngredientFactory {
         return wrapper;
     }
 
-    private static Value toValue(Object value) {
+    static Value toValue(Object value) {
         return value == null ? null : Value.asValue(value);
     }
 

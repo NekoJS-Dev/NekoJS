@@ -170,7 +170,8 @@ public record ProbeConfig(boolean enabled, boolean runAtStartup, String baseDir,
     public static boolean matchesPackageRule(String rule, String fqn) {
         if (rule == null || rule.isBlank() || fqn == null || fqn.isEmpty()) return false;
         if (!rule.startsWith(REGEX_RULE_PREFIX)) {
-            return fqn.startsWith(rule + ".");
+            int len = rule.length();
+            return fqn.length() > len && fqn.charAt(len) == '.' && fqn.startsWith(rule);
         }
         return PATTERN_CACHE.computeIfAbsent(rule, ProbeConfig::compileRule)
                 .map(pattern -> pattern.matcher(fqn).matches())
@@ -218,13 +219,30 @@ public record ProbeConfig(boolean enabled, boolean runAtStartup, String baseDir,
      */
     public boolean isRelevantClass(String fqn, List<String> platformDefaultPackages) {
         if (fqn == null || fqn.isEmpty()) return false;
-        Set<String> included = effectiveIncludePackages(platformDefaultPackages);
-        boolean hit = false;
-        for (String pkg : included) {
-            if (matchesPackageRule(pkg, fqn)) { hit = true; break; }
-        }
-        if (!hit) return false;
+        if (!matchesAnyInclude(fqn, platformDefaultPackages)) return false;
         return !isExcluded(fqn);
+    }
+
+    private boolean matchesAnyInclude(String fqn, List<String> platformDefaultPackages) {
+        List<String> explicit = scan.includePackages();
+        if (explicit.isEmpty()) {
+            if (matchesPackageRule("java", fqn) || matchesPackageRule("com.tkisor.nekojs", fqn)) {
+                return true;
+            }
+            if (platformDefaultPackages != null) {
+                for (String pkg : platformDefaultPackages) {
+                    if (matchesPackageRule(pkg, fqn)) return true;
+                }
+            }
+        } else {
+            for (String pkg : explicit) {
+                if (matchesPackageRule(pkg, fqn)) return true;
+            }
+        }
+        for (String pkg : scan.extraIncludePackages()) {
+            if (matchesPackageRule(pkg, fqn)) return true;
+        }
+        return false;
     }
 
     /**

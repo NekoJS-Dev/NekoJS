@@ -96,10 +96,10 @@ public final class VillagerTradeDomainOwner
     /** Drops the server binding and the pool baseline (a new server instance starts from vanilla). */
     public void clearServer() {
         if (originalTrades != null) {
-            setStaticField(VillagerTrades.class, "TRADES", originalTrades);
+            setStaticField(TRADES_FIELD, "TRADES", originalTrades);
         }
         if (originalWanderingTrades != null) {
-            setStaticField(VillagerTrades.class, "WANDERING_TRADER_TRADES", originalWanderingTrades);
+            setStaticField(WANDERING_TRADER_TRADES_FIELD, "WANDERING_TRADER_TRADES", originalWanderingTrades);
         }
         this.boundServer = null;
         this.originalTrades = null;
@@ -176,6 +176,7 @@ public final class VillagerTradeDomainOwner
             ServerEvents.TRADE_DECLARATION.post(new VillagerTradeDeclarationEventJS(plan));
             ServerEvents.TRADE_RELOAD.post(new VillagerTradeReloadEventJS(plan, state.committedSnapshot()));
         } catch (Throwable t) {
+            rethrowIfFatal(t);
             lastDiagnostics = new Diagnostics(Outcome.COLLECTION_FAILED, "startup-dispatch",
                     0, 0, List.of(), String.valueOf(t));
             NekoJS.LOGGER.error("VillagerTrades: startup declaration dispatch failed; keeping existing trades", t);
@@ -190,6 +191,7 @@ public final class VillagerTradeDomainOwner
                     unavailable.reason());
             return;
         } catch (Throwable rejected) {
+            rethrowIfFatal(rejected);
             lastDiagnostics = new Diagnostics(Outcome.BLOCKED, "startup",
                     plan.declarations().size(), 0, List.of(), String.valueOf(rejected));
             NekoJS.LOGGER.error("VillagerTrades: startup batch rejected as a whole (keeping existing trades): {}",
@@ -206,6 +208,7 @@ public final class VillagerTradeDomainOwner
                         applied, committedSnapshot.tradeSetIds().size());
             }
         } catch (Throwable failure) {
+            rethrowIfFatal(failure);
             lastDiagnostics = new Diagnostics(Outcome.RECOVERY_FAILED, "startup",
                     plan.declarations().size(), 0, List.of(), String.valueOf(failure));
             NekoJS.LOGGER.error("VillagerTrades: startup apply failed; registry state is reported as failed, not active",
@@ -320,12 +323,12 @@ public final class VillagerTradeDomainOwner
         var wanderingBefore = VillagerTrades.WANDERING_TRADER_TRADES;
         try {
             // NeoForge rebuilds these pools in place when tags are updated.
-            setStaticField(VillagerTrades.class, "TRADES", nextTrades);
-            setStaticField(VillagerTrades.class, "WANDERING_TRADER_TRADES", nextWandering);
+            setStaticField(TRADES_FIELD, "TRADES", nextTrades);
+            setStaticField(WANDERING_TRADER_TRADES_FIELD, "WANDERING_TRADER_TRADES", nextWandering);
         } catch (RuntimeException | Error failure) {
             try {
-                setStaticField(VillagerTrades.class, "TRADES", tradesBefore);
-                setStaticField(VillagerTrades.class, "WANDERING_TRADER_TRADES", wanderingBefore);
+                setStaticField(TRADES_FIELD, "TRADES", tradesBefore);
+                setStaticField(WANDERING_TRADER_TRADES_FIELD, "WANDERING_TRADER_TRADES", wanderingBefore);
             } catch (RuntimeException | Error rollbackFailure) {
                 failure.addSuppressed(rollbackFailure);
                 state.invalidateSnapshot("trade-rollback-failed");
@@ -472,12 +475,13 @@ public final class VillagerTradeDomainOwner
     public void close() {
         try {
             if (originalTrades != null) {
-                setStaticField(VillagerTrades.class, "TRADES", originalTrades);
+                setStaticField(TRADES_FIELD, "TRADES", originalTrades);
             }
             if (originalWanderingTrades != null) {
-                setStaticField(VillagerTrades.class, "WANDERING_TRADER_TRADES", originalWanderingTrades);
+                setStaticField(WANDERING_TRADER_TRADES_FIELD, "WANDERING_TRADER_TRADES", originalWanderingTrades);
             }
         } catch (Throwable t) {
+            rethrowIfFatal(t);
             NekoJS.LOGGER.warn("VillagerTrades: restoring trade pools during root close failed", t);
         } finally {
             originalTrades = null;
@@ -489,6 +493,15 @@ public final class VillagerTradeDomainOwner
             boundServer = null;
             state.reset();
             VillagerTradesFacade.uninstall(state);
+        }
+    }
+
+    private static void rethrowIfFatal(Throwable t) {
+        if (t instanceof VirtualMachineError error) {
+            throw error;
+        }
+        if (t instanceof ThreadDeath death) {
+            throw death;
         }
     }
 
@@ -508,19 +521,42 @@ public final class VillagerTradeDomainOwner
                               List<String> tradeSets, String detail) {
     }
 
-    /** Replaces a static pool field (vanilla declares them final; the port needs the swap). */
     @SuppressWarnings("removal")
-    private static void setStaticField(Class<?> owner, String name, Object value) {
+    private static final Unsafe UNSAFE = loadUnsafe();
+    private static final Field TRADES_FIELD = loadField(VillagerTrades.class, "TRADES");
+    private static final Field WANDERING_TRADER_TRADES_FIELD = loadField(VillagerTrades.class, "WANDERING_TRADER_TRADES");
+
+    @SuppressWarnings("removal")
+    private static Unsafe loadUnsafe() {
+        try {
+            Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
+            unsafeField.setAccessible(true);
+            return (Unsafe) unsafeField.get(null);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Field loadField(Class<?> owner, String name) {
         try {
             Field field = owner.getDeclaredField(name);
             field.setAccessible(true);
-            Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
-            Unsafe unsafe = (Unsafe) unsafeField.get(null);
-            unsafe.putObject(unsafe.staticFieldBase(field), unsafe.staticFieldOffset(field), value);
+            return field;
         } catch (Exception e) {
-            throw new IllegalStateException("[NEKO-4046] Villager trade pool replacement failed: "
-                    + owner.getSimpleName() + "." + name, e);
+            return null;
+        }
+    }
+
+    /** Replaces a static pool field (vanilla declares them final; the port needs the swap). */
+    @SuppressWarnings("removal")
+    private static void setStaticField(Field field, String name, Object value) {
+        if (field == null || UNSAFE == null) {
+            throw new IllegalStateException("[NEKO-4046] Villager trade pool replacement failed: VillagerTrades." + name);
+        }
+        try {
+            UNSAFE.putObject(UNSAFE.staticFieldBase(field), UNSAFE.staticFieldOffset(field), value);
+        } catch (Exception e) {
+            throw new IllegalStateException("[NEKO-4046] Villager trade pool replacement failed: VillagerTrades." + name, e);
         }
     }
 }

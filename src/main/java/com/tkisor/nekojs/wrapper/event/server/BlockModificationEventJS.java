@@ -4,9 +4,10 @@ import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
-import com.tkisor.nekojs.bindings.event.BlockEvents;
+import com.tkisor.nekojs.api.data.ValueConversionException;
 import com.tkisor.nekojs.core.modification.ModificationCandidatePlan;
 import com.tkisor.nekojs.core.modification.ModificationDeclaration;
+import com.tkisor.nekojs.js.type_adapter.ParseIds;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Block;
@@ -95,14 +96,10 @@ public class BlockModificationEventJS {
         if (blockId == null || blockId.isBlank()) {
             throw new IllegalArgumentException("Block id must not be empty");
         }
-        String id = blockId.trim();
-        if (!id.contains(":")) {
-            id = "minecraft:" + id;
+        try {
+            return ParseIds.parseItemOrBlockId(blockId);
+        } catch (ValueConversionException e) {
+            throw new IllegalArgumentException("Invalid block id: " + blockId, e);
         }
-        Identifier location = Identifier.tryParse(id);
-        if (location == null) {
-            throw new IllegalArgumentException("Invalid block id: " + blockId);
-        }
-        return location;
     }
 }

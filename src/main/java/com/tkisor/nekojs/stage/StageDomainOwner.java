@@ -54,7 +54,6 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
 
     private static final AtomicBoolean HOST_RESOLVER_REGISTERED = new AtomicBoolean(false);
     private static volatile @Nullable StageDomainOwner CURRENT;
-    private static volatile CompiledStageGateSnapshot ACTIVE_SNAPSHOT = CompiledStageGateSnapshot.EMPTY;
 
     static {
         registerHostResolverOnce();
@@ -81,7 +80,6 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
     public StageDomainOwner() {
         this.baseSnapshot = CompiledStageGateSnapshot.EMPTY;
         this.snapshot = CompiledStageGateSnapshot.EMPTY;
-        ACTIVE_SNAPSHOT = CompiledStageGateSnapshot.EMPTY;
         CURRENT = this;
         this.inlineRecipeListener = () -> refreshInlineRecipesAndSync(this.boundServer);
         InlineRecipeStageRegistry.SHARED.onUpdated(this.inlineRecipeListener);
@@ -165,7 +163,7 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
     /// Returns the currently active compiled stage gate snapshot (never `null`).
     public static CompiledStageGateSnapshot activeSnapshot() {
         StageDomainOwner owner = CURRENT;
-        return owner != null ? owner.snapshot : ACTIVE_SNAPSHOT;
+        return owner != null ? owner.snapshot : CompiledStageGateSnapshot.EMPTY;
     }
 
     /// Returns the active world-backed [StageStore], or the fallback in-memory bridge store.
@@ -389,12 +387,6 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
         StageRuntimeBridge.uninstall(previousStore);
         this.baseSnapshot = CompiledStageGateSnapshot.EMPTY;
         this.snapshot = CompiledStageGateSnapshot.EMPTY;
-        ACTIVE_SNAPSHOT = CompiledStageGateSnapshot.EMPTY;
-    }
-
-    /// Convenience overload accepting the stopped server instance.
-    public void onServerStopped(@Nullable MinecraftServer server) {
-        onServerStopped();
     }
 
     /// Advances server and player temporary stage timers, runs `StageDefinition.everyTick()`
@@ -410,7 +402,7 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
         }
 
         CompiledStageGateSnapshot currentSnapshot = activeSnapshot();
-        if (currentSnapshot == CompiledStageGateSnapshot.EMPTY) {
+        if (currentSnapshot == CompiledStageGateSnapshot.EMPTY || currentSnapshot.allDeclarations().isEmpty()) {
             return;
         }
         StageReadView serverView = currentStore.serverHandle();
@@ -477,7 +469,6 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
                 InlineRecipeStageRegistry.SHARED.snapshot(), this.registryAccess
         );
         this.snapshot = merged;
-        ACTIVE_SNAPSHOT = merged;
 
         MinecraftServer targetServer = server != null ? server : this.boundServer;
         broadcastGateSummary(targetServer, merged);
@@ -485,15 +476,18 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
 
     public static boolean rejectRegionMovement(ServerPlayer player, double x, double y, double z) {
         StageDomainOwner owner = current();
-        if (owner == null || !PeriodicStageEnforcer.isGateEnforcedPlayer(player)) {
-            return false;
-        }
-        NekoId dimension = MinecraftStageRegistryAccess.dimensionId(player.level());
-        if (dimension == null) {
+        if (owner == null) {
             return false;
         }
         CompiledStageGateSnapshot snapshot = activeSnapshot();
-        if (!snapshot.hasRegionRules(dimension)) {
+        if (snapshot == CompiledStageGateSnapshot.EMPTY || snapshot.allDeclarations().isEmpty()) {
+            return false;
+        }
+        if (!PeriodicStageEnforcer.isGateEnforcedPlayer(player)) {
+            return false;
+        }
+        NekoId dimension = MinecraftStageRegistryAccess.dimensionId(player.level());
+        if (dimension == null || !snapshot.hasRegionRules(dimension)) {
             return false;
         }
         StageReadView playerView = ((PlayerExtension) player).neko$getStages();
@@ -521,7 +515,6 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
         this.baseSnapshot = compiled;
         this.worldPlanPublished = boundServer != null && store != null;
         this.snapshot = compiled;
-        ACTIVE_SNAPSHOT = compiled;
     }
 
     private void broadcastGateSummary(

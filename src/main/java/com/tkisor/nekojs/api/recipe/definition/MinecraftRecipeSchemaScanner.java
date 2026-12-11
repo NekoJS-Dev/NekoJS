@@ -17,17 +17,11 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeSerializer;
-import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.crafting.FluidIngredient;
-import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
 import java.lang.reflect.Field;
-import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import com.tkisor.nekojs.NekoJS;
 
 public final class MinecraftRecipeSchemaScanner {
@@ -125,26 +119,10 @@ public final class MinecraftRecipeSchemaScanner {
                 field.setAccessible(true);
                 Object val = field.get(codec);
                 if (val instanceof Codec<?> inner) {
-                    // Check if it's a field codec with Optional
-                    Type genericType = field.getGenericType();
-                    String name = field.getName();
-                    boolean optional = isOptional(genericType);
-
                     RecipeFieldKind kind = inferKind(inner);
                     if (kind != null) {
-                        keys.add(new RecipeSchemaAutoDiscovery.DiscoveredRecipeKey(name, kind, optional, false));
-                    }
-                } else if (val instanceof List) {
-                    // Might be a list codec
-                    Type genericType = field.getGenericType();
-                    String name = field.getName();
-                    if (genericType instanceof ParameterizedType pt && pt.getRawType() == Codec.class) {
-                        Type arg = pt.getActualTypeArguments()[0];
-                        RecipeFieldKind kind = inferKindFromType(arg);
-                        if (kind != null) {
-                            keys.add(new RecipeSchemaAutoDiscovery.DiscoveredRecipeKey(name, kind,
-                                    false, true));
-                        }
+                        keys.add(new RecipeSchemaAutoDiscovery.DiscoveredRecipeKey(
+                                field.getName(), kind, false, false));
                     }
                 }
             }
@@ -204,26 +182,6 @@ public final class MinecraftRecipeSchemaScanner {
         if (className.contains("String")) return RecipeFieldKind.STRING;
 
         return RecipeFieldKind.JSON;
-    }
-
-    private static RecipeFieldKind inferKindFromType(Type type) {
-        if (type instanceof Class<?> cls) {
-            if (Ingredient.class.isAssignableFrom(cls)) return RecipeFieldKind.INGREDIENT;
-            if (ItemStack.class.isAssignableFrom(cls)) return RecipeFieldKind.ITEM_STACK;
-            if (FluidStack.class.isAssignableFrom(cls)) return RecipeFieldKind.FLUID_STACK;
-            if (FluidIngredient.class.isAssignableFrom(cls)) return RecipeFieldKind.FLUID_INGREDIENT;
-            if (SizedFluidIngredient.class.isAssignableFrom(cls)) return RecipeFieldKind.SIZED_FLUID_INGREDIENT;
-            if (String.class == cls) return RecipeFieldKind.STRING;
-            if (int.class == cls || Integer.class == cls) return RecipeFieldKind.INT;
-            if (float.class == cls || double.class == cls || Float.class == cls || Double.class == cls)
-                return RecipeFieldKind.NUMBER;
-            if (boolean.class == cls || Boolean.class == cls) return RecipeFieldKind.BOOLEAN;
-        }
-        return RecipeFieldKind.JSON;
-    }
-
-    private static boolean isOptional(Type type) {
-        return type instanceof ParameterizedType pt && pt.getRawType() == Optional.class;
     }
 }
 //?}

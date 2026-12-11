@@ -20,7 +20,7 @@ import com.tkisor.nekojs.listener.RegistryEventAdapter;
 import com.tkisor.nekojs.listener.ServerEventListener;
 import com.tkisor.nekojs.network.PackSyncClientConnections;
 import com.tkisor.nekojs.platform.NekoIdCompat;
-import com.tkisor.nekojs.platform.NeoForgeIdCompat;
+import com.tkisor.nekojs.platform.MinecraftIdCompat;
 import com.tkisor.nekojs.platform.NeoForgePlatform;
 import com.tkisor.nekojs.platform.Platform;
 import com.tkisor.nekojs.script.ScriptBootstrap;
@@ -61,7 +61,7 @@ public class NekoJSMod extends NekoJS {
 
     static {
         Platform.init(new NeoForgePlatform());
-        NekoIdCompat.init(new NeoForgeIdCompat());
+        NekoIdCompat.init(new MinecraftIdCompat());
     }
 
     public NekoJSMod(IEventBus modEventBus, ModContainer modContainer) {

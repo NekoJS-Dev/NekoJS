@@ -1,4 +1,3 @@
-//? if neoforge && <26 {
 package com.tkisor.nekojs.wrapper.event.server;
 
 import org.junit.jupiter.api.Test;
@@ -25,4 +24,3 @@ class LootTableEventJSLegacySourceTest {
                 "legacy unavailable registry replacement must be explicitly diagnosed");
     }
 }
-//?}

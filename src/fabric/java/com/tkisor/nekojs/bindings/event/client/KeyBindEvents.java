@@ -112,7 +112,7 @@ public final class KeyBindEvents {
             KeyMapping[] grown = Arrays.copyOf(current, current.length + 1);
             grown[current.length] = mapping;
             minecraft.options.keyMappings = grown;
-        } catch (Throwable t) {
+        } catch (RuntimeException | LinkageError t) {
             NekoJS.LOGGER.error(
                     "KeyBindEvents: failed to install '{}'; it stays script-pollable"
                             + " but will not appear in the controls screen", id, t);
@@ -130,7 +130,7 @@ public final class KeyBindEvents {
             KeyMapping.Category.register(category.id());
         } catch (IllegalArgumentException alreadyRegistered) {
             // A category with an equal value is already registered, so there is nothing to do.
-        } catch (Throwable t) {
+        } catch (RuntimeException | LinkageError t) {
             NekoJS.LOGGER.warn("KeyBindEvents: failed to register key category '{}'", category.id(), t);
         }
     }

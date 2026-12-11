@@ -81,6 +81,7 @@ public class EventBusForgeBridge {
                     "bindCancellable requires a cancellable bus: " + busJS.eventType().getName());
         }
         Consumer<E> listener = event -> {
+            if (!busJS.hasListeners()) return;
             if (busJS.post(event)) {
                 cancelAction.accept(event);
             }
@@ -116,8 +117,9 @@ public class EventBusForgeBridge {
         boolean cancellable = bus instanceof CancellableEventBus<E> && ICancellableEvent.class.isAssignableFrom(bus.eventType());
         Consumer<E> listener = event -> {
             if (!filter.test(event)) return;
-            if (busJS.post(event) && event instanceof ICancellableEvent cancellableEvent) {
-                cancellableEvent.setCanceled(true);
+            if (!busJS.hasListeners()) return;
+            if (busJS.post(event) && cancellable) {
+                ((ICancellableEvent) event).setCanceled(true);
             }
         };
         return bindImpl(bus.eventType(), listener, priority, receiveCancelled);
@@ -156,6 +158,7 @@ public class EventBusForgeBridge {
 
         @Override
         public void accept(E event) {
+            if (!busJS.hasListeners()) return;
             if (busJS.post(event)) {
                 ((ICancellableEvent) event).setCanceled(true);
             }
@@ -171,6 +174,7 @@ public class EventBusForgeBridge {
 
         @Override
         public void accept(E event) {
+            if (!busJS.hasListeners()) return;
             busJS.post(event);
         }
 
@@ -188,6 +192,7 @@ public class EventBusForgeBridge {
 
         @Override
         public void accept(E_FORGE e) {
+            if (!busJS.hasListeners()) return;
             if (busJS.post(transformer.apply(e))) {
                 ((ICancellableEvent) e).setCanceled(true);
             }
@@ -207,6 +212,7 @@ public class EventBusForgeBridge {
 
         @Override
         public void accept(E_FORGE e) {
+            if (!busJS.hasListeners()) return;
             busJS.post(transformer.apply(e));
         }
 

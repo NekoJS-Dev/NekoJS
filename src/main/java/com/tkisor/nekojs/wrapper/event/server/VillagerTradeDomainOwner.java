@@ -43,6 +43,8 @@ import net.minecraft.world.level.storage.loot.providers.number.NumberProvider;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +52,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import sun.misc.Unsafe;
 
 /**
@@ -351,46 +354,70 @@ public final class VillagerTradeDomainOwner
         }
         if (!injectedTrades.isEmpty()) {
             List<ResourceKey<VillagerTrade>> previous = List.copyOf(injectedTrades);
-            withUnfrozen(tradeRegistry, () -> previous.forEach(key -> unregister(tradeRegistry, key)));
+            withUnfrozen(tradeRegistry, () -> unregisterBatch(tradeRegistry, previous));
             injectedTrades.clear();
         }
 
-        // (3) register the new trades and attach them to their sets
+        // (3) register the new trades and attach them to their sets, unfreezing only one registry at a time
         Map<String, Integer> appliedCounts = new LinkedHashMap<>();
-        List<Holder<VillagerTrade>> newHolders = new ArrayList<>();
-        for (Map.Entry<ResourceKey<TradeSet>, List<VillagerTrade>> entry : bySet.entrySet()) {
-            ResourceKey<TradeSet> setKey = entry.getKey();
-            TradeSet original = tradeSetRegistry.getValue(setKey);
-            if (original == null) {
-                throw new IllegalStateException("trade set vanished between preflight and apply: "
-                        + setKey.identifier());
+        if (!bySet.isEmpty()) {
+            Map<ResourceKey<TradeSet>, TradeSet> originals = new LinkedHashMap<>();
+            for (ResourceKey<TradeSet> setKey : bySet.keySet()) {
+                TradeSet original = tradeSetRegistry.getValue(setKey);
+                if (original == null) {
+                    throw new IllegalStateException("trade set vanished between preflight and apply: "
+                            + setKey.identifier());
+                }
+                originals.put(setKey, original);
             }
-            tradeSetBaselines.putIfAbsent(setKey, original);
+
+            Map<ResourceKey<TradeSet>, List<Holder<VillagerTrade>>> registeredHolders = new LinkedHashMap<>();
+            withUnfrozen(tradeRegistry, () -> {
+                for (Map.Entry<ResourceKey<TradeSet>, List<VillagerTrade>> entry : bySet.entrySet()) {
+                    ResourceKey<TradeSet> setKey = entry.getKey();
+                    List<VillagerTrade> trades = entry.getValue();
+                    List<Holder<VillagerTrade>> holders = new ArrayList<>(trades.size());
+                    int index = 0;
+                    for (VillagerTrade trade : trades) {
+                        index++;
+                        ResourceKey<VillagerTrade> tradeKey = injectedTradeKey(setKey, index);
+                        Holder.Reference<VillagerTrade> holder =
+                                Registry.registerForHolder(tradeRegistry, tradeKey, trade);
+                        injectedTrades.add(tradeKey);
+                        holders.add(holder);
+                    }
+                    registeredHolders.put(setKey, holders);
+                }
+            });
+
+            Map<ResourceKey<TradeSet>, TradeSet> replacements = new LinkedHashMap<>();
+            for (Map.Entry<ResourceKey<TradeSet>, List<Holder<VillagerTrade>>> entry : registeredHolders.entrySet()) {
+                ResourceKey<TradeSet> setKey = entry.getKey();
+                TradeSet original = originals.get(setKey);
+                List<Holder<VillagerTrade>> newHolders = entry.getValue();
 //? if >=26.3 {
-/*            HolderSet<VillagerTrade> baselineHolders = original.trades();
+/*                HolderSet<VillagerTrade> baselineHolders = original.trades();
 *///?} else {
-            HolderSet<VillagerTrade> baselineHolders = original.getTrades();
+                HolderSet<VillagerTrade> baselineHolders = original.getTrades();
 //?}
-            int index = 0;
-            for (VillagerTrade trade : entry.getValue()) {
-                index++;
-                ResourceKey<VillagerTrade> tradeKey = injectedTradeKey(setKey, index);
-                Holder.Reference<VillagerTrade> holder =
-                        withUnfrozenFor(tradeRegistry, () -> Registry.registerForHolder(tradeRegistry, tradeKey, trade));
-                injectedTrades.add(tradeKey);
-                newHolders.add(holder);
+                List<Holder<VillagerTrade>> combined = new ArrayList<>(baselineHolders.size() + newHolders.size());
+                baselineHolders.forEach(combined::add);
+                combined.addAll(newHolders);
+                replacements.put(setKey, new TradeSet(
+                        HolderSet.direct(combined),
+                        amountOf(original),
+                        original.allowDuplicates(),
+                        original.randomSequence()));
+                appliedCounts.put(setKey.identifier().toString(), newHolders.size());
             }
-            List<Holder<VillagerTrade>> combined = new ArrayList<>(baselineHolders.size() + newHolders.size());
-            baselineHolders.forEach(combined::add);
-            combined.addAll(newHolders);
-            newHolders.clear();
-            TradeSet replacement = new TradeSet(
-                    HolderSet.direct(combined),
-                    amountOf(original),
-                    original.allowDuplicates(),
-                    original.randomSequence());
-            withUnfrozen(tradeSetRegistry, () -> replaceTradeSet(tradeSetRegistry, setKey, replacement));
-            appliedCounts.put(setKey.identifier().toString(), entry.getValue().size());
+
+            withUnfrozen(tradeSetRegistry, () -> {
+                for (Map.Entry<ResourceKey<TradeSet>, TradeSet> entry : replacements.entrySet()) {
+                    ResourceKey<TradeSet> setKey = entry.getKey();
+                    tradeSetBaselines.putIfAbsent(setKey, originals.get(setKey));
+                    replaceTradeSet(tradeSetRegistry, setKey, entry.getValue());
+                }
+            });
         }
         if (!obsoleteTradeSets.isEmpty()) {
             // Those sets were already restored by (1); the record is what the query reports.
@@ -450,7 +477,6 @@ public final class VillagerTradeDomainOwner
             try {
                 Field field = findField(target.getClass(), name);
                 if (field == null) throw new NoSuchFieldException(name);
-                field.setAccessible(true);
                 return field.get(target);
             } catch (ReflectiveOperationException failure) {
                 throw new IllegalStateException("[NEKO-4044] Villager trade checkpoint read failed: " + name, failure);
@@ -461,7 +487,6 @@ public final class VillagerTradeDomainOwner
             try {
                 Field field = findField(target.getClass(), name);
                 if (field == null) throw new NoSuchFieldException(name);
-                field.setAccessible(true);
                 field.set(target, value);
             } catch (ReflectiveOperationException failure) {
                 throw new IllegalStateException("[NEKO-4044] Villager trade checkpoint restore failed: " + name, failure);
@@ -581,7 +606,7 @@ public final class VillagerTradeDomainOwner
             }
             if (trades != null && !injectedTrades.isEmpty()) {
                 List<ResourceKey<VillagerTrade>> previous = List.copyOf(injectedTrades);
-                withUnfrozen(trades, () -> previous.forEach(key -> unregister(trades, key)));
+                withUnfrozen(trades, () -> unregisterBatch(trades, previous));
             }
         } catch (Throwable t) {
             NekoJS.LOGGER.warn("VillagerTrades: restoring trade baselines during root close failed", t);
@@ -655,6 +680,49 @@ public final class VillagerTradeDomainOwner
     }
 
     @SuppressWarnings("unchecked")
+    private static <T> void unregisterBatch(MappedRegistry<T> registry, Collection<ResourceKey<T>> keys) {
+        if (keys.isEmpty()) {
+            return;
+        }
+        Map<ResourceKey<T>, Holder.Reference<T>> byKey =
+                (Map<ResourceKey<T>, Holder.Reference<T>>) readField(registry, "byKey");
+        Map<Identifier, Holder.Reference<T>> byLocation =
+                (Map<Identifier, Holder.Reference<T>>) readField(registry, "byLocation");
+        Map<T, Holder.Reference<T>> byValue = (Map<T, Holder.Reference<T>>) readField(registry, "byValue");
+        List<Holder.Reference<T>> byId = (List<Holder.Reference<T>>) readField(registry, "byId");
+        Reference2IntMap<T> toId = (Reference2IntMap<T>) readField(registry, "toId");
+        Map<ResourceKey<T>, Object> registrationInfos =
+                (Map<ResourceKey<T>, Object>) readField(registry, "registrationInfos");
+        if (byKey == null || byLocation == null || byValue == null || byId == null || toId == null
+                || registrationInfos == null) {
+            NekoJS.LOGGER.warn("VillagerTrades: cannot access MappedRegistry internals; batch unregister skipped");
+            return;
+        }
+        Set<Holder.Reference<T>> removedHolders = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (ResourceKey<T> key : keys) {
+            Holder.Reference<T> holder = registry.get(key.identifier()).orElse(null);
+            if (holder == null) {
+                continue;
+            }
+            T value = holder.value();
+            byKey.remove(key);
+            byLocation.remove(key.identifier());
+            byValue.remove(value);
+            registrationInfos.remove(key);
+            writeField(holder, "tags", ReferenceSets.emptySet());
+            removedHolders.add(holder);
+        }
+        if (removedHolders.isEmpty()) {
+            return;
+        }
+        byId.removeIf(removedHolders::contains);
+        toId.clear();
+        for (int i = 0; i < byId.size(); i++) {
+            toId.put(byId.get(i).value(), i);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
     private static <T> boolean unregister(MappedRegistry<T> registry, ResourceKey<T> key) {
         Holder.Reference<T> holder = registry.get(key.identifier()).orElse(null);
         if (holder == null) {
@@ -700,9 +768,15 @@ public final class VillagerTradeDomainOwner
     }
 
     // ------------------------------------------------------------------
-    // Minimal reflective field IO (plain reflection first, sun.misc.Unsafe
-    // fallback for final / JPMS-restricted fields).
+    // Minimal reflective field IO (cached Field + Unsafe handles; plain
+    // reflection first, sun.misc.Unsafe fallback for final / JPMS fields).
     // ------------------------------------------------------------------
+
+    @SuppressWarnings("removal")
+    private static final Unsafe UNSAFE = loadUnsafe();
+    private static final Map<FieldKey, Optional<Field>> FIELD_CACHE = new ConcurrentHashMap<>();
+
+    private record FieldKey(Class<?> owner, String name) {}
 
     private static Object readField(Object target, String name) {
         Field field = findField(target.getClass(), name);
@@ -710,7 +784,6 @@ public final class VillagerTradeDomainOwner
             return null;
         }
         try {
-            field.setAccessible(true);
             return field.get(target);
         } catch (Exception e) {
             try {
@@ -727,7 +800,6 @@ public final class VillagerTradeDomainOwner
             return;
         }
         try {
-            field.setAccessible(true);
             field.set(target, value);
         } catch (Exception e) {
             try {
@@ -744,39 +816,62 @@ public final class VillagerTradeDomainOwner
     }
 
     private static Field findField(Class<?> type, String name) {
-        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
-            try {
-                return current.getDeclaredField(name);
-            } catch (NoSuchFieldException ignored) {
-                // keep walking the hierarchy
+        return FIELD_CACHE.computeIfAbsent(new FieldKey(type, name), key -> {
+            for (Class<?> current = key.owner(); current != null; current = current.getSuperclass()) {
+                try {
+                    Field field = current.getDeclaredField(key.name());
+                    try {
+                        field.setAccessible(true);
+                    } catch (RuntimeException ignored) {
+                        // Unsafe fallback handles JPMS-restricted fields.
+                    }
+                    return Optional.of(field);
+                } catch (NoSuchFieldException ignored) {
+                    // keep walking the hierarchy
+                }
             }
+            return Optional.empty();
+        }).orElse(null);
+    }
+
+    @SuppressWarnings("removal")
+    private static Unsafe loadUnsafe() {
+        try {
+            Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
+            unsafeField.setAccessible(true);
+            return (Unsafe) unsafeField.get(null);
+        } catch (Exception e) {
+            return null;
         }
-        return null;
     }
 
     @SuppressWarnings("removal")
-    private static Unsafe theUnsafe() throws Exception {
-        Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
-        return (Unsafe) unsafeField.get(null);
+    private static Unsafe requireUnsafe() {
+        if (UNSAFE == null) {
+            throw new IllegalStateException("sun.misc.Unsafe is unavailable");
+        }
+        return UNSAFE;
     }
 
     @SuppressWarnings("removal")
-    private static Object unsafeGet(Field field, Object target) throws Exception {
-        long offset = theUnsafe().objectFieldOffset(field);
-        return theUnsafe().getObject(target, offset);
+    private static Object unsafeGet(Field field, Object target) {
+        Unsafe unsafe = requireUnsafe();
+        long offset = unsafe.objectFieldOffset(field);
+        return unsafe.getObject(target, offset);
     }
 
     @SuppressWarnings("removal")
-    private static void unsafePutObject(Field field, Object target, Object value) throws Exception {
-        long offset = theUnsafe().objectFieldOffset(field);
-        theUnsafe().putObject(target, offset, value);
+    private static void unsafePutObject(Field field, Object target, Object value) {
+        Unsafe unsafe = requireUnsafe();
+        long offset = unsafe.objectFieldOffset(field);
+        unsafe.putObject(target, offset, value);
     }
 
     @SuppressWarnings("removal")
-    private static void unsafePutBoolean(Field field, Object target, boolean value) throws Exception {
-        long offset = theUnsafe().objectFieldOffset(field);
-        theUnsafe().putBoolean(target, offset, value);
+    private static void unsafePutBoolean(Field field, Object target, boolean value) {
+        Unsafe unsafe = requireUnsafe();
+        long offset = unsafe.objectFieldOffset(field);
+        unsafe.putBoolean(target, offset, value);
     }
 }
 //?}

@@ -2,6 +2,7 @@ package com.tkisor.nekojs.probe.backend.typescript;
 
 import com.tkisor.nekojs.api.catalog.BindingCatalogEntry;
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.probe.types.TypeScriptTypeExpressions;
 
 import java.lang.reflect.*;
 import java.util.*;
@@ -64,7 +65,7 @@ public final class BindingDeclarationGenerator {
             if (override != null && IDENTIFIER_PATTERN.matcher(override).matches()
                     && binding.javaType() != null && emittedAlias.add(override)) {
                 sb.append("type ").append(override).append(" = $")
-                        .append(getTsClassName(binding.javaType())).append(";\n");
+                        .append(TypeScriptTypeExpressions.tsClassName(binding.javaType())).append(";\n");
             }
         }
 
@@ -99,7 +100,7 @@ public final class BindingDeclarationGenerator {
                 else {
                     if (binding.staticClass()) output.append("typeof ");
                     output.append("import(\"java:").append(type.getPackageName().replace('.', '/'))
-                            .append("\").$").append(getTsClassName(type));
+                            .append("\").$").append(TypeScriptTypeExpressions.tsClassName(type));
                 }
                 output.append(";\n");
             });
@@ -110,16 +111,6 @@ public final class BindingDeclarationGenerator {
         }
         output.append("declare function require(id: string): unknown;\n");
         return output.toString();
-    }
-
-    /**
-     * Gets the TypeScript identifier for a class (a nested class uses the Parent$Child form).
-     */
-    private static String getTsClassName(Class<?> cls) {
-        if (cls.getEnclosingClass() != null && !cls.isAnonymousClass()) {
-            return getTsClassName(cls.getEnclosingClass()) + "$" + cls.getSimpleName();
-        }
-        return cls.getSimpleName();
     }
 
     private String generateBinding(BindingCatalogEntry binding) {
@@ -136,9 +127,9 @@ public final class BindingDeclarationGenerator {
             sb.append(binding.typeOverride());
         } else if (binding.javaType() != null) {
             if (binding.staticClass()) {
-                sb.append("typeof $").append(getTsClassName(binding.javaType()));
+                sb.append("typeof $").append(TypeScriptTypeExpressions.tsClassName(binding.javaType()));
             } else {
-                sb.append("$").append(getTsClassName(binding.javaType()));
+                sb.append("$").append(TypeScriptTypeExpressions.tsClassName(binding.javaType()));
             }
         } else {
             sb.append("any");
@@ -148,7 +139,7 @@ public final class BindingDeclarationGenerator {
         // For example Item: NekoItemHelper & typeof $Item, where of/empty come from the ItemJS instance and the
         // other static members from the MC Item.
         for (Class<?> extra : binding.extraDocTypes()) {
-            sb.append(" & typeof $").append(getTsClassName(extra));
+            sb.append(" & typeof $").append(TypeScriptTypeExpressions.tsClassName(extra));
         }
 
         sb.append(";\n");

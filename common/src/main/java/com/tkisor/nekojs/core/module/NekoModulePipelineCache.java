@@ -9,12 +9,10 @@ import com.tkisor.nekojs.core.preflight.ScriptPreflightRunner;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
-import com.tkisor.nekojs.core.compiler.SourceMapVlq;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.ScriptPathProvider;
 import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import graal.graalvm.polyglot.Source;
 
@@ -24,8 +22,6 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Map;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -513,50 +509,15 @@ public final class NekoModulePipelineCache implements AutoCloseable {
         if (Objects.equals(prepared.code(), generatedSource)) {
             return prepared.sourceMap();
         }
-        try {
-            JsonObject root = JsonParser.parseString(prepared.sourceMap()).getAsJsonObject();
-            List<MapSegment> original = decodeMap(root.get("mappings").getAsString());
-            if (original.isEmpty()) {
-                return conservativeRewrittenMap(prepared, generatedSource);
-            }
-            String originalCode = prepared.code();
-            int[] originalLineStarts = lineStartOffsets(originalCode);
-            int[] generatedLineStarts = lineStartOffsets(generatedSource);
-            int originalLength = originalCode.length();
-            int generatedLength = generatedSource.length();
-            List<RewriteSpan> spans = rewriteSpans == null ? List.of() : rewriteSpans.stream()
-                    .sorted(Comparator.comparingInt(RewriteSpan::originalStart)).toList();
-            List<MapSegment> composed = new ArrayList<>(original.size());
-            for (MapSegment segment : original) {
-                int originalOffset = offsetOf(originalLineStarts, originalLength,
-                        segment.generatedLine(), segment.generatedColumn());
-                int generatedOffset = rewrittenOffset(originalOffset, spans);
-                Position generated = positionOf(generatedLineStarts, generatedLength, generatedOffset);
-                composed.add(segment.withGenerated(generated.line(), generated.column()));
-            }
-            for (RewriteSpan span : spans) {
-                MapSegment anchor = anchorAtOrBefore(original,
-                        positionOf(originalLineStarts, originalLength, span.originalStart()));
-                if (anchor == null) continue;
-                Position start = positionOf(generatedLineStarts, generatedLength, span.generatedStart());
-                int generatedLine = start.line();
-                int generatedColumn = start.column();
-                String replacement = generatedSource.substring(
-                        Math.max(0, Math.min(span.generatedStart(), generatedLength)),
-                        Math.max(0, Math.min(span.generatedEnd(), generatedLength)));
-                for (String line : replacement.split("\\n", -1)) {
-                    composed.add(new MapSegment(generatedLine, generatedColumn,
-                            anchor.sourceIndex(), anchor.originalLine(), anchor.originalColumn(), anchor.nameIndex()));
-                    generatedLine++;
-                    generatedColumn = 0;
-                }
-            }
-            root.addProperty("mappings", encodeMap(composed));
-            return root.toString();
-        } catch (RuntimeException ignored) {
-            // The prepared map was already accepted; fall back to a legal authored map.
-            return conservativeRewrittenMap(prepared, generatedSource);
-        }
+        List<NekoSourceMapBuilder.RewriteSpan> spans = rewriteSpans == null
+                ? List.of()
+                : rewriteSpans.stream()
+                        .map(s -> new NekoSourceMapBuilder.RewriteSpan(
+                                s.originalStart(), s.originalEnd(), s.generatedStart(), s.generatedEnd()))
+                        .toList();
+        String composed = NekoSourceMapBuilder.composeRewritten(
+                prepared.sourceMap(), prepared.code(), generatedSource, spans);
+        return composed != null ? composed : conservativeRewrittenMap(prepared, generatedSource);
     }
 
     private String conservativeRewrittenMap(NekoPreparedModule prepared, String generatedSource) {
@@ -573,158 +534,6 @@ public final class NekoModulePipelineCache implements AutoCloseable {
         return NekoSourceMapBuilder.identity(Path.of(
                 prepared.sourcePath() == null ? "unknown.js" : prepared.sourcePath()), authoredSource, generatedSource);
     }
-
-    private static List<MapSegment> decodeMap(String mappings) {
-        List<MapSegment> result = new ArrayList<>();
-        if (mappings == null || mappings.isEmpty()) {
-            return result;
-        }
-        int[] values = new int[5];
-        int line = 0;
-        int generatedColumn = 0;
-        int sourceIndex = 0;
-        int originalLine = 0;
-        int originalColumn = 0;
-        int nameIndex = 0;
-        int start = 0;
-        int length = mappings.length();
-        while (start <= length) {
-            int end = start;
-            while (end < length && mappings.charAt(end) != ',' && mappings.charAt(end) != ';') {
-                end++;
-            }
-            int count = SourceMapVlq.decodeSegment(mappings, start, end, values);
-            if (count > 0) {
-                generatedColumn += values[0];
-                if (count >= 4) {
-                    sourceIndex += values[1];
-                    originalLine += values[2];
-                    originalColumn += values[3];
-                    if (count >= 5) nameIndex += values[4];
-                    result.add(new MapSegment(line, generatedColumn, sourceIndex, originalLine, originalColumn,
-                            count >= 5 ? nameIndex : -1));
-                }
-            }
-            if (end == length) {
-                break;
-            }
-            if (mappings.charAt(end) == ';') {
-                line++;
-                generatedColumn = 0;
-            }
-            start = end + 1;
-        }
-        return result;
-    }
-
-    private static String encodeMap(List<MapSegment> segments) {
-        segments.sort(Comparator.comparingInt(MapSegment::generatedLine)
-                .thenComparingInt(MapSegment::generatedColumn)
-                .thenComparingInt(MapSegment::sourceIndex)
-                .thenComparingInt(MapSegment::originalLine)
-                .thenComparingInt(MapSegment::originalColumn));
-        StringBuilder out = new StringBuilder();
-        int currentLine = 0;
-        int previousSource = 0;
-        int previousOriginalLine = 0;
-        int previousOriginalColumn = 0;
-        int previousName = 0;
-        int previousGeneratedColumn = 0;
-        boolean firstInLine = true;
-        MapSegment previous = null;
-        for (MapSegment segment : segments) {
-            if (previous != null && previous.generatedLine() == segment.generatedLine()
-                    && previous.generatedColumn() == segment.generatedColumn()
-                    && previous.sourceIndex() == segment.sourceIndex()
-                    && previous.originalLine() == segment.originalLine()
-                    && previous.originalColumn() == segment.originalColumn()
-                    && previous.nameIndex() == segment.nameIndex()) continue;
-            while (currentLine < segment.generatedLine()) {
-                out.append(';');
-                currentLine++;
-                previousGeneratedColumn = 0;
-                firstInLine = true;
-            }
-            if (!firstInLine) out.append(',');
-            SourceMapVlq.encode(out, segment.generatedColumn() - previousGeneratedColumn);
-            SourceMapVlq.encode(out, segment.sourceIndex() - previousSource);
-            SourceMapVlq.encode(out, segment.originalLine() - previousOriginalLine);
-            SourceMapVlq.encode(out, segment.originalColumn() - previousOriginalColumn);
-            if (segment.nameIndex() >= 0) {
-                SourceMapVlq.encode(out, segment.nameIndex() - previousName);
-                previousName = segment.nameIndex();
-            }
-            previousGeneratedColumn = segment.generatedColumn();
-            previousSource = segment.sourceIndex();
-            previousOriginalLine = segment.originalLine();
-            previousOriginalColumn = segment.originalColumn();
-            firstInLine = false;
-            previous = segment;
-        }
-        return out.toString();
-    }
-
-    private static MapSegment anchorAtOrBefore(List<MapSegment> segments, Position position) {
-        MapSegment anchor = null;
-        for (MapSegment segment : segments) {
-            if (segment.generatedLine() < 0) continue;
-            if (segment.generatedLine() < position.line()
-                    || segment.generatedLine() == position.line() && segment.generatedColumn() <= position.column()) {
-                anchor = segment;
-            }
-            else break;
-        }
-        return anchor == null && !segments.isEmpty() ? segments.get(0) : anchor;
-    }
-
-    private static int rewrittenOffset(int originalOffset, List<RewriteSpan> spans) {
-        int delta = 0;
-        for (RewriteSpan span : spans) {
-            if (originalOffset < span.originalStart()) return originalOffset + delta;
-            if (originalOffset < span.originalEnd()) return span.generatedStart();
-            delta += (span.generatedEnd() - span.generatedStart()) - (span.originalEnd() - span.originalStart());
-        }
-        return originalOffset + delta;
-    }
-
-    private static int[] lineStartOffsets(String source) {
-        int lineCount = 1;
-        for (int i = source.indexOf('\n'); i >= 0; i = source.indexOf('\n', i + 1)) {
-            lineCount++;
-        }
-        int[] starts = new int[lineCount];
-        int line = 1;
-        for (int i = source.indexOf('\n'); i >= 0; i = source.indexOf('\n', i + 1)) {
-            starts[line++] = i + 1;
-        }
-        return starts;
-    }
-
-    private static int offsetOf(int[] lineStarts, int sourceLength, int line, int column) {
-        int safeLine = Math.max(0, line);
-        if (safeLine >= lineStarts.length) {
-            return sourceLength;
-        }
-        int offset = lineStarts[safeLine];
-        int safeColumn = Math.max(0, column);
-        return Math.min(sourceLength, offset + safeColumn);
-    }
-
-    private static Position positionOf(int[] lineStarts, int sourceLength, int offset) {
-        int safe = Math.max(0, Math.min(sourceLength, offset));
-        int idx = Arrays.binarySearch(lineStarts, safe);
-        int line = idx >= 0 ? idx : (-idx) - 2;
-        return new Position(line, safe - lineStarts[line]);
-    }
-
-    private record MapSegment(int generatedLine, int generatedColumn, int sourceIndex,
-                              int originalLine, int originalColumn, int nameIndex) {
-        MapSegment withGenerated(int line, int column) {
-            return new MapSegment(line, column, sourceIndex, originalLine, originalColumn, nameIndex);
-        }
-    }
-
-    private record Position(int line, int column) {}
 
     /** Controlled read-only view for execution-side filesystem integration. */
     public NekoVirtualModuleView virtualModuleView() {

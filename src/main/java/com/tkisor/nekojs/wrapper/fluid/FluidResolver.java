@@ -1,5 +1,3 @@
-// 26.x implementation; no version guard should appear in this file again. The 1.21.1 implementation is the
-// file of the same name under versions/1.21.1/src, so changing this file's behavior means updating it too.
 //? if neoforge {
 package com.tkisor.nekojs.wrapper.fluid;
 
@@ -24,6 +22,11 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.crafting.FluidIngredient;
 import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
 import net.neoforged.neoforge.registries.holdersets.AnyHolderSet;
+//? if >=26 {
+import java.lang.reflect.Method;
+//?} else {
+/*import java.util.Arrays;
+*///?}
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -49,8 +52,17 @@ public final class FluidResolver {
      */
     private static final Map<String, Pattern> REGEX_CACHE = new ConcurrentHashMap<>();
 
-    /** Constant pattern for {@code replaceFirst("^#", "")}: parseFluidInput would otherwise compile it on every call. */
-    private static final Pattern LEADING_HASH = Pattern.compile("^#");
+//? if >=26 {
+    private static final Method GET_MATCHING_STACKS = resolveMatchingStacksMethod();
+
+    private static Method resolveMatchingStacksMethod() {
+        try {
+            return FluidIngredient.class.getMethod("getMatchingStacks");
+        } catch (NoSuchMethodException e) {
+            return null;
+        }
+    }
+//?}
 
     private static Pattern compiledRegex(String regex) {
         Pattern cached = REGEX_CACHE.get(regex);
@@ -81,8 +93,12 @@ public final class FluidResolver {
 
     public static FluidStack stackFromFluid(Fluid fluid, int amount) {
         if (fluid == Fluids.EMPTY || amount <= 0) return FluidStack.EMPTY;
+//? if >=26 {
         // builtInRegistryHolder is deprecated: wrap an equivalent holder from the registry
         return new FluidStack(BuiltInRegistries.FLUID.wrapAsHolder(fluid), amount);
+//?} else {
+        /*return new FluidStack(fluid, amount);
+*///?}
     }
 
     public static FluidStack stackFromValue(Value value) {
@@ -121,14 +137,7 @@ public final class FluidResolver {
         }
         ParsedFluidInput input = parseFluidInput(s, true);
         if (input.tag()) {
-            Identifier id = Identifier.parse(input.id());
-            TagKey<Fluid> tagKey = TagKey.create(Registries.FLUID, id);
-            var tag = BuiltInRegistries.FLUID.get(tagKey);
-            if (tag.isEmpty()) {
-                throw new ValueConversionException(FluidIngredient.class, "existing fluid tag", "#" + input.id(),
-                    "fluid tag not found: #" + input.id());
-            }
-            return FluidIngredient.of(tag.get());
+            return ingredientFromTag(input.id());
         }
         return ingredientFromFluid(getFluid(input.id()));
     }
@@ -197,19 +206,9 @@ public final class FluidResolver {
 
     public static SizedFluidIngredient sizedFromString(String raw) {
         ParsedFluidInput input = parseFluidInput(raw, true);
-        FluidIngredient ingredient;
-        if (input.tag()) {
-            Identifier id = Identifier.parse(input.id());
-            TagKey<Fluid> tagKey = TagKey.create(Registries.FLUID, id);
-            var tag = BuiltInRegistries.FLUID.get(tagKey);
-            if (tag.isEmpty()) {
-                throw new ValueConversionException(FluidIngredient.class, "existing fluid tag", "#" + input.id(),
-                    "fluid tag not found: #" + input.id());
-            }
-            ingredient = FluidIngredient.of(tag.get());
-        } else {
-            ingredient = ingredientFromFluid(getFluid(input.id()));
-        }
+        FluidIngredient ingredient = input.tag()
+            ? ingredientFromTag(input.id())
+            : ingredientFromFluid(getFluid(input.id()));
         return new SizedFluidIngredient(ingredient, input.amount());
     }
 
@@ -266,20 +265,30 @@ public final class FluidResolver {
                 "no non-empty alternatives to combine");
         }
         if (present.size() == 1) return present.get(0);
-        Set<Fluid> set = new LinkedHashSet<>();
-        for (FluidIngredient fi : present) {
-            for (FluidStack s : matchingStacks(fi)) {
-                if (s != null && !s.isEmpty()) set.add(s.getFluid());
-            }
-        }
-        if (set.isEmpty()) {
-            throw new ValueConversionException(FluidIngredient.class, "non-empty combined", present,
-                "combined fluid ingredient is empty");
-        }
-        return FluidIngredient.of(set.toArray(Fluid[]::new));
+        return combineFluids(present);
     }
 
     // ===================== Internal helpers =====================
+
+    private static FluidIngredient ingredientFromTag(String tagId) {
+        Identifier id = Identifier.parse(tagId);
+        TagKey<Fluid> tagKey = TagKey.create(Registries.FLUID, id);
+//? if >=26 {
+        var tag = BuiltInRegistries.FLUID.get(tagKey);
+        if (tag.isEmpty()) {
+            throw new ValueConversionException(FluidIngredient.class, "existing fluid tag", "#" + tagId,
+                "fluid tag not found: #" + tagId);
+        }
+        return FluidIngredient.of(tag.get());
+//?} else {
+        /*var tagSet = BuiltInRegistries.FLUID.getTag(tagKey);
+        if (tagSet.isEmpty()) {
+            throw new ValueConversionException(FluidIngredient.class, "existing fluid tag", "#" + tagId,
+                "fluid tag not found: #" + tagId);
+        }
+        return ingredientOfHolders(tagSet.get());
+*///?}
+    }
 
     private static FluidIngredient ingredientOfHolders(HolderSet<Fluid> holders) {
         Fluid[] fluids = holders.stream().map(Holder::value).toArray(Fluid[]::new);
@@ -301,7 +310,11 @@ public final class FluidResolver {
         }
         return ingredientOfHolders(new PredicateHolderSet<>(
             FLUID_LOOKUP, fn,
+//? if >=26 {
             holder -> new FluidStack(holder, FluidAmounts.BUCKET)));
+//?} else {
+            /*holder -> new FluidStack(holder.value(), FluidAmounts.BUCKET)));
+*///?}
     }
 
     private static FluidIngredient combineFluids(List<FluidIngredient> ings) {
@@ -364,19 +377,22 @@ public final class FluidResolver {
         return list;
     }
 
-    /**
-     * Name of the matching-stack enumeration method the 26.x FluidIngredient abstract class exposes
-     * ({@code getMatchingStacks}). If the API is actually named differently, a compile error drives the fix; the
-     * name stays here so it is easy to locate.
-     */
-    @SuppressWarnings("unchecked") // A reflective call's return type cannot be checked statically; the caller treats it as FluidStack semantics
+    @SuppressWarnings("unchecked") // Reflective call on 26.x FluidIngredient.getMatchingStacks()
     private static List<FluidStack> matchingStacks(FluidIngredient fi) {
+//? if >=26 {
+        if (GET_MATCHING_STACKS == null) {
+            throw new ValueConversionException(FluidIngredient.class, "fluid ingredient", fi,
+                "FluidIngredient.getMatchingStacks unavailable");
+        }
         try {
-            return (List<FluidStack>) FluidIngredient.class.getMethod("getMatchingStacks").invoke(fi);
+            return (List<FluidStack>) GET_MATCHING_STACKS.invoke(fi);
         } catch (ReflectiveOperationException e) {
             throw new ValueConversionException(FluidIngredient.class, "fluid ingredient", fi,
                 "FluidIngredient.getMatchingStacks unavailable: " + e.getMessage());
         }
+//?} else {
+        /*return Arrays.asList(fi.getStacks());
+*///?}
     }
 
     public static Fluid getFluid(String raw) {
@@ -384,7 +400,11 @@ public final class FluidResolver {
         if (id == null) {
             throw new ValueConversionException(FluidIngredient.class, "valid fluid id", raw, "invalid fluid id: " + raw);
         }
+//? if >=26 {
         Fluid fluid = BuiltInRegistries.FLUID.getValue(id);
+//?} else {
+        /*Fluid fluid = BuiltInRegistries.FLUID.getOptional(id).orElse(Fluids.EMPTY);
+*///?}
         if (fluid == Fluids.EMPTY && !id.getPath().equals("empty")) {
             throw new ValueConversionException(FluidIngredient.class, "registered fluid id", id, "fluid not found: " + id);
         }
@@ -420,7 +440,7 @@ public final class FluidResolver {
                 "FluidStack cannot be created from a tag");
         }
         String id = tag ? normalizeFluidTagId(value) : normalizeFluidId(value);
-        return new ParsedFluidInput(LEADING_HASH.matcher(id).replaceFirst(""), amount, tag);
+        return new ParsedFluidInput(id, amount, tag);
     }
 
     private static int parseAmount(String raw) {

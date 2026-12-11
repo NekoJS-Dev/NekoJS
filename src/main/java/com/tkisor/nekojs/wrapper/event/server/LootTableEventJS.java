@@ -80,7 +80,7 @@ public class LootTableEventJS {
     /** Replaces the loot table for {@code id} on the next reload. */
     public void setJson(String id, Object json) {
         Identifier location = parseId(id);
-        PENDING_SET.put(location, toJsonObject(json));
+        PENDING_SET.put(location, LootTableJS.toJsonObject(json));
         PENDING_REMOVE.remove(location);
     }
 
@@ -152,10 +152,13 @@ public class LootTableEventJS {
     }
 
     private static List<String> knownTableIds(String prefix) {
+        LinkedHashSet<String> allIds = new LinkedHashSet<>();
+        LOADED_TABLES.keySet().forEach(id -> allIds.add(id.toString()));
+        PENDING_SET.keySet().forEach(id -> allIds.add(id.toString()));
         List<String> ids = new ArrayList<>();
-        for (String id : new LootTableEventJS().getIds()) {
-            int slash = id.indexOf('/');
-            if (slash >= 0 && id.substring(slash + 1).startsWith(prefix)) {
+        for (String id : allIds) {
+            int colon = id.indexOf(':');
+            if (colon >= 0 && id.substring(colon + 1).startsWith(prefix)) {
                 ids.add(id);
             }
         }
@@ -291,13 +294,6 @@ public class LootTableEventJS {
         return LootTable.DIRECT_CODEC
                 .parse(ops, json)
                 .getOrThrow();
-    }
-
-    private static JsonObject toJsonObject(Object json) {
-        if (json instanceof JsonObject object) {
-            return object;
-        }
-        return LootTableJS.toJsonObject(json);
     }
 
     private static Identifier parseId(String id) {
