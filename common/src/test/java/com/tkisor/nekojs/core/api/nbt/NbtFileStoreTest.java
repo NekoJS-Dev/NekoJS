@@ -67,6 +67,28 @@ class NbtFileStoreTest {
     }
 
     @Test
+    void enforcesCustomCompressedLimitOnBothSidesOfTheCodec() throws Exception {
+        int size = FixtureCodec.BYTES.length;
+        NbtFileStore exact = new NbtFileStore(dataRoot(), new FixtureCodec(),
+                new NbtBinaryLimits(size, 1024), Files::move);
+        exact.write("value.nbt", VALUE);
+        assertEquals(VALUE, exact.read("value.nbt"));
+
+        NbtFileStore smaller = new NbtFileStore(dataRoot(), new FixtureCodec(),
+                new NbtBinaryLimits(size - 1, 1024), Files::move);
+        ApiInvocationException read = assertThrows(ApiInvocationException.class, () -> smaller.read("value.nbt"));
+        ApiInvocationException write = assertThrows(ApiInvocationException.class, () -> smaller.write("new.nbt", VALUE));
+        for (ApiInvocationException error : List.of(read, write)) {
+            assertEquals(ApiErrorCodes.NBT_FILE_TOO_LARGE, error.code());
+            assertEquals("NBT file exceeds the supported compressed size", error.getMessage());
+            assertEquals(Integer.toString(size - 1), error.details().get("limit"));
+        }
+        assertEquals("read", read.details().get("operation"));
+        assertEquals("write", write.details().get("operation"));
+        assertNull(exact.read("new.nbt"));
+    }
+
+    @Test
     void preservesExistingDataWhenAtomicReplacementFails() throws Exception {
         NbtFileStore normal = store(new FixtureCodec());
         normal.write("value.nbt", VALUE);

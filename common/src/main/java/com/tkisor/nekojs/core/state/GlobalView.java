@@ -45,7 +45,7 @@ public final class GlobalView implements Map<String, Object> {
     @Override
     public Object put(String key, Object value) {
         synchronized (store.ownerLock()) {
-            if (writes != null && generation.isTransactional()) {
+            if (generation.isTransactional()) {
                 return writes.set(key, value);
             }
             return store.rawPut(key, value, generation, GuestValues.isGuest(value));
@@ -56,7 +56,7 @@ public final class GlobalView implements Map<String, Object> {
     public Object remove(Object key) {
         if (!(key instanceof String stringKey)) return null;
         synchronized (store.ownerLock()) {
-            if (writes != null && generation.isTransactional()) {
+            if (generation.isTransactional()) {
                 return writes.delete(stringKey);
             }
             return store.rawRemove(stringKey);
@@ -66,7 +66,7 @@ public final class GlobalView implements Map<String, Object> {
     @Override
     public void clear() {
         synchronized (store.ownerLock()) {
-            if (writes != null && generation.isTransactional()) {
+            if (generation.isTransactional()) {
                 writes.markClear();
                 return;
             }
@@ -80,7 +80,7 @@ public final class GlobalView implements Map<String, Object> {
     public Object get(Object key) {
         if (!(key instanceof String stringKey)) return null;
         synchronized (store.ownerLock()) {
-            if (writes != null && generation.isTransactional()) {
+            if (generation.isTransactional()) {
                 return writes.effectiveGet(stringKey);
             }
             return store.rawGet(stringKey);
@@ -91,7 +91,7 @@ public final class GlobalView implements Map<String, Object> {
     public boolean containsKey(Object key) {
         if (!(key instanceof String stringKey)) return false;
         synchronized (store.ownerLock()) {
-            if (writes != null && generation.isTransactional()) {
+            if (generation.isTransactional()) {
                 return writes.effectiveContainsKey(stringKey);
             }
             return store.containsKey(stringKey);
@@ -145,7 +145,7 @@ public final class GlobalView implements Map<String, Object> {
      */
     private Map<String, Object> effectiveContents() {
         synchronized (store.ownerLock()) {
-            if (writes != null && generation.isTransactional()) {
+            if (generation.isTransactional()) {
                 return writes.effectiveSnapshot();
             }
             Map<String, Object> out = new HashMap<>();

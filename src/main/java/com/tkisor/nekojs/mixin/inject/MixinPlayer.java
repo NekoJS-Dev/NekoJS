@@ -46,10 +46,10 @@ public abstract class MixinPlayer implements PlayerExtension {
         }
         StageHandle resolved = StageHandleResolver.resolvePlayer(
                 StagePlayerRef.of(player.getStringUUID(), player.getScoreboardName()));
-        if (resolved != null && resolved != StageHandle.EMPTY) {
+        if (resolved != StageHandle.EMPTY) {
             nekojs$stageHandle = resolved;
         }
-        return resolved != null ? resolved : StageHandle.EMPTY;
+        return resolved;
     }
 
     @Unique

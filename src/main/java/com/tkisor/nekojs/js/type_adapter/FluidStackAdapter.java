@@ -3,7 +3,6 @@ package com.tkisor.nekojs.js.type_adapter;
 
 import com.tkisor.nekojs.api.AdapterInputShape;
 import com.tkisor.nekojs.api.JSTypeAdapter;
-import com.tkisor.nekojs.api.data.ValueConversionException;
 import com.tkisor.nekojs.wrapper.fluid.FluidResolver;
 import java.util.List;
 import java.util.Optional;
@@ -56,14 +55,8 @@ public final class FluidStackAdapter implements JSTypeAdapter<FluidStack> {
 
     @Override
     public FluidStack apply(Value value) {
-        try {
-            return FluidResolver.stackFromValue(value);
-        } catch (ValueConversionException e) {
-            throw e;
-        } catch (RuntimeException e) {
-            throw new ValueConversionException(FluidStack.class, "fluid / fluid id / fluid object", value,
-                e.getMessage(), e);
-        }
+        return RecipeAdapterConversion.convert(FluidStack.class, "fluid / fluid id / fluid object",
+                value, FluidResolver::stackFromValue);
     }
 }
 //?}

@@ -147,6 +147,22 @@ class RecipeInvocationContractTest {
     }
 
     @Test
+    void wrongAritySkipsInvocationAndPreservesEachProxyFallback() {
+        try (Context context = Context.newBuilder("js").build()) {
+            Overloads delegate = new Overloads();
+            List<ProxyObject> proxies = proxies(new RecordingHost(), delegate);
+            Value value = context.asValue("value");
+            for (Value[] args : List.of(new Value[0], new Value[]{value, value, value})) {
+                assertNull(call(proxies.get(0), "fluent", args));
+                IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                        () -> call(proxies.get(1), "fluent", args));
+                assertTrue(failure.getMessage().contains("No overload"));
+            }
+            assertEquals(0, delegate.calls);
+        }
+    }
+
+    @Test
     void missingOptionalAndFluentSelfKeepExistingContract() {
         try (Context context = Context.newBuilder("js").build()) {
             Overloads delegate = new Overloads();

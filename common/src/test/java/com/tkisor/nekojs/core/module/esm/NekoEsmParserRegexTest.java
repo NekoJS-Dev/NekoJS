@@ -55,6 +55,24 @@ class NekoEsmParserRegexTest {
         assertNotNull(ast);
     }
 
+    @Test
+    void skippedSyntaxDoesNotChangeStatementOrScopeBoundaries() {
+        String src = """
+                export function f() {
+                    const pattern = /[},;]/, local = 1; /* } */
+                }
+                export const text = `await; }`; // await
+                const ratio = 6 / 2, after = 'import("ignored")';
+                """;
+        NekoEsmModuleAst ast = new NekoEsmParser(Path.of("test.js"), src).parse();
+
+        assertEquals(2, ast.exports().size());
+        assertFalse(ast.topLevelAwait());
+        assertTrue(ast.runtimeExpressions().isEmpty());
+        assertTrue(ast.localBindings().stream().anyMatch(binding -> binding.name().equals("local") && binding.scopeId() != 0));
+        assertTrue(ast.hasLocalBinding("after"));
+    }
+
     private static boolean looksAt(int ignored, String src) {
         int slash = src.indexOf('/');
         return NekoSourceLexerBase.looksLikeRegexStart(src, src.length(), slash);

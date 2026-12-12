@@ -236,15 +236,11 @@ final class SchemaRecipeBuilder implements ProxyObject {
     private ProxyExecutable methodExecutable(List<Method> methods, Object target) {
         return args -> {
             for (Method m : methods) {
-                int total = m.getParameterCount();
-                int required = RecipeReflectionUtil.requiredParamCount(m);
-                if (args.length >= required && args.length <= total) {
-                    Object[] converted = RecipeReflectionUtil.convertArgs(m, args, total);
-                    if (converted == null) continue;
-                    Object result = RecipeReflectionUtil.invoke(m, target, converted);
-                    // A self-returning delegate keeps the fluent chain on the script-visible wrapper.
-                    return result == delegate || result == executionTarget && result != null ? this : result;
-                }
+                Object[] converted = RecipeReflectionUtil.convertArgs(m, args, m.getParameterCount());
+                if (converted == null) continue;
+                Object result = RecipeReflectionUtil.invoke(m, target, converted);
+                // A self-returning delegate keeps the fluent chain on the script-visible wrapper.
+                return result == delegate || result == executionTarget && result != null ? this : result;
             }
             throw new IllegalArgumentException("No overload of '" + methods.get(0).getName()
                     + "' accepts " + args.length + " argument(s) on " + def.key());

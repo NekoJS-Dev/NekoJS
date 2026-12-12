@@ -118,13 +118,9 @@ final class RecipeNamespaceProxy implements ProxyObject {
     private ProxyExecutable handlerExecutable(String type, List<Method> methods) {
         return args -> {
             for (Method m : methods) {
-                int total = m.getParameterCount();
-                int required = RecipeReflectionUtil.requiredParamCount(m);
-                if (args.length >= required && args.length <= total) {
-                    Object[] converted = RecipeReflectionUtil.convertArgs(m, args, total);
-                    if (converted == null) continue;
-                    return RecipeReflectionUtil.invoke(m, handler, converted);
-                }
+                Object[] converted = RecipeReflectionUtil.convertArgs(m, args, m.getParameterCount());
+                if (converted == null) continue;
+                return RecipeReflectionUtil.invoke(m, handler, converted);
             }
             // No handler overload accepts these arguments; try schema, then raw JSON.
             RecipeTypeDefinition def = definitions().get(namespace, type);

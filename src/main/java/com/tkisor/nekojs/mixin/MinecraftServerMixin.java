@@ -26,7 +26,6 @@ public abstract class MinecraftServerMixin implements ServerExtension {
 
     @Override
     public StageHandle neko$getStages() {
-        StageHandle resolved = StageHandleResolver.resolveServer();
-        return resolved != null ? resolved : StageHandle.EMPTY;
+        return StageHandleResolver.resolveServer();
     }
 }

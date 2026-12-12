@@ -8,7 +8,6 @@ import com.tkisor.nekojs.api.annotation.ScriptNullable;
 import com.tkisor.nekojs.api.data.NekoId;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
@@ -20,21 +19,21 @@ public final class StageDefinitionBuilder {
     private final boolean temporary;
     private final long defaultTicks;
 
-    private String displayName = "";
-    private String description = "";
+    private @Nullable String displayName;
+    private @Nullable String description;
     private @Nullable NekoId icon;
     private boolean showTitle;
     private boolean showChat;
     private boolean showActionBar;
-    private String grantTitle = "";
-    private String revokeMessage = "";
-    private String grantSubtitle = "";
-    private String grantChat = "";
-    private String grantActionBar = "";
-    private String revokeTitle = "";
-    private String revokeSubtitle = "";
-    private String revokeChat = "";
-    private String revokeActionBar = "";
+    private @Nullable String grantTitle;
+    private @Nullable String revokeMessage;
+    private @Nullable String grantSubtitle;
+    private @Nullable String grantChat;
+    private @Nullable String grantActionBar;
+    private @Nullable String revokeTitle;
+    private @Nullable String revokeSubtitle;
+    private @Nullable String revokeChat;
+    private @Nullable String revokeActionBar;
     private @Nullable NekoId sound;
     private @Nullable Consumer<StageTickContext> whenGranted;
     private @Nullable Consumer<StageTickContext> everyTick;
@@ -61,7 +60,7 @@ public final class StageDefinitionBuilder {
     @Param(name = "displayName", value = "display name text")
     @Return("this builder")
     public StageDefinitionBuilder displayName(@ScriptNullable @Nullable String displayName) {
-        this.displayName = Objects.requireNonNullElse(displayName, "");
+        this.displayName = displayName;
         return this;
     }
 
@@ -75,7 +74,7 @@ public final class StageDefinitionBuilder {
     @Param(name = "description", value = "description text")
     @Return("this builder")
     public StageDefinitionBuilder description(@ScriptNullable @Nullable String description) {
-        this.description = Objects.requireNonNullElse(description, "");
+        this.description = description;
         return this;
     }
 
@@ -174,7 +173,7 @@ public final class StageDefinitionBuilder {
     @Param(name = "grantTitle", value = "custom grant title or message text")
     @Return("this builder")
     public StageDefinitionBuilder grantTitle(@ScriptNullable @Nullable String grantTitle) {
-        this.grantTitle = Objects.requireNonNullElse(grantTitle, "");
+        this.grantTitle = grantTitle;
         return this;
     }
 
@@ -188,49 +187,49 @@ public final class StageDefinitionBuilder {
     @Param(name = "revokeMessage", value = "custom revoke message text")
     @Return("this builder")
     public StageDefinitionBuilder revokeMessage(@ScriptNullable @Nullable String revokeMessage) {
-        this.revokeMessage = Objects.requireNonNullElse(revokeMessage, "");
+        this.revokeMessage = revokeMessage;
         return this;
     }
 
     @Doc("Sets the grant subtitle template.")
     public StageDefinitionBuilder grantSubtitle(@ScriptNullable @Nullable String template) {
-        this.grantSubtitle = Objects.requireNonNullElse(template, "");
+        this.grantSubtitle = template;
         return this;
     }
 
     @Doc("Sets the grant chat message template.")
     public StageDefinitionBuilder grantChat(@ScriptNullable @Nullable String template) {
-        this.grantChat = Objects.requireNonNullElse(template, "");
+        this.grantChat = template;
         return this;
     }
 
     @Doc("Sets the grant action-bar message template.")
     public StageDefinitionBuilder grantActionBar(@ScriptNullable @Nullable String template) {
-        this.grantActionBar = Objects.requireNonNullElse(template, "");
+        this.grantActionBar = template;
         return this;
     }
 
     @Doc("Sets the revoke title template.")
     public StageDefinitionBuilder revokeTitle(@ScriptNullable @Nullable String template) {
-        this.revokeTitle = Objects.requireNonNullElse(template, "");
+        this.revokeTitle = template;
         return this;
     }
 
     @Doc("Sets the revoke subtitle template.")
     public StageDefinitionBuilder revokeSubtitle(@ScriptNullable @Nullable String template) {
-        this.revokeSubtitle = Objects.requireNonNullElse(template, "");
+        this.revokeSubtitle = template;
         return this;
     }
 
     @Doc("Sets the revoke chat message template.")
     public StageDefinitionBuilder revokeChat(@ScriptNullable @Nullable String template) {
-        this.revokeChat = Objects.requireNonNullElse(template, "");
+        this.revokeChat = template;
         return this;
     }
 
     @Doc("Sets the revoke action-bar message template.")
     public StageDefinitionBuilder revokeActionBar(@ScriptNullable @Nullable String template) {
-        this.revokeActionBar = Objects.requireNonNullElse(template, "");
+        this.revokeActionBar = template;
         return this;
     }
 

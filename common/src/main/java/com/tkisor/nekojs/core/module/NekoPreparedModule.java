@@ -63,19 +63,13 @@ public record NekoPreparedModule(
         }
     }
 
-    /**
-     * Stable cache key derived from source path, language id, mode, code and sourceMap. A change to
-     * any one input produces a different key.
-     */
-    static String stableCacheKey(String sourcePath, String languageId, NekoModuleMode mode,
-                                 String code, String sourceMap) {
+    /// The constructor supplies normalized language, mode and code. Path and source map may be absent.
+    private static String stableCacheKey(String sourcePath, String languageId, NekoModuleMode mode,
+                                         String code, String sourceMap) {
         String normalizedPath = sourcePath == null ? "" : sourcePath.replace('\\', '/');
-        String normalizedLanguage = languageId == null || languageId.isBlank() ? "unknown" : languageId;
-        NekoModuleMode normalizedMode = mode == null ? NekoModuleMode.COMMONJS : mode;
-        String normalizedCode = code == null ? "" : code;
         String normalizedMap = sourceMap == null ? "" : sourceMap;
-        String material = "nekojs-prepared/v2\0" + normalizedPath + "\0" + normalizedLanguage + "\0" + normalizedMode.name()
-                + "\0" + normalizedCode + "\0" + normalizedMap;
+        String material = "nekojs-prepared/v2\0" + normalizedPath + "\0" + languageId + "\0" + mode.name()
+                + "\0" + code + "\0" + normalizedMap;
         return NekoModuleHash.sha256(material);
     }
 

@@ -5,6 +5,9 @@ import com.tkisor.nekojs.api.entity.StablePlayer;
 import com.tkisor.nekojs.api.recipe.StableRecipeBuilder;
 import com.tkisor.nekojs.api.recipe.StableRecipeEntry;
 import com.tkisor.nekojs.api.recipe.StableRecipeEvent;
+import com.tkisor.nekojs.api.stage.StageHandle;
+import com.tkisor.nekojs.api.stage.StageHandleResolver;
+import com.tkisor.nekojs.api.stage.StagePlayerRef;
 import com.tkisor.nekojs.core.api.BindingValueProxy;
 import com.tkisor.nekojs.api.data.ModulePublicTypes;
 import com.tkisor.nekojs.core.lifecycle.ScriptLifecycleGate;
@@ -54,6 +57,33 @@ class StableEventPayloadsPortabilityTest {
                     () -> "Expected instance surface of " + cls.getName() + " to be portable");
             assertDoesNotThrow(() -> ModulePublicTypes.validateStable(cls, true),
                     () -> "Expected static surface of " + cls.getName() + " to be portable");
+        }
+    }
+
+    @Test
+    void playerSnapshotsResolveServerStagesOnlyForNonBlankUuids() {
+        String uuid = "00000000-0000-0000-0000-000000000001";
+        var resolved = new ArrayList<StagePlayerRef>();
+        StageHandle sentinel = StageHandle.CLIENT_EMPTY; // Distinct from the fallback for missing UUIDs.
+        StageHandleResolver.install(ref -> {
+            resolved.add(ref);
+            return sentinel;
+        }, () -> fail("Player snapshots must not resolve server-wide stages"));
+        try {
+            assertSame(StageHandle.EMPTY, new StablePlayerChatEvent("Alex", null, "hi").getStages());
+            assertSame(StageHandle.EMPTY, new StablePlayerItemEvent("Alex", " ", "apple", 1).getStages());
+            assertSame(StageHandle.EMPTY, new StablePlayerDimensionChangeEvent("Alex", "", "a", "b").getStages());
+            assertSame(StageHandle.EMPTY, new StablePlayerAdvancementEvent("Alex", " ", "root").getStages());
+            assertTrue(resolved.isEmpty());
+
+            assertSame(sentinel, new StablePlayerChatEvent("Alex", uuid, "hi").getStages());
+            assertSame(sentinel, new StablePlayerItemEvent("Alex", uuid, "apple", 1).getStages());
+            assertSame(sentinel, new StablePlayerDimensionChangeEvent("Alex", uuid, "a", "b").getStages());
+            assertSame(sentinel, new StablePlayerAdvancementEvent("Alex", uuid, "root").getStages());
+            var player = StagePlayerRef.of(uuid, "Alex");
+            assertEquals(List.of(player, player, player, player), resolved);
+        } finally {
+            StageHandleResolver.reset();
         }
     }
 

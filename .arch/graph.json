@@ -1,5 +1,5 @@
 {
-  "step": 223,
+  "step": 233,
   "topology": "star",
   "nodes": [
     {
@@ -16,7 +16,7 @@
           "label": "NekoRuntimeAssembly",
           "status": "solid",
           "type": "entry",
-          "spec": "Orchestrates process startup in fixed order: bootstraps NekoPluginRuntime, resolves compilers and probe config, wires loader hooks, builds the shared engine and module cache, constructs NekoRuntimeRoot, runs STARTUP scripts, and initializes AI authoring.",
+          "spec": "Bootstrap plugins, resolve language pipelines and Probe backends, fire init and wire loader hooks. Create the shared engine and cache, construct the root, discover packs and auto-load scripts, run STARTUP, fire initStartup and initialize authoring. Close the root on failure before handoff.",
           "file_path": "common/src/main/java/com/tkisor/nekojs/core/lifecycle/NekoRuntimeAssembly.java",
           "last_tag": "",
           "role": "entry",
@@ -31,7 +31,7 @@
           "label": "NekoRuntimeRoot",
           "status": "solid",
           "type": "core",
-          "spec": "Sole runtime owner held only by loader entrypoints and command/reload/shutdown boundaries (no global singleton getter). Separates root-owned resources (Plugin Runtime, shared Engine, module cache, state stores) from generation-owned script contexts.",
+          "spec": "The loader holds the sole lifecycle owner, with no global root getter. Ordinary reloads retain the plugin runtime, shared engine, module cache and state stores across script generations. The root guards reentry and shutdown, routes loads to per-type managers or pack activation, and separates server resource preparation from commit.",
           "file_path": [
             "common/src/main/java/com/tkisor/nekojs/core/lifecycle/NekoRuntimeRoot.java",
             "common/src/main/java/com/tkisor/nekojs/core/lifecycle/ScriptLifecycleGate.java"
@@ -48,11 +48,12 @@
           "label": "ScriptManager & Transactional Reload",
           "status": "solid",
           "type": "service",
-          "spec": "Manages per-ScriptType (STARTUP, SERVER, CLIENT, TEST) execution snapshots. Full SERVER/CLIENT/TEST reload builds and preflights a candidate generation (PREPARATION -> BINDING -> EXECUTION -> DOMAIN_PLAN -> STATE_PLAN -> COMMIT) on the owning thread and rolls back cleanly on failure; STARTUP reload is non-transactional.",
+          "spec": "Full SERVER/CLIENT/TEST reloads preflight candidates before owner-thread publication. Standalone order is PREPARATION -> BINDING -> EXECUTION -> EVENT_PLAN -> DOMAIN_PLAN -> STATE_PLAN -> COMMIT. Pack batches plan domains and preflight state before preparing listeners and committing routes. Pre-publication failures discard candidates and preserve active routing. Arbitrary side effects and post-commit cleanup fall outside rollback. Legacy STARTUP resets non-transactionally and sealed STARTUP packs require restart. Ordinary file reload reuses the active environment, except STARTUP requires full reload and versioned packs require pack reload.",
           "file_path": [
             "common/src/main/java/com/tkisor/nekojs/script/ScriptManager.java",
             "common/src/main/java/com/tkisor/nekojs/script/ScriptExecutor.java",
-            "common/src/main/java/com/tkisor/nekojs/core/lifecycle/ReloadPhase.java"
+            "common/src/main/java/com/tkisor/nekojs/core/lifecycle/ReloadPhase.java",
+            "common/src/main/java/com/tkisor/nekojs/core/pack/PackActivationCoordinator.java"
           ],
           "last_tag": "",
           "role": "exit",
@@ -120,7 +121,7 @@
         {
           "from": "state_stores",
           "to": "core_hub_out",
-          "contract": "Conflict check & rollback to active snapshot on failure",
+          "contract": "Reject conflicting staged top-level writes while preserving other committed writes",
           "kind": "feedback"
         },
         {
@@ -222,12 +223,13 @@
           "status": "solid",
           "type": "core",
           "stage": "",
-          "spec": "Core-only Managed API Surface built by CoreManagedApiBootstrap (ID, Platform, Text, JsonIO, NBT, Registry, Performance) and JsApiSurfaceResolver, filtering ApiContribution.scriptTypes per EnvironmentKey, pruning orphaned global members, validating legacy global collisions, and freezing per-environment facades; NekoScriptCatalog builds single-pass snapshots for Probe without LegacySurfaceAdapter.",
+          "spec": "CoreManagedApiBootstrap supplies core symbols and contributions. FrozenApiRegistrySet caches JsApiSurfaceResolver results per EnvironmentKey after script-type filtering, orphan pruning and legacy global collision checks. NekoScriptCatalog derives read-only snapshots from runtime and platform providers for tools such as Probe.",
           "file_path": [
             "common/src/main/java/com/tkisor/nekojs/core/api/ApiContributionRegistry.java",
             "common/src/main/java/com/tkisor/nekojs/core/api/CoreManagedApiBootstrap.java",
             "common/src/main/java/com/tkisor/nekojs/core/api/JsApiSurfaceResolver.java",
-            "common/src/main/java/com/tkisor/nekojs/api/catalog/NekoScriptCatalog.java"
+            "common/src/main/java/com/tkisor/nekojs/api/catalog/NekoScriptCatalog.java",
+            "common/src/main/java/com/tkisor/nekojs/core/api/FrozenApiRegistrySet.java"
           ],
           "last_tag": "node-managed_api_surface-s206",
           "impl": "built",
@@ -251,12 +253,12 @@
         {
           "from": "extension_point_bootstrap",
           "to": "managed_api_surface",
-          "contract": "Verified owner contracts & legacy global reservations"
+          "contract": "Core symbols and contributions plus legacy global reservations"
         },
         {
           "from": "managed_api_surface",
           "to": "immutable_plugin_runtime",
-          "contract": "Frozen per-environment API registries & catalog snapshots"
+          "contract": "Per-environment API runtime provider and managed global implementations"
         }
       ]
     },
@@ -385,7 +387,7 @@
           "status": "solid",
           "type": "adapter",
           "stage": "",
-          "spec": "JSTypeAdapter/AbstractJSTypeAdapter couple JS recognition, conversion, and Probe input shapes across NeoForge and Fabric; DefaultNbtFacade and NeoForgeNbtBinaryCodec bridge portable NbtValue and native Tags under NbtBinaryLimits (Fabric lacks binary NBT I/O).",
+          "spec": "JSTypeAdapter and AbstractJSTypeAdapter define JS recognition, conversion and Probe input shapes. On NeoForge and Fabric, DefaultNbtFacade and MinecraftNbtBinaryCodec bridge portable NbtValue and native tags with binary I/O bounded by NbtBinaryLimits.",
           "file_path": [
             "common/src/main/java/com/tkisor/nekojs/api/JSTypeAdapter.java",
             "common/src/main/java/com/tkisor/nekojs/api/data/NbtValue.java",
@@ -439,7 +441,7 @@
       "status": "super_node",
       "type": "super_node",
       "stage": "",
-      "spec": "Stonecutter 0.9.7 single-tree architecture targeting 5 nodes (NeoForge 1.21.1 / 26.1.2 / 26.2.0 and Fabric 26.1.2 / 26.2.0), isolating loader entrypoints and version differences behind IPlatform and ServiceLoader compat facades.",
+      "spec": "Stonecutter 0.9.7 builds nine nodes from one tree: NeoForge and Fabric for 26.1.2, 26.2.0, 26.3.0 and 26.4.0, plus NeoForge 1.21.1. IPlatform and ServiceLoader compat facades isolate loader entrypoints and version differences.",
       "file_path": "",
       "last_tag": "",
       "entry_children": [
@@ -536,7 +538,7 @@
         },
         {
           "id": "legacy_1211_overrides",
-          "label": "1.21.1 Node Overrides (86 Files)",
+          "label": "1.21.1 Node Overrides",
           "status": "solid",
           "type": "adapter",
           "stage": "",
@@ -757,16 +759,15 @@
     },
     {
       "id": "registry_content_resources",
-      "label": "Generic Registry, Dynamic Content & Packs",
+      "label": "Startup Registry, Capabilities & Packs",
       "status": "super_node",
       "type": "super_node",
       "stage": "",
-      "spec": "Metadata-driven startup registration with deferred co-registration (BlockItem, Fluid block/bucket), NeoForge-26 dynamic registry surgery, transactional datagen/asset generation, and script pack resource mounting.",
+      "spec": "Startup registry passes support deferred BlockItem and NeoForge fluid co-registration. Native capabilities use loader-specific bridges. Transactional data and asset generation feeds mounted script packs.",
       "file_path": "",
       "last_tag": "",
       "entry_children": [
-        "generic_registry",
-        "dynamic_registry"
+        "generic_registry"
       ],
       "exit_children": [
         "datagen_and_packs"
@@ -785,30 +786,11 @@
             "src/main/java/com/tkisor/nekojs/wrapper/registry/gen/RegistryTypesPoint.java",
             "src/main/java/com/tkisor/nekojs/wrapper/registry/gen/StartupRegistryRuntime.java",
             "src/main/java/com/tkisor/nekojs/wrapper/registry/gen/BlockBuilder.java",
-            "src/fabric/java/com/tkisor/nekojs/fabric/FabricRegistryAdapter.java"
+            "src/main/java/com/tkisor/nekojs/listener/RegistryEventAdapter.java",
+            "src/main/java/com/tkisor/nekojs/fabric/FabricRegistryAdapter.java"
           ],
           "last_tag": "",
           "role": "entry",
-          "impl": "built",
-          "verify": {
-            "level": "none",
-            "date": ""
-          }
-        },
-        {
-          "id": "dynamic_registry",
-          "label": "Dynamic Registry Channel (NeoForge 26+)",
-          "status": "fog",
-          "type": "adapter",
-          "stage": "",
-          "spec": "Closed dynamic registration facade (item, soundEvent, mobEffect) with candidate plans and RegistrySurgery, gated to NeoForge 26+ (not wired on Fabric).",
-          "file_path": [
-            "common/src/main/java/com/tkisor/nekojs/core/dynamic/facade/DynamicRegistryEventJS.java",
-            "common/src/main/java/com/tkisor/nekojs/core/dynamic/txn/DynamicRegistryTransactionCoordinator.java",
-            "src/main/java/com/tkisor/nekojs/dynamic/NeoForgeDynamicRegistryAdapter.java",
-            "src/main/java/com/tkisor/nekojs/dynamic/RegistrySurgery.java"
-          ],
-          "last_tag": "",
           "impl": "built",
           "verify": {
             "level": "none",
@@ -842,10 +824,11 @@
           "status": "solid",
           "type": "adapter",
           "stage": "",
-          "spec": "Separates managed API capability resolution (CapabilityResolver: single eligible provider per environment) from native capability registration (CapabilityRegistryEventJS / CapabilityRegistrationPlan on NeoForge and FabricCapabilities bridge on Fabric).",
+          "spec": "Startup CapabilityRegistryEventJS batches validate native targets and reject duplicate providers for a target and capability before commit. NeoForge uses CapabilityRegistrationPlan and Fabric uses API lookups via FabricCapabilities. Platform capability flags are reported separately.",
           "file_path": [
-            "common/src/main/java/com/tkisor/nekojs/api/capability/CapabilityResolver.java",
             "src/main/java/com/tkisor/nekojs/wrapper/event/registry/CapabilityRegistryEventJS.java",
+            "src/main/java/com/tkisor/nekojs/wrapper/event/registry/CapabilityRegistrationPlan.java",
+            "src/fabric/java/com/tkisor/nekojs/wrapper/event/registry/CapabilityRegistryEventJS.java",
             "src/fabric/java/com/tkisor/nekojs/fabric/FabricCapabilities.java"
           ],
           "last_tag": "",
@@ -865,7 +848,7 @@
         {
           "from": "generic_registry",
           "to": "capability_system",
-          "contract": "Registered blocks/items/entities & validated capability plans"
+          "contract": "Registered blocks, block entity types, entity types and items as capability targets"
         }
       ]
     },

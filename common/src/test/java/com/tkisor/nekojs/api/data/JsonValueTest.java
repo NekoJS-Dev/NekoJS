@@ -2,6 +2,7 @@ package com.tkisor.nekojs.api.data;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,6 +11,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class JsonValueTest {
+    @Test
+    void arrayAcceptsNullListButRejectsNullElements() {
+        assertEquals(List.of(), JsonValue.array(null).values());
+        assertThrows(NullPointerException.class, () -> JsonValue.array(Collections.singletonList(null)));
+    }
+
     @Test
     void objectCopiesValuesAndPreservesInsertionOrder() {
         Map<String, JsonValue> source = new LinkedHashMap<>();

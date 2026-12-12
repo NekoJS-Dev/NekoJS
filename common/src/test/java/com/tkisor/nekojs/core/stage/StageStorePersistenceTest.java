@@ -259,6 +259,31 @@ class StageStorePersistenceTest {
     }
 
     @Test
+    void clearingStageTextRestoresEmptyStringsInTheSnapshot() {
+        StageCustomizeEvent customize = new StageCustomizeEvent();
+        customize.stage("trial")
+                .displayName("Trial").description("Short trial").grantTitle("Start").revokeMessage("End")
+                .grantSubtitle("a").grantChat("b").grantActionBar("c")
+                .revokeTitle("d").revokeSubtitle("e").revokeChat("f").revokeActionBar("g")
+                .displayName(null).description(null).grantTitle(null).revokeMessage(null)
+                .grantSubtitle(null).grantChat(null).grantActionBar(null)
+                .revokeTitle(null).revokeSubtitle(null).revokeChat(null).revokeActionBar(null);
+
+        StageDefinition def = customize.buildDefinitions().getFirst();
+        assertEquals("", def.displayName());
+        assertEquals("", def.description());
+        assertEquals("", def.grantTitle());
+        assertEquals("", def.revokeMessage());
+        assertEquals("", def.grantSubtitle());
+        assertEquals("", def.grantChat());
+        assertEquals("", def.grantActionBar());
+        assertEquals("", def.revokeTitle());
+        assertEquals("", def.revokeSubtitle());
+        assertEquals("", def.revokeChat());
+        assertEquals("", def.revokeActionBar());
+    }
+
+    @Test
     void temporaryStagesCountdownPromoteViaAddAndInvokeLifecycleHooks() {
         List<StageTickContext> grantedContexts = new ArrayList<>();
         List<StageTickContext> tickContexts = new ArrayList<>();

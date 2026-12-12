@@ -9,15 +9,15 @@
     },
     "core_hub_in": {
       "label": "启动编排 (NekoRuntimeAssembly)",
-      "spec": "按固定顺序编排进程启动：引导 NekoPluginRuntime、解析编译器与 Probe 配置、挂载加载器钩子、构建共享引擎与模块缓存、构造 NekoRuntimeRoot、执行 STARTUP 脚本并初始化 AI 辅助模块。"
+      "spec": "引导插件，解析语言处理流程和 Probe 后端，触发 init 并接入加载器。创建共享引擎和缓存，构建运行时根，发现脚本包和自动加载脚本，运行 STARTUP，触发 initStartup 并初始化创作工具。交接前启动失败则关闭运行时根。"
     },
     "core_hub_core": {
       "label": "运行时所有权根 (NekoRuntimeRoot)",
-      "spec": "唯一运行时所有权实体，仅由加载器入口及指令/重载/关闭边界持有（不提供全局单例访问）。将根级资源（插件运行时、共享引擎、模块缓存、状态存储）与代数级脚本上下文严格隔离。"
+      "spec": "加载器持有唯一的生命周期管理者 NekoRuntimeRoot，不提供全局访问入口。普通重载在各代之间复用插件运行时、共享引擎、模块缓存和状态存储。根对象防止操作重入和关闭冲突，按脚本类型或包分派加载，并将服务器资源准备与提交分开。"
     },
     "core_hub_out": {
       "label": "脚本管理器与事务化重载",
-      "spec": "管理各脚本类型（STARTUP、SERVER、CLIENT、TEST）的执行快照。SERVER/CLIENT/TEST 全量重载在持有线程上构建并预检候选代（PREPARATION → BINDING → EXECUTION → DOMAIN_PLAN → STATE_PLAN → COMMIT），失败时完整回滚；STARTUP 重载为非事务性。"
+      "spec": "SERVER、CLIENT、TEST 全量重载先预检候选代，再在所属线程发布。独立重载依次执行 PREPARATION → BINDING → EXECUTION → EVENT_PLAN → DOMAIN_PLAN → STATE_PLAN → COMMIT。批量激活包时先规划领域变更并预检状态，再准备监听器、提交路由。发布前失败会丢弃候选代并保留原路由，任意外部副作用及提交后清理不在回滚范围内。传统 STARTUP 非事务重置，已封存的 STARTUP 包要求重启。普通单文件重载复用当前环境，STARTUP 需全量重载，版本化包需整包重载。"
     },
     "state_stores": {
       "label": "全局与跨类型状态存储",
@@ -33,7 +33,7 @@
     },
     "extension_point_bootstrap": {
       "label": "扩展点拓扑引导",
-      "spec": "注册 NekoBuiltinPointsPlugin 中的 15 个内置扩展点及第三方 NekoPluginExtensionProvider，基于 Kahn 拓扑排序处理强/弱依赖，收集 Contributor 与配对 NekoJSPlugin 钩子产物并封存。"
+      "spec": "注册 NekoBuiltinPointsPlugin 中的 15 个内置扩展点以及第三方 NekoExtensionProvider 提供的扩展点，按 Kahn 拓扑排序处理强依赖和可选依赖，通过 NekoExtensionPoint.collect 收集贡献并封存。"
     },
     "immutable_plugin_runtime": {
       "label": "不可变插件运行时 (NekoPluginRuntime)",
@@ -100,16 +100,12 @@
       "spec": "提供世界绑定的阶段门控（StageDomainOwner/StageGateEnforcer，JSON 损坏时显式报错 [NEKO-4072]）、NeoForge 事务化村民交易（Fabric 显式标记不可用）、Brigadier /nekojs 指令树以及可选 JEI 联动。"
     },
     "registry_content_resources": {
-      "label": "通用注册表、动态内容与资源包",
-      "spec": "元数据驱动的启动期通用注册表与延迟协同注册（方块物品、流体方块与桶）、NeoForge 26+ 动态注册表手术、事务化数据/资产生成以及脚本资源包挂载。"
+      "label": "启动期注册、能力与资源包",
+      "spec": "启动期注册支持 BlockItem 及 NeoForge 流体的延迟协同注册。原生能力由各加载器的桥接层接入。数据和资产按事务生成，供已挂载的脚本资源包使用。"
     },
     "generic_registry": {
       "label": "通用注册表与协同注册",
       "spec": "RegistryInfosPoint 区分已知注册表目录与启动期可写目录，RegistryTypesPoint 映射构建器工厂。StartupRegistryRuntime 随加载器注册通道依次排空队列，并支持 BlockItem 与 NeoForge 专属流体的延迟协同注册。"
-    },
-    "dynamic_registry": {
-      "label": "动态注册表通道 (NeoForge 26+)",
-      "spec": "面向 item、soundEvent 与 mobEffect 的封闭式动态注册门面，通过候选计划与 RegistrySurgery 协同生效，仅在 NeoForge 26+ 启用（Fabric 尚未接入）。"
     },
     "datagen_and_packs": {
       "label": "事务化数据生成与资源包挂载",
@@ -177,7 +173,7 @@
     },
     "managed_api_surface": {
       "label": "受管 API Surface 与脚本目录",
-      "spec": "直调式 registerApiSurface 钩子与 CoreManagedApiBootstrap（ID、Platform、Text、JsonIO、NBT、Registry、Performance）、JsApiSurfaceResolver 配合校验归属契约并冻结各环境门面；NekoScriptCatalog 导出受管与旧版观测快照。"
+      "spec": "CoreManagedApiBootstrap 提供核心符号和贡献项。JsApiSurfaceResolver 按脚本类型筛选、剔除孤立全局成员并检查旧版全局名称冲突，FrozenApiRegistrySet 按 EnvironmentKey 缓存结果。NekoScriptCatalog 从运行时与平台提供方生成只读快照，供 Probe 等工具使用。"
     },
     "preflight_and_properties": {
       "label": "脚本预检与文件头属性",
@@ -185,10 +181,10 @@
     },
     "nbt_and_type_adapters": {
       "label": "可移植 NBT 编解码与类型适配器",
-      "spec": "JSTypeAdapter/AbstractJSTypeAdapter 在 NeoForge 与 Fabric 上耦合 JS 识别、转换与 Probe 输入形态；DefaultNbtFacade 与 NeoForgeNbtBinaryCodec 在 NbtBinaryLimits 限制下桥接 NbtValue 与原生 Tag（Fabric 无二进制 NBT I/O）。"
+      "spec": "JSTypeAdapter 和 AbstractJSTypeAdapter 定义 JS 识别、转换及 Probe 输入形态。NeoForge 和 Fabric 均通过 DefaultNbtFacade 与 MinecraftNbtBinaryCodec 桥接可移植 NbtValue 和原生标签，二进制读写受 NbtBinaryLimits 约束。"
     },
     "legacy_1211_overrides": {
-      "label": "1.21.1 节点专属覆写 (86 个文件)",
+      "label": "1.21.1 节点专属覆写",
       "spec": "versions/1.21.1/src/main/java 下的节点本地兼容实现，桥接与 26.x 共享基线之间的 API 代差：ResourceLocation 与 Identifier、GuiGraphics 与 GuiGraphicsExtractor、旧版 PostChain JSON、反射修改 Item#components 与 1.21.1 data() 数据生成。"
     },
     "modification_and_tags": {
@@ -201,7 +197,7 @@
     },
     "capability_system": {
       "label": "跨加载器能力系统 (Capability)",
-      "spec": "将受管 API 能力解析（CapabilityResolver：每个环境严格唯一可用提供方）与原生能力注册（NeoForge 的 CapabilityRegistryEventJS/Plan 与 Fabric 的 FabricCapabilities 桥接）分离。"
+      "spec": "启动时，CapabilityRegistryEventJS 批量校验目标，在提交前拒绝同一目标和能力的重复提供方。NeoForge 使用 CapabilityRegistrationPlan，Fabric 通过 FabricCapabilities 接入 Fabric API 查询。平台特性标记单独报告。"
     },
     "posteffect_shaders": {
       "label": "客户端后处理着色器管线",
@@ -233,7 +229,7 @@
     "core_hub::core_hub_in->core_hub_core": "完成引导的 PluginRuntime、共享引擎与模块缓存",
     "core_hub::core_hub_core->core_hub_out": "各脚本类型生命周期与重载指令",
     "core_hub::core_hub_out->state_stores": "暂存的候选写入集与原子提交",
-    "core_hub::state_stores->core_hub_out": "冲突检测与失败时回退至当前生效快照",
+    "core_hub::state_stores->core_hub_out": "拒绝冲突的暂存顶层写入，保留其他已提交的写入",
     "plugin_runtime::plugin_discovery->extension_point_bootstrap": "过滤并按优先级排序后的插件实例",
     "plugin_runtime::extension_point_bootstrap->immutable_plugin_runtime": "拓扑排序并封存后的各扩展点产物",
     "script_engine_sandbox::script_compilers->module_pipeline": "编译后 JS 源码、语言修订版与 SourceMap",
@@ -246,7 +242,6 @@
     "events_gameplay_recipes::loader_event_bridges->recipe_engine": "服务端配方加载与重载钩子",
     "events_gameplay_recipes::loader_event_bridges->gameplay_systems": "玩家、世界、交易与指令回调",
     "registry_content_resources::generic_registry->datagen_and_packs": "已注册对象元数据与自动生成的方块/物品资产",
-    "registry_content_resources::dynamic_registry->datagen_and_packs": "动态候选注册表描述符",
     "client_ui_rendering::jsx_ui_runtime->ui_resource_resolver": "受限 UiResourceId 解析与纹理生命周期",
     "client_ui_rendering::jsx_ui_runtime->ui_inspector_diagnostics": "保留树快照与 NEKO-6/7/8xxx 诊断信息",
     "client_ui_rendering::ui_resource_resolver->client_world_rendering": "已上传 GPU 纹理与帧资源",
@@ -255,15 +250,15 @@
     "probe_authoring_gates::probe_type_generator->ai_authoring_mcp": "生成的 TypeScript 声明与 API 成员索引",
     "probe_authoring_gates::ai_authoring_mcp->compile_and_ci_gates": "版本化 SHA-256 文档清单与 API 金标准契约",
     "core_hub::core_hub_out->script_testing": "显式 TEST 事务化执行与有界定时器排空",
-    "plugin_runtime::extension_point_bootstrap->managed_api_surface": "经校验的归属契约与旧版全局名保留",
-    "plugin_runtime::managed_api_surface->immutable_plugin_runtime": "按环境冻结的 API 注册表与目录快照",
+    "plugin_runtime::extension_point_bootstrap->managed_api_surface": "核心符号、贡献项及旧版全局保留名称",
+    "plugin_runtime::managed_api_surface->immutable_plugin_runtime": "按环境提供的 API 运行时及受管全局对象实现",
     "script_engine_sandbox::script_compilers->preflight_and_properties": "解析后的脚本头属性、编译产物与 SourceMap",
     "script_engine_sandbox::preflight_and_properties->module_pipeline": "加载顺序、运行资格与预检诊断",
     "script_engine_sandbox::nbt_and_type_adapters->graal_sandbox_bindings": "TargetTypeMappings、可移植 NbtValue 与 Probe 输入形态",
     "platform_version_tree::platform_facades->legacy_1211_overrides": "1.21.1 代差兼容实现与节点本地覆写优先级",
     "events_gameplay_recipes::loader_event_bridges->modification_and_tags": "DOMAIN_PLAN 基线差分与 TagLoaderMixin 钩子",
     "events_gameplay_recipes::loader_event_bridges->entity_goals_selectors": "实体入场钩子、AI 目标工厂与选择器查询",
-    "registry_content_resources::generic_registry->capability_system": "已注册方块/物品/实体与经校验的能力计划",
+    "registry_content_resources::generic_registry->capability_system": "可绑定能力的已注册方块、方块实体类型、实体类型和物品",
     "client_ui_rendering::posteffect_shaders->client_world_rendering": "经校验的 PostChain JSON、GLSL 源码与开关状态",
     "client_ui_rendering::ui_inspector_diagnostics->error_gui_painter_renderers": "错误诊断数据、字体度量与校验后的实体渲染器类型",
     "sync_persistence_mixin::script_network_pack_sync->clientdata_sync": "ClientDataSyncPacket S2C 主线程分发与退世界清理"
@@ -328,6 +323,18 @@
     "GT-24": {
       "fact": "在 Gradle 9.8.2 + Fabric Loom 1.19.7 上新增 MC 26.4 节点（NeoForge 26.4.0.16-beta、Fabric API 0.169.3+26.4、JEI 32.2.0.2），将矩阵扩展至 9 节点：AddressArgument 适配为 SerializableArgument；通过 FabricArgumentTypes/FabricClientHooks/FabricEntityRendererRegistration 隔离未预处理 src/fabric；接入 RenderPassLayouts、ExternalTextureProvider 与 Permissions.COMMANDS_*；26.4 统一流体去除 FluidType；VillagerTradeDomainOwner 适配 ReferenceSets。",
       "constraint": "保持未预处理 src/fabric 通过 FabricArgumentTypes、FabricClientHooks 与 FabricEntityRendererRegistration 隔离 26.4 API 差异；在 26.4 上对 AddressArgument 使用 SerializableArgument，采用 RenderPassLayouts/ExternalTextureProvider/Permissions.COMMANDS_*、无 FluidType 统一流体，并在 VillagerTradeDomainOwner 中使用 ReferenceSets。"
+    },
+    "GT-28": {
+      "fact": "核心受管 API 由 CoreManagedApiBootstrap 提供。JsApiSurfaceResolver 按环境和脚本类型筛选贡献项，移除孤立全局成员。NekoScriptCatalog 提供只读观测快照。",
+      "constraint": "按环境冻结前须校验符号和签名的类型闭包及旧版全局名称冲突。目录快照从运行时派生。"
+    },
+    "GT-29": {
+      "fact": "受管能力提供方解析器已移除。原生能力通过 NeoForge 注册计划或 Fabric API 查询接入，平台能力标记单独报告特性可用性。",
+      "constraint": "提交前检查原生目标，在同一注册批次内拒绝同一目标、同一能力的重复提供方。"
+    },
+    "GT-30": {
+      "fact": "NeoForge 和 Fabric 均通过 MinecraftNbtBinaryCodec 支持二进制 NBT 读写。可移植 NbtValue 不包含原生 Minecraft 类型或 long 数组。",
+      "constraint": "浮点值必须有限，列表元素必须同类型，原生二进制读写须遵循 NbtBinaryLimits。"
     }
   },
   "graveyard": {
@@ -338,6 +345,10 @@
     "GY-02": {
       "scheme": "单独拆分 common-api Gradle 模块以隔离公共契约",
       "reason": "已改为将 com.tkisor.nekojs.api.* 保留在 common/ 内，并通过 guardLint 与 :common:checkCommonIsolation 按包前缀强制校验零 MC/加载器导入（见 ADR-0007 与 settings.gradle.kts:14-16）。"
+    },
+    "GY-03": {
+      "scheme": "运行时动态注册（RegistrySurgery 与两阶段同步）",
+      "reason": "跨版本、跨加载器通过反射修改已冻结的内置注册表维护成本过高，已按用户决策移除。内容注册继续使用启动期静态 RegistryEvents 与数据包构建器。"
     }
   },
   "open_items": {
@@ -364,6 +375,9 @@
     },
     "OI-08": {
       "question": "受管 Surface 与能力解析器边界待确认：JsApiSurfaceResolver 尚未读取 ApiContribution.scriptTypes 且向 FrozenApiRegistry 传入空 moduleExports；CapabilityResolver 忽略提供方 priority 并拒绝 MULTIPLE 多个合格提供方。"
+    },
+    "OI-13": {
+      "question": "根 CI 构建版本矩阵时未显式检查 NekuJS。核对根工作流应执行的附加组件检查，并验证独立打包的 NeoForge 1.21.1 兼容插件能被覆盖（承接 OI-05）。"
     }
   }
 }

@@ -2,6 +2,7 @@ package com.tkisor.nekojs.api.data;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 
@@ -10,6 +11,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class NbtValueTest {
+    @Test
+    void listRejectsNullValuesBeforeCheckingElementKinds() {
+        assertThrows(NullPointerException.class, () -> new NbtValue.ListValue(NbtValue.Kind.END, null));
+        assertThrows(NullPointerException.class,
+                () -> new NbtValue.ListValue(NbtValue.Kind.END, Collections.singletonList(null)));
+    }
+
     @Test
     void arraysAreDefensiveAndListsRequireOneElementKind() {
         byte[] source = {1, 2};

@@ -78,7 +78,7 @@ public final class ErrorDashboardActions {
         CompletableFuture.supplyAsync(() -> resolver.resolve(error, local), BACKGROUND)
                 .whenComplete((result, failure) -> client.execute(() -> {
                     if (!isCurrent.getAsBoolean() || request != locationRequest) return;
-                    if (failure != null || result == null) {
+                    if (failure != null) {
                         onResult.accept(new LocationCheck(false, statusKey(LocalErrorSource.Status.IO_ERROR)));
                         return;
                     }
@@ -103,7 +103,7 @@ public final class ErrorDashboardActions {
                 .whenComplete((result, failure) -> client.execute(() -> {
                     if (!isCurrent.getAsBoolean() || request != openRequest) return;
                     opening = false;
-                    if (failure != null || result == null) {
+                    if (failure != null) {
                         onResult.accept(new OpenOutcome(false, false, "open_failed_note", true));
                         return;
                     }

@@ -340,7 +340,6 @@ public final class PackSyncClient {
             }
 
             Path remoteRoot = bucketDir;
-            List<ScriptPack> previousActive = previousState.activePacks();
             Path previousActiveRoot = previousState.activeRoot();
 
             // 5) Atomically replace staged directories while retaining old physical files.
@@ -348,7 +347,7 @@ public final class PackSyncClient {
             List<NekoTrustContext.RemoteSource> currentSources = remoteSources(bucketDir, resolved);
             if (currentSources == null) {
                 RollbackOutcome rollback = rollbackBundle(runtimeRoot, remoteRoot, replacement, trustStore, trustStoreSnapshot,
-                        previousActive, previousActiveRoot, previousState);
+                        previousState);
                 rolledBack = true;
                 return Outcome.disconnect(rollback.decorate(
                         "NekoJS remote script pack rejected: explicit signing key evidence is required"));
@@ -360,7 +359,7 @@ public final class PackSyncClient {
                 if (previousActiveRoot == null || !previousActiveRoot.equals(remoteRoot)) runtimeRoot.revokeRemoteSources(remoteRoot);
             } catch (Exception failure) {
                 RollbackOutcome rollback = rollbackBundle(runtimeRoot, remoteRoot, replacement, trustStore, trustStoreSnapshot,
-                        previousActive, previousActiveRoot, previousState);
+                        previousState);
                 rolledBack = true;
                 return Outcome.disconnect(rollback.decorate(
                         "NekoJS remote script pack rejected: runtime trust reset failed"));
@@ -375,14 +374,14 @@ public final class PackSyncClient {
                 runtimeRoot.authorizeRemoteSources(currentSources, remoteRoot);
             } catch (Exception failure) {
                 RollbackOutcome rollback = rollbackBundle(runtimeRoot, remoteRoot, replacement, trustStore, trustStoreSnapshot,
-                        previousActive, previousActiveRoot, previousState);
+                        previousState);
                 rolledBack = true;
                 return Outcome.disconnect(rollback.decorate(
                         "NekoJS remote script pack rejected: runtime authorization failed"));
             }
             if (!reloadClientScripts("server pack bundle applied", true)) {
                 RollbackOutcome rollback = rollbackBundle(runtimeRoot, remoteRoot, replacement, trustStore, trustStoreSnapshot,
-                        previousActive, previousActiveRoot, previousState);
+                        previousState);
                 rolledBack = true;
                 return Outcome.disconnect(rollback.decorate(
                         "NekoJS remote script pack rejected: CLIENT script reload failed"));
@@ -401,9 +400,7 @@ public final class PackSyncClient {
             }
             if (failedReplacement != null && !rolledBack && !committed) {
                 RollbackOutcome rollback = rollbackBundle(runtimeRoot, bucketDir, failedReplacement,
-                        trustStore, trustStoreSnapshot,
-                        previousState.activePacks(), previousState.activeRoot(), previousState,
-                        clientReloadSucceeded);
+                        trustStore, trustStoreSnapshot, previousState, clientReloadSucceeded);
                 rolledBack = true;
                 return Outcome.disconnect(rollback.decorate(
                         "NekoJS remote script pack rejected: " + failure.getMessage()));
@@ -446,7 +443,7 @@ public final class PackSyncClient {
             try {
                 runtimeRoot.revokeRemoteSources(remoteRoot);
             } catch (Throwable failure) {
-                restorePreviousActivation(runtimeRoot, remoteRoot, previousState.activePacks(), previousState.activeRoot());
+                restorePreviousActivation(runtimeRoot, remoteRoot, previousState);
                 return Outcome.disconnect("NekoJS remote script pack deactivation failed: " + failure.getMessage());
             }
         }
@@ -454,7 +451,7 @@ public final class PackSyncClient {
             NekoJS.LOGGER.info("Deactivated {} server cache pack(s): {}", removed.size(), reason);
             if (!reloadClientScripts(reason, reloadRequired)) {
                 NekoJS.LOGGER.error("CLIENT runtime did not accept server pack deactivation ({})", reason);
-                restorePreviousActivation(runtimeRoot, remoteRoot, previousState.activePacks(), previousState.activeRoot());
+                restorePreviousActivation(runtimeRoot, remoteRoot, previousState);
                 return Outcome.disconnect("NekoJS remote script pack deactivation rejected: CLIENT script reload failed");
             }
         }
@@ -477,8 +474,9 @@ public final class PackSyncClient {
 
     /** Keep the old active generation and its trust set when a replacement reload is rejected. */
     private static boolean restorePreviousActivation(NekoRuntimeRoot runtimeRoot, Path failedRoot,
-                                                     List<ScriptPack> previous, Path previousRoot) {
-        if (previous == null || previous.isEmpty()) {
+                                                     ActiveState previousState) {
+        List<ScriptPack> previous = previousState.activePacks();
+        if (previous.isEmpty()) {
             ScriptPackRegistry.get().deactivateServerCachePacks();
             if (runtimeRoot != null) {
                 try {
@@ -490,10 +488,7 @@ public final class PackSyncClient {
             }
             return true;
         }
-        Path root = previousRoot;
-        if (root == null) {
-            root = previous.get(0).root().getParent();
-        }
+        Path root = previousState.activeRoot();
         List<String> syncIds = previous.stream().map(PackSyncClient::syncIdOf).toList();
         try {
             ScriptPackRegistry.get().activateServerCachePacks(root, syncIds);
@@ -523,10 +518,9 @@ public final class PackSyncClient {
     private static RollbackOutcome rollbackBundle(NekoRuntimeRoot runtimeRoot, Path failedRoot,
                                                   ServerPackCache.PhysicalReplacement replacement,
                                                   PackSyncTrustStore trustStore, byte[] trustStoreSnapshot,
-                                                  List<ScriptPack> previous, Path previousRoot,
                                                   ActiveState previousState) {
         return rollbackBundle(runtimeRoot, failedRoot, replacement, trustStore, trustStoreSnapshot,
-                previous, previousRoot, previousState, false);
+                previousState, false);
     }
 
     /**
@@ -538,7 +532,6 @@ public final class PackSyncClient {
     private static RollbackOutcome rollbackBundle(NekoRuntimeRoot runtimeRoot, Path failedRoot,
                                                   ServerPackCache.PhysicalReplacement replacement,
                                                   PackSyncTrustStore trustStore, byte[] trustStoreSnapshot,
-                                                  List<ScriptPack> previous, Path previousRoot,
                                                   ActiveState previousState,
                                                   boolean compensateClientReload) {
         try {
@@ -549,7 +542,7 @@ public final class PackSyncClient {
                     "physical server pack restore failed: " + failure.getMessage());
         }
         try {
-            if (!restorePreviousActivation(runtimeRoot, failedRoot, previous, previousRoot)) {
+            if (!restorePreviousActivation(runtimeRoot, failedRoot, previousState)) {
                 return failClosedAfterRollbackFailure(runtimeRoot, failedRoot, trustStore, trustStoreSnapshot,
                         "logical server pack restore failed");
             }
@@ -788,8 +781,8 @@ public final class PackSyncClient {
     private record ActiveState(String address, String bucket, Map<String, String> expectedHashes,
                                List<ScriptPack> activePacks, Path activeRoot, Path remoteRoot) {
         private ActiveState {
-            expectedHashes = Map.copyOf(expectedHashes == null ? Map.of() : expectedHashes);
-            activePacks = List.copyOf(activePacks == null ? List.of() : activePacks);
+            expectedHashes = Map.copyOf(expectedHashes);
+            activePacks = List.copyOf(activePacks);
         }
     }
 

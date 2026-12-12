@@ -159,7 +159,6 @@ public sealed interface NbtValue permits
             } else {
                 if (elementKind == Kind.END) throw new IllegalArgumentException("non-empty NBT list cannot use END element kind");
                 values.forEach(value -> {
-                    Objects.requireNonNull(value, "NBT list value");
                     if (value.kind() != elementKind) {
                         throw new IllegalArgumentException("NBT list values must share one element kind");
                     }

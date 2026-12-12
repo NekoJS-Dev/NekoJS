@@ -53,6 +53,8 @@ import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerLifecycleEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
+import java.util.Objects;
+
 /**
  * Dedicated-server-safe NeoForge projections for portable event snapshots and live entity roles,
  * plus string selector resolvers for registry-backed dispatch keys.
@@ -279,14 +281,7 @@ public final class NeoForgeStableEventProjections {
         BlockPos pos = event.getPos();
         String blockId = event.getBlock() == null ? "" : String.valueOf(BuiltInRegistries.BLOCK.getKey(event.getBlock()));
         Player actor = event.getPlayer();
-        return new StableBlockEvent(
-                dimensionOf(event.getLevel()),
-                pos == null ? 0 : pos.getX(),
-                pos == null ? 0 : pos.getY(),
-                pos == null ? 0 : pos.getZ(),
-                blockId,
-                actor == null ? "" : actor.getScoreboardName(),
-                StableEntities.wrap(actor));
+        return blockSnapshot(event.getLevel(), pos, blockId, actor);
     }
 
     public static StableBlockEvent blockEvent(BlockEvent event) {
@@ -302,14 +297,7 @@ public final class NeoForgeStableEventProjections {
         } else if (event instanceof BlockEvent.BlockToolModificationEvent modification) {
             actor = modification.getPlayer();
         }
-        return new StableBlockEvent(
-                dimensionOf(event.getLevel()),
-                pos == null ? 0 : pos.getX(),
-                pos == null ? 0 : pos.getY(),
-                pos == null ? 0 : pos.getZ(),
-                blockId,
-                actor == null ? "" : actor.getScoreboardName(),
-                StableEntities.wrap(actor));
+        return blockSnapshot(event.getLevel(), pos, blockId, actor);
     }
 
     public static StableBlockEvent blockInteract(PlayerInteractEvent event) {
@@ -319,26 +307,13 @@ public final class NeoForgeStableEventProjections {
                 ? ""
                 : String.valueOf(BuiltInRegistries.BLOCK.getKey(lvl.getBlockState(pos).getBlock()));
         Player actor = event.getEntity();
-        return new StableBlockEvent(
-                dimensionOf(lvl),
-                pos == null ? 0 : pos.getX(),
-                pos == null ? 0 : pos.getY(),
-                pos == null ? 0 : pos.getZ(),
-                blockId,
-                actor == null ? "" : actor.getScoreboardName(),
-                StableEntities.wrap(actor));
+        return blockSnapshot(lvl, pos, blockId, actor);
     }
 
     public static StableBlockEvent randomTick(RandomTickEvent event) {
         BlockPos pos = event.getPos();
         String blockId = event.getBlock() == null ? "" : String.valueOf(BuiltInRegistries.BLOCK.getKey(event.getBlock()));
-        return new StableBlockEvent(
-                dimensionOf(event.getLevel()),
-                pos == null ? 0 : pos.getX(),
-                pos == null ? 0 : pos.getY(),
-                pos == null ? 0 : pos.getZ(),
-                blockId,
-                "");
+        return blockSnapshot(event.getLevel(), pos, blockId, null);
     }
 
     public static StableBlockEvent blockEntityTick(BlockEntityTickEvent event) {
@@ -350,13 +325,19 @@ public final class NeoForgeStableEventProjections {
                 ? event.getType()
                 : (event.getClass() == BlockEntityTickEvent.class ? null : event.getType());
         Identifier key = type == null ? null : BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(type);
+        return blockSnapshot(lvl, pos, key, null);
+    }
+
+    // Block events provide a string; block entity ticks stringify their registry key after reading the position.
+    private static StableBlockEvent blockSnapshot(LevelAccessor level, BlockPos pos, Object blockId, Entity actor) {
         return new StableBlockEvent(
-                dimensionOf(lvl),
+                dimensionOf(level),
                 pos == null ? 0 : pos.getX(),
                 pos == null ? 0 : pos.getY(),
                 pos == null ? 0 : pos.getZ(),
-                key == null ? "" : key.toString(),
-                "");
+                Objects.toString(blockId, ""),
+                actor == null ? "" : actor.getScoreboardName(),
+                StableEntities.wrap(actor));
     }
 
     public static StableItemEvent itemStackEvent(ItemStack stack, Entity actor, Level level) {

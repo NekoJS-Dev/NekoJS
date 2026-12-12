@@ -167,7 +167,7 @@ public class EnchantmentBuilder extends RegistryObjectBuilder<Enchantment>
     }
 
     private static EquipmentSlotGroup resolveSlots(String value) {
-        return switch (value == null ? "mainhand" : value.toLowerCase()) {
+        return switch (value) {
             case "any" -> EquipmentSlotGroup.ANY;
             case "armor" -> EquipmentSlotGroup.ARMOR;
             case "body", "chest" -> EquipmentSlotGroup.CHEST;

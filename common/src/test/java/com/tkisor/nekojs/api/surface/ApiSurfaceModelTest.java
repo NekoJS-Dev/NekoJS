@@ -2,6 +2,8 @@ package com.tkisor.nekojs.api.surface;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -119,6 +121,17 @@ class ApiSurfaceModelTest {
     void typeRefUnionRequiresAtLeastTwo() {
         ApiTypeRef a = ApiTypeRef.primitive("string");
         assertThrows(IllegalArgumentException.class, () -> ApiTypeRef.union(List.of(a)));
+        assertThrows(IllegalArgumentException.class, () -> ApiTypeRef.union(List.of(a, a)));
+    }
+
+    @Test
+    void typeRefUnionPreservesNullFailureModes() {
+        ApiTypeRef a = ApiTypeRef.primitive("string");
+        assertThrows(NullPointerException.class, () -> ApiTypeRef.union(null));
+        assertThrows(NullPointerException.class, () -> ApiTypeRef.union(Arrays.asList(null, a)));
+        assertThrows(NullPointerException.class, () -> ApiTypeRef.union(Arrays.asList(a, null)));
+        assertThrows(IllegalArgumentException.class, () -> ApiTypeRef.union(Collections.singletonList(null)));
+        assertThrows(IllegalArgumentException.class, () -> ApiTypeRef.union(Arrays.asList(null, null)));
     }
 
     @Test
@@ -127,7 +140,7 @@ class ApiSurfaceModelTest {
         ApiTypeRef b = ApiTypeRef.primitive("string");
         ApiTypeRef c = ApiTypeRef.primitive("number");
         ApiTypeRef union = ApiTypeRef.union(List.of(a, b, c));
-        assertEquals(2, union.arguments().size());
+        assertEquals(List.of(c, a), union.arguments());
     }
 
     @Test

@@ -17,12 +17,12 @@
 
 - [GT-03] NekoBuiltinPointsPlugin registers 15 built-in Extension Points collected in Kahn topological order before sealing NekoPluginRuntime. -> 架构约束：Every new collection hook on NekoJSPlugin must pair with a Point in NekoBuiltinPointsPlugin and pass PluginHookPairingTest; direct lifecycle hooks remain separate from collection channels.
   - 来源：common/src/main/java/com/tkisor/nekojs/core/plugin/NekoBuiltinPointsPlugin.java · 日期：2026-11-30
-- [GT-09] Managed API contributions via registerApiSurface must match the owning plugin's verified contract and identity; NekoScriptCatalog is a read-only observation snapshot, not the normative contract. -> 架构约束：Validate symbol/type closure and legacy-global collisions in JsApiSurfaceResolver before freezing per-environment registries; never treat catalog snapshots as mutable runtime truth.
-  - 来源：common/src/main/java/com/tkisor/nekojs/api/surface/ApiContributionRegistry.java · 日期：2026-11-30
 - [GT-14] Removed unused third-party registerApiSurface hook, dead api/capability/* provider resolver (keeping CapabilityStatus), dead api/module/*, dead api/contract/* (extracting live ContractEvent), empty FrozenApiRegistry.moduleExports, and LegacySurfaceAdapter; fixed JsApiSurfaceResolver to filter ApiContribution.scriptTypes per EnvironmentKey and prune orphaned global members. -> 架构约束：Managed API Surface is core-only (CoreManagedApiBootstrap -> JsApiSurfaceResolver -> FrozenApiRegistry -> ScriptEnvironmentFactory/Probe); third-party plugins publish modules via BindingRegistry/EventGroup (ApiModuleInstaller) and custom Java channels via NekoExtensionPoint.
   - 来源：待办项 OI-08 · 日期：2026-12-07
 - [GT-15] All production sources under com.tkisor.nekojs.api.** (common, shared src, fabric, and versions/*/src/main) have zero non-comment references to com.tkisor.nekojs.core.*, enforced permanently by guardLint Rule 11 and PluginHookPairingTest FQN checks. -> 架构约束：Never import or FQN-reference com.tkisor.nekojs.core.* from any com.tkisor.nekojs.api.** main source; plugin hooks on NekoJSPlugin must expose pure api.* contracts such as ScriptCompilerRegistrar.
   - 来源：stonecutter.gradle.kts#guardLint-Rule-11 · 日期：2026-12-07
+- [GT-28] CoreManagedApiBootstrap supplies the managed API. JsApiSurfaceResolver filters contributions by script type and prunes orphaned global members for each EnvironmentKey. NekoScriptCatalog exposes read-only observations. -> 架构约束：Validate symbol and signature type closure and legacy global collisions before freezing each environment. Keep catalog snapshots downstream of the runtime.
+  - 来源：common/src/main/java/com/tkisor/nekojs/core/api/JsApiSurfaceResolver.java#L54 · 日期：2026-12-12 · 取代：GT-09
 
 ## 作用域 · script_engine_sandbox
 
@@ -49,11 +49,6 @@
   - 来源：common/src/main/java/com/tkisor/nekojs/wrapper/clientdata/ClientDataStore.java · 日期：2026-11-30
 - [GT-23] MixinJS ABI 3 (carrier FORMAT 4) completes pure SpongePowered Mixin coverage across all 9 NeoForge/Fabric nodes (including 26.4.0 and 26.4.0-fabric): INJECT (HEAD, TAIL, RETURN+ordinal, INVOKE+shift, FIELD+opcode+shift, <init> constructors, @Mixin priority), MODIFY_ARG (HEAD @ModifyVariable / INVOKE @ModifyArg), MODIFY_CONSTANT (@ModifyConstant int/long/float/double/String), and REDIRECT (@Redirect on INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC with automatic original-call fallback when disabled or unchanged). -> 架构约束：Keep REDIRECT restricted to INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC (reject INVOKESPECIAL and <init> calls), reject HEAD on <init> constructors, and validate every INVOKE/FIELD/RETURN-ordinal/CONSTANT hook against target bytecode before carrier generation.
   - 来源：common/src/main/java/com/tkisor/nekojs/core/mixin/MixinPlan.java · 日期：2026-12-11 · 取代：GT-21
-
-## 作用域 · registry_content_resources
-
-- [GT-11] CapabilityResolver enforces a single eligible provider per environment (zero -> unavailable, >1 -> failure); portable NbtValue excludes native Minecraft types and long arrays with finite floats/doubles and homogeneous lists. -> 架构约束：Validate environment containment and provider uniqueness before activating capabilities; bound native NBT binary codecs with NbtBinaryLimits.
-  - 来源：common/src/main/java/com/tkisor/nekojs/api/capability/CapabilityResolver.java · 日期：2026-11-30
 
 ## 作用域 · platform_version_tree
 
@@ -84,10 +79,24 @@
 - [GT-19] MC 26.3 changed several Mixin targets on Fabric/shared nodes: removed Player#drop(ItemStack,boolean) in favor of ServerPlayer/LivingEntity#drop(ItemStack,boolean,Prediction) (death drops bypass drop via Inventory#dropAll->createItemStackToDrop), replaced FarmlandBlock.turnToDirt with instance method turnToBaseBlock, changed LavaFluid#spreadTo from LevelAccessor#setBlock to setBlockAndUpdate, split ServerGamePacketListenerImpl#handleMovePlayer position checks into handlePlayerPositionChange(DDDFFZZ)V, and changed NaturalSpawner#spawnMobsForChunkGeneration param 2 from Holder to BlockPos. Fixed in commit c1166c51 and verified green on GitHub Actions run #48559643466 (all 3 Fabric runtime smokes passed). -> 架构约束：Keep 26.3.0-fabric overrides for MixinServerPlayerItemDrop, MixinLivingEntityItemToss, MixinFarmlandBlock, and MixinLavaFluid (and omit MixinPlayerItemToss from versions/26.3.0-fabric nekojs-fabric.mixins.json); guard MixinRegionMovementStageGate with //? if >=26.3 for handlePlayerPositionChange; target NaturalSpawner#spawnMobsForChunkGeneration by name without descriptor.
   - 来源：commit c1166c51 + CI run #48559643466 · 日期：2026-12-10
 
+## 作用域 · registry_content_resources
+
+- [GT-29] The managed provider resolver was removed. Native startup registration uses NeoForge capability plans or Fabric API lookups. Platform capability flags describe feature availability separately. -> 架构约束：Validate native targets and reject duplicate providers for the same target and capability within a registration batch before committing it.
+  - 来源：src/main/java/com/tkisor/nekojs/wrapper/event/registry/CapabilityRegistrationPlan.java#L53, src/fabric/java/com/tkisor/nekojs/wrapper/event/registry/CapabilityRegistryEventJS.java#L72 · 日期：2026-12-12 · 取代：GT-11
+
+## 作用域 · nbt_and_type_adapters
+
+- [GT-30] Both NeoForge and Fabric provide binary NBT I/O via MinecraftNbtBinaryCodec. Portable NbtValue excludes native Minecraft types and long arrays. -> 架构约束：Require finite floats and doubles and homogeneous lists. Enforce NbtBinaryLimits when bridging native binary NBT.
+  - 来源：common/src/main/java/com/tkisor/nekojs/api/data/NbtValue.java#L19, src/main/java/com/tkisor/nekojs/platform/nbt/MinecraftNbtBinaryCodec.java, src/fabric/java/com/tkisor/nekojs/platform/FabricPlatform.java#L154 · 日期：2026-12-12
+
 ## 已被取代（focus / export-task 默认不展示）
 
 - [GT-05] Stonecutter 0.9.7 builds 5 nodes (NeoForge 1.21.1/26.1.2/26.2.0 and Fabric 26.1.2/26.2.0) from one tree, with src/fabric raw and versions/<node> taking override precedence. -> 架构约束：Use IPlatform and ServiceLoader compat facades (McPlatformCompat/McClientCompat/McVersionCompat) or node overrides instead of inline version guards; never load McClientCompat on a dedicated server.
   - 作用域：platform_version_tree · 由 GT-22 取代
+- [GT-09] Managed API contributions via registerApiSurface must match the owning plugin's verified contract and identity; NekoScriptCatalog is a read-only observation snapshot, not the normative contract. -> 架构约束：Validate symbol/type closure and legacy-global collisions in JsApiSurfaceResolver before freezing per-environment registries; never treat catalog snapshots as mutable runtime truth.
+  - 作用域：plugin_runtime · 由 GT-28 取代
+- [GT-11] CapabilityResolver enforces a single eligible provider per environment (zero -> unavailable, >1 -> failure); portable NbtValue excludes native Minecraft types and long arrays with finite floats/doubles and homogeneous lists. -> 架构约束：Validate environment containment and provider uniqueness before activating capabilities; bound native NBT binary codecs with NbtBinaryLimits.
+  - 作用域：registry_content_resources · 由 GT-29 取代
 - [GT-20] MixinJS ABI 2 (carrier FORMAT 3) supports INVOKE injection points (with bytecode-validated target and ordinal), modifyArg at HEAD (@ModifyVariable argsOnly=true) and INVOKE (@ModifyArg), and exact 64-bit long/BigInt ABI across all NeoForge (1.21.1, 26.1.2, 26.2.0, 26.3.0) and Fabric (26.1.2-fabric, 26.2.0-fabric, 26.3.0-fabric) nodes using pure SpongePowered Mixin without MixinExtras. -> 架构约束：Keep carrier generation strictly on standard SpongePowered Mixin annotations (@Inject/@ModifyArg/@ModifyVariable), validate INVOKE targets against method bytecode before emitting carriers, and convert J descriptors via fitsInLong()/asLong() before double fallback.
   - 作用域：sync_persistence_mixin · 由 GT-21 取代
 - [GT-21] MixinJS ABI 3 (carrier FORMAT 4) completes pure SpongePowered Mixin coverage across all 7 NeoForge/Fabric nodes: INJECT (HEAD, TAIL, RETURN+ordinal, INVOKE+shift, FIELD+opcode+shift, <init> constructors, @Mixin priority), MODIFY_ARG (HEAD @ModifyVariable / INVOKE @ModifyArg), MODIFY_CONSTANT (@ModifyConstant int/long/float/double/String), and REDIRECT (@Redirect on INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC with automatic original-call fallback when disabled or unchanged). -> 架构约束：Keep REDIRECT restricted to INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC (reject INVOKESPECIAL and <init> calls), reject HEAD on <init> constructors, and validate every INVOKE/FIELD/RETURN-ordinal/CONSTANT hook against target bytecode before carrier generation.

@@ -2,7 +2,6 @@ package com.tkisor.nekojs.js.type_adapter;
 
 import com.tkisor.nekojs.api.AdapterInputShape;
 import com.tkisor.nekojs.api.JSTypeAdapter;
-import com.tkisor.nekojs.api.data.ValueConversionException;
 import com.tkisor.nekojs.wrapper.item.IngredientResolver;
 import java.util.List;
 import java.util.Optional;
@@ -69,13 +68,7 @@ public final class IngredientAdapter implements JSTypeAdapter<Ingredient> {
 
     @Override
     public Ingredient apply(Value value) {
-        try {
-            return IngredientResolver.fromValue(value);
-        } catch (ValueConversionException e) {
-            throw e;
-        } catch (RuntimeException e) {
-            throw new ValueConversionException(Ingredient.class, "item / item id / ingredient object", value,
-                e.getMessage(), e);
-        }
+        return RecipeAdapterConversion.convert(Ingredient.class, "item / item id / ingredient object",
+                value, IngredientResolver::fromValue);
     }
 }

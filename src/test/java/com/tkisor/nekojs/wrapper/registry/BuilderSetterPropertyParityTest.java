@@ -2,7 +2,10 @@ package com.tkisor.nekojs.wrapper.registry;
 
 import com.tkisor.nekojs.wrapper.registry.gen.BlockBuilder;
 import com.tkisor.nekojs.wrapper.registry.gen.BuilderSurface;
+import com.tkisor.nekojs.wrapper.registry.gen.EnchantmentBuilder;
+import com.tkisor.nekojs.wrapper.registry.gen.EntityTypeBuilder;
 import com.tkisor.nekojs.wrapper.registry.gen.ItemBuilder;
+import com.tkisor.nekojs.wrapper.registry.gen.MobEffectBuilder;
 import com.tkisor.nekojs.wrapper.registry.gen.PotionBuilder;
 import com.tkisor.nekojs.wrapper.registry.gen.RegistryBuilderContract;
 import com.tkisor.nekojs.wrapper.registry.gen.RegistryObjectBuilder;
@@ -64,6 +67,44 @@ class BuilderSetterPropertyParityTest {
         StartupRegistryRuntime runtime = new StartupRegistryRuntime(NODE);
         assertEquals(runtime.definitionFingerprint(viaSetter), runtime.definitionFingerprint(viaProperty),
                 "两种写法必须产生同一 definition fingerprint");
+    }
+
+    @Test
+    void normalizedBuilderPropertiesResetToTheirDefaultsOnNull() {
+        var enchantment = new EnchantmentBuilder(Identifier.parse("mymod:slots"));
+        var effect = new MobEffectBuilder(Identifier.parse("mymod:category"));
+        evalOn(enchantment, "b.slots = 'CHEST';");
+        evalOn(effect, "b.category = 'HARMFUL';");
+        assertEquals("chest", enchantment.getSlots());
+        assertEquals("harmful", effect.getCategory());
+
+        enchantment.setSlots(null);
+        effect.setCategory(null);
+        assertEquals("mainhand", enchantment.getSlots());
+        assertEquals("neutral", effect.getCategory());
+    }
+
+    @Test
+    void blockPropertiesNormalizeCaseAndResetOnNull() {
+        var block = new BlockBuilder(Identifier.parse("mymod:normalized_block"));
+        evalOn(block, "b.sound = 'WoOd'; b.mapColor = 'GrAsS';");
+        assertEquals("wood", block.getSound());
+        assertEquals("grass", block.getMapColor());
+
+        block.setSound(null);
+        block.setMapColor(null);
+        assertEquals("stone", block.getSound());
+        assertEquals("stone", block.getMapColor());
+    }
+
+    @Test
+    void entityCategoryNormalizesCaseAndResetsOnNull() {
+        var entity = new EntityTypeBuilder(Identifier.parse("mymod:normalized_entity"));
+        evalOn(entity, "b.category = 'MoNsTeR';");
+        assertEquals("monster", entity.getCategory());
+
+        entity.setCategory(null);
+        assertEquals("creature", entity.getCategory());
     }
 
     @Test

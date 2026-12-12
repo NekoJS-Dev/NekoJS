@@ -42,27 +42,10 @@ public final class NekoEsmParser {
         int i = 0;
         while (i < length) {
             char c = code.charAt(i);
-            if (c == '\'' || c == '"') {
-                i = skipString(i, c);
+            int nextIndex = skipLiteralOrComment(i, c);
+            if (nextIndex != i) {
+                i = nextIndex;
                 continue;
-            }
-            if (c == '`') {
-                i = skipTemplate(i);
-                continue;
-            }
-            if (c == '/') {
-                if (peek(i + 1) == '/') {
-                    i = skipLineComment(i + 2);
-                    continue;
-                }
-                if (peek(i + 1) == '*') {
-                    i = skipBlockComment(i + 2);
-                    continue;
-                }
-                if (looksLikeRegexStart(i)) {
-                    i = skipRegex(i + 1);
-                    continue;
-                }
             }
             if (isIdentifierStart(c)) {
                 int end = readIdentifierEnd(i + 1);
@@ -200,27 +183,10 @@ public final class NekoEsmParser {
         int depth = 0;
         while (i < length) {
             char c = code.charAt(i);
-            if (c == '\'' || c == '"') {
-                i = skipString(i, c);
+            int nextIndex = skipLiteralOrComment(i, c);
+            if (nextIndex != i) {
+                i = nextIndex;
                 continue;
-            }
-            if (c == '`') {
-                i = skipTemplate(i);
-                continue;
-            }
-            if (c == '/') {
-                if (peek(i + 1) == '/') {
-                    i = skipLineComment(i + 2);
-                    continue;
-                }
-                if (peek(i + 1) == '*') {
-                    i = skipBlockComment(i + 2);
-                    continue;
-                }
-                if (looksLikeRegexStart(i)) {
-                    i = skipRegex(i + 1);
-                    continue;
-                }
             }
             if (c == '{' || c == '[' || c == '(') depth++;
             else if (c == '}' || c == ']' || c == ')') {
@@ -868,27 +834,10 @@ public final class NekoEsmParser {
         int localBracket = 0;
         while (i < length) {
             char c = code.charAt(i);
-            if (c == '\'' || c == '"') {
-                i = skipString(i, c);
+            int nextIndex = skipLiteralOrComment(i, c);
+            if (nextIndex != i) {
+                i = nextIndex;
                 continue;
-            }
-            if (c == '`') {
-                i = skipTemplate(i);
-                continue;
-            }
-            if (c == '/') {
-                if (peek(i + 1) == '/') {
-                    i = skipLineComment(i + 2);
-                    continue;
-                }
-                if (peek(i + 1) == '*') {
-                    i = skipBlockComment(i + 2);
-                    continue;
-                }
-                if (looksLikeRegexStart(i)) {
-                    i = skipRegex(i + 1);
-                    continue;
-                }
             }
             switch (c) {
                 case '{' -> localBrace++;
@@ -954,27 +903,10 @@ public final class NekoEsmParser {
         int localBracket = 0;
         while (i < end && i < length) {
             char c = code.charAt(i);
-            if (c == '\'' || c == '"') {
-                i = skipString(i, c);
+            int nextIndex = skipLiteralOrComment(i, c);
+            if (nextIndex != i) {
+                i = nextIndex;
                 continue;
-            }
-            if (c == '`') {
-                i = skipTemplate(i);
-                continue;
-            }
-            if (c == '/') {
-                if (peek(i + 1) == '/') {
-                    i = skipLineComment(i + 2);
-                    continue;
-                }
-                if (peek(i + 1) == '*') {
-                    i = skipBlockComment(i + 2);
-                    continue;
-                }
-                if (looksLikeRegexStart(i)) {
-                    i = skipRegex(i + 1);
-                    continue;
-                }
             }
             if (isIdentifierStart(c)) {
                 int wordEnd = readIdentifierEnd(i + 1);
@@ -1004,27 +936,10 @@ public final class NekoEsmParser {
         int depth = 0;
         while (i < end && i < length) {
             char c = code.charAt(i);
-            if (c == '\'' || c == '"') {
-                i = skipString(i, c);
+            int nextIndex = skipLiteralOrComment(i, c);
+            if (nextIndex != i) {
+                i = nextIndex;
                 continue;
-            }
-            if (c == '`') {
-                i = skipTemplate(i);
-                continue;
-            }
-            if (c == '/') {
-                if (peek(i + 1) == '/') {
-                    i = skipLineComment(i + 2);
-                    continue;
-                }
-                if (peek(i + 1) == '*') {
-                    i = skipBlockComment(i + 2);
-                    continue;
-                }
-                if (looksLikeRegexStart(i)) {
-                    i = skipRegex(i + 1);
-                    continue;
-                }
             }
             if (isIdentifierStart(c)) {
                 int wordEnd = readIdentifierEnd(i + 1);
@@ -1388,6 +1303,18 @@ public final class NekoEsmParser {
     // Previously these were hand-rolled copies that had to be kept in sync manually
     // (the "Mirror exactly (BUG-B1)" comment below used to live here). Now they all
     // delegate to the single source of truth in core.compiler.
+
+    private int skipLiteralOrComment(int i, char c) {
+        if (c == '\'' || c == '"') return skipString(i, c);
+        if (c == '`') return skipTemplate(i);
+        if (c == '/') {
+            char next = peek(i + 1);
+            if (next == '/') return skipLineComment(i + 2);
+            if (next == '*') return skipBlockComment(i + 2);
+            if (looksLikeRegexStart(i)) return skipRegex(i + 1);
+        }
+        return i;
+    }
 
     private int skipString(int start, char quote) {
         return NekoSourceLexerBase.skipString(code, length, start, quote);

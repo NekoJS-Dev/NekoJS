@@ -280,7 +280,7 @@ public final class PythonProbeBackend implements ProbeBackend {
      */
     private void writeRegistryBuilderStubs(Map<String, String> files, NekoScriptCatalogSnapshot snapshot) {
         var entries = snapshot.registryBuilderSurfaces();
-        if (entries == null || entries.isEmpty()) {
+        if (entries.isEmpty()) {
             return;
         }
         String declaration = RegistryBuilderPyRenderer.render(entries);
@@ -494,7 +494,7 @@ public final class PythonProbeBackend implements ProbeBackend {
                 reserved.add(binding.name());
             }
         }
-        if (globals != null) globals.forEach(global -> reserved.add(global.name()));
+        globals.forEach(global -> reserved.add(global.name()));
         groupsBySide.values().forEach(groups -> groups.forEach(group -> {
             reserved.add(group);
             reserved.add(PythonEventRenderer.groupTypeName(group));
@@ -542,7 +542,7 @@ public final class PythonProbeBackend implements ProbeBackend {
             }
         }
         // probe.add_global global declaration: type follows py renderer; SYMBOL type imported by availability
-        if (globals != null && !globals.isEmpty()) {
+        if (!globals.isEmpty()) {
             for (GlobalDecl g : globals) {
                 Set<String> fqns = new LinkedHashSet<>();
                 ApiTypeRefPyRenderer.collectSymbolFqns(g.type(), fqns);

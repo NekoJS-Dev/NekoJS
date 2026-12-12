@@ -49,12 +49,6 @@ final class JsxWindowChrome {
         return remaining - width;
     }
 
-    static Control controlAt(JsxHostTree.Node node, double x, double y) {
-        if (x < node.x || x >= (double) node.x + node.width
-                || y < node.y || y >= (double) node.y + titlebarHeight(node)) return null;
-        return controlAt(node, controls(node), x, y);
-    }
-
     static Control controlAt(JsxHostTree.Node node, List<Control> controls, double x, double y) {
         if (x < node.x || x >= (double) node.x + node.width
                 || y < node.y || y >= (double) node.y + titlebarHeight(node)) return null;
@@ -72,14 +66,9 @@ final class JsxWindowChrome {
         return Boolean.TRUE.equals(node.props.get("resizable")) && !maximized(node);
     }
 
-    static String resizeEdge(JsxHostTree.Node node, double x, double y) {
-        return resizeEdge(node, null, x, y);
-    }
-
     static String resizeEdge(JsxHostTree.Node node, List<Control> controls, double x, double y) {
         if (!resizable(node) || !node.withinBounds(x, y)) return null;
-        Control hitControl = controls == null ? controlAt(node, x, y) : controlAt(node, controls, x, y);
-        if (hitControl != null) return null;
+        if (controlAt(node, controls, x, y) != null) return null;
         double horizontalBand = Math.min(4, node.width / 2.0);
         double verticalBand = Math.min(4, node.height / 2.0);
         String horizontal = x < node.x + horizontalBand ? "w"

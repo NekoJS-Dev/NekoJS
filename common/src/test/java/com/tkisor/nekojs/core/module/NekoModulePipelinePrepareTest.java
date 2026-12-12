@@ -206,21 +206,31 @@ class NekoModulePipelinePrepareTest {
 
         assertNotEquals(original.cacheKey(), tampered.cacheKey(),
                 "Resolution/Cache tampering with code must change the cache key");
-        assertEquals(original.cacheKey(),
-                NekoPreparedModule.stableCacheKey(original.sourcePath(), original.languageId(), original.mode(),
-                        original.code(), original.sourceMap()),
+        assertEquals("5409e421dc3dd11e9ccb22a1fbc400bd8f4f3ccef694cea0c27aa2f5662e7564", original.cacheKey(),
                 "cache key must equal the documented stable computation");
     }
 
     @Test
+    void stableCacheKeyUsesConstructorDefaults() {
+        String expected = "895238440273ff335153dac23bc3d7d6499433e9a1e8f29af1a58146e48ec601";
+        assertEquals(expected, preparedKey(null, null, null, null, null));
+        assertEquals(expected, preparedKey(null, " ", NekoModuleMode.COMMONJS, "", null));
+        assertEquals(expected, preparedKey("", "unknown", NekoModuleMode.COMMONJS, "", ""));
+    }
+
+    @Test
     void stableCacheKeyCoversPathLanguageModeCodeAndMap() {
-        String keyA = NekoPreparedModule.stableCacheKey("server_scripts/a.js", "javascript", NekoModuleMode.COMMONJS, "code", "map");
-        assertEquals(keyA, NekoPreparedModule.stableCacheKey("server_scripts/a.js", "javascript", NekoModuleMode.COMMONJS, "code", "map"));
-        assertNotEquals(keyA, NekoPreparedModule.stableCacheKey("server_scripts/b.js", "javascript", NekoModuleMode.COMMONJS, "code", "map"));
-        assertNotEquals(keyA, NekoPreparedModule.stableCacheKey("server_scripts/a.js", "typescript", NekoModuleMode.COMMONJS, "code", "map"));
-        assertNotEquals(keyA, NekoPreparedModule.stableCacheKey("server_scripts/a.js", "javascript", NekoModuleMode.ESM, "code", "map"));
-        assertNotEquals(keyA, NekoPreparedModule.stableCacheKey("server_scripts/a.js", "javascript", NekoModuleMode.COMMONJS, "code!", "map"));
-        assertNotEquals(keyA, NekoPreparedModule.stableCacheKey("server_scripts/a.js", "javascript", NekoModuleMode.COMMONJS, "code", "map!"));
+        String keyA = preparedKey("server_scripts/a.js", "javascript", NekoModuleMode.COMMONJS, "code", "map");
+        assertEquals(keyA, preparedKey("server_scripts/a.js", "javascript", NekoModuleMode.COMMONJS, "code", "map"));
+        assertNotEquals(keyA, preparedKey("server_scripts/b.js", "javascript", NekoModuleMode.COMMONJS, "code", "map"));
+        assertNotEquals(keyA, preparedKey("server_scripts/a.js", "typescript", NekoModuleMode.COMMONJS, "code", "map"));
+        assertNotEquals(keyA, preparedKey("server_scripts/a.js", "javascript", NekoModuleMode.ESM, "code", "map"));
+        assertNotEquals(keyA, preparedKey("server_scripts/a.js", "javascript", NekoModuleMode.COMMONJS, "code!", "map"));
+        assertNotEquals(keyA, preparedKey("server_scripts/a.js", "javascript", NekoModuleMode.COMMONJS, "code", "map!"));
+    }
+
+    private static String preparedKey(String path, String language, NekoModuleMode mode, String code, String map) {
+        return new NekoPreparedModule(language, path, code, map, mode, null, null, 0, null).cacheKey();
     }
 
     private static void assertIdentityMap(NekoPreparedModule prepared, String authoredSource) {

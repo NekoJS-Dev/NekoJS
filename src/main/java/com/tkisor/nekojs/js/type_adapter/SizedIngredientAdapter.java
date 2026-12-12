@@ -66,24 +66,22 @@ public final class SizedIngredientAdapter implements JSTypeAdapter<SizedIngredie
 
     @Override
     public SizedIngredient apply(Value value) {
-        try {
-            if (value.isHostObject()) {
-                Object obj = value.asHostObject();
-                if (obj instanceof SizedIngredient sized) return sized;
-                if (obj instanceof SizedIngredientJS wrapper) return wrapper.unwrap();
-                if (obj instanceof Ingredient ingredient) return new SizedIngredient(ingredient, 1);
-            }
-            if (value.hasMembers() && value.hasMember("count")) {
-                Value ingredientValue = value.hasMember("ingredient") ? value.getMember("ingredient") : value;
-                return new SizedIngredient(IngredientResolver.fromValue(ingredientValue), parseCount(value.getMember("count")));
-            }
-            return new SizedIngredient(IngredientResolver.fromValue(value), 1);
-        } catch (ValueConversionException e) {
-            throw e;
-        } catch (RuntimeException e) {
-            throw new ValueConversionException(SizedIngredient.class, "ingredient / ingredient object with count", value,
-                e.getMessage(), e);
+        return RecipeAdapterConversion.convert(SizedIngredient.class, "ingredient / ingredient object with count",
+                value, SizedIngredientAdapter::fromValue);
+    }
+
+    private static SizedIngredient fromValue(Value value) {
+        if (value.isHostObject()) {
+            Object obj = value.asHostObject();
+            if (obj instanceof SizedIngredient sized) return sized;
+            if (obj instanceof SizedIngredientJS wrapper) return wrapper.unwrap();
+            if (obj instanceof Ingredient ingredient) return new SizedIngredient(ingredient, 1);
         }
+        if (value.hasMembers() && value.hasMember("count")) {
+            Value ingredientValue = value.hasMember("ingredient") ? value.getMember("ingredient") : value;
+            return new SizedIngredient(IngredientResolver.fromValue(ingredientValue), parseCount(value.getMember("count")));
+        }
+        return new SizedIngredient(IngredientResolver.fromValue(value), 1);
     }
 
     private static int parseCount(Value value) {

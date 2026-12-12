@@ -171,19 +171,25 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
         if (declarations == null || declarations.isEmpty()) return;
         for (PostEffectDeclaration declaration : declarations) {
             if (declaration.kind() != PostEffectDeclaration.Kind.INSTALL) continue;
-            Identifier id = Identifier.tryParse(declaration.id());
-            if (id == null) {
-                throw new IllegalArgumentException("Invalid post-effect id: " + declaration.id());
-            }
-            PostEffectManager.Definition definition = PostEffectManager.parseDefinition(id,
-                    declaration.chainJson(),
-                    PostEffectManager.parseShaderMap(declaration.fragmentShaders()),
-                    PostEffectManager.parseShaderMap(declaration.vertexShaders()));
-            if (definition == null) {
-                throw new IllegalArgumentException(
-                        "Invalid post-effect chain JSON for " + declaration.id());
-            }
+            requireDefinition(requireId(declaration.id()), declaration);
         }
+    }
+
+    private static Identifier requireId(String rawId) {
+        Identifier id = Identifier.tryParse(rawId);
+        if (id == null) throw new IllegalArgumentException("Invalid post-effect id: " + rawId);
+        return id;
+    }
+
+    private static PostEffectManager.Definition requireDefinition(Identifier id, PostEffectDeclaration declaration) {
+        PostEffectManager.Definition definition = PostEffectManager.parseDefinition(id,
+                declaration.chainJson(),
+                PostEffectManager.parseShaderMap(declaration.fragmentShaders()),
+                PostEffectManager.parseShaderMap(declaration.vertexShaders()));
+        if (definition == null) {
+            throw new IllegalArgumentException("Invalid post-effect chain JSON for " + declaration.id());
+        }
+        return definition;
     }
 
     /**
@@ -201,24 +207,13 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
         long generation = activeGeneration + 1L;
         try {
             for (PostEffectDeclaration declaration : batch) {
-                Identifier id = Identifier.tryParse(declaration.id());
-                if (id == null) {
-                    throw new IllegalArgumentException("Invalid post-effect id: " + declaration.id());
-                }
+                Identifier id = requireId(declaration.id());
                 if (declaration.kind() == PostEffectDeclaration.Kind.RETIRE) {
                     retired.add(id);
                     released.add(declaration.id());
                     continue;
                 }
-                PostEffectManager.Definition definition = PostEffectManager.parseDefinition(id,
-                        declaration.chainJson(),
-                        PostEffectManager.parseShaderMap(declaration.fragmentShaders()),
-                        PostEffectManager.parseShaderMap(declaration.vertexShaders()));
-                if (definition == null) {
-                    throw new IllegalArgumentException(
-                            "Invalid post-effect chain JSON for " + declaration.id());
-                }
-                installed.put(id, definition);
+                installed.put(id, requireDefinition(id, declaration));
             }
             // Ids the old generation declared but this batch no longer declares are retired with the new
             // batch too (declaration removal semantics), not just the ones explicitly unregistered

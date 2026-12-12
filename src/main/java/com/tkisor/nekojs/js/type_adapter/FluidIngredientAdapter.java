@@ -3,7 +3,6 @@ package com.tkisor.nekojs.js.type_adapter;
 
 import com.tkisor.nekojs.api.AdapterInputShape;
 import com.tkisor.nekojs.api.JSTypeAdapter;
-import com.tkisor.nekojs.api.data.ValueConversionException;
 import com.tkisor.nekojs.wrapper.fluid.FluidResolver;
 import java.util.List;
 import java.util.Optional;
@@ -67,14 +66,8 @@ public final class FluidIngredientAdapter implements JSTypeAdapter<FluidIngredie
 
     @Override
     public FluidIngredient apply(Value value) {
-        try {
-            return FluidResolver.ingredientFromValue(value);
-        } catch (ValueConversionException e) {
-            throw e;
-        } catch (RuntimeException e) {
-            throw new ValueConversionException(FluidIngredient.class, "fluid / fluid id / fluid ingredient object", value,
-                e.getMessage(), e);
-        }
+        return RecipeAdapterConversion.convert(FluidIngredient.class, "fluid / fluid id / fluid ingredient object",
+                value, FluidResolver::ingredientFromValue);
     }
 }
 //?}

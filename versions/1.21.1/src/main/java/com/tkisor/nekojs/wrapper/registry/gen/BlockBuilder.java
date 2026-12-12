@@ -229,7 +229,7 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
     }
 
     private static SoundType resolveSound(String name) {
-        return switch (name == null ? "stone" : name.toLowerCase()) {
+        return switch (name) {
             case "wood" -> SoundType.WOOD;
             case "gravel" -> SoundType.GRAVEL;
             case "grass" -> SoundType.GRASS;
@@ -245,8 +245,7 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
 
     /** Maps a common MapColor name to its constant. Falls back to STONE when nothing matches, keeping the default. */
     private static MapColor resolveMapColor(String name) {
-        if (name == null) return MapColor.STONE;
-        return switch (name.toLowerCase()) {
+        return switch (name) {
             case "none" -> MapColor.NONE;
             case "grass" -> MapColor.GRASS;
             case "sand" -> MapColor.SAND;

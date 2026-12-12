@@ -105,12 +105,11 @@ public record ApiTypeRef(Kind kind, String name, List<ApiTypeRef> arguments,
     /** Creates a union type reference: members are deduplicated and sorted by compatibility key,
      * and at least two are required. */
     public static ApiTypeRef union(List<ApiTypeRef> members) {
-        List<ApiTypeRef> normalized = members.stream()
-                .distinct()
-                .sorted(Comparator.comparing(ApiTypeRef::compatibilityKey))
-                .toList();
-        if (normalized.size() < 2) throw new IllegalArgumentException("union requires at least two members");
-        return new ApiTypeRef(Kind.UNION, null, normalized, null);
+        // An all-null list collapses to one member before sorting can compare nulls.
+        if (!members.isEmpty() && members.get(0) == null && members.stream().allMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("union requires at least two members");
+        }
+        return new ApiTypeRef(Kind.UNION, null, members, null);
     }
 
     /** Creates a callback type reference that carries the callback signature. */

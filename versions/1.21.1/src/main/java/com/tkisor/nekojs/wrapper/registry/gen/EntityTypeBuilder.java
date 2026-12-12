@@ -476,7 +476,7 @@ public class EntityTypeBuilder extends RegistryObjectBuilder<EntityType<?>> impl
     }
 
     private static MobCategory resolveCategory(String name) {
-        return switch (name == null ? "creature" : name.toLowerCase()) {
+        return switch (name) {
             case "monster", "hostile" -> MobCategory.MONSTER;
             case "ambient" -> MobCategory.AMBIENT;
             case "water_creature", "watercreature" -> MobCategory.WATER_CREATURE;

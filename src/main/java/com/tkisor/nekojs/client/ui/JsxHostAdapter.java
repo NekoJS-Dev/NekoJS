@@ -969,7 +969,6 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             return;
         }
         boolean isHoveredWindow = false;
-        List<JsxWindowChrome.Control> windowControls = null;
         if ("window".equals(type)) {
             isHoveredWindow = hoveredWindow != null && hoveredWindow.identity == node.identity;
             if (!isHoveredWindow) {
@@ -981,7 +980,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             if (titlebarHeight > 0) {
                 graphics.fill(x, y, x + width, y + titlebarHeight,
                         bool(node.props.get("active")) ? 0xFF3A536F : 0xFF30363D);
-                windowControls = isHoveredWindow ? hoveredControls : JsxWindowChrome.controls(node);
+                List<JsxWindowChrome.Control> windowControls = isHoveredWindow ? hoveredControls : JsxWindowChrome.controls(node);
                 JsxWindowChrome.Control hoveredControl = isHoveredWindow && tree.captured(InputConstants.MOUSE_BUTTON_LEFT) == null
                         ? JsxWindowChrome.controlAt(node, windowControls, mouseX, mouseY) : null;
                 int titleRight = windowControls.isEmpty() ? x + width : windowControls.getLast().x();
@@ -1058,7 +1057,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             String edge = null;
             if (windowResize != null && windowResize.identity() == node.identity) edge = windowResize.edge();
             else if (isHoveredWindow && tree.captured(InputConstants.MOUSE_BUTTON_LEFT) == null) {
-                edge = JsxWindowChrome.resizeEdge(node, windowControls != null ? windowControls : hoveredControls, mouseX, mouseY);
+                edge = JsxWindowChrome.resizeEdge(node, hoveredControls, mouseX, mouseY);
             }
             if (edge != null) {
                 if (edge.contains("n")) graphics.fill(x, y, x + width, y + Math.min(2, height), 0xFF80BFFF);
@@ -1291,7 +1290,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             List<JsxWindowChrome.Control> controls = JsxWindowChrome.controls(pointerWindow);
             JsxWindowChrome.Control control = JsxWindowChrome.controlAt(pointerWindow, controls, mouseX, mouseY);
             String resizeEdge = control != null ? null : JsxWindowChrome.resizeEdge(pointerWindow, controls, mouseX, mouseY);
-            if (resizeEdge != null && control == null && button == InputConstants.MOUSE_BUTTON_LEFT && "click".equals(eventName)) {
+            if (resizeEdge != null && button == InputConstants.MOUSE_BUTTON_LEFT && "click".equals(eventName)) {
                 JsxHostTree.Node workspace = JsxWorkspaceScope.workspace(tree.roots());
                 windowResize = new JsxWindowChrome.ResizeCapture(pointerWindow.identity, resizeEdge, mouseX, mouseY,
                         (double) pointerWindow.x - workspace.x, (double) pointerWindow.y - workspace.y,

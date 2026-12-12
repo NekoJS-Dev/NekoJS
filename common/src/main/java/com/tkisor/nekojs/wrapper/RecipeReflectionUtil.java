@@ -69,12 +69,12 @@ public final class RecipeReflectionUtil {
         return false;
     }
 
-    /** Converts arguments, filling missing trailing optionals. Returns {@code null} only when
-     *  a value cannot map to its parameter type; context and guest conversion failures propagate. */
+    /// Rejects mismatched arity before resolving generic types and fills missing trailing optionals.
+    /// Returns null on argument mismatch; context and guest conversion failures propagate.
     public static Object[] convertArgs(Method m, Value[] args, int totalParams) {
+        if (args.length < requiredParamCount(m) || args.length > totalParams) return null;
         Class<?>[] paramTypes = m.getParameterTypes();
         Type[] genericTypes = m.getGenericParameterTypes();
-        if (args.length < requiredParamCount(m) || args.length > totalParams) return null;
         Object[] converted = new Object[totalParams];
         for (int i = 0; i < totalParams; i++) {
             if (i < args.length) {

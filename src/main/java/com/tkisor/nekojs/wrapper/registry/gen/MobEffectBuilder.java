@@ -41,7 +41,7 @@ public class MobEffectBuilder extends RegistryObjectBuilder<MobEffect> {
 
     @Override
     public MobEffect build() {
-        MobEffectCategory resolved = switch (category == null ? "neutral" : category.toLowerCase()) {
+        MobEffectCategory resolved = switch (category) {
             case "beneficial" -> MobEffectCategory.BENEFICIAL;
             case "harmful" -> MobEffectCategory.HARMFUL;
             default -> MobEffectCategory.NEUTRAL;

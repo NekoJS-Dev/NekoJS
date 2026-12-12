@@ -229,7 +229,7 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
 
 //? if >=26.4 {
     /*private static ResourceKey<BlockSoundSet> resolveSound(String name) {
-        return switch (name == null ? "stone" : name.toLowerCase()) {
+        return switch (name) {
             case "wood" -> BlockSoundSets.WOOD;
             case "gravel" -> BlockSoundSets.GRAVEL;
             case "grass" -> BlockSoundSets.GRASS;
@@ -244,7 +244,7 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
     }
 *///?} else {
     private static SoundType resolveSound(String name) {
-        return switch (name == null ? "stone" : name.toLowerCase()) {
+        return switch (name) {
             case "wood" -> SoundType.WOOD;
             case "gravel" -> SoundType.GRAVEL;
             case "grass" -> SoundType.GRASS;
@@ -261,8 +261,7 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
 
     /** Maps common MapColor names to constants. Falls back to STONE on a miss (keeps the default). */
     private static MapColor resolveMapColor(String name) {
-        if (name == null) return MapColor.STONE;
-        return switch (name.toLowerCase()) {
+        return switch (name) {
             case "none" -> MapColor.NONE;
             case "grass" -> MapColor.GRASS;
             case "sand" -> MapColor.SAND;

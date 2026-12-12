@@ -103,7 +103,6 @@ public sealed interface JsonValue permits
     record ArrayValue(List<JsonValue> values) implements JsonValue {
         public ArrayValue {
             values = List.copyOf(values == null ? List.of() : values);
-            values.forEach(value -> Objects.requireNonNull(value, "array value"));
         }
     }
 

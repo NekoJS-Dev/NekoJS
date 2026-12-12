@@ -128,8 +128,16 @@ class JsonFileStoreTest {
             throw new AtomicMoveNotSupportedException(source.toString(), target.toString(), "forced");
         });
 
-        assertCode(ApiErrorCodes.JSON_ATOMIC_WRITE_FAILED,
+        ApiInvocationException error = assertThrows(ApiInvocationException.class,
                 () -> failing.write("settings/ui.json", JsonValue.string("new")));
+        assertEquals(ApiErrorCodes.JSON_ATOMIC_WRITE_FAILED, error.code());
+        assertEquals("JSON file could not be atomically replaced", error.getMessage());
+        assertInstanceOf(AtomicMoveNotSupportedException.class, error.getCause());
+        assertEquals("settings/ui.json", error.details().get("path"));
+        assertEquals("write", error.details().get("operation"));
+        try (var files = Files.list(dataRoot().resolve("settings"))) {
+            assertEquals(List.of("ui.json"), files.map(file -> file.getFileName().toString()).toList());
+        }
         assertEquals("\"stable\"", Files.readString(dataRoot().resolve("settings/ui.json"), StandardCharsets.UTF_8));
     }
 

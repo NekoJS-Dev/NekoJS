@@ -144,15 +144,22 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
         if (declarations == null || declarations.isEmpty()) return;
         for (PostEffectDeclaration declaration : declarations) {
             if (declaration.kind() != PostEffectDeclaration.Kind.INSTALL) continue;
-            ResourceLocation id = ResourceLocation.tryParse(declaration.id());
-            if (id == null) {
-                throw new IllegalArgumentException("Invalid post-effect id: " + declaration.id());
-            }
-            if (PostEffectManager.parseDefinition(id, declaration.chainJson()) == null) {
-                throw new IllegalArgumentException(
-                        "Invalid post-effect chain JSON for " + declaration.id());
-            }
+            requireDefinition(requireId(declaration.id()), declaration);
         }
+    }
+
+    private static ResourceLocation requireId(String rawId) {
+        ResourceLocation id = ResourceLocation.tryParse(rawId);
+        if (id == null) throw new IllegalArgumentException("Invalid post-effect id: " + rawId);
+        return id;
+    }
+
+    private static PostEffectManager.Definition requireDefinition(ResourceLocation id, PostEffectDeclaration declaration) {
+        PostEffectManager.Definition definition = PostEffectManager.parseDefinition(id, declaration.chainJson());
+        if (definition == null) {
+            throw new IllegalArgumentException("Invalid post-effect chain JSON for " + declaration.id());
+        }
+        return definition;
     }
 
     /**
@@ -168,22 +175,13 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
         long generation = activeGeneration + 1L;
         try {
             for (PostEffectDeclaration declaration : batch) {
-                ResourceLocation id = ResourceLocation.tryParse(declaration.id());
-                if (id == null) {
-                    throw new IllegalArgumentException("Invalid post-effect id: " + declaration.id());
-                }
+                ResourceLocation id = requireId(declaration.id());
                 if (declaration.kind() == PostEffectDeclaration.Kind.RETIRE) {
                     retired.add(id);
                     released.add(declaration.id());
                     continue;
                 }
-                PostEffectManager.Definition definition =
-                        PostEffectManager.parseDefinition(id, declaration.chainJson());
-                if (definition == null) {
-                    throw new IllegalArgumentException(
-                            "Invalid post-effect chain JSON for " + declaration.id());
-                }
-                installed.put(id, definition);
+                installed.put(id, requireDefinition(id, declaration));
             }
             // Ids the old generation declared but the new batch no longer declares are retired with it
             // (declaration removal).

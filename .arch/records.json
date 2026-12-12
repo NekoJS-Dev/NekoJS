@@ -343,6 +343,46 @@
         "GT-26"
       ],
       "detail": ""
+    },
+    {
+      "id": "GT-28",
+      "scope": [
+        "plugin_runtime"
+      ],
+      "text": "CoreManagedApiBootstrap supplies the managed API. JsApiSurfaceResolver filters contributions by script type and prunes orphaned global members for each EnvironmentKey. NekoScriptCatalog exposes read-only observations.",
+      "constraint": "Validate symbol and signature type closure and legacy global collisions before freezing each environment. Keep catalog snapshots downstream of the runtime.",
+      "source": "common/src/main/java/com/tkisor/nekojs/core/api/JsApiSurfaceResolver.java#L54",
+      "date": "2026-12-12",
+      "supersedes": [
+        "GT-09"
+      ],
+      "detail": ""
+    },
+    {
+      "id": "GT-29",
+      "scope": [
+        "registry_content_resources"
+      ],
+      "text": "The managed provider resolver was removed. Native startup registration uses NeoForge capability plans or Fabric API lookups. Platform capability flags describe feature availability separately.",
+      "constraint": "Validate native targets and reject duplicate providers for the same target and capability within a registration batch before committing it.",
+      "source": "src/main/java/com/tkisor/nekojs/wrapper/event/registry/CapabilityRegistrationPlan.java#L53, src/fabric/java/com/tkisor/nekojs/wrapper/event/registry/CapabilityRegistryEventJS.java#L72",
+      "date": "2026-12-12",
+      "supersedes": [
+        "GT-11"
+      ],
+      "detail": ""
+    },
+    {
+      "id": "GT-30",
+      "scope": [
+        "nbt_and_type_adapters"
+      ],
+      "text": "Both NeoForge and Fabric provide binary NBT I/O via MinecraftNbtBinaryCodec. Portable NbtValue excludes native Minecraft types and long arrays.",
+      "constraint": "Require finite floats and doubles and homogeneous lists. Enforce NbtBinaryLimits when bridging native binary NBT.",
+      "source": "common/src/main/java/com/tkisor/nekojs/api/data/NbtValue.java#L19, src/main/java/com/tkisor/nekojs/platform/nbt/MinecraftNbtBinaryCodec.java, src/fabric/java/com/tkisor/nekojs/platform/FabricPlatform.java#L154",
+      "date": "2026-12-12",
+      "supersedes": [],
+      "detail": ""
     }
   ],
   "graveyard": [
@@ -437,10 +477,10 @@
       "kind": "research",
       "owner": "agent",
       "blocking": false,
-      "status": "open",
-      "resolution": "",
+      "status": "resolved",
+      "resolution": "Settings now explicitly permits GraalJS in common. NekoExtensionProvider documents 15 points and CommonStableEvents documents 88 events in 9 groups. Root CI still lacks explicit NekuJS coverage, tracked separately in OI-13.",
       "created": "2026-11-30",
-      "resolved_at": ""
+      "resolved_at": "2026-12-12"
     },
     {
       "id": "OI-06",
@@ -538,6 +578,35 @@
       "status": "open",
       "resolution": "",
       "created": "2026-12-02",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-13",
+      "scope": [
+        "probe_authoring_gates",
+        "nekujs_addon"
+      ],
+      "question": "Root CI builds the version matrix without an explicit NekuJS verification task. Determine which addon checks should run in .github/workflows/ci-build.yml and verify coverage for the independently packaged NeoForge 1.21.1 addon (follow-up to OI-05).",
+      "kind": "research",
+      "owner": "agent",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-12-12",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-14",
+      "scope": [
+        "probe_type_generator"
+      ],
+      "question": "Probe 声明过期检测：启动时检查 NekoJS、Minecraft、加载器、已安装模组版本及插件注册的 API 是否变化。环境未变时复用已有声明；发现声明过期时，默认提示用户执行 /nekojs probe，还是按配置自动重新生成？保持脚本预检和运行时不依赖生成文件。",
+      "kind": "decision",
+      "owner": "user",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-12-12",
       "resolved_at": ""
     }
   ],

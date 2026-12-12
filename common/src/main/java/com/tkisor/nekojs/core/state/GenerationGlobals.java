@@ -130,8 +130,8 @@ public final class GenerationGlobals implements AutoCloseable {
         List<CandidateStatePlan> plansSnapshot;
         synchronized (stores.lock) {
             if (!isTransactional()) return;
-            if (privateWrites != null) privateWrites.validate();
-            if (sharedWrites != null) sharedWrites.validate();
+            privateWrites.validate();
+            sharedWrites.validate();
             plansSnapshot = List.copyOf(plans);
         }
         for (CandidateStatePlan plan : plansSnapshot) {
@@ -161,8 +161,8 @@ public final class GenerationGlobals implements AutoCloseable {
             stores.assertOpen();
             // (a) Recheck before any change: a conflict throws here and leads to discardCandidate,
             // so committed writes are never lost
-            if (privateWrites != null) privateWrites.validate();
-            if (sharedWrites != null) sharedWrites.validate();
+            privateWrites.validate();
+            sharedWrites.validate();
             // (b) Publish the external plans before the global/shared write sets (see CandidateStatePlan)
             for (CandidateStatePlan plan : List.copyOf(plans)) {
                 try {
@@ -175,8 +175,8 @@ public final class GenerationGlobals implements AutoCloseable {
                 }
             }
             // (c) Apply both write sets at once under the lock; no failure path remains after this point
-            if (privateWrites != null) privateWrites.apply(this);
-            if (sharedWrites != null) sharedWrites.apply(this);
+            privateWrites.apply(this);
+            sharedWrites.apply(this);
             published = true;
         }
     }

@@ -7,8 +7,6 @@ import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
 import com.tkisor.nekojs.api.annotation.ScriptNullable;
 import com.tkisor.nekojs.api.entity.StablePlayer;
 import com.tkisor.nekojs.api.stage.StageHandle;
-import com.tkisor.nekojs.api.stage.StageHandleResolver;
-import com.tkisor.nekojs.api.stage.StagePlayerRef;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
@@ -103,10 +101,7 @@ public final class StablePlayerAdvancementEvent {
     @Doc("Returns the stage handle for this player.")
     @Return("non-null player stage handle")
     public StageHandle getStages() {
-        if (playerUuid.isBlank()) {
-            return StageHandle.EMPTY;
-        }
-        return StageHandleResolver.resolvePlayer(StagePlayerRef.of(playerUuid, playerName));
+        return PlayerEventStages.resolve(playerUuid, playerName);
     }
 
     @Override

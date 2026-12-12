@@ -87,45 +87,16 @@ public final class FabricServerEventBindings {
     public static final EventGroup SERVER_EVENTS = EventGroup.of("ServerEvents");
 
     public static final EventBusJS<ServerLifecycleEventJS, Void> ABOUT_TO_START =
-            SERVER_EVENTS.server("aboutToStart", ServerLifecycleEventJS.class, api -> {
-                api.versioned().when(event -> !(event instanceof StableServerTransition));
-                api.stable().when(event -> event instanceof StableServerTransition && event.getServer().isSameThread())
-                        .view(StableServerLifecycleEvent.class,
-                        e -> new StableServerLifecycleEvent("about_to_start", e.getServer().getTickCount()))
-                        .scriptTypes(ScriptType.SERVER);
-            });
+            registerLifecycle("aboutToStart", "about_to_start");
     public static final EventBusJS<ServerLifecycleEventJS, Void> STARTING =
-            SERVER_EVENTS.server("starting", ServerLifecycleEventJS.class, api -> {
-                api.versioned().when(event -> !(event instanceof StableServerTransition));
-                api.stable().when(event -> event instanceof StableServerTransition && event.getServer().isSameThread())
-                        .view(StableServerLifecycleEvent.class,
-                        e -> new StableServerLifecycleEvent("starting", e.getServer().getTickCount()))
-                        .scriptTypes(ScriptType.SERVER);
-            });
+            registerLifecycle("starting", "starting");
     public static final EventBusJS<ServerLifecycleEventJS, Void> STARTED =
-            SERVER_EVENTS.server("started", ServerLifecycleEventJS.class, api -> {
-                api.versioned().when(event -> !(event instanceof StableServerTransition));
-                api.stable().when(event -> event instanceof StableServerTransition && event.getServer().isSameThread())
-                        .view(StableServerLifecycleEvent.class,
-                        e -> new StableServerLifecycleEvent("started", e.getServer().getTickCount()))
-                        .scriptTypes(ScriptType.SERVER);
-            });
+            registerLifecycle("started", "started");
     public static final EventBusJS<ServerLifecycleEventJS, Void> STOPPING =
-            SERVER_EVENTS.server("stopping", ServerLifecycleEventJS.class, api -> {
-                api.versioned().when(event -> !(event instanceof StableServerTransition));
-                api.stable().when(event -> event instanceof StableServerTransition && event.getServer().isSameThread())
-                        .view(StableServerLifecycleEvent.class,
-                        e -> new StableServerLifecycleEvent("stopping", e.getServer().getTickCount()))
-                        .scriptTypes(ScriptType.SERVER);
-            });
+            registerLifecycle("stopping", "stopping");
     public static final EventBusJS<ServerLifecycleEventJS, Void> STOPPED =
-            SERVER_EVENTS.server("stopped", ServerLifecycleEventJS.class, api -> {
-                api.versioned().when(event -> !(event instanceof StableServerTransition));
-                api.stable().when(event -> event instanceof StableServerTransition && event.getServer().isSameThread())
-                        .view(StableServerLifecycleEvent.class,
-                        e -> new StableServerLifecycleEvent("stopped", e.getServer().getTickCount()))
-                        .scriptTypes(ScriptType.SERVER);
-            });
+            registerLifecycle("stopped", "stopped");
+
     public static final EventBusJS<ServerTickEventJS, Void> TICK_PRE =
             SERVER_EVENTS.server("tickPre", ServerTickEventJS.class, api -> {
                 api.versioned().when(event -> !(event instanceof StableServerTickPre));
@@ -349,6 +320,16 @@ public final class FabricServerEventBindings {
     }
 
     private FabricServerEventBindings() {}
+
+    private static EventBusJS<ServerLifecycleEventJS, Void> registerLifecycle(String name, String stage) {
+        return SERVER_EVENTS.server(name, ServerLifecycleEventJS.class, api -> {
+            api.versioned().when(event -> !(event instanceof StableServerTransition));
+            api.stable().when(event -> event instanceof StableServerTransition && event.getServer().isSameThread())
+                    .view(StableServerLifecycleEvent.class,
+                            event -> new StableServerLifecycleEvent(stage, event.getServer().getTickCount()))
+                    .scriptTypes(ScriptType.SERVER);
+        });
+    }
 
     public static void postStableAboutToStart(MinecraftServer server) {
         if (ABOUT_TO_START.hasStableModuleListeners(ScriptType.SERVER)) {

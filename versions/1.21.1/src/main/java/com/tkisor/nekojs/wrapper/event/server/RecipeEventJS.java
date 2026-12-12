@@ -299,50 +299,17 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     public void replaceInput(RecipeFilter filter, Ingredient match, Ingredient replacement) {
         if (match == null || replacement == null) return;
         JsonElement replacementJson = serializeIngredient(replacement);
+        var operation = RecipeJsonReplacement.input(replacementJson,
+                node -> testIngredientNode(node, match), node -> testSingleIngredient(node, match),
+                object -> new ArrayList<>(object.keySet()));
         int replaced = 0;
         for (Map.Entry<ResourceLocation, JsonElement> entry : jsons.entrySet()) {
             if (!entry.getValue().isJsonObject()) continue;
             JsonObject jsonObj = entry.getValue().getAsJsonObject();
             if (filter != null && !passFilter(entry.getKey(), jsonObj, filter)) continue;
-            Set<String> inputKeys = inputKeysFor(jsonObj);
-            if (replaceInputInJson(jsonObj, match, replacementJson, false, inputKeys)) replaced++;
+            if (operation.apply(jsonObj, inputKeysFor(jsonObj))) replaced++;
         }
         NekoJS.LOGGER.debug("Successfully intercepted JSON tree and replaced input ingredients in {} recipes", replaced);
-    }
-
-    private boolean replaceInputInJson(JsonElement element, Ingredient match, JsonElement replacementJson, boolean inputContext, Set<String> inputKeys) {
-        if (element == null || element.isJsonNull()) return false;
-        if (element.isJsonArray()) {
-            boolean modified = false;
-            JsonArray array = element.getAsJsonArray();
-            for (int i = 0; i < array.size(); i++) {
-                JsonElement child = array.get(i);
-                // Schema-aware: in INPUT context, try individual element matching via Codec
-                // (handles partial replacement of compound ingredients like [#planks, #stones])
-                if (inputContext && testSingleIngredient(child, match)) {
-                    array.set(i, replacementJson.deepCopy());
-                    modified = true;
-                } else if (replaceInputInJson(child, match, replacementJson, inputContext, inputKeys)) {
-                    modified = true;
-                }
-            }
-            return modified;
-        }
-        if (!element.isJsonObject()) return false;
-
-        boolean modified = false;
-        JsonObject object = element.getAsJsonObject();
-        for (String key : new ArrayList<>(object.keySet())) {
-            JsonElement child = object.get(key);
-            boolean childInputContext = inputContext || inputKeys.contains(key);
-            if (childInputContext && testIngredientNode(child, match)) {
-                object.add(key, replacementJson.deepCopy());
-                modified = true;
-            } else if (replaceInputInJson(child, match, replacementJson, childInputContext, inputKeys)) {
-                modified = true;
-            }
-        }
-        return modified;
     }
 
     /** Parse single element through Ingredient.CODEC — works for individual items in arrays. */
@@ -376,67 +343,16 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     public void replaceOutput(RecipeFilter filter, Ingredient match, ItemStack replacement) {
         if (match == null || replacement == null) return;
         JsonElement replacementJson = serializeResult(replacement);
+        var operation = RecipeJsonReplacement.output(replacementJson,
+                node -> testOutputNode(node, match), object -> new ArrayList<>(object.keySet()));
         int replaced = 0;
         for (Map.Entry<ResourceLocation, JsonElement> entry : jsons.entrySet()) {
             if (!entry.getValue().isJsonObject()) continue;
             JsonObject jsonObj = entry.getValue().getAsJsonObject();
             if (filter != null && !passFilter(entry.getKey(), jsonObj, filter)) continue;
-            Set<String> outputKeys = outputKeysFor(jsonObj);
-            if (replaceOutputInJson(jsonObj, match, replacementJson, false, outputKeys)) replaced++;
+            if (operation.apply(jsonObj, outputKeysFor(jsonObj))) replaced++;
         }
         NekoJS.LOGGER.debug("Successfully intercepted JSON tree and replaced outputs in {} recipes", replaced);
-    }
-
-    private boolean replaceOutputInJson(JsonElement element, Ingredient match, JsonElement replacementJson, boolean outputContext, Set<String> outputKeys) {
-        if (element == null || element.isJsonNull()) return false;
-        if (element.isJsonArray()) {
-            boolean modified = false;
-            JsonArray array = element.getAsJsonArray();
-            for (int i = 0; i < array.size(); i++) {
-                JsonElement child = array.get(i);
-                if (outputContext && testOutputNode(child, match)) {
-                    array.set(i, replacementWithCount(child, replacementJson));
-                    modified = true;
-                } else if (replaceOutputInJson(child, match, replacementJson, outputContext, outputKeys)) {
-                    modified = true;
-                }
-            }
-            return modified;
-        }
-        if (!element.isJsonObject()) return false;
-
-        boolean modified = false;
-        JsonObject object = element.getAsJsonObject();
-        for (String key : new ArrayList<>(object.keySet())) {
-            JsonElement child = object.get(key);
-            boolean childOutputContext = outputContext || outputKeys.contains(key);
-            if (childOutputContext && testOutputNode(child, match)) {
-                object.add(key, replacementWithCount(child, replacementJson));
-                modified = true;
-            } else if (replaceOutputInJson(child, match, replacementJson, childOutputContext, outputKeys)) {
-                modified = true;
-            }
-        }
-        return modified;
-    }
-
-    /**
-     * Replaces the output while keeping the original count. When the original node is
-     * {@code {item, count: N}} and the replacement JSON is a single item object without a count,
-     * N is carried over to the replacement so the amount is not lost.
-     */
-    private JsonElement replacementWithCount(JsonElement original, JsonElement replacement) {
-        if (!original.isJsonObject() || !replacement.isJsonObject()) {
-            return replacement.deepCopy();
-        }
-        JsonObject originalObj = original.getAsJsonObject();
-        JsonObject replacementObj = replacement.getAsJsonObject();
-        if (originalObj.has("count") && !replacementObj.has("count")) {
-            JsonObject merged = replacementObj.deepCopy();
-            merged.add("count", originalObj.get("count").deepCopy());
-            return merged;
-        }
-        return replacement.deepCopy();
     }
 
     private boolean testOutputNode(JsonElement node, Ingredient match) {

@@ -583,7 +583,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
       step: props.step === undefined ? 1 : props.step
     }
     for (const name of Object.keys(result)) {
-      if (typeof result[name] !== 'number' || !Number.isFinite(result[name])) throw fail('layout', 'slider.' + name + ' must be finite')
+      if (!Number.isFinite(result[name])) throw fail('layout', 'slider.' + name + ' must be finite')
     }
     if (result.min >= result.max || !Number.isFinite(result.max - result.min)) throw fail('layout', 'slider span must be finite and positive')
     if (result.step <= 0 || !Number.isFinite((result.max - result.min) / result.step)) throw fail('layout', 'slider.step must be positive with a finite step count')
