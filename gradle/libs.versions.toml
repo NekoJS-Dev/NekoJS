@@ -11,7 +11,7 @@
 
 [versions]
 lombok = "1.18.44"
-jetbrainsAnnotations = "24.1.0"
+jetbrainsAnnotations = "26.1.0"
 jspecify = "1.0.0"
 nightConfig = "3.8.3"
 gson = "2.11.0"
