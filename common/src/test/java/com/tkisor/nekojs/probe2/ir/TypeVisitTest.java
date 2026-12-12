@@ -6,6 +6,7 @@ import com.tkisor.nekojs.probe2.ir.type.ClassType;
 import com.tkisor.nekojs.probe2.ir.type.ParamType;
 import com.tkisor.nekojs.probe2.ir.type.Type;
 import com.tkisor.nekojs.probe2.ir.type.VariableType;
+import com.tkisor.nekojs.probe2.ir.type.WildType;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -20,6 +21,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 ///
 /// The interesting cases are all the ones a plain recursive printer gets wrong: a bound that names
 /// its own variable, a node shared by two paths, and a cycle a transformer closed by hand.
+///
+/// Sequences are not asserted on purpose. [Type#visit] promises that the type itself comes before
+/// its components and that an identity is reported once — not that the components arrive in any
+/// particular order — so a test that spelled out a sequence would pin behaviour the contract does
+/// not offer. Only [Type#forEachChild] is checked for order, and only by calling it directly.
 class TypeVisitTest {
 
     static class Fixture<T extends Number> {
@@ -74,14 +80,28 @@ class TypeVisitTest {
         return walk(root).stream().map(TypeVisitTest::label).toList();
     }
 
-    // ------------------------------------------------------------------------------ walk order
+    // ------------------------------------------------------------------- the type, then its parts
 
     @Test
-    void visitReportsNodesInDeclarationOrderStartingWithItself() {
-        assertEquals(
-            List.of("param", "Map", "String", "param", "List", "WildType", "Number"),
-            labels(getFieldType(Fixture.class, "nested")),
-            "pre-order, and a variable's or wildcard's parts follow the node that declares them");
+    void visitReportsTheTypeItselfBeforeItsComponents() {
+        ParamType nested = (ParamType) getFieldType(Fixture.class, "nested");
+        ParamType list = (ParamType) nested.params.get(1);
+        WildType wildcard = (WildType) list.params.getFirst();
+
+        List<Type> seen = walk(nested);
+
+        assertSame(nested, seen.getFirst(),
+            "the type itself is always visited before its components");
+        assertEquals(7, seen.size(),
+            "the type plus every component the contract lists, each identity reported once");
+        assertTrue(seen.containsAll(List.of(
+                nested.base,
+                nested.params.getFirst(),
+                list,
+                list.base,
+                wildcard,
+                wildcard.upperBounds.getFirst())),
+            "the table in the contract says which components are visited");
     }
 
     @Test
@@ -135,7 +155,8 @@ class TypeVisitTest {
 
         assertEquals(3, seen.size(),
             "the variable, its bound, and the bound's base: the cycle is cut, not expanded");
-        assertSame(variable, seen.getFirst(), "pre-order reports the root first");
+        assertSame(variable, seen.getFirst(),
+            "the type itself is always visited before its components");
         assertEquals(1, seen.stream().filter(node -> node == variable).count(),
             "the bound points back here and must not be reported twice");
         assertTrue(seen.contains(variable.bounds.getFirst()), "the bound itself was reported");
@@ -146,8 +167,14 @@ class TypeVisitTest {
     @Test
     void theBoundsOfABoundArePartOfTheWalk() {
         VariableType value = (VariableType) getFieldType(Chained.class, "value");
-        assertEquals(List.of("var T", "var U", "Number"), labels(value),
-            "T extends U extends Number: stopping at T would lose Number");
+        List<Type> seen = walk(value);
+
+        assertSame(value, seen.getFirst(), "the type itself comes before its components");
+        assertEquals(3, seen.size(), "T, U, and Number — stopping at T would lose Number");
+        assertTrue(seen.stream().anyMatch(node -> node instanceof VariableType bound && "U".equals(bound.symbol)),
+            "the bound of the bound is a node of its own");
+        assertTrue(seen.stream().anyMatch(node -> node instanceof ClassType cls && cls.clazz == Number.class),
+            "and its own bound is reached as well");
     }
 
     @Test
@@ -157,10 +184,11 @@ class TypeVisitTest {
             "the adapter caches by type variable, so `Map<T, T>` holds one instance");
 
         List<Type> seen = walk(both);
+        assertSame(both, seen.getFirst(), "the type itself comes first");
         assertEquals(1, seen.stream().filter(node -> node instanceof VariableType).count(),
             "one instance, one report, and its bound is reported once too");
-        assertEquals(List.of("param", "Map", "var T", "Number"), labels(both),
-            "the second `T` adds nothing: the set spans the whole walk, not one branch");
+        assertEquals(4, seen.size(),
+            "the second `T` adds nothing: the identity check spans the whole walk, not one branch");
     }
 
     @Test

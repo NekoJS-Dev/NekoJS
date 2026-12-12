@@ -107,7 +107,21 @@ public final class TypeAdapter {
                 fromJava(wildcard.getUpperBounds()),
                 fromJava(wildcard.getLowerBounds()));
         } else if (type instanceof TypeVariable<?> variable) {
-            return variableType(variable);
+            VariableType cached = variableCache.get(variable);
+            if (cached != null) {
+                return cached;
+            }
+
+            VariableType created = new VariableType(variable);
+            variableCache.put(variable, created);
+            try {
+                // resolve bounds later to handle self reference: "T extends Comparable<T>"
+                created.bounds = fromJava(variable.getBounds());
+            } catch (RuntimeException | Error failure) {
+                variableCache.remove(variable, created);
+                throw failure;
+            }
+            return created;
         } else if (type instanceof java.lang.reflect.ParameterizedType parameterized) {
             return new ParamType(
                 fromJava(parameterized.getRawType()),
@@ -116,28 +130,6 @@ public final class TypeAdapter {
         }
         throw new IllegalArgumentException("[NEKO-4111] Unsupported java.lang.reflect.Type implementation: "
             + type.getClass().getName() + " (" + type.getTypeName() + ")");
-    }
-
-    /// Maps a type variable through the cache, publishing the node before its bounds are resolved.
-    ///
-    /// The publish-then-fill order is the whole point: `T extends Comparable<T>` reaches `T` again
-    /// from inside its own bound, and the second visit must find the node already in the cache
-    /// rather than build another one. A failure while mapping the bounds removes the half-built
-    /// node, so a caller that recovers never sees it.
-    private VariableType variableType(TypeVariable<?> variable) {
-        VariableType cached = variableCache.get(variable);
-        if (cached != null) {
-            return cached;
-        }
-        VariableType created = new VariableType(variable);
-        variableCache.put(variable, created);
-        try {
-            created.bounds = fromJava(variable.getBounds());
-        } catch (RuntimeException | Error failure) {
-            variableCache.remove(variable, created);
-            throw failure;
-        }
-        return created;
     }
 
     /// The shape `type` takes, or `null` when it is not one the adapter understands.

@@ -125,17 +125,18 @@ default void forEachChild(Consumer<? super Type> sink) { }
 
 但**第二个方法无法省掉**，因为守卫必须集中：如果每个节点自己实现遍历并递归调用 `Type.visit(child, sink)`，每次调用都会新建 visited 集合，环就不再被切断。所以契约是"`visit` 是唯一入口，`forEachChild` 只喂直接子节点"——后者的注释写死了这条禁令。
 
-三条行为约定（都有测试）：
+两条行为约定（有测试）：
 
 | 约定 | 理由 |
 |---|---|
-| pre-order，含自身 | 否则每个消费者都要在循环前手工处理根节点 |
+| 自身先于其组件 | 否则每个消费者都要在循环前手工处理根节点 |
 | 每个**实例**最多一次 | visited 集合贯穿整次遍历：`Map<T, T>` 里同一个 `T` 只来一次；想要"每次出现都来"的消费者自己递归 |
-| 子节点顺序固定 | 数组→component；参数化→owner、base、实参；通配符→上界后下界；交/并→members；变量→bounds。dump 与扫描的确定性来源 |
+
+**整体顺序不作承诺**，这一点是后改的：早先的 javadoc 写死了 pre-order 与子节点顺序，等于把遍历策略变成长久契约——将来想换成迭代实现或改顺序就得改约定。现在只承诺"自身先于组件"，序列由实现决定。`forEachChild` 仍按声明顺序枚举直接子节点（那是节点自己的数据），但由此产生的整体序列不构成对外的承诺。测试因此也只断言成员覆盖与"根在前"，不再断言序列（`TypeVisitTest` 的类注释写明了原因）。
 
 **变量把 bounds 当子节点**，于是 `<U extends Number, T extends U>` 从 `T` 出发能收到 `Number`——这正好是"shallow 变种"想解决的问题，但不需要两套 `fromJava`：一套图、一个遍历，环由守卫切断。
 
-`IrDump` **没有**改用 `visit`：它要输出嵌套结构（`T extends Comparable<T>` 的括号层级），扁平 pre-order 给不了。它自己那段 `visiting` 守卫因此保留——打印机按性质必须自己递归。
+`IrDump` **没有**改用 `visit`：它要输出嵌套结构（`T extends Comparable<T>` 的括号层级），扁平的访问序列给不了。它自己那段 `visiting` 守卫因此保留——打印机按性质必须自己递归。
 
 ## 3. 标识：`CodePath`
 
@@ -570,7 +571,7 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 
 7. **删除 `JavaType`、节点去 `Java` 前缀、`erasedClass()` 上移到 `Type`**（§2.1、§2.4）。`ParameterizedType` / `WildCardType` 与 JDK 同名类并存会迫使处处全限定，因此取 `ParamType` / `WildType`。容器子字段全部放宽到 `Type`，`ArrayType` 的按身份缓存随擦除可空一起删除——一对 `erasedFor`/`erased` 字段无法区分"没算过"与"算过是 null"。`VariableType.equals/hashCode` 改为只比 `symbol`：自引用边界让图有环，比较 bounds 不会终止（`TypeAdapterTest#comparingACyclicVariableTerminates` 是先失败后修的证据）。
 
-8. **遍历只保留 `visit` + `forEachChild`，没有 `parts()`；`visit` 后来改为 static 并引入 `TypeVisitor`**（§2.5）。`parts()` 对 `ParamType` 要把 owner/base/实参拼进一个新列表，而 `visit` 是唯一消费者，列表就是中间人。守卫集中在一个 walker 里：节点若自己递归调用 `Type.visit(child, sink)`，每次调用都会新建 visited 集合，环不再被切断。改成 static 是为了让节点**无法**替换遍历——default 方法可以被 override 掉守卫；顺带把"每节点一个捕获 lambda"降到"每次遍历一个 walker"。这次改动引入过一个真 bug：`visit` 起初写成 `new TypeVisitor(sink)` 直接交给 `forEachChild`，而它的契约是"不含自身"，于是静默丢掉根节点；四个断言根节点的用例当场变红，`visitReportsALeafItselfEvenThoughItHasNoChildren` 是后来补的最短钉子。`TypeVisitor` 保持普通类而非 record：自指节点会让自动生成的 `equals`/`hashCode`/`toString` 栈溢出。`TypeVisitTest` 的九个用例覆盖顺序、直接子节点、叶子仍被报告、自引用边界、`<U extends Number, T extends U>` 的传递性、`Map<T, T>` 去重、以及插件手搓环。
+8. **遍历只保留 `visit` + `forEachChild`，没有 `parts()`；`visit` 后来改为 static 并引入 `TypeVisitor`**（§2.5）。`parts()` 对 `ParamType` 要把 owner/base/实参拼进一个新列表，而 `visit` 是唯一消费者，列表就是中间人。守卫集中在一个 walker 里：节点若自己递归调用 `Type.visit(child, sink)`，每次调用都会新建 visited 集合，环不再被切断。改成 static 是为了让节点**无法**替换遍历——default 方法可以被 override 掉守卫；顺带把"每节点一个捕获 lambda"降到"每次遍历一个 walker"。这次改动引入过一个真 bug：`visit` 起初写成 `new TypeVisitor(sink)` 直接交给 `forEachChild`，而它的契约是"不含自身"，于是静默丢掉根节点；四个断言根节点的用例当场变红，`visitReportsALeafItselfEvenThoughItHasNoChildren` 是后来补的最短钉子。`TypeVisitor` 保持普通类而非 record：自指节点会让自动生成的 `equals`/`hashCode`/`toString` 栈溢出。`TypeVisitTest` 的九个用例覆盖成员覆盖与"自身先于组件"（不断言序列，见 §2.5）、直接子节点、叶子仍被报告、自引用边界、`<U extends Number, T extends U>` 的传递性、`Map<T, T>` 去重、以及插件手搓环。
 
 新增的便利方法（非契约）：`ClassDecl.addMethod` / `addConstructor` / `addField` / `addBean` 会顺手写完 `parent`（以及 constructor 的 `isConstructor`），避免公共可变列表与子节点反向指针不一致——这是 `IrDump` 的 golden 第一次跑就抓到的真问题。
 

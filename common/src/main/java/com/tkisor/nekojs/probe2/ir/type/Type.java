@@ -13,32 +13,30 @@ import org.jetbrains.annotations.Nullable;
 ///
 /// Formatting is not part of this hierarchy: a backend decides how a `Type` is rendered.
 public interface Type {
-    /// Visits `type` in pre-order, the node itself first, and reports every node **instance** at
-    /// most once.
+    /// Visit the type itself and all "component"s of provided `type`.
     ///
-    /// A variable's bounds are part of the walk, so the graph really is cyclic: `T extends
-    /// Comparable<T>` points a bound back at the variable it bounds, and because the fields are
-    /// mutable a transformer can close a cycle by hand as well. Both terminate here.
+    /// For simple types (e.g. [ClassType]), the type itself is visited. For complex types, its
+    /// components, and the type itself, will be visited. Type itself is always visited before
+    /// its components.
     ///
-    /// The visited set is shared by the whole walk. Two consequences a caller should know:
+    /// The same instance is visited only once. For example, when visiting `T extends Comparable<T>`
+    /// or `Map<T, T>`, `T` will only be visited once.
     ///
-    /// - a node reachable by two paths — the same `T` in `Map<T, T>` — is reported once, which is
-    ///   what a collector wants; a consumer that needs one report per *occurrence* must walk on its
-    ///   own;
-    /// - this is not a filter: there is no way to skip a subtree, because the walk is the only
-    ///   contract a plugin's node has to support.
+    /// Common types and visited types in addition to the type itself:
+    /// | Type | Additional visited types |
+    /// | - | - |
+    /// | [ClassType] | - |
+    /// | [LiteralType], [RawType] | - |
+    /// | [ArrayType] | [ArrayType#component] |
+    /// | [ParamType] | [ParamType#owner], [ParamType#base], and [ParamType#params] |
+    /// | [WildType] | [WildType#upperBounds], [WildType#lowerBounds] |
+    /// | [VariableType] | [VariableType#bounds] |
+    /// | [AndType] | [AndType#members] |
+    /// | [OrType] | [OrType#members] |
     ///
-    /// Child order is fixed and follows declaration order — array: its component; parameterized:
-    /// owner, base, arguments; wildcard: upper bounds then lower bounds; intersection and union:
-    /// their members; variable: its bounds.
+    /// There's no promise on a fixed, deterministic visit order, do not rely on that.
     ///
-    /// Static on purpose. A node kind supplies data — its immediate children through
-    /// [#forEachChild] — and must not be able to replace the walk: an override could drop the
-    /// visited set and silently reintroduce the recursion this exists to stop. [TypeVisitor] keeps
-    /// the guard in one place, and makes a walk allocate once instead of once per node.
-    ///
-    /// Do not mutate the graph from `sink`: the fields are public and mutable, and a walk whose
-    /// edges change underneath it is undefined.
+    /// Mutating `type` from inside the `sink` is undefined behaviour, don't do that.
     static void visit(Type type, Consumer<? super Type> sink) {
         Objects.requireNonNull(type, "type == null");
         new TypeVisitor(sink).accept(type);
@@ -65,9 +63,9 @@ public interface Type {
     /// write. The default suits a leaf. [Type#visit] is the entry point consumers should use: it
     /// reports the node itself first, which this deliberately does not.
     ///
-    /// Do not call [Type#visit] on a child from here: that would start a new walk with a new visited
-    /// set, so a cyclic bound would recurse forever instead of being cut. Pass every child to `sink`
-    /// and let the walker decide.
+    /// Do not call [Type#visit] on a child from here: that starts a second walk, which does not know
+    /// what the first one already reported, so a cyclic bound would recurse forever instead of being
+    /// cut. Pass every child to `sink` and let the walker decide.
     default void forEachChild(Consumer<? super Type> sink) {
     }
 }
