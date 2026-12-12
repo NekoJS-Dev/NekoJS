@@ -5,6 +5,7 @@ import org.jetbrains.annotations.Nullable;
 import java.lang.reflect.WildcardType;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /// A wildcard type argument, such as `? extends Number` or `? super String`.
 ///
@@ -33,6 +34,12 @@ public final class WildType implements Type {
     @Override
     public @Nullable Class<?> erasedClass() {
         return upperBounds.getFirst().erasedClass();
+    }
+
+    @Override
+    public void forEachChild(Consumer<? super Type> sink) {
+        upperBounds.forEach(sink);
+        lowerBounds.forEach(sink);
     }
 
     @Override

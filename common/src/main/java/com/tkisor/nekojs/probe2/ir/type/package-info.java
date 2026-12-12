@@ -17,6 +17,16 @@
 /// type cannot be compared against reflection, not that the class is unknown: substituting `Object`
 /// would make `List<? super String>` match `List<Object>`.
 ///
+/// Traversal mirrors that shape. [com.tkisor.nekojs.probe2.ir.type.Type#forEachChild] is what a node
+/// kind implements — its immediate children, unguarded, no self — and
+/// [com.tkisor.nekojs.probe2.ir.type.Type#visit] is the entry point, static, pre-order and reporting
+/// each instance at most once. The guard has to live there rather than in each node, because a
+/// variable's bound may point back at the variable (`T extends Comparable<T>`) and a mutable node
+/// lets a transformer close a cycle by hand; and the entry point is static rather than default so
+/// that a node kind cannot replace the walk and drop the guard. A new node kind therefore writes one
+/// method, and every walker — a scanner collecting the classes a declaration mentions, for instance
+/// — inherits the cycle safety without repeating it.
+///
 /// Formatting is not included. Rendering a type is the probe backend's job.
 @NotNullByDefault
 package com.tkisor.nekojs.probe2.ir.type;

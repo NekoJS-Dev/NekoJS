@@ -2,6 +2,7 @@ package com.tkisor.nekojs.probe2.ir.type;
 
 import java.lang.reflect.Array;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /// An array of [component].
 public final class ArrayType implements Type {
@@ -29,6 +30,11 @@ public final class ArrayType implements Type {
 
     public Type component() {
         return component;
+    }
+
+    @Override
+    public void forEachChild(Consumer<? super Type> sink) {
+        sink.accept(component);
     }
 
     @Override

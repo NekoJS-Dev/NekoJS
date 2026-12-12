@@ -5,6 +5,7 @@ import org.jetbrains.annotations.Nullable;
 import java.lang.reflect.ParameterizedType;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /// A parameterized use of [base], such as `Map<String, Object>`.
 ///
@@ -26,6 +27,15 @@ public final class ParamType implements Type {
     @Override
     public @Nullable Class<?> erasedClass() {
         return base.erasedClass();
+    }
+
+    @Override
+    public void forEachChild(Consumer<? super Type> sink) {
+        if (owner != null) {
+            sink.accept(owner);
+        }
+        sink.accept(base);
+        params.forEach(sink);
     }
 
     @Override

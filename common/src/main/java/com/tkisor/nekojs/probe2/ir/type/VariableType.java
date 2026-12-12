@@ -5,6 +5,7 @@ import org.jetbrains.annotations.Nullable;
 import java.lang.reflect.TypeVariable;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /// A declared type variable, such as `T` in `class Box<T extends Number>`.
 ///
@@ -67,6 +68,12 @@ public final class VariableType implements Type {
             throw new IllegalStateException("VariableType.bounds not initialized yet");
         }
         return bounds.getFirst().erasedClass();
+    }
+
+    /// The bounds are the children, and one of them may point back here.
+    @Override
+    public void forEachChild(Consumer<? super Type> sink) {
+        bounds.forEach(sink);
     }
 
     @Override

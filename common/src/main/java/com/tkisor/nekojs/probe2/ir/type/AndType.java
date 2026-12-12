@@ -2,6 +2,7 @@ package com.tkisor.nekojs.probe2.ir.type;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /// An intersection type: a value that satisfies every member, such as `A & B`.
 public final class AndType implements Type {
@@ -19,6 +20,11 @@ public final class AndType implements Type {
     @Override
     public boolean equals(Object obj) {
         return obj instanceof AndType other && members.equals(other.members);
+    }
+
+    @Override
+    public void forEachChild(Consumer<? super Type> sink) {
+        members.forEach(sink);
     }
 
     @Override
