@@ -403,13 +403,8 @@ public final class FabricStableEventProjections {
     }
 
     private static StableItemEvent itemStackEvent(ItemStack stack, Entity actor, Level level, Entity target) {
-        String itemId = stack == null || stack.isEmpty()
-                ? "minecraft:air"
-                : String.valueOf(BuiltInRegistries.ITEM.getKey(stack.getItem()));
-        int count = stack == null ? 0 : stack.getCount();
         String actorName = actor == null ? "" : actor.getScoreboardName();
-        return new StableItemEvent(
-                itemId, count, actorName, dimensionOf(level), StableEntities.wrap(actor), StableEntities.wrap(target));
+        return MinecraftStableEventProjections.itemSnapshot(stack, actorName, dimensionOf(level), actor, target);
     }
 
     /** Projects an item right-click wrapper event into a {@link StableItemEvent}. */

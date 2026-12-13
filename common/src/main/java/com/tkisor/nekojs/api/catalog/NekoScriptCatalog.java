@@ -7,7 +7,7 @@ import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionRegistry;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionStorage;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.event.DispatchEventBus;
+import com.tkisor.nekojs.api.event.EventExposure;
 import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.ScriptEventDefinition;
 import com.tkisor.nekojs.api.event.ScriptEventRegistry;
@@ -96,9 +96,8 @@ public final class NekoScriptCatalog {
                     var bus = holder.getBus(type);
                     var projection = publication.views().get(name);
                     var selector = publication.selectors().get(name);
-                    Class<?> payload = projection == null ? bus.bus().eventType() : projection.type();
-                    Class<?> key = selector != null ? selector.type()
-                            : (bus.bus() instanceof DispatchEventBus<?, ?> dispatch ? dispatch.dispatchKey().keyType() : null);
+                    Class<?> payload = EventExposure.payloadType(bus.bus().eventType(), projection);
+                    Class<?> key = EventExposure.selectorType(bus.bus(), selector);
                     var event = EventCatalogEntry.of(publication.group().name(), name, type, payload,
                             key, bus.canCancel() && !publication.notificationOnlyEvents().contains(name), bus.canDispatch());
                     if (projection == null) event = event.withCallSignatures(bus.callSignatures());
@@ -193,9 +192,7 @@ public final class NekoScriptCatalog {
                 // Record each bus once under its canonical script type, even if several types can use it.
                 var bus = firstApplicableBus(holder);
                 if (bus == null) continue;
-                Class<?> dispatchKeyType = bus.bus() instanceof DispatchEventBus<?, ?> dispatchBus
-                        ? dispatchBus.dispatchKey().keyType()
-                        : null;
+                Class<?> dispatchKeyType = EventExposure.selectorType(bus.bus(), null);
                 entries.add(EventCatalogEntry.of(
                         group.name(), entry.getKey(), holder.scriptType(),
                         bus.bus().eventType(), dispatchKeyType, bus.canCancel(), bus.canDispatch())
@@ -227,9 +224,7 @@ public final class NekoScriptCatalog {
                 if (!holder.canApplyOn(scriptType)) continue;
                 var bus = holder.getBus(scriptType);
                 if (bus == null) continue;
-                Class<?> dispatchKeyType = bus.bus() instanceof DispatchEventBus<?, ?> dispatchBus
-                        ? dispatchBus.dispatchKey().keyType()
-                        : null;
+                Class<?> dispatchKeyType = EventExposure.selectorType(bus.bus(), null);
                 entries.add(EventCatalogEntry.of(
                         group.name(), entry.getKey(), scriptType,
                         bus.bus().eventType(), dispatchKeyType, bus.canCancel(), bus.canDispatch())

@@ -85,7 +85,7 @@ stonecutter parameters {
 //      be true on at least one node (`deps.platform` in `versions/*/gradle.properties`).
 //   9. Platform-scoped isolation: `versions/<node>/src/` (platform from `deps.platform`) and
 //      `src/fabric/` (Fabric) must not contain cross-platform loader imports or FQNs; legacy
-//      `net.minecraftforge.*` is forbidden everywhere.
+//      `net.minecraftforge.*` is forbidden everywhere. Raw `src/mc/` code must use neither loader nor guards.
 //  10. Facade discipline: direct `FMLEnvironment` references (import or inline FQN) are forbidden
 //      outside `com/tkisor/nekojs/platform/compat/`; use `McPlatformCompat.get().isClientDist()`.
 //  11. API boundary isolation: production `api/**` main sources across `common/`, `src/`, `src/fabric/`,
@@ -266,6 +266,7 @@ val guardLint = tasks.register("guardLint") {
             var unguardedWrapperLoaderRefs = 0
             val path = rel(source)
             val inSharedWrapper = path.startsWith(sharedWrapperDir)
+            val versionShared = path.startsWith("src/mc/")
             val inCompatLayer = path.contains(compatPackageSegment)
             val versionNode = if (path.startsWith("versions/")) {
                 path.removePrefix("versions/").substringBefore("/")
@@ -309,6 +310,9 @@ val guardLint = tasks.register("guardLint") {
                 val normalized = line.removePrefix("*/").trim()
                 val isGuardLine = normalized.startsWith("//? if ") || normalized == "//?}" ||
                     normalized.startsWith("//?} else") || normalized.startsWith("//? else")
+                if (versionShared && (normalized.startsWith("//?") || normalized.startsWith("//~"))) {
+                    problems += "$path:${index + 1}: src/mc is raw Java; Stonecutter directives are not processed"
+                }
                 run = if (isGuardLine) run + 1 else 0
                 if (run > maxRun) maxRun = run
                 if (normalized == "//?}") {
@@ -327,6 +331,8 @@ val guardLint = tasks.register("guardLint") {
                     when {
                         pkg == "net.minecraftforge" ->
                             problems += "$path:${index + 1}: forbidden legacy Forge reference ($pkg): $line"
+                        versionShared ->
+                            problems += "$path:${index + 1}: version-shared source must be loader-neutral ($pkg): $line"
                         expectedPlatform == "neoforge" && pkg == "net.fabricmc" ->
                             problems += "$path:${index + 1}: cross-platform Fabric reference in NeoForge node '$versionNode': $line"
                         expectedPlatform == "fabric" && pkg == "net.neoforged" ->

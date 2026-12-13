@@ -28,6 +28,7 @@ import com.tkisor.nekojs.wrapper.event.player.PlayerRespawnEventJS;
 import com.tkisor.nekojs.wrapper.event.player.PlayerTickEventJS;
 import com.tkisor.nekojs.wrapper.event.player.ServerChatEventJS;
 import com.tkisor.nekojs.wrapper.event.server.DatapackSyncEventJS;
+import com.tkisor.nekojs.wrapper.event.server.LootTableEdits;
 import com.tkisor.nekojs.wrapper.event.server.LootTableEventJS;
 import com.tkisor.nekojs.wrapper.event.server.LootTableLoadEventJS;
 import com.tkisor.nekojs.wrapper.event.server.ServerLifecycleEventJS;
@@ -763,13 +764,11 @@ public final class FabricServerEventBindings {
     /// Dispatches `ServerEvents.lootTables` ahead of loot table loading and returns whether any
     /// listener ran or previous pending loot table edits were cleared.
     public static boolean postLootTables() {
-        boolean hadPending = LootTableEventJS.hasPending();
-        LootTableEventJS.clearPending();
-        if (!ServerEvents.LOOT_TABLES.hasListeners()) {
-            return hadPending;
-        }
-        ServerEvents.LOOT_TABLES.post(new LootTableEventJS());
-        return true;
+        boolean hasListeners = ServerEvents.LOOT_TABLES.hasListeners();
+        boolean hadPending = LootTableEdits.collect(event -> {
+            if (hasListeners) ServerEvents.LOOT_TABLES.post(event);
+        });
+        return hasListeners || hadPending;
     }
 
     /// Runs plugin `generateData` hooks and `ServerEvents.generateData('after_mods', ...)` through

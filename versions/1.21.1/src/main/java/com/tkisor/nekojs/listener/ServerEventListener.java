@@ -15,6 +15,7 @@ import com.tkisor.nekojs.core.plugin.PluginGenerationHooks;
 import com.tkisor.nekojs.resource.RecipeTypeDefinitionResources;
 import com.tkisor.nekojs.resource.ScriptPackDataManager;
 import com.tkisor.nekojs.stage.StageDomainOwner;
+import com.tkisor.nekojs.wrapper.event.server.LootTableEdits;
 import com.tkisor.nekojs.wrapper.event.server.LootTableEventJS;
 import com.tkisor.nekojs.probe.ProbeCoordinator;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
@@ -256,9 +257,11 @@ public class ServerEventListener {
 
     private static void dispatchResourceScripts(
             PackActivationCoordinator.PreparedReload pending) {
-        if (pending == null) ServerEvents.LOOT_TABLES.post(new LootTableEventJS());
-        else pending.dispatch(ServerEvents.LOOT_TABLES, new LootTableEventJS(), null);
-        postGenerateData(pending);
+        LootTableEdits.collect(event -> {
+            if (pending == null) ServerEvents.LOOT_TABLES.post(event);
+            else pending.dispatch(ServerEvents.LOOT_TABLES, event, null);
+            postGenerateData(pending);
+        });
     }
 
     /** Replays villager trade modifications after server data tags finish reloading. */

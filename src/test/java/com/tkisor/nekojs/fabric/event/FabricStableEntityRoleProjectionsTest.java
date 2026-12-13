@@ -4,6 +4,7 @@
 import com.mojang.authlib.GameProfile;
 import com.tkisor.nekojs.api.entity.StableServerPlayer;
 import com.tkisor.nekojs.api.event.StableEntityEvent;
+import com.tkisor.nekojs.bindings.event.MinecraftStableEventProjections;
 import com.tkisor.nekojs.wrapper.entity.StableEntities;
 import com.tkisor.nekojs.wrapper.event.entity.LivingDamageEventJS;
 import com.tkisor.nekojs.wrapper.event.entity.LivingDeathEventJS;
@@ -122,6 +123,13 @@ class FabricStableEntityRoleProjectionsTest {
         assertSame(target, StableEntities.unwrap(playerInteraction.getTarget()));
         assertSame(player, StableEntities.unwrap(itemInteraction.getActor()));
         assertSame(target, StableEntities.unwrap(itemInteraction.getTarget()));
+        assertEquals("minecraft:air", itemInteraction.getItemId());
+        assertEquals(0, itemInteraction.getCount());
+        var viewed = MinecraftStableEventProjections.itemSnapshot(ItemStack.EMPTY, "", "", player, null);
+        assertSame(player, StableEntities.unwrap(viewed.getActor()));
+        assertEquals("", viewed.getActorName());
+        assertEquals("", viewed.getDimension());
+        assertNull(viewed.getTarget());
         assertSame(target, StableEntities.unwrap(
                 FabricStableEventProjections.blockSnapshot(null, null, null, target).getActor()));
         assertNull(FabricStableEventProjections.blockSnapshot(null, null, null, null).getActor());

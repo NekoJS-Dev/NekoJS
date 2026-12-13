@@ -2,9 +2,16 @@ plugins {
     id("java")
 }
 
+// Loader pairs share raw Java for one Minecraft version. Node IDs use the full
+// graph version; Fabric's dependency coordinate may omit the trailing ".0".
+val versionJava = rootProject.file("src/mc/${project.name.removeSuffix("-fabric")}/java")
+if (versionJava.isDirectory) {
+    extensions.getByType<SourceSetContainer>().named("main") { java.srcDir(versionJava) }
+}
+
 // Stonecutter omits overridden shared files from generated sources, but its active node
 // reads the shared tree directly. Apply the same precedence to every source-set consumer.
-sourceSets.configureEach {
+extensions.getByType<SourceSetContainer>().configureEach {
     for ((sources, kind) in listOf(java to "java", resources to "resources")) {
         val localRoot = layout.projectDirectory.dir("src/$name/$kind").asFile.toPath().toAbsolutePath().normalize()
         val fabricSharedRoot = if (name == "main") {
@@ -27,12 +34,12 @@ sourceSets.configureEach {
 }
 
 // WorldRenderPipelineTest compiles sources from both loaders, not just the current node.
-tasks.test {
+tasks.named<Test>("test") {
     inputs.files(rootProject.fileTree(".") {
         include("src/main/java/com/tkisor/nekojs/client/render/WorldRenderContextJS.java")
         include("common/src/main/java/com/tkisor/nekojs/api/ui/UiColor.java")
-        for (node in listOf("26.2.0", "26.2.0-fabric", "26.3.0", "26.3.0-fabric", "26.4.0", "26.4.0-fabric")) {
-            include("versions/$node/src/main/java/com/tkisor/nekojs/client/render/WorldRenderPlatform.java")
+        for (version in listOf("26.2.0", "26.3.0", "26.4.0")) {
+            include("src/mc/$version/java/com/tkisor/nekojs/client/render/WorldRenderPlatform.java")
         }
     }).withPropertyName("worldRenderPipelineSources").withPathSensitivity(PathSensitivity.RELATIVE)
 }

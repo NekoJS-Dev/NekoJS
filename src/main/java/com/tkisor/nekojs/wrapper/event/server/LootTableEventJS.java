@@ -24,7 +24,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -36,10 +35,16 @@ import java.util.function.Predicate;
 /// and pending replacement IDs. Scheduling a removal does not hide a loaded table from
 /// either lookup.
 public class LootTableEventJS {
-    /** Pending table replacements by id. */
-    private static final Map<Identifier, JsonObject> PENDING_SET = new ConcurrentHashMap<>();
-    /** Table ids scheduled for removal. */
-    private static final Set<Identifier> PENDING_REMOVE = ConcurrentHashMap.newKeySet();
+    private final LootTableEdits edits;
+
+    public LootTableEventJS() {
+        this(LootTableEdits.current());
+    }
+
+    LootTableEventJS(LootTableEdits edits) {
+        this.edits = edits;
+    }
+
     /// Loaded tables used by [#getJson], preferring the original when a script replaces a table.
     private static final Map<Identifier, LootTable> LOADED_TABLES = new ConcurrentHashMap<>();
     /** Registry lookup from the most recent reload, used for codec serialization and parsing. */
@@ -49,16 +54,19 @@ public class LootTableEventJS {
     public List<String> getIds() {
         LinkedHashSet<String> ids = new LinkedHashSet<>();
         LOADED_TABLES.keySet().forEach(id -> ids.add(id.toString()));
-        PENDING_SET.keySet().forEach(id -> ids.add(id.toString()));
+        edits.replacements.keySet().forEach(id -> ids.add(id.toString()));
         return List.copyOf(ids);
     }
 
     /** Returns the current JSON for {@code id} (including pending script edits), or {@code null} if unknown. */
     public JsonElement getJson(String id) {
-        Identifier location = parseId(id);
-        JsonObject pending = PENDING_SET.get(location);
+        return readJson(parseId(id), false);
+    }
+
+    private JsonElement readJson(Identifier location, boolean copyPending) {
+        JsonObject pending = edits.replacements.get(location);
         if (pending != null) {
-            return pending;
+            return copyPending ? pending.deepCopy() : pending;
         }
         LootTable table = LOADED_TABLES.get(location);
         HolderLookup.Provider registries = REGISTRIES;
@@ -73,8 +81,8 @@ public class LootTableEventJS {
     /// Queues JSON for `id` in the current batch of loot table edits.
     public void setJson(String id, Object json) {
         Identifier location = parseId(id);
-        PENDING_SET.put(location, LootTableJS.toJsonObject(json));
-        PENDING_REMOVE.remove(location);
+        edits.replacements.put(location, LootTableJS.toJsonObject(json));
+        edits.removals.remove(location);
     }
 
     /** Creates or replaces a loot table (alias for {@link #setJson}, intended to allow non-existent ids). */
@@ -89,7 +97,7 @@ public class LootTableEventJS {
      * {@code table.setType('minecraft:chest')}).
      */
     public void modify(String id, Consumer<LootTableJS> consumer) {
-        JsonElement current = getJson(id);
+        JsonElement current = readJson(parseId(id), true);
         JsonObject json = current != null && current.isJsonObject()
                 ? current.getAsJsonObject()
                 : new JsonObject();
@@ -144,12 +152,9 @@ public class LootTableEventJS {
         }
     }
 
-    private static List<String> knownTableIds(String prefix) {
-        LinkedHashSet<String> allIds = new LinkedHashSet<>();
-        LOADED_TABLES.keySet().forEach(id -> allIds.add(id.toString()));
-        PENDING_SET.keySet().forEach(id -> allIds.add(id.toString()));
+    private List<String> knownTableIds(String prefix) {
         List<String> ids = new ArrayList<>();
-        for (String id : allIds) {
+        for (String id : getIds()) {
             int colon = id.indexOf(':');
             if (colon >= 0 && id.substring(colon + 1).startsWith(prefix)) {
                 ids.add(id);
@@ -195,29 +200,31 @@ public class LootTableEventJS {
     /// Queues an empty table in place of `id` when the loader applies this batch.
     public void remove(String id) {
         Identifier location = parseId(id);
-        PENDING_REMOVE.add(location);
-        PENDING_SET.remove(location);
+        edits.removals.add(location);
+        edits.replacements.remove(location);
     }
 
     /// Returns whether any pending loot table replacements or removals are currently queued.
     public static boolean hasPending() {
-        return !PENDING_SET.isEmpty() || !PENDING_REMOVE.isEmpty();
+        return LootTableEdits.current().hasEdits();
     }
 
     /// Clears pending loot table replacements and removals before a new reload batch is dispatched.
     public static void clearPending() {
-        PENDING_SET.clear();
-        PENDING_REMOVE.clear();
+        LootTableEdits edits = LootTableEdits.current();
+        edits.replacements.clear();
+        edits.removals.clear();
     }
 
-    /// Injects newly declared loot tables from `PENDING_SET` that do not exist in the scanned
+    /// Injects newly declared loot tables that do not exist in the scanned
     /// datapack map, and prunes stale entries from the cached loaded-table snapshot.
     public static int injectPendingCreatedTables(
             Map<Identifier, LootTable> elements,
             DynamicOps<JsonElement> ops) {
+        LootTableEdits edits = LootTableEdits.current();
         int injected = 0;
-        if (!PENDING_SET.isEmpty() && ops != null) {
-            for (Map.Entry<Identifier, JsonObject> entry : PENDING_SET.entrySet()) {
+        if (!edits.replacements.isEmpty() && ops != null) {
+            for (Map.Entry<Identifier, JsonObject> entry : edits.replacements.entrySet()) {
                 Identifier id = entry.getKey();
                 if (elements.containsKey(id)) {
                     continue;
@@ -236,11 +243,12 @@ public class LootTableEventJS {
     /// Returns the replacement table, `LootTable.EMPTY` when removed, or `null` to keep `original`.
     public static LootTable applyPendingReplacement(Identifier id, LootTable original, HolderLookup.Provider registries) {
         REGISTRIES = registries;
+        LootTableEdits edits = LootTableEdits.current();
         LootTable replacement = null;
-        if (PENDING_REMOVE.contains(id)) {
+        if (edits.removals.contains(id)) {
             replacement = LootTable.EMPTY;
         } else {
-            JsonObject json = PENDING_SET.get(id);
+            JsonObject json = edits.replacements.get(id);
             if (json != null) {
                 if (registries == null) {
                     NekoJS.LOGGER.error(

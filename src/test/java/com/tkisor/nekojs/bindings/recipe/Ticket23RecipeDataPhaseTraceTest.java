@@ -89,10 +89,13 @@ class Ticket23RecipeDataPhaseTraceTest {
         String listener26 = code("src/main/java/com/tkisor/nekojs/listener/ServerEventListener.java");
         String listener1211 = code("versions/1.21.1/src/main/java/com/tkisor/nekojs/listener/ServerEventListener.java");
         for (String listener : List.of(listener26, listener1211)) {
-            int loot = listener.indexOf("ServerEvents.LOOT_TABLES.post");
-            int data = listener.indexOf("PluginGenerationHooks.runGenerateData");
-            assertTrue(loot >= 0 && data >= 0 && loot < data,
-                    "relative phase order pinned: lootTables JSON management runs before the generateData batch");
+            assertEquals(1, count(listener, "LootTableEdits.collect("));
+            int batch = listener.indexOf("LootTableEdits.collect(");
+            int direct = listener.indexOf("ServerEvents.LOOT_TABLES.post(event)");
+            int prepared = listener.indexOf("pending.dispatch(ServerEvents.LOOT_TABLES, event, null)");
+            int data = listener.indexOf("postGenerateData(pending)");
+            assertTrue(batch < direct && direct < data && batch < prepared && prepared < data,
+                    "both direct and prepared dispatch start with a fresh loot batch before generateData");
         }
     }
 

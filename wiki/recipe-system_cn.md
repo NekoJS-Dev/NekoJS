@@ -385,7 +385,7 @@ schema 描述一种配方有哪些字段。NeoForge 以及四个 Fabric 版本�
 - `constructors` 里某一项不是数组，或者用到了 `fields` 里没有的字段名。
 - `kind` 写了不认识的值。
 
-`role` 写错**不会报错**，会退回按字段名推断。如果 `replaceInput` 没有替换某个字段，先检查 `role` 的拼写。
+只有省略 `role` 或写成 `null` 时才按字段名推断。写错 `role` 会报错，整个 schema 不会生效。
 
 <a id="wiki-recipe-schema-priority"></a>
 <a id="wiki-section-19"></a>
@@ -396,6 +396,7 @@ schema 描述一种配方有哪些字段。NeoForge 以及四个 Fabric 版本�
 1. 自动扫描生成的 schema（仅 NeoForge）。
 2. 插件注册的 schema。
 3. 你写的 `recipe_types/*.json`。
+4. 在本轮配方事件中通过 `event.registerSchema(...)` 注册的 schema。
 
 想在脚本里查看当前生效的 schema，用 [全局绑定](global-bindings_cn) 里的 `RecipeSchema`。
 

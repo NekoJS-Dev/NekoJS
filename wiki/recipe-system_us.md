@@ -385,7 +385,7 @@ These mistakes make the file fail to load, with the error in the game log:
 - An entry in `constructors` is not an array, or names a field that is not in `fields`.
 - `kind` has an unknown value.
 
-A misspelled `role` **does not** cause an error; the role is guessed from the field name instead. If `replaceInput` skips a field, check the spelling of `role` first.
+The field name determines the role only when `role` is omitted or `null`. A misspelled `role` rejects the whole schema.
 
 <a id="wiki-recipe-schema-priority"></a>
 <a id="wiki-section-19"></a>
@@ -396,6 +396,7 @@ A recipe type can get schemas from several places. Later ones override earlier o
 1. Schemas built by the automatic scan (NeoForge only).
 2. Schemas registered by plugins.
 3. Your `recipe_types/*.json` files.
+4. Schemas registered with `event.registerSchema(...)` during this recipe event.
 
 To see the schema in use from a script, use `RecipeSchema` in [Global bindings](global-bindings_us).
 

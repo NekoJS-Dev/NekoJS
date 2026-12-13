@@ -1,8 +1,11 @@
 package com.tkisor.nekojs.api.catalog;
 
+import com.tkisor.nekojs.api.AdapterInputShape;
 import com.tkisor.nekojs.api.JSTypeAdapter;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.data.Binding;
+import com.tkisor.nekojs.api.event.DispatchCancellableEventBus;
+import com.tkisor.nekojs.api.event.DispatchKey;
 import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
@@ -23,6 +26,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /// Each event bus belongs in the catalog once, under its canonical script type.
@@ -99,6 +103,45 @@ class NekoScriptCatalogEventsTest {
         assertEquals(List.of(ScriptType.SERVER), snapshot.moduleEvents().stream().map(ModuleEventCatalogEntry::scriptType).toList());
         assertEquals(String.class, snapshot.moduleEvents().getFirst().event().eventType());
         assertTrue(snapshot.events().getFirst().scriptType().test(ScriptType.STARTUP));
+    }
+
+    @Test
+    void oneKeyedSourceKeepsIndependentNativeAndProjectedPublicationMetadata() {
+        var registry = new EventGroupRegistry.Impl().scopedTo("nekojs");
+        var group = EventGroup.of("Changes");
+        var signatures = List.of(new EventCallSignature(List.of(), List.of(), AdapterInputShape.bool()));
+        var bus = new EventBusJS<Integer, Long>(
+                DispatchCancellableEventBus.create(Integer.class, DispatchKey.of(Long.class, Integer::longValue))) {
+            @Override public List<EventCallSignature> callSignatures() { return signatures; }
+        };
+        group.add("changed", ScriptType.SERVER, bus, api -> {
+            api.versioned().notificationOnly();
+            api.stable().view(String.class, Object::toString)
+                    .requiredSelector(String.class, Long::valueOf).cancellable();
+        });
+        registry.register(group);
+
+        var snapshot = NekoScriptCatalog.snapshot(new StubRuntime(registry.view()) {
+            @Override public List<ModuleEventGroup> moduleEventGroups() { return registry.moduleGroups(); }
+        }, ScriptType.SERVER);
+        var source = snapshot.events().getFirst();
+        assertEquals(Integer.class, source.eventType());
+        assertEquals(Long.class, source.dispatchKeyType());
+        assertTrue(source.cancellable());
+        var publications = snapshot.moduleEvents().stream()
+                .collect(Collectors.toMap(ModuleEventCatalogEntry::moduleId, ModuleEventCatalogEntry::event));
+        var versioned = publications.get("nekojs:event/versioned");
+        assertEquals(Integer.class, versioned.eventType());
+        assertEquals(Long.class, versioned.dispatchKeyType());
+        assertEquals(signatures, versioned.callSignatures());
+        assertFalse(versioned.cancellable());
+        assertFalse(versioned.selectorRequired());
+        var stable = publications.get("nekojs:event/stable");
+        assertEquals(String.class, stable.eventType());
+        assertEquals(String.class, stable.dispatchKeyType());
+        assertTrue(stable.callSignatures().isEmpty());
+        assertTrue(stable.cancellable());
+        assertTrue(stable.selectorRequired());
     }
 
     @Test

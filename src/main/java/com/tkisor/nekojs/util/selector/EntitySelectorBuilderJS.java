@@ -281,16 +281,7 @@ public class EntitySelectorBuilderJS {
                     deltaY == null ? 0.0 : deltaY,
                     deltaZ == null ? 0.0 : deltaZ);
         }
-        // When x/y/z are not set, the position function is the identity (the anchor passed to 'find' is used as-is).
-        Function<Vec3, Vec3> position;
-        if (x != null || y != null || z != null) {
-            position = vec3 -> new Vec3(
-                    x == null ? vec3.x : x,
-                    y == null ? vec3.y : y,
-                    z == null ? vec3.z : z);
-        } else {
-            position = Function.identity();
-        }
+        Function<Vec3, Vec3> position = EntitySelectorOrigin.at(x, y, z);
         return EntitySelectorFactory.create(
                 maxResults,
                 includesEntities,

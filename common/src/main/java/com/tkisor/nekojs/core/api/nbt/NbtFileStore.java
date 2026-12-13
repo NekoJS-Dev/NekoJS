@@ -14,7 +14,6 @@ import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.channels.SeekableByteChannel;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
@@ -86,17 +85,7 @@ public final class NbtFileStore {
 
     private void writeLocked(String rawPath, NbtValue.CompoundValue value) {
         ResolvedPath path = resolve(rawPath, "write");
-        byte[] content;
-        try {
-            content = codec.encodeCompressed(Objects.requireNonNull(value, "value"), limits);
-        } catch (NbtBinaryException error) {
-            throw codecError(path, error);
-        }
-        if (content == null) {
-            throw error(ApiErrorCodes.INVALID_NBT, path, "NBT codec returned no data", null, null);
-        }
-        if (content.length > limits.maxCompressedBytes()) throw fileTooLarge(path);
-
+        byte[] content = prepare(path, value);
         Path root = createRoot(path);
         Path target = path.resolve(root);
         Path temp = null;
@@ -113,19 +102,14 @@ public final class NbtFileStore {
                 while (buffer.hasRemaining()) channel.write(buffer);
                 channel.force(true);
             }
-        } catch (ApiInvocationException error) {
-            throw error;
+            verifyExistingComponents(root, path.relative(), path);
+            try {
+                atomicMover.move(temp, target);
+            } catch (IOException error) {
+                throw atomicWriteError(path, error);
+            }
         } catch (IOException error) {
             throw ioError(path, "NBT file could not be written", error);
-        }
-
-        try {
-            verifyExistingComponents(root, path.relative(), path);
-            atomicMover.move(temp, target);
-        } catch (AtomicMoveNotSupportedException error) {
-            throw atomicWriteError(path, error);
-        } catch (IOException error) {
-            throw atomicWriteError(path, error);
         } finally {
             if (temp != null) {
                 try {
@@ -134,6 +118,23 @@ public final class NbtFileStore {
                     // Cleanup failure does not weaken the atomic replacement guarantee.
                 }
             }
+        }
+    }
+
+    /// Native decoders can charge more than the encoded size for the same value.
+    private byte[] prepare(ResolvedPath path, NbtValue.CompoundValue value) {
+        try {
+            byte[] content = codec.encodeCompressed(Objects.requireNonNull(value, "value"), limits);
+            if (content == null) {
+                throw error(ApiErrorCodes.INVALID_NBT, path, "NBT codec returned no data", null, null);
+            }
+            if (content.length > limits.maxCompressedBytes()) throw fileTooLarge(path);
+            if (!value.equals(codec.decodeCompressed(content, limits))) {
+                throw error(ApiErrorCodes.INVALID_NBT, path, "Encoded NBT did not preserve the value", null, null);
+            }
+            return content;
+        } catch (NbtBinaryException error) {
+            throw codecError(path, error);
         }
     }
 

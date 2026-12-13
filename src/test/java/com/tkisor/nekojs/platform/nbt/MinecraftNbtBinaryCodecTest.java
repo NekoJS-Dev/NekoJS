@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.zip.GZIPOutputStream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -117,6 +118,23 @@ class MinecraftNbtBinaryCodecTest {
     }
 
     @Test
+    void rejectsUnreadableContainerDepthBeforeReplacingThePreviousFile(@TempDir Path dataRoot) throws Exception {
+        DefaultNbtFacade facade = new DefaultNbtFacade(dataRoot, codec);
+        Path path = dataRoot.resolve("value.nbt");
+        for (NbtValue leaf : List.of(NbtValue.compound(Map.of()), NbtValue.list(List.of()))) {
+            NbtValue.CompoundValue lastReadable = nestedRoot(63, leaf);
+            facade.write("value.nbt", lastReadable);
+            byte[] previous = Files.readAllBytes(path);
+
+            for (int depth : List.of(64, 65)) {
+                assertCode(ApiErrorCodes.NBT_LIMIT_EXCEEDED, () -> facade.write("value.nbt", nestedRoot(depth, leaf)));
+                assertArrayEquals(previous, Files.readAllBytes(path));
+                assertEquals(lastReadable, new DefaultNbtFacade(dataRoot, codec).read("value.nbt"));
+            }
+        }
+    }
+
+    @Test
     void rejectsNonFiniteNumbersAndLongArraysFromNativeData() throws Exception {
         CompoundTag nonFinite = new CompoundTag();
         nonFinite.put("bad", DoubleTag.valueOf(Double.NaN));
@@ -195,7 +213,10 @@ class MinecraftNbtBinaryCodecTest {
     }
 
     private static NbtValue.CompoundValue nestedRoot(int valueDepth) {
-        NbtValue value = NbtValue.intValue(1);
+        return nestedRoot(valueDepth, NbtValue.intValue(1));
+    }
+
+    private static NbtValue.CompoundValue nestedRoot(int valueDepth, NbtValue value) {
         for (int depth = 0; depth < valueDepth; depth++) {
             value = NbtValue.compound(Map.of("child", value));
         }

@@ -203,7 +203,8 @@ class Ticket24GameplayEventPhaseTraceTest {
         String fabricServerBindings = code(FABRIC + "/fabric/event/FabricServerEventBindings.java");
         assertTrue(fabricServerBindings.contains("LootTableEvents.REPLACE.register(")
                         && fabricServerBindings.contains("LootTableEventJS.applyPendingReplacement(")
-                        && fabricServerBindings.contains("ServerEvents.LOOT_TABLES.post(new LootTableEventJS())"),
+                        && fabricServerBindings.contains("LootTableEdits.collect(")
+                        && fabricServerBindings.contains("ServerEvents.LOOT_TABLES.post(event)"),
                 "FabricServerEventBindings must dispatch ServerEvents.lootTables and apply replacements via LootTableEvents.REPLACE");
 
         assertTrue(Files.isRegularFile(ROOT.resolve(FABRIC + "/fabric/mixin/MixinLivingEntityDeathDrops.java")),

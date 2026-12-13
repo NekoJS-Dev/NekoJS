@@ -7,6 +7,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /// Checks pending loot table JSON, not its application during a live reload.
@@ -59,6 +61,36 @@ class LootTableEventJSJsonSurfaceTest {
     }
 
     @Test
+    void failedModifyDoesNotLeakNestedChangesOrCreateAnUnknownTable() {
+        String id = "nekojs:" + fresh("existing");
+        String missing = "nekojs:" + fresh("missing");
+        LootTableEventJS event = new LootTableEventJS();
+        event.create(id, """
+                {"type":"minecraft:chest","pools":[{"entries":[{"weight":1}]}]}
+                """);
+        JsonObject original = event.getJson(id).getAsJsonObject();
+        JsonObject before = original.deepCopy();
+
+        assertThrows(IllegalStateException.class, () -> event.modify(id, table -> {
+            table.setType("minecraft:block");
+            table.getPools().getFirst().getEntries().getFirst().weight(99);
+            table.addPool("{}");
+            throw new IllegalStateException("abort");
+        }));
+        assertSame(original, event.getJson(id));
+        assertEquals(before, original);
+
+        assertThrows(IllegalStateException.class, () -> event.modify(missing, table -> {
+            table.addPool("{}");
+            throw new IllegalStateException("abort");
+        }));
+        assertNullJson(event, missing);
+
+        event.modify(id, table -> table.addPool("{}"));
+        assertEquals(2, event.getJson(id).getAsJsonObject().getAsJsonArray("pools").size());
+    }
+
+    @Test
     void conflictingDeclarationsOnTheSameIdResolveLastCallWins() {
         String id = "nekojs:" + fresh("conflict");
 
@@ -76,13 +108,13 @@ class LootTableEventJSJsonSurfaceTest {
     }
 
     @Test
-    void pendingDeclarationsSurviveReloadInstancesAsStaleStateUntilRedeclared() {
+    void instancesInOneBatchSharePendingDeclarations() {
         String staleId = "nekojs:" + fresh("stale");
         new LootTableEventJS().setJson(staleId, "{\"type\":\"minecraft:chest\"}");
 
         LootTableEventJS laterReload = new LootTableEventJS();
         assertTrue(laterReload.getIds().contains(staleId),
-                "stale pending state is observable after the declaring reload is gone");
+                "events from one batch see the same pending state");
 
         // The next declaration for the same id replaces the stale content wholesale.
         laterReload.setJson(staleId, "{\"type\":\"minecraft:block\"}");

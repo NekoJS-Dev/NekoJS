@@ -13,7 +13,6 @@ import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +24,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -44,16 +44,12 @@ class WorldRenderPipelineTest {
             repository = repository.getParent();
             if (repository == null) throw new IllegalStateException("Cannot locate repository root");
         }
-        Map<String, Path> compiled = new HashMap<>();
-        for (String node : List.of("26.2.0", "26.2.0-fabric", "26.3.0", "26.3.0-fabric", "26.4.0", "26.4.0-fabric")) {
-            Path facade = repository.resolve("versions/" + node + "/src/main/java/com/tkisor/nekojs/client/render/WorldRenderPlatform.java");
-            String source = Files.exists(facade) ? Files.readString(facade) : null;
-            Path root = source == null ? null : compiled.get(source);
-            if (root == null) {
-                root = compileFixture(repository, node, source == null ? null : facade);
-                if (source != null) compiled.put(source, root);
+        for (String version : List.of("26.2.0", "26.3.0", "26.4.0")) {
+            Path facade = repository.resolve("src/mc/" + version + "/java/com/tkisor/nekojs/client/render/WorldRenderPlatform.java");
+            Path root = compileFixture(repository, version, facade);
+            for (String node : List.of(version, version + "-fabric")) {
+                LOADERS.put(node, new URLClassLoader(new URL[] {root.toUri().toURL()}, ClassLoader.getPlatformClassLoader()));
             }
-            LOADERS.put(node, new URLClassLoader(new URL[] {root.toUri().toURL()}, ClassLoader.getPlatformClassLoader()));
         }
     }
 
@@ -68,7 +64,7 @@ class WorldRenderPipelineTest {
         }
         sources.add(repository.resolve("src/main/java/com/tkisor/nekojs/client/render/WorldRenderContextJS.java"));
         sources.add(repository.resolve("common/src/main/java/com/tkisor/nekojs/api/ui/UiColor.java"));
-        if (facade != null) sources.add(facade);
+        sources.add(facade);
         var diagnostics = new StringWriter();
         var compiler = ToolProvider.getSystemJavaCompiler();
         assertTrue(compiler != null, "the rendering contract fixture requires a JDK");
@@ -169,6 +165,26 @@ class WorldRenderPipelineTest {
                 assertEquals(1, value(loader, "closes"));
                 assertEquals("incoming", currentModelView(loader));
             }
+        }
+    }
+
+    @Test
+    void emptyAndFailedPreparedBatchesReleaseTheirStage() throws Exception {
+        for (String node : List.of("26.4.0", "26.4.0-fabric")) {
+            var loader = LOADERS.get(node);
+            var prepare = loader.loadClass("com.tkisor.nekojs.client.render.WorldRenderPlatform")
+                    .getMethod("prepareBatch", Runnable.class);
+            assertNull(prepare.invoke(null, (Runnable) () -> {}));
+            assertEquals(List.of("open", "append", "close"), value(loader, "events"));
+
+            var failure = new IllegalStateException("emitter");
+            Runnable failingEmitter = () -> { throw failure; };
+            var thrown = assertThrows(InvocationTargetException.class, () -> prepare.invoke(null, failingEmitter));
+            assertSame(failure, thrown.getCause());
+            assertEquals(2, value(loader, "closes"));
+            line(context(loader, 0, 0, 0), 0, 0, 0, 1, 0, 0, -1, 1);
+            assertEquals(1, value(loader, "draws"));
+            assertEquals(3, value(loader, "closes"));
         }
     }
 

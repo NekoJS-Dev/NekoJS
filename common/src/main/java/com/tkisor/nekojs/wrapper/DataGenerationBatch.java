@@ -10,26 +10,28 @@ import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.StringReader;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.stream.Stream;
-import java.io.InputStream;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.security.MessageDigest;
-import java.util.Locale;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /// One data generation batch shared by plugins and server scripts. {@link #open} isolates
 /// candidate files from the active pack. The last write to a path wins within the batch;
@@ -48,7 +50,6 @@ public class DataGenerationBatch {
     private final String stage;
     private final Path stateDir;
     private final Path candidateDir;
-    private final Path backupDir;
     private final Path manifestFile;
     private final DataGeneratorJS generator;
     private boolean published;
@@ -65,17 +66,15 @@ public class DataGenerationBatch {
         Path parent = activeRoot.getParent();
         this.stateDir = (parent == null ? activeRoot : parent).resolve(STATE_DIR_NAME).resolve(stage);
         this.candidateDir = stateDir.resolve("candidate");
-        this.backupDir = stateDir.resolve("backup");
         this.manifestFile = stateDir.resolve("manifest.json");
         this.generator = new DataGeneratorJS(candidateDir, stage);
         this.generator.setWriteObserver(this::recordWrite);
     }
 
-    /// Clears this stage's candidate and backup directories and opens a fresh batch.
+    /// Clears stale candidates. Incomplete rollback backups are kept for recovery.
     public static DataGenerationBatch open(Path activeRoot, String stage) throws IOException {
         DataGenerationBatch batch = new DataGenerationBatch(activeRoot, stage == null ? "" : stage);
         deleteTree(batch.candidateDir);
-        deleteTree(batch.backupDir);
         Files.createDirectories(batch.candidateDir);
         return batch;
     }
@@ -190,111 +189,143 @@ public class DataGenerationBatch {
         }
     }
 
-    /// Validates and moves candidate files into the active root. If a move fails, attempts to
-    /// restore the backups and attaches any rollback errors to the original failure. On success
-    /// the generator becomes read-only and reads from the active root.
+    private record PlannedFile(String relative, String candidateHash, String previousHash) {}
+
+    private record PublishPlan(List<PlannedFile> files, List<String> skipped, String manifest) {}
+
+    private record Move(Path source, Path target, String hash) {}
+
+    /// Replacing the manifest commits the batch. Earlier failures undo completed moves in reverse
+    /// order; if recovery itself fails, the error identifies the directory containing the backups.
     public PublishResult publish() throws IOException {
         if (published) {
             throw new IllegalStateException("generateData batch for stage '" + stage + "' is already published");
         }
-        List<String> relativeFiles = validate();
-        Map<String, String> previousManifest = readManifest();
-
+        List<String> candidates = validate();
         Files.createDirectories(activeRoot);
-        deleteTree(backupDir);
-        Files.createDirectories(backupDir);
-
-        List<String> publishedFiles = new ArrayList<>();
-        List<String> backedUpFiles = new ArrayList<>();
-        List<String> skippedUserFiles = new ArrayList<>();
+        Path transaction = Files.createTempDirectory(stateDir, "publish-");
+        Path oldManifest = transaction.resolve("previous.json");
+        Path newManifest = transaction.resolve("next.json");
+        List<Move> moves = new ArrayList<>();
+        PublishPlan plan;
         try {
-            for (String relative : relativeFiles) {
-                Path source = candidateDir.resolve(relative);
-                Path target = activeRoot.resolve(relative);
-                if (Files.exists(target) && !isUnchangedGeneratorOutput(target, relative, previousManifest)) {
-                    skippedUserFiles.add(relative);
-                    continue;
+            if (!Files.notExists(manifestFile, LinkOption.NOFOLLOW_LINKS)) {
+                if (!Files.isRegularFile(manifestFile, LinkOption.NOFOLLOW_LINKS)) {
+                    throw new IOException("Invalid manifest file: " + manifestFile);
                 }
-                if (Files.exists(target)) {
-                    Path backup = backupDir.resolve(relative);
-                    Files.createDirectories(backup.getParent());
-                    moveForPublish(target, backup);
-                    backedUpFiles.add(relative);
-                }
-                Path parent = target.getParent();
-                if (parent != null) {
-                    Files.createDirectories(parent);
-                }
-                moveForPublish(source, target);
-                publishedFiles.add(relative);
+                Files.copy(manifestFile, oldManifest);
             }
-        } catch (IOException failure) {
-            rollback(publishedFiles, backedUpFiles, failure);
-            throw new IllegalStateException("generateData publish failed for stage '" + stage
-                    + "' at '" + (publishedFiles.size() < relativeFiles.size()
-                    ? relativeFiles.get(publishedFiles.size()) : "?")
-                    + "'; every published file was rolled back and the previous active data is retained",
-                    failure);
+            plan = prepare(candidates, readManifest(oldManifest));
+            Files.writeString(newManifest, plan.manifest(), StandardCharsets.UTF_8);
+            for (PlannedFile file : plan.files()) {
+                Path source = candidateDir.resolve(file.relative());
+                Path target = activeRoot.resolve(file.relative());
+                if (file.previousHash() != null) {
+                    if (!file.previousHash().equals(sha256Of(target))) {
+                        throw new IOException("Active file changed: " + target);
+                    }
+                    move(target, transaction.resolve("files").resolve(file.relative()), file.previousHash(), moves);
+                }
+                if (!file.candidateHash().equals(sha256Of(source))) {
+                    throw new IOException("Candidate changed: " + source);
+                }
+                move(source, target, file.candidateHash(), moves);
+            }
+            commitManifest(oldManifest, newManifest);
+        } catch (IOException | RuntimeException failure) {
+            rollback(moves, failure);
+            boolean restored = failure.getSuppressed().length == 0;
+            if (restored) cleanup(transaction);
+            throw new IllegalStateException("generateData publish failed for stage '" + stage + "'; "
+                    + (restored ? "changes rolled back" : "rollback incomplete; recovery files: " + transaction)
+                    + ": " + failure.getMessage(), failure);
         }
 
-        deleteTree(backupDir);
-        writeManifest(accumulateManifest(previousManifest, publishedFiles));
         published = true;
         generator.sealForReadBack(activeRoot);
-        deleteTree(candidateDir);
-        return new PublishResult(List.copyOf(publishedFiles), List.copyOf(skippedUserFiles),
+        cleanup(transaction);
+        cleanup(candidateDir);
+        return new PublishResult(plan.files().stream().map(PlannedFile::relative).toList(), plan.skipped(),
                 List.copyOf(overwriteTrace), Map.copyOf(writeOwners));
     }
 
-    /// Only a SHA-256 match with a previous manifest entry permits replacement.
-    private static boolean isUnchangedGeneratorOutput(Path target, String relative,
-            Map<String, String> previousManifest) {
-        String publishedHash = previousManifest.get(relative);
-        return publishedHash != null && publishedHash.equals(sha256Of(target));
+    private PublishPlan prepare(List<String> candidates, Map<String, String> manifest) throws IOException {
+        List<PlannedFile> files = new ArrayList<>();
+        List<String> skipped = new ArrayList<>();
+        for (String relative : candidates) {
+            Path target = activeRoot.resolve(relative);
+            String previousHash = null;
+            if (!Files.notExists(target, LinkOption.NOFOLLOW_LINKS)) {
+                previousHash = manifest.get(relative);
+                if (previousHash == null || !previousHash.equals(sha256Of(target))) {
+                    skipped.add(relative);
+                    continue;
+                }
+            }
+            String hash = sha256Of(candidateDir.resolve(relative));
+            if (hash == null) throw new IOException("Unreadable candidate: " + relative);
+            files.add(new PlannedFile(relative, hash, previousHash));
+            manifest.put(relative, hash);
+        }
+        return new PublishPlan(List.copyOf(files), List.copyOf(skipped), manifestText(manifest));
     }
 
-    /** Restore pre-publish state: published candidates go back, backups are restored. */
-    private void rollback(List<String> publishedFiles, List<String> backedUpFiles, IOException cause) {
-        List<IOException> cleanupFailures = new ArrayList<>();
-        // Reverse order: restore files moved latest first, keeping parent dirs consistent.
-        for (int i = publishedFiles.size() - 1; i >= 0; i--) {
-            String relative = publishedFiles.get(i);
+    private void move(Path source, Path target, String hash, List<Move> moves) throws IOException {
+        Files.createDirectories(target.getParent());
+        if (!Files.notExists(target, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("Unexpected file at " + target);
+        }
+        moveForPublish(source, target);
+        moves.add(new Move(source, target, hash));
+    }
+
+    private void commitManifest(Path previous, Path next) throws IOException {
+        boolean hadManifest = Files.exists(previous);
+        if (hadManifest ? Files.mismatch(previous, manifestFile) != -1
+                : !Files.notExists(manifestFile, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("Manifest changed during publication: " + manifestFile);
+        }
+        try {
+            moveForPublish(next, manifestFile);
+        } catch (IOException failure) {
             try {
-                Path target = activeRoot.resolve(relative);
-                if (Files.exists(target)) {
-                    Path source = candidateDir.resolve(relative);
-                    Files.createDirectories(source.getParent());
-                    moveForPublish(target, source);
+                if (!hadManifest) {
+                    Files.deleteIfExists(manifestFile);
+                } else if (!Files.exists(manifestFile) || Files.mismatch(previous, manifestFile) != -1) {
+                    Files.move(previous, manifestFile, StandardCopyOption.REPLACE_EXISTING);
                 }
-            } catch (IOException e) {
-                cleanupFailures.add(e);
+            } catch (IOException recovery) {
+                failure.addSuppressed(recovery);
+            }
+            throw failure;
+        }
+    }
+
+    private void rollback(List<Move> moves, Throwable cause) {
+        for (Move move : moves.reversed()) {
+            try {
+                if (!Files.notExists(move.source(), LinkOption.NOFOLLOW_LINKS)
+                        || !move.hash().equals(sha256Of(move.target()))) {
+                    throw new IOException("Cannot undo changed file: " + move.target());
+                }
+                moveForPublish(move.target(), move.source());
+            } catch (IOException | RuntimeException recovery) {
+                cause.addSuppressed(recovery);
             }
         }
-        for (int i = backedUpFiles.size() - 1; i >= 0; i--) {
-            String relative = backedUpFiles.get(i);
-            try {
-                Path backup = backupDir.resolve(relative);
-                if (Files.exists(backup)) {
-                    Path target = activeRoot.resolve(relative);
-                    Files.createDirectories(target.getParent());
-                    moveForPublish(backup, target);
-                }
-            } catch (IOException e) {
-                cleanupFailures.add(e);
-            }
-        }
-        for (IOException cleanup : cleanupFailures) {
-            cause.addSuppressed(cleanup);
+    }
+
+    private void cleanup(Path directory) {
+        try {
+            deleteTree(directory);
+        } catch (IOException | UncheckedIOException error) {
+            NekoJS.LOGGER.warn("Could not clean up generation directory {}", directory, error);
         }
     }
 
     /** Drop the candidate area without publishing (failure path cleanup). */
     public void discard() {
-        try {
-            deleteTree(candidateDir);
-        } catch (IOException ignored) {
-            // best-effort; the next open() for the same stage wipes the scratch anyway
-        }
+        cleanup(candidateDir);
     }
 
     private List<Path> candidateFiles() throws IOException {
@@ -309,8 +340,8 @@ public class DataGenerationBatch {
         }
     }
 
-    /** Map of generator-owned path → sha256 of the content the batch published ("" never used). */
-    private Map<String, String> readManifest() {
+    /// Files without a previous content hash are treated as user-owned.
+    private Map<String, String> readManifest(Path manifestFile) {
         Map<String, String> files = new LinkedHashMap<>();
         if (!Files.isRegularFile(manifestFile)) {
             return files;
@@ -345,18 +376,7 @@ public class DataGenerationBatch {
         return files;
     }
 
-    /// Refresh hashes only for files published in this batch. Retain earlier hashes so later
-    /// batches can still detect edits to files skipped this time.
-    private Map<String, String> accumulateManifest(Map<String, String> previous,
-            List<String> published) throws IOException {
-        Map<String, String> all = new LinkedHashMap<>(previous);
-        for (String relative : published) {
-            all.put(relative, sha256Of(activeRoot.resolve(relative)));
-        }
-        return all;
-    }
-
-    private void writeManifest(Map<String, String> files) throws IOException {
+    private String manifestText(Map<String, String> files) {
         JsonObject json = new JsonObject();
         json.addProperty("version", 2);
         json.addProperty("stage", stage);
@@ -368,7 +388,7 @@ public class DataGenerationBatch {
             array.add(entry);
         });
         json.add("files", array);
-        DataGeneratorJS.replaceGeneratedText(manifestFile, json.toString(), ".nekojs-manifest-");
+        return json.toString();
     }
 
     /** Hex sha256 of a regular file; {@code null} when unreadable (treated as user-owned). */
@@ -388,18 +408,20 @@ public class DataGenerationBatch {
         }
     }
 
-    /**
-     * The one move used for backup, publish and rollback. Package-private so tests can inject
-     * deterministic IO failures; production always performs an atomic move.
-     */
+    /// Publishes and restores files, falling back only when atomic moves are unavailable.
     void moveForPublish(Path source, Path target) throws IOException {
         if (moveFailure != null && moveFailure.test(target)) {
             throw new IOException("Injected publish failure for " + target);
         }
         try {
-            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
+            if (target.equals(manifestFile)) {
+                Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } else {
+                Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
+            }
         } catch (AtomicMoveNotSupportedException e) {
-            Files.move(source, target);
+            if (target.equals(manifestFile)) Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+            else Files.move(source, target);
         }
     }
 
@@ -413,13 +435,9 @@ public class DataGenerationBatch {
             return;
         }
         try (Stream<Path> stream = Files.walk(root)) {
-            stream.sorted(Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException ignored) {
-                    // best-effort scratch cleanup; stale scratch is wiped by the next open()
-                }
-            });
+            for (Path path : stream.sorted(Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(path);
+            }
         }
     }
 

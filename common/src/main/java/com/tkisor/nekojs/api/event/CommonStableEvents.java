@@ -311,7 +311,7 @@ public final class CommonStableEvents {
         }
 
         EventExposure.View view = module.views().get(spec.event());
-        Class<?> effectivePayload = view != null ? view.type() : bus.eventType();
+        Class<?> effectivePayload = EventExposure.payloadType(bus.eventType(), view);
         if (!Objects.equals(spec.payloadType(), effectivePayload)) {
             violations.add("Wrong payload type for " + qualified + ": expected " + spec.payloadType().getName()
                     + ", actual " + (effectivePayload == null ? "null" : effectivePayload.getName()));
@@ -333,7 +333,7 @@ public final class CommonStableEvents {
         if (expectedDispatch) {
             if (bus.bus() instanceof DispatchEventBus<?, ?> dispatchBus) {
                 EventExposure.Selector selector = module.selectors().get(spec.event());
-                Class<?> effectiveSelector = selector != null ? selector.type() : dispatchBus.dispatchKey().keyType();
+                Class<?> effectiveSelector = EventExposure.selectorType(dispatchBus, selector);
                 if (!Objects.equals(spec.selectorType(), effectiveSelector)) {
                     violations.add("Wrong selector type for " + qualified + ": expected "
                             + spec.selectorType().getName() + ", actual "

@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-/// Generated recipe IDs must not overwrite existing datapack recipes.
+/// Generated IDs must skip both datapack recipes and explicit IDs written during this event.
 class RecipeEventJSGeneratedIdTest {
 
     private static String suffixFor(String prefix, int counter) {
@@ -29,6 +29,18 @@ class RecipeEventJSGeneratedIdTest {
         String expected = "nekojs:custom_" + suffixFor("custom", 0);
 
         assertEquals(expected, event.generateRecipeId("custom").toString());
+    }
+
+    @Test
+    void generatedIdSkipsExplicitRecipesAddedDuringTheEvent() {
+        RecipeEventJS event = new RecipeEventJS(Map.of(), null);
+        String candidate = "nekojs:custom_" + suffixFor("custom", 0);
+        event.setJson(candidate, "{\"type\":\"pack:first\"}");
+        event.setJson(candidate + "_1", "{\"type\":\"pack:second\"}");
+
+        assertEquals(candidate + "_2", event.generateRecipeId("custom").toString());
+        assertEquals("{\"type\":\"pack:first\"}", event.getJson(candidate));
+        assertEquals("{\"type\":\"pack:second\"}", event.getJson(candidate + "_1"));
     }
 
     @Test

@@ -297,21 +297,12 @@ public final class NeoForgeStableEventProjections {
 
     static StableItemEvent itemStackEvent(ItemStack stack, Entity actor, Level level, Entity target) {
         String actorName = actor == null ? "" : actor.getScoreboardName();
-        return itemStackEvent(stack, actorName, dimensionOf(level), actor, target);
+        return MinecraftStableEventProjections.itemSnapshot(stack, actorName, dimensionOf(level), actor, target);
     }
 
     static StableItemEvent itemTooltip(ItemTooltipEvent event) {
         // The native viewer is optional; tooltip snapshot fields remain independent of it.
-        return itemStackEvent(event.getItemStack(), "", "", event.getEntity(), null);
-    }
-
-    private static StableItemEvent itemStackEvent(
-            ItemStack stack, String actorName, String dimension, Entity actor, Entity target) {
-        String itemId = stack == null || stack.isEmpty()
-                ? "minecraft:air"
-                : String.valueOf(BuiltInRegistries.ITEM.getKey(stack.getItem()));
-        int count = stack == null ? 0 : stack.getCount();
-        return new StableItemEvent(itemId, count, actorName, dimension, StableEntities.wrap(actor), StableEntities.wrap(target));
+        return MinecraftStableEventProjections.itemSnapshot(event.getItemStack(), "", "", event.getEntity(), null);
     }
 
     public static StableEntityEvent entityEvent(Entity entity, float amount) {

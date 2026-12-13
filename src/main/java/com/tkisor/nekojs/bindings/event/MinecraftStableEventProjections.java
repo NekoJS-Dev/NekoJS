@@ -2,6 +2,7 @@
 package com.tkisor.nekojs.bindings.event;
 
 import com.tkisor.nekojs.api.event.StableEntityEvent;
+import com.tkisor.nekojs.api.event.StableItemEvent;
 import com.tkisor.nekojs.api.event.StablePlayerEvent;
 import com.tkisor.nekojs.api.event.StablePlayerItemEvent;
 import com.tkisor.nekojs.wrapper.entity.StableEntities;
@@ -81,10 +82,21 @@ public final class MinecraftStableEventProjections {
                 interactionTarget);
     }
 
-    public static StablePlayerItemEvent playerItem(Player player, ItemStack stack) {
-        String itemId = stack == null || stack.isEmpty()
+    private static String itemId(ItemStack stack) {
+        return stack == null || stack.isEmpty()
                 ? "minecraft:air"
                 : String.valueOf(BuiltInRegistries.ITEM.getKey(stack.getItem()));
+    }
+
+    /// A tooltip may retain its viewer without exposing a name or a dimension.
+    public static StableItemEvent itemSnapshot(
+            ItemStack stack, String actorName, String dimension, Entity actor, Entity target) {
+        return new StableItemEvent(itemId(stack), stack == null ? 0 : stack.getCount(), actorName, dimension,
+                StableEntities.wrap(actor), StableEntities.wrap(target));
+    }
+
+    public static StablePlayerItemEvent playerItem(Player player, ItemStack stack) {
+        String itemId = itemId(stack);
         int count = stack == null ? 0 : stack.getCount();
         return new StablePlayerItemEvent(
                 player == null ? "" : player.getScoreboardName(),
