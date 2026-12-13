@@ -1,0 +1,88 @@
+package com.tkisor.nekojs.core.compiler.python;
+
+import com.tkisor.nekojs.core.compiler.python.ast.PythonNode;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class PythonComparisonTest {
+    private static PythonNode expression(String source) {
+        var parser = new PythonParser(new PythonLexer(source).tokenize());
+        var module = (PythonNode.Module) parser.parseModule();
+        return ((PythonNode.ExprStmt) module.body().getFirst()).expr();
+    }
+
+    private static String compile(String source) throws Exception {
+        return new PythonToJsCompiler().compileDetailed(Path.of("compare.py"), source).code();
+    }
+
+    @Test
+    void parenthesesKeepTheInnerComparisonSeparate() throws Exception {
+        var chain = assertInstanceOf(PythonNode.Compare.class, expression("a < b < c"));
+        var outer = assertInstanceOf(PythonNode.Compare.class, expression("(a < b) < c"));
+        assertEquals(2, chain.steps().size());
+        assertEquals(1, outer.steps().size());
+        assertInstanceOf(PythonNode.Compare.class, outer.left());
+        String js = compile("(1 < 2) == True");
+        assertTrue(js.contains("((1 < 2) === true)"), js);
+        assertFalse(js.contains("&&"), js);
+    }
+
+    @Test
+    void eachOperandIsReadOnceAndLaterCallsStayBehindShortCircuitChecks() throws Exception {
+        String js = compile("first() < middle() <= later() != last()");
+        int previous = -1;
+        for (String call : new String[]{"first()", "middle()", "later()", "last()"}) {
+            int position = js.indexOf(call);
+            assertTrue(position > previous, js);
+            assertEquals(position, js.lastIndexOf(call), js);
+            previous = position;
+        }
+        assertEquals(2, js.split("&&", -1).length - 1, js);
+        assertTrue(js.indexOf("&&") < js.indexOf("later()"), js);
+        assertTrue(js.lastIndexOf("&&") < js.indexOf("last()"), js);
+    }
+
+    @Test
+    void membershipAndIdentityUseTheSameOperatorsAnywhereInTheChain() throws Exception {
+        String js = compile("a is b not in buckets is not c");
+        assertTrue(js.contains("const __nekoIn ="), js);
+        assertTrue(js.contains("!__nekoIn("), js);
+        assertTrue(js.contains("==="), js);
+        assertTrue(js.contains("!== c"), js);
+        assertFalse(js.contains(" is "), js);
+        assertFalse(js.contains(" not in "), js);
+    }
+
+    @Test
+    void propertyAccessIsNotRepeatedAndDoesNotCaptureAnOuterName() throws Exception {
+        String js = compile("__nekoCmp < obj.value <= __nekoCmp1");
+        assertTrue(js.contains("__nekoCmp <"), js);
+        assertTrue(js.contains("<= __nekoCmp1"), js);
+        assertEquals(js.indexOf("obj.value"), js.lastIndexOf("obj.value"), js);
+        assertTrue(js.contains("obj.value"), js);
+        assertFalse(js.contains("let __nekoCmp;"), js);
+        assertFalse(js.contains("let __nekoCmp1;"), js);
+    }
+
+    @Test
+    void discoveryIncludesAllRightOperandsAndKeepsLiteralMembershipCompact() throws Exception {
+        String js = compile("'a' in 'abc' in ['abc']");
+        assertTrue(js.contains("__nekoIn(\"a\", \"abc\")"), js);
+        assertTrue(js.contains("__nekoIn(\"abc\", [\"abc\"])"), js);
+        String calls = compile("a < b < len(c)");
+        assertTrue(calls.contains("const __nekoLen ="), calls);
+        assertFalse(calls.contains("const __nekoIn ="), calls);
+    }
+
+    @Test
+    void suspendingOperandsRemainInAGenerator() throws Exception {
+        String js = compile("def g():\n    return 0 < (yield 1) < (yield 2)");
+        assertTrue(js.contains("yield*"), js);
+        assertTrue(js.contains("yield 1"), js);
+        assertEquals(js.indexOf("yield 1"), js.lastIndexOf("yield 1"), js);
+        assertTrue(js.indexOf("&&") < js.indexOf("yield 2"), js);
+    }
+}

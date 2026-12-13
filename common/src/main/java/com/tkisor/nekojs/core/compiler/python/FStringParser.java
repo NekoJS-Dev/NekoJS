@@ -6,22 +6,10 @@ import com.tkisor.nekojs.core.compiler.python.ast.PythonNode;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Splits an f-string's raw inner text into literal ({@link PythonNode.StrLit}) and interpolation
- * (expression) parts, producing a {@link PythonNode.FString}. Each {@code {expr}} interpolation
- * is re-lexed+parsed as a Python expression via {@link PythonLexer}/{@link PythonParser}.
- *
- * <p>Format specs ({@code {x:.2f}}) and conversions ({@code {x!r}}) are captured and lowered to a
- * runtime {@code __nekoFmt(value, spec, conv)} call (see PythonEmitter); plain {@code {expr}}
- * interpolations emit the value directly. {@code {{}}}/{@code {}}} produce literal braces.
- */
-final class FStringParser {
-
-    private FStringParser() {}
-
-    /// @param baseLine one-based source line of the f-string token
-    /// @param baseCol one-based content column, which can be two columns early for triple quotes
-    static PythonNode.FString parse(String raw, int baseLine, int baseCol) {
+/// Splits decoded string content into literal text and complete replacement fields.
+/// The origin is the first content character, after the opening quotes.
+record FStringParser(String raw, int baseLine, int baseCol) {
+    PythonNode.FString parse() {
         List<PythonNode> parts = new ArrayList<>();
         StringBuilder lit = new StringBuilder();
         int i = 0;
@@ -30,6 +18,7 @@ final class FStringParser {
             char c = raw.charAt(i);
             if (c == '{' && i + 1 < len && raw.charAt(i + 1) == '{') { lit.append('{'); i += 2; continue; }
             if (c == '}' && i + 1 < len && raw.charAt(i + 1) == '}') { lit.append('}'); i += 2; continue; }
+            if (c == '}') throw errorAt(i, "single '}' in f-string");
             if (c == '{') {
                 flush(parts, lit);
                 i++; // skip '{'
@@ -40,6 +29,10 @@ final class FStringParser {
                 // skipping over quoted string literals so a ':' or '}' inside one doesn't terminate.
                 while (i < len) {
                     char ch = raw.charAt(i);
+                    if (ch == '#') {
+                        while (i < len && raw.charAt(i) != '\n') i++;
+                        continue;
+                    }
                     if (ch == '\'' || ch == '"') {
                         char q = ch;
                         i++;
@@ -57,32 +50,34 @@ final class FStringParser {
                     else if (ch == ')' || ch == ']') { if (subDepth > 0) subDepth--; i++; }
                     else if (ch == ':' && braceDepth == 1 && subDepth == 0) break;
                     else if (ch == '!' && braceDepth == 1 && subDepth == 0
-                            && i + 1 < len
-                            && (raw.charAt(i + 1) == 'r' || raw.charAt(i + 1) == 's' || raw.charAt(i + 1) == 'a')
-                            && (i + 2 >= len || raw.charAt(i + 2) == '}' || raw.charAt(i + 2) == ':')) break;
+                            && (i + 1 == len || raw.charAt(i + 1) != '=')) break;
                     else i++;
                 }
-                String exprText = raw.substring(start, i).trim();
-                // optional conversion (!r / !s / !a) then optional format spec (:…) up to the '}'
+                String exprText = raw.substring(start, i);
                 String conv = null;
                 String spec = null;
-                if (i < len && raw.charAt(i) == '!' && i + 1 < len
-                        && (raw.charAt(i + 1) == 'r' || raw.charAt(i + 1) == 's' || raw.charAt(i + 1) == 'a')) {
-                    conv = String.valueOf(raw.charAt(i + 1));
-                    i += 2;
+                if (i < len && raw.charAt(i) == '!') {
+                    int conversion = ++i;
+                    if (i == len || "rsa".indexOf(raw.charAt(i)) < 0) {
+                        throw errorAt(i, "expected f-string conversion 'r', 's' or 'a'");
+                    }
+                    conv = String.valueOf(raw.charAt(i++));
+                    while (i < len && Character.isWhitespace(raw.charAt(i))) i++;
+                    if (i < len && raw.charAt(i) != '}' && raw.charAt(i) != ':') {
+                        throw errorAt(conversion, "invalid f-string conversion");
+                    }
                 }
                 if (i < len && raw.charAt(i) == ':') {
                     int specStart = ++i;
-                    while (i < len && raw.charAt(i) != '}') i++;   // spec is a literal (no nested fields in v1)
+                    while (i < len && raw.charAt(i) != '}') {
+                        if (raw.charAt(i) == '{') throw errorAt(i, "nested f-string format fields are not supported");
+                        i++;
+                    }
                     spec = raw.substring(specStart, i);
                 }
-                if (i >= len || raw.charAt(i) != '}') {
-                    throw new NekoCompileException(
-                            "python f-string: unclosed '{' in interpolation (line " + baseLine + ", col " + (baseCol + start - 1) + ")",
-                            baseLine, baseCol + start - 1);
-                }
-                i++; // consume '}'
-                PythonNode expr = parseInterpolation(exprText, baseLine, baseCol, start);
+                if (i == len) throw errorAt(start - 1, "unclosed '{' in interpolation");
+                i++;
+                PythonNode expr = parseInterpolation(exprText, start);
                 parts.add((spec != null || conv != null)
                         ? new PythonNode.Formatted(expr, spec, conv)
                         : expr);
@@ -102,43 +97,36 @@ final class FStringParser {
         }
     }
 
-    /// Parses one expression and maps errors back to the f-string. Only the first line
-    /// of the expression needs a column adjustment.
-    ///
-    /// @param offset zero-based position immediately after the opening brace in the f-string content
-    private static PythonNode parseInterpolation(String exprText, int baseLine, int baseCol, int offset) {
-        if (exprText.isEmpty()) {
-            throw new NekoCompileException(
-                    "python f-string: empty '{}' interpolation (line " + baseLine + ", col " + (baseCol + offset) + ")",
-                    baseLine, baseCol + offset);
-        }
+    private PythonNode parseInterpolation(String text, int offset) {
+        if (text.isBlank()) throw errorAt(offset, "empty '{}' interpolation");
         try {
-            List<PythonToken> toks = new PythonLexer(exprText).tokenize();
-            return new PythonParser(toks).parseTest();
-        } catch (IllegalArgumentException e) {
-            throw reposition(e, baseLine, baseCol, offset);
+            return new PythonParser(PythonLexer.tokenizeInterpolation(text)).parseInterpolation();
+        } catch (NekoCompileException e) {
+            String message = e.getMessage();
+            String suffix = " error at line " + e.line() + ", col " + e.column() + ": ";
+            if (message.startsWith("python parse" + suffix) || message.startsWith("python lex" + suffix)) {
+                message = message.substring(message.indexOf(suffix) + suffix.length());
+            }
+            throw errorAt(offset, e.line(), e.column(), message);
         }
     }
 
-    private static IllegalArgumentException reposition(IllegalArgumentException e, int baseLine, int baseCol, int offset) {
-        String msg = e.getMessage() == null ? "" : e.getMessage();
-        int relLine = 1;
-        int relCol = 1;
-        String rest = msg;
-        if (e instanceof NekoCompileException ce) {
-            if (ce.line() > 0) relLine = ce.line();
-            if (ce.column() > 0) relCol = ce.column();
-            String parsePrefix = "python parse error at line " + relLine + ", col " + relCol + ": ";
-            String lexPrefix = "python lex error at line " + relLine + ", col " + relCol + ": ";
-            if (msg.startsWith(parsePrefix)) {
-                rest = msg.substring(parsePrefix.length());
-            } else if (msg.startsWith(lexPrefix)) {
-                rest = msg.substring(lexPrefix.length());
-            }
+    private NekoCompileException errorAt(int offset, String message) {
+        return errorAt(offset, 1, 1, message);
+    }
+
+    private NekoCompileException errorAt(int offset, int innerLine, int innerCol, String message) {
+        int line = baseLine;
+        int col = baseCol;
+        for (int j = 0; j < offset; j++) {
+            if (raw.charAt(j) == '\n') {
+                line++;
+                col = 1;
+            } else col++;
         }
-        int line = baseLine + relLine - 1;
-        int col = relLine == 1 ? baseCol + offset + relCol - 1 : relCol;
+        line += innerLine - 1;
+        col = innerLine == 1 ? col + innerCol - 1 : innerCol;
         return new NekoCompileException("python parse error at line " + line + ", col " + col
-                + " (in f-string interpolation): " + rest, line, col);
+                + " (in f-string interpolation): " + message, line, col);
     }
 }

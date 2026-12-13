@@ -136,7 +136,7 @@ class PythonToJsCompilerTest {
     void listComprehension() throws Exception {
         String src = "[x * x for x in range(4)][2]";
         String js = py(src);
-        assertTrue(js.contains(".map("), js);
+        assertTrue(js.contains("for (var x of ") && js.contains("yield "), js);
         assertEquals(4, evalInt(src));
     }
 
@@ -144,7 +144,7 @@ class PythonToJsCompilerTest {
     void listComprehensionWithFilter() throws Exception {
         String src = "[x for x in range(10) if x > 5][1]";
         String js = py(src);
-        assertTrue(js.contains(".filter("), js);
+        assertTrue(js.contains("if (__nekoTruthy("), js);
         assertEquals(7, evalInt(src));
     }
 
@@ -550,7 +550,6 @@ class PythonToJsCompilerTest {
 
     @Test
     void generatorExpressionYieldsLazily() throws Exception {
-        // (x for x in xs) lowers to an IIFE generator; sum/any consume it via spread.
         String src = "sum(x * x for x in range(4))";
         String js = py(src);
         assertTrue(js.contains("function*"), "generator expression → function*: " + js);
@@ -691,7 +690,6 @@ class PythonToJsCompilerTest {
 
     @Test
     void sumAnyAllAcceptIterables() throws Exception {
-        // sum/any/all now spread first, so they work on iterables (e.g. a generator).
         String src = """
                 def g():
                     yield 1
@@ -1217,7 +1215,7 @@ class PythonToJsCompilerTest {
         // [(i,j) for i in range(2) for j in range(2)] → 4 pairs; len 4.
         String src = "len([(i, j) for i in range(2) for j in range(2)])";
         String js = py(src);
-        assertTrue(js.contains(".flatMap("), "multiple for-clauses → flatMap: " + js);
+        assertTrue(js.contains("for (var i of ") && js.contains("for (var j of "), js);
         assertEquals(4, evalInt(src));
     }
 
@@ -1233,7 +1231,7 @@ class PythonToJsCompilerTest {
         // [x for x in range(20) if x % 2 == 0 if x % 3 == 0] → 0,6,12,18; len 4
         String src = "len([x for x in range(20) if x % 2 == 0 if x % 3 == 0])";
         String js = py(src);
-        assertTrue(js.contains("&&"), "multiple if guards conjoin: " + js);
+        assertEquals(2, js.lines().filter(line -> line.contains("if (__nekoTruthy(")).count(), js);
         assertEquals(4, evalInt(src));
     }
 

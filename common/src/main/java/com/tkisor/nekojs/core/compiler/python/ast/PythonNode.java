@@ -50,7 +50,14 @@ public sealed interface PythonNode {
     record Kwarg(String name, PythonNode value) implements PythonNode {}              // name=value at a call site
     record Unary(String op, PythonNode operand) implements PythonNode {}
     record Binary(String op, PythonNode left, PythonNode right) implements PythonNode {}
-    record Compare(PythonNode left, String op, PythonNode right) implements PythonNode {}
+    /// One comparison grammar level. Parenthesized comparisons remain separate operands.
+    record Compare(PythonNode left, List<Comparison> steps) implements PythonNode {
+        public Compare {
+            steps = List.copyOf(steps);
+            if (steps.isEmpty()) throw new IllegalArgumentException("Comparison requires an operator");
+        }
+    }
+    record Comparison(String op, PythonNode right) {}
     record Ternary(PythonNode cond, PythonNode ifTrue, PythonNode ifFalse) implements PythonNode {}
     record Walrus(String name, PythonNode value) implements PythonNode {}  // named expression (:=) → (name = value)
     record ListLit(List<PythonNode> elements) implements PythonNode {}

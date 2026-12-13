@@ -6,17 +6,14 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
-/**
- * Python tokenizer producing NEWLINE / INDENT / DEDENT tokens (CPython-style off-side rule).
- *
- * <p>v1 scope: spaces-only indentation (a tab is expanded to the next multiple of 8, but mixing
- * tab/space to the same level may not match CPython exactly); single- and triple-quoted strings
- * with {@code f}/{@code r} prefixes; line continuation via {@code () [] {}} implicit joining.
- * Comments ({@code #}) to end of line; blank/comment-only lines emit no tokens.
- */
+/// Tokenizes the Python subset, including indentation, logical lines and string prefixes.
+/// Tabs expand to eight-column stops; mixed indentation is not checked as in CPython.
 public final class PythonLexer {
+
+    private static final long MAX_SAFE_INTEGER = 9_007_199_254_740_991L;
 
     private final String src;
     private final int n;
@@ -35,13 +32,21 @@ public final class PythonLexer {
         this.indentStack.push(0);
     }
 
+    /// An interpolation starts inside braces, so whitespace never creates indentation tokens.
+    static List<PythonToken> tokenizeInterpolation(String source) {
+        PythonLexer lexer = new PythonLexer(source);
+        lexer.parenDepth = 1;
+        lexer.atLineStart = false;
+        return lexer.tokenize();
+    }
+
     public List<PythonToken> tokenize() {
         while (pos < n) {
             if (atLineStart && parenDepth == 0) {
                 if (handleLineStart()) continue;
             }
             char c = peek();
-            if (c == '\n' || c == '\r') {
+            if (isNewline(c)) {
                 consumeNewline();
                 continue;
             }
@@ -49,16 +54,16 @@ public final class PythonLexer {
             if (c == '\\') {
                 // explicit line continuation: backslash-newline joins lines, emits no NEWLINE,
                 // and must NOT set atLineStart (we are mid-expression).
-                if (pos + 1 < n && (src.charAt(pos + 1) == '\n' || src.charAt(pos + 1) == '\r')) {
+                if (pos + 1 < n && isNewline(peek(1))) {
                     advance(); // backslash
                     advanceOverNewline();
                     continue;
                 }
                 throw error("unexpected '\\'");
             }
-            if (c == '#') { while (pos < n && peek() != '\n') advance(); continue; }
+            if (c == '#') { skipComment(); continue; }
             if (isDigit(c) || (c == '.' && pos + 1 < n && isDigit(src.charAt(pos + 1)))) { lexNumber(); continue; }
-            if (c == '"' || c == '\'') { lexString(false); continue; }
+            if (c == '"' || c == '\'') { lexString(false, false); continue; }
             if (isIdStart(c)) { lexNameOrStringPrefix(); continue; }
             lexOperator();
         }
@@ -89,8 +94,8 @@ public final class PythonLexer {
             else break;
         }
         // blank line or comment-only line → skip, emit nothing, stay atLineStart
-        if (pos >= n || peek() == '\n' || peek() == '\r' || peek() == '#') {
-            while (pos < n && peek() != '\n' && peek() != '\r') advance();
+        if (pos >= n || isNewline(peek()) || peek() == '#') {
+            skipComment();
             if (pos < n) advanceOverNewline();
             return true;
         }
@@ -112,51 +117,91 @@ public final class PythonLexer {
         return false;
     }
 
+    private static boolean isNewline(char c) {
+        return c == '\n' || c == '\r';
+    }
+
+    private void skipComment() {
+        while (pos < n && !isNewline(peek())) advance();
+    }
+
     private void consumeNewline() {
-        if (peek() == '\r') { advance(); if (pos < n && peek() == '\n') advance(); }
-        else { advance(); }
         if (parenDepth == 0) {
             tokens.add(new PythonToken(PythonToken.Type.NEWLINE, "\\n", line, col));
             atLineStart = true;
         }
-        // inside brackets: implicit line joining, no NEWLINE, stay !atLineStart
+        advanceOverNewline();
     }
 
-    /** Advances past a physical newline (\r\n or \n) without emitting any token and without
-     *  touching atLineStart — used for blank/comment-only lines and backslash continuation. */
     private void advanceOverNewline() {
-        if (peek() == '\r') { advance(); if (pos < n && peek() == '\n') advance(); }
-        else { advance(); }
+        if (src.charAt(pos++) == '\r' && pos < n && peek() == '\n') pos++;
+        line++;
+        col = 1;
+    }
+
+    private int numberRadix() {
+        if (peek() != '0' || pos + 1 >= n) return 10;
+        return switch (peek(1)) {
+            case 'x', 'X' -> 16;
+            case 'b', 'B' -> 2;
+            case 'o', 'O' -> 8;
+            default -> 10;
+        };
     }
 
     private void lexNumber() {
-        int startLine = line, startCol = col;
+        int startCol = col;
+        int radix = numberRadix();
+        if (radix != 10) {
+            advanceN(2);
+            if (pos < n && peek() == '_') advance();
+        }
         int begin = pos;
-        boolean isFloat = false;
-        if (peek() == '0' && pos + 1 < n && (peek(1) == 'x' || peek(1) == 'X')) {
-            // hex literal 0x...
-            advance(); advance();
-            while (pos < n && (isHexDigit(peek()) || peek() == '_')) advance();
-            String text = slice(begin);
-            add(PythonToken.Type.INT, Long.toString(parseLong(text.replace("_", ""), 16)), startLine, startCol);
+        if (radix != 10 || peek() != '.') scanDigits(radix, startCol);
+        boolean fractional = radix == 10 && pos < n && peek() == '.';
+        if (fractional) {
+            advance();
+            if (pos < n && isDigit(peek())) scanDigits(10, startCol);
+        }
+        boolean exponent = radix == 10 && pos < n && (peek() == 'e' || peek() == 'E');
+        if (exponent) {
+            advance();
+            if (pos < n && (peek() == '+' || peek() == '-')) advance();
+            scanDigits(10, startCol);
+        }
+        if (pos < n && isIdPart(peek())) throw errorAt(line, startCol, "invalid numeric literal");
+
+        String text = slice(begin).replace("_", "");
+        if (fractional || exponent) {
+            add(PythonToken.Type.FLOAT, text, line, startCol);
             return;
         }
-        while (pos < n && (isDigit(peek()) || peek() == '_')) advance();
-        if (pos < n && peek() == '.') {
-            isFloat = true; advance();
-            while (pos < n && (isDigit(peek()) || peek() == '_')) advance();
+        long value = 0;
+        for (int i = 0; i < text.length(); i++) {
+            int digit = Character.digit(text.charAt(i), radix);
+            if (value > (MAX_SAFE_INTEGER - digit) / radix) {
+                throw errorAt(line, startCol, "literal exceeds the JavaScript safe integer range");
+            }
+            value = value * radix + digit;
         }
-        if (pos < n && (peek() == 'e' || peek() == 'E')) {
-            isFloat = true; advance();
-            if (pos < n && (peek() == '+' || peek() == '-')) advance();
-            while (pos < n && (isDigit(peek()) || peek() == '_')) advance();
+        if (radix == 10 && text.startsWith("0") && value != 0) {
+            throw errorAt(line, startCol, "leading zeros in decimal integer literal");
         }
-        String text = slice(begin).replace("_", "");
-        if (isFloat) {
-            add(PythonToken.Type.FLOAT, text, startLine, startCol);
-        } else {
-            add(PythonToken.Type.INT, text, startLine, startCol);
+        add(PythonToken.Type.INT, Long.toString(value), line, startCol);
+    }
+
+    private void scanDigits(int radix, int startCol) {
+        while (true) {
+            int group = pos;
+            while (pos < n && isDigit(peek(), radix)) advance();
+            if (pos == group) throw errorAt(line, startCol, "invalid numeric literal");
+            if (pos >= n || peek() != '_') return;
+            advance();
         }
+    }
+
+    private static boolean isDigit(char c, int radix) {
+        return c < 128 && Character.digit(c, radix) >= 0;
     }
 
     private void lexNameOrStringPrefix() {
@@ -164,23 +209,19 @@ public final class PythonLexer {
         int begin = pos;
         while (pos < n && isIdPart(peek())) advance();
         String name = slice(begin);
-        // Only a single f or r immediately before a quote is a prefix, regardless of case.
-        if (name.length() == 1 && pos < n && (peek() == '"' || peek() == '\'')) {
-            char prefix = Character.toLowerCase(name.charAt(0));
-            if (prefix == 'f' || prefix == 'r') {
-                lexString(prefix == 'r');
-                if (prefix == 'f') {
-                    PythonToken t = tokens.get(tokens.size() - 1);
-                    tokens.set(tokens.size() - 1, new PythonToken(PythonToken.Type.FSTRING, t.text(), t.line(), t.col()));
-                }
-                return;
+        if (pos < n && (peek() == '"' || peek() == '\'')) {
+            switch (name.toLowerCase(Locale.ROOT)) {
+                case "r" -> { lexString(true, false); return; }
+                case "u" -> { lexString(false, false); return; }
+                case "f" -> { lexString(false, true); return; }
+                case "rf", "fr" -> { lexString(true, true); return; }
             }
         }
         add(PythonToken.Type.NAME, name, startLine, startCol);
     }
 
-    /** Reads a string literal starting at the current quote; the caller has already consumed any prefix. */
-    private void lexString(boolean raw) {
+    /// Reads a string from its opening quote, after any prefix.
+    private void lexString(boolean raw, boolean formatted) {
         int startLine = line, startCol = col;
         char quote = peek();
         boolean triple = pos + 2 < n && src.charAt(pos + 1) == quote && src.charAt(pos + 2) == quote;
@@ -197,37 +238,76 @@ public final class PythonLexer {
                 }
             } else {
                 if (c == quote) { advance(); break; }
-                if (c == '\n' || c == '\r') throw errorAt(line, col, "unterminated string (single-line strings must close on the same line)");
             }
-            if (c == '\\' && !raw) {
-                advance();
-                if (pos >= n) throw errorAt(line, col, "unterminated escape");
-                char e = peek();
-                sb.append(unescape(e));
-                advance();
+            if (isNewline(c)) {
+                if (!triple) throw errorAt(line, col, "unterminated string (single-line strings must close on the same line)");
+                sb.append('\n');
+                advanceOverNewline();
+                continue;
+            }
+            if (c == '\\') {
+                readEscape(sb, raw, formatted);
                 continue;
             }
             sb.append(c);
             advance();
         }
-        add(PythonToken.Type.STRING, sb.toString(), startLine, startCol);
+        add(formatted ? PythonToken.Type.FSTRING : PythonToken.Type.STRING, sb.toString(),
+                startLine, formatted ? startCol + quoteLen : startCol);
     }
 
-    private char unescape(char e) {
-        return switch (e) {
-            case 'n' -> '\n';
-            case 't' -> '\t';
-            case 'r' -> '\r';
-            case '\\' -> '\\';
-            case '\'' -> '\'';
-            case '"' -> '"';
-            case '0' -> '\0';
-            case 'a' -> '\u0007';
-            case 'b' -> '\b';
-            case 'f' -> '\f';
-            case 'v' -> '\u000B';
-            default -> e;   // unknown escape: keep char literally
-        };
+    private void readEscape(StringBuilder sb, boolean raw, boolean formatted) {
+        int slashCol = col;
+        advance();
+        if (pos >= n) throw errorAt(line, slashCol, "unterminated escape");
+        char e = peek();
+        if (isNewline(e)) {
+            advanceOverNewline();
+            if (raw) sb.append('\\').append('\n');
+            return;
+        }
+        advance();
+        if (raw) {
+            sb.append('\\').append(e);
+            return;
+        }
+        switch (e) {
+            case 'n' -> sb.append('\n');
+            case 't' -> sb.append('\t');
+            case 'r' -> sb.append('\r');
+            case '\\', '\'', '"' -> sb.append(e);
+            case 'a' -> sb.append('\u0007');
+            case 'b' -> sb.append('\b');
+            case 'f' -> sb.append('\f');
+            case 'v' -> sb.append('\u000B');
+            case 'N' -> throw errorAt(line, slashCol, "named Unicode escapes are not supported");
+            case 'x', 'u', 'U' -> {
+                int count = e == 'x' ? 2 : e == 'u' ? 4 : 8;
+                long value = 0;
+                for (int i = 0; i < count; i++) {
+                    if (pos >= n || !isDigit(peek(), 16)) throw errorAt(line, slashCol, "invalid \\" + e + " escape");
+                    value = value * 16 + Character.digit(peek(), 16);
+                    advance();
+                }
+                if (value > Character.MAX_CODE_POINT) throw errorAt(line, slashCol, "Unicode escape out of range");
+                appendEscapedCodePoint(sb, (int) value, formatted);
+            }
+            case '0', '1', '2', '3', '4', '5', '6', '7' -> {
+                int value = e - '0';
+                for (int i = 1; i < 3 && pos < n && isDigit(peek(), 8); i++) {
+                    value = value * 8 + (peek() - '0');
+                    advance();
+                }
+                appendEscapedCodePoint(sb, value, formatted);
+            }
+            default -> sb.append('\\').append(e);
+        }
+    }
+
+    /// A brace decoded from a character escape belongs to the text, not an interpolation.
+    private static void appendEscapedCodePoint(StringBuilder sb, int value, boolean formatted) {
+        if (formatted && (value == '{' || value == '}')) sb.appendCodePoint(value);
+        sb.appendCodePoint(value);
     }
 
     private void lexOperator() {
@@ -251,8 +331,8 @@ public final class PythonLexer {
     private char peek() { return src.charAt(pos); }
     private char peek(int off) { return src.charAt(pos + off); }
     private void advance() {
-        char c = src.charAt(pos++);
-        if (c == '\n') { line++; col = 1; } else { col++; }
+        if (isNewline(peek())) advanceOverNewline();
+        else { pos++; col++; }
     }
     private void advanceN(int k) { for (int i = 0; i < k; i++) advance(); }
     private String slice(int begin) { return src.substring(begin, pos); }
@@ -261,12 +341,8 @@ public final class PythonLexer {
         tokens.add(new PythonToken(t, text, l, c));
     }
     private static boolean isDigit(char c) { return c >= '0' && c <= '9'; }
-    private static boolean isHexDigit(char c) { return isDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
     private static boolean isIdStart(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$'; }
     private static boolean isIdPart(char c) { return isIdStart(c) || isDigit(c); }
-    private static long parseLong(String text, int radix) {
-        return Long.parseLong(text.startsWith("0x") || text.startsWith("0X") ? text.substring(2) : text, radix);
-    }
 
     private IllegalArgumentException error(String msg) { return errorAt(line, col, msg); }
 
