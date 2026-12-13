@@ -198,6 +198,24 @@ class RecipeInvocationContractTest {
     }
 
     @Test
+    void arityMismatchSkipsAdaptersInBothProxies() {
+        JSTypeAdapter<Integer> adapter = adapter(Integer.class,
+                value -> fail("Wrong arity must not run adapter acceptance"),
+                value -> fail("Wrong arity must not run conversion"));
+        try (Context context = Context.newBuilder("js")
+                .allowHostAccess(new NekoSharedHostAccess(List.of(adapter)).get()).build()) {
+            Overloads delegate = new Overloads();
+            List<ProxyObject> proxies = proxies(new RecordingHost(), delegate);
+            Value value = context.asValue("unused");
+            for (Value[] args : List.of(new Value[]{value}, new Value[]{value, value, value})) {
+                assertNull(call(proxies.get(0), "pair", args));
+                assertThrows(IllegalArgumentException.class, () -> call(proxies.get(1), "pair", args));
+            }
+            assertEquals(0, delegate.calls);
+        }
+    }
+
+    @Test
     void customConverterFailureIsNotReclassifiedAsTargetTypeMismatch() {
         assertAdapterFailureEscapes(false);
     }
@@ -378,6 +396,14 @@ class RecipeInvocationContractTest {
                 assertEquals(0, host.rawCalls);
             }
         }
+    }
+
+    @Test
+    void namespaceMembershipDoesNotResolveSchemas() {
+        ProxyObject namespace = new RecipeNamespaceProxy(new RecordingHost(), "test", new Overloads(),
+                () -> fail("Membership does not need the current registry"));
+        assertTrue(namespace.hasMember("pair"));
+        assertTrue(namespace.hasMember("unknown"));
     }
 
     @Test

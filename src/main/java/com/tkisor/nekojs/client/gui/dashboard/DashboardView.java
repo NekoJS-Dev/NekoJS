@@ -127,7 +127,18 @@ public final class DashboardView {
         int w = Math.max(1, layout.list().width() - 20);
         for (var e : model.visibleErrors()) next.add(new Card(e,
                 DashboardText.preview(e.path(), w, 2, measure), DashboardText.preview(e.message(), w, 2, measure)));
-        cards = List.copyOf(next); rebuildRows();
+        cards = List.copyOf(next);
+        rebuildSelection();
+    }
+
+    private void selectCard(int index) {
+        model.select(cards.get(index).error().id());
+        feedback = "";
+        rebuildSelection();
+    }
+
+    private void rebuildSelection() {
+        rebuildRows();
         if ((focus == Action.RAW || focus == Action.STACK) && !enabled(focus)) focus = Action.DETAILS;
     }
 
@@ -509,7 +520,7 @@ public final class DashboardView {
             int pos = (int) y - layout.list().y() + listScroll.offset(listHeight(), layout.list().height());
             int i = pos / (layout.cardHeight() + 4);
             if (i >= 0 && i < cards.size() && pos % (layout.cardHeight() + 4) < layout.cardHeight()) {
-                model.select(cards.get(i).error().id()); refresh();
+                selectCard(i);
             }
             return focus;
         }
@@ -568,7 +579,7 @@ public final class DashboardView {
         var selected = model.selectedError(); int current = -1;
         for (int i = 0; i < cards.size(); i++) if (selected != null && cards.get(i).error().id().equals(selected.id())) { current = i; break; }
         int next = Math.max(0, Math.min(cards.size() - 1, current + step));
-        model.select(cards.get(next).error().id()); refresh();
+        selectCard(next);
         int top = next * (layout.cardHeight() + 4), offset = listScroll.offset(listHeight(), layout.list().height());
         if (top < offset) listScroll.to(top);
         else if (top + layout.cardHeight() > offset + layout.list().height()) listScroll.to(top + layout.cardHeight() - layout.list().height());

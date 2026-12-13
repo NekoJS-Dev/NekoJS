@@ -10,11 +10,12 @@ import com.tkisor.nekojs.core.fs.NekoJSPaths;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Objects;
-import java.nio.file.AtomicMoveNotSupportedException;
+import java.util.function.Consumer;
 
 /**
  * Event object for data and asset generation ({@code generateData} / {@code generateAssets}).
@@ -36,19 +37,10 @@ public final class DataGeneratorJS {
     @Doc("Cumulative size cap per generator instance, in bytes (64 MiB).")
     public static final long MAX_GENERATED_TOTAL_BYTES = 64 * 1024 * 1024L;
 
-    /**
-     * Per-write observer installed by {@link DataGenerationBatch} (same package): receives the
-     * pack-relative path of every successful write for owner attribution and overwrite policy.
-     * Not part of the script-facing surface.
-     */
-    interface WriteObserver {
-        void onWrite(String relativePath, int bytes);
-    }
-
     private Path root;
     private final String stage;
     private long generatedBytes;
-    private WriteObserver writeObserver;
+    private Consumer<String> writeObserver;
     private boolean sealed;
     private Path sealedReadRoot;
 
@@ -63,8 +55,8 @@ public final class DataGeneratorJS {
         this.stage = stage == null ? "" : stage;
     }
 
-    /** Package-private: {@link DataGenerationBatch} installs per-write observation (contributor attribution and overwrite policy). */
-    void setWriteObserver(WriteObserver observer) {
+    /// Notifies [DataGenerationBatch] of each successfully written pack-relative path.
+    void setWriteObserver(Consumer<String> observer) {
         this.writeObserver = observer;
     }
 
@@ -159,27 +151,32 @@ public final class DataGeneratorJS {
                             + " bytes, exceeding the total limit of " + MAX_GENERATED_TOTAL_BYTES + " bytes");
         }
         try {
-            Path parent = target.getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-            Path temp = Files.createTempFile(parent, ".nekojs-gen-", ".tmp");
-            try {
-                Files.writeString(temp, content, StandardCharsets.UTF_8);
-                try {
-                    Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (AtomicMoveNotSupportedException error) {
-                    Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-                }
-            } finally {
-                Files.deleteIfExists(temp);
-            }
+            replaceGeneratedText(target, content, ".nekojs-gen-");
         } catch (IOException error) {
             throw new IllegalStateException("Failed to write generated file " + path + ": " + error.getMessage(), error);
         }
         generatedBytes += bytes;
         if (writeObserver != null) {
-            writeObserver.onWrite(NekoJSPaths.canonicalForm(root).relativize(target).toString().replace('\\', '/'), bytes);
+            writeObserver.accept(NekoJSPaths.canonicalForm(root).relativize(target).toString().replace('\\', '/'));
+        }
+    }
+
+    /// Writes to a sibling file before replacing the target. Only fall back when atomic moves are unsupported.
+    static void replaceGeneratedText(Path target, String content, String prefix) throws IOException {
+        Path parent = target.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
+        Path temp = Files.createTempFile(parent, prefix, ".tmp");
+        try {
+            Files.writeString(temp, content, StandardCharsets.UTF_8);
+            try {
+                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException error) {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
         }
     }
 

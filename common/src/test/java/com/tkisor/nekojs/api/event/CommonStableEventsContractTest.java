@@ -157,6 +157,21 @@ class CommonStableEventsContractTest {
     }
 
     @Test
+    void missingHolderDoesNotPreventFurtherContractDiagnostics() {
+        List<ModuleEventGroup> incomplete = buildSyntheticModules((groupName, builder) -> {
+            if ("ServerEvents".equals(groupName)) {
+                builder.buses.remove("tickPre");
+                builder.views.put("tickPost", new EventExposure.View(StableClientEvent.class, v -> v));
+            }
+        }, true);
+
+        List<String> violations = CommonStableEvents.validate(incomplete);
+        assertTrue(violations.contains("Missing BusHolder for ServerEvents.tickPre"));
+        assertTrue(violations.stream().anyMatch(msg -> msg.startsWith("Wrong payload type for ServerEvents.tickPost")));
+        assertEquals(2, violations.size());
+    }
+
+    @Test
     void validateCatchesWrongAndNonPortablePayloadTypes() {
         List<ModuleEventGroup> wrongPayloads = buildSyntheticModules((groupName, builder) -> {
             if ("ServerEvents".equals(groupName)) {

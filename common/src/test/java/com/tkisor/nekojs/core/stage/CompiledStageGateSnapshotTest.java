@@ -304,6 +304,40 @@ class CompiledStageGateSnapshotTest {
     }
 
     @Test
+    void consecutiveInlineRefreshesReplaceEntriesAndRebuildDescriptorIndexes() {
+        var original = NekoId.of("test", "original");
+        var renamed = NekoId.of("test", "renamed");
+        var type = NekoId.of("test", "press");
+        var chest = NekoId.of("test", "chest");
+        var table = NekoId.of("test", "table");
+        var locked = viewOf();
+        var gates = new StableStageGatesEvent();
+        gates.recipe(NekoId.of("test", "press_gate"), "press").recipeType(type).hideInViewer();
+        var snapshot = CompiledStageGateSnapshot.compile(gates.buildDeclarations(), Set.of(chest),
+                Map.of(table, Set.of(2)), Map.of(), StageRegistryAccess.PERMISSIVE);
+
+        var inline = new InlineRecipeStageRegistry();
+        inline.put(original, "inline", StageScope.PLAYER);
+        var first = snapshot.withInlineRecipes(inline.snapshot());
+        inline.rekey(original, renamed);
+        var second = first.withInlineRecipes(inline.snapshot());
+        inline.clear();
+        var cleared = second.withInlineRecipes(inline.snapshot());
+        assertEquals(Set.of(original), first.hiddenRecipeIds(locked, locked));
+        assertEquals(Set.of(renamed), second.hiddenRecipeIds(locked, locked));
+        assertTrue(cleared.hiddenRecipeIds(locked, locked).isEmpty());
+
+        var registries = new MutableRegistryAccess();
+        registries.recipes = List.of(new StageRegistryAccess.RecipeDescriptor(original, type, null));
+        var refreshed = cleared.withInlineRecipes(inline.snapshot(), registries);
+        assertEquals(Set.of(original), refreshed.hiddenRecipeIds(locked, locked));
+        assertTrue(refreshed.hiddenRecipeIds(viewOf("press"), locked).isEmpty());
+        assertEquals(Set.of(chest), refreshed.whitelistedContainers());
+        assertTrue(refreshed.isContainerSlotWhitelisted(table, 2));
+        assertFalse(refreshed.isContainerSlotWhitelisted(table, 1));
+    }
+
+    @Test
     void containerDimensionRegionEntityEffectEnchantAndLootGatesEnforceAllDomains() {
         NekoId enchantingMenu = NekoId.of("minecraft", "enchantment");
         NekoId netherDim = NekoId.of("minecraft", "the_nether");
@@ -501,6 +535,12 @@ class CompiledStageGateSnapshotTest {
         final Map<String, Set<NekoId>> namespaceItems = new HashMap<>();
         final Map<String, Set<NekoId>> namespaceBlocks = new HashMap<>();
         final Map<String, Set<NekoId>> namespaceEntities = new HashMap<>();
+        List<RecipeDescriptor> recipes = List.of();
+
+        @Override
+        public List<RecipeDescriptor> recipeDescriptors() {
+            return recipes;
+        }
 
         @Override
         public boolean itemExists(NekoId id) {

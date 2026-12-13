@@ -2,6 +2,7 @@ package com.tkisor.nekojs.fabric.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.bindings.event.ItemEvents;
 import com.tkisor.nekojs.fabric.event.FabricItemEventBindingsV2;
 import com.tkisor.nekojs.stage.StageGateEnforcer;
@@ -40,7 +41,7 @@ public abstract class MixinItemEntityPickup {
             target = "Lnet/minecraft/world/entity/player/Inventory;add(Lnet/minecraft/world/item/ItemStack;)Z"))
     private boolean nekojs$onInventoryPickup(Inventory inventory, ItemStack stack, Operation<Boolean> original,
                                              Player player) {
-        if (!ItemEvents.PICKED_UP.hasListeners()) {
+        if (!ItemEvents.PICKED_UP.hasStableModuleListeners(ScriptType.SERVER)) {
             return original.call(inventory, stack);
         }
         ItemStack pickedUp = stack.copy();

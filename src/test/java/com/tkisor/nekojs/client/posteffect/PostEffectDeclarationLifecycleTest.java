@@ -197,6 +197,7 @@ class PostEffectDeclarationLifecycleTest {
                 "an undeclared id is retired instead of staying silently stale");
         assertFalse(harness.owner.hasActiveDefinition(Identifier.parse("nekojs:gray")));
         assertEquals(1, harness.owner.lastDiagnostics().retired());
+        assertEquals(List.of("nekojs:gray"), harness.owner.lastDiagnostics().releasedIds());
     }
 
     @Test
@@ -223,6 +224,7 @@ class PostEffectDeclarationLifecycleTest {
         assertEquals(List.of("nekojs:gray"), PostEffectDeclarationHarness.installedIds(),
                 "unregister retires exactly the id it names");
         assertFalse(harness.owner.hasActiveDefinition(Identifier.parse("nekojs:sepia")));
+        assertEquals(List.of("nekojs:sepia"), harness.owner.lastDiagnostics().releasedIds());
     }
 
     @Test

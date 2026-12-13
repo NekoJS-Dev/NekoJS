@@ -13,6 +13,8 @@ import com.tkisor.nekojs.api.event.StablePlayerChatEvent;
 import com.tkisor.nekojs.api.event.StablePlayerDimensionChangeEvent;
 import com.tkisor.nekojs.api.event.StablePlayerEvent;
 import com.tkisor.nekojs.api.event.StablePlayerItemEvent;
+import com.tkisor.nekojs.bindings.event.MinecraftStableEventProjections;
+import com.tkisor.nekojs.bindings.event.StableCommandBridge;
 import com.tkisor.nekojs.wrapper.entity.StableEntities;
 import com.tkisor.nekojs.wrapper.event.block.BlockBrokenEventJS;
 import com.tkisor.nekojs.wrapper.event.block.BlockEntityTickEventJS;
@@ -68,7 +70,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.phys.Vec3;
-import com.tkisor.nekojs.bindings.event.StableCommandBridge;
 
 /**
  * Dedicated-server-safe projections from Fabric and loader-neutral wrapper events to portable
@@ -85,48 +86,32 @@ public final class FabricStableEventProjections {
      * {@code minecraft} namespace when no colon is present.
      */
     public static Identifier parseSelectorId(String raw) {
-        if (raw == null || raw.isBlank()) {
-            throw new IllegalArgumentException("[NEKO-4057] Event selector id must not be blank");
-        }
-        String trimmed = raw.trim();
-        return trimmed.contains(":")
-                ? Identifier.parse(trimmed)
-                : Identifier.fromNamespaceAndPath("minecraft", trimmed);
+        return MinecraftStableEventProjections.parseSelectorId(raw);
     }
 
     /** Resolves a block registry selector id or throws {@code [NEKO-4057]} if unknown. */
     public static Block resolveBlockSelector(String id) {
-        return BuiltInRegistries.BLOCK
-                .getOptional(parseSelectorId(id))
-                .orElseThrow(() -> new IllegalArgumentException("[NEKO-4057] Unknown block selector: " + id));
+        return MinecraftStableEventProjections.resolveBlockSelector(id);
     }
 
     /** Resolves an item registry selector id or throws {@code [NEKO-4057]} if unknown. */
     public static Item resolveItemSelector(String id) {
-        return BuiltInRegistries.ITEM
-                .getOptional(parseSelectorId(id))
-                .orElseThrow(() -> new IllegalArgumentException("[NEKO-4057] Unknown item selector: " + id));
+        return MinecraftStableEventProjections.resolveItemSelector(id);
     }
 
     /** Resolves an entity type registry selector id or throws {@code [NEKO-4057]} if unknown. */
     public static EntityType<?> resolveEntityTypeSelector(String id) {
-        return BuiltInRegistries.ENTITY_TYPE
-                .getOptional(parseSelectorId(id))
-                .orElseThrow(() -> new IllegalArgumentException("[NEKO-4057] Unknown entity type selector: " + id));
+        return MinecraftStableEventProjections.resolveEntityTypeSelector(id);
     }
 
     /** Resolves a block entity type registry selector id or throws {@code [NEKO-4057]} if unknown. */
     public static BlockEntityType<?> resolveBlockEntityTypeSelector(String id) {
-        return BuiltInRegistries.BLOCK_ENTITY_TYPE
-                .getOptional(parseSelectorId(id))
-                .orElseThrow(() -> new IllegalArgumentException("[NEKO-4057] Unknown block entity type selector: " + id));
+        return MinecraftStableEventProjections.resolveBlockEntityTypeSelector(id);
     }
 
     /** Extracts the namespaced dimension identifier of {@code access}, or {@code ""} when unavailable. */
     public static String dimensionOf(LevelAccessor access) {
-        return access instanceof Level lvl && lvl.dimension() != null
-                ? lvl.dimension().identifier().toString()
-                : "";
+        return MinecraftStableEventProjections.dimensionOf(access);
     }
 
     /** Projects a {@link LevelAccessor} into a {@link StableLevelEvent} snapshot. */
@@ -175,25 +160,7 @@ public final class FabricStableEventProjections {
 
     /** Projects a {@link Player} into a {@link StablePlayerEvent} snapshot. */
     public static StablePlayerEvent playerSnapshot(Player player) {
-        return playerSnapshot(player, null, null);
-    }
-
-    private static StablePlayerEvent playerSnapshot(Player player, Player originalPlayer, Entity target) {
-        var original = StableEntities.wrap(originalPlayer == player ? null : originalPlayer);
-        var interactionTarget = StableEntities.wrap(target);
-        if (player == null) {
-            return new StablePlayerEvent("", "", "", 0.0, 0.0, 0.0, null, original, interactionTarget);
-        }
-        return new StablePlayerEvent(
-                player.getScoreboardName(),
-                player.getStringUUID(),
-                dimensionOf(player.level()),
-                player.getX(),
-                player.getY(),
-                player.getZ(),
-                StableEntities.wrap(player),
-                original,
-                interactionTarget);
+        return MinecraftStableEventProjections.playerSnapshot(player, null, null);
     }
 
     /** Projects a player login/logout wrapper event into a {@link StablePlayerEvent}. */
@@ -208,12 +175,14 @@ public final class FabricStableEventProjections {
 
     /** Projects a player clone wrapper event into a {@link StablePlayerEvent}. */
     public static StablePlayerEvent playerClone(PlayerCloneEventJS e) {
-        return e == null ? playerSnapshot(null) : playerSnapshot(e.getPlayer(), e.getOriginal(), null);
+        return e == null ? playerSnapshot(null)
+                : MinecraftStableEventProjections.playerSnapshot(e.getPlayer(), e.getOriginal(), null);
     }
 
     /** Projects a player respawn wrapper event into a {@link StablePlayerEvent}. */
     public static StablePlayerEvent playerRespawn(PlayerRespawnEventJS e) {
-        return e == null ? playerSnapshot(null) : playerSnapshot(e.getPlayer(), e.getOldPlayer(), null);
+        return e == null ? playerSnapshot(null)
+                : MinecraftStableEventProjections.playerSnapshot(e.getPlayer(), e.getOldPlayer(), null);
     }
 
     /** Projects a player container open/close wrapper event into a {@link StablePlayerEvent}. */
@@ -224,7 +193,8 @@ public final class FabricStableEventProjections {
     /** Projects a player entity interaction wrapper event into a {@link StablePlayerEvent}. */
     public static StablePlayerEvent playerEntityInteract(
             com.tkisor.nekojs.wrapper.event.player.PlayerEntityInteractEventJS e) {
-        return e == null ? playerSnapshot(null) : playerSnapshot(e.getPlayer(), null, e.getTarget());
+        return e == null ? playerSnapshot(null)
+                : MinecraftStableEventProjections.playerSnapshot(e.getPlayer(), null, e.getTarget());
     }
 
     /** Projects a server chat wrapper event into a {@link StablePlayerChatEvent}. */
@@ -272,16 +242,7 @@ public final class FabricStableEventProjections {
 
     /** Projects a player and item stack pair into a {@link StablePlayerItemEvent}. */
     public static StablePlayerItemEvent playerItem(Player player, ItemStack stack) {
-        String itemId = stack == null || stack.isEmpty()
-                ? "minecraft:air"
-                : String.valueOf(BuiltInRegistries.ITEM.getKey(stack.getItem()));
-        int count = stack == null ? 0 : stack.getCount();
-        return new StablePlayerItemEvent(
-                player == null ? "" : player.getScoreboardName(),
-                player == null ? "" : player.getStringUUID(),
-                itemId,
-                count,
-                StableEntities.wrap(player));
+        return MinecraftStableEventProjections.playerItem(player, stack);
     }
 
     /** Projects a crafting or smelting wrapper event into a {@link StablePlayerItemEvent}. */
@@ -516,37 +477,19 @@ public final class FabricStableEventProjections {
     }
 
     private static StableEntityEvent damageEvent(Entity entity, float amount, DamageSource source) {
-        return entityEvent(entity, entity == null ? null : entity.level(), amount, source);
-    }
-
-    private static StableEntityEvent entityEvent(Entity entity, LevelAccessor level, float amount, DamageSource source) {
-        var sourceEntity = StableEntities.wrap(source == null ? null : source.getEntity());
-        var directSourceEntity = StableEntities.wrap(source == null ? null : source.getDirectEntity());
-        if (entity == null) {
-            return new StableEntityEvent("", "", "", 0.0, 0.0, 0.0, amount, null, sourceEntity, directSourceEntity);
-        }
-        Identifier key = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
-        return new StableEntityEvent(
-                key == null ? "" : key.toString(),
-                entity.getStringUUID(),
-                dimensionOf(level),
-                entity.getX(),
-                entity.getY(),
-                entity.getZ(),
-                amount,
-                StableEntities.wrap(entity),
-                sourceEntity,
-                directSourceEntity);
+        return MinecraftStableEventProjections.entityEvent(entity, entity == null ? null : entity.level(), amount, source);
     }
 
     /** Projects an entity join-level wrapper event into a {@link StableEntityEvent}. */
     public static StableEntityEvent entityJoin(EntityJoinLevelEventJS e) {
-        return e == null ? entityEvent(null, 0.0f) : entityEvent(e.getEntity(), e.getLevel(), 0.0f, null);
+        return e == null ? entityEvent(null, 0.0f)
+                : MinecraftStableEventProjections.entityEvent(e.getEntity(), e.getLevel(), 0.0f, null);
     }
 
     /** Projects an entity leave-level wrapper event into a {@link StableEntityEvent}. */
     public static StableEntityEvent entityLeave(EntityLeaveLevelEventJS e) {
-        return e == null ? entityEvent(null, 0.0f) : entityEvent(e.getEntity(), e.getLevel(), 0.0f, null);
+        return e == null ? entityEvent(null, 0.0f)
+                : MinecraftStableEventProjections.entityEvent(e.getEntity(), e.getLevel(), 0.0f, null);
     }
 
     /** Projects an entity tick wrapper event into a {@link StableEntityEvent}. */

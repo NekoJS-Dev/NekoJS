@@ -81,7 +81,7 @@ public interface JSTypeAdapterRegistry {
     Collection<JSTypeAdapter<?>> view();
 
     final class Impl implements JSTypeAdapterRegistry, Sealable {
-        private final List<JSTypeAdapter<?>> adapters = new ArrayList<>();
+        private List<JSTypeAdapter<?>> adapters = new ArrayList<>();
         private boolean frozen;
 
         @Override
@@ -93,7 +93,7 @@ public interface JSTypeAdapterRegistry {
         @Override
         public synchronized <T> void register(JsTypeAdapter<T> adapter) {
             checkNotFrozen();
-            adapters.add(Objects.requireNonNull(new NewAdapterBridge<>(adapter), "adapter"));
+            adapters.add(new NewAdapterBridge<>(adapter));
         }
 
         /// Freezes this registry, rejecting further registrations and eagerly validating all
@@ -102,12 +102,12 @@ public interface JSTypeAdapterRegistry {
             if (frozen) {
                 return;
             }
+            adapters = List.copyOf(adapters);
             frozen = true;
-            List<JSTypeAdapter<?>> snapshot = List.copyOf(adapters);
             Set<AliasJSTypeAdapter<?, ?>> validated = Collections.newSetFromMap(new IdentityHashMap<>());
-            for (JSTypeAdapter<?> adapter : snapshot) {
+            for (JSTypeAdapter<?> adapter : adapters) {
                 if (adapter instanceof AliasJSTypeAdapter<?, ?> alias) {
-                    alias.freezeResolve(this, snapshot, new LinkedHashSet<>(), validated);
+                    alias.freezeResolve(this, adapters, new LinkedHashSet<>(), validated);
                 }
             }
         }
@@ -119,7 +119,7 @@ public interface JSTypeAdapterRegistry {
 
         @Override
         public synchronized Collection<JSTypeAdapter<?>> view() {
-            return List.copyOf(adapters);
+            return frozen ? adapters : List.copyOf(adapters);
         }
 
         private void checkNotFrozen() {

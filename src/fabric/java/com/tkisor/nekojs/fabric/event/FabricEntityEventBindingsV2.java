@@ -21,6 +21,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.SpawnGroupData;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ServerLevelAccessor;
 
@@ -185,45 +186,33 @@ public final class FabricEntityEventBindingsV2 {
     ///
     /// @return `true` if a listener cancelled starting item use
     public static boolean postUseItemStarted(LivingEntity entity, ItemStack stack, int duration) {
-        if (!EntityEvents.USE_START.hasListeners() || stack.isEmpty()
-                || !ServerLevelEventThread.isCurrent(entity.level())) {
-            return false;
-        }
-        StableEntityEvent payload = FabricStableEventProjections.entityEvent(entity, duration);
-        return EntityEvents.USE_START.post(payload, stack.getItem());
+        return postUse(EntityEvents.USE_START, entity, stack, duration);
     }
 
     /// Checks early release before the server invokes the stack's release action.
     ///
     /// @return `true` if a listener cancelled releasing the item
     public static boolean postUseItemStopped(LivingEntity entity, ItemStack stack, int remainingTicks) {
-        if (!EntityEvents.USE_STOP.hasListeners() || stack.isEmpty()
-                || !ServerLevelEventThread.isCurrent(entity.level())) {
-            return false;
-        }
-        StableEntityEvent payload = FabricStableEventProjections.entityEvent(entity, remainingTicks);
-        return EntityEvents.USE_STOP.post(payload, stack.getItem());
+        return postUse(EntityEvents.USE_STOP, entity, stack, remainingTicks);
     }
 
     /// Reports completed server-side use with the stack and remaining ticks captured before completion.
     public static void postUseItemFinished(LivingEntity entity, ItemStack stack, int remainingTicks) {
-        if (!EntityEvents.USE_FINISHED.hasListeners() || stack.isEmpty()
-                || !ServerLevelEventThread.isCurrent(entity.level())) {
-            return;
-        }
-        StableEntityEvent payload = FabricStableEventProjections.entityEvent(entity, remainingTicks);
-        EntityEvents.USE_FINISHED.post(payload, stack.getItem());
+        postUse(EntityEvents.USE_FINISHED, entity, stack, remainingTicks);
     }
 
     /// Checks whether item use should continue at the start of a server update.
     ///
     /// @return `true` if a listener cancelled continued use
     public static boolean postUseItemTick(LivingEntity entity, ItemStack stack, int remainingTicks) {
-        if (!EntityEvents.USE_TICK.hasListeners() || stack.isEmpty()
-                || !ServerLevelEventThread.isCurrent(entity.level())) {
+        return postUse(EntityEvents.USE_TICK, entity, stack, remainingTicks);
+    }
+
+    private static boolean postUse(EventBusJS<StableEntityEvent, Item> bus, LivingEntity entity,
+                                   ItemStack stack, int ticks) {
+        if (!bus.hasListeners() || stack.isEmpty() || !ServerLevelEventThread.isCurrent(entity.level())) {
             return false;
         }
-        StableEntityEvent payload = FabricStableEventProjections.entityEvent(entity, remainingTicks);
-        return EntityEvents.USE_TICK.post(payload, stack.getItem());
+        return bus.post(FabricStableEventProjections.entityEvent(entity, ticks), stack.getItem());
     }
 }

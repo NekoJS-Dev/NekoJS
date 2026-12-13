@@ -1,5 +1,6 @@
 package com.tkisor.nekujs.legacyrecipe;
 
+import static com.tkisor.nekojs.api.AdapterInputShape.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.google.gson.JsonElement;
@@ -19,6 +20,7 @@ import dev.latvian.mods.kubejs.recipe.component.NumberComponent;
 import dev.latvian.mods.kubejs.recipe.component.RecipeComponent;
 import dev.latvian.mods.kubejs.recipe.component.RecipeComponentType;
 import dev.latvian.mods.kubejs.recipe.component.SimpleRecipeComponent;
+import dev.latvian.mods.kubejs.recipe.schema.RecipeOptional;
 import dev.latvian.mods.kubejs.recipe.schema.RecipeSchema;
 import dev.latvian.mods.kubejs.recipe.schema.RecipeSchemaStorage;
 import dev.latvian.mods.kubejs.util.IntBounds;
@@ -34,6 +36,7 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.item.ItemStack;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import net.neoforged.fml.loading.LoadingModList;
@@ -94,6 +97,47 @@ class OriginalRecipeInputTypeTest {
             assertThrows(IllegalArgumentException.class, () -> self.encoder().encode(context.eval("js", "[2,'bad']"), new Host()));
             assertThrows(IllegalArgumentException.class, () -> self.encoder().encode(context.eval("js", "[1,2,3]"), new Host()));
         }
+    }
+
+    @Test void nestedListsKeepTheChildShapeAndItsOwnSingleValuePolicy() {
+        var codec = field(NumberComponent.intRange(1, 4).asListOrSelf().asList());
+        assertEquals(arrayOf(union(number(), arrayOf(number()))), codec.inputShape());
+        var numberType = ApiTypeRef.primitive("number");
+        assertEquals(nominal(List.class, ApiTypeRef.union(List.of(nominal(List.class, numberType), numberType))), codec.inputType());
+        try (Context context = Context.newBuilder("js").allowHostAccess(HostAccess.ALL).build()) {
+            assertEquals(JsonParser.parseString("[1,[2,3],4]"),
+                    codec.encoder().encode(context.eval("js", "[1,[2,3],[4]]"), new Host()));
+            assertThrows(IllegalArgumentException.class, () -> codec.encoder().encode(context.eval("js", "2"), new Host()));
+            assertThrows(IllegalArgumentException.class, () -> codec.encoder().encode(context.eval("js", "[1,[2,5]]"), new Host()));
+        }
+
+        var itemUnion = box(TypeInfo.of(Box.class).or(TypeInfo.of(ItemStack.class)));
+        assertEquals(arrayOf(union(host(Box.class), host(ItemStack.class),
+                union(string(), object(Slot.req("id", string()), Slot.opt("count", number()))))),
+                field(itemUnion.asList()).inputShape());
+    }
+
+    @Test void programmaticDefaultsUseTheCurrentSchemaAndForcedOverridesStayUnsupported() {
+        var storage = new RecipeSchemaStorage(registries);
+        var id = ResourceLocation.parse("test:defaults");
+        var key = NumberComponent.INT.otherKey("value").optional(type -> type.id.equals(id) ? 7 : 0).alwaysWrite();
+        storage.registerSchema(id, new RecipeSchema(key));
+        var field = ProgrammaticRecipeSchemas.compile(storage).get(id.toString()).fields().get("value");
+        assertTrue(field.optional());
+        assertTrue(field.writeDefault());
+        assertEquals(new JsonPrimitive(7), field.defaultValue());
+
+        var forced = new RecipeSchema(Map.of(key, RecipeOptional.unit(1)), List.of(key));
+        storage.registerSchema(ResourceLocation.parse("test:forced"), forced);
+        var error = assertThrows(UnsupportedOperationException.class, () -> ProgrammaticRecipeSchemas.compile(storage));
+        assertTrue(error.getMessage().contains("NEKO-5347"));
+    }
+
+    @Test void numericPriorityUsesTheUnwrappedValueRatherThanItsParseability() {
+        assertTrue(NumberComponent.INT.hasPriority(null, new JsonPrimitive(2)));
+        assertFalse(NumberComponent.INT.hasPriority(null, new JsonPrimitive("2")));
+        assertEquals(2, NumberComponent.INT.wrap(null, new JsonPrimitive("2")));
+        assertEquals(2, NumberComponent.intRange(0, 2).wrap(null, new JsonPrimitive(3.75)));
     }
 
     @Test void genericNominalMetadataKeepsTheOriginalTypedHostCodec() {

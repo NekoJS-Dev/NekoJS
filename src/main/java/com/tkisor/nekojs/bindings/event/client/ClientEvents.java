@@ -261,29 +261,11 @@ public interface ClientEvents {
             });
     //?}
 
-    DispatchKey<DataGeneratorJS, String> ASSET_STAGE_KEY = new DispatchKey<>() {
-        @Override
-        public Class<String> keyType() {
-            return String.class;
-        }
+    DispatchKey<DataGeneratorJS, String> ASSET_STAGE_KEY =
+            DispatchKey.of(String.class, DataGeneratorJS::getStage);
 
-        @Override
-        public String eventToKey(DataGeneratorJS event) {
-            return event.getStage();
-        }
-    };
-
-    DispatchKey<LangGeneratorJS, String> LANG_KEY = new DispatchKey<>() {
-        @Override
-        public Class<String> keyType() {
-            return String.class;
-        }
-
-        @Override
-        public String eventToKey(LangGeneratorJS event) {
-            return event.getLang();
-        }
-    };
+    DispatchKey<LangGeneratorJS, String> LANG_KEY =
+            DispatchKey.of(String.class, LangGeneratorJS::getLang);
 
     /** Asset generation event: scripts write resource pack JSON (models, blockstates, and so on). */
     @Doc("Asset generation event for writing virtual resource pack JSON (models, blockstates, etc.). Dispatches by stage.")

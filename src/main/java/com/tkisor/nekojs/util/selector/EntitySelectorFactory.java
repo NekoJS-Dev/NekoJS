@@ -27,10 +27,10 @@ final class EntitySelectorFactory {
 
     private static final Class<?> DOUBLES = resolveDoubles();
     private static final Constructor<?> SELECTOR_CTOR = resolveCtor();
-    private static final Method BETWEEN = factory("between", double.class, double.class);
-    private static final Method AT_MOST = factory("atMost", double.class);
-    private static final Method AT_LEAST = factory("atLeast", double.class);
-    private static final Method BOUNDS = accessor("bounds");
+    private static final Method BETWEEN = doublesMethod("between", double.class, double.class);
+    private static final Method AT_MOST = doublesMethod("atMost", double.class);
+    private static final Method AT_LEAST = doublesMethod("atLeast", double.class);
+    private static final Method BOUNDS = doublesMethod("bounds");
     private static final Method BOUNDS_MAX = boundsMax();
 
     private EntitySelectorFactory() {
@@ -118,24 +118,12 @@ final class EntitySelectorFactory {
         return null;
     }
 
-    private static Method factory(String name, Class<?>... params) {
+    private static Method doublesMethod(String name, Class<?>... params) {
         if (DOUBLES == null) {
             return null;
         }
         try {
             return DOUBLES.getMethod(name, params);
-        } catch (NoSuchMethodException e) {
-            NekoJS.LOGGER.warn("MinMaxBounds$Doubles.{} not found", name, e);
-            return null;
-        }
-    }
-
-    private static Method accessor(String name) {
-        if (DOUBLES == null) {
-            return null;
-        }
-        try {
-            return DOUBLES.getMethod(name);
         } catch (NoSuchMethodException e) {
             NekoJS.LOGGER.warn("MinMaxBounds$Doubles.{} not found", name, e);
             return null;

@@ -367,40 +367,21 @@ public class SpecCoverageProcessor extends AbstractProcessor {
         if (!visited.add(iface.getQualifiedName().toString())) {
             return false;
         }
-        if (isSpec(iface)) {
-            return checkNonSpecParents(rootImpl, iface, specMethod, visited);
-        }
-        String name = specMethod.getSimpleName().toString();
-        for (Element member : iface.getEnclosedElements()) {
-            if (!(member instanceof ExecutableElement m)) continue;
-            if (m.getKind() != ElementKind.METHOD) continue;
-            Set<Modifier> modifiers = m.getModifiers();
-            if (modifiers.contains(Modifier.STATIC) || modifiers.contains(Modifier.PRIVATE)) continue;
-            if (m.getSimpleName().toString().equals(name)
-                && sameSignature(rootImpl, m, specMethod)) {
-                return true;
+        if (!isSpec(iface)) {
+            for (Element member : iface.getEnclosedElements()) {
+                if (!(member instanceof ExecutableElement method) || method.getKind() != ElementKind.METHOD) continue;
+                Set<Modifier> modifiers = method.getModifiers();
+                if (modifiers.contains(Modifier.STATIC) || modifiers.contains(Modifier.PRIVATE)) continue;
+                if (method.getSimpleName().contentEquals(specMethod.getSimpleName())
+                        && sameSignature(rootImpl, method, specMethod)) {
+                    return true;
+                }
             }
         }
         for (TypeMirror parentType : iface.getInterfaces()) {
-            Element parentElem = types.asElement(parentType);
-            if (parentElem instanceof TypeElement parentIface) {
-                if (isCovered(rootImpl, parentIface, specMethod, visited)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /// A sentinel default on the Spec interface does not count as coverage; checks its non-Spec
-    /// parent interfaces recursively.
-    private boolean checkNonSpecParents(TypeElement rootImpl, TypeElement specIface, ExecutableElement specMethod, Set<String> visited) {
-        for (TypeMirror parentType : specIface.getInterfaces()) {
-            Element parentElem = types.asElement(parentType);
-            if (parentElem instanceof TypeElement parentIface) {
-                if (isCovered(rootImpl, parentIface, specMethod, visited)) {
-                    return true;
-                }
+            if (types.asElement(parentType) instanceof TypeElement parentIface
+                    && isCovered(rootImpl, parentIface, specMethod, visited)) {
+                return true;
             }
         }
         return false;

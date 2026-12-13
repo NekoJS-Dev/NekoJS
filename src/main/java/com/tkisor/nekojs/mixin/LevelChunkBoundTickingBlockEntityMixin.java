@@ -29,6 +29,7 @@ public abstract class LevelChunkBoundTickingBlockEntityMixin {
 
     @Inject(method = "tick", at = @At("HEAD"))
     private void nekojs$fireBlockEntityTick(CallbackInfo ci) {
+        // Native subscribers can listen on NeoForge even when the NekoJS bus is empty.
         if (!BlockEvents.BLOCK_ENTITY_TICK.canDispatch()) {
             return;
         }
@@ -45,7 +46,7 @@ public abstract class LevelChunkBoundTickingBlockEntityMixin {
                                          BlockEntity entity, Operation<Void> original) {
         if (level instanceof ServerLevel serverLevel) {
             var bus = BlockEvents.BLOCK_ENTITY_TICK;
-            if (serverLevel.getServer().isSameThread() && bus.canDispatch()) {
+            if (serverLevel.getServer().isSameThread() && bus.hasListeners()) {
                 bus.post(new BlockEntityTickEvent.Actual(entity, serverLevel, pos), entity.getType());
             }
         }

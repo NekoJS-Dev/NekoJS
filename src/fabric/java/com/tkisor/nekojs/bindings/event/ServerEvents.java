@@ -26,31 +26,13 @@ public interface ServerEvents {
     EventGroup GROUP = EventGroup.of("ServerEvents");
 
     /// Dispatches tag events by registry id (for example `minecraft:item`).
-    DispatchKey<TagEventJS, Identifier> TAG_REGISTRY_KEY = new DispatchKey<>() {
-        @Override
-        public Class<Identifier> keyType() {
-            return Identifier.class;
-        }
-
-        @Override
-        public Identifier eventToKey(TagEventJS event) {
-            return event.getRegistry();
-        }
-    };
+    DispatchKey<TagEventJS, Identifier> TAG_REGISTRY_KEY =
+            DispatchKey.of(Identifier.class, TagEventJS::getRegistry);
 
     /// Data generation stage key: scripts dispatch on it with
     /// `ServerEvents.generateData('after_mods', ...)`.
-    DispatchKey<DataGeneratorJS, String> STAGE_KEY = new DispatchKey<>() {
-        @Override
-        public Class<String> keyType() {
-            return String.class;
-        }
-
-        @Override
-        public String eventToKey(DataGeneratorJS event) {
-            return event.getStage();
-        }
-    };
+    DispatchKey<DataGeneratorJS, String> STAGE_KEY =
+            DispatchKey.of(String.class, DataGeneratorJS::getStage);
 
     EventBusJS<RecipeEventJS, Void> RECIPES = GROUP.server("recipes", RecipeEventJS.class, api -> {
         api.versioned();

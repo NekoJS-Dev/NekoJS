@@ -25,6 +25,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -38,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -273,6 +275,51 @@ class ScriptDiagnosticRecordTest {
         assertEquals(ScriptType.SERVER, record.scriptType());
         assertEquals("server_scripts/entry.js", record.sourcePath());
         assertTrue(record.recordedDuringCandidate(), "reload failures are observed on the candidate side");
+    }
+
+    @Test
+    void cyclicCausesKeepTheLastNonBlankMessageAndDeduplicate() {
+        IOException outer = new IOException("wrapper");
+        IllegalStateException detail = new IllegalStateException("detail", new IOException("  ", outer));
+        outer.initCause(detail);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            tracker.recordCallbackError(ScriptType.SERVER, "preflight-validator", outer);
+            tracker.recordCallbackError(ScriptType.SERVER, "preflight-validator", outer);
+        });
+        ScriptError error = onlyError();
+        assertEquals(2, error.getOccurrenceCount());
+        assertEquals(DiagnosticPhase.PREPARE, error.diagnostic().phase());
+        assertEquals("detail", error.diagnostic().message());
+        assertEquals("IllegalStateException: detail", error.diagnostic().cause());
+    }
+
+    @Test
+    void distinctEqualWrappersDoNotHideTheUnderlyingError() {
+        class Wrapper extends IOException {
+            Wrapper(Throwable cause) { super("wrapper", cause); }
+            @Override public boolean equals(Object other) { return other instanceof Wrapper; }
+            @Override public int hashCode() { return 1; }
+        }
+        try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
+            PolyglotException syntax = syntaxPolyglot(context);
+            Throwable wrapped = new Wrapper(new Wrapper(syntax));
+            assertSame(syntax, ScriptDiagnostics.findPolyglot(wrapped));
+            tracker.recordCallbackError(context, ScriptType.SERVER, "event", wrapped);
+            ScriptError error = onlyError();
+            assertEquals(DiagnosticPhase.PREPARE, error.diagnostic().phase());
+            assertEquals(syntax.getMessage(), error.getErrorMessage());
+        }
+    }
+
+    @Test
+    void causeSummaryStillBoundsLongMessagesAndIgnoresBlankInnerCauses() {
+        IOException wrapper = new IOException("x".repeat(300), new IllegalArgumentException(" "));
+        String summary = ScriptDiagnostics.boundedCause(wrapper);
+        assertEquals(240, summary.length());
+        assertTrue(summary.startsWith("IOException: x"));
+        assertTrue(summary.endsWith("..."));
+        assertEquals("unknown", ScriptDiagnostics.boundedCause(null));
     }
 
     // ---- shared projections ----

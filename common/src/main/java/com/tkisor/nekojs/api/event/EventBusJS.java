@@ -1,25 +1,20 @@
 package com.tkisor.nekojs.api.event;
 
-import com.tkisor.nekojs.probe.backend.typescript.TypeScriptProbeBackend;
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.catalog.EventCallSignature;
-import com.tkisor.nekojs.script.ScriptContextRegistry;
-import com.tkisor.nekojs.script.ScriptManager;
-import com.tkisor.nekojs.api.event.CancellableEventBus;
-import com.tkisor.nekojs.api.event.EventBus;
-import com.tkisor.nekojs.api.event.EventListenerToken;
-import com.tkisor.nekojs.api.event.DispatchCancellableEventBus;
-import com.tkisor.nekojs.api.event.DispatchEventBus;
-import com.tkisor.nekojs.api.event.DispatchKey;
 import com.tkisor.nekojs.eventbus.CancellableEventBusImpl;
-import com.tkisor.nekojs.eventbus.CommonPriority;
+import com.tkisor.nekojs.eventbus.EventBusBase;
+import com.tkisor.nekojs.eventbus.EventBusImpl;
 import com.tkisor.nekojs.eventbus.dispatch.DispatchCancellableEventBusImpl;
 import com.tkisor.nekojs.eventbus.dispatch.DispatchEventBusImpl;
-import com.tkisor.nekojs.eventbus.EventBusImpl;
+import com.tkisor.nekojs.script.ScriptContextRegistry;
+import com.tkisor.nekojs.script.ScriptManager;
 import graal.graalvm.polyglot.Context;
+import graal.graalvm.polyglot.PolyglotException;
 import graal.graalvm.polyglot.Value;
 import graal.graalvm.polyglot.proxy.ProxyExecutable;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -31,10 +26,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
-import com.tkisor.nekojs.eventbus.EventBusBase;
-import graal.graalvm.polyglot.PolyglotException;
-import org.jetbrains.annotations.ApiStatus;
 
 /// Scripts register listeners by calling the bus, for example `ServerEvents.tickPre(listener)`.
 /// Dispatch buses route by key. On cancellable buses a listener can return `true` to cancel.
@@ -301,13 +294,23 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
     /// Removes all listeners for the given script ID and type. Ignores null or blank IDs.
     public void clearTokens(ScriptType type, String scriptId) {
         if (scriptId == null || scriptId.isBlank()) return;
+        clearMatchingTokens(type, scriptId::equals);
+    }
+
+    /// Removes all listeners of this type whose source script ID starts with the given
+    /// pack prefix. Ignores null or blank prefixes.
+    public void clearTokensByPrefix(ScriptType type, String scriptIdPrefix) {
+        if (scriptIdPrefix == null || scriptIdPrefix.isBlank()) return;
+        clearMatchingTokens(type, id -> id != null && id.startsWith(scriptIdPrefix));
+    }
+
+    private void clearMatchingTokens(ScriptType type, Predicate<String> matchesId) {
         // Remove empty buckets atomically with respect to token insertion for the same type.
         List<ScriptEventListenerToken<EVENT>> removed = new ArrayList<>();
-        tokensByType.compute(type, (ignored, tokens) -> {
-            if (tokens == null) return null;
+        tokensByType.computeIfPresent(type, (ignored, tokens) -> {
             List<ScriptEventListenerToken<EVENT>> kept = null;
             for (ScriptEventListenerToken<EVENT> token : tokens) {
-                if (scriptId.equals(token.scriptId())) {
+                if (matchesId.test(token.scriptId())) {
                     removed.add(token);
                 } else {
                     if (kept == null) kept = new ArrayList<>();
@@ -318,30 +321,6 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
             return kept == null ? null : new CopyOnWriteArrayList<>(kept);
         });
         // Unregister outside the map lock because callbacks can reenter the bus.
-        for (ScriptEventListenerToken<EVENT> token : removed) {
-            bus.unregister(token.token());
-        }
-    }
-
-    /// Removes all listeners of this type whose source script ID starts with the given
-    /// pack prefix. Ignores null or blank prefixes.
-    public void clearTokensByPrefix(ScriptType type, String scriptIdPrefix) {
-        if (scriptIdPrefix == null || scriptIdPrefix.isBlank()) return;
-        List<ScriptEventListenerToken<EVENT>> removed = new ArrayList<>();
-        tokensByType.compute(type, (ignored, tokens) -> {
-            if (tokens == null) return null;
-            List<ScriptEventListenerToken<EVENT>> kept = null;
-            for (ScriptEventListenerToken<EVENT> token : tokens) {
-                if (token.scriptId() != null && token.scriptId().startsWith(scriptIdPrefix)) {
-                    removed.add(token);
-                } else {
-                    if (kept == null) kept = new ArrayList<>();
-                    kept.add(token);
-                }
-            }
-            if (removed.isEmpty()) return tokens;
-            return kept == null ? null : new CopyOnWriteArrayList<>(kept);
-        });
         for (ScriptEventListenerToken<EVENT> token : removed) {
             bus.unregister(token.token());
         }
@@ -457,11 +436,12 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
     private Object executeFiltered(Value[] args, @Nullable Predicate<Object> filter, boolean stableModule) {
         var subscription = EventSubscriptionArguments.parse(args, canDispatch());
         Value listener = subscription.listener();
-        ScriptType type = ScriptContextRegistry.scriptTypeOf(listener.getContext());
-        String scriptId = ScriptContextRegistry.currentScriptIdOf(listener.getContext());
+        Context context = listener.getContext();
+        ScriptType type = ScriptContextRegistry.scriptTypeOf(context);
+        String scriptId = ScriptContextRegistry.currentScriptIdOf(context);
         PendingListener pending = new PendingListener(this, subscription.priority(), listener, subscription.key(), type, scriptId,
                 filter, stableModule);
-        if (ScriptManager.collectPendingListener(listener.getContext(), pending)) {
+        if (ScriptManager.collectPendingListener(context, pending)) {
             return true;
         }
         pending.activate();
@@ -593,8 +573,9 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
     public PendingCommit preparePendingListeners(ScriptType type, List<PendingListener> pending,
             Predicate<Context> replaced) {
         if (type == null) return null;
-        List<ScriptEventListenerToken<EVENT>> old = tokensByType.get(type) == null
-                ? List.of() : tokensByType.get(type).stream().filter(token -> replaced.test(token.context())).toList();
+        var tokens = tokensByType.get(type);
+        List<ScriptEventListenerToken<EVENT>> old = tokens == null
+                ? List.of() : tokens.stream().filter(token -> replaced.test(token.context())).toList();
         List<PendingListener> owned = pending == null ? List.of() : pending.stream()
                 .filter(candidate -> candidate != null && candidate.owner() == this
                         && candidate.type() == type)
@@ -688,35 +669,21 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         pending.prepared = true;
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
+    @SuppressWarnings("unchecked")
     private void activatePending(PendingListener pending) {
-        EventBusJS<EVENT, KEY> self = (EventBusJS<EVENT, KEY>) this;
-        byte priority = pending.priority;
-        Value listener = pending.listener;
         boolean cancellable = canCancel();
         boolean dispatch = canDispatch();
         EventListenerToken<EVENT> token = null;
         try {
+            KEY key = null;
             if (dispatch) {
-                var dispatchBus = (DispatchEventBus<EVENT, KEY>) this.bus;
+                var dispatchBus = (DispatchEventBus<EVENT, KEY>) bus;
                 // Only unprepared registrations convert the key here.
-                KEY dispatchKey = pending.prepared
+                key = pending.prepared
                         ? (KEY) pending.resolvedKey
                         : (pending.key == null ? null : pending.key.as(dispatchBus.dispatchKey().keyType()));
-                if (cancellable) {
-                    token = dispatchKey != null
-                            ? self.registerDispatchCancellable(priority, listener, dispatchKey, pending)
-                            : self.registerCancellable(priority, listener, pending);
-                } else {
-                    token = dispatchKey != null
-                            ? self.registerDispatch(priority, listener, dispatchKey, pending)
-                            : self.register(priority, listener, pending);
-                }
-            } else if (cancellable) {
-                token = self.registerCancellable(priority, listener, pending);
-            } else {
-                token = self.register(priority, listener, pending);
             }
+            token = register(pending, key, cancellable);
             EventListenerToken<EVENT> activated = token;
             // Publish the token atomically with respect to bucket cleanup.
             this.tokensByType.compute(pending.type, (ignored, tokens) -> {
@@ -730,7 +697,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         } catch (Throwable failure) {
             if (token != null) {
                 try {
-                    self.bus.unregister(token);
+                    bus.unregister(token);
                 } catch (Throwable cleanup) {
                     failure.addSuppressed(cleanup);
                 }
@@ -777,139 +744,55 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         throw new RuntimeException(failure);
     }
 
-    private EventListenerToken<EVENT> register(byte priority, Value listener, PendingListener pending) {
-        Context context = listener.getContext();
+    @SuppressWarnings("unchecked")
+    private EventListenerToken<EVENT> register(PendingListener pending, @Nullable KEY key, boolean cancellable) {
+        Context context = pending.listener.getContext();
         ScriptType type = ScriptContextRegistry.scriptTypeOf(context);
         String scriptId = ScriptContextRegistry.currentScriptIdOf(context);
-        return this.bus.listen(priority, event -> {
-            if (skipDeadContext(context)) {
-                return;
-            }
+        if (cancellable) {
+            Predicate<EVENT> callback = event -> invokeListener(event, pending, context, type, scriptId, key, true);
+            return key == null
+                    ? ((CancellableEventBus<EVENT>) bus).listen(pending.priority, callback)
+                    : ((DispatchCancellableEventBus<EVENT, KEY>) bus).listen(key, pending.priority, callback);
+        }
+        Consumer<EVENT> callback = event -> invokeListener(event, pending, context, type, scriptId, key, false);
+        return key == null
+                ? bus.listen(pending.priority, callback)
+                : ((DispatchEventBus<EVENT, KEY>) bus).listen(key, pending.priority, callback);
+    }
+
+    private boolean invokeListener(EVENT event, PendingListener pending, Context context, ScriptType type,
+                                   String scriptId, @Nullable KEY key, boolean cancellable) {
+        if (skipDeadContext(context)) return false;
+        try {
+            if (!pending.accepts(event)) return false;
+            String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
+            ScriptManager.noteCallbackEnter();
             try {
-                if (!pending.accepts(event)) return;
-                String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
-                ScriptManager.noteCallbackEnter();
-                try {
+                Value listener = pending.listener;
+                if (key != null && !listener.canExecute()) return false;
+                if (!cancellable) {
                     listener.executeVoid(event);
-                } finally {
-                    try { ScriptContextRegistry.restoreCurrentScriptId(context, previousScriptId); }
-                    finally { ScriptManager.noteCallbackExit(); }
+                    return false;
                 }
-            } catch (Throwable e) {
-                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                if (e instanceof Error) throw (Error) e;
-                // A callback can terminate its Context after the entry script has returned.
-                ScriptManager.reportContextKilled(context, e);
-                propagateCollectionFailure(e);
-                recordListenerError(context, type, scriptId, "normal", null, event, e);
+                Value result = listener.execute(event);
+                return result.isBoolean() && result.asBoolean();
+            } finally {
+                try { ScriptContextRegistry.restoreCurrentScriptId(context, previousScriptId); }
+                finally { ScriptManager.noteCallbackExit(); }
             }
-        });
-    }
-
-    private EventListenerToken<EVENT> registerCancellable(byte priority, Value listener, PendingListener pending) {
-        Context context = listener.getContext();
-        ScriptType type = ScriptContextRegistry.scriptTypeOf(context);
-        String scriptId = ScriptContextRegistry.currentScriptIdOf(context);
-        var bus = (CancellableEventBus<EVENT>) this.bus;
-
-        return bus.listen(priority, event -> {
-            if (skipDeadContext(context)) {
-                return false;
-            }
-            try {
-                if (!pending.accepts(event)) return false;
-                String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
-                ScriptManager.noteCallbackEnter();
-                try {
-                    Value result = listener.execute(event);
-                    return result.isBoolean() && result.asBoolean();
-                } finally {
-                    try { ScriptContextRegistry.restoreCurrentScriptId(context, previousScriptId); }
-                    finally { ScriptManager.noteCallbackExit(); }
-                }
-            } catch (Throwable e) {
-                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                if (e instanceof Error) throw (Error) e;
-                ScriptManager.reportContextKilled(context, e);
-                propagateCollectionFailure(e);
-                recordListenerError(context, type, scriptId, "cancellable", null, event, e);
-            }
-            return false; // Default: do not cancel event on error
-        });
-    }
-
-    private <K> EventListenerToken<EVENT> registerDispatch(byte priority, Value listener, K key, PendingListener pending) {
-        Context context = listener.getContext();
-        ScriptType type = ScriptContextRegistry.scriptTypeOf(context);
-        String scriptId = ScriptContextRegistry.currentScriptIdOf(context);
-        var bus = (DispatchEventBus<EVENT, K>) this.bus;
-
-        return bus.listen(
-                key,
-                priority,
-                event -> {
-                    if (skipDeadContext(context)) {
-                        return;
-                    }
-                    try {
-                        if (!pending.accepts(event)) return;
-                        String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
-                        ScriptManager.noteCallbackEnter();
-                        try {
-                            if (listener.canExecute()) {
-                                listener.executeVoid(event);
-                            }
-                        } finally {
-                            try { ScriptContextRegistry.restoreCurrentScriptId(context, previousScriptId); }
-                            finally { ScriptManager.noteCallbackExit(); }
-                        }
-                    } catch (Throwable e) {
-                        if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                        if (e instanceof Error) throw (Error) e;
-                        ScriptManager.reportContextKilled(context, e);
-                        propagateCollectionFailure(e);
-                        recordListenerError(context, type, scriptId, "dispatch", key, event, e);
-                    }
-                }
-        );
-    }
-
-    private <K> EventListenerToken<EVENT> registerDispatchCancellable(byte priority, Value listener, K key, PendingListener pending) {
-        Context context = listener.getContext();
-        ScriptType type = ScriptContextRegistry.scriptTypeOf(context);
-        String scriptId = ScriptContextRegistry.currentScriptIdOf(context);
-        var bus = (DispatchCancellableEventBus<EVENT, K>) this.bus;
-
-        return bus.listen(
-                key,
-                priority,
-                event -> {
-                    if (skipDeadContext(context)) {
-                        return false;
-                    }
-                    try {
-                        if (!pending.accepts(event)) return false;
-                        String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
-                        ScriptManager.noteCallbackEnter();
-                        try {
-                            if (listener.canExecute()) {
-                                Value result = listener.execute(event);
-                                return result.isBoolean() && result.asBoolean();
-                            }
-                        } finally {
-                            try { ScriptContextRegistry.restoreCurrentScriptId(context, previousScriptId); }
-                            finally { ScriptManager.noteCallbackExit(); }
-                        }
-                    } catch (Throwable e) {
-                        if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                        if (e instanceof Error) throw (Error) e;
-                        ScriptManager.reportContextKilled(context, e);
-                        propagateCollectionFailure(e);
-                        recordListenerError(context, type, scriptId, "dispatchCancellable", key, event, e);
-                    }
-                    return false; // Default: do not cancel event on error
-                }
-        );
+        } catch (Throwable failure) {
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            if (failure instanceof Error error) throw error;
+            // A callback can terminate its Context after the entry script has returned.
+            ScriptManager.reportContextKilled(context, failure);
+            propagateCollectionFailure(failure);
+            String mode = key == null
+                    ? (cancellable ? "cancellable" : "normal")
+                    : (cancellable ? "dispatchCancellable" : "dispatch");
+            recordListenerError(context, type, scriptId, mode, key, event, failure);
+            return false;
+        }
     }
 
     private void recordListenerError(Context context, ScriptType type, String scriptId, String mode,

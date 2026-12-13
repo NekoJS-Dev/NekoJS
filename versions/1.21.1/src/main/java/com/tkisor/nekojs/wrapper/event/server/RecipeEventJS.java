@@ -62,7 +62,7 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     private final Map<ResourceLocation, RecipeCreationContext> contexts = new HashMap<>();
     private final HolderLookup.Provider registries;
     private final RecipeTypeDefinitionRegistry baseRecipeTypeDefinitions;
-    private final Map<String, RecipeTypeDefinition> scriptRecipeDefinitions = new LinkedHashMap<>();
+    private final RecipeTypeDefinitionRegistry.Builder scriptSchemaBuilder = RecipeTypeDefinitionRegistry.builder();
     private RecipeTypeDefinitionRegistry scriptRecipeTypeDefinitions = RecipeTypeDefinitionRegistry.EMPTY;
     private RecipeTypeDefinitionRegistry recipeTypeDefinitions;
     private int recipeCounter = 0;
@@ -162,13 +162,9 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     @Param(name = "definition", value = "JSON schema definition object declaring fields, optional constructors, id_prefix/idPrefix, and unique keys")
     public void registerSchema(String namespace, String name, RecipeJsonValue definition) {
         RecipeTypeDefinitionJsonLoader.validateTypeSegments(namespace, name);
-        String key = namespace + ":" + name;
-        JsonObject json = requireSchemaObject(definition, key);
+        JsonObject json = requireSchemaObject(definition, namespace + ":" + name);
         RecipeTypeDefinition parsed = RecipeTypeDefinitionJsonLoader.parse(namespace, name, json);
-        this.scriptRecipeDefinitions.put(key, parsed);
-        RecipeTypeDefinitionRegistry.Builder builder = RecipeTypeDefinitionRegistry.builder();
-        this.scriptRecipeDefinitions.values().forEach(builder::add);
-        this.scriptRecipeTypeDefinitions = builder.build();
+        this.scriptRecipeTypeDefinitions = this.scriptSchemaBuilder.add(parsed).build();
         this.recipeTypeDefinitions = this.baseRecipeTypeDefinitions.merge(this.scriptRecipeTypeDefinitions);
         RecipeTypeDefinitionStorage.updateScriptDraft(this.scriptRecipeTypeDefinitions);
     }

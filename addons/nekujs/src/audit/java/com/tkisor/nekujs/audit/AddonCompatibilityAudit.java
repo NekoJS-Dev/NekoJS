@@ -86,7 +86,7 @@ public final class AddonCompatibilityAudit {
                 "Nested JARs are listed, not recursively inspected.",
                 "Reflective class names, script execution, mixin application and transitive dependency resolution are not verified.",
                 "Types absent from fixtures may be supplied by the game, a loader or other runtime dependencies.",
-                "NekuJS does not currently provide the legacy KubeJS/Rhino ABI or the kubejs mod identity."
+                "NekuJS declares the kubejs and rhino mod IDs and provides a subset of their APIs. This scan does not verify ABI compatibility."
         ), List.copyOf(jars));
     }
 

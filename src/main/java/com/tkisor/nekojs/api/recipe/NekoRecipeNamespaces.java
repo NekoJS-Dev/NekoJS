@@ -67,7 +67,9 @@ public final class NekoRecipeNamespaces {
     }
 
     public static boolean hasRecipeType(String namespace, String recipeType, RecipeTypeDefinitionRegistry definitions) {
-        return getRecipeTypes(namespace, definitions).contains(recipeType);
+        Class<?> handlerClass = getHandlerClass(namespace);
+        if (handlerClass != null && getRecipeTypes(handlerClass).contains(recipeType)) return true;
+        return definitions != null && definitions.hasType(namespace, recipeType);
     }
 
     public static Map<String, Class<?>> getHandlerClasses() {

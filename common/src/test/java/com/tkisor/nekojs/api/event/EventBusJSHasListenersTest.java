@@ -9,8 +9,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -46,6 +48,41 @@ class EventBusJSHasListenersTest {
         assertTrue(bus.hasListeners());
         assertTrue(bus.bus().unregister(token), "unregister 应成功");
         assertFalse(bus.hasListeners());
+    }
+
+    @Test
+    void selectiveCommitKeepsUnrelatedOwnersAndNewTokensAfterCleanup() {
+        EventBusJS<String, String> bus = EventBusJS.of(String.class, false, DispatchKey.string());
+        try (Context old = Context.create("js"); Context next = Context.create("js")) {
+            ScriptContextRegistry.bind(old, ScriptType.SERVER);
+            ScriptContextRegistry.bind(next, ScriptType.SERVER);
+            try {
+                Value oldCallback = old.eval("js", "event => {}");
+                Value nextCallback = next.eval("js", "event => {}");
+                new EventBusJS.PendingListener(bus, (byte) 0, oldCallback, old.asValue("old"),
+                        ScriptType.SERVER, "pack/a.js").activate();
+                var replacement = new EventBusJS.PendingListener(bus, (byte) 0, nextCallback, next.asValue("next"),
+                        ScriptType.SERVER, "pack/a.js");
+                replacement.prepareForActivation();
+                var first = bus.preparePendingListeners(ScriptType.SERVER, List.of(replacement), owner -> {
+                    bus.clearTokensByPrefix(ScriptType.SERVER, "pack/");
+                    return true;
+                });
+                first.finish();
+                assertEquals(Set.of("next"), bus.registeredKeys());
+
+                new EventBusJS.PendingListener(bus, (byte) 0, oldCallback, old.asValue("other"),
+                        ScriptType.SERVER, "pack-two/b.js").activate();
+                var second = bus.preparePendingListeners(ScriptType.SERVER, List.of(), oldCallback.getContext()::equals);
+                second.finish();
+                assertEquals(Set.of("next"), bus.registeredKeys());
+                bus.clearTokens(ScriptType.SERVER, "pack/a.js");
+                assertFalse(bus.hasListeners());
+            } finally {
+                ScriptContextRegistry.unbind(old);
+                ScriptContextRegistry.unbind(next);
+            }
+        }
     }
 
     @Test

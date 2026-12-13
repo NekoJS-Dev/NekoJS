@@ -39,6 +39,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public final class IngredientResolver {
     private IngredientResolver() {}
@@ -81,8 +82,8 @@ public final class IngredientResolver {
         return Ingredient.of(EMPTY_HOLDER_SET);
     }
 
-    private static Ingredient ingredientOfItems(Item[] items) {
-        Item[] valid = java.util.Arrays.stream(items).filter(item -> item != null && item != Items.AIR).toArray(Item[]::new);
+    private static Ingredient ingredientOfItems(Stream<Item> items) {
+        Item[] valid = items.filter(item -> item != null && item != Items.AIR).toArray(Item[]::new);
         return valid.length == 0 ? emptyIngredient() : Ingredient.of(valid);
     }
 
@@ -189,9 +190,9 @@ public final class IngredientResolver {
 //?} else {
 /*        // fabric has no DifferenceIngredient: wildcard snapshot minus the excluded match set (equivalent at the expansion level)
         @SuppressWarnings("deprecation")
-        var excludedItems = excluded.items().map(Holder::value).collect(java.util.stream.Collectors.toSet());
+        var excludedItems = excluded.items().map(Holder::value).collect(Collectors.toSet());
         return ingredientOfItems(ITEM_LOOKUP.listElements().map(Holder::value)
-                .filter(item -> item != Items.AIR && !excludedItems.contains(item)).toArray(Item[]::new));
+                .filter(item -> !excludedItems.contains(item)));
 *///?}
     }
 
@@ -290,8 +291,7 @@ public final class IngredientResolver {
     }
 
     private static Ingredient ingredientOfHolders(HolderSet<Item> holders) {
-        Item[] items = holders.stream().map(Holder::value).toArray(Item[]::new);
-        return ingredientOfItems(items);
+        return ingredientOfItems(holders.stream().map(Holder::value));
     }
 
     /// Takes a snapshot of registered items, excluding air.
@@ -299,8 +299,7 @@ public final class IngredientResolver {
 //? if neoforge && <26.4 {
         return ingredientOfHolders(new AnyHolderSet<>(ITEM_LOOKUP));
 //?} else {
-/*        return ingredientOfItems(ITEM_LOOKUP.listElements().map(Holder::value)
-                .filter(item -> item != Items.AIR).toArray(Item[]::new));
+/*        return ingredientOfItems(ITEM_LOOKUP.listElements().map(Holder::value));
 *///?}
     }
 
@@ -308,24 +307,18 @@ public final class IngredientResolver {
     @SuppressWarnings("deprecation")
     private static Ingredient intersectItems(Ingredient a, Ingredient b) {
         var set = b.items().map(Holder::value).collect(Collectors.toSet());
-        return ingredientOfItems(a.items().map(Holder::value).filter(set::contains).toArray(Item[]::new));
+        return ingredientOfItems(a.items().map(Holder::value).filter(set::contains));
     }
 
     // ===================== Legacy combine used by IngredientJS.or() (kept compatible) =====================
 
+    @SuppressWarnings("deprecation")
     public static Ingredient combine(List<Ingredient> alternatives) {
         List<Ingredient> present = alternatives.stream().filter(i -> i != null && !i.isEmpty()).toList();
         if (present.isEmpty()) return emptyIngredient();
         if (present.size() == 1) return present.getFirst();
-        List<Holder<Item>> holders = new ArrayList<>();
-        for (Ingredient ingredient : present) {
-            // Unlike getValues(), items() expands custom ingredients.
-            @SuppressWarnings("deprecation")
-            List<Holder<Item>> expanded = ingredient.items().toList();
-            holders.addAll(expanded);
-        }
-        if (holders.isEmpty()) return emptyIngredient();
-        return ingredientOfItems(holders.stream().map(Holder::value).toArray(Item[]::new));
+        // Unlike getValues(), items() expands custom ingredients.
+        return ingredientOfItems(present.stream().flatMap(Ingredient::items).map(Holder::value));
     }
 
     private static String normalizeRaw(String raw) {

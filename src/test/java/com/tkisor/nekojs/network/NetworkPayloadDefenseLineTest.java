@@ -193,6 +193,11 @@ class NetworkPayloadDefenseLineTest {
         assertEquals(new CompoundTag(), toAll.data(), "null data must be normalized to an empty tag");
         assertEquals("player", dispatcher.sent.get(0).method());
         assertEquals("all", dispatcher.sent.get(1).method());
+
+        toAll.data().putInt("local", 2);
+        NetworkJS.sendToPlayer(null, "ch", null);
+        NekoScriptPayload next = (NekoScriptPayload) dispatcher.sent.get(2).payload();
+        assertTrue(next.data().isEmpty(), "each null send must receive its own empty tag");
     }
 
     /// The fallback dispatcher must drop sends without throwing.

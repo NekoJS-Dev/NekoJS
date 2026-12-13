@@ -306,6 +306,21 @@ class FabricResourceGenerationLifecycleTest {
     }
 
     @Test
+    void failedInitialGenerationStillConsumesTheFirstAttempt() {
+        AtomicInteger reloads = new AtomicInteger();
+        List<String> errors = new ArrayList<>();
+        var coordinator = new FabricClientResourceReload(
+                () -> { throw new IllegalStateException("asset fixture"); },
+                reloads::incrementAndGet, (phase, error) -> errors.add(phase));
+        coordinator.markInitialScriptsLoaded();
+        coordinator.onOpenFull();
+        assertEquals(0, reloads.get());
+        coordinator.onOpenFull();
+        assertEquals(1, reloads.get());
+        assertEquals(List.of("generate_assets", "generate_assets"), errors);
+    }
+
+    @Test
     void clientReloadLifecycleHandlesInitialBootF3TReloadSuppressedRefreshAndReentrancy() throws Exception {
         Path assetsRoot = NekoJSPaths.get().assets().resolve("fabric_client_reload_test");
         deleteIfExists(assetsRoot);
@@ -359,10 +374,16 @@ class FabricResourceGenerationLifecycleTest {
             assertTrue(Files.readString(assetsRoot.resolve("lang/en_us.json")).contains("Sample 2"));
 
             // World-pack / remote-pack programmatic reload: skips redundant script reload but still regenerates assets/lang.
-            coordinator.runWithoutScriptReload(coordinator::onOpenFull);
-            assertEquals(1, scriptReloads.get(), "Suppressed refresh must not double-reload CLIENT scripts");
-            assertEquals(3, assetGenerations.get(), "Suppressed refresh must still regenerate assets/lang");
-            assertTrue(Files.readString(assetsRoot.resolve("lang/en_us.json")).contains("Sample 3"));
+            coordinator.runWithoutScriptReload(() -> {
+                coordinator.runWithoutScriptReload(coordinator::onOpenFull);
+                coordinator.onOpenFull();
+            });
+            assertEquals(1, scriptReloads.get(), "Nested refresh must not end outer suppression");
+            assertEquals(4, assetGenerations.get(), "Suppressed refreshes must still regenerate assets/lang");
+            assertTrue(Files.readString(assetsRoot.resolve("lang/en_us.json")).contains("Sample 4"));
+            coordinator.onOpenFull();
+            assertEquals(2, scriptReloads.get(), "Script reloads resume after the outer scope exits");
+            assertEquals(5, assetGenerations.get());
 
             assertTrue(errors.isEmpty(), "Expected zero recorded errors, got: " + errors);
         } finally {

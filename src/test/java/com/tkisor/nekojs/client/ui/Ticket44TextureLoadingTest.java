@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -146,6 +147,7 @@ class Ticket44TextureLoadingTest {
         assertEquals(Set.of(retired.slot(), current.slot(), icon.slot()), Set.copyOf(backend.released));
         assertEquals(3, backend.released.size());
         assertThrows(IllegalStateException.class, () -> resolver.texture("demo:panel"));
+        assertThrows(IllegalStateException.class, () -> resolver.resolveFont("demo:font"));
         assertThrows(IllegalStateException.class, resolver::refresh);
         assertThrows(IllegalStateException.class, resolver::invalidate);
         assertThrows(IllegalStateException.class, resolver::commitPrepared);
@@ -233,6 +235,45 @@ class Ticket44TextureLoadingTest {
             assertSame(lookupFailure, resolver.failureCause("demo:font"));
             assertEquals(lookups, resources.lookups);
             assertTrue(backend.released.isEmpty());
+        }
+    }
+
+    @Test
+    void textureFailureTakesPrecedenceAndInvalidationClearsBothCauses() {
+        MemoryResources resources = new MemoryResources();
+        var fontFailure = new IOException("font fixture");
+        var textureFailure = new IOException("texture fixture");
+        resources.add("demo:font/shared.json", new Resource(null, () -> { throw fontFailure; }));
+        resources.add("demo:textures/shared.png", new Resource(null, () -> { throw textureFailure; }));
+        try (var resolver = new MinecraftUiResourceResolver(resources, new RecordingBackend(), () -> 1)) {
+            String id = "demo:shared";
+            var font = resolver.resolveFont(id);
+            assertEquals(UiErrorCodes.RESOURCE_LOAD_FAILED, font.code());
+            assertSame(fontFailure, resolver.failureCause(id));
+            resolver.resolveTexture(id);
+            assertSame(textureFailure, resolver.failureCause(id));
+            resources.add("demo:font/shared.json", "{\"providers\":[]}".getBytes(StandardCharsets.UTF_8));
+            assertSame(font, resolver.resolveFont(id));
+            assertEquals(2, resources.lookups);
+            resolver.invalidate();
+            assertNull(resolver.failureCause(id));
+            assertNull(resolver.resolveFont(id).code());
+            assertNull(resolver.failureCause(id));
+        }
+    }
+
+    @Test
+    void nonOwnerLookupsAreRejectedBeforeCheckingTheRevisionOrReadingResources() throws Exception {
+        MemoryResources resources = new MemoryResources();
+        AtomicInteger revisions = new AtomicInteger();
+        try (var resolver = new MinecraftUiResourceResolver(resources, new RecordingBackend(), revisions::incrementAndGet);
+             var other = Executors.newSingleThreadExecutor()) {
+            other.submit(() -> {
+                assertThrows(IllegalStateException.class, () -> resolver.resolveFont("demo:font"));
+                assertThrows(IllegalStateException.class, () -> resolver.texture("demo:panel"));
+            }).get();
+            assertEquals(1, revisions.get(), "Only the constructor may read the revision here");
+            assertEquals(0, resources.lookups);
         }
     }
 

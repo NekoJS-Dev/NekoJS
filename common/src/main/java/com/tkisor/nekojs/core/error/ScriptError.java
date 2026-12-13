@@ -12,7 +12,6 @@ import com.tkisor.nekojs.core.module.NekoVirtualModuleView;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -212,7 +211,7 @@ public class ScriptError {
                     diagnostic.line(), diagnostic.column(), null, true, true, null, "",
                     errorPath, true);
         }
-        PolyglotException polyglotException = findPolyglotException(rawException);
+        PolyglotException polyglotException = ScriptDiagnostics.findPolyglot(rawException);
         if (polyglotException != null) {
             String errorMessage = bestMessage(primary);
             SourceSection sourceLocation = bestUserSourceLocation(tracker, polyglotException, script, type, virtualModules);
@@ -407,7 +406,7 @@ public class ScriptError {
         if (!sourceCodeSnippet.isEmpty()) {
             sb.append("\n").append(sourceCodeSnippet).append("\n");
         }
-        PolyglotException polyglotException = findPolyglotException(rawException);
+        PolyglotException polyglotException = ScriptDiagnostics.findPolyglot(rawException);
         if (polyglotException != null) {
             String trace = firstGuestFrame(polyglotException);
             if (!trace.isEmpty()) {
@@ -467,23 +466,10 @@ public class ScriptError {
         return fallback != null && script == null ? fallback : null;
     }
 
-    private static PolyglotException findPolyglotException(Throwable throwable) {
-        Throwable current = throwable;
-        Set<Throwable> seen = new HashSet<>();
-        while (current != null && seen.add(current)) {
-            if (current instanceof PolyglotException polyglotException) {
-                return polyglotException;
-            }
-            current = current.getCause();
-        }
-        return null;
-    }
-
     private static Throwable primaryCause(Throwable throwable) {
-        Throwable current = throwable;
         Throwable best = throwable;
-        Set<Throwable> seen = new HashSet<>();
-        while (current != null && seen.add(current)) {
+        Set<Throwable> seen = ScriptDiagnostics.newCauseSet();
+        for (Throwable current = throwable; current != null && seen.add(current); current = current.getCause()) {
             if (current instanceof NekoEsmLinkException) {
                 return current;
             }
@@ -492,9 +478,8 @@ public class ScriptError {
             } else if (current.getMessage() != null && !current.getMessage().isBlank()) {
                 best = current;
             }
-            current = current.getCause();
         }
-        return best == null ? throwable : best;
+        return best;
     }
 
     private static String bestMessage(Throwable throwable) {
@@ -570,7 +555,7 @@ public class ScriptError {
         }
 
         sb.append("\n");
-        PolyglotException polyglotException = findPolyglotException(rawException);
+        PolyglotException polyglotException = ScriptDiagnostics.findPolyglot(rawException);
         if (polyglotException != null) {
             sb.append(tracker.getMappedStackTrace(polyglotException, scriptType, sourceMaps, virtualModules));
         } else {

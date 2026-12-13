@@ -5,17 +5,74 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.LongArrayTag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /// Array reads and writes use defensive copies. Mutating a returned array must neither change
 /// the underlying NBT nor mark the data dirty.
 class PersistentDataJSTest {
+
+    private static List<UnaryOperator<PersistentDataJS>> mutations() {
+        CompoundTag child = new CompoundTag();
+        child.putInt("value", 1);
+        return List.of(
+                p -> p.remove("key"),
+                p -> p.putByte("key", (byte) 1),
+                p -> p.putShort("key", (short) 1),
+                p -> p.putInt("key", 1),
+                p -> p.putLong("key", 1L),
+                p -> p.putFloat("key", 1f),
+                p -> p.putDouble("key", 1d),
+                p -> p.putString("key", "text"),
+                p -> p.putBoolean("key", true),
+                p -> p.putByteArray("key", new byte[] {1}),
+                p -> p.putIntArray("key", new int[] {1}),
+                p -> p.putLongArray("key", new long[] {1}),
+                p -> p.putCompound("key", child),
+                p -> p.merge(child));
+    }
+
+    @ParameterizedTest
+    @MethodSource("mutations")
+    void singleWritesOnlyMarkDirtyAfterSaving(UnaryOperator<PersistentDataJS> write) {
+        CompoundTag source = new CompoundTag();
+        source.putInt("key", 42);
+        CompoundTag original = source.copy();
+        var calls = new ArrayList<String>();
+        PersistentDataJS data = new PersistentDataJS(() -> {
+            calls.add("read");
+            return source.copy();
+        }, tag -> {
+            assertNotEquals(source, tag);
+            calls.add("save");
+        }, () -> calls.add("dirty"), () -> calls.add("sync"));
+        assertSame(data, write.apply(data));
+        assertEquals(List.of("read", "save", "dirty"), calls);
+
+        calls.clear();
+        PersistentDataJS failing = new PersistentDataJS(source::copy, tag -> {
+            throw new IllegalStateException("fixture rejection");
+        }, () -> calls.add("dirty"), () -> calls.add("sync"));
+        assertThrows(IllegalStateException.class, () -> write.apply(failing));
+        assertEquals(List.of(), calls);
+
+        PersistentDataJS mirror = PersistentDataJS.readOnly(() -> source);
+        assertThrows(UnsupportedOperationException.class, () -> write.apply(mirror));
+        assertEquals(original, source);
+    }
 
     @Test
     void arrayGettersReturnDefensiveCopiesAndDoNotMarkDirty() {
@@ -153,6 +210,8 @@ class PersistentDataJSTest {
         assertEquals(0, synced.get(), "plain writes must not bypass the dirty queue");
 
         pdata.getInt("mana");
+        assertEquals(7, pdata.get("mana"));
+        assertNull(pdata.get("missing"));
         pdata.getString("missing");
         pdata.getBoolean("missing");
         pdata.getCompound("missing");

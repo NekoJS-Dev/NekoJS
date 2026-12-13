@@ -17,7 +17,6 @@ import graal.graalvm.polyglot.Context;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -227,7 +226,7 @@ public final class DefaultErrorTracker implements ErrorTracker {
         Map<ScriptId, ScriptError> errorStore = errorStore(context);
         String pathStr = callbackKind == null || callbackKind.isBlank() ? "Unknown" : callbackKind;
 
-        PolyglotException polyglotException = findPolyglotException(throwable);
+        PolyglotException polyglotException = ScriptDiagnostics.findPolyglot(throwable);
         if (polyglotException != null) {
             SourceSection loc = getBestSourceLocation(polyglotException);
             if (loc != null) {
@@ -395,18 +394,6 @@ public final class DefaultErrorTracker implements ErrorTracker {
     }
 
     /* ================= Source location formatting helpers (instance methods, using injected paths) ================= */
-
-    private static PolyglotException findPolyglotException(Throwable throwable) {
-        Throwable current = throwable;
-        Set<Throwable> seen = new HashSet<>();
-        while (current != null && seen.add(current)) {
-            if (current instanceof PolyglotException polyglotException) {
-                return polyglotException;
-            }
-            current = current.getCause();
-        }
-        return null;
-    }
 
     public SourceSection getBestSourceLocation(PolyglotException e) {
         if (e.getSourceLocation() != null) {

@@ -61,37 +61,23 @@ public final class NeoForgeStableEventProjections {
     private NeoForgeStableEventProjections() {}
 
     public static Identifier parseSelectorId(String raw) {
-        if (raw == null || raw.isBlank()) {
-            throw new IllegalArgumentException("[NEKO-4057] Event selector id must not be blank");
-        }
-        String trimmed = raw.trim();
-        return trimmed.contains(":")
-                ? Identifier.parse(trimmed)
-                : Identifier.fromNamespaceAndPath("minecraft", trimmed);
+        return MinecraftStableEventProjections.parseSelectorId(raw);
     }
 
     public static Block resolveBlockSelector(String id) {
-        return BuiltInRegistries.BLOCK
-                .getOptional(parseSelectorId(id))
-                .orElseThrow(() -> new IllegalArgumentException("[NEKO-4057] Unknown block selector: " + id));
+        return MinecraftStableEventProjections.resolveBlockSelector(id);
     }
 
     public static Item resolveItemSelector(String id) {
-        return BuiltInRegistries.ITEM
-                .getOptional(parseSelectorId(id))
-                .orElseThrow(() -> new IllegalArgumentException("[NEKO-4057] Unknown item selector: " + id));
+        return MinecraftStableEventProjections.resolveItemSelector(id);
     }
 
     public static EntityType<?> resolveEntityTypeSelector(String id) {
-        return BuiltInRegistries.ENTITY_TYPE
-                .getOptional(parseSelectorId(id))
-                .orElseThrow(() -> new IllegalArgumentException("[NEKO-4057] Unknown entity type selector: " + id));
+        return MinecraftStableEventProjections.resolveEntityTypeSelector(id);
     }
 
     public static BlockEntityType<?> resolveBlockEntityTypeSelector(String id) {
-        return BuiltInRegistries.BLOCK_ENTITY_TYPE
-                .getOptional(parseSelectorId(id))
-                .orElseThrow(() -> new IllegalArgumentException("[NEKO-4057] Unknown block entity type selector: " + id));
+        return MinecraftStableEventProjections.resolveBlockEntityTypeSelector(id);
     }
 
     public static StableServerLifecycleEvent serverLifecycle(String stage, ServerLifecycleEvent event) {
@@ -124,9 +110,7 @@ public final class NeoForgeStableEventProjections {
     }
 
     public static String dimensionOf(LevelAccessor access) {
-        return access instanceof Level lvl && lvl.dimension() != null
-                ? lvl.dimension().identifier().toString()
-                : "";
+        return MinecraftStableEventProjections.dimensionOf(access);
     }
 
     private static long dayTimeOf(Level lvl) {
@@ -181,31 +165,13 @@ public final class NeoForgeStableEventProjections {
     }
 
     public static StablePlayerEvent playerSnapshot(Player player) {
-        return playerSnapshot(player, null, null);
-    }
-
-    private static StablePlayerEvent playerSnapshot(Player player, Player originalPlayer, Entity target) {
-        var original = StableEntities.wrap(originalPlayer == player ? null : originalPlayer);
-        var interactedEntity = StableEntities.wrap(target);
-        if (player == null) {
-            return new StablePlayerEvent("", "", "", 0.0, 0.0, 0.0, null, original, interactedEntity);
-        }
-        return new StablePlayerEvent(
-                player.getScoreboardName(),
-                player.getStringUUID(),
-                dimensionOf(player.level()),
-                player.getX(),
-                player.getY(),
-                player.getZ(),
-                StableEntities.wrap(player),
-                original,
-                interactedEntity);
+        return MinecraftStableEventProjections.playerSnapshot(player, null, null);
     }
 
     public static StablePlayerEvent player(PlayerEvent event) {
         Player original = event instanceof PlayerEvent.Clone clone ? clone.getOriginal() : null;
         Entity target = event instanceof PlayerInteractEvent.EntityInteract interaction ? interaction.getTarget() : null;
-        return playerSnapshot(event.getEntity(), original, target);
+        return MinecraftStableEventProjections.playerSnapshot(event.getEntity(), original, target);
     }
 
     public static StablePlayerChatEvent playerChat(ServerChatEvent event) {
@@ -238,16 +204,7 @@ public final class NeoForgeStableEventProjections {
     }
 
     public static StablePlayerItemEvent playerItem(Player player, ItemStack stack) {
-        String itemId = stack == null || stack.isEmpty()
-                ? "minecraft:air"
-                : String.valueOf(BuiltInRegistries.ITEM.getKey(stack.getItem()));
-        int count = stack == null ? 0 : stack.getCount();
-        return new StablePlayerItemEvent(
-                player == null ? "" : player.getScoreboardName(),
-                player == null ? "" : player.getStringUUID(),
-                itemId,
-                count,
-                StableEntities.wrap(player));
+        return MinecraftStableEventProjections.playerItem(player, stack);
     }
 
     public static StableCommandRegistrationEvent commandRegister(RegisterCommandsEvent event) {
@@ -263,30 +220,31 @@ public final class NeoForgeStableEventProjections {
 //? if >=26.4 {
 /*        String input = parse == null ? "" : parse.commandString();
         var source = CommandEventThread.currentSource();
-        String sourceName = source == null ? "" : source.getTextName();
-        return new StableCommandExecuteEvent(input, sourceName,
-                StableEntities.wrap(source == null ? null : source.getEntity()));
 *///?} else {
         String input = parse == null ? "" : parse.getReader().getString();
         var source = parse == null ? null : parse.getContext().getSource();
+//?}
         String sourceName = source == null ? "" : source.getTextName();
         return new StableCommandExecuteEvent(input, sourceName,
                 StableEntities.wrap(source == null ? null : source.getEntity()));
-//?}
     }
 
-    public static StableBlockEvent blockBroken(BlockBrokenEventJS event) {
-        BlockPos pos = event.getPos();
-        String blockId = event.getBlock() == null ? "" : String.valueOf(BuiltInRegistries.BLOCK.getKey(event.getBlock()));
-        Player actor = event.getPlayer();
+    private static StableBlockEvent blockSnapshot(LevelAccessor level, BlockPos pos, String blockId, Entity actor) {
         return new StableBlockEvent(
-                dimensionOf(event.getLevel()),
+                dimensionOf(level),
                 pos == null ? 0 : pos.getX(),
                 pos == null ? 0 : pos.getY(),
                 pos == null ? 0 : pos.getZ(),
                 blockId,
                 actor == null ? "" : actor.getScoreboardName(),
                 StableEntities.wrap(actor));
+    }
+
+    public static StableBlockEvent blockBroken(BlockBrokenEventJS event) {
+        BlockPos pos = event.getPos();
+        String blockId = event.getBlock() == null ? "" : String.valueOf(BuiltInRegistries.BLOCK.getKey(event.getBlock()));
+        Player actor = event.getPlayer();
+        return blockSnapshot(event.getLevel(), pos, blockId, actor);
     }
 
     public static StableBlockEvent blockEvent(BlockEvent event) {
@@ -302,14 +260,7 @@ public final class NeoForgeStableEventProjections {
         } else if (event instanceof BlockEvent.BlockToolModificationEvent modification) {
             actor = modification.getPlayer();
         }
-        return new StableBlockEvent(
-                dimensionOf(event.getLevel()),
-                pos == null ? 0 : pos.getX(),
-                pos == null ? 0 : pos.getY(),
-                pos == null ? 0 : pos.getZ(),
-                blockId,
-                actor == null ? "" : actor.getScoreboardName(),
-                StableEntities.wrap(actor));
+        return blockSnapshot(event.getLevel(), pos, blockId, actor);
     }
 
     public static StableBlockEvent blockInteract(PlayerInteractEvent event) {
@@ -319,26 +270,13 @@ public final class NeoForgeStableEventProjections {
                 ? ""
                 : String.valueOf(BuiltInRegistries.BLOCK.getKey(lvl.getBlockState(pos).getBlock()));
         Player actor = event.getEntity();
-        return new StableBlockEvent(
-                dimensionOf(lvl),
-                pos == null ? 0 : pos.getX(),
-                pos == null ? 0 : pos.getY(),
-                pos == null ? 0 : pos.getZ(),
-                blockId,
-                actor == null ? "" : actor.getScoreboardName(),
-                StableEntities.wrap(actor));
+        return blockSnapshot(lvl, pos, blockId, actor);
     }
 
     public static StableBlockEvent randomTick(RandomTickEvent event) {
         BlockPos pos = event.getPos();
         String blockId = event.getBlock() == null ? "" : String.valueOf(BuiltInRegistries.BLOCK.getKey(event.getBlock()));
-        return new StableBlockEvent(
-                dimensionOf(event.getLevel()),
-                pos == null ? 0 : pos.getX(),
-                pos == null ? 0 : pos.getY(),
-                pos == null ? 0 : pos.getZ(),
-                blockId,
-                "");
+        return blockSnapshot(event.getLevel(), pos, blockId, null);
     }
 
     public static StableBlockEvent blockEntityTick(BlockEntityTickEvent event) {
@@ -350,13 +288,7 @@ public final class NeoForgeStableEventProjections {
                 ? event.getType()
                 : (event.getClass() == BlockEntityTickEvent.class ? null : event.getType());
         Identifier key = type == null ? null : BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(type);
-        return new StableBlockEvent(
-                dimensionOf(lvl),
-                pos == null ? 0 : pos.getX(),
-                pos == null ? 0 : pos.getY(),
-                pos == null ? 0 : pos.getZ(),
-                key == null ? "" : key.toString(),
-                "");
+        return blockSnapshot(lvl, pos, key == null ? "" : key.toString(), null);
     }
 
     public static StableItemEvent itemStackEvent(ItemStack stack, Entity actor, Level level) {
@@ -387,31 +319,11 @@ public final class NeoForgeStableEventProjections {
     }
 
     public static StableEntityEvent entityEvent(Entity entity, LevelAccessor level, float amount) {
-        return entityEvent(entity, level, amount, null);
+        return MinecraftStableEventProjections.entityEvent(entity, level, amount, null);
     }
 
     static StableEntityEvent entityDamage(Entity entity, DamageSource source, float amount) {
-        return entityEvent(entity, entity == null ? null : entity.level(), amount, source);
-    }
-
-    private static StableEntityEvent entityEvent(Entity entity, LevelAccessor level, float amount, DamageSource source) {
-        var sourceEntity = StableEntities.wrap(source == null ? null : source.getEntity());
-        var directSourceEntity = StableEntities.wrap(source == null ? null : source.getDirectEntity());
-        if (entity == null) {
-            return new StableEntityEvent("", "", "", 0.0, 0.0, 0.0, amount, null, sourceEntity, directSourceEntity);
-        }
-        Identifier key = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
-        return new StableEntityEvent(
-                key == null ? "" : key.toString(),
-                entity.getStringUUID(),
-                dimensionOf(level),
-                entity.getX(),
-                entity.getY(),
-                entity.getZ(),
-                amount,
-                StableEntities.wrap(entity),
-                sourceEntity,
-                directSourceEntity);
+        return MinecraftStableEventProjections.entityEvent(entity, entity == null ? null : entity.level(), amount, source);
     }
 }
 //?}

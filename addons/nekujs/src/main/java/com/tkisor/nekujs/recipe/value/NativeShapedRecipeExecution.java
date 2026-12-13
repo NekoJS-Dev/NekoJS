@@ -37,7 +37,7 @@ final class NativeShapedRecipeExecution implements RecipeExecutionFactory {
     @Override
     public void validatePreparedFields(Map<String, JsonElement> fields) {
         JsonObject recipe = new JsonObject();
-        fields.forEach((name, value) -> recipe.add(name, value.deepCopy()));
+        fields.forEach(recipe::add);
         prepare(recipe);
     }
 
@@ -64,15 +64,14 @@ final class NativeShapedRecipeExecution implements RecipeExecutionFactory {
             width = text.length();
             rows.add(text);
         }
-        JsonObject available = new JsonObject();
+        JsonObject available = recipe.getAsJsonObject("key");
         Set<Character> empty = new LinkedHashSet<>();
-        for (var entry : recipe.getAsJsonObject("key").entrySet()) {
+        for (var entry : available.entrySet()) {
             String key = entry.getKey();
             if (key.length() != 1 || key.charAt(0) == ' ') throw invalid("Pattern keys must be single non-space characters");
             Ingredient ingredient = Ingredient.CODEC.parse(registries.json(), entry.getValue())
                     .getOrThrow(message -> invalid("Invalid pattern ingredient: " + message));
             if (ingredient.isEmpty()) empty.add(key.charAt(0));
-            else available.add(key, entry.getValue().deepCopy());
         }
         JsonArray pattern = new JsonArray();
         JsonObject used = new JsonObject();
@@ -84,6 +83,7 @@ final class NativeShapedRecipeExecution implements RecipeExecutionFactory {
                 normalized.append(symbol);
                 if (symbol == ' ') continue;
                 String key = Character.toString(symbol);
+                if (used.has(key)) continue;
                 if (!available.has(key)) throw invalid("Pattern symbol has no ingredient: " + key);
                 used.add(key, available.get(key).deepCopy());
             }

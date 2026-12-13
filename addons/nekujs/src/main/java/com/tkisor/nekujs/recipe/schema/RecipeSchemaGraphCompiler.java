@@ -89,9 +89,7 @@ public final class RecipeSchemaGraphCompiler {
                     var parentLocation = root.child(".parent");
                     String parentId = resourceId(string(json.get("parent"), parentLocation), parentLocation);
                     if (!documents.containsKey(parentId)) {
-                        String kind = parentId.equals("minecraft:shaped") || parentId.equals("minecraft:special")
-                                ? "Unsupported inherited schema: " : "Missing parent schema: ";
-                        throw parentLocation.fail("NEKO-5242", kind + parentId);
+                        throw parentLocation.fail("NEKO-5242", "Missing parent schema: " + parentId);
                     }
                     parent = resolve(parentId);
                 }

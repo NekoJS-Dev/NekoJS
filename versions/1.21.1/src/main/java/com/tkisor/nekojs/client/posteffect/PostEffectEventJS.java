@@ -67,9 +67,13 @@ public final class PostEffectEventJS implements ProxyObject {
         try {
             return collect(id, PostEffectOptions.SCHEMA.validate(options));
         } catch (RuntimeException invalid) {
-            plan.fail("[NEKO-4060] Invalid post-effect declaration for " + id + ": " + invalid.getMessage());
-            return false;
+            return failDeclaration(id, invalid);
         }
+    }
+
+    private boolean failDeclaration(String id, RuntimeException invalid) {
+        plan.fail("[NEKO-4060] Invalid post-effect declaration for " + id + ": " + invalid.getMessage());
+        return false;
     }
 
     /** Collects a callback-last declaration; captured builders are sealed when the callback exits. */
@@ -110,7 +114,13 @@ public final class PostEffectEventJS implements ProxyObject {
             if (method.equals("unregister")) return unregister(id);
             Value input = arguments[1];
             if (input.canExecute()) return register(id, builder -> input.executeVoid(builder));
-            return register(id, PostEffectOptions.SCHEMA.read(input));
+            // Schema errors belong to the invocation; collection errors belong to the declaration.
+            var options = PostEffectOptions.SCHEMA.read(input);
+            try {
+                return collect(id, options);
+            } catch (RuntimeException invalid) {
+                return failDeclaration(id, invalid);
+            }
         } catch (RuntimeException invalid) {
             plan.fail("[NEKO-4061] Invalid post-effect " + method + " invocation: " + invalid.getMessage());
             return false;

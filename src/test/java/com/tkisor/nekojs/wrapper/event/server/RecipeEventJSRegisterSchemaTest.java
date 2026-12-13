@@ -309,6 +309,30 @@ class RecipeEventJSRegisterSchemaTest {
     }
 
     @Test
+    void interleavedRegistrationsKeepOrderedSnapshotsIsolated() {
+        var event = new RecipeEventJS(Map.of(), null);
+        var initial = new RecipeJsonValue(JsonParser.parseString("{\"fields\":{\"first\":{}}}"));
+        event.registerSchema("z:washer", initial);
+        var previous = event.getScriptRecipeTypeDefinitions();
+        event.registerSchema("a:washer", initial);
+        event.registerSchema("z:crusher", initial);
+        event.registerSchema("z:washer", new RecipeJsonValue(JsonParser.parseString("{\"fields\":{\"second\":{}}}")));
+
+        assertEquals(List.of("z"), List.copyOf(previous.namespaces()));
+        assertEquals(List.of("washer"), List.copyOf(previous.types("z")));
+        assertTrue(previous.get("z", "washer").fields().containsKey("first"));
+        assertThrows(UnsupportedOperationException.class, () -> previous.types("z").clear());
+        var current = event.getScriptRecipeTypeDefinitions();
+        assertEquals(List.of("z", "a"), List.copyOf(current.namespaces()));
+        assertEquals(List.of("washer", "crusher"), List.copyOf(current.types("z")));
+        assertTrue(current.get("z", "washer").fields().containsKey("second"));
+        assertTrue(current.get("a", "washer").fields().containsKey("first"));
+        assertTrue(event.getRecipes().hasType("z", "crusher"));
+        assertFalse(event.getRecipes().hasType("a", "crusher"));
+        assertFalse(event.getRecipes().hasType("missing", null));
+    }
+
+    @Test
     void rollbackLeavesPreviousCommitIntactAndReloadWithoutRegistrationsClearsScriptSchemas() {
         RecipeTypeDefinition base = new RecipeTypeDefinition(
                 "basemod", "press", "basemod:press", "base_press",

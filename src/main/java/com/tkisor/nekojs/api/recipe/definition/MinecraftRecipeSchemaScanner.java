@@ -119,11 +119,8 @@ public final class MinecraftRecipeSchemaScanner {
                 field.setAccessible(true);
                 Object val = field.get(codec);
                 if (val instanceof Codec<?> inner) {
-                    RecipeFieldKind kind = inferKind(inner);
-                    if (kind != null) {
-                        keys.add(new RecipeSchemaAutoDiscovery.DiscoveredRecipeKey(
-                                field.getName(), kind, false, false));
-                    }
+                    keys.add(new RecipeSchemaAutoDiscovery.DiscoveredRecipeKey(
+                            field.getName(), inferKind(inner), false, false));
                 }
             }
         } catch (Exception ignored) {
@@ -176,7 +173,7 @@ public final class MinecraftRecipeSchemaScanner {
         if (className.contains("FluidIngredient") || className.contains("SizedFluid")) return RecipeFieldKind.FLUID_INGREDIENT;
 
         // Fallback to common number/string codecs
-        if (className.contains("Int") || className.contains("Integer")) return RecipeFieldKind.INT;
+        if (className.contains("Int")) return RecipeFieldKind.INT;
         if (className.contains("Float") || className.contains("Double")) return RecipeFieldKind.NUMBER;
         if (className.contains("Bool")) return RecipeFieldKind.BOOLEAN;
         if (className.contains("String")) return RecipeFieldKind.STRING;

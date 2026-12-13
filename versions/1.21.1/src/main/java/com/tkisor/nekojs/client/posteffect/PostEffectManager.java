@@ -149,16 +149,16 @@ public final class PostEffectManager {
      * as a declaration without a resource or the id cannot be found.
      */
     public static boolean set(ResourceLocation id) {
-        if (isDeclarationOnly(id)) {
-            LOGGER.warn("Post effect {} was declared without a shaders/post chain resource and cannot be"
-                    + " activated; add a resource-pack effect id instead", id);
-            return false;
-        }
-        if (!isResourceAvailable(id)) {
-            LOGGER.warn("Post effect {} has no shaders/post chain resource; refusing to activate", id);
-            return false;
-        }
         ResourceLocation location = chainLocation(id);
+        if (!hasChainResource(location)) {
+            if (hasDefinition(id)) {
+                LOGGER.warn("Post effect {} was declared without a shaders/post chain resource and cannot be"
+                        + " activated; add a resource-pack effect id instead", id);
+            } else {
+                LOGGER.warn("Post effect {} has no shaders/post chain resource; refusing to activate", id);
+            }
+            return false;
+        }
         long revision;
         synchronized (PostEffectManager.class) {
             lastSetId = id;
@@ -289,10 +289,10 @@ public final class PostEffectManager {
 
     /** True when the effect exists as a {@code shaders/post} resource in the active packs. */
     public static boolean isResourceAvailable(ResourceLocation id) {
-        return Minecraft.getInstance().getResourceManager().getResource(chainLocation(id)).isPresent();
+        return hasChainResource(chainLocation(id));
     }
 
-    static boolean isDeclarationOnly(ResourceLocation id) {
-        return !isResourceAvailable(id) && DEFINITIONS.containsKey(id);
+    private static boolean hasChainResource(ResourceLocation location) {
+        return Minecraft.getInstance().getResourceManager().getResource(location).isPresent();
     }
 }

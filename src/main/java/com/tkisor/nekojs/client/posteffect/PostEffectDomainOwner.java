@@ -156,8 +156,7 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
                     throw new IllegalArgumentException("Invalid post-effect id: " + declaration.id());
                 }
                 if (declaration.kind() == PostEffectDeclaration.Kind.RETIRE) {
-                    retired.add(id);
-                    released.add(declaration.id());
+                    if (retired.add(id)) released.add(declaration.id());
                     continue;
                 }
                 PostEffectManager.Definition definition = PostEffectManager.parseDefinition(id,
@@ -173,8 +172,7 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
             // Omitting a previous definition retires it just like an explicit unregister.
             for (String previous : activeIds) {
                 Identifier id = Identifier.tryParse(previous);
-                if (id != null && !installed.containsKey(id)) {
-                    retired.add(id);
+                if (id != null && !installed.containsKey(id) && retired.add(id)) {
                     released.add(previous);
                 }
             }

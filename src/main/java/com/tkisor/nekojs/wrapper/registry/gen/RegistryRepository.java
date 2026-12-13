@@ -1,10 +1,10 @@
 package com.tkisor.nekojs.wrapper.registry.gen;
 //~ mc_legacy_api
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 import net.minecraft.core.Registry;
@@ -40,7 +40,8 @@ public final class RegistryRepository {
 
     private final Map<ResourceKey<? extends Registry<?>>, LinkedHashMap<Identifier, Entry>> byRegistry =
             new LinkedHashMap<>();
-    private final Map<ResourceKey<? extends Registry<?>>, List<Additional>> additionalByRegistry = new LinkedHashMap<>();
+    private final Map<ResourceKey<? extends Registry<?>>, LinkedHashMap<Identifier, Additional>> additionalByRegistry =
+            new LinkedHashMap<>();
 
     /** Adds one main builder, keeping collection order. A duplicate id in the same registry throws
      * {@link IllegalStateException}. */
@@ -79,19 +80,19 @@ public final class RegistryRepository {
             throw new IllegalStateException("Duplicate registration '" + id + "' in registry '" + name(registry)
                     + "' (additional object of '" + source + "' collides with a main entry)");
         }
-        List<Additional> list = additionalByRegistry.computeIfAbsent(registry, key -> new ArrayList<>());
-        if (list.stream().anyMatch(additional -> additional.id().equals(id))) {
+        Objects.requireNonNull(id, "id");
+        var entries = additionalByRegistry.computeIfAbsent(registry, key -> new LinkedHashMap<>());
+        if (entries.putIfAbsent(id, new Additional(registry, id, supplier, source)) != null) {
             throw new IllegalStateException("Duplicate registration '" + id + "' in registry '" + name(registry)
                     + "' (additional object of '" + source + "' collides with another additional object)");
         }
-        list.add(new Additional(registry, id, supplier, source));
     }
 
     /** Drains all derived entries of one registry: removes them and returns a frozen snapshot in delivery
      * order. */
     public List<Additional> drainAdditional(ResourceKey<? extends Registry<?>> registry) {
-        List<Additional> list = additionalByRegistry.remove(registry);
-        return list == null ? List.of() : List.copyOf(list);
+        var entries = additionalByRegistry.remove(registry);
+        return entries == null ? List.of() : List.copyOf(entries.values());
     }
 
     /** Main objects no pass has drained yet, for the load-complete check: a misspelled registry name or a
@@ -106,7 +107,7 @@ public final class RegistryRepository {
      * before the source registry's. */
     public Map<ResourceKey<? extends Registry<?>>, List<Additional>> undeliveredAdditional() {
         Map<ResourceKey<? extends Registry<?>>, List<Additional>> copy = new LinkedHashMap<>();
-        additionalByRegistry.forEach((registry, list) -> copy.put(registry, List.copyOf(list)));
+        additionalByRegistry.forEach((registry, entries) -> copy.put(registry, List.copyOf(entries.values())));
         return copy;
     }
 

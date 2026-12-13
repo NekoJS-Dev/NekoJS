@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /// Checks client mirrors by entity ID. Older revisions are ignored; the same revision
@@ -62,6 +61,11 @@ class PDataSyncAcceptTest {
         PDataSyncService.acceptClientSync(new PDataSyncPacket(1, 1, new CompoundTag()));
         assertFalse(PDataSyncService.hasPendingClientData(1), "entity 1 cleared");
         assertTrue(PDataSyncService.hasPendingClientData(2), "entity 2 untouched");
+
+        PDataSyncService.clientMirrorById(1).putInt("local", 10);
+        assertTrue(PDataSyncService.clientMirrorById(1).isEmpty(), "missing mirrors are independent");
+        PDataSyncService.acceptClientSync(new PDataSyncPacket(1, 1, tagOf("a", 3)));
+        assertEquals(tagOf("a", 3), PDataSyncService.clientMirrorById(1));
 
         // Resending the same data at the same revision leaves the mirror unchanged.
         PDataSyncService.acceptClientSync(new PDataSyncPacket(2, 1, tagOf("b", 2)));

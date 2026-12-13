@@ -52,6 +52,8 @@ class AddonCompatibilityAuditTest {
         var report = AddonCompatibilityAudit.inspect(directory);
         assertFalse(report.addonClassesExecuted());
         assertEquals("NOT_VERIFIED", report.runtimeCompatibility());
+        assertTrue(report.limitations().stream().anyMatch(note -> note.contains("kubejs and rhino mod IDs")
+                && note.contains("does not verify ABI compatibility")));
         var jar = report.jars().getFirst();
         assertTrue(jar.legacyTypes().contains("dev/latvian/mods/rhino/type/TypeInfo"));
         assertTrue(jar.legacyTypes().contains("dev/latvian/mods/rhino/Context"));

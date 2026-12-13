@@ -88,17 +88,20 @@ public class RecipeViewerJeiPlugin implements IModPlugin {
         STAGE_VISIBILITY.sync();
     }
 
+    private static Set<Identifier> parseIds(List<Object> values) {
+        if (values.isEmpty()) return Set.of();
+        Set<Identifier> ids = new HashSet<>();
+        for (Object value : values) {
+            ids.add(Identifier.parse(String.valueOf(value)));
+        }
+        return ids;
+    }
+
     private void removeCategories(IRecipeManager recipeManager) {
         RecipeViewerCategoryListJS event = new RecipeViewerCategoryListJS();
         RecipeViewerEvents.REMOVE_CATEGORIES.post(event);
-        if (event.categories().isEmpty()) {
-            return;
-        }
-
-        Set<Identifier> ids = new HashSet<>();
-        for (Object category : event.categories()) {
-            ids.add(Identifier.parse(String.valueOf(category)));
-        }
+        Set<Identifier> ids = parseIds(event.categories());
+        if (ids.isEmpty()) return;
 
         for (IRecipeCategory<?> category : recipeManager.createRecipeCategoryLookup().get().toList()) {
             if (ids.contains(category.getRecipeType().getUid())) {
@@ -110,15 +113,11 @@ public class RecipeViewerJeiPlugin implements IModPlugin {
     private void removeRecipes(IRecipeManager recipeManager) {
         RecipeViewerRecipeListJS event = new RecipeViewerRecipeListJS();
         RecipeViewerEvents.REMOVE_RECIPES.post(event);
-        if (event.recipes().isEmpty()) {
-            return;
-        }
+        Set<Identifier> ids = parseIds(event.recipes());
+        if (ids.isEmpty()) return;
 
-        Set<Identifier> ids = new HashSet<>();
-        for (Object recipe : event.recipes()) {
-            ids.add(Identifier.parse(String.valueOf(recipe)));
-        }
-        Identifier categoryId = event.category() == null ? null : Identifier.parse(String.valueOf(event.category()));
+        Object targetCategory = event.category();
+        Identifier categoryId = targetCategory == null ? null : Identifier.parse(String.valueOf(targetCategory));
 
         for (IRecipeCategory<?> category : recipeManager.createRecipeCategoryLookup().get().toList()) {
             if (categoryId != null && !categoryId.equals(category.getRecipeType().getUid())) {

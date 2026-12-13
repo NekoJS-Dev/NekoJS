@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.listener;
 
+import com.google.common.collect.MapMaker;
 import com.tkisor.nekojs.bindings.event.PlayerEvents;
 import com.tkisor.nekojs.wrapper.event.player.InventoryChangedEventJS;
 import net.minecraft.world.entity.player.Player;
@@ -7,24 +8,26 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerListener;
 import net.minecraft.world.item.ItemStack;
 
+import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.Map;
-import java.util.WeakHashMap;
 
 /// Attaches one listener per player and dispatches nonempty stack changes
 /// from the player's own inventory, keyed by item.
 public final class InventoryChangeListener implements ContainerListener {
 
-    /// Each listener holds its player strongly, so weak keys alone do not release these entries.
-    private static final Map<Player, InventoryChangeListener> CACHE = Collections.synchronizedMap(new WeakHashMap<>());
+    // Weak identity keys distinguish cloned players. Serialize attachment, not just map insertion.
+    private static final Map<Player, InventoryChangeListener> CACHE =
+            Collections.synchronizedMap(new MapMaker().weakKeys().makeMap());
 
-    private final Player player;
+    // A cached listener must not keep its own weak key alive.
+    private final WeakReference<Player> playerRef;
 
     private InventoryChangeListener(Player player) {
-        this.player = player;
+        this.playerRef = new WeakReference<>(player);
     }
 
-    /** Returns the listener for a player, creating it and attaching it to inventoryMenu when it is missing. */
+    /// Attaches one listener to this player's inventory menu on first use.
     public static InventoryChangeListener getOrCreate(Player player) {
         return CACHE.computeIfAbsent(player, p -> {
             InventoryChangeListener listener = new InventoryChangeListener(p);
@@ -35,19 +38,20 @@ public final class InventoryChangeListener implements ContainerListener {
 
     @Override
     public void slotChanged(AbstractContainerMenu container, int index, ItemStack stack) {
-        if (stack.isEmpty()) {
+        if (stack.isEmpty() || !PlayerEvents.INVENTORY_CHANGED.hasListeners()) {
             return;
         }
-        if (!PlayerEvents.INVENTORY_CHANGED.hasListeners()) {
+        Player player = playerRef.get();
+        if (player == null) {
             return;
         }
-        if (container.getSlot(index).container != player.getInventory()) {
+        var slot = container.getSlot(index);
+        if (slot.container != player.getInventory()) {
             return;
         }
         var key = stack.getItem();
         PlayerEvents.INVENTORY_CHANGED.post(
-                new InventoryChangedEventJS(player, stack, container.getSlot(index).getContainerSlot()),
-                key);
+                new InventoryChangedEventJS(player, stack, slot.getContainerSlot()), key);
     }
 
     @Override

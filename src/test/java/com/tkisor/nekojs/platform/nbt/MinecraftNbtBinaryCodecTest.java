@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.zip.GZIPOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -83,6 +85,24 @@ class MinecraftNbtBinaryCodecTest {
                 () -> codec.decodeCompressed(new byte[5], new NbtBinaryLimits(4, 1024)));
 
         assertEquals(NbtBinaryException.Reason.FILE_SIZE, error.reason());
+    }
+
+    @Test
+    void distinguishesNativeIoFailuresFromPortableValidationErrors() {
+        NbtBinaryException read = assertThrows(NbtBinaryException.class,
+                () -> codec.decodeCompressed(new byte[] {1, 2}, NbtBinaryLimits.DEFAULT));
+        assertEquals(NbtBinaryException.Reason.INVALID, read.reason());
+        assertInstanceOf(IOException.class, read.getCause());
+
+        NbtBinaryException write = assertThrows(NbtBinaryException.class,
+                () -> codec.encodeCompressed(portableRoot(), new NbtBinaryLimits(1, 8192)));
+        assertEquals(NbtBinaryException.Reason.FILE_SIZE, write.reason());
+        assertInstanceOf(IOException.class, write.getCause());
+
+        NbtBinaryException invalid = assertThrows(NbtBinaryException.class,
+                () -> codec.encodeCompressed(null, NbtBinaryLimits.DEFAULT));
+        assertEquals(NbtBinaryException.Reason.INVALID, invalid.reason());
+        assertNull(invalid.getCause());
     }
 
     @Test

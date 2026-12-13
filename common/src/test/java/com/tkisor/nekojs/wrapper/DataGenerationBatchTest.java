@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.wrapper;
 
+import com.google.gson.JsonParser;
 import com.tkisor.nekojs.platform.Platform;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.AfterAll;
@@ -13,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -102,6 +104,36 @@ class DataGenerationBatchTest {
         assertTrue(result.overwriteTrace().get(0).contains("plugin:com.example.PluginA"),
                 "overwrite trace must name the previous owner: " + result.overwriteTrace());
         assertTrue(result.overwriteTrace().get(0).contains("script"));
+    }
+
+    @Test
+    void failedWritesDoNotChangeOwnershipOrLeaveTemporaryFiles() throws Exception {
+        DataGenerationBatch batch = DataGenerationBatch.open(activeRoot, "after_mods");
+        batch.setContributor("first");
+        batch.generator().text("note.txt", "initial");
+        batch.generator().text("note.txt", "updated");
+        batch.setContributor("second");
+        assertThrows(IllegalStateException.class, () -> batch.generator().text("note.txt", "\uD800"));
+
+        DataGenerationBatch.PublishResult result = batch.publish();
+
+        assertEquals(List.of("note.txt"), result.published());
+        assertEquals("updated", Files.readString(activeRoot.resolve("note.txt")));
+        assertEquals("first", result.owners().get("note.txt"));
+        assertEquals(List.of("note.txt (first rewrite)"), result.overwriteTrace());
+    }
+
+    @Test
+    void publishedHashesKeepLeadingZeroesAndLowercaseHex() throws Exception {
+        DataGenerationBatch batch = DataGenerationBatch.open(activeRoot, "after_mods");
+        batch.generator().text("note.txt", "value651");
+        batch.publish();
+
+        Path manifest = stateDir.resolve("after_mods/manifest.json");
+        var file = JsonParser.parseString(Files.readString(manifest)).getAsJsonObject()
+                .getAsJsonArray("files").get(0).getAsJsonObject();
+        assertEquals("00b8778acff1e34cbb14d74935d731801efc317d6cce2823002ee162bfb799e4",
+                file.get("sha256").getAsString());
     }
 
     @Test

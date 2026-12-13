@@ -18,6 +18,7 @@ import net.minecraft.util.Unit;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.level.block.Block;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -156,8 +157,7 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
     }
 
     private void preflightItem(ModificationDeclaration declaration) {
-        ResourceLocation id = ResourceLocation.tryParse(declaration.targetId());
-        Item item = id == null ? null : BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+        Item item = resolveItem(declaration.targetId());
         if (item == null) {
             throw new IllegalArgumentException("Unknown item: " + declaration.targetId());
         }
@@ -184,8 +184,7 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
     }
 
     private void preflightBlock(ModificationDeclaration declaration) {
-        ResourceLocation id = ResourceLocation.tryParse(declaration.targetId());
-        Block block = id == null ? null : BuiltInRegistries.BLOCK.getOptional(id).orElse(null);
+        Block block = resolveBlock(declaration.targetId());
         if (block == null) {
             throw new IllegalArgumentException("Unknown block: " + declaration.targetId());
         }
@@ -208,20 +207,7 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
     private void apply(List<ModificationDeclaration> declarations, String source) {
         List<String> restored = new ArrayList<>();
         try {
-            for (Map.Entry<String, DataComponentMap> entry : itemBaselines.entrySet()) {
-                Item item = resolveItem(entry.getKey());
-                if (item != null) {
-                    ItemModificationEventJS.applyComponents(item, entry.getValue());
-                    restored.add("item:" + entry.getKey());
-                }
-            }
-            for (Map.Entry<String, BlockModificationJS.PropertySnapshot> entry : blockBaselines.entrySet()) {
-                Block block = resolveBlock(entry.getKey());
-                if (block != null) {
-                    entry.getValue().applyTo(block);
-                    restored.add("block:" + entry.getKey());
-                }
-            }
+            restoreBaselines(restored);
             for (ModificationDeclaration declaration : declarations) {
                 switch (declaration.kind()) {
                     case "item" -> applyItem(declaration);
@@ -243,14 +229,7 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
             }
         } catch (Throwable t) {
             try {
-                for (Map.Entry<String, DataComponentMap> entry : itemBaselines.entrySet()) {
-                    Item item = resolveItem(entry.getKey());
-                    if (item != null) ItemModificationEventJS.applyComponents(item, entry.getValue());
-                }
-                for (Map.Entry<String, BlockModificationJS.PropertySnapshot> entry : blockBaselines.entrySet()) {
-                    Block block = resolveBlock(entry.getKey());
-                    if (block != null) entry.getValue().applyTo(block);
-                }
+                restoreBaselines(null);
             } catch (Throwable suppressed) {
                 t.addSuppressed(suppressed);
             }
@@ -262,6 +241,22 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
                     List.copyOf(restored), String.valueOf(t));
             throw t instanceof RuntimeException runtime ? runtime
                     : new IllegalStateException("modification apply failed", t);
+        }
+    }
+
+    // Only the initial pass contributes to diagnostics, including partial progress on failure.
+    private void restoreBaselines(@Nullable List<String> restored) {
+        for (var entry : itemBaselines.entrySet()) {
+            Item item = resolveItem(entry.getKey());
+            if (item == null) continue;
+            ItemModificationEventJS.applyComponents(item, entry.getValue());
+            if (restored != null) restored.add("item:" + entry.getKey());
+        }
+        for (var entry : blockBaselines.entrySet()) {
+            Block block = resolveBlock(entry.getKey());
+            if (block == null) continue;
+            entry.getValue().applyTo(block);
+            if (restored != null) restored.add("block:" + entry.getKey());
         }
     }
 
@@ -358,14 +353,7 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
     @Override
     public void close() {
         try {
-            for (Map.Entry<String, DataComponentMap> entry : itemBaselines.entrySet()) {
-                Item item = resolveItem(entry.getKey());
-                if (item != null) ItemModificationEventJS.applyComponents(item, entry.getValue());
-            }
-            for (Map.Entry<String, BlockModificationJS.PropertySnapshot> entry : blockBaselines.entrySet()) {
-                Block block = resolveBlock(entry.getKey());
-                if (block != null) entry.getValue().applyTo(block);
-            }
+            restoreBaselines(null);
         } finally {
             itemBaselines.clear();
             blockBaselines.clear();

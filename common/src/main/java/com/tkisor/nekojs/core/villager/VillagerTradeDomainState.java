@@ -60,11 +60,21 @@ public final class VillagerTradeDomainState {
         this.snapshotFailure = null;
     }
 
-    /** Materializes current declarations plus omitted listings that were not explicitly retired. */
+    /// Materializes current declarations plus omitted listings that were not explicitly retired.
     public synchronized List<VillagerTradeDeclaration> effectiveDeclarations(VillagerTradeCandidatePlan plan) {
+        return mergeDeclarations(plan.batch());
+    }
+
+    synchronized List<VillagerTradeDeclaration> mergeDeclarations(VillagerTradeCandidatePlan.Batch batch) {
+        if (retainedDeclarations.isEmpty()) {
+            return batch.declarations();
+        }
         var effective = new LinkedHashMap<>(retainedDeclarations);
-        effective.values().removeIf(declaration -> plan.obsoleteTradeSets().contains(declaration.tradeSetId()));
-        plan.declarations().forEach(declaration -> effective.put(declaration.key(), declaration));
+        Set<String> obsoleteSets = batch.obsoleteTradeSets();
+        if (!obsoleteSets.isEmpty()) {
+            effective.values().removeIf(declaration -> obsoleteSets.contains(declaration.tradeSetId()));
+        }
+        batch.declarations().forEach(declaration -> effective.put(declaration.key(), declaration));
         return List.copyOf(effective.values());
     }
 
@@ -76,37 +86,34 @@ public final class VillagerTradeDomainState {
     /// Publishes the next snapshot. Omitted listings remain active and are reported as unrestored
     /// unless the batch explicitly retires their trade set. Redeclaration clears both records.
     public synchronized void noteCommitted(VillagerTradeCandidatePlan plan, VillagerTradeSetSnapshot snapshot) {
-        List<VillagerTradeDeclaration> effective = effectiveDeclarations(plan);
-        Map<String, List<String>> declared = plan.declaredKeysByTradeSet();
-        Set<String> declaredKeys = new LinkedHashSet<>();
-        declared.values().forEach(declaredKeys::addAll);
-        Set<String> previouslyDeclared = new LinkedHashSet<>(acceptedDeclaredKeys);
+        var batch = plan.batch();
+        noteCommitted(batch, mergeDeclarations(batch), snapshot);
+    }
 
-        List<String> stillUnrestored = new ArrayList<>(unrestoredKeys);
-        for (String key : previouslyDeclared) {
-            if (!declaredKeys.contains(key) && !stillUnrestored.contains(key)) {
-                stillUnrestored.add(key);
-            }
-        }
-        for (String key : declaredKeys) {
-            stillUnrestored.remove(key);
-        }
-        Set<String> obsoleteSets = plan.obsoleteTradeSets();
-        for (String key : List.copyOf(retiredKeys)) {
-            if (declaredKeys.contains(key)) {
-                retiredKeys.remove(key);
-            }
-        }
-        for (String key : retainedDeclarations.keySet()) {
-            if (!declaredKeys.contains(key) && obsoleteSets.contains(tradeSetOf(key))) {
-                retiredKeys.add(key);
-                stillUnrestored.remove(key);
+    synchronized void noteCommitted(VillagerTradeCandidatePlan.Batch batch, List<VillagerTradeDeclaration> effective,
+                                    VillagerTradeSetSnapshot snapshot) {
+        Set<String> declaredKeys = new LinkedHashSet<>();
+        Map<String, Integer> declaredCounts = new LinkedHashMap<>();
+        VillagerTradeCandidatePlan.groupDeclaredKeys(batch.declarations()).forEach((set, keys) -> {
+            declaredKeys.addAll(keys);
+            declaredCounts.put(set, keys.size());
+        });
+
+        Set<String> stillUnrestored = new LinkedHashSet<>(unrestoredKeys);
+        stillUnrestored.addAll(acceptedDeclaredKeys);
+        stillUnrestored.removeAll(declaredKeys);
+        retiredKeys.removeAll(declaredKeys);
+        Set<String> obsoleteSets = batch.obsoleteTradeSets();
+        if (!obsoleteSets.isEmpty()) {
+            for (String key : retainedDeclarations.keySet()) {
+                if (!declaredKeys.contains(key) && obsoleteSets.contains(tradeSetOf(key))) {
+                    retiredKeys.add(key);
+                    stillUnrestored.remove(key);
+                }
             }
         }
 
         this.committedGeneration++;
-        Map<String, Integer> declaredCounts = new LinkedHashMap<>();
-        plan.declarations().forEach(declaration -> declaredCounts.merge(declaration.tradeSetId(), 1, Integer::sum));
         this.committedSnapshot = VillagerTradeSetSnapshot.of(snapshot.registryEpoch(), declaredCounts);
         retainedDeclarations.clear();
         effective.forEach(declaration -> retainedDeclarations.put(declaration.key(), declaration));

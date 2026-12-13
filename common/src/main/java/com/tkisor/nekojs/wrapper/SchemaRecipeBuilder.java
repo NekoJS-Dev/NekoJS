@@ -50,7 +50,7 @@ final class SchemaRecipeBuilder implements ProxyObject {
         this.delegate = delegate;
         this.def = def;
         this.host = host;
-        this.delegateMethods = visibleMethods(delegate);
+        this.delegateMethods = RecipeReflectionUtil.reflectMethods(delegate);
 
         if (preparedValues != null) {
             preparedValues.forEach((name, value) -> host.applyEncodedField(delegate, def.fields().get(name), value));
@@ -76,7 +76,7 @@ final class SchemaRecipeBuilder implements ProxyObject {
         }
         this.executionTarget = def.executionFactory() == null ? null
                 : def.executionFactory().create(delegate, host, host.session(delegate));
-        this.executionMethods = executionTarget == null ? Map.of() : visibleMethods(executionTarget);
+        this.executionMethods = executionTarget == null ? Map.of() : RecipeReflectionUtil.reflectMethods(executionTarget);
         Set<String> keys = new LinkedHashSet<>(delegateMethods.keySet());
         keys.addAll(executionMethods.keySet());
         keys.addAll(fieldFunctions.keySet());
@@ -90,13 +90,6 @@ final class SchemaRecipeBuilder implements ProxyObject {
                         field, def.key(), delegate.getClass().getName(), field);
             }
         }
-    }
-
-    private static Map<String, List<Method>> visibleMethods(Object target) {
-        Map<String, List<Method>> methods = RecipeReflectionUtil.reflectMethods(target);
-        methods.values().forEach(overloads -> overloads.removeIf(RecipeReflectionUtil::isHiddenMethod));
-        methods.entrySet().removeIf(entry -> entry.getValue().isEmpty());
-        return methods;
     }
 
     /** Validate and encode an advanced constructor before the platform publishes its builder. */
@@ -170,9 +163,7 @@ final class SchemaRecipeBuilder implements ProxyObject {
     /// Resolves collisions in order: delegate, execution target, schema function, field setter.
     private ProxyExecutable resolveMember(String key) {
         List<Method> methods = delegateMethods.get(key);
-        if (methods != null && !methods.isEmpty()) {
-            return delegateExecutable(methods);
-        }
+        if (methods != null) return methodExecutable(methods, delegate);
         List<Method> targetMethods = executionMethods.get(key);
         if (targetMethods != null) return methodExecutable(targetMethods, executionTarget);
         Map<String, JsonElement> constants = def.functions().get(key);
@@ -193,22 +184,14 @@ final class SchemaRecipeBuilder implements ProxyObject {
         return null;
     }
 
-    /// Rebinds a fluent delegate result to this wrapper so schema setters remain available.
-    private ProxyExecutable delegateExecutable(List<Method> methods) {
-        return methodExecutable(methods, delegate);
-    }
-
+    /// Rebinds a fluent delegate or execution target result so schema setters remain available.
     private ProxyExecutable methodExecutable(List<Method> methods, Object target) {
         return args -> {
             for (Method m : methods) {
-                int total = m.getParameterCount();
-                int required = RecipeReflectionUtil.requiredParamCount(m);
-                if (args.length >= required && args.length <= total) {
-                    Object[] converted = RecipeReflectionUtil.convertArgs(m, args, total);
-                    if (converted == null) continue;
-                    Object result = RecipeReflectionUtil.invoke(m, target, converted);
-                    return result == delegate || result == executionTarget && result != null ? this : result;
-                }
+                Object[] converted = RecipeReflectionUtil.convertArgs(m, args, m.getParameterCount());
+                if (converted == null) continue;
+                Object result = RecipeReflectionUtil.invoke(m, target, converted);
+                return result == delegate || result == executionTarget && result != null ? this : result;
             }
             throw new IllegalArgumentException("No overload of '" + methods.get(0).getName()
                     + "' accepts " + args.length + " argument(s) on " + def.key());

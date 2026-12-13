@@ -7,9 +7,10 @@ import net.minecraft.tags.TagEntry;
 import net.minecraft.tags.TagLoader;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.Set;
 
 public final class TagEventJS {
 
@@ -18,7 +19,7 @@ public final class TagEventJS {
     private final Identifier registryId;
     private final Map<Identifier, List<TagLoader.EntryWithSource>> sourceMap;
     private final Map<Identifier, List<TagLoader.EntryWithSource>> additions = new HashMap<>();
-    private final Map<Identifier, List<TagLoader.EntryWithSource>> removals = new HashMap<>();
+    private final Map<Identifier, Set<Identifier>> removals = new HashMap<>();
     /// An empty replacement represents `removeAll`.
     private final Map<Identifier, List<TagLoader.EntryWithSource>> replacements = new HashMap<>();
 
@@ -47,8 +48,7 @@ public final class TagEventJS {
     }
 
     public void remove(Identifier tag, Identifier entry) {
-        removals.computeIfAbsent(tag, k -> new ArrayList<>())
-                .add(new TagLoader.EntryWithSource(TagEntry.element(entry), SOURCE));
+        removals.computeIfAbsent(tag, k -> new HashSet<>()).add(entry);
     }
 
     /** Clears every entry of the tag (applied later, so it composes correctly with add/remove). */
@@ -97,19 +97,12 @@ public final class TagEventJS {
         for (var entry : removals.entrySet()) {
             var list = sourceMap.get(entry.getKey());
             if (list == null) continue;
-            // Match by ID and tag status, not TagEntry identity.
-            var toRemove = entry.getValue().stream()
-                    .map(TagLoader.EntryWithSource::entry)
-                    .map(e -> new RemovalKey(e.id, e.tag))
-                    .collect(Collectors.toSet());
+            // Remove required and optional elements, never same-named tag references.
+            var ids = entry.getValue();
             list.removeIf(e -> {
                 var target = e.entry();
-                return toRemove.contains(new RemovalKey(target.id, target.tag));
+                return !target.tag && ids.contains(target.id);
             });
         }
-    }
-
-    /** remove match key: element id plus whether it is a tag reference (a required difference is ignored). */
-    private record RemovalKey(Identifier id, boolean tag) {
     }
 }

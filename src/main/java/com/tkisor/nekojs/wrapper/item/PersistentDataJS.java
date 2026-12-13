@@ -1,4 +1,3 @@
-//? if >=26 {
 package com.tkisor.nekojs.wrapper.item;
 
 import net.minecraft.core.component.DataComponents;
@@ -6,6 +5,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 
+/// ItemStack-owned persistent data backed by the vanilla `CUSTOM_DATA` component.
 public class PersistentDataJS extends com.tkisor.nekojs.wrapper.pdata.PersistentDataJS {
     public PersistentDataJS(ItemStack rawStack) {
         super(
@@ -22,4 +22,3 @@ public class PersistentDataJS extends com.tkisor.nekojs.wrapper.pdata.Persistent
         }
     }
 }
-//?}

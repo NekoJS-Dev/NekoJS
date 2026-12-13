@@ -125,8 +125,7 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
                     throw new IllegalArgumentException("Invalid post-effect id: " + declaration.id());
                 }
                 if (declaration.kind() == PostEffectDeclaration.Kind.RETIRE) {
-                    retired.add(id);
-                    released.add(declaration.id());
+                    if (retired.add(id)) released.add(declaration.id());
                     continue;
                 }
                 PostEffectManager.Definition definition =
@@ -139,8 +138,7 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
             }
             for (String previous : activeIds) {
                 ResourceLocation id = ResourceLocation.tryParse(previous);
-                if (id != null && !installed.containsKey(id)) {
-                    retired.add(id);
+                if (id != null && !installed.containsKey(id) && retired.add(id)) {
                     released.add(previous);
                 }
             }

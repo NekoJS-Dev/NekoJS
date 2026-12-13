@@ -53,10 +53,7 @@ public class PersistentDataJS {
     }
 
     public PersistentDataJS remove(String key) {
-        CompoundTag tag = writableTag();
-        tag.remove(key);
-        saveTag(tag);
-        return this;
+        return mutate(tag -> tag.remove(key));
     }
 
     public byte getByte(String key) { return getTag().getByteOr(key, (byte) 0); }
@@ -67,23 +64,23 @@ public class PersistentDataJS {
     public double getDouble(String key) { return getTag().getDoubleOr(key, 0.0); }
     public String getString(String key) { return getTag().getStringOr(key, ""); }
     public boolean getBoolean(String key) { return getTag().getBooleanOr(key, false); }
-    public byte[] getByteArray(String key) { return getTag().getByteArray(key).map(a -> Arrays.copyOf(a, a.length)).orElse(new byte[0]); }
-    public int[] getIntArray(String key) { return getTag().getIntArray(key).map(a -> Arrays.copyOf(a, a.length)).orElse(new int[0]); }
-    public long[] getLongArray(String key) { return getTag().getLongArray(key).map(a -> Arrays.copyOf(a, a.length)).orElse(new long[0]); }
-    public CompoundTag getCompound(String key) { return getTag().getCompound(key).orElseGet(CompoundTag::new).copy(); }
+    public byte[] getByteArray(String key) { return getTag().getByteArray(key).map(a -> Arrays.copyOf(a, a.length)).orElseGet(() -> new byte[0]); }
+    public int[] getIntArray(String key) { return getTag().getIntArray(key).map(a -> Arrays.copyOf(a, a.length)).orElseGet(() -> new int[0]); }
+    public long[] getLongArray(String key) { return getTag().getLongArray(key).map(a -> Arrays.copyOf(a, a.length)).orElseGet(() -> new long[0]); }
+    public CompoundTag getCompound(String key) { return getTag().getCompound(key).map(CompoundTag::copy).orElseGet(CompoundTag::new); }
 
-    public PersistentDataJS putByte(String key, byte value) { CompoundTag tag = writableTag(); tag.putByte(key, value); saveTag(tag); return this; }
-    public PersistentDataJS putShort(String key, short value) { CompoundTag tag = writableTag(); tag.putShort(key, value); saveTag(tag); return this; }
-    public PersistentDataJS putInt(String key, int value) { CompoundTag tag = writableTag(); tag.putInt(key, value); saveTag(tag); return this; }
-    public PersistentDataJS putLong(String key, long value) { CompoundTag tag = writableTag(); tag.putLong(key, value); saveTag(tag); return this; }
-    public PersistentDataJS putFloat(String key, float value) { CompoundTag tag = writableTag(); tag.putFloat(key, value); saveTag(tag); return this; }
-    public PersistentDataJS putDouble(String key, double value) { CompoundTag tag = writableTag(); tag.putDouble(key, value); saveTag(tag); return this; }
-    public PersistentDataJS putString(String key, String value) { CompoundTag tag = writableTag(); tag.putString(key, value); saveTag(tag); return this; }
-    public PersistentDataJS putBoolean(String key, boolean value) { CompoundTag tag = writableTag(); tag.putBoolean(key, value); saveTag(tag); return this; }
-    public PersistentDataJS putByteArray(String key, byte[] value) { CompoundTag tag = writableTag(); tag.putByteArray(key, Arrays.copyOf(value, value.length)); saveTag(tag); return this; }
-    public PersistentDataJS putIntArray(String key, int[] value) { CompoundTag tag = writableTag(); tag.putIntArray(key, Arrays.copyOf(value, value.length)); saveTag(tag); return this; }
-    public PersistentDataJS putLongArray(String key, long[] value) { CompoundTag tag = writableTag(); tag.putLongArray(key, Arrays.copyOf(value, value.length)); saveTag(tag); return this; }
-    public PersistentDataJS putCompound(String key, CompoundTag value) { CompoundTag tag = writableTag(); tag.put(key, value.copy()); saveTag(tag); return this; }
+    public PersistentDataJS putByte(String key, byte value) { return mutate(tag -> tag.putByte(key, value)); }
+    public PersistentDataJS putShort(String key, short value) { return mutate(tag -> tag.putShort(key, value)); }
+    public PersistentDataJS putInt(String key, int value) { return mutate(tag -> tag.putInt(key, value)); }
+    public PersistentDataJS putLong(String key, long value) { return mutate(tag -> tag.putLong(key, value)); }
+    public PersistentDataJS putFloat(String key, float value) { return mutate(tag -> tag.putFloat(key, value)); }
+    public PersistentDataJS putDouble(String key, double value) { return mutate(tag -> tag.putDouble(key, value)); }
+    public PersistentDataJS putString(String key, String value) { return mutate(tag -> tag.putString(key, value)); }
+    public PersistentDataJS putBoolean(String key, boolean value) { return mutate(tag -> tag.putBoolean(key, value)); }
+    public PersistentDataJS putByteArray(String key, byte[] value) { return mutate(tag -> tag.putByteArray(key, Arrays.copyOf(value, value.length))); }
+    public PersistentDataJS putIntArray(String key, int[] value) { return mutate(tag -> tag.putIntArray(key, Arrays.copyOf(value, value.length))); }
+    public PersistentDataJS putLongArray(String key, long[] value) { return mutate(tag -> tag.putLongArray(key, Arrays.copyOf(value, value.length))); }
+    public PersistentDataJS putCompound(String key, CompoundTag value) { return mutate(tag -> tag.put(key, value.copy())); }
 
     public CompoundTag copyTag() {
         return getTag().copy();
@@ -95,10 +92,7 @@ public class PersistentDataJS {
     }
 
     public PersistentDataJS merge(CompoundTag other) {
-        CompoundTag tag = writableTag();
-        tag.merge(other);
-        saveTag(tag);
-        return this;
+        return mutate(tag -> tag.merge(other));
     }
 
     public PersistentDataJS clear() {
@@ -132,10 +126,7 @@ public class PersistentDataJS {
     }
 
     public Object get(String key) {
-        CompoundTag tag = getTag();
-        if (!tag.contains(key)) return null;
-
-        Tag element = tag.get(key);
+        Tag element = getTag().get(key);
         if (element instanceof LongTag l) return l.longValue();
         if (element instanceof IntTag i) return i.intValue();
         if (element instanceof ByteTag b) return b.byteValue();
@@ -153,9 +144,12 @@ public class PersistentDataJS {
         return getter.get();
     }
 
-    private CompoundTag writableTag() {
+    private PersistentDataJS mutate(Consumer<CompoundTag> mutation) {
         ensureWritable();
-        return getter.get();
+        CompoundTag tag = getTag();
+        mutation.accept(tag);
+        saveTag(tag);
+        return this;
     }
 
     protected void ensureWritable() {

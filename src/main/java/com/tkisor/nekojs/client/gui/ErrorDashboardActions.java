@@ -28,8 +28,7 @@ public final class ErrorDashboardActions {
 
     private LocalErrorSource source;
     private ErrorOpenService opener;
-    private long locationRequest;
-    private long openRequest;
+    private long requestRevision;
     private boolean opening;
 
     public static String statusKey(LocalErrorSource.Status status) {
@@ -44,18 +43,16 @@ public final class ErrorDashboardActions {
         return opener != null;
     }
 
-    /** Invalidates any in-flight location or open requests (e.g. when the screen is removed). */
+    /// Invalidates both location checks and open requests, including callbacks already queued on the client.
     public void cancelPending() {
         opening = false;
-        locationRequest++;
-        openRequest++;
+        requestRevision++;
     }
 
-    /** Cancels any pending open request and advances the location-check sequence. */
+    /// Cancels any pending request and returns the revision for a new location check.
     public long beginLocationCheck() {
-        opening = false;
-        openRequest++;
-        return ++locationRequest;
+        cancelPending();
+        return requestRevision;
     }
 
     private void ensureServices() {
@@ -77,7 +74,7 @@ public final class ErrorDashboardActions {
         LocalErrorSource resolver = source;
         CompletableFuture.supplyAsync(() -> resolver.resolve(error, local), BACKGROUND)
                 .whenComplete((result, failure) -> client.execute(() -> {
-                    if (!isCurrent.getAsBoolean() || request != locationRequest) return;
+                    if (!isCurrent.getAsBoolean() || request != requestRevision) return;
                     if (failure != null || result == null) {
                         onResult.accept(new LocationCheck(false, statusKey(LocalErrorSource.Status.IO_ERROR)));
                         return;
@@ -97,11 +94,10 @@ public final class ErrorDashboardActions {
     public void openSource(Minecraft client, ErrorSummaryDTO error,
                            BooleanSupplier isCurrent, Consumer<OpenOutcome> onResult) {
         opening = true;
-        locationRequest++;
-        long request = ++openRequest;
+        long request = ++requestRevision;
         opener.openAsync(error, client.hasSingleplayerServer(), BACKGROUND)
                 .whenComplete((result, failure) -> client.execute(() -> {
-                    if (!isCurrent.getAsBoolean() || request != openRequest) return;
+                    if (!isCurrent.getAsBoolean() || request != requestRevision) return;
                     opening = false;
                     if (failure != null || result == null) {
                         onResult.accept(new OpenOutcome(false, false, "open_failed_note", true));

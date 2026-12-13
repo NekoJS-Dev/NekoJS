@@ -77,10 +77,21 @@ public final class VillagerTradeCandidatePlan implements CandidateStatePlan {
         return declarations.isEmpty() && obsoleteTradeSets.isEmpty() && collectionFailure == null;
     }
 
-    /** Declared keys per trade set (unrestored/stale bookkeeping input). */
+    /// Capture the two inputs together, independently for preflight and publication.
+    synchronized Batch batch() {
+        return new Batch(declarations(), obsoleteTradeSets());
+    }
+
+    record Batch(List<VillagerTradeDeclaration> declarations, Set<String> obsoleteTradeSets) {}
+
+    /// Declared keys per trade set (unrestored/stale bookkeeping input).
     public synchronized Map<String, List<String>> declaredKeysByTradeSet() {
+        return groupDeclaredKeys(declarations.values());
+    }
+
+    static Map<String, List<String>> groupDeclaredKeys(Iterable<VillagerTradeDeclaration> declarations) {
         Map<String, List<String>> bySet = new LinkedHashMap<>();
-        for (VillagerTradeDeclaration declaration : declarations.values()) {
+        for (VillagerTradeDeclaration declaration : declarations) {
             bySet.computeIfAbsent(declaration.tradeSetId(), key -> new ArrayList<>())
                     .add(declaration.key());
         }
@@ -114,9 +125,11 @@ public final class VillagerTradeCandidatePlan implements CandidateStatePlan {
         if (published) {
             throw new IllegalStateException("villager trade plan already published");
         }
-        applier.apply(state.effectiveDeclarations(this), Set.copyOf(obsoleteTradeSets));
+        var batch = batch();
+        var effective = state.mergeDeclarations(batch);
+        applier.apply(effective, batch.obsoleteTradeSets());
         published = true;
-        state.noteCommitted(this, applier.committedSnapshot());
+        state.noteCommitted(batch, effective, applier.committedSnapshot());
     }
 
     /** Whether this batch reached the commit point (diagnostics/tests). */

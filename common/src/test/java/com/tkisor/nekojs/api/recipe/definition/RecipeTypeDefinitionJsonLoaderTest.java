@@ -2,6 +2,7 @@ package com.tkisor.nekojs.api.recipe.definition;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.tkisor.nekojs.api.recipe.RecipeFieldRoles;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -58,6 +59,18 @@ class RecipeTypeDefinitionJsonLoaderTest {
         assertEquals("snake_prefix", snakeWins.prefix());
         assertEquals("coolmod:crusher", snakeWins.type());
         assertEquals(List.of(List.of("input")), snakeWins.constructors());
+    }
+
+    @Test
+    void inferredRolesDistinguishPrefixesFromExactKeys() {
+        var fields = RecipeTypeDefinitionJsonLoader.parse("test", "roles", obj("""
+                {"fields":{"result_bonus":{}, "ingredients2":{}, "output_extra":{}, "Input":{}}}
+                """)).fields();
+        assertEquals(RecipeFieldRole.OUTPUT, fields.get("result_bonus").role());
+        assertEquals(RecipeFieldRole.INPUT, fields.get("ingredients2").role());
+        assertEquals(RecipeFieldRole.OTHER, fields.get("output_extra").role());
+        assertEquals(RecipeFieldRole.OTHER, fields.get("Input").role());
+        assertEquals(RecipeFieldRole.OTHER, RecipeFieldRoles.roleOfName(null));
     }
 
     @Test

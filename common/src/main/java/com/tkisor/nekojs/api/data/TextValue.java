@@ -131,7 +131,7 @@ public sealed interface TextValue permits TextValue.Literal, TextValue.Translata
 
         @Override
         public boolean isEmpty() {
-            return values.stream().allMatch(TextValue::isEmpty);
+            return false;
         }
     }
 

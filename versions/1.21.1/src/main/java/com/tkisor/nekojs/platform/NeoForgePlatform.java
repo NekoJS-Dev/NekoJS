@@ -97,7 +97,8 @@ public class NeoForgePlatform implements IPlatform {
 
     @Override
     public IModInfo getInfo(String modID) {
-        return getMods().computeIfAbsent(modID, ModInfo::new);
+        IModInfo info = getMods().get(modID);
+        return info != null ? info : new ModInfo(modID);
     }
 
     @Override

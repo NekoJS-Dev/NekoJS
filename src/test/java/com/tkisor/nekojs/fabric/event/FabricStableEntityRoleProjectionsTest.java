@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FabricStableEntityRoleProjectionsTest {
@@ -45,6 +46,24 @@ class FabricStableEntityRoleProjectionsTest {
     static void bootstrap() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+    }
+
+    @Test
+    void selectorsDefaultToMinecraftAndPreserveDiagnosticsAndEmptyStackValues() {
+        var apple = FabricStableEventProjections.resolveItemSelector(" apple ");
+        assertSame(apple, FabricStableEventProjections.resolveItemSelector("minecraft:apple"));
+        var stack = FabricStableEventProjections.playerItem(null, new ItemStack(apple, 3));
+        assertEquals("minecraft:apple", stack.getItemId());
+        assertEquals(3, stack.getCount());
+        assertNull(stack.getPlayer());
+        assertEquals("minecraft:air", FabricStableEventProjections.playerItem(null, null).getItemId());
+        assertEquals(0, FabricStableEventProjections.playerItem(null, ItemStack.EMPTY).getCount());
+
+        var blank = assertThrows(IllegalArgumentException.class, () -> FabricStableEventProjections.parseSelectorId(" "));
+        assertEquals("[NEKO-4057] Event selector id must not be blank", blank.getMessage());
+        var missing = assertThrows(IllegalArgumentException.class,
+                () -> FabricStableEventProjections.resolveBlockSelector("nekojs:missing_block"));
+        assertEquals("[NEKO-4057] Unknown block selector: nekojs:missing_block", missing.getMessage());
     }
 
     @Test

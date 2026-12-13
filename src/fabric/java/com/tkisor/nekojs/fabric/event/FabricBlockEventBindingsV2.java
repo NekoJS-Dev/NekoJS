@@ -326,8 +326,13 @@ public final class FabricBlockEventBindingsV2 {
         return ENTITY_PLACED.hasListeners() || PLACED.hasListeners();
     }
 
+    private static boolean hasStablePlacementAliasListeners() {
+        return ENTITY_PLACED.hasStableModuleListeners(ScriptType.SERVER)
+                || PLACED.hasStableModuleListeners(ScriptType.SERVER);
+    }
+
     public static boolean hasStablePlacementListeners() {
-        return ENTITY_MULTI_PLACED.hasListeners() || hasPlacementAliasListeners();
+        return ENTITY_MULTI_PLACED.hasListeners() || hasStablePlacementAliasListeners();
     }
 
     public static boolean postStablePlacement(StableBlockPlacement.Attempt attempt) {
@@ -339,7 +344,7 @@ public final class FabricBlockEventBindingsV2 {
         var block = state.getBlock();
         if (attempt.secondary() != null && ENTITY_MULTI_PLACED.hasListeners() && ENTITY_MULTI_PLACED.post(
                 FabricStableEventProjections.blockSnapshot(level, pos, block, actor), block)) return true;
-        if (!hasPlacementAliasListeners()) return false;
+        if (!hasStablePlacementAliasListeners()) return false;
         var against = level.getBlockState(pos.relative(attempt.face().getOpposite()));
         var event = new StablePlacement(level, pos, state, against, actor);
         return ENTITY_PLACED.postStableModuleCancellable(event, block, ScriptType.SERVER)

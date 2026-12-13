@@ -41,8 +41,7 @@ public final class ClientDataStore {
     /** Returns the value for the key converted back into a script-friendly object, or {@code null}
      * when the key is missing or its value is JSON null. */
     public Object get(String key) {
-        JsonElement element = data.get(requireKey(key));
-        return element == null ? null : jsonToObject(element);
+        return jsonToObject(data.get(requireKey(key)));
     }
 
     /** Tells whether the key exists. This also returns {@code true} when the value is JSON null,

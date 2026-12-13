@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
@@ -53,40 +54,8 @@ public final class LegacyRecipeComponents implements SemanticComponents {
     @Override
     public RecipeFieldValueCodec resolve(JsonElement expression) {
         Binding binding = bind(expression);
-        return new RecipeFieldValueCodec(binding.shape(),
-                binding.nominalInput() ? LegacyRecipeInputTypes.of(inputType(expression)) : null, binding::encode);
-    }
-
-    private TypeInfo inputType(JsonElement expression) {
-        if (expression.isJsonObject()) {
-            JsonObject object = expression.getAsJsonObject();
-            return switch (text(object.get("type"))) {
-                case "int" -> TypeInfo.of(Integer.class);
-                case "double" -> TypeInfo.of(Double.class);
-                case "either" -> inputType(object.get("left")).or(inputType(object.get("right")));
-                case "pattern" -> TypeInfo.of(Map.class).withParams(TypeInfo.of(String.class), inputType(object.get("component")));
-                case "list" -> {
-                    TypeInfo child = inputType(object.get("component"));
-                    TypeInfo list = TypeInfo.of(List.class).withParams(child);
-                    yield object.has("can_write_self") && object.get("can_write_self").getAsBoolean() ? list.or(child) : list;
-                }
-                default -> throw error(5283, "Unsupported dynamic component: " + expression);
-            };
-        }
-        String name = text(expression);
-        return switch (name) {
-            case "boolean" -> TypeInfo.of(Boolean.class);
-            case "string" -> TypeInfo.of(String.class);
-            case "crafting_book_category" -> TypeInfo.of(CraftingBookCategory.class);
-            case "ticks" -> TickDuration.TYPE_INFO;
-            case "positive_long", "non_negative_long" -> TypeInfo.of(Long.class);
-            case "ingredient", "optional_ingredient" -> TypeInfo.of(Ingredient.class);
-            case "item_stack", "optional_item_stack" -> TypeInfo.of(ItemStack.class);
-            case "fluid_stack", "optional_fluid_stack" -> TypeInfo.of(FluidStack.class);
-            case "flat_sized_ingredient" -> TypeInfo.of(SizedIngredient.class);
-            case "flat_sized_fluid_ingredient" -> TypeInfo.of(SizedFluidIngredient.class);
-            default -> parse(storage.recipeComponentCodec, expression).typeInfo();
-        };
+        TypeInfo type = binding.inputType().get();
+        return new RecipeFieldValueCodec(binding.shape(), type == null ? null : LegacyRecipeInputTypes.of(type), binding.encoder());
     }
 
     @Override
@@ -94,21 +63,15 @@ public final class LegacyRecipeComponents implements SemanticComponents {
         return bind(expression).constant(literal);
     }
 
-    private interface Binding {
-        AdapterInputShape shape();
-        JsonElement encode(Value value, RecipeSchemaHost host);
-        JsonElement constant(JsonElement value);
-        default boolean nominalInput() { return true; }
-    }
-
-    private record Scalar(AdapterInputShape shape, RecipeFieldValueCodec.Encoder encoder,
-                          Function<JsonElement, JsonElement> constants, boolean nominalInput) implements Binding {
-        private Scalar(AdapterInputShape shape, RecipeFieldValueCodec.Encoder encoder,
-                       Function<JsonElement, JsonElement> constants) {
-            this(shape, encoder, constants, true);
+    // Only resolved fields need nominal metadata. A null type keeps the structural input, unlike TypeInfo.NONE.
+    private record Binding(AdapterInputShape shape, Supplier<TypeInfo> inputType, RecipeFieldValueCodec.Encoder encoder,
+                           Function<JsonElement, JsonElement> constants) {
+        private Binding(AdapterInputShape shape, Class<?> target, RecipeFieldValueCodec.Encoder encoder,
+                        Function<JsonElement, JsonElement> constants) {
+            this(shape, () -> TypeInfo.of(target), encoder, constants);
         }
-        @Override public JsonElement encode(Value value, RecipeSchemaHost host) { return encoder.encode(value, host); }
-        @Override public JsonElement constant(JsonElement value) { return constants.apply(value); }
+        private JsonElement encode(Value value, RecipeSchemaHost host) { return encoder.encode(value, host); }
+        private JsonElement constant(JsonElement value) { return constants.apply(value); }
     }
 
     private Binding bind(JsonElement expression) {
@@ -119,8 +82,8 @@ public final class LegacyRecipeComponents implements SemanticComponents {
             return switch (type) {
                 case "int" -> {
                     exactKeys(object, Set.of("type", "min"));
-                    if (integer(object.get("min"), 0, 0) != 0) throw error(5281, "Unsupported int range");
-                    yield numberBinding(0, Integer.MAX_VALUE, true);
+                    integer(object.get("min"), 0, 0);
+                    yield integerBinding(Integer.class, 0, Integer.MAX_VALUE);
                 }
                 case "double" -> {
                     exactKeys(object, Set.of("type", "min", "max"));
@@ -128,7 +91,7 @@ public final class LegacyRecipeComponents implements SemanticComponents {
                             || decimal(object.get("max")).compareTo(BigDecimal.ONE) != 0) {
                         throw error(5282, "Unsupported double range");
                     }
-                    yield numberBinding(0.00001, 1, false);
+                    yield doubleBinding(0.00001, 1);
                 }
                 case "list" -> listBinding(object);
                 case "pattern" -> patternBinding(object);
@@ -138,13 +101,13 @@ public final class LegacyRecipeComponents implements SemanticComponents {
         }
         String type = text(expression);
         return switch (type) {
-            case "string" -> new Scalar(string(), (value, host) -> {
+            case "string" -> new Binding(string(), String.class, (value, host) -> {
                 if (!value.isString()) throw error(5306, "Expected a string component value");
                 return new JsonPrimitive(value.asString());
             }, value -> new JsonPrimitive(text(value)));
             case "crafting_book_category" -> categoryBinding();
             case "optional_ingredient" -> optionalIngredientBinding();
-            case "boolean" -> new Scalar(bool(), (value, host) -> {
+            case "boolean" -> new Binding(bool(), Boolean.class, (value, host) -> {
                 if (!value.isBoolean()) throw error(5284, "Expected a boolean");
                 return new JsonPrimitive(value.asBoolean());
             }, value -> {
@@ -152,8 +115,8 @@ public final class LegacyRecipeComponents implements SemanticComponents {
                 return value.deepCopy();
             });
             case "ticks" -> ticks();
-            case "positive_long" -> numberBinding(1, Long.MAX_VALUE, true);
-            case "non_negative_long" -> numberBinding(0, Long.MAX_VALUE, true);
+            case "positive_long" -> integerBinding(Long.class, 1, Long.MAX_VALUE);
+            case "non_negative_long" -> integerBinding(Long.class, 0, Long.MAX_VALUE);
             case "ingredient" -> nativeBinding(RecipeFieldKind.INGREDIENT, Ingredient.CODEC_NONEMPTY, Ingredient.class,
                     ingredientShape(), false);
             case "item_stack", "optional_item_stack" -> nativeBinding(RecipeFieldKind.ITEM_STACK,
@@ -184,17 +147,17 @@ public final class LegacyRecipeComponents implements SemanticComponents {
     private Binding categoryBinding() {
         AdapterInputShape shape = union(host(CraftingBookCategory.class), literal("building"), literal("redstone"),
                 literal("equipment"), literal("misc"));
-        return new Scalar(shape, (value, host) -> {
+        return new Binding(shape, () -> null, (value, host) -> {
             if (value.isHostObject() && value.asHostObject() instanceof CraftingBookCategory category) {
                 return encode(CraftingBookCategory.CODEC, category);
             }
             if (!value.isString()) throw error(5308, "Expected a crafting book category");
             return normalize(CraftingBookCategory.CODEC, new JsonPrimitive(value.asString()));
-        }, value -> normalize(CraftingBookCategory.CODEC, value), false);
+        }, value -> normalize(CraftingBookCategory.CODEC, value));
     }
 
     private Binding optionalIngredientBinding() {
-        return new Scalar(union(host(Ingredient.class), ingredientShape(), arrayOf(ingredientShape())), (value, host) -> {
+        return new Binding(union(host(Ingredient.class), ingredientShape(), arrayOf(ingredientShape())), Ingredient.class, (value, host) -> {
             if (value.isHostObject() && value.asHostObject() instanceof Ingredient ingredient) {
                 return encode(Ingredient.CODEC, ingredient);
             }
@@ -208,7 +171,10 @@ public final class LegacyRecipeComponents implements SemanticComponents {
     private Binding patternBinding(JsonObject expression) {
         exactKeys(expression, Set.of("type", "component"));
         Binding child = bind(expression.get("component"));
-        return new Scalar(object(), (value, host) -> {
+        return new Binding(object(), () -> {
+            TypeInfo element = child.inputType().get();
+            return element == null ? null : TypeInfo.of(Map.class).withParams(TypeInfo.STRING, element);
+        }, (value, host) -> {
             JsonObject result = new JsonObject();
             if (value.hasHashEntries()) {
                 Value entries = value.getHashEntriesIterator();
@@ -234,7 +200,7 @@ public final class LegacyRecipeComponents implements SemanticComponents {
                 result.add(patternKey(entry.getKey()), child.constant(entry.getValue()));
             }
             return result;
-        }, child.nominalInput());
+        });
     }
 
     private static String patternKey(String key) {
@@ -244,61 +210,64 @@ public final class LegacyRecipeComponents implements SemanticComponents {
         return key;
     }
 
-    private Binding numberBinding(double min, double max, boolean integral) {
+    private Binding integerBinding(Class<?> type, long min, long max) {
+        return new Binding(number(), type, (value, host) -> {
+            if (!value.isNumber()) throw error(5288, "Expected a number");
+            if (!value.fitsInLong()) throw error(5289, "Expected an exact long integer");
+            return new JsonPrimitive(checkBounds(safeRuntimeLong(value.asLong()), min, max));
+        }, value -> new JsonPrimitive(integer(value, min, max)));
+    }
+
+    private Binding doubleBinding(double min, double max) {
         Function<JsonElement, JsonElement> convert = value -> {
-            BigDecimal number = decimal(value);
-            if (integral) {
-                long result = integer(value, min <= 0 ? 0 : 1, max == Integer.MAX_VALUE ? Integer.MAX_VALUE : Long.MAX_VALUE);
-                return new JsonPrimitive(result);
-            }
-            double result = number.doubleValue();
+            double result = decimal(value).doubleValue();
             if (!Double.isFinite(result) || result < min || result > max) throw error(5287, "Number outside component bounds");
             return new JsonPrimitive(result);
         };
-        return new Scalar(number(), (value, host) -> {
+        return new Binding(number(), Double.class, (value, host) -> {
             if (!value.isNumber()) throw error(5288, "Expected a number");
-            if (integral) {
-                if (!value.fitsInLong()) throw error(5289, "Expected an exact long integer");
-                return convert.apply(new JsonPrimitive(safeRuntimeLong(value)));
-            }
             return convert.apply(new JsonPrimitive(value.asDouble()));
         }, convert);
     }
 
     private Binding ticks() {
-        Function<JsonElement, JsonElement> convert = value -> new JsonPrimitive(integer(value, Long.MIN_VALUE, Long.MAX_VALUE));
-        return new Scalar(union(number(), string(), host(TickDuration.class), host(Duration.class)), (value, host) -> {
-            if (value.isString()) return convert.apply(new JsonPrimitive(
-                    safeRuntimeLong(Value.asValue(TickDuration.wrap(null, value.asString()).ticks()))));
+        var shape = union(number(), string(), host(TickDuration.class), host(Duration.class));
+        return new Binding(shape, () -> TickDuration.TYPE_INFO, (value, host) -> {
+            if (value.isString()) return new JsonPrimitive(safeRuntimeLong(TickDuration.wrap(null, value.asString()).ticks()));
             if (value.isHostObject()) {
                 Object object = value.asHostObject();
                 if (object instanceof TickDuration ticks) return new JsonPrimitive(ticks.ticks());
                 if (object instanceof Duration duration) return new JsonPrimitive(TickDuration.wrap(null, duration).ticks());
             }
             if (!value.isNumber() || !value.fitsInLong()) throw error(5290, "Ticks require an exact long, TickDuration, or Duration");
-            return convert.apply(new JsonPrimitive(safeRuntimeLong(value)));
-        }, convert);
+            return new JsonPrimitive(safeRuntimeLong(value.asLong()));
+        }, value -> new JsonPrimitive(integer(value, Long.MIN_VALUE, Long.MAX_VALUE)));
     }
 
     private <T> Binding nativeBinding(RecipeFieldKind kind, Codec<T> codec, Class<T> target,
                                       AdapterInputShape shape, boolean optional) {
         AdapterInputShape accepted = optional ? union(host(target), shape, object()) : union(host(target), shape);
-        return new Scalar(accepted, (value, host) -> {
+        Quantity quantity = switch (kind) {
+            case ITEM_STACK -> Quantity.ITEM_COUNT;
+            case FLUID_STACK, SIZED_FLUID_INGREDIENT -> Quantity.FLUID_AMOUNT;
+            default -> Quantity.NONE;
+        };
+        return new Binding(accepted, target, (value, host) -> {
             if (value.isHostObject() && target.isInstance(value.asHostObject())) {
                 return encode(codec, target.cast(value.asHostObject()));
             }
             if (optional && emptyObject(value)) return normalize(codec, new JsonObject());
-            validateRuntimeNumbers(kind, value);
+            quantity.validate(value);
             // The native host writes sized fluid ingredients in nested form.
             JsonElement encoded = host.encodeField(kind, value);
-            validateNativeNumbers(kind, encoded);
+            quantity.validate(encoded);
             if (kind == RecipeFieldKind.SIZED_FLUID_INGREDIENT) {
                 SizedFluidIngredient sized = parse(SizedFluidIngredient.NESTED_CODEC, encoded);
                 return encode(SizedFluidIngredient.FLAT_CODEC, sized);
             }
             return normalize(codec, encoded);
         }, value -> {
-            validateNativeNumbers(kind, value);
+            quantity.validate(value);
             return normalize(codec, value);
         });
     }
@@ -308,7 +277,7 @@ public final class LegacyRecipeComponents implements SemanticComponents {
                 object(Slot.req("ingredient", ingredientShape()), Slot.req("count", number())),
                 object(Slot.req("item", string()), Slot.req("count", number())),
                 object(Slot.req("tag", string()), Slot.req("count", number())));
-        return new Scalar(accepted, (value, host) -> {
+        return new Binding(accepted, SizedIngredient.class, (value, host) -> {
             if (value.isHostObject()) {
                 Object object = value.asHostObject();
                 if (object instanceof SizedIngredient sized) return encode(SizedIngredient.FLAT_CODEC, sized);
@@ -331,7 +300,7 @@ public final class LegacyRecipeComponents implements SemanticComponents {
             Ingredient decoded = parse(Ingredient.CODEC_NONEMPTY, host.encodeField(RecipeFieldKind.INGREDIENT, ingredient));
             return encode(SizedIngredient.FLAT_CODEC, new SizedIngredient(decoded, count));
         }, value -> {
-            validateIntegerField(value, "count", Integer.MAX_VALUE);
+            Quantity.INGREDIENT_COUNT.validate(value);
             return normalize(SizedIngredient.FLAT_CODEC, value);
         });
     }
@@ -342,31 +311,34 @@ public final class LegacyRecipeComponents implements SemanticComponents {
     }
 
     private <T> Binding customBinding(String name, RecipeComponent<T> component) {
-        Class<?> target = component.typeInfo().asClass();
+        TypeInfo type = component.typeInfo();
+        Class<?> target = type.asClass();
         AdapterInputShape literalShape = literalShapeFor(name);
-        AdapterInputShape accepted = union(host(target), literalShape);
-        return new Scalar(accepted, (value, host) -> {
+        Quantity quantity = switch (name) {
+            case "create:processing_output" -> Quantity.ITEM_COUNT;
+            case "create:sized_fluid_ingredient" -> Quantity.FLUID_AMOUNT;
+            case "mekanism:chemical_stack", "mekanism:optional_chemical_stack", "mekanism:chemical_stack_ingredient" ->
+                    Quantity.CHEMICAL_AMOUNT;
+            default -> Quantity.NONE;
+        };
+        boolean wrapInput = name.equals("create:processing_output") || name.equals("create:sized_fluid_ingredient");
+        Function<JsonElement, JsonElement> literal = value -> {
+            requireShape(literalShape, value);
+            quantity.validate(value);
+            return normalize(component.codec(), value);
+        };
+        return new Binding(union(host(target), literalShape), () -> type, (value, host) -> {
             if (value.isHostObject() && target.isInstance(value.asHostObject())) {
                 return encodeHost(component.codec(), target, value.asHostObject());
             }
-            if (name.equals("create:processing_output") || name.equals("create:sized_fluid_ingredient")) {
-                validateRuntimeCustomNumbers(name, value);
-                RecipeScriptContext context = Context::new;
-                T converted = component.wrap(context, value);
-                JsonElement encoded = encode(component.codec(), converted);
-                validateCustomNumbers(name, encoded);
-                return encoded;
-            }
-            // Other custom codecs accept literals only in their declared shapes.
-            JsonElement json = literalValue(value);
-            requireShape(literalShape, json);
-            validateCustomNumbers(name, json);
-            return normalize(component.codec(), json);
-        }, value -> {
-            requireShape(literalShape, value);
-            validateCustomNumbers(name, value);
-            return normalize(component.codec(), value);
-        });
+            if (!wrapInput) return literal.apply(literalValue(value));
+            quantity.validate(value);
+            RecipeScriptContext context = Context::new;
+            T converted = component.wrap(context, value);
+            JsonElement encoded = encode(component.codec(), converted);
+            quantity.validate(encoded);
+            return encoded;
+        }, literal);
     }
 
     private AdapterInputShape literalShapeFor(String name) {
@@ -394,7 +366,8 @@ public final class LegacyRecipeComponents implements SemanticComponents {
         }
         Binding first = bind(object.get("left"));
         Binding second = bind(object.get("right"));
-        return new Scalar(union(first.shape(), second.shape()), (value, host) -> {
+        return new Binding(union(first.shape(), second.shape()),
+                () -> first.inputType().get().or(second.inputType().get()), (value, host) -> {
             if (value.isHostObject()) return (fluidValue(value) ? first : second).encode(value, host);
             try {
                 return first.encode(value, host);
@@ -417,24 +390,30 @@ public final class LegacyRecipeComponents implements SemanticComponents {
         if (spread && (!isCreateIngredientEither(object.get("component")) || !isSpread(object.get("spread")))) {
             throw error(5292, "Unsupported list spread component");
         }
-        AdapterInputShape elementShape = spread ? union(child.shape(), sizedIngredient().shape()) : child.shape();
-        return new Scalar(union(elementShape, arrayOf(elementShape)), (value, host) -> {
+        Binding spreadBinding = spread ? sizedIngredient() : null;
+        AdapterInputShape elementShape = spread ? union(child.shape(), spreadBinding.shape()) : child.shape();
+        return new Binding(union(elementShape, arrayOf(elementShape)), () -> {
+            TypeInfo element = child.inputType().get();
+            if (element == null) return null;
+            TypeInfo list = TypeInfo.of(List.class).withParams(element);
+            return canWriteSelf ? list.or(element) : list;
+        }, (value, host) -> {
             JsonArray result = new JsonArray();
             if (value.hasArrayElements()) {
-                for (long index = 0; index < value.getArraySize(); index++) addRuntime(result, child, spread, value.getArrayElement(index), host);
-            } else addRuntime(result, child, spread, value, host);
+                for (long index = 0; index < value.getArraySize(); index++) addRuntime(result, child, spreadBinding, value.getArrayElement(index), host);
+            } else addRuntime(result, child, spreadBinding, value, host);
             return canWriteSelf && result.size() == 1 ? result.get(0) : result;
         }, value -> {
             JsonArray result = new JsonArray();
             if (value.isJsonArray()) for (JsonElement entry : value.getAsJsonArray()) addConstant(result, child, spread, entry);
             else addConstant(result, child, spread, value);
             return canWriteSelf && result.size() == 1 ? result.get(0) : result;
-        }, child.nominalInput());
+        });
     }
 
-    private void addRuntime(JsonArray result, Binding child, boolean spread, Value value, RecipeSchemaHost host) {
-        if (!spread || fluidValue(value)) { result.add(child.encode(value, host)); return; }
-        SizedIngredient sized = parse(SizedIngredient.FLAT_CODEC, sizedIngredient().encode(value, host));
+    private void addRuntime(JsonArray result, Binding child, Binding spread, Value value, RecipeSchemaHost host) {
+        if (spread == null || fluidValue(value)) { result.add(child.encode(value, host)); return; }
+        SizedIngredient sized = parse(SizedIngredient.FLAT_CODEC, spread.encode(value, host));
         JsonElement ingredient = encode(Ingredient.CODEC_NONEMPTY, sized.ingredient());
         for (int index = 0; index < sized.count(); index++) result.add(ingredient.deepCopy());
     }
@@ -444,7 +423,7 @@ public final class LegacyRecipeComponents implements SemanticComponents {
         JsonObject flat = value.isJsonObject() ? value.getAsJsonObject().deepCopy() : null;
         if (flat == null) { result.add(child.constant(value)); return; }
         if (!flat.has("count")) flat.addProperty("count", 1);
-        validateIntegerField(flat, "count", Integer.MAX_VALUE);
+        Quantity.INGREDIENT_COUNT.validate(flat);
         SizedIngredient sized = parse(SizedIngredient.FLAT_CODEC, flat);
         JsonElement ingredient = encode(Ingredient.CODEC_NONEMPTY, sized.ingredient());
         for (int index = 0; index < sized.count(); index++) result.add(ingredient.deepCopy());
@@ -520,57 +499,36 @@ public final class LegacyRecipeComponents implements SemanticComponents {
         return encode(codec, (T) target.cast(value));
     }
 
-    private static void validateRuntimeNumbers(RecipeFieldKind kind, Value value) {
-        switch (kind) {
-            case ITEM_STACK -> validateRuntimeIntegerField(value, "count", 99);
-            case FLUID_STACK, SIZED_FLUID_INGREDIENT -> validateRuntimeIntegerField(value, "amount", Integer.MAX_VALUE);
-            default -> { }
+    private enum Quantity {
+        NONE(null, 0),
+        ITEM_COUNT("count", 99),
+        INGREDIENT_COUNT("count", Integer.MAX_VALUE),
+        FLUID_AMOUNT("amount", Integer.MAX_VALUE),
+        CHEMICAL_AMOUNT("amount", Long.MAX_VALUE);
+
+        private final String field;
+        private final long max;
+
+        Quantity(String field, long max) {
+            this.field = field;
+            this.max = max;
+        }
+
+        void validate(Value value) {
+            if (this != NONE && !value.isHostObject() && value.hasMembers() && value.hasMember(field)) {
+                integer(literalValue(value.getMember(field)), 1, max);
+            }
+        }
+
+        void validate(JsonElement value) {
+            // Primitive codecs coerce Number.intValue/longValue before checking bounds; check exactness first.
+            if (this != NONE && value.isJsonObject() && value.getAsJsonObject().has(field)) {
+                integer(value.getAsJsonObject().get(field), 1, max);
+            }
         }
     }
 
-    private static void validateRuntimeCustomNumbers(String name, Value value) {
-        switch (name) {
-            case "create:processing_output" -> validateRuntimeIntegerField(value, "count", 99);
-            case "create:sized_fluid_ingredient" -> validateRuntimeIntegerField(value, "amount", Integer.MAX_VALUE);
-            case "mekanism:chemical_stack", "mekanism:optional_chemical_stack", "mekanism:chemical_stack_ingredient" ->
-                    validateRuntimeIntegerField(value, "amount", Long.MAX_VALUE);
-            default -> { }
-        }
-    }
-
-    private static void validateRuntimeIntegerField(Value value, String field, long max) {
-        if (!value.isHostObject() && value.hasMembers() && value.hasMember(field)) {
-            integer(literalValue(value.getMember(field)), 1, max);
-        }
-    }
-
-    private static void validateNativeNumbers(RecipeFieldKind kind, JsonElement value) {
-        switch (kind) {
-            case ITEM_STACK -> validateIntegerField(value, "count", 99);
-            case FLUID_STACK, SIZED_FLUID_INGREDIENT -> validateIntegerField(value, "amount", Integer.MAX_VALUE);
-            default -> { }
-        }
-    }
-
-    private static void validateCustomNumbers(String name, JsonElement value) {
-        switch (name) {
-            case "create:processing_output" -> validateIntegerField(value, "count", 99);
-            case "create:sized_fluid_ingredient" -> validateIntegerField(value, "amount", Integer.MAX_VALUE);
-            case "mekanism:chemical_stack", "mekanism:optional_chemical_stack", "mekanism:chemical_stack_ingredient" ->
-                    validateIntegerField(value, "amount", Long.MAX_VALUE);
-            default -> { }
-        }
-    }
-
-    private static void validateIntegerField(JsonElement value, String field, long max) {
-        // Primitive codecs coerce Number.intValue/longValue before checking bounds; check exactness first.
-        if (value.isJsonObject() && value.getAsJsonObject().has(field)) {
-            integer(value.getAsJsonObject().get(field), 1, max);
-        }
-    }
-
-    private static long safeRuntimeLong(Value value) {
-        long result = value.asLong();
+    private static long safeRuntimeLong(long result) {
         if (result < -MAX_SAFE_INTEGER || result > MAX_SAFE_INTEGER) {
             throw error(5305, "Runtime numeric integer exceeds the JavaScript-safe range; use an exact typed host value");
         }
@@ -590,7 +548,7 @@ public final class LegacyRecipeComponents implements SemanticComponents {
         if (value.isString()) return new JsonPrimitive(value.asString());
         if (value.isBoolean()) return new JsonPrimitive(value.asBoolean());
         if (value.isNumber()) {
-            if (value.fitsInLong()) return new JsonPrimitive(safeRuntimeLong(value));
+            if (value.fitsInLong()) return new JsonPrimitive(safeRuntimeLong(value.asLong()));
             double number = value.asDouble();
             if (!Double.isFinite(number)) throw error(5296, "Non-finite component literal");
             if (number == Math.rint(number) && Math.abs(number) > MAX_SAFE_INTEGER) {
@@ -647,6 +605,10 @@ public final class LegacyRecipeComponents implements SemanticComponents {
         final long result;
         try { result = decimal(value).longValueExact(); }
         catch (ArithmeticException failure) { throw error(5302, "Expected an exact long integer"); }
+        return checkBounds(result, min, max);
+    }
+
+    private static long checkBounds(long result, long min, long max) {
         if (result < min || result > max) throw error(5303, "Integer outside component bounds");
         return result;
     }

@@ -13,27 +13,28 @@ public record EventSubscriptionArguments(byte priority, Value listener, Value ke
         if (args.length == 0) {
             throw new IllegalArgumentException("EventBus requires at least one arg");
         }
-        if (dispatchable && args.length == 1 && parsePriority(args[0]) != null) {
+        Byte priority = parsePriority(args[0]);
+        if (args.length == 1 && priority != null) {
             throw new IllegalArgumentException("EventBus requires a listener after priority");
         }
-        int offset = priorityArgOffset(args, dispatchable);
-        if (args.length <= offset) {
-            throw new IllegalArgumentException("EventBus requires a listener after priority");
-        }
+        int offset = priorityArgOffset(priority, args.length, dispatchable);
         boolean keyed = dispatchable && args.length - offset > 1;
         int listenerIndex = offset + (keyed ? 1 : 0);
         Value listener = args[listenerIndex];
         if (listener == null || !listener.canExecute()) {
             throw new IllegalArgumentException("[NEKO-4057] Event subscription requires a callable callback");
         }
-        byte priority = offset == 0 ? CommonPriority.NORMAL : parsePriority(args[0]);
-        return new EventSubscriptionArguments(priority, listener, keyed ? args[offset] : null, listenerIndex);
+        return new EventSubscriptionArguments(offset == 0 ? CommonPriority.NORMAL : priority,
+                listener, keyed ? args[offset] : null, listenerIndex);
     }
 
     /// A priority-named dispatch key stays a key unless key and listener arguments both follow it.
     public static int priorityArgOffset(Value[] args, boolean dispatchable) {
-        if (args.length == 0 || parsePriority(args[0]) == null) return 0;
-        return !dispatchable || args.length >= 3 ? 1 : 0;
+        return args.length == 0 ? 0 : priorityArgOffset(parsePriority(args[0]), args.length, dispatchable);
+    }
+
+    private static int priorityArgOffset(Byte priority, int argumentCount, boolean dispatchable) {
+        return priority != null && (!dispatchable || argumentCount >= 3) ? 1 : 0;
     }
 
     private static Byte parsePriority(Value value) {

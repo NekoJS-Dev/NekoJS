@@ -3,12 +3,12 @@ package com.tkisor.nekojs.fabric.client;
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.client.BlockModelGenerator;
+import com.tkisor.nekojs.client.ClientLanguageGenerator;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
 import com.tkisor.nekojs.core.plugin.PluginGenerationHooks;
 import com.tkisor.nekojs.fabric.event.FabricClientEventBindings;
 import com.tkisor.nekojs.wrapper.DataGeneratorJS;
-import com.tkisor.nekojs.wrapper.LangGeneratorJS;
 
 import java.nio.file.Path;
 import java.util.Objects;
@@ -24,8 +24,9 @@ public final class FabricClientResourceReload {
     private final Runnable reloadScripts;
     private final BiConsumer<String, Exception> errorRecorder;
     private final AtomicBoolean initialScriptsLoaded = new AtomicBoolean(false);
-    private final AtomicBoolean initialGenerationDone = new AtomicBoolean(false);
     private final AtomicBoolean inProgress = new AtomicBoolean(false);
+    // Only the inProgress owner accesses this flag. A failed first attempt still counts.
+    private boolean initialGenerationStarted;
     private final ThreadLocal<Integer> scriptReloadSuppressedDepth = ThreadLocal.withInitial(() -> 0);
 
     /// Creates the production coordinator bound to the given runtime root supplier.
@@ -90,8 +91,9 @@ public final class FabricClientResourceReload {
             return;
         }
         try {
-            boolean firstGeneration = initialGenerationDone.compareAndSet(false, true);
-            if (!firstGeneration && scriptReloadSuppressedDepth.get() == 0) {
+            if (!initialGenerationStarted) {
+                initialGenerationStarted = true;
+            } else if (scriptReloadSuppressedDepth.get() == 0) {
                 runClientScriptReload();
             }
             postClientGeneration();
@@ -118,13 +120,7 @@ public final class FabricClientResourceReload {
             FabricClientEventBindings.GENERATE_ASSETS.post(generator, "after_mods");
             BlockModelGenerator.generateDefaultModels(generator);
             BlockModelGenerator.generateSpawnEggModels(generator);
-            var langs = PluginGenerationHooks.resolveGeneratedLangs(FabricClientEventBindings.LANG.registeredKeys());
-            for (String lang : langs) {
-                LangGeneratorJS langGenerator = new LangGeneratorJS(lang);
-                PluginGenerationHooks.fireGenerateLang(langGenerator);
-                FabricClientEventBindings.LANG.post(langGenerator, lang);
-                langGenerator.writeTo(assets, lang);
-            }
+            ClientLanguageGenerator.writeLanguages(assets, FabricClientEventBindings.LANG);
         } catch (Exception e) {
             NekoJS.LOGGER.error("Client asset generation failed", e);
             errorRecorder.accept("generate_assets", e);

@@ -113,6 +113,29 @@ class EventBusJSCallbackValidationTest {
     }
 
     @Test
+    void groupCleanupUsesExactSourcesAndPackPrefixesWithoutDroppingAnonymousKeys() {
+        var group = EventGroup.of("CleanupEvents");
+        var bus = group.server("keys", String.class, DispatchKey.string());
+        var listener = context.eval("js", "event => {}");
+        bus.execute(context.asValue("anonymous"), listener);
+        ScriptContextRegistry.switchCurrentScriptId(context, "pack/a.js");
+        bus.execute(context.asValue("target"), listener);
+        ScriptContextRegistry.switchCurrentScriptId(context, "pack-two/b.js");
+        bus.execute(context.asValue("other"), listener);
+
+        group.clearListeners(ScriptType.SERVER, "pack/");
+        group.clearListenersByPrefix(ScriptType.SERVER, " ");
+        group.clearListenersByPrefix(ScriptType.CLIENT, "pack/");
+        assertEquals(Set.of("anonymous", "target", "other"), bus.registeredKeys());
+        group.clearListenersByPrefix(ScriptType.SERVER, "pack/");
+        assertEquals(Set.of("anonymous", "other"), bus.registeredKeys());
+        group.clearListeners(ScriptType.SERVER, "pack-two/b.js");
+        assertEquals(Set.of("anonymous"), bus.registeredKeys());
+        group.clearListeners(ScriptType.SERVER);
+        assertFalse(bus.hasListeners());
+    }
+
+    @Test
     void priorityNamedDispatchKeyRemainsAKeyWithoutAnExplicitPriority() {
         EventBusJS<String, String> bus = newBus(false, true);
         context.getBindings("js").putMember("listen", bus);

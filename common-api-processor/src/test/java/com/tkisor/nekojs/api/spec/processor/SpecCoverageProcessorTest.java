@@ -196,6 +196,38 @@ class SpecCoverageProcessorTest {
         assertEquals(List.of(), result.errors());
     }
 
+    @Test
+    void coverageVisitsNonSpecAncestorsThroughBothSidesOfAGenericDiamond() throws Exception {
+        CompileResult result = compile(List.of(), source("demo.Inherited", """
+                package demo;
+                import com.tkisor.nekojs.api.spec.PlatformAvailability;
+                interface Parent<T> { void neko$accept(T value); }
+                @PlatformAvailability interface Spec extends Parent<String> {
+                    @Override void neko$accept(String value);
+                }
+                @PlatformAvailability interface Left extends Spec {}
+                @PlatformAvailability interface Right extends Spec {}
+                interface Inherited extends Left, Right {}
+                """));
+        assertTrue(result.success(), () -> String.join("; ", result.errors()));
+    }
+
+    @Test
+    void unrelatedOverloadCannotCoverAGenericSentinel() throws Exception {
+        CompileResult result = compile(List.of(), source("demo.WrongOverload", """
+                package demo;
+                import com.tkisor.nekojs.api.spec.PlatformAvailability;
+                @PlatformAvailability interface Spec<T> {
+                    default void neko$accept(T value) { throw new UnsupportedOperationException(); }
+                }
+                interface WrongOverload extends Spec<String> {
+                    void neko$accept(Integer value);
+                }
+                """));
+        assertFalse(result.success());
+        assertTrue(result.errors().stream().anyMatch(e -> e.contains("does not override demo.Spec.neko$accept")));
+    }
+
     // ==================== Dimension-based scope enforcement ====================
 
     @Test

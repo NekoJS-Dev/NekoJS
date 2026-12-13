@@ -5,8 +5,9 @@ import net.minecraft.core.Registry;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 
-import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiConsumer;
 
 /**
@@ -34,7 +35,7 @@ public final class BuilderTags {
     public record PendingTag(ResourceKey<? extends Registry<?>> registryKey, Identifier tagId, Identifier targetId) {
     }
 
-    private static final List<PendingTag> PENDING = new ArrayList<>();
+    private static final Set<PendingTag> PENDING = new LinkedHashSet<>();
 
     /**
      * Records a pending tag. A duplicate triple is recorded once (a builder calling {@code .tag(...)} twice has no
@@ -45,11 +46,8 @@ public final class BuilderTags {
         if (registryKey == null || tagId == null || targetId == null) {
             return;
         }
-        PendingTag pending = new PendingTag(registryKey, tagId, targetId);
         synchronized (BuilderTags.PENDING) {
-            if (!PENDING.contains(pending)) {
-                PENDING.add(pending);
-            }
+            PENDING.add(new PendingTag(registryKey, tagId, targetId));
         }
     }
 

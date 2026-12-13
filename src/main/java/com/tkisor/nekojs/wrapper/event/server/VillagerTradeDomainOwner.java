@@ -611,25 +611,13 @@ public final class VillagerTradeDomainOwner
     // Datapack loading freezes these registries. Removing trades requires temporary
     // unfreezing and direct access to indexes that have no public removal API.
 
-    @FunctionalInterface
-    private interface RegistryJob<R> {
-        R run();
-    }
-
     private static void withUnfrozen(MappedRegistry<?> registry, Runnable job) {
-        withUnfrozenFor(registry, () -> {
-            job.run();
-            return null;
-        });
-    }
-
-    private static <R> R withUnfrozenFor(MappedRegistry<?> registry, RegistryJob<R> job) {
         boolean wasFrozen = isFrozen(registry);
         try {
             if (wasFrozen) {
                 writeField(registry, "frozen", false);
             }
-            return job.run();
+            job.run();
         } finally {
             if (wasFrozen) {
                 writeField(registry, "frozen", true);

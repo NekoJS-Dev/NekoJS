@@ -12,6 +12,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.tkisor.nekojs.wrapper.item.IngredientResolver;
 import com.tkisor.nekojs.api.AdapterInputShape;
 import com.tkisor.nekojs.api.recipe.RecipeBuilder;
+import com.tkisor.nekojs.api.recipe.RecipeBuilderSession;
 import com.tkisor.nekojs.api.recipe.RecipeSchemaHost;
 import com.tkisor.nekojs.api.recipe.definition.RecipeFieldKind;
 import dev.latvian.mods.kubejs.recipe.component.RecipeComponentType;
@@ -80,6 +81,15 @@ class LegacyRecipeComponentsTest {
         assertTrue(code(() -> components.encodeConstant(json("{\"type\":\"int\",\"min\":0}"), json("2147483648"))).contains("NEKO-5303"));
     }
 
+    @Test void integerMetadataPreservesExactAndRangeDiagnostics() {
+        var components = components();
+        assertTrue(code(() -> components.resolve(json("{\"type\":\"int\",\"min\":1}"))).contains("NEKO-5303"));
+        assertTrue(code(() -> components.resolve(json("{\"type\":\"int\",\"min\":0.5}"))).contains("NEKO-5302"));
+        var integral = components.resolve(json("{\"type\":\"int\",\"min\":0}"));
+        assertTrue(code(() -> integral.encoder().encode(Value.asValue(1.5), new Host())).contains("NEKO-5289"));
+        assertTrue(code(() -> integral.encoder().encode(Value.asValue(2147483648L), new Host())).contains("NEKO-5303"));
+    }
+
     @Test void boundedChanceIsFiniteAndChecksBothEnds() {
         LegacyRecipeComponents components = components();
         JsonElement chance = json("{\"type\":\"double\",\"min\":0.00001,\"max\":1}");
@@ -96,6 +106,7 @@ class LegacyRecipeComponentsTest {
         assertEquals(json("3"), ticks.encoder().encode(Value.asValue(Duration.ofMillis(199)), new Host()));
         assertTrue(code(() -> ticks.encoder().encode(Value.asValue(1.5), new Host())).contains("NEKO-5290"));
         assertEquals(json("60"), ticks.encoder().encode(Value.asValue("3s"), new Host()));
+        assertTrue(code(() -> ticks.encoder().encode(Value.asValue("9007199254740992t"), new Host())).contains("NEKO-5305"));
         assertTrue(code(() -> ticks.encoder().encode(Value.asValue("bad time"), new Host())).contains("NEKO-4284"));
     }
 
@@ -152,6 +163,28 @@ class LegacyRecipeComponentsTest {
             assertFalse(ingredient.getAsJsonObject().has("count"));
         }
         assertTrue(code(() -> components.encodeConstant(json("\"flat_sized_ingredient\""), json("{\"item\":\"minecraft:stone\",\"count\":0}"))).contains("NEKO-5303"));
+    }
+
+    @Test void nestedBindingsUseOneCustomTypeLookupAndPreserveStructuralOnlyCategories() {
+        var storage = new RecipeSchemaStorage(registries);
+        var lookups = new AtomicInteger();
+        storage.register(RecipeComponentType.<String>unit(ResourceLocation.parse("create:heat_condition"),
+                type -> new SimpleRecipeComponent<String>(type, Codec.STRING, TypeInfo.NONE) {
+                    @Override public TypeInfo typeInfo() {
+                        lookups.incrementAndGet();
+                        return super.typeInfo();
+                    }
+                }));
+        storage.freezeComponents();
+        var components = new LegacyRecipeComponents(storage, registries);
+        String nested = """
+                {"type":"pattern","component":{"type":"list","can_write_self":true,"component":"%s"}}
+                """;
+        var field = components.resolve(json(nested.formatted("create:heat_condition")));
+        TypeInfo element = TypeInfo.of(List.class).withParams(TypeInfo.NONE).or(TypeInfo.NONE);
+        assertEquals(LegacyRecipeInputTypes.of(TypeInfo.of(Map.class).withParams(TypeInfo.STRING, element)), field.inputType());
+        assertEquals(1, lookups.get());
+        assertNull(components.resolve(json(nested.formatted("crafting_book_category"))).inputType());
     }
 
     @Test void customRegisteredCodecActuallyRunsForLiteralAndTypedHost() {
@@ -340,6 +373,43 @@ class LegacyRecipeComponentsTest {
                     () -> assertTrue(code(() -> components.resolve(json("\"flat_sized_fluid_ingredient\"")).encoder()
                             .encode(context.eval("js", "({fluid:'minecraft:water',amount:1.5})"), new Host())).contains("NEKO-5302")));
         }
+    }
+
+    @Test void nativeConversionsCheckReturnedQuantitiesToo() {
+        var item = components().resolve(json("\"item_stack\""));
+        var host = new Host() {
+            @Override public JsonElement encodeField(RecipeFieldKind kind, Value value) {
+                assertEquals(RecipeFieldKind.ITEM_STACK, kind);
+                return json("{\"id\":\"minecraft:stone\",\"count\":100}");
+            }
+        };
+        assertTrue(code(() -> item.encoder().encode(Value.asValue("minecraft:stone"), host)).contains("NEKO-5303"));
+    }
+
+    @Test void shapedPreparationChecksUnusedKeysAndKeepsEachUsedSymbolInFirstSeenOrder() {
+        var factory = new NativeShapedRecipeExecution(registries);
+        var recipe = json("""
+                {"pattern":["BBA","ABB"],"key":{"A":{"item":"minecraft:stone"},"B":{"item":"minecraft:dirt"},"X":[]}}
+                """).getAsJsonObject();
+        var keys = recipe.getAsJsonObject("key");
+        keys.addProperty("Z", 5);
+        assertTrue(code(() -> factory.validatePreparedFields(recipe.asMap())).contains("NEKO-5309"));
+        keys.remove("Z");
+        factory.validatePreparedFields(recipe.asMap());
+
+        var session = new RecipeBuilderSession() {
+            Runnable prepare;
+            @Override public String currentId() { return "test:shaped"; }
+            @Override public JsonObject snapshot() { return recipe.deepCopy(); }
+            @Override public void beforeEncode(Runnable action) { prepare = action; }
+        };
+        var output = new JsonObject();
+        factory.create((path, value) -> { output.add(path, (JsonElement) value.value()); return null; }, new Host(), session);
+        recipe.add("pattern", json("[\"BXA\",\"ABB\"]"));
+        session.prepare.run();
+        assertEquals(json("[\"B A\",\"ABB\"]"), output.get("pattern"));
+        assertEquals(List.of("B", "A"), List.copyOf(output.getAsJsonObject("key").keySet()));
+        assertEquals(3, keys.size());
     }
 
     private record CountedOutput(String id, int count) {}

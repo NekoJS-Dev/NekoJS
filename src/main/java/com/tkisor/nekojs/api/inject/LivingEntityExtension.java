@@ -23,19 +23,10 @@ public interface LivingEntityExtension extends LivingEntitySpec {
         if (effectId == null) {
             return null;
         }
-//? if >=26 {
         Identifier loc = Identifier.tryParse(effectId.contains(":") ? effectId : "minecraft:" + effectId);
         if (loc == null) {
             return null;
         }
-//?} else {
-        /*Identifier loc = effectId.contains(":")
-            ? Identifier.tryParse(effectId)
-            : Identifier.tryParse("minecraft:" + effectId);
-        if (loc == null) {
-            return null;
-        }
-*///?}
         return BuiltInRegistries.MOB_EFFECT.getOptional(loc).orElse(null);
     }
 

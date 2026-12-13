@@ -14,7 +14,6 @@ import com.tkisor.nekojs.core.plugin.PluginGenerationHooks;
 import com.tkisor.nekojs.core.stage.ClientStageMirror;
 import com.tkisor.nekojs.core.stage.gate.StageWireProtocol;
 import com.tkisor.nekojs.wrapper.DataGeneratorJS;
-import com.tkisor.nekojs.wrapper.LangGeneratorJS;
 import com.tkisor.nekojs.wrapper.clientdata.ClientDataStore;
 import com.tkisor.nekojs.wrapper.registry.gen.EntityTypeBuilder;
 import net.minecraft.client.Minecraft;
@@ -172,15 +171,7 @@ public class NekoJSClient {
             BlockModelGenerator.generateDefaultModels(generator);
             // Spawn egg textures are data-driven rather than tinted at runtime.
             BlockModelGenerator.generateSpawnEggModels(generator);
-            // Validate all plugin and listener language codes before writing them in sorted order.
-            // Plugins declare languages beyond en_us through generatedLangs().
-            var langs = PluginGenerationHooks.resolveGeneratedLangs(ClientEvents.LANG.registeredKeys());
-            for (String lang : langs) {
-                LangGeneratorJS langGenerator = new LangGeneratorJS(lang);
-                PluginGenerationHooks.fireGenerateLang(langGenerator);
-                ClientEvents.LANG.post(langGenerator, lang);
-                langGenerator.writeTo(assets, lang);
-            }
+            ClientLanguageGenerator.writeLanguages(assets, ClientEvents.LANG);
         } catch (Exception e) {
             // A failed asset generation leaves the client script output incomplete (missing models and
             // lang), so it also goes to the error panel

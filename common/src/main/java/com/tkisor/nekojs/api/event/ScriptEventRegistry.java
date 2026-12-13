@@ -1,14 +1,14 @@
 package com.tkisor.nekojs.api.event;
 
-import com.tkisor.nekojs.api.plugin.IPluginRuntime;
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.plugin.IPluginRuntime;
+import graal.graalvm.polyglot.Context;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import graal.graalvm.polyglot.Context;
 import java.util.function.Predicate;
 
 public final class ScriptEventRegistry {
@@ -144,32 +144,14 @@ public final class ScriptEventRegistry {
     }
 
     public static synchronized void clearDefinitions(ScriptType targetType) {
-        List<String> keys = new ArrayList<>();
-        List<ScriptEventDefinition> definitions = new ArrayList<>();
-        for (Map.Entry<String, ScriptEventDefinition> entry : DEFINITIONS.entrySet()) {
-            if (entry.getValue().targetType() == targetType) {
-                keys.add(entry.getKey());
-                definitions.add(entry.getValue());
-            }
-        }
-        keys.forEach(DEFINITIONS::remove);
-        definitions.forEach(ScriptEventDefinition::unregister);
+        clearMatchingDefinitions(targetType, source -> true);
     }
 
     public static synchronized void clearDefinitions(ScriptType targetType, String sourceScriptId) {
         if (sourceScriptId == null || sourceScriptId.isBlank()) {
             return;
         }
-        List<String> keys = new ArrayList<>();
-        List<ScriptEventDefinition> definitions = new ArrayList<>();
-        for (Map.Entry<String, ScriptEventDefinition> entry : DEFINITIONS.entrySet()) {
-            if (entry.getValue().targetType() == targetType && sourceScriptId.equals(entry.getValue().sourceScriptId())) {
-                keys.add(entry.getKey());
-                definitions.add(entry.getValue());
-            }
-        }
-        keys.forEach(DEFINITIONS::remove);
-        definitions.forEach(ScriptEventDefinition::unregister);
+        clearMatchingDefinitions(targetType, sourceScriptId::equals);
     }
 
     /**
@@ -180,17 +162,21 @@ public final class ScriptEventRegistry {
         if (sourceScriptIdPrefix == null || sourceScriptIdPrefix.isBlank()) {
             return;
         }
-        List<String> keys = new ArrayList<>();
-        List<ScriptEventDefinition> definitions = new ArrayList<>();
-        for (Map.Entry<String, ScriptEventDefinition> entry : DEFINITIONS.entrySet()) {
-            String source = entry.getValue().sourceScriptId();
-            if (entry.getValue().targetType() == targetType && source != null && source.startsWith(sourceScriptIdPrefix)) {
-                keys.add(entry.getKey());
-                definitions.add(entry.getValue());
+        clearMatchingDefinitions(targetType, source -> source != null && source.startsWith(sourceScriptIdPrefix));
+    }
+
+    private static void clearMatchingDefinitions(ScriptType targetType, Predicate<String> matchesSource) {
+        List<ScriptEventDefinition> removed = new ArrayList<>();
+        var entries = DEFINITIONS.values().iterator();
+        while (entries.hasNext()) {
+            ScriptEventDefinition definition = entries.next();
+            if (definition.targetType() == targetType && matchesSource.test(definition.sourceScriptId())) {
+                entries.remove();
+                removed.add(definition);
             }
         }
-        keys.forEach(DEFINITIONS::remove);
-        definitions.forEach(ScriptEventDefinition::unregister);
+        // Unregister callbacks can reenter the registry. Remove the whole batch first.
+        removed.forEach(ScriptEventDefinition::unregister);
     }
 
     private static String key(ScriptType targetType, String groupName, String eventName) {

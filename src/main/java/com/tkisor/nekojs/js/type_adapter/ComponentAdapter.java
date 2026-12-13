@@ -91,7 +91,7 @@ public class ComponentAdapter extends BaseJsTypeAdapter<Component> {
         }
         MutableComponent result = Component.empty();
         for (TextValue child : ((TextValue.Sequence) value).values()) {
-            result = result.copy().append(convert(child));
+            result.append(convert(child));
         }
         return result;
     }

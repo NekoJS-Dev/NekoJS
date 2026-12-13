@@ -87,6 +87,33 @@ class DashboardViewTest {
         assertTrue(measured.get()<20000,"Location feedback/folding must reuse text layout: "+measured);
     }
 
+    @Test void changingSelectionReusesUnrelatedCardPreviewsAndClearsStaleFocusAndFeedback() {
+        var model = new ErrorDashboardModel();
+        model.update(List.of(error(0, "first\n    at trace"), error(1, "second"), error(2, "third")));
+        var v = new DashboardView(model, (key, args) -> key);
+        v.refresh();
+        AtomicLong unrelated = new AtomicLong();
+        v.configure(640, 360, 10, text -> {
+            if (text.equals("a2.js")) unrelated.incrementAndGet();
+            return text.length() * 6;
+        });
+        assertTrue(unrelated.getAndSet(0) > 0);
+        v.focus(DashboardView.Action.STACK);
+        v.status("copied_full");
+        v.moveSelection(1);
+        assertEquals("id1", model.selectedError().id());
+        assertEquals(DashboardView.Action.DETAILS, v.focus());
+        var footer = v.layout().footer();
+        assertEquals("readonly", v.tooltip(footer.x() + 1, footer.y() + 1));
+        var list = v.layout().list();
+        v.click(list.x() + 4, list.y() + 4);
+        assertEquals("id0", model.selectedError().id());
+        assertTrue(v.enabled(DashboardView.Action.STACK));
+        assertEquals(0, unrelated.get());
+        v.refresh();
+        assertTrue(unrelated.get() > 0, "A full refresh must still rebuild the card previews");
+    }
+
     @Test void filterFallbackRevealsFirstWithoutResettingOrdinaryUpdates() {
         var model=new ErrorDashboardModel();List<ErrorSummaryDTO> errors=new ArrayList<>();
         for(int i=0;i<20;i++)errors.add(new ErrorSummaryDTO("id"+i,

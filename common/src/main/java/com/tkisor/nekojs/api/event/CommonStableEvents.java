@@ -289,6 +289,11 @@ public final class CommonStableEvents {
             violations.add("Wrong moduleId for " + qualified + ": expected nekojs:event/stable, actual " + module.moduleId());
         }
 
+        EventGroup.BusHolder holder = module.group().getBusHolder(spec.event());
+        if (holder == null) {
+            violations.add("Missing BusHolder for " + qualified);
+            return;
+        }
         if (!module.supports(spec.event(), spec.scriptType())) {
             violations.add("Event " + qualified + " must support ScriptType." + spec.scriptType());
         }
@@ -299,11 +304,6 @@ public final class CommonStableEvents {
             }
         }
 
-        EventGroup.BusHolder holder = module.group().getBusHolder(spec.event());
-        if (holder == null) {
-            violations.add("Missing BusHolder for " + qualified);
-            return;
-        }
         EventBusJS<?, ?> bus = resolveBus(holder);
         if (bus == null) {
             violations.add("Missing EventBusJS instance for " + qualified);

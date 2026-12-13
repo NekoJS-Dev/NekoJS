@@ -18,6 +18,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -107,7 +108,7 @@ public class DataGenerationBatch {
         this.contributor = label;
     }
 
-    private void recordWrite(String relativePath, int bytes) {
+    private void recordWrite(String relativePath) {
         String owner = contributor == null ? "" : contributor;
         String previous = writeOwners.put(relativePath, owner);
         if (previous != null && !previous.equals(owner)) {
@@ -367,18 +368,7 @@ public class DataGenerationBatch {
             array.add(entry);
         });
         json.add("files", array);
-        Files.createDirectories(manifestFile.getParent());
-        Path temp = Files.createTempFile(manifestFile.getParent(), ".nekojs-manifest-", ".tmp");
-        try {
-            Files.writeString(temp, json.toString(), StandardCharsets.UTF_8);
-            try {
-                Files.move(temp, manifestFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(temp, manifestFile, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } finally {
-            Files.deleteIfExists(temp);
-        }
+        DataGeneratorJS.replaceGeneratedText(manifestFile, json.toString(), ".nekojs-manifest-");
     }
 
     /** Hex sha256 of a regular file; {@code null} when unreadable (treated as user-owned). */
@@ -392,11 +382,7 @@ public class DataGenerationBatch {
                     digest.update(buffer, 0, read);
                 }
             }
-            StringBuilder hex = new StringBuilder();
-            for (byte b : digest.digest()) {
-                hex.append(String.format("%02x", b));
-            }
-            return hex.toString();
+            return HexFormat.of().formatHex(digest.digest());
         } catch (Exception e) {
             return null;
         }

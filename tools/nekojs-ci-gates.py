@@ -16,11 +16,14 @@ buildSrc convention）、规范 spec 声明、编译产物与声明基线，输�
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -572,34 +575,33 @@ def source_roots(repo, node):
 
 # ---------------------------------------------------------------- selftest
 
+@contextlib.contextmanager
+def _selftest_copy(repo):
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "repo"
+        shutil.copytree(repo, copy, symlinks=True, ignore=shutil.ignore_patterns(
+            ".git", "build", ".gradle", "node_modules"))
+        yield copy
+
+
 def selftest(repo=REPO):
     """在仓库副本上植入故障，逐条证明对应 gate 会变红（票 33 AC8 的可运行检查）。
 
     每个 case 都对应一条 review finding；副本复制忽略 build/，因此涉及"节点已构建"的
     case 会显式铺设所需的最小产物。
     """
-    import contextlib
     import io
-    import shutil
-    import tempfile
 
     problems = []
 
-    def fresh_copy():
-        tmp = tempfile.mkdtemp()
-        copy = Path(tmp) / "repo"
-        shutil.copytree(repo, copy, symlinks=True, ignore=shutil.ignore_patterns(
-            ".git", "build", ".gradle", "node_modules"))
-        return copy
-
     def expect_fail(label, mutate, gate_fn, expect_check, expected_details=()):
-        copy = fresh_copy()
-        mutate(copy)
-        try:
-            gate = gate_fn(copy)
-        except SystemExit as error:
-            problems.append("%s: gate 直接退出（应输出可定位诊断）%s" % (label, error))
-            return
+        with _selftest_copy(repo) as copy:
+            mutate(copy)
+            try:
+                gate = gate_fn(copy)
+            except SystemExit as error:
+                problems.append("%s: gate 直接退出（应输出可定位诊断）%s" % (label, error))
+                return
         hits = [f for f in gate.failures if f["check"] == expect_check]
         if not hits:
             problems.append("%s: gate 未变红（期望 %s；实际 failures=%d）"
@@ -750,15 +752,15 @@ def selftest(repo=REPO):
 
     def check_source_roots_diagnostic():
         """F5：wrapper/探针不可用时必须打可定位诊断 + 非零返回，而不是 raise。"""
-        copy = fresh_copy()
-        # Remove both wrappers from the fixture to exercise the launch failure on any platform.
-        for name in ("gradlew.bat", "gradlew"):
-            wrapper = copy / name
-            if wrapper.exists():
-                wrapper.unlink()
-        captured = io.StringIO()
-        with contextlib.redirect_stdout(captured):
-            code = source_roots(copy, "26.2.0-fabric")
+        with _selftest_copy(repo) as copy:
+            # Remove both wrappers from the fixture to exercise the launch failure on any platform.
+            for name in ("gradlew.bat", "gradlew"):
+                wrapper = copy / name
+                if wrapper.exists():
+                    wrapper.unlink()
+            captured = io.StringIO()
+            with contextlib.redirect_stdout(captured):
+                code = source_roots(copy, "26.2.0-fabric")
         text = captured.getvalue().strip()
         line = text.splitlines()[-1] if text else ""
         if code == 0:

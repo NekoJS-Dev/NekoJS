@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import com.google.gson.Gson;
@@ -29,9 +30,9 @@ public final class ItemDefinitionConfig {
     public String trimMaterial() { return trimMaterial; }
 
     public void component(String id, Object value) {
-        Map<String, Object> replacement = new TreeMap<>(components);
-        replacement.put(resourceId(id), value);
-        components(replacement);
+        String key = resourceId(id);
+        writable();
+        components = copyWith(components, key, componentValue(key, value));
     }
 
     public void components(Map<String, Object> values) {
@@ -40,16 +41,20 @@ public final class ItemDefinitionConfig {
         Map<String, Object> replacement = new TreeMap<>();
         for (var entry : values.entrySet()) {
             String id = resourceId(entry.getKey());
-            if (entry.getValue() == null) throw invalid("component '" + id + "' cannot be null");
-            if (id.equals("minecraft:jukebox_playable") && jukeboxPlayable != null
-                    || id.equals("minecraft:provides_trim_material") && trimMaterial != null) {
-                throw invalid("component '" + id + "' conflicts with its named property");
-            }
-            Object copied = jsonValue(entry.getValue(), Collections.newSetFromMap(new IdentityHashMap<>()), 0);
-            if (copied == null) throw invalid("component '" + id + "' cannot be null");
-            replacement.put(id, copied);
+            replacement.put(id, componentValue(id, entry.getValue()));
         }
         components = Collections.unmodifiableMap(replacement);
+    }
+
+    private Object componentValue(String id, Object value) {
+        if (value == null) throw invalid("component '" + id + "' cannot be null");
+        if (id.equals("minecraft:jukebox_playable") && jukeboxPlayable != null
+                || id.equals("minecraft:provides_trim_material") && trimMaterial != null) {
+            throw invalid("component '" + id + "' conflicts with its named property");
+        }
+        Object copied = jsonValue(value, Collections.newSetFromMap(new IdentityHashMap<>()), 0);
+        if (copied == null) throw invalid("component '" + id + "' cannot be null");
+        return copied;
     }
 
     public void jukeboxPlayable(String id) {
@@ -73,9 +78,9 @@ public final class ItemDefinitionConfig {
     }
 
     public void texture(String slot, String id) {
-        Map<String, String> replacement = new TreeMap<>(textures);
-        replacement.put(slot, id);
-        textures(replacement);
+        Objects.requireNonNull(slot);
+        writable();
+        textures = copyWith(textures, textureSlot(slot), textureId(id));
     }
 
     public void textures(Map<String, String> values) {
@@ -83,13 +88,28 @@ public final class ItemDefinitionConfig {
         if (values == null) throw invalid("textures must be an object");
         Map<String, String> replacement = new TreeMap<>();
         for (Map.Entry<?, ?> entry : values.entrySet()) {
-            if (!(entry.getKey() instanceof String slot) || !slot.matches("[a-zA-Z0-9_]+")) {
-                throw invalid("texture slots must be nonempty alphanumeric names");
-            }
-            if (!(entry.getValue() instanceof String texture)) throw invalid("texture values must be resource id strings");
-            replacement.put(slot, resourceId(texture));
+            replacement.put(textureSlot(entry.getKey()), textureId(entry.getValue()));
         }
         textures = Collections.unmodifiableMap(replacement);
+    }
+
+    private static String textureSlot(Object key) {
+        if (!(key instanceof String slot) || !slot.matches("[a-zA-Z0-9_]+")) {
+            throw invalid("texture slots must be nonempty alphanumeric names");
+        }
+        return slot;
+    }
+
+    private static String textureId(Object value) {
+        if (!(value instanceof String texture)) throw invalid("texture values must be resource id strings");
+        return resourceId(texture);
+    }
+
+    // Previously published values are already detached and immutable. Only the outer map changes.
+    private static <T> Map<String, T> copyWith(Map<String, T> values, String key, T value) {
+        Map<String, T> replacement = new TreeMap<>(values);
+        replacement.put(key, value);
+        return Collections.unmodifiableMap(replacement);
     }
 
     public boolean hasAssets() { return parentModel != null || !textures.isEmpty(); }

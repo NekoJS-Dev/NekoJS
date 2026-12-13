@@ -5,10 +5,15 @@ import com.tkisor.nekojs.core.pack.ScriptPack;
 import com.tkisor.nekojs.core.pack.ScriptPackManifest;
 import com.tkisor.nekojs.core.pack.ScriptPackScope;
 import com.tkisor.nekojs.core.pack.PackDependencyPlan;
+import com.tkisor.nekojs.resource.NekoJSPackSource;
 import net.minecraft.SharedConstants;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.PackLocationInfo;
+import net.minecraft.server.packs.PackSelectionConfig;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.repository.Pack;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -19,6 +24,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -28,6 +35,32 @@ class FabricDirectoryPackResourcesTest {
             new PackDependencyPlan.Environment("fabric", "26.1.2", java.util.Map.of());
 
     @BeforeAll static void version() { SharedConstants.tryDetectVersion(); }
+
+    @Test void metadataSkipsPreparationAndEveryFullOpenRunsItOnce() {
+        var opens = new AtomicInteger();
+        var type = PackType.CLIENT_RESOURCES;
+        var pack = Pack.readMetaAndCreate(
+                new PackLocationInfo(FabricDirectoryPackSource.PACK_ID, Component.literal("NekoJS"),
+                        NekoJSPackSource.PACK_SOURCE_NEKO, Optional.empty()),
+                new FabricDirectoryPackSupplier(type, List.of(temporary), opens::incrementAndGet),
+                type, new PackSelectionConfig(true, Pack.Position.TOP, false));
+        assertNotNull(pack);
+        assertEquals(0, opens.get());
+        for (int i = 1; i <= 2; i++) {
+            //? if >=26.3 {
+            //var opened = pack.open().toList();
+            //?} else {
+            var opened = List.of(pack.open());
+            //?}
+            try {
+                assertEquals(1, opened.size());
+                assertInstanceOf(FabricDirectoryPackResources.class, opened.getFirst());
+                assertEquals(i, opens.get());
+            } finally {
+                opened.forEach(PackResources::close);
+            }
+        }
+    }
 
     @Test void overlaysResolveAndEnumerateTheSameWinnerWithoutExposingTheOtherSide() throws Exception {
         Path base = temporary.resolve("base");

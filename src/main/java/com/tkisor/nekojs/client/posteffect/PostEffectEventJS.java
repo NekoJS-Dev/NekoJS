@@ -54,9 +54,13 @@ public final class PostEffectEventJS implements ProxyObject {
         try {
             return collect(id, PostEffectOptions.SCHEMA.validate(options));
         } catch (RuntimeException invalid) {
-            plan.fail("[NEKO-4060] Invalid post-effect declaration for " + id + ": " + invalid.getMessage());
-            return false;
+            return failDeclaration(id, invalid);
         }
+    }
+
+    private boolean failDeclaration(String id, RuntimeException invalid) {
+        plan.fail("[NEKO-4060] Invalid post-effect declaration for " + id + ": " + invalid.getMessage());
+        return false;
     }
 
     /** Collects a callback-last declaration; captured builders are sealed when the callback exits. */
@@ -97,7 +101,13 @@ public final class PostEffectEventJS implements ProxyObject {
             if (method.equals("unregister")) return unregister(id);
             Value input = arguments[1];
             if (input.canExecute()) return register(id, builder -> input.executeVoid(builder));
-            return register(id, PostEffectOptions.SCHEMA.read(input));
+            // Schema errors belong to the invocation; collection errors belong to the declaration.
+            var options = PostEffectOptions.SCHEMA.read(input);
+            try {
+                return collect(id, options);
+            } catch (RuntimeException invalid) {
+                return failDeclaration(id, invalid);
+            }
         } catch (RuntimeException invalid) {
             plan.fail("[NEKO-4061] Invalid post-effect " + method + " invocation: " + invalid.getMessage());
             return false;
@@ -152,8 +162,8 @@ public final class PostEffectEventJS implements ProxyObject {
         }
 
         String chainJson = asString(opts.get("chainJson"));
-        Map<Identifier, String> fragmentShaders = parseShaderMap(asStringMap(opts.get("fragmentShaders")));
-        Map<Identifier, String> vertexShaders = parseShaderMap(asStringMap(opts.get("vertexShaders")));
+        Map<String, String> fragmentShaders = shaderSources(opts.get("fragmentShaders"));
+        Map<String, String> vertexShaders = shaderSources(opts.get("vertexShaders"));
 
         String explicitShaderId = asString(opts.get("fragmentShaderId"));
         Identifier parsedExplicitShaderId = null;
@@ -177,8 +187,7 @@ public final class PostEffectEventJS implements ProxyObject {
                     plan.fail("[NEKO-4060] Invalid fragment shader id for " + effectId + ": " + shaderId);
                     return false;
                 }
-                fragmentShaders = new LinkedHashMap<>(fragmentShaders);
-                fragmentShaders.put(parsedShaderId, fragmentShader);
+                fragmentShaders.put(parsedShaderId.toString(), fragmentShader);
                 chainJson = PostEffectChainJson.simpleBlitChainModern(shaderId, asString(opts.get("uniformsJson")));
             } else if (blurRadius != null) {
                 Number rounds = asNumber(opts.get("blurRounds"));
@@ -191,8 +200,7 @@ public final class PostEffectEventJS implements ProxyObject {
             }
         }
 
-        plan.install(PostEffectDeclaration.install(effectId.toString(), chainJson,
-                toIdMap(fragmentShaders), toIdMap(vertexShaders)));
+        plan.install(PostEffectDeclaration.install(effectId.toString(), chainJson, fragmentShaders, vertexShaders));
         return true;
     }
 
@@ -231,34 +239,17 @@ public final class PostEffectEventJS implements ProxyObject {
         return value instanceof Number n ? n : null;
     }
 
-    @SuppressWarnings("unchecked")
-    @Nullable
-    private static Map<String, String> asStringMap(Object value) {
-        if (value instanceof Map<?, ?> map) {
-            Map<String, String> result = new LinkedHashMap<>();
-            for (var entry : map.entrySet()) {
-                if (entry.getKey() instanceof String k && entry.getValue() instanceof String v) {
-                    result.put(k, v);
-                }
-            }
-            return result;
-        }
-        return null;
-    }
-
-    private static Map<Identifier, String> parseShaderMap(@Nullable Map<String, String> sources) {
-        Map<Identifier, String> result = new LinkedHashMap<>();
-        if (sources != null) sources.forEach((id, source) -> {
-            Identifier parsed = Identifier.tryParse(id);
-            if (parsed == null) throw new IllegalArgumentException("[NEKO-4060] Invalid shader id: " + id);
-            result.put(parsed, source);
-        });
-        return result;
-    }
-
-    private static Map<String, String> toIdMap(Map<Identifier, String> sources) {
+    private static Map<String, String> shaderSources(Object value) {
         Map<String, String> result = new LinkedHashMap<>();
-        sources.forEach((id, source) -> result.put(id.toString(), source));
+        if (value instanceof Map<?, ?> sources) {
+            // The schema has already checked that both keys and values are strings.
+            for (var entry : sources.entrySet()) {
+                String id = (String) entry.getKey();
+                Identifier parsed = Identifier.tryParse(id);
+                if (parsed == null) throw new IllegalArgumentException("[NEKO-4060] Invalid shader id: " + id);
+                result.put(parsed.toString(), (String) entry.getValue());
+            }
+        }
         return result;
     }
 }

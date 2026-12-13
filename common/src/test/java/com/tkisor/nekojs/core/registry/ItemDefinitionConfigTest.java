@@ -20,6 +20,44 @@ class ItemDefinitionConfigTest {
         assertThrows(IllegalStateException.class, () -> config.texture("layer0", "test:item/gem"));
     }
 
+    @Test void singleWritesReuseOnlyDetachedValuesAndPreserveSnapshots() {
+        ItemDefinitionConfig config = new ItemDefinitionConfig();
+        List<Object> input = new ArrayList<>(List.of("first"));
+        config.component("custom_data", input);
+        var first = config.components();
+        input.add("later");
+        config.component("a:earlier", true);
+        assertEquals(List.of("a:earlier", "minecraft:custom_data"), List.copyOf(config.components().keySet()));
+        assertSame(first.get("minecraft:custom_data"), config.components().get("minecraft:custom_data"));
+        assertThrows(UnsupportedOperationException.class, () -> ((List<?>) first.get("minecraft:custom_data")).clear());
+        config.component("minecraft:custom_data", "replacement");
+        assertEquals(Map.of("minecraft:custom_data", List.of("first")), first);
+        assertEquals("replacement", config.components().get("minecraft:custom_data"));
+
+        config.texture("particle", "item/old");
+        var original = config.textures();
+        config.texture("layer0", "item/gem");
+        config.texture("particle", "item/new");
+        assertEquals(Map.of("particle", "minecraft:item/old"), original);
+        var textures = config.textures();
+        assertEquals(List.of("layer0", "particle"), List.copyOf(textures.keySet()));
+        Map<String, String> invalid = new LinkedHashMap<>();
+        invalid.put("layer0", "item/other");
+        invalid.put("bad slot", "item/gem");
+        assertThrows(IllegalArgumentException.class, () -> config.textures(invalid));
+        assertThrows(IllegalArgumentException.class, () -> config.texture("particle", "../bad"));
+        assertSame(textures, config.textures());
+    }
+
+    @Test void singleWritesKeepKeyAndFreezeErrorOrder() {
+        ItemDefinitionConfig config = new ItemDefinitionConfig();
+        config.freeze();
+        assertThrows(IllegalArgumentException.class, () -> config.component("bad id", null));
+        assertThrows(IllegalStateException.class, () -> config.component("custom_data", null));
+        assertThrows(NullPointerException.class, () -> config.texture(null, "item/gem"));
+        assertThrows(IllegalStateException.class, () -> config.texture("bad slot", null));
+    }
+
     @Test void bulkReplacementAndNamedComponentConflictsAreAtomic() {
         ItemDefinitionConfig config = new ItemDefinitionConfig();
         config.component("rarity", "epic");

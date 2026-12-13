@@ -2,8 +2,6 @@ package com.tkisor.nekojs.api.recipe;
 
 import com.tkisor.nekojs.api.recipe.definition.RecipeFieldRole;
 
-import java.util.Set;
-
 /// Infers input and output roles for recipe schemas.
 public final class RecipeFieldRoles {
 
@@ -14,14 +12,12 @@ public final class RecipeFieldRoles {
         if (name == null) {
             return RecipeFieldRole.OTHER;
         }
-        if (name.equals("result") || name.equals("results") || name.equals("output") || name.equals("outputs")
-                || name.startsWith("result")) {
+        if (name.startsWith("result") || name.equals("output") || name.equals("outputs")) {
             return RecipeFieldRole.OUTPUT;
         }
-        if (name.equals("ingredient") || name.equals("ingredients") || name.equals("input") || name.equals("inputs")
+        if (name.startsWith("ingredient") || name.equals("input") || name.equals("inputs")
                 || name.equals("key") || name.equals("pattern")
-                || name.equals("template") || name.equals("base") || name.equals("addition")
-                || name.startsWith("ingredient")) {
+                || name.equals("template") || name.equals("base") || name.equals("addition")) {
             return RecipeFieldRole.INPUT;
         }
         return RecipeFieldRole.OTHER;

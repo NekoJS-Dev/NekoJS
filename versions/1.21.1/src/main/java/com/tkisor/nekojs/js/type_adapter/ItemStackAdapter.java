@@ -137,7 +137,7 @@ public final class ItemStackAdapter implements JSTypeAdapter<ItemStack> {
             }
         }
         if (value.hasMember("count")) {
-            return withCount(stack, parsePositiveInt(value.getMember("count"), "count"));
+            return withCount(stack, readCount(value.getMember("count")));
         }
         return stack;
     }
@@ -160,27 +160,22 @@ public final class ItemStackAdapter implements JSTypeAdapter<ItemStack> {
     }
 
     public static ItemStack withCount(ItemStack stack, int count) {
-        parsePositiveCount(count);
+        if (count <= 0) {
+            throw new ValueConversionException(ItemStack.class, "positive integer count", count,
+                "ItemStack count must be positive: " + count);
+        }
         if (stack.isEmpty()) return ItemStack.EMPTY;
         ItemStack copy = stack.copy();
         copy.setCount(count);
         return copy;
     }
 
-    private static int parsePositiveInt(Value value, String name) {
+    private static int readCount(Value value) {
         if (!value.isNumber() || !value.fitsInInt()) {
-            throw new ValueConversionException(ItemStack.class, "integer " + name, value,
-                "ItemStack " + name + " must be an integer");
+            throw new ValueConversionException(ItemStack.class, "integer count", value,
+                "ItemStack count must be an integer");
         }
-        return parsePositiveCount(value.asInt());
-    }
-
-    private static int parsePositiveCount(int count) {
-        if (count <= 0) {
-            throw new ValueConversionException(ItemStack.class, "positive integer count", count,
-                "ItemStack count must be positive: " + count);
-        }
-        return count;
+        return value.asInt();
     }
 
     private static boolean isEmptyStackString(String raw) {

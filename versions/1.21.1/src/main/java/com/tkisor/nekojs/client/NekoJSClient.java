@@ -12,7 +12,6 @@ import com.tkisor.nekojs.core.plugin.PluginGenerationHooks;
 import com.tkisor.nekojs.core.stage.ClientStageMirror;
 import com.tkisor.nekojs.core.stage.gate.StageWireProtocol;
 import com.tkisor.nekojs.wrapper.DataGeneratorJS;
-import com.tkisor.nekojs.wrapper.LangGeneratorJS;
 import com.tkisor.nekojs.wrapper.clientdata.ClientDataStore;
 import com.tkisor.nekojs.wrapper.registry.gen.EntityTypeBuilder;
 import net.minecraft.client.Minecraft;
@@ -151,14 +150,7 @@ public class NekoJSClient {
             ClientEvents.GENERATE_ASSETS.post(generator, "after_mods");
             // Fill in default template models for registered spawn eggs that did not provide a custom item model.
             generateSpawnEggModels(generator);
-            // Validate all plugin and listener language codes before writing the first language file.
-            var langs = PluginGenerationHooks.resolveGeneratedLangs(ClientEvents.LANG.registeredKeys());
-            for (String lang : langs) {
-                LangGeneratorJS langGenerator = new LangGeneratorJS(lang);
-                PluginGenerationHooks.fireGenerateLang(langGenerator);
-                ClientEvents.LANG.post(langGenerator, lang);
-                langGenerator.writeTo(assets, lang);
-            }
+            ClientLanguageGenerator.writeLanguages(assets, ClientEvents.LANG);
         } catch (Exception e) {
             NekoJS.LOGGER.error("Client asset generation failed", e);
             root.errorTracker().recordCallbackError(ScriptType.CLIENT, "generate_assets", e);

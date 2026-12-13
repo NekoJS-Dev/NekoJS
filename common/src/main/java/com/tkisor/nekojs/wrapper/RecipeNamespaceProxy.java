@@ -69,7 +69,7 @@ final class RecipeNamespaceProxy implements ProxyObject {
         RecipeTypeDefinition known = definitions().get(namespace, type);
         if (known != null && known.unsupportedReason() != null) return schemaExecutable(known);
         List<Method> methods = handlerMethods.get(type);
-        if (methods != null && !methods.isEmpty()) {
+        if (methods != null) {
             return handlerExecutable(type, methods);
         }
 
@@ -93,9 +93,7 @@ final class RecipeNamespaceProxy implements ProxyObject {
     @Override
     @Doc("Always true: unknown names still resolve through the raw JSON fallback.")
     public boolean hasMember(String key) {
-        return handlerMethods.containsKey(key)
-                || definitions().get(namespace, key) != null
-                || true; // raw JSON fallback always accepts
+        return true;
     }
 
     @Override
@@ -111,13 +109,9 @@ final class RecipeNamespaceProxy implements ProxyObject {
     private ProxyExecutable handlerExecutable(String type, List<Method> methods) {
         return args -> {
             for (Method m : methods) {
-                int total = m.getParameterCount();
-                int required = RecipeReflectionUtil.requiredParamCount(m);
-                if (args.length >= required && args.length <= total) {
-                    Object[] converted = RecipeReflectionUtil.convertArgs(m, args, total);
-                    if (converted == null) continue;
-                    return RecipeReflectionUtil.invoke(m, handler, converted);
-                }
+                Object[] converted = RecipeReflectionUtil.convertArgs(m, args, m.getParameterCount());
+                if (converted == null) continue;
+                return RecipeReflectionUtil.invoke(m, handler, converted);
             }
             // No handler overload accepts these arguments; try schema, then raw JSON.
             RecipeTypeDefinition def = definitions().get(namespace, type);
