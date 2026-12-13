@@ -8,6 +8,7 @@ import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
 import com.tkisor.nekojs.api.data.Binding;
 import com.tkisor.nekojs.api.data.BindingRegistry;
 import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
+import com.tkisor.nekojs.bindings.event.client.ClientEvents;
 import com.tkisor.nekojs.platform.IPlatform;
 import com.tkisor.nekojs.platform.Platform;
 import com.tkisor.nekojs.wrapper.AssetGeneratorJS;
@@ -62,6 +63,12 @@ class Ticket29AssetBindingTest {
         assertEquals(AssetGeneratorJS.class, assets.valueType(),
                 "the declared value type must be exactly AssetGeneratorJS so preflight and probe"
                         + " describe the same members the runtime binding exposes");
+
+        assertEquals("generateAssets", ClientEvents.GENERATE_ASSETS.eventName());
+        assertEquals("ClientEvents", ClientEvents.GENERATE_ASSETS.groupName());
+        assertEquals(ScriptType.CLIENT, ClientEvents.GENERATE_ASSETS.scriptType());
+        assertEquals("lang", ClientEvents.LANG.eventName());
+        assertEquals(ScriptType.CLIENT, ClientEvents.LANG.scriptType());
     }
 
     @Test

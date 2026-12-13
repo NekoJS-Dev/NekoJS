@@ -25,3 +25,14 @@ sourceSets.configureEach {
         }
     }
 }
+
+// WorldRenderPipelineTest compiles sources from both loaders, not just the current node.
+tasks.test {
+    inputs.files(rootProject.fileTree(".") {
+        include("src/main/java/com/tkisor/nekojs/client/render/WorldRenderContextJS.java")
+        include("common/src/main/java/com/tkisor/nekojs/api/ui/UiColor.java")
+        for (node in listOf("26.2.0", "26.2.0-fabric", "26.3.0", "26.3.0-fabric", "26.4.0", "26.4.0-fabric")) {
+            include("versions/$node/src/main/java/com/tkisor/nekojs/client/render/WorldRenderPlatform.java")
+        }
+    }).withPropertyName("worldRenderPipelineSources").withPathSensitivity(PathSensitivity.RELATIVE)
+}

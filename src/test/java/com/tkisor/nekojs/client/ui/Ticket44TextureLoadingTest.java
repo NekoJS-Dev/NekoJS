@@ -77,26 +77,25 @@ class Ticket44TextureLoadingTest {
     }
 
     @Test
-    void failedHostPreparationKeepsThePriorSlotAliveUntilASuccessfulPublication() throws Exception {
+    void preparedTextureIsReusedWithoutReleasingTheActiveSlotBeforeCommit() throws Exception {
         MemoryResources resources = new MemoryResources();
         resources.add("demo:textures/panel.png", pngHeader(8, 8));
         RecordingBackend backend = new RecordingBackend();
         AtomicInteger revision = new AtomicInteger();
+        List<Identifier> ownedSlots;
         try (MinecraftUiResourceResolver resolver = new MinecraftUiResourceResolver(resources, backend, revision::get)) {
             var active = resolver.texture("demo:panel");
             revision.incrementAndGet();
-            assertThrows(IllegalStateException.class, () -> {
-                resolver.texture("demo:panel");
-                throw new IllegalStateException("host preparation failed after texture upload");
-            });
-            assertEquals(2, backend.uploads);
-            assertTrue(backend.released.isEmpty());
             var prepared = resolver.texture("demo:panel");
             assertNotEquals(active.slot(), prepared.slot());
+            ownedSlots = List.of(active.slot(), prepared.slot());
+            assertEquals(prepared.slot(), resolver.texture("demo:panel").slot());
+            assertEquals(2, backend.uploads);
+            assertTrue(backend.released.isEmpty());
             resolver.commitPrepared();
             assertEquals(List.of(active.slot()), backend.released);
         }
-        assertEquals(2, backend.released.size());
+        assertEquals(ownedSlots, backend.released);
     }
 
     @Test

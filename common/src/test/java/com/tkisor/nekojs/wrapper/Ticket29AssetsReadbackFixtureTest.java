@@ -194,24 +194,22 @@ class Ticket29AssetsReadbackFixtureTest {
             context.eval("js", "Assets.texture('mymod:my_item', 'item')");  // explicit kind overload
         }
 
-        Path explicit = root.resolve("mymod/textures/block/my_block.png");
-        Path defaulted = root.resolve("mymod/textures/block/my_thing.png");
-        Path itemKind = root.resolve("mymod/textures/item/my_item.png");
+        byte[] explicit = readTexture("mymod/textures/block/my_block.png");
         assertPlaceholderIdentity(explicit);
-        assertPlaceholderIdentity(defaulted);
-        assertPlaceholderIdentity(itemKind);
-
-        byte[] first = Files.readAllBytes(explicit);
-        assertArrayEquals(first, Files.readAllBytes(defaulted),
+        assertArrayEquals(explicit, readTexture("mymod/textures/block/my_thing.png"),
                 "independently written placeholders must be byte-identical (per-run determinism)");
-        assertArrayEquals(first, Files.readAllBytes(itemKind),
+        assertArrayEquals(explicit, readTexture("mymod/textures/item/my_item.png"),
                 "the kind overload writes the same placeholder payload");
     }
 
-    /// Verifies the PNG structure and uncompressed magenta pixel data.
-    private static void assertPlaceholderIdentity(Path file) throws IOException {
+    private byte[] readTexture(String path) throws IOException {
+        Path file = root.resolve(path);
         assertTrue(Files.isRegularFile(file), "expected placeholder texture at " + file);
-        byte[] bytes = Files.readAllBytes(file);
+        return Files.readAllBytes(file);
+    }
+
+    /// Verifies the PNG structure and uncompressed magenta pixel data.
+    private static void assertPlaceholderIdentity(byte[] bytes) {
         assertArrayEquals(PNG_SIGNATURE, Arrays.copyOfRange(bytes, 0, 8), "PNG signature");
 
         // Chunk walk: length(4) type(4) data(length) crc(4); every CRC must match type+data.

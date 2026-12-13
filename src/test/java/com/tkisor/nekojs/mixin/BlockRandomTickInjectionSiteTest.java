@@ -8,13 +8,10 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
+import static com.tkisor.nekojs.SourceTrace.read;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -52,39 +49,19 @@ class BlockRandomTickInjectionSiteTest {
     @Test
     void bothLoaderTwinsInjectAtTheFunnelWithTheSemanticsGuards() {
         String neoforge = read("src/main/java/com/tkisor/nekojs/mixin/BlockBehaviourMixin.java");
-        assertTrue(neoforge.contains("@Mixin(BlockBehaviour.BlockStateBase.class)"),
-                "the NeoForge mixin must target the BlockStateBase funnel (D5)");
+        assertRandomTickGuards("NeoForge", neoforge);
         assertFalse(neoforge.contains("@Mixin(net.minecraft.world.level.block.state.BlockBehaviour.class)"),
                 "the old interface-default target made the event unreachable for vanilla blocks");
-        assertTrue(neoforge.contains("hasListeners()"),
-                "randomTick is hot: the no-listener fast path must stay");
-        assertTrue(neoforge.contains("isRandomlyTicking()"),
-                "the funnel fires for every position in a ticking section; the gate keeps the"
-                        + " documented only-randomly-ticking-blocks semantics");
-
-        String fabric = read("src/fabric/java/com/tkisor/nekojs/fabric/mixin/MixinBlockBehaviourRandomTick.java");
-        assertTrue(fabric.contains("@Mixin(BlockBehaviour.BlockStateBase.class)"),
-                "the fabric twin must target the same BlockStateBase funnel (D5)");
-        assertTrue(fabric.contains("isRandomlyTicking()"),
-                "the fabric twin keeps the only-randomly-ticking-blocks gate");
-        assertTrue(fabric.contains("hasListeners()"),
-                "the fabric twin keeps the no-listener fast path");
+        assertRandomTickGuards("Fabric",
+                read("src/fabric/java/com/tkisor/nekojs/fabric/mixin/MixinBlockBehaviourRandomTick.java"));
     }
 
-    private static String read(String relative) {
-        Path dir = Path.of("").toAbsolutePath();
-        while (dir != null) {
-            if (Files.isRegularFile(dir.resolve("stonecutter.gradle.kts"))
-                    && Files.isDirectory(dir.resolve("src"))) {
-                break;
-            }
-            dir = dir.getParent();
-        }
-        assertNotNull(dir, "cannot locate repo root from " + Path.of("").toAbsolutePath());
-        try {
-            return Files.readString(dir.resolve(relative), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new IllegalStateException("cannot read " + relative, e);
-        }
+    private static void assertRandomTickGuards(String loader, String source) {
+        assertTrue(source.contains("@Mixin(BlockBehaviour.BlockStateBase.class)"),
+                loader + " must target the BlockStateBase funnel");
+        assertTrue(source.contains("hasListeners()"),
+                loader + " must retain the no-listener fast path");
+        assertTrue(source.contains("isRandomlyTicking()"),
+                loader + " must dispatch only for randomly ticking blocks");
     }
 }

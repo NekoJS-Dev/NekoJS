@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.recipe.definition.RecipeFieldValueCodec;
 import com.tkisor.nekojs.api.recipe.RecipeExecutionFactory;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -22,14 +23,24 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Verifies the unchanged graph resources, not target serializer acceptance or gameplay. */
 @Tag("fixtures")
 class FixtureRecipeSchemaGraphCompilerTest {
-    @Test
-    void everyOriginalCreateAndMekanismResourceHasOneExplicitNativeProfile() throws Exception {
-        var expressions = new LinkedHashSet<JsonElement>();
-        var semantic = graphComponents(expressions);
+    private static Compilation original;
+    private static Set<String> originalIds;
+    private static Set<JsonElement> expressions;
+
+    @BeforeAll
+    static void compileOriginalGraph() throws Exception {
         var documents = documents();
-        var result = new RecipeSchemaGraphCompiler().compile(documents, semantic);
+        originalIds = documents.stream().map(SchemaDocument::id).collect(Collectors.toUnmodifiableSet());
+        var recorded = new LinkedHashSet<JsonElement>();
+        original = new RecipeSchemaGraphCompiler().compile(documents, graphComponents(recorded));
+        expressions = Set.copyOf(recorded);
+    }
+
+    @Test
+    void everyOriginalCreateAndMekanismResourceHasOneExplicitNativeProfile() {
+        var result = original;
         assertEquals(62, result.definitions().size());
-        assertEquals(documents.stream().map(SchemaDocument::id).collect(Collectors.toSet()),
+        assertEquals(originalIds,
                 result.definitions().keySet(), "Only the unchanged owned resource IDs may be emitted");
         assertEquals(14, result.rejections().size());
         assertEquals(48, result.definitions().values().stream().filter(value -> value.unsupportedReason() == null).count());
@@ -53,7 +64,7 @@ class FixtureRecipeSchemaGraphCompilerTest {
         }
         var unknownFactory = new SchemaDocument("negative_fixture", "test:unknown_factory", "unknown_factory.json",
                 JsonParser.parseString("{\"factory\":\"test:unknown\"}").getAsJsonObject());
-        var rejected = new RecipeSchemaGraphCompiler().compile(List.of(unknownFactory), semantic);
+        var rejected = new RecipeSchemaGraphCompiler().compile(List.of(unknownFactory), graphComponents(new LinkedHashSet<>()));
         assertEquals(1, rejected.rejections().size());
         assertEquals("NEKO-5250", rejected.rejections().getFirst().code());
         assertNotNull(rejected.definitions().get(unknownFactory.id()).unsupportedReason());
@@ -66,8 +77,8 @@ class FixtureRecipeSchemaGraphCompilerTest {
     }
 
     @Test
-    void originalCreateFluentNamesExposeNormalizedNativeFieldAliases() throws Exception {
-        var definitions = new RecipeSchemaGraphCompiler().compile(documents(), graphComponents(new LinkedHashSet<>())).definitions();
+    void originalCreateFluentNamesExposeNormalizedNativeFieldAliases() {
+        var definitions = original.definitions();
         for (String id : List.of("create:mixing", "create:pressing")) {
             var aliases = definitions.get(id).fieldAliases();
             assertEquals("processing_time", aliases.get("processingTime"), id);
@@ -76,8 +87,8 @@ class FixtureRecipeSchemaGraphCompilerTest {
     }
 
     @Test
-    void originalDefaultsFunctionsAndConstructorSequencesSurviveInheritance() throws Exception {
-        var definitions = new RecipeSchemaGraphCompiler().compile(documents(), graphComponents(new LinkedHashSet<>())).definitions();
+    void originalDefaultsFunctionsAndConstructorSequencesSurviveInheritance() {
+        var definitions = original.definitions();
         var pressing = definitions.get("create:pressing");
         var cutting = definitions.get("create:cutting");
         assertFalse(pressing.fields().get("processing_time").writeDefault());

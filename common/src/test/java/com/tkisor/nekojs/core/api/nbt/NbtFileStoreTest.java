@@ -60,6 +60,7 @@ class NbtFileStoreTest {
         Files.write(dataRoot().resolve("large.nbt"), new byte[NbtBinaryLimits.DEFAULT.maxCompressedBytes() + 1]);
         assertCode(ApiErrorCodes.NBT_FILE_TOO_LARGE, () -> store(new FixtureCodec()).read("large.nbt"));
 
+        Files.write(dataRoot().resolve("value.nbt"), FixtureCodec.BYTES);
         assertCode(ApiErrorCodes.INVALID_NBT, () -> store(failing(NbtBinaryException.Reason.INVALID)).read("value.nbt"));
         assertCode(ApiErrorCodes.NBT_LIMIT_EXCEEDED, () -> store(failing(NbtBinaryException.Reason.LIMIT)).read("value.nbt"));
         assertCode(ApiErrorCodes.NBT_FILE_TOO_LARGE, () -> store(failing(NbtBinaryException.Reason.FILE_SIZE)).read("value.nbt"));
@@ -148,9 +149,7 @@ class NbtFileStoreTest {
         return tempDir.resolve("game").resolve("nekojs").resolve("data");
     }
 
-    private NbtBinaryCodec failing(NbtBinaryException.Reason reason) throws Exception {
-        Files.createDirectories(dataRoot());
-        Files.write(dataRoot().resolve("value.nbt"), FixtureCodec.BYTES);
+    private static NbtBinaryCodec failing(NbtBinaryException.Reason reason) {
         return new NbtBinaryCodec() {
             @Override
             public NbtValue.CompoundValue decodeCompressed(byte[] compressed, NbtBinaryLimits limits) throws NbtBinaryException {

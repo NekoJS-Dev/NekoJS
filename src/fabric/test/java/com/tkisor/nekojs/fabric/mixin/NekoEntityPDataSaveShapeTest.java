@@ -15,7 +15,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /// Checks Fabric entity saves against the NeoForge layout: [EntityExtension#NEKO_PDATA_KEY]
@@ -73,9 +72,7 @@ class NekoEntityPDataSaveShapeTest {
     }
 
     private static void writeRoot(DrivenMixin mixin, CompoundTag pdata) {
-        if (!pdata.isEmpty()) {
-            mixin.neko$getPDataRoot().put(EntityExtension.NEKO_PDATA_KEY, pdata);
-        }
+        mixin.neko$getPDataRoot().put(EntityExtension.NEKO_PDATA_KEY, pdata);
     }
 
     // ---- Read back: an old save fixture produces unchanged pdata ----
@@ -122,7 +119,7 @@ class NekoEntityPDataSaveShapeTest {
     @Test
     void emptyPDataWritesNoContainerKey() throws Exception {
         DrivenMixin mixin = new DrivenMixin();
-        writeRoot(mixin, new CompoundTag());
+        assertTrue(mixin.neko$getPDataRoot().isEmpty());
         assertFalse(save(mixin).contains("NeoForgeData"), "empty pdata must not write the container");
     }
 
@@ -163,6 +160,5 @@ class NekoEntityPDataSaveShapeTest {
         CompoundTag stored = saved.getCompound("NeoForgeData").orElseThrow()
                 .getCompound(EntityExtension.NEKO_PDATA_KEY).orElseThrow();
         assertEquals(1, stored.getIntOr("a", -1), "saved copy must not alias the source tag");
-        assertNotEquals(99, stored.getIntOr("a", -1));
     }
 }

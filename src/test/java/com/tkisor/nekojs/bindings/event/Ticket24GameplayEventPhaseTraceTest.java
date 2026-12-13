@@ -3,12 +3,17 @@ package com.tkisor.nekojs.bindings.event;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 
+import static com.tkisor.nekojs.SourceTrace.ROOT;
+import static com.tkisor.nekojs.SourceTrace.code;
+import static com.tkisor.nekojs.SourceTrace.count;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,47 +27,6 @@ class Ticket24GameplayEventPhaseTraceTest {
     private static final List<String> NEOFORGE_BLOCK_SOURCES = List.of(
             MAIN + "/bindings/event/BlockEvents.java",
             "versions/1.21.1/" + MAIN + "/bindings/event/BlockEvents.java");
-
-    private static Path repoRoot() {
-        Path dir = Path.of("").toAbsolutePath();
-        while (dir != null) {
-            if (Files.isRegularFile(dir.resolve("stonecutter.gradle.kts"))
-                    && Files.isDirectory(dir.resolve("src"))) {
-                return dir;
-            }
-            dir = dir.getParent();
-        }
-        throw new IllegalStateException("cannot locate repo root from " + Path.of("").toAbsolutePath());
-    }
-
-    private static String read(String relative) {
-        try {
-            return Files.readString(repoRoot().resolve(relative), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new IllegalStateException("cannot read " + relative, e);
-        }
-    }
-
-    /** Code lines only (drop javadoc/line comments): a symbol inside a comment is not wiring. */
-    private static String code(String relative) {
-        StringBuilder out = new StringBuilder();
-        for (String line : read(relative).split("\n", -1)) {
-            String trimmed = line.trim();
-            if (trimmed.startsWith("*") || trimmed.startsWith("/*") || trimmed.startsWith("//")) {
-                continue;
-            }
-            out.append(line).append('\n');
-        }
-        return out.toString();
-    }
-
-    private static int count(String haystack, String needle) {
-        int count = 0;
-        for (int i = haystack.indexOf(needle); i >= 0; i = haystack.indexOf(needle, i + 1)) {
-            count++;
-        }
-        return count;
-    }
 
     // ---- 1. bridge wiring: every platform bus bound exactly once per family ----
 
@@ -121,12 +85,13 @@ class Ticket24GameplayEventPhaseTraceTest {
     @Test
     void manualPostingSitesEachHaveExactlyOneProductionPoster() {
         // capability family: only the mod-bus RegisterCapabilitiesEvent callback posts the payload
-        assertEquals(1, count(code(MAIN + "/NekoJSMod.java"), "CapabilityEvents.REGISTER.postForCollection("),
+        String mod = code(MAIN + "/NekoJSMod.java");
+        assertEquals(1, count(mod, "CapabilityEvents.REGISTER.postForCollection("),
                 "CapabilityEvents.register has exactly one production poster (onRegisterCapabilities)");
 
         // goal family: the production posting site is invoked once per loader entry after
         // STARTUP scripts load (declaration inside GoalEvents.java is not a call site)
-        assertEquals(1, count(code(MAIN + "/NekoJSMod.java"), "GoalEvents.postRegister();"),
+        assertEquals(1, count(mod, "GoalEvents.postRegister();"),
                 "NeoForge entry calls the goal posting site exactly once");
         assertEquals(1, count(code(FABRIC + "/fabric/NekoJSFabricMod.java"), "GoalEvents.postRegister();"),
                 "fabric entry calls the goal posting site exactly once");
@@ -147,11 +112,10 @@ class Ticket24GameplayEventPhaseTraceTest {
         assertEquals(0, count(owner, "BlockEvents.MODIFICATION.post("));
 
         // block broken on fabric: the fabric adapter posts the neutral payload and honors cancel
-        assertEquals(1, count(code(FABRIC + "/fabric/event/FabricBlockEventBindings.java"),
-                "BlockEvents.BROKEN"),
+        String fabricBlock = code(FABRIC + "/fabric/event/FabricBlockEventBindings.java");
+        assertEquals(1, count(fabricBlock, "BlockEvents.BROKEN"),
                 "fabric BlockEvents.broken has exactly one bridge binding (PlayerBlockBreakEvents.BEFORE)");
-        assertEquals(1, count(code(FABRIC + "/fabric/event/FabricBlockEventBindings.java"),
-                "bindCancellable("),
+        assertEquals(1, count(fabricBlock, "bindCancellable("),
                 "fabric BlockEvents.broken uses one cancellable bridge binding");
     }
 
@@ -225,11 +189,10 @@ class Ticket24GameplayEventPhaseTraceTest {
                         && code(FABRIC + "/fabric/mixin/MixinPersistentEntityJoin.java")
                                 .contains("FabricEntityEventBindings.postJoinLevelPre("),
                 "Fabric's stable join runs before insertion and can cancel");
-        assertTrue(entityBindings.contains("JOIN_LEVEL.postIgnoringCancellation(")
-                        && code(FABRIC + "/fabric/mixin/ServerLevelMixin.java")
-                                .contains("FabricEntityEventBindings.postVersionedJoinLevel("),
-                "Fabric's versioned join uses its notification route");
         String serverLevelMixin = code(FABRIC + "/fabric/mixin/ServerLevelMixin.java");
+        assertTrue(entityBindings.contains("JOIN_LEVEL.postIgnoringCancellation(")
+                        && serverLevelMixin.contains("FabricEntityEventBindings.postVersionedJoinLevel("),
+                "Fabric's versioned join uses its notification route");
         assertTrue(serverLevelMixin.contains("@Inject(method = \"addPlayer\", at = @At(\"TAIL\")")
                         && serverLevelMixin.contains("FabricEntityEventBindings.postVersionedJoinLevel(player, (ServerLevel) (Object) this)"),
                 "Fabric ServerLevelMixin must post versioned joinLevel at addPlayer TAIL");
@@ -243,13 +206,13 @@ class Ticket24GameplayEventPhaseTraceTest {
                         && fabricServerBindings.contains("ServerEvents.LOOT_TABLES.post(new LootTableEventJS())"),
                 "FabricServerEventBindings must dispatch ServerEvents.lootTables and apply replacements via LootTableEvents.REPLACE");
 
-        assertTrue(Files.isRegularFile(repoRoot().resolve(FABRIC + "/fabric/mixin/MixinLivingEntityDeathDrops.java")),
+        assertTrue(Files.isRegularFile(ROOT.resolve(FABRIC + "/fabric/mixin/MixinLivingEntityDeathDrops.java")),
                 "the fabric death-drops mixin exists (drops family source trace)");
-        assertTrue(Files.isRegularFile(repoRoot().resolve(FABRIC + "/fabric/mixin/MixinMobFinalizeSpawn.java")),
+        assertTrue(Files.isRegularFile(ROOT.resolve(FABRIC + "/fabric/mixin/MixinMobFinalizeSpawn.java")),
                 "the fabric finalize-spawn mixin exists");
-        assertTrue(Files.isRegularFile(repoRoot().resolve(FABRIC + "/fabric/mixin/MixinEntityTick.java")),
+        assertTrue(Files.isRegularFile(ROOT.resolve(FABRIC + "/fabric/mixin/MixinEntityTick.java")),
                 "the fabric entity tick mixin exists");
-        assertTrue(Files.isRegularFile(repoRoot().resolve(FABRIC + "/fabric/mixin/MixinEntity.java")),
+        assertTrue(Files.isRegularFile(ROOT.resolve(FABRIC + "/fabric/mixin/MixinEntity.java")),
                 "the fabric join/leave level mixin carrier exists");
 
         // player / level / command / item families have their fabric bindings classes
@@ -257,7 +220,7 @@ class Ticket24GameplayEventPhaseTraceTest {
                 "FabricServerEventBindings", "FabricPlayerEventBindings", "FabricLevelEventBindings",
                 "FabricLevelEventBindingsV2", "FabricCommandEventBindings", "FabricItemEventBindings",
                 "FabricItemEventBindingsV2", "FabricBlockEventBindings")) {
-            assertTrue(Files.isRegularFile(repoRoot().resolve(FABRIC + "/fabric/event/" + adapter + ".java")),
+            assertTrue(Files.isRegularFile(ROOT.resolve(FABRIC + "/fabric/event/" + adapter + ".java")),
                     "fabric adapter missing: " + adapter);
         }
 
@@ -270,46 +233,39 @@ class Ticket24GameplayEventPhaseTraceTest {
     // ---- 4. no second registration path ----
 
     @Test
-    void familyGroupsAreDeclaredOnlyInTheirLegalSites() {
-        // Count physical source owners, including mutually exclusive platform/node twins.
-        // Exact block source paths below prevent a duplicate owner from replacing a legal site.
-        assertDeclarationCount("BlockEvents", 3);
-        for (String site : List.of(MAIN + "/bindings/event/BlockEvents.java",
-                FABRIC + "/bindings/event/BlockEvents.java",
-                "versions/1.21.1/src/main/java/com/tkisor/nekojs/bindings/event/BlockEvents.java")) {
-            assertEquals(1, count(code(site), "EventGroup.of(\"BlockEvents\")"),
-                    "Each mutually exclusive platform source owns exactly one BlockEvents group: " + site);
-        }
-        assertDeclarationCount("CapabilityEvents", 2);
-        assertDeclarationCount("GoalEvents", 1);
-        assertDeclarationCount("LevelEvents", 2);
-        assertDeclarationCount("CommandEvents", 2);
-        assertDeclarationCount("ItemEvents", 3);
-        assertDeclarationCount("PlayerEvents", 3);
-        assertDeclarationCount("EntityEvents", 3);
-    }
+    void familyGroupsAreDeclaredOnlyInTheirLegalSites() throws IOException {
+        record Family(String name, int expected) {}
+        List<Family> families = List.of(
+                new Family("BlockEvents", 3), new Family("CapabilityEvents", 2),
+                new Family("GoalEvents", 1), new Family("LevelEvents", 2),
+                new Family("CommandEvents", 2), new Family("ItemEvents", 3),
+                new Family("PlayerEvents", 3), new Family("EntityEvents", 3));
 
-    private void assertDeclarationCount(String family, int expected) {
-        int found = 0;
-        StringBuilder sites = new StringBuilder();
+        Map<String, Map<String, Integer>> sites = new HashMap<>();
+        for (Family family : families) sites.put(family.name(), new TreeMap<>());
         for (String root : List.of("src/main/java", "src/fabric/java", "versions")) {
-            try (var stream = Files.walk(repoRoot().resolve(root))) {
-                for (Path path : stream
-                        .filter(p -> p.toString().endsWith(".java"))
-                        .filter(p -> !p.toString().contains("build"))
-                        .toList()) {
-                    String text = code(repoRoot().relativize(path).toString().replace('\\', '/'));
-                    for (int i = count(text, "EventGroup.of(\"" + family + "\")"); i > 0; i--) {
-                        found++;
-                        sites.append(repoRoot().relativize(path).toString().replace('\\', '/')).append(' ');
+            try (var paths = Files.walk(ROOT.resolve(root))) {
+                for (Path path : paths.filter(p -> p.toString().endsWith(".java"))
+                        .filter(p -> !p.toString().contains("build")).toList()) {
+                    String relative = ROOT.relativize(path).toString().replace('\\', '/');
+                    String source = code(relative);
+                    for (Family family : families) {
+                        int hits = count(source, "EventGroup.of(\"" + family.name() + "\")");
+                        if (hits > 0) sites.get(family.name()).put(relative, hits);
                     }
                 }
-            } catch (IOException e) {
-                throw new IllegalStateException("cannot scan " + root, e);
             }
         }
-        assertEquals(expected, found,
-                "EventGroup.of(\"" + family + "\") must appear in exactly the legal declaration sites,"
-                        + " found: " + sites);
+        for (Family family : families) {
+            Map<String, Integer> owners = sites.get(family.name());
+            assertEquals(family.expected(), owners.values().stream().mapToInt(Integer::intValue).sum(),
+                    () -> family.name() + " declaration counts by source: " + owners);
+        }
+        for (String site : List.of(MAIN + "/bindings/event/BlockEvents.java",
+                FABRIC + "/bindings/event/BlockEvents.java",
+                "versions/1.21.1/" + MAIN + "/bindings/event/BlockEvents.java")) {
+            assertEquals(1, sites.get("BlockEvents").getOrDefault(site, 0),
+                    "Each mutually exclusive platform source owns exactly one BlockEvents group: " + site);
+        }
     }
 }

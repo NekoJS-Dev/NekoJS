@@ -256,7 +256,7 @@ class StageBucket {
         for (Map.Entry<String, Long> entry : nextTemporary.entrySet()) {
             String newTemp = entry.getKey();
             long ticks = entry.getValue();
-            if (!permanent.contains(newTemp) && !Objects.equals(temporary.get(newTemp), ticks)) {
+            if (!Objects.equals(temporary.get(newTemp), ticks)) {
                 changes.add(new ReplacementChange(newTemp, true, ticks));
             }
         }

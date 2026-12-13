@@ -13,6 +13,7 @@ import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,32 +44,41 @@ class WorldRenderPipelineTest {
             repository = repository.getParent();
             if (repository == null) throw new IllegalStateException("Cannot locate repository root");
         }
+        Map<String, Path> compiled = new HashMap<>();
         for (String node : List.of("26.2.0", "26.2.0-fabric", "26.3.0", "26.3.0-fabric", "26.4.0", "26.4.0-fabric")) {
-            Path root = temporary.resolve(node);
-            Files.createDirectories(root);
-            List<String> arguments = new ArrayList<>(List.of("-proc:none", "-d", root.toString()));
-            for (Map.Entry<String, String> fixture : fixtureSources().entrySet()) {
-                Path file = root.resolve(fixture.getKey() + ".java");
-                Files.createDirectories(file.getParent());
-                Files.writeString(file, fixture.getValue());
-                arguments.add(file.toString());
-            }
-            arguments.add(repository.resolve("src/main/java/com/tkisor/nekojs/client/render/WorldRenderContextJS.java").toString());
-            arguments.add(repository.resolve("common/src/main/java/com/tkisor/nekojs/api/ui/UiColor.java").toString());
             Path facade = repository.resolve("versions/" + node + "/src/main/java/com/tkisor/nekojs/client/render/WorldRenderPlatform.java");
-            // Keep the pre-fix path executable so it fails on zero draws, not a missing new class.
-            if (Files.exists(facade)) arguments.add(facade.toString());
-            StringWriter diagnostics = new StringWriter();
-            var compiler = ToolProvider.getSystemJavaCompiler();
-            assertTrue(compiler != null, "the rendering contract fixture requires a JDK");
-            try (var manager = compiler.getStandardFileManager(null, null, null)) {
-                List<String> sources = arguments.subList(3, arguments.size());
-                var units = manager.getJavaFileObjectsFromStrings(sources);
-                assertTrue(compiler.getTask(diagnostics, manager, null, arguments.subList(0, 3), null, units).call(),
-                        node + " fixture compilation failed: " + diagnostics);
+            String source = Files.exists(facade) ? Files.readString(facade) : null;
+            Path root = source == null ? null : compiled.get(source);
+            if (root == null) {
+                root = compileFixture(repository, node, source == null ? null : facade);
+                if (source != null) compiled.put(source, root);
             }
             LOADERS.put(node, new URLClassLoader(new URL[] {root.toUri().toURL()}, ClassLoader.getPlatformClassLoader()));
         }
+    }
+
+    private static Path compileFixture(Path repository, String node, Path facade) throws Exception {
+        Path root = Files.createDirectory(temporary.resolve(node));
+        List<Path> sources = new ArrayList<>();
+        for (var fixture : fixtureSources().entrySet()) {
+            Path file = root.resolve(fixture.getKey() + ".java");
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, fixture.getValue());
+            sources.add(file);
+        }
+        sources.add(repository.resolve("src/main/java/com/tkisor/nekojs/client/render/WorldRenderContextJS.java"));
+        sources.add(repository.resolve("common/src/main/java/com/tkisor/nekojs/api/ui/UiColor.java"));
+        if (facade != null) sources.add(facade);
+        var diagnostics = new StringWriter();
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        assertTrue(compiler != null, "the rendering contract fixture requires a JDK");
+        try (var manager = compiler.getStandardFileManager(null, null, null)) {
+            var units = manager.getJavaFileObjectsFromPaths(sources);
+            var options = List.of("-proc:none", "-d", root.toString());
+            assertTrue(compiler.getTask(diagnostics, manager, null, options, null, units).call(),
+                    node + " fixture compilation failed: " + diagnostics);
+        }
+        return root;
     }
 
     @AfterAll

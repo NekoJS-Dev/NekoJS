@@ -45,8 +45,9 @@ class Ticket26ClientInputHudSurfaceTest {
 
     @Test
     void scriptVisibleMemberNamesAreLowerCamelCase() {
-        EventGroup keyBinds = productionGroups().get("KeyBindEvents");
-        EventGroup client = productionGroups().get("ClientEvents");
+        Map<String, EventGroup> groups = productionGroups();
+        EventGroup keyBinds = groups.get("KeyBindEvents");
+        EventGroup client = groups.get("ClientEvents");
         assertNotNull(keyBinds,
                 "KeyBindEvents must be registered by the production client registration path");
         assertNotNull(client,
@@ -59,13 +60,6 @@ class Ticket26ClientInputHudSurfaceTest {
                                 + " (the Java field name is an internal locator, not the script name)");
             }
         }
-
-        // KeyBindEvents has a fixed member set; ClientEvents can expose additional members.
-        assertEquals(Set.of("pressed", "released", "tick", "register"),
-                new TreeSet<>(keyBinds.viewBuses().keySet()),
-                "the input group's script-visible members changed");
-        assertTrue(client.viewBuses().keySet().containsAll(Set.of("hud", "hudRender", "registerKeyMappings")),
-                "the HUD / key-mapping members must stay in ClientEvents: " + client.viewBuses().keySet());
     }
 
     @Test

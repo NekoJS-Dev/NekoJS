@@ -419,6 +419,34 @@ class Ticket22VillagerTradeDomainTest {
     }
 
     @Test
+    void invalidNumbersDoNotCommitAfterAValidDeclaration() throws Exception {
+        try (Harness harness = new Harness()) {
+            harness.applier.seed("synthetic:set", 1);
+            harness.writeServerScript("trades.js", declarationScript("synthetic:set", 1));
+            harness.load();
+            harness.root.reload(ScriptType.SERVER);
+            long committedGeneration = harness.state.committedGeneration();
+
+            for (String fields : List.of(
+                    "xp: -0.5", "maxUses: 2147483648", "priceMultiplier: NaN",
+                    "maxUses: '5'", "result: { item: 'minecraft:apple', count: 1.9 }")) {
+                harness.writeServerScript("trades.js", """
+                        TradeEvents.declaration(event => {
+                          event.add('synthetic:set', { cost: 'minecraft:emerald', result: 'minecraft:apple' })
+                          event.add('synthetic:set', { cost: 'minecraft:emerald', result: 'minecraft:apple', %s })
+                        })
+                        """.formatted(fields));
+                NekoReloadException failure = assertThrows(NekoReloadException.class,
+                        () -> harness.root.reload(ScriptType.SERVER), fields);
+                assertEquals(ReloadPhase.DOMAIN_PLAN, failure.report().phase(), fields);
+                assertEquals(1, harness.applier.applyCount, fields);
+                assertEquals(2, harness.applier.live.get("synthetic:set"), fields);
+                assertEquals(committedGeneration, harness.state.committedGeneration(), fields);
+            }
+        }
+    }
+
+    @Test
     void unavailableNodeFailsTheBatchExplicitlyInsteadOfSilentlySucceeding() throws Exception {
         try (Harness harness = new Harness()) {
             harness.applier.available = false;

@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Set;
-import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -34,18 +33,10 @@ class EventBusJSHasListenersTest {
     }
 
     @Test
-    void hasListenersIsTrueForDirectJavaListener() {
-        EventBusJS<String, Void> bus = EventBusJS.of(String.class);
-        Consumer<String> listener = ignored -> { };
-        bus.bus().listen(listener);
-        assertTrue(bus.hasListeners(), "Java 直接注册的监听器应被 isEmpty() 兜底分支发现");
-    }
-
-    @Test
     void hasListenersReturnsFalseAfterDirectListenerUnregistered() {
         EventBusJS<String, Void> bus = EventBusJS.of(String.class);
         EventListenerToken<String> token = bus.bus().listen(ignored -> { });
-        assertTrue(bus.hasListeners());
+        assertTrue(bus.hasListeners(), "Java 直接注册的监听器应被 isEmpty() 兜底分支发现");
         assertTrue(bus.bus().unregister(token), "unregister 应成功");
         assertFalse(bus.hasListeners());
     }

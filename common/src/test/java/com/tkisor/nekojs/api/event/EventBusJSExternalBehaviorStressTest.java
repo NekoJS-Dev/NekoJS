@@ -272,18 +272,16 @@ class EventBusJSExternalBehaviorStressTest {
             assertTrue(((EventBusBase<?, ?>) bus.bus()).isEmpty(),
                     "post-stress sweep must empty the underlying bus");
 
+            Set<Integer> tags = ledger.listenerTags();
             for (int eventId = 0; eventId < posts; eventId++) {
-                for (int tag : ledger.listenerTags()) {
+                for (int tag : tags) {
                     int n = ledger.count(eventId, tag);
                     assertTrue(n <= 1,
                             "duplicate dispatch: event " + eventId + " delivered " + n
                                     + "x to listener registration " + tag);
                 }
             }
-            // A non-trivial lower bound: the whole run must deliver at least once. A per-pair bound would be
-            // flaky because a cleaner can in theory win every register-to-post window; a run-level guard
-            // is enough to catch a zero-delivery regression.
-            assertFalse(ledger.listenerTags().isEmpty(),
+            assertFalse(tags.isEmpty(),
                     "stress run must deliver at least one event (zero-delivery regression)");
         } finally {
             ScriptContextRegistry.restoreCurrentScriptId(context, previousScriptId);

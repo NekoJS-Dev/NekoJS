@@ -2,73 +2,54 @@
 package com.tkisor.nekojs.api.inject;
 
 import net.minecraft.nbt.CompoundTag;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Tests [EntityPDataStore] installation and the [EntityPDataStore.Access] contract
-/// with an in-memory store keyed by entity ID. Reads return copies, and writing
-/// an empty tag removes the key.
 class EntityPDataStoreTest {
 
-    @AfterEach
-    void restore() {
-        // Install a fresh store so entity data cannot leak between tests.
-        EntityPDataStore.install(memoryAccess());
-    }
-
-    private static EntityPDataStore.Access memoryAccess() {
-        Map<Integer, CompoundTag> containers = new HashMap<>();
-        return new EntityPDataStore.Access() {
-            private CompoundTag container(int entityId) {
-                return containers.computeIfAbsent(entityId, ignored -> new CompoundTag());
-            }
-
-            @Override
-            public CompoundTag get(int entityId, String key) {
-                return container(entityId).getCompound(key).orElseGet(CompoundTag::new).copy();
-            }
-
-            @Override
-            public void set(int entityId, String key, CompoundTag tag) {
-                CompoundTag container = container(entityId);
-                if (tag.isEmpty()) {
-                    container.remove(key);
-                } else {
-                    container.put(key, tag.copy());
-                }
-            }
-        };
+    private static EntityPDataStore.Access fallback() throws ReflectiveOperationException {
+        Method factory = EntityPDataStore.class.getDeclaredMethod("fallback");
+        factory.setAccessible(true);
+        return (EntityPDataStore.Access) factory.invoke(null);
     }
 
     @Test
-    void installReplacesTheCurrentAccess() {
-        EntityPDataStore.Access replacement = memoryAccess();
-        EntityPDataStore.install(replacement);
-        assertSame(replacement, EntityPDataStore.get());
+    void installReplacesTheCurrentAccess() throws ReflectiveOperationException {
+        EntityPDataStore.Access previous = EntityPDataStore.get();
+        EntityPDataStore.Access replacement = fallback();
+        try {
+            EntityPDataStore.install(replacement);
+            assertSame(replacement, EntityPDataStore.get());
+        } finally {
+            EntityPDataStore.install(previous);
+        }
     }
 
     @Test
-    void getterReturnsDefensiveCopy() {
-        EntityPDataStore.Access access = memoryAccess();
-        access.set(2, EntityExtension.NEKO_PDATA_KEY, tagOf("hp", 3));
+    void getterReturnsDefensiveCopy() throws ReflectiveOperationException {
+        EntityPDataStore.Access access = fallback();
+        CompoundTag source = tagOf("hp", 3);
+        access.set(2, EntityExtension.NEKO_PDATA_KEY, source);
+        source.putInt("hp", 4);
 
         CompoundTag first = access.get(2, EntityExtension.NEKO_PDATA_KEY);
+        assertEquals(3, first.getIntOr("hp", -1));
+        first.putInt("hp", 5);
         CompoundTag second = access.get(2, EntityExtension.NEKO_PDATA_KEY);
         assertNotSame(first, second, "getters must copy");
         assertEquals(3, second.getIntOr("hp", -1));
     }
 
     @Test
-    void emptyWriteRemovesTheKey() {
-        EntityPDataStore.Access access = memoryAccess();
+    void emptyWriteRemovesTheKey() throws ReflectiveOperationException {
+        EntityPDataStore.Access access = fallback();
         access.set(1, EntityExtension.NEKO_PDATA_KEY, tagOf("mana", 5));
         assertFalse(access.get(1, EntityExtension.NEKO_PDATA_KEY).isEmpty());
 
@@ -77,23 +58,19 @@ class EntityPDataStoreTest {
     }
 
     @Test
-    void fallbackStoresPerEntityUntilInstalled() {
-        EntityPDataStore.install(memoryAccess());
-        EntityPDataStore.get().set(10, "k", tagOf("v", 1));
-        EntityPDataStore.get().set(11, "k", tagOf("v", 2));
+    void fallbackIsolatesEntityIds() throws ReflectiveOperationException {
+        EntityPDataStore.Access access = fallback();
+        access.set(10, "k", tagOf("v", 1));
+        access.set(11, "k", tagOf("v", 2));
 
-        assertEquals(1, EntityPDataStore.get().get(10, "k").getIntOr("v", -1));
-        assertEquals(2, EntityPDataStore.get().get(11, "k").getIntOr("v", -1));
+        assertEquals(1, access.get(10, "k").getIntOr("v", -1));
+        assertEquals(2, access.get(11, "k").getIntOr("v", -1));
     }
 
     private static CompoundTag tagOf(String key, int value) {
         CompoundTag tag = new CompoundTag();
         tag.putInt(key, value);
         return tag;
-    }
-
-    private static void assertFalse(boolean value) {
-        if (value) throw new AssertionError("expected false");
     }
 }
 //?}

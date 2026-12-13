@@ -51,6 +51,10 @@ class PostEffectCandidatePlanTest {
     void collectingDeclarationsIsInertUntilPublish() {
         RecordingApplier applier = new RecordingApplier();
         PostEffectCandidatePlan plan = batch(applier, Set.of());
+        assertEquals("post-effects", PostEffectCandidatePlan.DOMAIN);
+        assertEquals(PostEffectCandidatePlan.DOMAIN, plan.domain());
+        assertEquals(7L, plan.generation());
+        assertNull(plan.collectionError());
 
         plan.install(PostEffectDeclaration.install("nekojs:gray", "{}", Map.of(), Map.of()));
         plan.finish();
@@ -73,11 +77,13 @@ class PostEffectCandidatePlanTest {
         RecordingApplier applier = new RecordingApplier();
         PostEffectCandidatePlan plan = batch(applier, Set.of());
         plan.install(PostEffectDeclaration.install("nekojs:gray", "{}", Map.of(), Map.of()));
-        plan.fail("invalid effect id: not a resource id");
+        String error = "invalid effect id: not a resource id";
+        plan.fail(error);
         plan.finish();
 
+        assertEquals(error, plan.collectionError());
         IllegalStateException failure = assertThrows(IllegalStateException.class, plan::preflight);
-        assertTrue(failure.getMessage().contains("invalid effect id"), failure.getMessage());
+        assertTrue(failure.getMessage().contains(error), failure.getMessage());
         assertTrue(applier.preflighted.isEmpty(),
                 "a poisoned batch never reaches the Adapter (whole batch fails)");
         assertFalse(plan.declarations().isEmpty(), "the collected declaration stays observable for diagnostics");
@@ -187,14 +193,5 @@ class PostEffectCandidatePlanTest {
         PostEffectCandidatePlan plan = batch(new RecordingApplier(), Set.of());
         assertThrows(IllegalArgumentException.class,
                 () -> plan.install(PostEffectDeclaration.retire("nekojs:gray")));
-    }
-
-    @Test
-    void domainAndScriptTypeIdentifyTheClientDeclarationDomain() {
-        assertEquals("post-effects", PostEffectCandidatePlan.DOMAIN);
-        PostEffectCandidatePlan plan = batch(new RecordingApplier(), Set.of());
-        assertEquals(PostEffectCandidatePlan.DOMAIN, plan.domain());
-        assertEquals(7L, plan.generation());
-        assertNull(plan.collectionError());
     }
 }

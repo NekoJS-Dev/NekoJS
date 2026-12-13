@@ -13,9 +13,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
 import java.util.List;
 
+import static com.tkisor.nekojs.wrapper.GeneratorTestFiles.deleteRecursively;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -38,7 +38,7 @@ class DataGenerationBatchTest {
 
     @AfterAll
     static void cleanupBase() throws IOException {
-        deleteRecursivelyImpl(base);
+        deleteRecursively(base);
     }
 
     @BeforeEach
@@ -287,26 +287,5 @@ class DataGenerationBatchTest {
         assertFalse(Files.exists(fresh.stateCandidate().resolve("gen/stale.json")),
                 "a new batch for the same stage must start from a clean candidate area");
         assertFalse(Files.exists(fresh.stateCandidate().resolve("leftover.txt")));
-    }
-
-    // ---- helpers ----
-
-    private void deleteRecursively(Path path) throws IOException {
-        deleteRecursivelyImpl(path);
-    }
-
-    static void deleteRecursivelyImpl(Path path) throws IOException {
-        if (path == null || !Files.exists(path)) {
-            return;
-        }
-        try (var stream = Files.walk(path)) {
-            stream.sorted(Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException ignored) {
-                    // best-effort cleanup
-                }
-            });
-        }
     }
 }

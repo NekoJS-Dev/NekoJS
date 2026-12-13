@@ -42,7 +42,7 @@ public final class VillagerTradeDeclaration {
         if (xp < 0) {
             throw new IllegalArgumentException("xp must be >= 0 (got " + xp + ")");
         }
-        if (priceMultiplier < 0.0D || priceMultiplier > 1.0D) {
+        if (!Double.isFinite(priceMultiplier) || priceMultiplier < 0.0D || priceMultiplier > 1.0D) {
             throw new IllegalArgumentException("priceMultiplier must be within 0..1 (got " + priceMultiplier + ")");
         }
         this.xp = xp;

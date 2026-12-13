@@ -6,12 +6,11 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -67,28 +66,45 @@ class NetworkRegistrationSourceTraceTest {
         return count;
     }
 
-    /** Lists the java files under every main source root: shared src/main, common main, the fabric root
-     * and every node main tree. */
-    private static List<Path> mainJavaFiles() {
-        Path root = repoRoot();
-        Stream<Path> shared = Stream.of(root.resolve("src/main/java"));
-        Stream<Path> common = Stream.of(root.resolve("common/src/main/java"));
-        Stream<Path> fabric = Stream.of(root.resolve("src/fabric/java"));
-        Stream<Path> nodes = Arrays.stream(root.resolve("versions").toFile().listFiles())
-                .filter(nodeDir -> nodeDir.isDirectory()
-                        && Files.isDirectory(nodeDir.toPath().resolve("src/main/java")))
-                .map(nodeDir -> nodeDir.toPath().resolve("src/main/java"));
-        List<Path> roots = Stream.concat(Stream.concat(Stream.concat(shared, common), fabric), nodes).toList();
-        return roots.stream()
-                .filter(Files::isDirectory)
-                .flatMap(dir -> {
-                    try (Stream<Path> walk = Files.walk(dir)) {
-                        return walk.filter(p -> p.toString().endsWith(".java")).toList().stream();
-                    } catch (IOException e) {
-                        throw new IllegalStateException("cannot walk " + dir, e);
+    private record Registrations(int installs, int fabricFiles, int fabricCalls, List<String> forbidden) {
+        private static final Registrations CURRENT = scan();
+
+        private static Registrations scan() {
+            Path root = repoRoot();
+            Path fabric = root.resolve("src/fabric");
+            Path fabricMain = fabric.resolve("java");
+            List<Path> roots = new ArrayList<>(List.of(root.resolve("src/main/java"),
+                    root.resolve("common/src/main/java"), fabric));
+            try (Stream<Path> versions = Files.list(root.resolve("versions"))) {
+                versions.map(path -> path.resolve("src/main/java")).filter(Files::isDirectory).forEach(roots::add);
+            } catch (IOException e) {
+                throw new IllegalStateException("cannot list version sources", e);
+            }
+
+            int installs = 0;
+            int fabricFiles = 0;
+            int fabricCalls = 0;
+            List<String> forbidden = new ArrayList<>();
+            for (Path dir : roots) {
+                try (Stream<Path> walk = Files.walk(dir)) {
+                    for (Path file : walk.filter(p -> p.toString().endsWith(".java")).toList()) {
+                        String source = read(file);
+                        if (file.startsWith(fabric)) {
+                            String code = codeLinesOnly(source);
+                            if (code.contains("ScriptSyncFiles")) forbidden.add("editor sync: " + file);
+                            if (code.contains("FetchScriptContent")) forbidden.add("editor fetch: " + file);
+                            if (!file.startsWith(fabricMain)) continue;
+                            fabricFiles++;
+                            fabricCalls += countOccurrences(source, "PayloadTypeRegistry.");
+                        }
+                        installs += countOccurrences(source, "PlayPacketDispatchers.install(");
                     }
-                })
-                .toList();
+                } catch (IOException e) {
+                    throw new IllegalStateException("cannot walk " + dir, e);
+                }
+            }
+            return new Registrations(installs, fabricFiles, fabricCalls, List.copyOf(forbidden));
+        }
     }
 
     // ---- Registration happens only at the loader's own initialization ----
@@ -141,11 +157,7 @@ class NetworkRegistrationSourceTraceTest {
 
     @Test
     void dispatcherInstallAppearsExactlyOncePerLoaderInMainSources() {
-        int installs = 0;
-        for (Path file : mainJavaFiles()) {
-            installs += countOccurrences(read(file), "PlayPacketDispatchers.install(");
-        }
-        assertEquals(2, installs,
+        assertEquals(2, Registrations.CURRENT.installs(),
                 "expected exactly two dispatcher installs in main sources (NeoForge NekoJSNetwork + FabricPlayNetwork)");
     }
 
@@ -187,39 +199,15 @@ class NetworkRegistrationSourceTraceTest {
 
     @Test
     void fabricRegistersExactlyTheExplicitPayloadSubset() {
-        Path root = repoRoot();
-        List<Path> fabricFiles;
-        try (Stream<Path> walk = Files.walk(root.resolve("src/fabric/java"))) {
-            fabricFiles = walk.filter(p -> p.toString().endsWith(".java")).toList();
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
-        }
-        assertFalse(fabricFiles.isEmpty());
-
-        int registryCalls = 0;
-        for (Path file : fabricFiles) {
-            String source = read(file);
-            // Count call sites only ("PayloadTypeRegistry."), not import lines
-            registryCalls += countOccurrences(source, "PayloadTypeRegistry.");
-        }
-        assertEquals(7, registryCalls,
+        assertTrue(Registrations.CURRENT.fabricFiles() > 0);
+        assertEquals(7, Registrations.CURRENT.fabricCalls(),
                 "fabric payload type registrations must stay the explicit seven calls / six types");
     }
 
     @Test
     void fabricOmitsEditorSyncPackets() {
-        Path root = repoRoot();
-        try (Stream<Path> walk = Files.walk(root.resolve("src/fabric"))) {
-            for (Path file : walk.filter(p -> p.toString().endsWith(".java")).toList()) {
-                String code = codeLinesOnly(read(file));
-                assertFalse(code.contains("ScriptSyncFiles"),
-                        () -> "editor sync packet leaked into fabric face: " + file);
-                assertFalse(code.contains("FetchScriptContent"),
-                        () -> "editor fetch packet leaked into fabric face: " + file);
-            }
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
-        }
+        assertEquals(List.of(), Registrations.CURRENT.forbidden(),
+                "editor sync packets must stay out of Fabric main and test sources");
     }
 
     @Test

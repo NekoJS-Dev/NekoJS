@@ -36,11 +36,8 @@ class MinecraftNbtBinaryCodecTest {
             "H4sIAAAAAAAEAONiYOBgYMlLzE0FkqnZ+cwMrMn5pXklDAwMTAwAOXKi+x0AAAA=";
     private final MinecraftNbtBinaryCodec codec = MinecraftNbtBinaryCodec.INSTANCE;
 
-    @TempDir
-    Path tempDir;
-
     @Test
-    void persistsThroughProductionFacadeAndNormalizesFilesystemErrors() throws Exception {
+    void persistsThroughProductionFacadeAndNormalizesFilesystemErrors(@TempDir Path tempDir) throws Exception {
         Path dataRoot = tempDir.resolve("game").resolve("nekojs").resolve("data");
         NbtValue.CompoundValue expected = portableRoot();
         DefaultNbtFacade writer = new DefaultNbtFacade(dataRoot, codec);

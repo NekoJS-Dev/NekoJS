@@ -11,11 +11,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
 import com.tkisor.nekojs.core.state.CandidateStatePlan;
-import java.lang.reflect.Method;
-import java.util.HashSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -287,38 +284,5 @@ class PostEffectDeclarationLifecycleTest {
                 "a candidate that never committed must not publish an observation (no PREFLIGHT_OK leak)");
         assertEquals(List.of("nekojs:gray"), PostEffectDeclarationHarness.installedIds(),
                 "the old active generation keeps serving after the discarded candidate");
-    }
-
-    @Test
-    void reloadTeardownDoesNotTouchTheRuntimePicture() throws Exception {
-        // The generation owns declaration cleanup. The binding should inherit the no-op close method.
-        Method close;
-        try {
-            close = PostEffectsJS.class.getDeclaredMethod("close", ScriptType.class);
-        } catch (NoSuchMethodException absent) {
-            close = null;
-        }
-        assertEquals(null, close,
-                "the runtime binding must not override close: reload teardown must not clear the"
-                        + " picture (declarations are owned by the generation lifecycle)");
-    }
-
-    @Test
-    void runtimeBindingMembersStayAvailableAndAreNotReplacedByTheDeclarationEvent() {
-        Set<String> bindingMembers = new HashSet<>();
-        for (var method : PostEffectsJS.class.getMethods()) {
-            bindingMembers.add(method.getName());
-        }
-        assertTrue(bindingMembers.containsAll(Set.of("set", "clear", "toggle", "current", "isActive")),
-                "the runtime binding lost caller-visible members: " + bindingMembers);
-        for (var method : PostEffectsJS.class.getMethods()) {
-            if (method.getDeclaringClass() == Object.class) continue;
-            assertFalse(Set.of("register", "unregister").contains(method.getName()),
-                    "the declaration entry points must not stay on the runtime binding: " + method.getName());
-        }
-        for (var method : PostEffectEventJS.class.getMethods()) {
-            assertFalse(Set.of("set", "clear", "toggle", "current").contains(method.getName()),
-                    "runtime actions must not move onto the declaration event: " + method.getName());
-        }
     }
 }

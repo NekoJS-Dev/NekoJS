@@ -27,7 +27,6 @@ import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import com.tkisor.nekojs.api.JSTypeAdapter;
 import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
 import com.tkisor.nekojs.api.catalog.NekoScriptCatalog;
@@ -51,6 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -62,10 +62,12 @@ class Ticket22VillagerTradeEventSurfaceTest {
         return new StubRuntime(groups);
     }
 
-    private static Optional<EventCatalogEntry> entryOf(List<EventCatalogEntry> entries, String name) {
-        return entries.stream()
+    private static EventCatalogEntry entryOf(List<EventCatalogEntry> entries, String name) {
+        List<EventCatalogEntry> matches = entries.stream()
                 .filter(entry -> entry.group().equals("ServerEvents") && entry.name().equals(name))
-                .findFirst();
+                .toList();
+        assertEquals(1, matches.size(), "expected exactly one catalog entry for ServerEvents." + name);
+        return matches.getFirst();
     }
 
     @Test
@@ -75,8 +77,7 @@ class Ticket22VillagerTradeEventSurfaceTest {
         List<EventCatalogEntry> entries =
                 NekoScriptCatalog.events(runtimeWith(groups));
 
-        EventCatalogEntry declaration = entryOf(entries, "tradeDeclaration").orElseThrow(
-                () -> new AssertionError("ServerEvents.tradeDeclaration missing from the catalog"));
+        EventCatalogEntry declaration = entryOf(entries, "tradeDeclaration");
         assertEquals(VillagerTradeDeclarationEvent.class, declaration.eventType());
         assertEquals(VillagerTradeDeclarationEventJS.class, ServerEvents.TRADE_DECLARATION.eventType());
         assertEquals(ScriptType.SERVER, declaration.scriptType());
@@ -84,25 +85,18 @@ class Ticket22VillagerTradeEventSurfaceTest {
         assertFalse(declaration.dispatchable(), "the declaration bus is not key-dispatched");
         assertFalse(declaration.scriptDefined(), "it is a native payload bus, not a script event");
 
-        EventCatalogEntry reload = entryOf(entries, "tradeReload").orElseThrow(
-                () -> new AssertionError("ServerEvents.tradeReload missing from the catalog"));
+        EventCatalogEntry reload = entryOf(entries, "tradeReload");
         assertEquals(VillagerTradeReloadEvent.class, reload.eventType());
         assertEquals(VillagerTradeReloadEventJS.class, ServerEvents.TRADE_RELOAD.eventType());
         assertEquals(ScriptType.SERVER, reload.scriptType());
         assertFalse(reload.cancellable());
         assertFalse(reload.dispatchable());
 
-        for (String name : List.of("tradeDeclaration", "tradeReload")) {
-            assertEquals(1, entries.stream()
-                            .filter(entry -> entry.group().equals("ServerEvents") && entry.name().equals(name))
-                            .count(),
-                    "exactly one catalog entry per bus (no duplicate declaration, no second bus): " + name);
-        }
-        // Same group instance: the sub-events did not open a second event bus or group.
-        assertEquals(1, ServerEvents.GROUP.viewBuses().keySet().stream()
-                .filter(name -> name.equals("tradeDeclaration")).count());
-        assertEquals(1, ServerEvents.GROUP.viewBuses().keySet().stream()
-                .filter(name -> name.equals("tradeReload")).count());
+        var buses = ServerEvents.GROUP.viewBuses();
+        assertNotNull(buses.get("tradeDeclaration"));
+        assertNotNull(buses.get("tradeReload"));
+        assertSame(ServerEvents.TRADE_DECLARATION, buses.get("tradeDeclaration").getBus(ScriptType.SERVER));
+        assertSame(ServerEvents.TRADE_RELOAD, buses.get("tradeReload").getBus(ScriptType.SERVER));
     }
 
     @Test
