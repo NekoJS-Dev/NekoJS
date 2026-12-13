@@ -630,7 +630,6 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                         + phase + " (generation " + lifecycle.generation() + "): " + message));
         retainedErrors.add(new InspectorSnapshot.PhaseError(phase == null ? "unknown" : phase,
                 rootId == null ? "unknown" : rootId, message));
-        // ponytail: fixed 8-entry ring; query on demand if long error histories ever matter.
         if (retainedErrors.size() > 8) retainedErrors.removeFirst();
     }
 
@@ -1192,11 +1191,8 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         }
     }
 
-    /**
-     * Resolves one node's visual props through the shared {@link VisualStyleResolver} and reports
-     * every produced {@link UiDiagnostic} through {@link ScriptErrorReporter}. Static and free of
-     * Minecraft types, so the resolution rules are testable without a live client.
-     */
+    /// Resolves node styles with [VisualStyleResolver] and sends each [UiDiagnostic]
+    /// to [ScriptErrorReporter] with the resource failure cause when available.
     static VisualSpec resolveVisual(Map<String, Object> props, String nodeType, String nodeKey,
             String rootId, long generation, UiResourceResolver resources) {
         VisualSpec spec = VisualStyleResolver.resolve(props,
@@ -1250,12 +1246,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                 ? TextLayouter.Truncation.ELLIPSIS : TextLayouter.Truncation.OFF;
     }
 
-    /**
-     * Applies the spec's opacity to the winning color's alpha. Opacity composes with an
-     * explicit color too — a `#AARRGGBB` alpha is scaled, not kept — matching CSS opacity
-     * semantics where the prop affects the whole element regardless of the color source.
-     * Package-visible for the hand-off smoke.
-     */
+    /// Multiplies the color's existing alpha by the node opacity, including for explicit `#AARRGGBB` colors.
     static int applyOpacity(VisualSpec spec, int argb) {
         if (spec == null || spec.opacity() == null) return argb;
         int alpha = (int) Math.round((argb >>> 24) * Math.max(0, Math.min(1, spec.opacity())));
@@ -1719,11 +1710,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     }
 
     private void teardown(String reason, boolean notifyGuest, boolean dismissScreen) {
-        // Re-entrant calls are no-ops: dismissing the Screen during teardown fires
-        // Screen.removed() back into close(), and every cleanup path (reload success/failure,
-        // setScreen replace, client exit, close preemption) may run more than once. The first
-        // call to reach CANDIDATE/ACTIVE claims the teardown through this flag, which stays
-        // set for the whole body so those re-entrant calls return instead of recursing.
+        // Dismissing the screen can re-enter teardown. Only the outer call releases resources.
         UiRootLifecycle.State state = lifecycle.state();
         if (state != UiRootLifecycle.State.CANDIDATE && state != UiRootLifecycle.State.ACTIVE) {
             return;
@@ -1731,10 +1718,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         if (tearingDown) return;
         tearingDown = true;
         try {
-            // The guest release runs while the root is still usable: the common root closes
-            // through the same host transaction channel as any other update, so it must not
-            // observe CLOSING yet — entering CLOSING first made every Screen close report a
-            // NEKO-7001 host-transaction rejection.
+            // Guest cleanup needs a host transaction, which the root rejects once it enters CLOSING.
             if (notifyGuest && root != null) {
                 try {
                     if (root.canInvokeMember("forceClose")) root.invokeMember("forceClose");
@@ -1941,7 +1925,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         };
     }
 
-    /** Converts one guest props object into plain Java values; package-visible so tests can call it. */
+    /// Converts guest props to a Java map while preserving callback and host-object identity.
     static Map<String, Object> props(Object value) {
         if (value == null) return new LinkedHashMap<>();
         if (value instanceof Map<?, ?> map) {

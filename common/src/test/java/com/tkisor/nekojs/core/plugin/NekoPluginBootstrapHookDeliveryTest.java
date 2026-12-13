@@ -31,23 +31,13 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Smoke tests for how bootstrap delivers extension points: `registerNodeModules`,
-/// `registerRecipeSchemas`, and the lifecycle convenience hooks (`init`, `initStartup`,
-/// `afterInit`, `beforeScriptsLoaded`, `afterScriptsLoaded`, `beforeRecipeLoading`,
-/// `afterRecipes`).
-///
-/// The test drives recording plugins through [NekoPluginBootstrap#bootstrap] and checks that:
-/// - modules registered by `registerNodeModules` appear in [NekoPluginRuntime#nodeModules()];
-/// - schemas registered by `registerRecipeSchemas` are published to
-///   [RecipeTypeDefinitionStorage] by `publishRecipeSchemaOverrides` when the runtime is built;
-/// - [LifecyclePoint] and [RecipeLifecyclePoint] always collect the convenience callbacks before
-///   calling `registerLifecycleHooks` / `registerRecipeLifecycleHooks`, so overriding those
-///   registration hooks without calling `super` never disconnects convenience callbacks and
-///   calling `super` never registers them twice.
+/// [NekoPluginBootstrap#bootstrap] exposes plugin modules via [NekoPluginRuntime#nodeModules()]
+/// and schemas via [RecipeTypeDefinitionStorage]. [LifecyclePoint] and [RecipeLifecyclePoint]
+/// register each convenience callback once, even when a registration hook overrides the
+/// default with or without calling `super`.
 class NekoPluginBootstrapHookDeliveryTest {
 
-    /** Schema for the smoke tests: namespace=smoke, type=machine. The test checks that the same
-     * instance comes back from the storage layer. */
+    /// Publication must preserve this schema's identity.
     private static final RecipeTypeDefinition SMOKE_SCHEMA = new RecipeTypeDefinition(
             "smoke", "machine", "smoke:machine", "smoke_machine",
             List.of(List.of("output")), Map.of(), List.of());
@@ -59,15 +49,12 @@ class NekoPluginBootstrapHookDeliveryTest {
 
     @BeforeEach
     void resetGlobals() throws Exception {
-        // Bootstrap's collectExtensions calls ProbeBackendRegistry.setInstance, which throws when an
-        // instance is already set, so clear it first.
+        // Bootstrap rejects a second registry in the same JVM.
         Field probeInstance = ProbeBackendRegistry.class.getDeclaredField("INSTANCE");
         probeInstance.setAccessible(true);
         probeInstance.set(null, null);
 
-        // Clear the four static registries of RecipeTypeDefinitionStorage so leftovers from other tests
-        // in the same JVM do not leak in; the assertions read the merged current() view, which a
-        // leftover layer would disturb.
+        // Reset every layer because the assertions read the merged view.
         for (String layer : List.of("autoDiscovered", "pluginOverrides", "dataDriven", "scriptSchemas")) {
             storageField(layer).set(null, RecipeTypeDefinitionRegistry.EMPTY);
         }
@@ -276,8 +263,7 @@ class NekoPluginBootstrapHookDeliveryTest {
                 "前序插件 beforeScriptsLoaded 抛异常不应中断后续插件");
     }
 
-    /** Recording plugin passed straight to bootstrap: it records extension point collection and
-     * lifecycle firing, and the call order matters. */
+    /// Records collection and lifecycle calls in delivery order.
     private static final class RecordingPlugin implements NekoJSPlugin, NodeModulesPoint.Contributor, RecipeSchemasPoint.Contributor, LifecyclePoint.Contributor, RecipeLifecyclePoint.Contributor {
         final List<String> calls = new ArrayList<>();
 

@@ -60,19 +60,12 @@ public final class UiColor {
         return Optional.empty();
     }
 
-    /**
-     * Coerces a script color number to ARGB int bits for the painter path: an integral value
-     * in the int32/uint32 range is read as ARGB bits. Script hex literals such as
-     * {@code 0xFFFFFF00} are unsigned values above {@code Integer.MAX_VALUE}; declaring the
-     * parameter as a Java {@code int} saturates them to {@code 0x7FFFFFFF} (translucent
-     * white) during engine conversion, so script-facing color parameters must accept
-     * {@link Number} and normalize through this method.
-     *
-     * @param value the script-supplied color number ({@code null} from JS {@code null}/{@code undefined})
-     * @return the ARGB bits (unsigned literals wrap to negative int32s)
-     * @throws IllegalArgumentException when the value is null, fractional or outside
-     *         the int32/uint32 color range
-     */
+    /// Accepts [Number] so unsigned ARGB literals above `Integer.MAX_VALUE` do not
+    /// saturate during conversion to Java `int`.
+    ///
+    /// @param value the script color number, or `null` for JS `null` or `undefined`
+    /// @return the ARGB bits as a signed 32-bit integer
+    /// @throws IllegalArgumentException if the value is null, fractional or outside the int32/uint32 range
     public static int argbBits(Number value) {
         if (value == null) {
             throw new IllegalArgumentException("color must not be null");

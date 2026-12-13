@@ -17,16 +17,8 @@ import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-/**
- * The platform layer fires generateData, generateAssets and generateLang on every plugin
- * during a resource reload. These hooks are called directly: they have empty default
- * implementations, and overriding one is all a plugin does; no registration or interface
- * declaration is needed.
- *
- * <p>Plugin hooks fire before the script events and share the same generator instance with
- * them, matching KubeJS. Each plugin call is wrapped in try/catch, so one failing plugin does
- * not interrupt the others.
- */
+/// Plugins contribute to the same generator before script events run.
+/// A plugin exception is logged without preventing later plugins from running.
 public final class PluginGenerationHooks {
     private PluginGenerationHooks() {}
 
@@ -34,25 +26,13 @@ public final class PluginGenerationHooks {
         fire("generateData", ScriptType.SERVER, generator, NekoJSPlugin::generateData);
     }
 
-    /**
-     * Runs the plugin {@code generateData} hook and the script
-     * {@code ServerEvents.generateData} event through one data generation path: the same
-     * candidate collection, generation, publish and read-back ({@link DataGenerationBatch}).
-     * Plugins fire first, with per-plugin contributor tagging and exception isolation, matching
-     * KubeJS; then {@code scriptEvent} runs, and the platform adapter posts the script event with
-     * the stage as dispatch key; then the batch is validated and atomically published.
-     *
-     * <p>Failure behavior: a plugin that throws is isolated (the error log names the plugin
-     * class) and does not block the batch. If {@code scriptEvent} itself throws (production
-     * script listener errors are recorded by the event bus instead), or validation or publish
-     * fails, nothing is published, the previously active data stays in place, and the candidate
-     * area is kept for diagnostics until the next batch for the same stage opens.
-     *
-     * @param dataRoot   pack-visible data root (e.g. {@code <gameDir>/nekojs/data})
-     * @param stage      generation stage, used as the dispatch key of the script event
-     *                   (e.g. {@code after_mods})
-     * @param scriptEvent posts the script event with the batch's shared generator
-     */
+    /// Collects data from plugins and then scripts into one [DataGenerationBatch].
+    /// An exception escaping `scriptEvent` or a validation failure prevents publication.
+    /// Failed candidates remain available for diagnostics until the next batch for that stage.
+    ///
+    /// @param dataRoot pack-visible data root, e.g. `<gameDir>/nekojs/data`
+    /// @param stage dispatch key for the script event, e.g. `after_mods`
+    /// @param scriptEvent posts the script event with the shared generator
     public static DataGenerationBatch.PublishResult runGenerateData(
             Path dataRoot, String stage, Consumer<DataGeneratorJS> scriptEvent) throws IOException {
         DataGenerationBatch batch = DataGenerationBatch.open(dataRoot, stage);
@@ -82,39 +62,10 @@ public final class PluginGenerationHooks {
         fire("generateLang", ScriptType.CLIENT, generator, NekoJSPlugin::generateLang);
     }
 
-    /**
-     * Works out the languages to generate this round: the union of the languages declared by
-     * plugins through {@link NekoJSPlugin#generatedLangs()} and the languages of the script
-     * keyed listeners, returned in lexicographic order.
-     *
-     * <p>The caller passes the script languages in {@code scriptRegisteredLangs} (from
-     * {@code ClientEvents.LANG
-     * .registeredKeys()}). The event bus is an MC-facing type and this
-     * class lives in common, which cannot reference it, so the platform adapter takes the keys
-     * and this class only merges, checks and sorts them. {@code null} explicitly means "this
-     * node has no script language listeners"; that is a legal state, not a missing value, and
-     * it joins the union as the empty set. A {@code null} declaration on the plugin side is
-     * the opposite: it is a violation (see below).
-     *
-     * <p>The deterministic order is part of the contract: {@code registeredKeys()} comes from
-     * {@code Set.copyOf}, which does not guarantee order, while the write order per language is
-     * observable (diagnostic order, and the final value when the same key is overridden), so a
-     * {@link TreeSet} normalizes it.
-     *
-     * <p>The default {@code en_us} comes from the default implementation of
-     * {@link NekoJSPlugin#generatedLangs()}, so plugin callbacks still fire when no script
-     * listener exists and are not silently gated away.
-     *
-     * <p>The check uses {@link LangGeneratorJS#isValidLangCode(String)}, the same rule as the
-     * write phase, so a language that passes this precheck is not rejected by {@code writeTo}
-     * under different rules.
-     *
-     * <p>Validation completes <b>before</b> this method returns: any invalid language code
-     * rejects the whole batch ({@link IllegalStateException}, with the owner and the invalid
-     * code in the message), and the caller must not write any language file. If one plugin's
-     * {@code generatedLangs()} throws, only that plugin's declaration is dropped (an error is
-     * logged) and processing continues, leaving other plugins and languages untouched.
-     */
+    /// Returns distinct plugin and script language codes in lexicographic order.
+    /// A null script collection means no listeners. A null plugin declaration or any
+    /// invalid code rejects the batch before files are written. If `generatedLangs()`
+    /// throws an exception, only that plugin's declarations are skipped.
     public static List<String> resolveGeneratedLangs(Collection<String> scriptRegisteredLangs) {
         TreeSet<String> langs = new TreeSet<>();
         List<String> violations = new ArrayList<>();
@@ -160,8 +111,6 @@ public final class PluginGenerationHooks {
         return List.copyOf(langs);
     }
 
-    /** Shared shape for firing on every plugin with exception isolation: the hook name goes into
-     * the log, the environment picks the logger, and the generator type is a parameter. */
     private static <G> void fire(String hook, ScriptType env, G generator,
             BiConsumer<NekoJSPlugin, G> call) {
         for (NekoJSPlugin plugin : NekoJSBasePluginManager.getPlugins()) {

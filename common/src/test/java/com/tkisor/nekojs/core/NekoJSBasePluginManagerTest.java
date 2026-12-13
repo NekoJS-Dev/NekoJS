@@ -26,14 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Registration and atomic publication of the sorted view in
- * {@link NekoJSBasePluginManager}.
- *
- * <p>Both {@code registerClass} overloads and {@code getPlugins}/{@code getOwnedPlugins}
- * synchronize on the class lock, so a registration can never be visible while the sorted
- * view still holds the previous snapshot ({@code CopyOnWriteArrayList} is kept).
- */
+/// Concurrent registrations must appear in the sorted views of [NekoJSBasePluginManager].
 class NekoJSBasePluginManagerTest {
 
     private static final List<Class<?>> PLUGIN_CLASSES = List.of(
@@ -80,16 +73,10 @@ class NekoJSBasePluginManagerTest {
         ENTRIES_FIELD.set(null, previousEntries == null ? new CopyOnWriteArrayList<>() : previousEntries);
     }
 
-    /**
-     * Deterministic race test: a reader thread has entered the snapshot computation in
-     * getPlugins (it holds the old snapshot and has not written sortedView yet) while
-     * another thread finishes registerClass. If registerClass is not held by the class
-     * lock, it finishes at once and the reader then writes the old snapshot back to
-     * sortedView, so the new plugin is missing from the final view for good.
-     */
+    /// Pause a reader after it captures the old entries. Once registration finishes, that snapshot
+    /// must not replace the view containing the new plugin.
     @Test
     void getPluginsDoesNotPublishStaleViewWhenRegisterInterleaves() throws Exception {
-        // Register one plugin first, so the reader has an old snapshot it can sort.
         NekoJSBasePluginManager.registerClass(PluginP0.class);
 
         BlockingEntries blockingEntries = new BlockingEntries();
@@ -109,11 +96,10 @@ class NekoJSBasePluginManagerTest {
                 return null;
             });
 
-            // registerClass blocks on the class lock until the reader releases it.
             try {
                 registrar.get(500, TimeUnit.MILLISECONDS);
             } catch (TimeoutException expected) {
-                // Expected: the registrar waits until the reader releases the class lock.
+                // The registrar may wait for the paused reader.
             }
 
             blockingEntries.release.countDown();
@@ -136,11 +122,7 @@ class NekoJSBasePluginManagerTest {
         int registrarThreads = 4;
         int getterThreads = 4;
         int rounds = 20;
-        // Duplicate discoveries are deduplicated by (identity, class): with concurrent
-        //        duplicate registerClass calls, the final view holds each of the 10 unique classes
-        //        exactly once (a duplicate classpath entry once listed the common/common-api jar
-        //        twice, so the same plugin class was scanned twice and ScriptProperty
-        //        registered twice, which crashed).
+        // Repeated discovery should produce one entry per plugin identity and implementation class.
         int expectedSize = PLUGIN_CLASSES.size();
 
         ExecutorService pool = Executors.newFixedThreadPool(registrarThreads + getterThreads);

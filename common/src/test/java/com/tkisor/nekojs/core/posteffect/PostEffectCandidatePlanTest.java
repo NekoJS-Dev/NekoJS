@@ -14,19 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Tests the declaration lifecycle at the common layer, with no Minecraft types: a candidate
- * plan stays inert until commit, a batch succeeds or fails as a whole, removing a declaration
- * retires it, a failure never reaches the adapter, and fingerprints and parity hold.
- *
- * <p>This test only covers the common layer (the plan plus {@link PostEffectApplier}). The real
- * effect of a platform adapter is covered by {@code PostEffectDeclarationLifecycleTest} in the
- * version tree.
- *
- * <p><b>Honesty rule</b>: assert only what fails when behavior changes. Self-assertions that
- * always pass, such as checking a literal set for membership or {@code assertSame(x, x)}, are
- * not evidence, so this file keeps none of them.
- */
+/// Checks publication and retirement of post-effect declarations with a recording
+/// adapter. A failed preflight must leave the batch unpublished.
 class PostEffectCandidatePlanTest {
 
     /** Synthetic adapter that records its calls. It references no Minecraft type. */
@@ -164,13 +153,7 @@ class PostEffectCandidatePlanTest {
         assertFalse(third.fingerprint().equals(first.fingerprint()), "different chain JSON is a different plan");
     }
 
-    /**
-     * A regression test for redeclaration. When the same id is redeclared with a different
-     * chain JSON, two different declarations in the same batch must stay distinguishable: the
-     * plan must not treat the later one as the earlier one. Last-write-wins replaces by id, and
-     * the replacement must carry the new declaration's content. The platform bases its cache
-     * invalidation decision on this.
-     */
+    /// Redeclaring an ID in one batch must retain the latest chain JSON.
     @Test
     void redeclaringTheSameIdInOneBatchKeepsTheLatestDeclaration() {
         RecordingApplier applier = new RecordingApplier();

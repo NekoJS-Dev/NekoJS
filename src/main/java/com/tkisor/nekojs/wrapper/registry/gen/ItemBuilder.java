@@ -1,5 +1,4 @@
-// 26.x implementation. No version guards belong in this file. The 1.21.1 implementation is the file
-// with the same name under versions/1.21.1/src; whenever you change behavior here, change that file too.
+// Keep item builder behavior aligned with the 1.21.1 override.
 package com.tkisor.nekojs.wrapper.registry.gen;
 
 import com.tkisor.nekojs.wrapper.registry.FoodBuilderJS;
@@ -26,26 +25,16 @@ import net.minecraft.world.level.storage.loot.providers.number.floats.Resolvable
 import net.minecraft.world.level.storage.loot.providers.number.ints.ResolvableInt;
 *///?}
 
-/**
- * Item builder. Data properties are private and written through JavaBean setters, so the script form
- * {@code b.maxStackSize = 16} (through {@link BuilderSurface} putMember) and an explicit
- * {@code b.setMaxStackSize(16)} call reach the same setter and run the same validation,
- * normalization, definition fingerprint and registration collection path. No public field of the
- * same name may bypass the setter.
- * <pre>
- * event.item('mymod:ruby', b =&gt; { b.maxStackSize = 16; b.rarity = 'epic' })
- * </pre>
- * Composite configuration (food) stays as void methods; glowing and fuel use an anonymous subclass
- * only when a method has to be overridden.
- */
+/// Builds an item definition through validated setters. `b.maxStackSize = 16` and
+/// `b.setMaxStackSize(16)` use the same normalization and registration path.
+/// Keep data fields private so property writes cannot bypass validation.
 public class ItemBuilder extends RegistryObjectBuilder<Item> implements TaggableBuilder<ItemBuilder> {
 
     /** Items assigned to a creative tab: item id to tab id. Consumed during BuildCreativeModeTabContents. */
     public static final Map<Identifier, Identifier> GROUP_ASSIGNMENTS = new HashMap<>();
 
-    /** burnTime bookkeeping: item id to burn ticks. Fabric reads it and feeds it into
-     * FuelValueEvents.BUILD; NeoForge overrides getBurnTime in an anonymous subclass and never reads
-     * this map. */
+    /// Positive burn times in ticks, keyed by item ID. From 26.3 onward,
+    /// the item properties also carry the `COOKING_FUEL` component.
     public static final Map<Identifier, Integer> FUEL_ASSIGNMENTS = new HashMap<>();
 
     private int maxStackSize = 64;
@@ -213,8 +202,6 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
             FUEL_ASSIGNMENTS.put(id, burnTime);
         }
 
-        // Use an anonymous subclass only when a method has to be overridden (glowing, fuel); otherwise
-        // construct Item directly
 //? if >=26.3 {
 /*        if (!glowing) {
             return new Item(props);
@@ -241,8 +228,6 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
             }
 
 //? if neoforge {
-// getBurnTime is a patch method that NeoForge adds to Item, so this override does not exist
-// on fabric; fabric fuel goes through FabricFuelRegistry instead (see docs/fabric-port-status.md)
             @Override
             public int getBurnTime(ItemStack stack, net.minecraft.world.item.crafting.RecipeType<?> type,
                                     net.minecraft.world.level.block.entity.FuelValues fuelValues) {

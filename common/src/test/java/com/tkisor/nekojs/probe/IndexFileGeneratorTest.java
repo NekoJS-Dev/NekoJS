@@ -24,12 +24,8 @@ import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Enum literal input aliases in {@link IndexFileGenerator} ({@code $Enum_ = $Enum | "A" | ...}):
- * declaring the alias (constant order matching renderEnum), widening parameters (lazy alias
- * lookup for enum FQNs in {@link TypeAliasRegistry}, input-only), and appending the cross-package
- * import (the same import mechanism as the adapter alias {@code $Foo_}).
- */
+/// Checks TypeScript declarations and imports for scalar, callback and enum inputs.
+/// Enum parameters accept literal aliases while return values keep the host type.
 class IndexFileGeneratorTest {
 
     public static class ExecutorUser {
@@ -108,8 +104,6 @@ class IndexFileGeneratorTest {
         String out = gen.generate("com.tkisor.nekojs.probe", List.of("ProbeTestColor"),
                 List.of(), Set.of(color.fqn));
         assertTrue(out.contains("export class $ProbeTestColor {"), out);
-        // Constant order follows renderEnum's static constant order (TypeReflector already sorts by name
-        // stably: BLUE, GREEN, RED)
         assertTrue(out.contains("export type $ProbeTestColor_ = $ProbeTestColor | \"BLUE\" | \"GREEN\" | \"RED\";"),
                 "enum literal alias declaration missing: " + out);
     }
@@ -122,8 +116,6 @@ class IndexFileGeneratorTest {
 
         String out = gen.generate("com.tkisor.nekojs.probe", List.of("ProbeTestColorUser"),
                 List.of(), Set.of(user.fqn));
-        // The enum parameter widens to $ProbeTestColor_; the enum is in the same package, so the alias
-        // declaration lives in its module and needs no import
         assertTrue(out.contains(": $ProbeTestColor_)"), "enum param should widen to alias: " + out);
         assertFalse(out.contains(": $ProbeTestColor)"), "unwidened enum param leaked: " + out);
     }
@@ -134,8 +126,7 @@ class IndexFileGeneratorTest {
         TypeDecl color = new TypeReflector().reflect(ProbeTestColor.class);
         gen.predeclareClass(color.fqn, color, Set.of());
 
-        // Synthetic cross-package class: paint(ProbeTestColor) widens to $ProbeTestColor_, so the import must
-        // bring the alias along (same mechanism as the adapter aliases)
+        // Place the caller in a different package so the alias requires an import.
         TypeDecl user = new TypeDecl(TypeDecl.Kind.CLASS, null, "other.pkg.ColorUser");
         MethodDecl paint = new MethodDecl("paint");
         paint.returnType = TypeSlot.of(void.class, ApiTypeRef.voidType());
@@ -156,20 +147,17 @@ class IndexFileGeneratorTest {
     @Test
     void registryResolvesEnumAliasesLazilyInputOnly() {
         TypeAliasRegistry registry = new TypeAliasRegistry();
-        // Lazy lookup: every enum FQN has an input alias $<TS name>_ (a nested enum is $Parent$Child_)
         assertTrue(registry.hasAlias("java.time.DayOfWeek"));
         assertEquals("$DayOfWeek_", registry.getAlias("java.time.DayOfWeek"));
         assertEquals("$Thread$State_", registry.getAlias("java.lang.Thread$State"));
-        // Not an enum and no explicit alias means no alias, so nothing is widened
         assertFalse(registry.hasAlias("java.util.ArrayList"));
 
-        // Alias use: only input (parameter) positions widen; return values keep the full type through the renderer
         assertEquals("$DayOfWeek_", TypeScriptClassRenderer.renderTypeRef(
                 TypeReflector.toRef(DayOfWeek.class), registry, true));
         assertEquals("$DayOfWeek", TypeScriptClassRenderer.renderTypeRef(
                 TypeReflector.toRef(DayOfWeek.class), registry, false));
 
-        // An explicitly registered alias wins over the lazy enum alias (both come out of the same registry)
+        // Explicit registrations override inferred enum aliases.
         registry.registerClassAlias("java.time.DayOfWeek", "string");
         assertEquals("string", registry.getAlias("java.time.DayOfWeek"));
     }
@@ -191,12 +179,11 @@ class IndexFileGeneratorTest {
     }
 }
 
-/** Enum fixture: goes through the real reflection path, where constants sort by name to BLUE, GREEN, RED. */
+/// Declaration order differs from the expected alphabetical order.
 enum ProbeTestColor {
     RED, GREEN, BLUE
 }
 
-/** Enum parameter fixture: the paint parameter should widen to $ProbeTestColor_. */
 class ProbeTestColorUser {
     public void paint(ProbeTestColor color) {}
 }

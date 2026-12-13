@@ -18,17 +18,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Save compatibility fixture for entity `pdata` on Fabric. It pins the save shape — an outer
-/// `NeoForgeData` container holding NekoJS's `NekoJSPersistentData` child key — using the real
-/// method bodies of the production mixin by reflecting into `neko$loadPData` and `neko$savePData`:
-/// - an old NeoForge save fixture (literal NBT with vanilla fields plus a `NeoForgeData`
-///   container) reads back the same `pdata` content on Fabric, so saves survive a loader migration;
-/// - the shape Fabric writes matches NeoForge's patched `Entity#addAdditionalSaveData`
-///   (`storeNullable("NeoForgeData", ...)`) and is read back by NeoForge's `getPersistentData()`;
-/// - empty `pdata` writes no `NeoForgeData` key, and a save without `NeoForgeData` reads back empty.
-///
-/// The child key (`NekoJSPersistentData`) is asserted via [EntityExtension#NEKO_PDATA_KEY], and the
-/// container key is asserted behaviorally through the written and loaded tag shapes.
+/// Checks Fabric entity saves against the NeoForge layout: [EntityExtension#NEKO_PDATA_KEY]
+/// is a child of `NeoForgeData`, alongside other mods' data. A missing container reads
+/// as empty, and an empty container is omitted on write.
 class NekoEntityPDataSaveShapeTest {
 
     // ---- Literal fixture for an old save ----
@@ -59,9 +51,6 @@ class NekoEntityPDataSaveShapeTest {
         save.putDouble("Health", 10.0);
         return save;
     }
-
-    // ---- Production mixin driver (reflection: the @Inject handler is private, so the test runs its
-    // method body directly) ----
 
     private static final class DrivenMixin extends NekoEntityPDataMixin {
     }

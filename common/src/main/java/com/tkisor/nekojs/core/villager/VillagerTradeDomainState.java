@@ -10,20 +10,8 @@ import java.util.Map;
 import java.util.Set;
 import com.tkisor.nekojs.script.ScriptManager;
 
-/**
- * Bookkeeping of the villager trade domain: the committed generation number, the snapshot the
- * last commit published, and the stale/retired records that ordinary reloads must keep instead of
- * deleting registry entries.
- *
- * <p>Ownership: one instance per platform assembly, held by the root-registered domain owner (see
- * {@code CandidateDomainCollector}) and exposed to the {@code VillagerTrades} query binding
- * through the process-level facade. It is not a runtime owner: it has no context, no listeners
- * and no lifecycle of its own, and the root closes the owner that holds it.
- *
- * <p>Every read goes through {@link #query(Context)}: the reading generation is resolved from the
- * calling script Context, and candidate, superseded, killed or closed generations get an explicit
- * {@link VillagerTradeQuerySurface.Status#STALE} answer.
- */
+/// Tracks the last committed trade snapshot and retained or retired listings for one platform
+/// assembly. Only active script generations can read the snapshot.
 public final class VillagerTradeDomainState {
 
     private final String adapterId;
@@ -85,11 +73,8 @@ public final class VillagerTradeDomainState {
         this.snapshotFailure = reason;
     }
 
-    /**
-     * Commit bookkeeping: advances the domain generation and records which previously declared
-     * listings the new generation does not declare any more (they stay active in the registry
-     * and are reported as unrestored) plus which listings the batch retired explicitly.
-     */
+    /// Publishes the next snapshot. Omitted listings remain active and are reported as unrestored
+    /// unless the batch explicitly retires their trade set. Redeclaration clears both records.
     public synchronized void noteCommitted(VillagerTradeCandidatePlan plan, VillagerTradeSetSnapshot snapshot) {
         List<VillagerTradeDeclaration> effective = effectiveDeclarations(plan);
         Map<String, List<String>> declared = plan.declaredKeysByTradeSet();
@@ -104,12 +89,12 @@ public final class VillagerTradeDomainState {
             }
         }
         for (String key : declaredKeys) {
-            stillUnrestored.remove(key); // re-declared listings leave the unrestored record
+            stillUnrestored.remove(key);
         }
         Set<String> obsoleteSets = plan.obsoleteTradeSets();
         for (String key : List.copyOf(retiredKeys)) {
             if (declaredKeys.contains(key)) {
-                retiredKeys.remove(key); // re-declared: active again
+                retiredKeys.remove(key);
             }
         }
         for (String key : retainedDeclarations.keySet()) {
@@ -132,12 +117,8 @@ public final class VillagerTradeDomainState {
         this.unrestoredKeys.addAll(stillUnrestored);
     }
 
-    /**
-     * Generation-bound read-only query. {@code context} is the script Context the binding was
-     * called from; an unknown, candidate, superseded, killed or closed generation yields an
-     * explicit stale result — the old generation token never reads the new generation's data
-     * and never gets a writable object.
-     */
+    /// Returns a read-only snapshot for the calling script. Missing or inactive contexts
+    /// and unavailable snapshots yield `STALE`, never another generation's data.
     public VillagerTradeQuerySurface query(Context context) {
         long generation = context == null ? -1L
                 : ScriptManager.activeGenerationOf(context);

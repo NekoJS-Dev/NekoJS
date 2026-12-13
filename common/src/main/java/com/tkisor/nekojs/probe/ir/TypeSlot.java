@@ -5,20 +5,10 @@ import com.tkisor.nekojs.api.surface.ApiTypeRef;
 
 import java.lang.reflect.Type;
 
-/**
- * A type slot: holds the original Java {@link Type} and the language-neutral {@link ApiTypeRef}.
- *
- * <p>Why both:
- * <ul>
- *   <li><b>Default TS rendering</b> (slot not edited): uses {@code TypeConverter.toTypeScript(sourceType)},
- *       which produces the same text as {@code ClassDeclGenerator}, so TS output does not change.</li>
- *   <li><b>Python rendering, and after a modify_type edit</b>: uses {@link #ref} ({@link ApiTypeRef}),
- *       which is language-neutral and can be changed by the event.</li>
- * </ul>
- * When {@link #overridden} is true (modify_type changed this slot), the renderer renders {@link #ref};
- * otherwise it renders {@link #sourceType}. A synthetic member (modify_type addMethod and friends)
- * has a null {@code sourceType} and must go through {@code ref}.
- */
+/// Pairs a language-neutral [ApiTypeRef] with the reflected Java [Type], if any.
+/// Python renders [#ref]. For unmodified slots, TypeScript can use [#sourceType]
+/// or explicit input and output metadata. A `modify_type` override takes precedence
+/// and renders [#ref] instead. Synthetic members have no Java source type.
 public final class TypeSlot {
     public final Type sourceType;   // Original Java type; null for synthetic members
     public ApiTypeRef ref;          // Language-neutral type, never null

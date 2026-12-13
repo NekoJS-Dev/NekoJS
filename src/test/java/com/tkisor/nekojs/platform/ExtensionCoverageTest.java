@@ -1,4 +1,3 @@
-// fabric has no matching implementation yet; remove this whole-file guard once the port lands
 //? if neoforge {
 package com.tkisor.nekojs.platform;
 
@@ -23,17 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Guard: every {@code *Extension} host injection interface must actually be applied, either by a
- * mixin listed in nekojs.mixins.json or by an entry in nekojs.interface_injection.json
- * (two paths on 26.x: interface injection covers dev, mixins cover production).
- *
- * <p>Add an Extension interface without configuring a mixin or injection entry and calls from
- * scripts fail silently for the whole class. Compilation stays green, the probe keeps generating
- * declarations, and the failure only shows up as {@code NoSuchMethod} at runtime. The interface
- * list is enumerated from the classes directory on the test classpath, independent of the source
- * tree layout.
- */
+/// Each `*Extension` interface must be covered by a mixin or interface injection.
+/// On 26.x, interface injection covers development and mixins cover production.
 class ExtensionCoverageTest {
 
     private static final String INJECT_PACKAGE = "com.tkisor.nekojs.api.inject";

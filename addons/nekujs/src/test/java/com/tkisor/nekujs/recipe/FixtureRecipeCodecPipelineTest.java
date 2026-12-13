@@ -78,7 +78,7 @@ class FixtureRecipeCodecPipelineTest {
             @Override public String getLoaderId() { return "test"; }
             @Override public String getLoaderVersion() { return "0"; }
         });
-        // Genuine empty loading services for isolated native codec tests; this does not launch the mod loader.
+        // Initialize native codec services without launching the mod loader.
         LoadingModList.of(List.of(), List.of(),
                 List.of(), List.of(), Map.of());
         SharedConstants.tryDetectVersion();
@@ -148,7 +148,7 @@ class FixtureRecipeCodecPipelineTest {
             assertNull(compilation.definitions().get("create:pressing").unsupportedReason());
             assertNull(compilation.definitions().get("create:filling").unsupportedReason());
             assertNull(compilation.definitions().get("mekanism:crushing").unsupportedReason());
-            // These seven unchanged resources share the two newly supplied native parents.
+            // These addon recipes inherit from shared native parents.
             for (String id : Set.of("mekanism:bin_extract", "mekanism:bin_insert", "mekanism:clear_configuration",
                     "mekanism:mek_data", "create:mechanical_crafting", "mekanismtools:paxel", "mekanismtools:banner_shield")) {
                 var definition = compilation.definitions().get(id);

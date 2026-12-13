@@ -705,7 +705,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
   }
 
   function resolveViewport(input) {
-    // ponytail: the Java host currently supplies width/height only; convert more fields if it adds them.
+    // The Java host supplies viewport width and height in a map.
     if (!plainObject(input) && input != null && typeof input.get === 'function') {
       input = { width: input.get('width'), height: input.get('height') }
     }

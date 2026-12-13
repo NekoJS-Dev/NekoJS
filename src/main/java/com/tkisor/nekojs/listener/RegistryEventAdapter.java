@@ -22,23 +22,8 @@ import java.util.function.Supplier;
 import com.tkisor.nekojs.platform.Platform;
 import net.minecraft.world.item.ItemStack;
 
-/**
- * NeoForge adapter for the general-purpose registries. It is a thin wiring layer over
- * {@link StartupRegistryRuntime}: collection, validation, fingerprinting, draining and the delivery
- * of dependent entries all happen in the runtime that the version trees share. The runtime holds MC
- * type tokens to validate and key entries but creates no MC objects; MC and loader objects are only
- * created here and in the Fabric counterpart. This class connects each pass of {@link RegisterEvent}
- * to {@code runtime.drainFor}; objects are registered as Suppliers and built by the platform before
- * registration is frozen.
- *
- * <p>Epoch: each game start (mod construction) swaps in a fresh runtime through {@link #beginBoot()}.
- * Leftovers from the previous run are dropped and reported, so a failure never leaves process-wide
- * staging behind that could poison the next start.
- *
- * <p>Also handles two later platform events on the registry side: the entity attribute table,
- * recorded while the builder is built, and creative tab contents, the {@code ItemBuilder} groupTab
- * assignment.
- */
+/// Drains [StartupRegistryRuntime] suppliers during each NeoForge [RegisterEvent]
+/// for the current boot. Later events attach entity attributes and populate creative tabs.
 public final class RegistryEventAdapter {
     private RegistryEventAdapter() {}
 
@@ -49,8 +34,7 @@ public final class RegistryEventAdapter {
         return runtime;
     }
 
-    /** Starts a new game boot and installs a fresh epoch. If the previous runtime still holds
-     * undrained staging, that staging is discarded and reported first. */
+    /// Reports undelivered entries from the previous boot before replacing its runtime.
     public static void beginBoot() {
         StartupRegistryRuntime previous = runtime;
         if (previous != null && !previous.isFullyDrained()) {
@@ -76,17 +60,12 @@ public final class RegistryEventAdapter {
         runtime.reportUndelivered(message -> NekoJS.LOGGER.error("[NEKO-4079] {}", message));
     }
 
-    /** Entity attribute table: recorded while the builder is built and attached here in one go, after
-     * registration has completed. */
+    /// Attaches attributes collected during entity type registration.
     public static void onEntityAttributeCreation(EntityAttributeCreationEvent event) {
         EntityTypeBuilder.drainPendingAttributes().forEach(event::put);
     }
 
-    /**
-     * Creative tab contents: appends the items that {@link ItemBuilder#GROUP_ASSIGNMENTS} assigns to
-     * the current tab; scripts assign them with {@code b.groupTab = 'tab_id'}. The event fires after
-     * all registration is done, so items can safely be resolved from {@link BuiltInRegistries#ITEM}.
-     */
+    /// Resolves items assigned to this tab via `groupTab` after item registration.
     public static void onBuildCreativeTabContents(BuildCreativeModeTabContentsEvent event) {
         var tabId = event.getTabKey().identifier();
         ItemBuilder.GROUP_ASSIGNMENTS.entrySet().stream()

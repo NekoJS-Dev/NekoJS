@@ -9,19 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * External-behavior fixtures for the {@code ServerEvents.lootTables} JSON surface:
- * modification (setJson/create/modify), conflicts between setJson and remove on the same id,
- * "delete" semantics (an empty-table replacement recorded as a pending removal), and the
- * stale state after a reload (pending declarations survive the new reload event instances
- * because scripts re-declare them on every reload; this is documented behavior, pinned here
- * as characterization).
- *
- * <p>Registry-light: everything below observes the pending/loaded JSON surface only; the
- * {@code LootTableLoadEvent} application path itself needs a live reload pipeline (recorded as
- * not run in this batch's report). Each test uses unique table ids so the process-wide
- * pending maps are never asserted globally.
- */
+/// Checks pending loot table JSON, not its application during a live reload.
+/// New event instances see the same declarations until they are replaced or cleared.
 class LootTableEventJSJsonSurfaceTest {
 
     private static String fresh(String prefix) {
@@ -40,7 +29,6 @@ class LootTableEventJSJsonSurfaceTest {
         assertTrue(event.getIds().contains(id), "a declared table id is queryable immediately");
         assertEquals("minecraft:chest", event.getJson(id).getAsJsonObject().get("type").getAsString());
 
-        // A second reload event instance (scripts re-declare) observes the same pending state.
         LootTableEventJS nextReload = new LootTableEventJS();
         assertTrue(nextReload.getIds().contains(id));
         assertEquals("minecraft:chest",
@@ -89,10 +77,6 @@ class LootTableEventJSJsonSurfaceTest {
 
     @Test
     void pendingDeclarationsSurviveReloadInstancesAsStaleStateUntilRedeclared() {
-        // Stale pending declarations, as documented ("a pending modification survives a reload
-        // because scripts declare it again on every reload"): a table declared by an OLD script
-        // generation stays pending when the next reload's scripts stop declaring it. Pinned so a
-        // future cleanup policy change is a conscious behavior change, not an accident.
         String staleId = "nekojs:" + fresh("stale");
         new LootTableEventJS().setJson(staleId, "{\"type\":\"minecraft:chest\"}");
 

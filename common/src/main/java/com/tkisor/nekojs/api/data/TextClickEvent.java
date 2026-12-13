@@ -2,12 +2,7 @@ package com.tkisor.nekojs.api.data;
 
 import java.util.Objects;
 
-/**
- * A click event for rich text, independent of platform and MC version.
- *
- * <p>Not every action exists in every MC version: 1.12.2 has no {@code COPY_TO_CLIPBOARD},
- * and the platform adapter degrades safely.
- */
+/// Platform-independent click action for rich text.
 public sealed interface TextClickEvent permits
         TextClickEvent.RunCommand,
         TextClickEvent.SuggestCommand,
@@ -50,7 +45,7 @@ public sealed interface TextClickEvent permits
         @Override public String value() { return path; }
     }
 
-    /** Copies to the clipboard. Available on 1.15 and later; 1.12.2 has no such action and ignores it. */
+    /// Copies text to the clipboard. Platforms without clipboard support ignore this action.
     record CopyToClipboard(String text) implements TextClickEvent {
         public CopyToClipboard { Objects.requireNonNull(text, "text"); }
         @Override public String action() { return "copyToClipboard"; }

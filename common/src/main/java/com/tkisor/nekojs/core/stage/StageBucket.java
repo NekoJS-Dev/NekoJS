@@ -14,11 +14,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
 
-/// Package-private mutable container for permanent and temporary stages shared by
-/// {@link StageStore} and {@link ClientStageMirror}.
-///
-/// Writers must hold their owning lock before mutating bucket state; every mutation publishes
-/// an immutable {@link Snapshot} to a `volatile` field so hot-path reads are completely lock-free.
+/// Stores permanent and temporary stages for [StageStore] and [ClientStageMirror].
+/// Writers hold the owner's lock and publish each immutable [Snapshot] through a volatile
+/// field so readers need not acquire the lock.
 class StageBucket {
 
     final Set<String> permanent = new LinkedHashSet<>();
@@ -118,7 +116,7 @@ class StageBucket {
         return permanent.equals(nextPermanent) && temporary.equals(nextTemporary);
     }
 
-    /// Populates the bucket from persisted stage collections and publishes the initial snapshot.
+    /// Restores persisted stages and clears the dirty flag.
     void loadFrom(Set<String> sourcePermanent, Map<String, Long> sourceTemporary) {
         permanent.clear();
         permanent.addAll(sourcePermanent);
@@ -128,7 +126,7 @@ class StageBucket {
         publishSnapshot();
     }
 
-    /// Grants a permanent stage, promoting any existing temporary entry, and publishes a new snapshot.
+    /// Promotes any temporary entry. Returns `false` if the stage was already permanent.
     boolean addPermanent(String normalizedStage) {
         if (permanent.contains(normalizedStage)) {
             return false;
@@ -139,7 +137,7 @@ class StageBucket {
         return true;
     }
 
-    /// Grants or updates a temporary stage when not shadowed by a permanent stage, publishing a new snapshot.
+    /// Returns `false` if the stage is permanent or its timer is unchanged.
     boolean addTemporary(String normalizedStage, long ticks) {
         if (permanent.contains(normalizedStage)) {
             return false;
@@ -152,13 +150,12 @@ class StageBucket {
         return true;
     }
 
-    /// Updates a temporary stage timer when not shadowed by a permanent stage, publishing a new snapshot.
+    /// Sets the timer using the same precedence rules as [#addTemporary].
     boolean setTemporaryTicks(String normalizedStage, long ticks) {
         return addTemporary(normalizedStage, ticks);
     }
 
-    /// Removes a permanent or temporary stage if present, publishes a new snapshot, and returns
-    /// the corresponding removal change (or `null` when absent).
+    /// Returns the removal change, or `null` if the stage was absent.
     @Nullable ReplacementChange remove(String normalizedStage) {
         boolean removedPerm = permanent.remove(normalizedStage);
         Long removedTemp = temporary.remove(normalizedStage);
@@ -169,8 +166,7 @@ class StageBucket {
         return new ReplacementChange(normalizedStage, !removedPerm, 0L);
     }
 
-    /// Clears all permanent and temporary stages, publishes {@link Snapshot#EMPTY}, and returns
-    /// every removed entry in deterministic order.
+    /// Clears the bucket and returns removals in insertion order, permanent stages first.
     List<ReplacementChange> drainAll() {
         if (permanent.isEmpty() && temporary.isEmpty()) {
             return List.of();
@@ -224,7 +220,7 @@ class StageBucket {
         replaceWith(normalized.permanent(), normalized.temporary());
     }
 
-    /// Replaces both collections with already-validated, disjoint stage collections and publishes a new snapshot.
+    /// Requires validated, disjoint stage collections.
     void replaceWith(Set<String> nextPermanent, Map<String, Long> nextTemporary) {
         permanent.clear();
         permanent.addAll(nextPermanent);
@@ -267,8 +263,8 @@ class StageBucket {
         return changes;
     }
 
-    /// Decrements all temporary stage timers by one server tick, removes expired entries, marks
-    /// the bucket dirty, publishes the updated snapshot, and returns expired stage names.
+    /// Advances temporary stages by one server tick and marks the bucket dirty if any timers ran.
+    /// Reports surviving timers to the callback and returns the names of expired stages.
     List<String> tick(BiConsumer<String, Long> onSurvivingTemporary) {
         if (temporary.isEmpty()) {
             return List.of();
@@ -295,8 +291,7 @@ class StageBucket {
         return newlyExpired != null ? newlyExpired : List.of();
     }
 
-    /// Decrements client-side temporary stage timers down to a floor of `1L` and publishes a new
-    /// snapshot when any timer changes.
+    /// Client timers stop at one tick until the server confirms expiration.
     void decrementToFloorOne() {
         if (temporary.isEmpty()) {
             return;

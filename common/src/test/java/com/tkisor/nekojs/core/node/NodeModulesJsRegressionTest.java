@@ -24,14 +24,7 @@ import graal.graalvm.polyglot.Engine;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * End-to-end regression for the nekojs/node built-in modules: installs the real manifest into a
- * GraalJS Context and checks these behaviors on the guest side: assert.rejects/doesNotReject
- * calling fn, deepEqual's loose semantics, path.parse/format returning plain objects with separate
- * posix and win32 semantics, buffer base64/hex/base64url encoding and string needles, fs.lstat and
- * withFileTypes, os.EOL per platform, module.isBuiltin, events.errorMonitor, and process.exit and
- * process.stdout.
- */
+/// Exercises NekoJS's built-in Node modules from scripts running in a GraalJS context.
 class NodeModulesJsRegressionTest {
 
     @BeforeAll

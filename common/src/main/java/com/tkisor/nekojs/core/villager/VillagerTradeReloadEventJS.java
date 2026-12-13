@@ -6,15 +6,8 @@ import com.tkisor.nekojs.api.villager.VillagerTradeReloadEvent;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Payload of the {@code ServerEvents.tradeReload} reload sub-event.
- *
- * <p>A normal reload never deletes trades other scripts still rely on: a trade set keeps serving
- * its previous content, and the entries of the reloading script go into the stale/retired record,
- * which the query API exposes. A script that owns a trade set and is done with it declares that
- * here. The declaration applies in the same commit, so removal is a transaction rather than a
- * side effect in the middle of collection.
- */
+/// Omitting a trade set during reload does not retire it.
+/// Explicit retirement restores the baseline at commit.
 @ScriptTypeView(VillagerTradeReloadEvent.class)
 public final class VillagerTradeReloadEventJS implements VillagerTradeReloadEvent {
 

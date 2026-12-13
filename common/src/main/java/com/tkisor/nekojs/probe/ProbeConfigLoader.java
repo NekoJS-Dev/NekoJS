@@ -12,11 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.nio.file.Files;
 
-/**
- * Loads {@code <game>/nekojs/config/probe.toml} the same way {@code SandboxConfigLoader} does:
- * {@code CommentedFileConfig} with autosave, writing default values and their comments when a key is
- * missing. Any exception falls back to {@link ProbeConfig#defaultConfig()}.
- */
+/// Loads `probe.toml`, writing defaults and their comments for missing keys.
+/// Falls back to [ProbeConfig#defaultConfig()] if loading fails.
 public final class ProbeConfigLoader {
 
     public ProbeConfig load(Path probeConfig) {
@@ -39,11 +36,7 @@ public final class ProbeConfigLoader {
                     " Package whitelist applied to Java class scanning. Entries are literal package prefixes (fqn startsWith 'prefix.') or regexes written as 're:<pattern>' (full-match against the fqn, e.g. re:com\\.example\\..*\\.api\\..*). If non-empty, FULLY OVERRIDES the platform defaults. Empty = use defaults (java, com.tkisor.nekojs, plus the platform's MC/loader packages).");
             setup(config, "scan.extraIncludePackages", List.of(),
                     " Extra package rules APPENDED to the effective whitelist (literal prefixes or 're:' regexes). Use this to add e.g. com.mojang or a mod's packages without retyping the defaults.");
-            // The defaults come from the same source as ProbeConfig.ScanConfig.defaultScan()
-            // (DEFAULT_EXCLUDE_PACKAGES, which mirrors the ClassFilter whole-package blacklist). Otherwise a
-            // freshly written probe.toml would get an empty exclude list and bypass the default excludes.
-            // setup only writes a default when the key is missing. An explicit empty list in an existing
-            // file (excludePackages = []) is the user's override: it stays empty and excludes are off.
+            // Only a missing key inherits the default exclusions. An explicit empty list disables them.
             setup(config, "scan.excludePackages", ProbeConfig.ScanConfig.defaultScan().excludePackages(),
                     " Package rules to EXCLUDE even when matched by the whitelist (deny-list, evaluated last; literal prefixes or 're:' regexes). Defaults mirror the ClassFilter package blacklist (nekojs core, java.desktop UI, JNDI/RMI, JDBC, Graal/Truffle) - scripts can never Java.type classes under those prefixes. Set to an explicit empty list [] to disable exclusions.");
             setup(config, "scan.forceScanMods", List.of("minecraft"),
@@ -73,8 +66,7 @@ public final class ProbeConfigLoader {
                     languages);
         } catch (Exception e) {
             if (Files.exists(probeConfig)) {
-                // The file exists but does not parse, so probe.toml is corrupt and the user gets an explicit warning.
-                // A missing file falling back to the defaults silently is normal.
+                // Warn only if an existing file failed to load.
                 NekoJS.LOGGER.warn("probe.toml is corrupt ({}); falling back to the default probe config. "
                         + "Fix or delete the file to silence this warning.", probeConfig, e);
             }
@@ -87,12 +79,7 @@ public final class ProbeConfigLoader {
         return Platform.defaultScanPackages();
     }
 
-    /**
-     * Equivalent default filter of {@code ProbeOrchestrator.isRelevantClass(String)}: it filters a fully
-     * qualified class name with {@link ProbeConfig#defaultConfig()} and the current platform default
-     * packages. It serves call paths that cannot easily obtain a {@link ProbeContext}, such as
-     * {@code EventDeclarationGenerator}.
-     */
+    /// Checks a fully qualified class name against the default scan rules for this platform.
     public static boolean isRelevantClassDefault(String fqn) {
         return ProbeConfig.defaultConfig().isRelevantClass(fqn, platformDefaultPackages());
     }
@@ -104,12 +91,7 @@ public final class ProbeConfigLoader {
         }
     }
 
-    /**
-     * Writes {@code enabled} directly into probe.toml, using the same builder options as {@link #load}
-     * (sync, preserveInsertionOrder, autosave). The {@code /nekojs probe enable|disable} command reaches
-     * it through {@link ProbeCoordinator#setEnabled}. Exceptions propagate; the caller swallows them at
-     * debug level.
-     */
+    /// Persists `enabled` in `probe.toml`. Load and save errors propagate to the caller.
     static void setEnabled(Path configFile, boolean enabled) {
         try (CommentedFileConfig config = CommentedFileConfig.builder(configFile)
                 .sync()
@@ -130,12 +112,7 @@ public final class ProbeConfigLoader {
         return List.of();
     }
 
-    /**
-     * Parses the {@code [languages.<languageId>]} table: takes the {@code languages} sub-table and walks
-     * its keys, each of which should hold a nested Config. Returns an empty Map when the key is missing
-     * or its value is not a table, which leaves every language option at its default (output directory =
-     * language id, backend = registry default).
-     */
+    /// Reads per-language overrides. Missing or non-table entries leave the defaults in effect.
     private static Map<String, ProbeConfig.LanguageConfig> languages(CommentedFileConfig config) {
         Object raw = config.get("languages");
         if (!(raw instanceof Config table)) {
@@ -144,7 +121,7 @@ public final class ProbeConfigLoader {
         Map<String, ProbeConfig.LanguageConfig> result = new LinkedHashMap<>();
         for (Config.Entry entry : table.entrySet()) {
             if (!(entry.getValue() instanceof Config langTable)) {
-                continue; // The value is not a table (a string was written by mistake), so this language entry is ignored
+                continue;
             }
             Object backendRaw = langTable.get("backend");
             Object outputDirRaw = langTable.get("outputDir");

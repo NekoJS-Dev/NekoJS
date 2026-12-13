@@ -9,15 +9,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
-/**
- * Shared collection path for every {@link UiInspector} implementation.
- * {@link #read} converts the common JSX runtime's public layout snapshot, the frozen
- * object handed to {@code NekoUiHostAdapter.layout}, into {@link InspectorSnapshot}
- * records; {@link #decorate} fills the host-only facts (focus, resource statuses,
- * retained phase errors, capture metadata); {@link #canonical} renders the stable text
- * form used by golden files and reports. Fake hosts and the NeoForge host run this same
- * code, so their records match by construction rather than by convention.
- */
+/// Builds {@link InspectorSnapshot} records for {@link UiInspector} implementations.
+/// {@link #read} parses the frozen JSX layout, {@link #decorate} adds host state, and
+/// {@link #canonical} formats the result for golden files and reports.
 public final class InspectorSnapshots {
     private InspectorSnapshots() {
     }
@@ -36,11 +30,8 @@ public final class InspectorSnapshots {
         return read(rootId, source, (Object) snapshot);
     }
 
-    /**
-     * Reads a layout snapshot whether it arrives as a guest {@link Value} or as plain host
-     * data ({@code Map}/{@code List}/scalars in the same shape). Both hosts collect through
-     * this one entry point.
-     */
+    /// Reads a layout from a guest {@link Value} or the same structure of host maps, lists
+    /// and scalars.
     public static InspectorSnapshot read(String rootId, String source, Object snapshot) {
         try {
             Reader reader = Reader.of(snapshot);
@@ -58,17 +49,14 @@ public final class InspectorSnapshots {
         }
     }
 
-    /**
-     * Decorates a base snapshot with host-only facts. The same decoration rules run on
-     * every host, keeping fake and NeoForge outputs isomorphic.
-     *
-     * @param base       snapshot from {@link #read}
-     * @param focusedIds ids of nodes currently holding host focus
-     * @param resources  resolves a controlled resource id to its status, null to skip
-     * @param errors     retained phase-tagged failures, oldest first
-     * @param screenshot capture metadata, null when no frame was captured
-     * @return decorated frozen snapshot
-     */
+    /// Adds host state to a layout snapshot.
+    ///
+    /// @param base snapshot from {@link #read}
+    /// @param focusedIds IDs of nodes holding host focus
+    /// @param resources resolves a resource ID to its status, or `null` to skip
+    /// @param errors retained phase-tagged failures, oldest first
+    /// @param screenshot capture metadata, or `null` if no frame was captured
+    /// @return decorated frozen snapshot
     public static InspectorSnapshot decorate(InspectorSnapshot base, Set<String> focusedIds,
             Function<String, ResourceStatus> resources, List<InspectorSnapshot.PhaseError> errors,
             InspectorScreenshot screenshot) {
@@ -84,11 +72,8 @@ public final class InspectorSnapshots {
                 base.diagnostics(), errors, screenshot);
     }
 
-    /**
-     * Canonical stable text form of a snapshot, one line per frame fact plus one line per
-     * node (children indented). This is the golden-file format: deterministic in field
-     * order and number formatting, so two isomorphic snapshots render identical text.
-     */
+    /// Formats the snapshot with stable field order and number formatting, one line per
+    /// frame fact or node. Indentation denotes child nodes.
     public static String canonical(InspectorSnapshot snapshot) {
         StringBuilder text = new StringBuilder();
         InspectorViewport viewport = snapshot.viewport();
@@ -304,11 +289,7 @@ public final class InspectorSnapshots {
                 ? value.member(name).asString() : null;
     }
 
-    /**
-     * Uniform member access over a guest {@link Value} or plain host data in the same
-     * shape, so the collection path has exactly one implementation. Scalars keep their
-     * natural Java types; nested objects and arrays stay {@code Map}/{@code List}.
-     */
+    /// Reads members and elements from a guest {@link Value} or host maps and lists.
     private interface Reader {
         boolean isObject();
 

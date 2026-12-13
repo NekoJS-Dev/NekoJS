@@ -136,8 +136,7 @@ public final class PythonClassRenderer {
                 hasMember = true;
             }
         }
-        // Constructors become __init__. More than one constructor means overloads, so every
-        // __init__ then needs @overload.
+        // When several signatures share a Python name, including __init__, each needs @overload.
         boolean ctorOverloaded = d.constructors.stream().filter(c -> !c.hidden).count() > 1;
         for (MethodDecl c : d.constructors) {
             if (c.hidden) continue;
@@ -147,11 +146,6 @@ public final class PythonClassRenderer {
             hasMember = true;
         }
         hasMember |= appendBeanProperties(sb, d, propertyConflicts);
-        // Methods: static and instance, excluding getters, setters and constructors. Java
-        // overloads (same name, different parameters) render as defs of the same name, and all of
-        // them must carry @overload. Otherwise Pylance reports that the method declaration is
-        // obscured by a declaration of the same name; PythonEventRenderer handles dispatch events
-        // the same way.
         Map<String, Integer> methodNameCount = new HashMap<>();
         for (MethodDecl m : d.methods) {
             if (!isOrdinaryPythonMethod(m, propertyConflicts)) continue;
@@ -413,7 +407,6 @@ public final class PythonClassRenderer {
         sb.append("class ").append(name).append(bases(d, false)).append(":\n");
         appendDoc(sb, d.docs);
         boolean hasMember = appendBeanProperties(sb, d, beanPropertyConflicts(d, declarations));
-        // Interface methods can have Java overloads too, so defs of the same name need @overload.
         Map<String, Integer> nameCount = new HashMap<>();
         for (MethodDecl m : d.methods) {
             if (!isRenderedInterfaceMethod(m)) continue;
@@ -462,10 +455,7 @@ public final class PythonClassRenderer {
 
     // ---------------- helpers ----------------
 
-    /**
-     * Whether the rendered type needs the {@code typing.overload} import because it has defs of the
-     * same name: overloaded methods or overloaded constructors.
-     */
+    /// Returns whether the rendered type needs a `typing.overload` import.
     public static boolean hasOverloads(TypeDecl d) {
         return hasOverloads(d, Map.of());
     }

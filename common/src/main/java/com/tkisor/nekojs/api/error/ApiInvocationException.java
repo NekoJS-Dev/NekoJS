@@ -4,46 +4,32 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
-/**
- * Thrown when an API call fails. It carries a stable error code and structured details.
- *
- * <p>Extends {@link RuntimeException}. The error code must not be empty; details are validated
- * and copied into an immutable map. Scripts read the code through {@code err.code} (see
- * {@link ApiErrorCodes} for the values).
- */
+/// API failure with a stable error code and read-only diagnostics.
+/// Scripts can compare `err.code` with the values in [ApiErrorCodes].
 public class ApiInvocationException extends RuntimeException {
     private static final long serialVersionUID = 1L;
 
     private final String code;
-    // The diagnostic payload is read-only at runtime and the exception is never serialized across a
-    // process boundary. The field is kept, rather than made transient, so serialization does not
-    // silently drop it
     @SuppressWarnings("serial")
     private final Map<String, String> details;
 
-    /**
-     * @param code     error code, must not be empty
-     * @param message  description, must not be {@code null}
-     */
+    /// @param code non-blank error code
+    /// @param message non-null description
     public ApiInvocationException(String code, String message) {
         this(code, message, Map.of(), null);
     }
 
-    /**
-     * @param code     error code, must not be empty
-     * @param message  description, must not be {@code null}
-     * @param details  details, must not be {@code null}
-     */
+    /// @param code non-blank error code
+    /// @param message non-null description
+    /// @param details non-null map with non-blank keys and non-null values
     public ApiInvocationException(String code, String message, Map<String, String> details) {
         this(code, message, details, null);
     }
 
-    /**
-     * @param code     error code, must not be empty
-     * @param message  description, must not be {@code null}
-     * @param details  details, must not be {@code null}
-     * @param cause    underlying cause, may be {@code null}
-     */
+    /// @param code non-blank error code
+    /// @param message non-null description
+    /// @param details non-null map with non-blank keys and non-null values
+    /// @param cause underlying failure, or `null`
     public ApiInvocationException(
             String code,
             String message,
@@ -57,12 +43,12 @@ public class ApiInvocationException extends RuntimeException {
         this.details = immutableDetails(details);
     }
 
-    /** Returns the error code. */
+    /// The stable code identifying this failure.
     public String code() {
         return code;
     }
 
-    /** Returns the details (an immutable map). */
+    /// The read-only diagnostic details.
     public Map<String, String> details() {
         return details;
     }

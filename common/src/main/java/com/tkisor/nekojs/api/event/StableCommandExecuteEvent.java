@@ -39,11 +39,7 @@ public final class StableCommandExecuteEvent {
         this.sourceEntity = sourceEntity;
     }
 
-    /**
-     * Returns the entity associated with the command source.
-     *
-     * @return command source entity, or null if unavailable
-     */
+    /// @return the command source entity, or `null` if unavailable
     @Doc("Returns the entity associated with the command source.")
     @Return("command source entity, or null if unavailable")
     @ScriptNullable
@@ -51,22 +47,14 @@ public final class StableCommandExecuteEvent {
         return sourceEntity;
     }
 
-    /**
-     * Returns the raw command input string.
-     *
-     * @return non-null command input string
-     */
+    /// @return the raw command input, or an empty string if none was supplied
     @Doc("Returns the raw command input string.")
     @Return("non-null command input string")
     public String getInput() {
         return input;
     }
 
-    /**
-     * Returns the command source display or text name.
-     *
-     * @return non-null command source name
-     */
+    /// @return the command source name, or an empty string if none was supplied
     @Doc("Returns the command source display or text name.")
     @Return("non-null command source name")
     public String getSourceName() {

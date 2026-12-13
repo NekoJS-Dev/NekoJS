@@ -14,29 +14,12 @@ import java.time.Instant;
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 
-/**
- * Client-side trust store for multi-player pack distribution:
- * {@code nekojs/config/trusted-servers.json}.
- *
- * <pre>{@code
- * {
- *   "trustedServers": { "<sha256(address)>": { "serverAddress": "...", "trustedAt": "..." } },
- *   "trustedKeys":    { "<keyId>": { "publicKey": "...", "fingerprint": "...",
- *                                    "serverAddress": "...", "trustedAt": "..." } }
- * }
- * }</pre>
- *
- * <p>bucket is the sha256 hex of the server address after trim and lowercasing.
- * {@code /nekojs trust <address>} writes trustedServers. v1 semantics: trusting a server means
- * trusting its current signing key. The first trusted run pins the signing public key from the
- * pack into trustedKeys; from then on the same keyId coming with a different key is rejected by
- * {@link PackSignatureVerifier} (constant-time byte comparison).
- *
- * <p>An instance can be given a file path (for tests); the static {@link #get()} follows
- * {@link NekoJSPaths}. A read failure (corrupt JSON and the like) logs a WARN and is treated as
- * an empty store; a write failure logs a WARN and does not throw, because a trust operation must
- * not kill the network thread.
- */
+/// Records trusted servers and signing keys for client pack sync. For a trusted
+/// server, the client pins the first verified key for each key ID. [PackSignatureVerifier]
+/// rejects a different key presented under the same ID.
+///
+/// Lookups treat an unreadable or unparseable store as empty. Trust updates log
+/// write failures; callers that require persistence must verify the stored value.
 public final class PackSyncTrustStore {
 
     public static final String FILE_NAME = "trusted-servers.json";
@@ -80,7 +63,7 @@ public final class PackSyncTrustStore {
         return readServers().has(bucket);
     }
 
-    /** Trusts a server address: writes bucket → {serverAddress, trustedAt}. */
+    /// Marks a server address as trusted without pinning a signing key.
     public synchronized void trustServer(String serverAddress) {
         String address = serverAddress.trim();
         JsonObject root = readRoot();
@@ -108,7 +91,7 @@ public final class PackSyncTrustStore {
             : null;
     }
 
-    /** Pins a signing public key: {publicKey, fingerprint, serverAddress, trustedAt}. */
+    /// Stores the verified public key for a signing key ID.
     public synchronized void trustPublicKey(String keyId, String publicKey, String fingerprint, String serverAddress) {
         JsonObject root = readRoot();
         JsonObject keys = root.getAsJsonObject("trustedKeys");

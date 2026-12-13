@@ -10,25 +10,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/**
- * Generates probe output for one language. Each backend renders the shared catalog plus the
- * collected classes into <b>one</b> target language, for example {@code "typescript"} to
- * {@code .d.ts} or {@code "python"} to {@code .pyi}.
- *
- * <p>Several backends share the reflection collection and IR that {@link ProbeCoordinator} runs
- * once. Each backend manages its own output directory ({@link #outputDir}) and they do not
- * interfere.
- *
- * <p><b>Implementation contract</b>: an implementation only provides {@link #render}, which
- * renders the output into memory (path relative to the output directory to UTF-8 text) and
- * <b>never touches the disk</b>. Writing files, cleaning stale files and checking paths stay
- * inside the output directory belong to the default {@link #generate}, which goes through
- * {@link ProbeOutputCommitter}. A third-party backend that needs full control can still override
- * {@code generate}, but that is discouraged: the commit semantics (backup/restore/leftover
- * cleanup) are easy to get wrong.
- *
- * <p>Implementations must be thread-safe, idempotent and must not block the main thread for long.
- */
+/// Renders the catalog collected by [ProbeCoordinator] for one target language.
+/// Implement [#render] in memory and let [#generate] delegate file updates and
+/// stale-file cleanup under [#outputDir] to [ProbeOutputCommitter].
+///
+/// Implementations must be thread-safe and idempotent, and avoid blocking the main thread for long.
 public interface ProbeBackend {
 
     /** Declaration target ID, independent of the frontend's execution language. */
@@ -99,25 +85,15 @@ public interface ProbeBackend {
         return paths.gameDir().resolve(config.baseDir()).resolve(dir);
     }
 
-    /**
-     * Renders the output into memory: returns a map from path relative to the output directory
-     * ({@code '/'} separated, e.g. {@code "@package/net/minecraft/index.d.ts"}) to UTF-8 text.
-     * Implementations must not touch the disk; writing files and committing them atomically
-     * belong to the default {@link #generate}.
-     *
-     * <p>Throws when a precondition is not met (such as a missing shared IR); the default
-     * generate turns that into a failure result and the previous output stays unchanged.
-     */
+    /// Maps slash-separated paths relative to the output directory to UTF-8 text.
+    /// Do not access the disk. Throw if required inputs are missing; [#generate]
+    /// reports a render failure without changing previous output.
     Map<String, String> render(ProbeContext ctx);
 
-    /**
-     * {@link #render} plus writing to disk (the default implementation): render into memory,
-     * check the relative paths, then sync each file in place through
-     * {@link ProbeOutputCommitter#commitInPlace}. A failed render touches no disk. When an
-     * external process holds a file locked, the result is a failure that names that file.
-     *
-     * @return the generation result (file count, duration, output directory, warnings)
-     */
+    /// Validates the paths from [#render] before writing via [ProbeOutputCommitter#commitInPlace].
+    /// Invalid paths leave existing output untouched. A write failure may leave a partial update.
+    ///
+    /// @return the generation result (file count, duration, output directory, warnings)
     default GenerateResult generate(ProbeContext ctx) {
         long start = System.currentTimeMillis();
         Path outputDir = ctx.languageDir();
@@ -152,12 +128,8 @@ public interface ProbeBackend {
         }
     }
 
-    /**
-     * Result of a generation. {@code outputDir} lets the command layer and logs locate the output
-     * directly. {@code warnings} carries "generated but partially degraded" information, such as
-     * an event listener that threw or an editor-config contribution that failed; without it these
-     * only reach the log and callers cannot see them.
-     */
+    /// A successful generation can still report warnings. When present, `outputDir`
+    /// identifies the target even if generation failed.
     record GenerateResult(
             boolean success,
             int filesGenerated,
@@ -187,14 +159,12 @@ public interface ProbeBackend {
             return new GenerateResult(false, 0, 0, message, null, List.of());
         }
 
-        /** A failure result that carries the output directory. The default generate path uses it, so when
-         *  rendering or submitting fails the user still knows where the output went. */
+        /// Reports a failure at the specified output directory.
         public static GenerateResult failure(Path outputDir, String message) {
             return new GenerateResult(false, 0, 0, message, outputDir, List.of());
         }
 
-        /** Turns a throwable into a failure result. When the message is null or blank it falls back to
-         *  {@code toString()}, so the result never says "backend failed: null". */
+        /// Uses the exception's `toString()` if its message is blank or absent.
         public static GenerateResult failureOf(Throwable t) {
             return failure(messageOf(t));
         }

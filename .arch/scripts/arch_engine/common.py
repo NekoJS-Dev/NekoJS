@@ -110,15 +110,7 @@ class ArchEngineError(Exception):
     pass
 
 
-# Modes
-# -----
-# `basic` keeps a project on the minimal path: one pipeline, holes, fog,
-# grounding and implementation. `advanced` adds star/ring topologies,
-# subsystems (fold / promote / unfold), the agent/platform presets and the
-# record-maintenance tools (historical graveyard entries, rescoping facts,
-# migrating old-format records).
-# Ops never check the mode themselves; the CLI and MCP entry points call
-# `_require_command` before dispatching.
+# Entry points check the project mode with `_require_command` before dispatching operations.
 MODES = ("basic", "advanced")
 BASIC_PRESETS = ("standard", "lean")
 ADVANCED_COMMANDS = (

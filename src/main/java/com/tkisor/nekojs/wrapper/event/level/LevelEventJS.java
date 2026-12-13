@@ -3,10 +3,7 @@ package com.tkisor.nekojs.wrapper.event.level;
 import lombok.Getter;
 import net.minecraft.server.level.ServerLevel;
 
-/**
- * Loader-neutral payload for level events (shared by loaded / unloaded / tickPre / tickPost;
- * the member {@code event.level} has the same shape as NeoForge native LevelEvent's getLevel()).
- */
+/// Server-level payload for `loaded`, `unloaded`, `tickPre` and `tickPost`.
 public class LevelEventJS {
 
     @Getter

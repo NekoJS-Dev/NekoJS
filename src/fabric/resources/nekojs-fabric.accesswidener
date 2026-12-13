@@ -1,13 +1,11 @@
 accessWidener v2 official
-# GoalRegistry（共享树 wrapper）给脚本注册的实体加 goal 需要 public 访问这两个字段；
-# NeoForge 侧由 NeoForge 自带 AT 放宽，fabric 侧由此 AW 等价。
-# namespace 用 official 而非 named：26.x 起 Mojang 去混淆，loom 只认 official（named 会报
-# "Expected official namespace for access widener entry"）。
+# Use the official namespace required by Loom. These rules give shared code
+# the access it needs on Fabric to match NeoForge.
+# GoalRegistry attaches scripted goals to both mob selectors.
 accessible field net/minecraft/world/entity/Mob goalSelector Lnet/minecraft/world/entity/ai/goal/GoalSelector;
 accessible field net/minecraft/world/entity/Mob targetSelector Lnet/minecraft/world/entity/ai/goal/GoalSelector;
 
-# 配方面（RecipeEventJS 的输出 id / ingredient 助手直接读配方内部状态；NeoForge 侧由
-# 共享 AT 放宽同名成员，fabric 由此 AW 等价——条目随配方面移植按需补，非 AT 全量镜像）。
+# Recipe helpers inspect outputs and ingredients.
 accessible field net/minecraft/world/item/crafting/ShapedRecipe result Lnet/minecraft/world/item/ItemStackTemplate;
 accessible field net/minecraft/world/item/crafting/ShapelessRecipe result Lnet/minecraft/world/item/ItemStackTemplate;
 accessible field net/minecraft/world/item/crafting/ShapelessRecipe ingredients Ljava/util/List;
@@ -15,21 +13,17 @@ accessible field net/minecraft/world/item/crafting/SingleItemRecipe result Lnet/
 accessible method net/minecraft/world/item/crafting/SingleItemRecipe result ()Lnet/minecraft/world/item/ItemStackTemplate;
 accessible field net/minecraft/world/item/crafting/Ingredient values Lnet/minecraft/core/HolderSet;
 
-# 注册 builder 面：ParticleTypeBuilder 直接构造 SimpleParticleType（NeoForge 侧由共享
-# AT 放宽同名构造，fabric 由此 AW 等价）。
+# ParticleTypeBuilder constructs simple particle types directly.
 accessible method net/minecraft/core/particles/SimpleParticleType <init> (Z)V
 
-# 按键绑定面：26.x 的 Options.keyMappings 是 public final（NeoForge 侧由 NeoForge patch
-# 去 final 后数组替换，fabric 由 mutable 等价）——KeyBindEvents 孪生在 CLIENT 脚本注册
-# 绑定时扩数组（KeyMappingHelper 在 options 构建后不可用，见孪生注释）。
+# After Options is constructed, scripts must grow the live key mapping array
+# because KeyMappingHelper only accepts registrations during initialization.
 mutable field net/minecraft/client/Options keyMappings [Lnet/minecraft/client/KeyMapping;
 
-# Tag modification surface: TagEventJS matches TagEntry by (id, tag) on both loaders;
-# NeoForge widens these fields via accesstransformer.cfg and Fabric mirrors them here.
+# Tag edits distinguish direct entries from tag references with the same ID.
 accessible field net/minecraft/tags/TagEntry id Lnet/minecraft/resources/Identifier;
 accessible field net/minecraft/tags/TagEntry tag Z
 
-# Post-effect runtime activation: GameRenderer#setPostEffect is private in 26.x;
-# NeoForge widens it in its patches and Fabric mirrors it here.
+# Client scripts activate post-processing effects at runtime.
 accessible method net/minecraft/client/renderer/GameRenderer setPostEffect (Lnet/minecraft/resources/Identifier;)V
 

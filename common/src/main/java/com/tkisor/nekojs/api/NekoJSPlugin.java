@@ -21,51 +21,23 @@ import com.tkisor.nekojs.wrapper.LangGeneratorJS;
 
 import java.util.Set;
 
-/// Entry point for NekoJS plugins.
+/// Plugin entry point. NeoForge scans for `@RegisterNekoJSPlugin`; Fabric loads built-ins and
+/// the `nekojs` entrypoints in `fabric.mod.json`. Higher priorities run first (default `1000`,
+/// core [#CORE_PRIORITY]). Ties sort by fully qualified class name, then owner ID. Use explicit
+/// replacement APIs such as [ScriptCompilerRegistrar#replaceLanguage] to override a registration.
 ///
-/// Override the built-in registration and callback hooks on this interface to extend NekoJS.
-/// Each built-in `register*` hook is backed by a built-in
-/// [com.tkisor.nekojs.api.plugin.NekoExtensionPoint] collected during bootstrap. To define custom
-/// extension points for downstream plugins, also implement
-/// [com.tkisor.nekojs.api.plugin.NekoExtensionProvider].
+/// Each [com.tkisor.nekojs.api.plugin.NekoExtensionPoint] collects contributions during bootstrap.
+/// Implement [com.tkisor.nekojs.api.plugin.NekoExtensionProvider] to define new points.
 ///
-/// Plugin discovery is loader-specific: NeoForge discovers `@RegisterNekoJSPlugin` classes via
-/// FML annotation scanning, whereas Fabric loads its built-in plugin list and discovers
-/// third-party plugins through the `nekojs` entrypoint in `fabric.mod.json`. Load priority is
-/// controlled by `@RegisterNekoJSPlugin(priority=...)` (higher values load first, default `1000`);
-/// the built-in CorePlugin uses [#CORE_PRIORITY] so core infrastructure (adapters/bindings) is
-/// ready first. Plugins with the same priority are ordered deterministically by implementation
-/// class FQN and then owner ID (both lexicographically); prefer explicit replace/override APIs
-/// (e.g. [ScriptCompilerRegistrar#replaceLanguage]) rather than relying on tie-break order.
-///
-/// Hooks are divided into three categories:
-/// - **Collection-based registration hooks (`register*`):** collected into the corresponding
-///   extension point accumulator during bootstrap; conflicts are resolved by that channel's
-///   accumulator rules (e.g., event groups merge disjoint event names and reject duplicate events).
-/// - **Convenience lifecycle callbacks:** [#init], [#initStartup], [#afterInit],
-///   [#beforeScriptsLoaded], [#afterScriptsLoaded], [#beforeRecipeLoading], and [#afterRecipes]
-///   are automatically collected by the `nekojs:lifecycle` and `nekojs:recipe_lifecycle` extension
-///   points during bootstrap; overriding them takes effect without calling the corresponding
-///   `register*LifecycleHooks` method.
-/// - **Platform direct callbacks:** `attach*Data`, `generate*` (with [#generatedLangs]), and
-///   [#modifyWorkspaceConfig] are invoked directly by the platform when the corresponding event
-///   occurs (not collected through an extension point); overrides take effect immediately.
-///
-/// Relationship with script-side capabilities (can be used together; plugin priority may be higher
-/// or lower depending on the extension point):
-/// - Global bindings / input aliases -> [#registerBinding] / [#registerAdapters];
-/// - Recipe namespaces (`event.recipes.<ns>.<type>(...)`) -> [#registerRecipeNamespaces] (Java
-///   handler) / [#registerRecipeSchemas] (schema definition) / script-side `event.registerSchema`
-///   (runtime registration, highest priority);
-/// - Probe type declarations -> [#registerProbeBackends] / [#registerTypeDocs] /
-///   [#registerNodeTypeDocs].
+/// - Bindings and conversions: [#registerBinding], [#registerAdapters].
+/// - Recipes: [#registerRecipeNamespaces], [#registerRecipeSchemas].
+/// - Declarations: [#registerProbeBackends], [#registerTypeDocs], [#registerNodeTypeDocs].
+/// - Callback order: [#registerLifecycleHooks], [#registerRecipeLifecycleHooks].
 public interface NekoJSPlugin {
-    /// Core builtin plugin priority -- guarantees earliest load (adapters/bindings register first).
+    /// Priority reserved for the core plugin's adapters and bindings.
     int CORE_PRIORITY = Integer.MAX_VALUE;
 
-    // =====================================================================================
-    // Registration side (collection-based hooks): collected during bootstrap; conflicts are resolved by each channel's accumulator.
-    // =====================================================================================
+    // Registration hooks: each extension point resolves conflicts during bootstrap.
 
     // ---- Event Groups ----
 
@@ -160,30 +132,20 @@ public interface NekoJSPlugin {
     default void registerRecipeSchemas(RecipeSchemaRegister registry) {
     }
 
-    /// Registers additional recipe lifecycle hooks.
-    ///
-    /// The convenience callbacks [#beforeRecipeLoading] and [#afterRecipes] are always collected
-    /// automatically by the `nekojs:recipe_lifecycle` extension point before this hook runs, so
-    /// overriding this method without calling `super` does not disconnect them (and calling `super`
-    /// does not register them twice).
+    /// Adds recipe hooks after bootstrap registers [#beforeRecipeLoading] and [#afterRecipes].
+    /// Calling `super` is optional and does not register those callbacks twice.
     default void registerRecipeLifecycleHooks(RecipeLifecycleRegister registry) {
     }
 
     // ---- Lifecycle Registration ----
 
-    /// Registers additional plugin lifecycle hooks.
-    ///
-    /// The convenience callbacks [#init], [#initStartup], [#afterInit], [#beforeScriptsLoaded],
-    /// and [#afterScriptsLoaded] are always collected automatically by the `nekojs:lifecycle`
-    /// extension point before this hook runs, so overriding this method without calling `super` does
-    /// not disconnect them (and calling `super` does not register them twice).
+    /// Adds hooks after bootstrap registers [#init], [#initStartup], [#afterInit],
+    /// [#beforeScriptsLoaded] and [#afterScriptsLoaded]. Calling `super` is optional and does
+    /// not register those callbacks twice.
     default void registerLifecycleHooks(PluginLifecycleRegister registry) {
     }
 
-    // =====================================================================================
-    // Convenience lifecycle callbacks -- automatically collected by `nekojs:lifecycle` and
-    // `nekojs:recipe_lifecycle` during bootstrap; override to take effect without manual registration.
-    // =====================================================================================
+    // Lifecycle callbacks
 
     /// Triggered earliest: after plugin runtime bootstrap, before startup script loading.
     default void init() {
@@ -215,10 +177,7 @@ public interface NekoJSPlugin {
     default void afterRecipes(RecipeLifecycleContext context) {
     }
 
-    // =====================================================================================
-    // Platform direct callbacks -- invoked directly by the platform when an event occurs;
-    // override to take effect immediately, no extension point registration required.
-    // =====================================================================================
+    // Platform callbacks run directly when their events occur.
 
     /// Mounts custom memory data to `MinecraftServer`. Triggered lazily by the platform on the
     /// first access to `server.data`. Purely in-memory, not persisted; use `pdata` for
@@ -248,31 +207,15 @@ public interface NekoJSPlugin {
     default void generateAssets(DataGeneratorJS generator) {
     }
 
-    /// Generates language entries (aggregated by language code, merged and written to
-    /// `<gameDir>/nekojs/assets/lang/<lang>.json`). The platform triggers this once per language,
-    /// for the union of languages in [#generatedLangs()] and script-keyed listeners.
+    /// Contributes entries to `<gameDir>/nekojs/assets/lang/<lang>.json`. Each plugin receives one
+    /// call per language requested by any plugin via [#generatedLangs()] or by a keyed script listener.
+    /// Filter on [LangGeneratorJS#getLang()] to restrict entries to one language.
     default void generateLang(LangGeneratorJS generator) {
     }
 
-    /// Declares language codes for which this plugin's [#generateLang] should be called (e.g.,
-    /// `en_us`).
-    ///
-    /// Direct-call hook (callback side), similar to `generateLang` -- override to take effect,
-    /// **no pairing** extension point required, and it is **not** a general-purpose resource
-    /// declaration system.
-    ///
-    /// Default `Set.of("en_us")`: even if no script registers a `ClientEvents.lang` listener,
-    /// plugin callbacks will not be silently skipped. Explicit declaration is required for
-    /// languages other than `en_us`; the platform unions this declaration with languages from
-    /// script-keyed listeners and triggers for each. Return value must be a valid language code
-    /// (`[A-Za-z0-9_]{1,64}`); invalid values are rejected before writing any language file.
-    ///
-    /// **[#generateLang] is triggered per language for the union**: once multiple languages appear
-    /// in a round (including others' declarations or script listener languages), this plugin's
-    /// `generateLang` will be called once for **each** language. Plugins producing only a single
-    /// language must filter by [LangGeneratorJS#getLang()] in the callback, e.g.,
-    /// `if (!"ja_jp".equals(generator.getLang())) return;`; otherwise its entries will be written
-    /// into all language files.
+    /// Requests languages for [#generateLang], defaulting to `en_us` even without script listeners.
+    /// Each code must match `[A-Za-z0-9_]{1,64}`. A null set or an invalid code rejects the entire
+    /// batch before any language file is written.
     default Set<String> generatedLangs() {
         return Set.of("en_us");
     }

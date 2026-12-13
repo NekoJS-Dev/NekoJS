@@ -17,16 +17,9 @@ import java.util.stream.Stream;
 import com.tkisor.nekojs.core.pack.ScriptPackState;
 import java.util.function.Consumer;
 
-/**
- * Client-side on-disk cache for server-issued packs:
- * {@code nekojs/server_packs/<bucket>/<syncId encoded>/}.
- *
- * <p>Write rule: delete the whole directory first, then rebuild it, so no old files of the same
- * pack in the same bucket are left behind. Every file path is checked for traversal (absolute
- * paths and {@code ..} escapes are rejected). After writing, the caller must
- * {@link #loadPack rescan from disk} and recompute the hash against the expected one. This class
- * does not compare hashes itself.
- */
+/// Caches server packs by bucket and encoded sync ID. Content paths must be relative
+/// and stay inside the pack directory. Before using a cached pack, callers must rescan
+/// it with [#loadPack] and compare the resulting hash with the expected hash.
 public final class ServerPackCache {
     private static volatile IOException nextCommitFailureForTests;
 
@@ -85,8 +78,8 @@ public final class ServerPackCache {
         return dir;
     }
 
-    /** Writes one pack to disk: delete the old directory, write the raw manifest, then write the
-     * content files by relative path with the traversal check. */
+    /// Writes directly after attempting to remove the previous directory. I/O failures are
+    /// logged, not propagated. Use staged replacement when the previous files must be recoverable.
     public static void persistPack(Path bucketDir, String syncId, String manifestJson, List<PackContentFile> files) {
         Path packDir = null;
         try {
@@ -112,11 +105,8 @@ public final class ServerPackCache {
         writePack(packDir, manifestJson, files);
     }
 
-    /**
-     * Replace staged pack directories while retaining the previous physical directories until
-     * the caller commits the runtime replacement. A failed reload can therefore restore the
-     * exact old files, including a replacement with the same sync id.
-     */
+    /// Installs staged packs while retaining the previous directories for rollback, even
+    /// when a sync ID is reused. The caller commits or restores the files after runtime reload.
     static PhysicalReplacement replaceStaged(Path stagingRoot, Path bucketDir,
                                               Collection<String> syncIds) throws IOException {
         PhysicalReplacement replacement = new PhysicalReplacement(stagingRoot, bucketDir);
@@ -205,7 +195,7 @@ public final class ServerPackCache {
                 try {
                     Files.deleteIfExists(p);
                 } catch (IOException ignored) {
-                    // A failed single-file delete is covered by the next full directory rebuild
+                    // Direct cache cleanup is best-effort; transactional cleanup uses strict deletion.
                 }
             });
         } catch (IOException e) {

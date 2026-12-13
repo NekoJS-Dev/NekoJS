@@ -195,10 +195,7 @@ public class EntityTypeBuilder extends RegistryObjectBuilder<EntityType<?>> impl
         setHeight((float) height);
     }
 
-    /**
-     * Requests automatic registration of a {@code <id>_spawn_egg} item. 26.x has no runtime
-     * tinting, so the colors are declarations only (texture data drives them).
-     */
+    /// Requests an `<id>_spawn_egg` item with the supplied background and highlight colors.
     public void spawnEgg(int backgroundColor, int highlightColor) {
         this.spawnEggBackgroundColor = backgroundColor;
         this.spawnEggHighlightColor = highlightColor;

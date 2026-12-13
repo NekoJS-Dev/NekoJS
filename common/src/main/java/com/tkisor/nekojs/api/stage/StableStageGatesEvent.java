@@ -28,9 +28,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/// Candidate-generation collector payload for `StageEvents.gates`, allowing server scripts
-/// to declare stage-gated items, armor, blocks, crops, recipes, containers, dimensions, spatial
-/// regions, entities, effects, enchantments, and loot drops without leaking loader or native types.
+/// Collects stage gate declarations from server scripts for the candidate generation
+/// through `StageEvents.gates`.
 @Doc("Declarative collector payload for StageEvents.gates during server script reload.")
 public final class StableStageGatesEvent {
     private final List<AbstractGateBuilder<?>> pendingGates = new ArrayList<>();

@@ -50,7 +50,7 @@
 
   interface NekoWriteFlag { append: boolean; exclusive: boolean }
 
-  /** flag 白名单解析：不支持的 flag 显式报错（此前静默忽略，'wx' 的独占语义会假成功）。 */
+  /** Reject unsupported write flags and preserve exclusive creation for `wx`, `x` and `ax`. */
   function writeFlagFromOptions(options: unknown): NekoWriteFlag {
     let flag = 'w'
     if (options && typeof options === 'object' && typeof (options as Record<string, unknown>).flag === 'string') {

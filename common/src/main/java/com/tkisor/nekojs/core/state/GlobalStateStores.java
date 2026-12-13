@@ -6,30 +6,11 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * Managed global/shared state domains owned by the root; replaces the process-wide static maps
- * of {@code NekoGlobal}.
- *
- * <ul>
- *   <li><b>Private store per type</b>: one store for each {@code ScriptType}, so a key with the
- *       same name in STARTUP/SERVER/CLIENT/TEST never overwrites another. Several files of one
- *       type and an ordinary reload of that type share that store.</li>
- *   <li><b>Explicit shared store</b>: an entry point for explicit sharing across types (work
- *       name {@code shared}; the final public symbols are frozen by MANAGED_SURFACE). It keeps
- *       the same narrow-map semantics.</li>
- *   <li><b>Lifetime</b>: the stores survive ordinary reloads, server stop and world switches
- *       within the same root. {@link #closeAll()} (root close) releases them. Generation close
- *       does not empty a store; it only invalidates that generation's guest values. A new
- *       independent root or test runner starts from empty state, since this class holds no
- *       static state.</li>
- *   <li><b>Sharing memory is not network sync</b>: the shared store is shared only inside the
- *       process of one root and does not replace the client/server network protocol.</li>
- * </ul>
- *
- * <p>This class contains no domain semantics. A domain plan joins the joint
- * preflight/joint outcome path of {@link GenerationGlobals} through {@link CandidateStatePlan}
- * and never enters the global owner.
- */
+/// Each runtime root owns private stores per [ScriptType] and one shared store.
+/// Both survive reloads and world switches until [#closeAll()]. Closing a generation
+/// evicts its guest values, not the stores. Sharing does not synchronize over the network.
+///
+/// [GenerationGlobals] coordinates writes and [CandidateStatePlan] publication.
 public final class GlobalStateStores {
 
     /**
@@ -51,7 +32,7 @@ public final class GlobalStateStores {
         }
     }
 
-    /** The explicit cross-type shared store (work name shared). */
+    /// Returns the store shared by all script types in this root.
     public GlobalStore sharedStore() {
         assertOpen();
         return sharedStore;

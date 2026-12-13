@@ -479,19 +479,11 @@ class Ticket07RuntimeThreadsTest {
         }
     }
 
-    /** Guest-facing side: advanced Java and thread capabilities are not tightened (guest JS creates Java
-     * threads itself), and managed lifecycle only goes through the explicit entry. */
+    /// Creating and joining a Java thread does not grant concurrent access to the guest context.
     @Test
     void guestThreadAdvancedCapabilitiesAreNotTightened() throws Exception {
-        // allowThreads is on, so guest thread capabilities keep their current behavior; only the managed
-        // lifecycle entry is restricted
         SandboxConfig config = new SandboxConfig(true, false, false, false, true, true, false, true);
         try (Harness h = new Harness(ScriptType.SERVER, config)) {
-            // Guest JS really creates a Java thread here: the existing surface of allowCreateThread (the
-            // ClassFilter THREAD_GROUP whitelist plus Java.type and start/join/currentThread interop).
-            // Platform fact: a Context is single-threaded, so a thread created by guest code cannot
-            // re-enter the Context to run a JS closure. That was never supported and is not restricted
-            // here; this assertion pins thread creation and control themselves.
             h.writeScript("entry.js", """
                     const Thread = Java.type('java.lang.Thread');
                     const guest = new Thread();
@@ -506,8 +498,7 @@ class Ticket07RuntimeThreadsTest {
                     "guest JS must be able to create/start/join a Java thread and read back its state"
                         + " (actual: " + h.recorder.value() + ")");
 
-            // A non-owner host thread reaches managed lifecycle through the explicit entry; guest code never
-            // touches the Context on a bypass path
+            // A non-owner thread requests reload through the lifecycle scheduler.
             h.writeScript("entry.js", "TestRecorder.record('reloaded-from-guest-scheduler');\n");
             final ScriptLifecycleGate.Decision[] decision = new ScriptLifecycleGate.Decision[1];
             Thread schedulingGuest = new Thread(() -> {
@@ -631,18 +622,8 @@ class Ticket07RuntimeThreadsTest {
         }
     }
 
-    // ---- close preempts an in-flight candidate: cancellation converges, scripts that have not started
-    // stay unstarted, and the candidate never commits ----
-
-    /**
-     * The candidate script spins until close is requested and then exits on its own. Preemption shows up
-     * at whichever cancellation point fires: an interrupt (phase=EXECUTION, candidate evaluation is
-     * interrupted), the check between scripts (phase=EXECUTION, later scripts are not started), or the
-     * check before commit (phase=COMMIT, the candidate finished but is discarded). A thread race cannot
-     * tell the three apart, but the observable outcome is the same: domain=close-preempted, the
-     * generation is unchanged, the candidate script that has not started (second.js) never runs, and the
-     * candidate never commits.
-     */
+    /// Close can preempt execution or commit. Either way the candidate must report
+    /// `close-preempted`, leave the generation unchanged and skip pending scripts.
     @Test
     void closePreemptsRemainingCandidateScriptsAndNeverCommits() throws Exception {
         try (Harness h = new Harness(ScriptType.SERVER, quietConfig())) {
@@ -650,8 +631,7 @@ class Ticket07RuntimeThreadsTest {
             h.loadAndRun();
             long base = h.manager.generationId();
 
-            // gate spins until close is requested, then exits. second sorts after it by name and must not start
-            // once a cancellation point takes effect
+            // The gate sorts before second.js and holds execution until close is requested.
             h.writeScript("gate.js", "while (!TestRecorder.closeRequested() && TestRecorder.keepSpinning()) {}\nTestRecorder.record('gate-passed');\n");
             h.writeScript("second.js", "TestRecorder.record('second-ran');\n");
             ExecutorService pool = Executors.newSingleThreadExecutor();
@@ -869,13 +849,8 @@ class Ticket07RuntimeThreadsTest {
         }
     }
 
-    // ---- The SERVER, CLIENT, STARTUP and TEST owner entries all reuse the existing root lifecycle entry ----
-
     @Test
     void fourOwnerEntriesReuseRootLifecycleGate() throws Exception {
-        // NekoRuntimeRoot is the only runtime owner: load/reload/test for all four owners goes through the root
-        // lifecycle entry into the same scheduling gate. After root close, lifecycle calls on all four
-        // managers are rejected; there is no second manager or bypass path.
         Engine engine = Engine.newBuilder().build();
         NekoJSPaths paths = NekoJSPaths.get();
         SandboxConfig config = quietConfig();
@@ -898,8 +873,7 @@ class Ticket07RuntimeThreadsTest {
             ScriptManager serverManager = root.scriptManagerOf(ScriptType.SERVER);
             ScriptManager testManager = root.scriptManagerOf(ScriptType.TEST);
 
-            // All four owner entries run through the root lifecycle entry; an empty script directory still counts as
-            // success
+            // An empty script directory is a valid reload.
             assertTrue(root.reload(ScriptType.SERVER).success(), "SERVER reload through root entry");
             assertTrue(root.reload(ScriptType.CLIENT).success(), "CLIENT reload through root entry");
             NekoRuntimeRoot.ReloadResult startup = root.reload(ScriptType.STARTUP);
@@ -907,8 +881,7 @@ class Ticket07RuntimeThreadsTest {
                     "STARTUP reload through root entry keeps its explicit non-transactional boundary");
             assertNotNull(root.runTests(), "TEST run through root entry");
 
-            // After root close, every lifecycle call on the same scheduling gate is rejected; no second recovery
-            // path appears
+            // Previously obtained managers must reject reloads once their root closes.
             root.closeSilently();
             NekoReloadException rejected = assertThrows(NekoReloadException.class, serverManager::reloadScripts);
             assertTrue(rejected.report().domain().contains("REJECTED_CLOSED"),

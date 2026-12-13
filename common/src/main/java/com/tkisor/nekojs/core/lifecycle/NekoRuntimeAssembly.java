@@ -33,44 +33,13 @@ import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import java.util.List;
 import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
 
-/**
- * Runtime assembly sequence shared by both loaders (NeoForge {@code NekoJSMod} and Fabric
- * {@code NekoJSFabricMod}). This is a pure construction function, <b>not</b> a new runtime owner:
- * it caches no static state, provides no get()/current(), and the caller (the loader entry) keeps
- * the result privately.
- *
- * <p>Assembly order:
- * <ol>
- *   <li>Read engine settings, collect plugin products, and validate the pipeline against the frozen catalogs</li>
- *   <li>{@link NekoRuntimeAccess#get()}.fireInit() (the init hook that runs before
- *       initStartup)</li>
- *   <li>loader-specific event wiring ({@link PluginWiring}: registrar bind / bridge set, in the
- *       order each platform keeps)</li>
- *   <li>Build the engine context and diagnostic route from the loaded settings</li>
- *   <li>explicit language pipeline: one NekoModulePipeline and one NekoModulePipelineCache
- *       instance, shared by the sandbox factory and the root (no static binding, no legacy
- *       instance)</li>
- *   <li>{@link NekoRuntimeRoot} construction (the single lifecycle owner)</li>
- *   <li>createScriptManager + discoverScripts for each {@link ScriptType#autoLoadTypes()}</li>
- *   <li>STARTUP loadScripts</li>
- *   <li>{@link NekoRuntimeAccess#get()}.fireInitStartup()</li>
- * </ol>
- * The per-platform finishing steps (such as {@code GoalEvents.postRegister()}) stay in the loader
- * entry.
- *
- * <p>Process-level exceptions (NekoSharedEngine / NekoRuntimeAccess / NekoPluginRuntime publish)
- * are touched exactly once at fixed points in this sequence, so sharing the assembly does not
- * create a second set of state.
- */
+/// Assembles a runtime for either NeoForge or Fabric. [NekoRuntimeAccess#get()] dispatches
+/// `fireInit` before loader-specific [PluginWiring] and `fireInitStartup` after startup scripts load.
 public final class NekoRuntimeAssembly {
 
     private NekoRuntimeAssembly() {}
 
-    /** Assembly result: {@code root} is the only lifecycle entry point and is held privately by the loader entry. */
-    /**
-     * Only root: the caller (the loader entry) consumes nothing else, which keeps the assembly from
-     * growing a second access path.
-     */
+    /// The loader takes ownership of the [NekoRuntimeRoot] lifecycle when assembly returns.
     public record Assembled(NekoRuntimeRoot root) {}
 
     /**
@@ -119,15 +88,12 @@ public final class NekoRuntimeAssembly {
         if (probeBackends.hasEngineReferences()) {
             probeBackends.validateConfiguredOutputs(settings.path(), NekoJSPaths.get(), ProbeCoordinator.config());
         }
-        // This line must appear exactly once per process (repeated bootstrapOwned calls are
-        // rejected by publish). The smoke test greps for it before and after a reload to confirm
-        // the count stays the same; the Fabric side has its own entrypoint/bootstrap-done marker.
+        // A second occurrence of this marker after reload signals a repeated bootstrap.
         NekoJSLoggers.get("NekoJS").info("NekoJS plugin runtime bootstrapped once (assembly)");
         NekoRuntimeAccess.get().fireInit();
         pluginWiring.wire(pluginRuntime);
 
-        // Reuse the global singleton: NekoSecurityWarningHandler and others read
-        // ClassFilter.INSTANCE, so a second instance would split the state.
+        // Security warning handlers read the same filter instance.
         ClassFilter classFilter = ClassFilter.INSTANCE;
         SourceMapRegistry sourceMaps = new SourceMapRegistry(NekoJSPaths.get().root());
         NekoEsmVirtualModuleRegistry virtualModules = new NekoEsmVirtualModuleRegistry(NekoJSPaths.get().root());
@@ -139,9 +105,7 @@ public final class NekoRuntimeAssembly {
                 classFilter,
                 errorTracker
         );
-        // Language pipeline: a single pipeline and a single prepared cache instance, shared with the
-        // execution environment and the root. The root owns the module cache and session lifetime
-        // and clears everything on close; there is no static state.
+        // The sandbox shares the root's preparation cache. Closing the root releases it.
         NekoModulePipelineCache modulePreparationCache = new NekoModulePipelineCache(
                 new NekoModulePipeline(compilers, sandboxConfig, pipelines),
                 sourceMaps, virtualModules, trustContext);

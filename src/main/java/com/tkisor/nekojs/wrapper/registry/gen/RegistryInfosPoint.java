@@ -19,18 +19,11 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 
-/**
- * Built-in extension point {@code nekojs:registry_infos}.
- *
- * <p>The default scan root is vanilla {@link Registries}: it reflects the public static
- * {@link ResourceKey} fields, so a version that ships a different field set needs no change.
- * Contributors can add scan roots and manual metadata. Opening a static registry for STARTUP writes
- * is a separate, explicit contribution.
- *
- * <p>This point and {@link RegistryTypesPoint} are the first engine-level consumers of the
- * extension point system, and they test the goal that a new built-in extension point costs one file
- * plus one manifest line: {@code NekoRegistryPointsPlugin} (a version tree provider) registers them.
- */
+/// `nekojs:registry_infos` discovers registry metadata from public static {@link ResourceKey}
+/// fields on {@link Registries}. Contributors can supply additional scan roots or metadata.
+/// Opening a static registry for `STARTUP` writes requires an explicit contribution.
+///
+/// @see RegistryTypesPoint
 public final class RegistryInfosPoint {
 
     /** Extension point id. */

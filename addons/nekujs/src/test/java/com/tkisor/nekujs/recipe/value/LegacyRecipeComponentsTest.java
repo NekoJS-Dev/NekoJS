@@ -51,7 +51,7 @@ class LegacyRecipeComponentsTest {
     private static RegistryAccessContainer registries;
 
     @BeforeAll static void bootstrap() {
-        // Genuine empty loading services for isolated native codec tests; this does not launch the mod loader.
+        // An empty mod list lets the native codecs run without launching the loader.
         LoadingModList.of(List.of(), List.of(),
                 List.of(), List.of(), Map.of());
         SharedConstants.tryDetectVersion();
@@ -346,7 +346,7 @@ class LegacyRecipeComponentsTest {
     private record Chemical(String id, long amount) {}
 
     private static LegacyRecipeComponents componentsWithNumericCodecs() {
-        // Exercise Mojang's actual integer codecs; these local records do not stand in for addon runtime types.
+        // Exercise bounded integer counts and positive long amounts separately.
         RecipeSchemaStorage storage = new RecipeSchemaStorage(registries);
         Codec<CountedOutput> output = RecordCodecBuilder.create(instance -> instance.group(
                 Codec.STRING.fieldOf("id").forGetter(CountedOutput::id),
@@ -388,7 +388,7 @@ class LegacyRecipeComponentsTest {
         return new LegacyRecipeComponents(storage, registries);
     }
 
-    /** Local codec fixtures explicitly implement wrapping; they do not replace the real registered-addon regression. */
+    /// Wraps a script value by decoding its JSON with the component codec.
     private static <T> RecipeComponent<T> wrappedComponent(RecipeComponentType<?> type, Codec<T> codec, TypeInfo info) {
         return new SimpleRecipeComponent<>(type, codec, info) {
             @Override public T wrap(RecipeScriptContext context, Object input) {

@@ -22,26 +22,16 @@ import org.junit.jupiter.api.Assertions;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Golden for the typed Builder contract surface. Real builder classes go through
-/// [RegistryBuilderContract] reflection into [RegistryBuilderSurfaces#derive], the
-/// same derive function production `registerTypeDocs` uses, and then into a TS declaration
-/// through [RegistryBuilderTsRenderer], the same renderer the probe backend uses for
-/// `@registry-builders/index.d.ts`. Runtime members ([BuilderSurface]), the definition
-/// fingerprint, the TS and Python declarations and this golden all derive from that one contract
-/// reflection input, so no second member table is written by hand.
+/// Checks the shared registry builder contract against a version-specific
+/// TypeScript golden. NeoForge fluid builders and Python parity are tested
+/// separately in memory.
 ///
-/// The golden freezes only the loader-independent surface, the 12 built-in builder types. The
-/// fluid system is NeoForge-only (`FluidBuilder` sits entirely behind a loader guard), so
-/// its entries stay out of the golden and the NeoForge side asserts them in memory inside the
-/// guard. 26.x and 1.21.1 differ in real ways: on 1.21.1 `ItemBuilder` has no `trimMaterial`,
-/// `FoodBuilder` has no `buildConsumable()`, and painting has no author/title. Each version
-/// therefore freezes its own golden file, selected by the guards.
-/// Ordinary tests only read the golden. To update it after changing the builder classes, rerun this
-/// test to inspect the actual output, update the golden file, and review the diff before committing
-/// (the root-tree golden has no regenerate flag).
+/// This test never rewrites the golden. For intentional changes, review the
+/// generated file in `build/nekojs-gates`, update the matching golden manually
+/// and rerun the test.
 class RegistryBuilderSurfaceGoldenTest {
 
-    /** A loader-independent registry key, part of the frozen golden surface. Fluids are asserted in the NeoForge guard. */
+    /// Excluded from the shared golden and checked only on NeoForge.
     private static final String FLUID_KEY = "minecraft:fluid";
     private static final String GOLDEN;
     static {
@@ -102,10 +92,7 @@ class RegistryBuilderSurfaceGoldenTest {
         String second = RegistryBuilderTsRenderer.render(loaderIndependentEntries());
         assertEquals(first, second, "同一契约输入的重复渲染必须逐字节稳定");
 
-        // The byte-level comparison is the main gate; comparing normalized text alone would let
-        // whitespace and comment drift through. Line endings are normalized to LF so a checkout
-        // with autocrlf still passes. On failure the diagnostic falls back to a content-level
-        // diff, which makes the difference easier to locate.
+        // Normalize checkout line endings but compare all other whitespace and comments exactly.
         String golden = readGolden().replace("\r\n", "\n");
         if (!golden.equals(first)) {
             Path report = Path.of("build", "nekojs-gates",
@@ -143,8 +130,6 @@ class RegistryBuilderSurfaceGoldenTest {
                 "两侧 builder 列表同源同序");
         assertEquals(memberNames(ts), memberNames(py),
                 "两侧成员名序列逐条相同（同一契约条目驱动，AC4）");
-        // Python is not part of the golden; its determinism and parity are asserted in memory. Its
-        // byte-level stability is still pinned here.
         assertEquals(py, RegistryBuilderPyRenderer.render(entries), "Python 渲染逐字节稳定");
     }
 

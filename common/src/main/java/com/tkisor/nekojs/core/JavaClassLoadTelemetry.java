@@ -3,14 +3,8 @@ package com.tkisor.nekojs.core;
 import com.tkisor.nekojs.core.JavaClassLoadTelemetrySink;
 import com.tkisor.nekojs.api.ScriptType;
 
-/**
- * Java class-load telemetry scope.
- *
- * <p>Disable and degrade semantics: telemetry is opt-in. Nothing is recorded until a sink is
- * installed via {@link #setSink}, and installing {@code null} (or never installing one)
- * disables collection entirely. Recording is a thread-local scope plus one sink call, so a
- * degrading or no-op sink has no observable effect on script execution.
- */
+/// Class-load telemetry is off by default. Install a sink with [#setSink]
+/// or pass `null` to disable collection.
 public final class JavaClassLoadTelemetry {
     private static volatile JavaClassLoadTelemetrySink sink = JavaClassLoadTelemetrySink.EMPTY;
     private static final ThreadLocal<ContextInfo> CURRENT = new ThreadLocal<>();

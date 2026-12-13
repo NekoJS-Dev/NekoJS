@@ -1,9 +1,6 @@
 import { UI } from 'nekojs/jsx-runtime';
 
-// Ticket 45 fake-host fixture: renders one representative UI and exports the runtime's
-// public layout snapshots for all six viewport profiles, plus the host-side facts
-// (focus id, retained phase error) the Java inspector decoration needs. The Java test
-// reads these guest objects through the shared InspectorSnapshots collection path.
+// Export layout snapshots for all six viewport profiles, the focused node and a layout error.
 
 function check(condition, message) {
   if (!condition) throw new Error('UI inspector fake-host proof failed: ' + message);

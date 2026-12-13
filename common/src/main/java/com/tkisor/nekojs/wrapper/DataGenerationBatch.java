@@ -30,37 +30,14 @@ import java.security.MessageDigest;
 import java.util.Locale;
 import java.util.function.Predicate;
 
-/**
- * One non-assets data generation batch: collect candidates, validate them, publish atomically.
- * Shared by the plugin {@code generateData} hook and the script
- * {@code ServerEvents.generateData} event.
- *
- * <p>Lifecycle (driven by {@code PluginGenerationHooks.runGenerateData}):
- * <ol>
- *   <li>{@link #open}: create a fresh candidate directory outside the pack-visible root
- *       ({@code <sibling>/.nekojs-datagen/<stage>/candidate}). All generator writes land there,
- *       so the active pack root is never touched during collection.</li>
- *   <li>{@link #validate}: re-check every candidate file for candidate-root inclusion, require
- *       JSON files to parse (structure), and require every file to be readable back.</li>
- *   <li>{@link #publish}: publish the surviving files into the active root with per-file atomic
- *       moves plus a backup/rollback journal, so a mid-publish failure restores the previous
- *       active content (failure retention). Files that exist in the active root but are not
- *       listed in the previous manifest are treated as user-owned and are never overwritten:
- *       the write is skipped and reported instead.</li>
- * </ol>
- *
- * <p>Overwrite policy within one batch: the last contributor wins (a script may intentionally
- * override what a plugin produced). Every cross-contributor overwrite is recorded in
- * {@link PublishResult#overwriteTrace()} with both owners. Toward the active root the batch
- * only replaces files it published before and whose content still matches the recorded
- * sha256. Anything else (never-generated files, or generated files edited by hand) is
- * user-owned: the write is skipped and reported, never overwritten. Files produced by earlier
- * batches but absent from the current batch are never deleted: script-generated data is not
- * unconditionally regenerable, so the manifest only accumulates.
- *
- * <p>On validation or publish failure the candidate directory is kept for diagnostics; the
- * next {@link #open} for the same stage wipes it. {@link #discard()} deletes it explicitly.
- */
+/// One data generation batch shared by plugins and server scripts. {@link #open} isolates
+/// candidate files from the active pack. The last write to a path wins within the batch;
+/// {@link PublishResult#overwriteTrace()} records overwrites.
+///
+/// {@link #publish} runs {@link #validate} before replacing files. It skips and reports
+/// user files, including edited generator output, and retains older files absent from this
+/// batch. Failed candidates can be inspected until {@link #discard()} or the next open
+/// for this stage.
 public class DataGenerationBatch {
 
     /** Sibling state directory (never inside the pack root, so the pack never serves it). */
@@ -93,11 +70,7 @@ public class DataGenerationBatch {
         this.generator.setWriteObserver(this::recordWrite);
     }
 
-    /**
-     * Open a fresh batch for {@code stage}: wipes stale candidate/backup scratch of the same
-     * stage, recreates the candidate area, and returns a batch whose generator writes only
-     * into the candidate area.
-     */
+    /// Clears this stage's candidate and backup directories and opens a fresh batch.
     public static DataGenerationBatch open(Path activeRoot, String stage) throws IOException {
         DataGenerationBatch batch = new DataGenerationBatch(activeRoot, stage == null ? "" : stage);
         deleteTree(batch.candidateDir);
@@ -177,13 +150,7 @@ public class DataGenerationBatch {
         return files.stream().map(f -> candidateDir.relativize(f).toString().replace('\\', '/')).toList();
     }
 
-    /**
-     * Structural JSON validation with one tightening over plain {@link JsonParser}:
-     * duplicate object member names (which silently last-win in Gson) are rejected —
-     * two contributors writing the same key inside one file would otherwise publish as
-     * one of their intents without a trace. Lenient mode keeps parse acceptance identical
-     * to the previous {@code JsonParser.parseString} behavior.
-     */
+    /// Uses lenient JSON syntax but rejects duplicate keys that {@link JsonParser} would overwrite.
     private static List<String> strictJsonViolations(String relative, String content) {
         try {
             JsonReader reader = new JsonReader(new StringReader(content));
@@ -222,14 +189,9 @@ public class DataGenerationBatch {
         }
     }
 
-    /**
-     * Validate then publish the candidate files into the active root. Publishing is a single
-     * journaled pass: existing generator-owned files are backed up before the atomic move, and
-     * any mid-publish failure rolls every already-published file back so the previous active
-     * content survives. On success the candidate area is removed, the generator is re-pointed
-     * at the active root for read-back, further writes are rejected, and the manifest is
-     * updated.
-     */
+    /// Validates and moves candidate files into the active root. If a move fails, attempts to
+    /// restore the backups and attaches any rollback errors to the original failure. On success
+    /// the generator becomes read-only and reads from the active root.
     public PublishResult publish() throws IOException {
         if (published) {
             throw new IllegalStateException("generateData batch for stage '" + stage + "' is already published");
@@ -249,8 +211,6 @@ public class DataGenerationBatch {
                 Path source = candidateDir.resolve(relative);
                 Path target = activeRoot.resolve(relative);
                 if (Files.exists(target) && !isUnchangedGeneratorOutput(target, relative, previousManifest)) {
-                    // Either never produced by NekoJS, or produced but modified afterwards:
-                    // user-owned content — never overwritten, the write is skipped and reported.
                     skippedUserFiles.add(relative);
                     continue;
                 }
@@ -285,12 +245,7 @@ public class DataGenerationBatch {
                 List.copyOf(overwriteTrace), Map.copyOf(writeOwners));
     }
 
-    /**
-     * A target may be replaced only when it was produced by a previous NekoJS batch AND its
-     * content still hashes to what that batch published. A missing manifest entry (never
-     * generated here) or a hash mismatch (edited by hand afterwards) marks the file as
-     * user-owned.
-     */
+    /// Only a SHA-256 match with a previous manifest entry permits replacement.
     private static boolean isUnchangedGeneratorOutput(Path target, String relative,
             Map<String, String> previousManifest) {
         String publishedHash = previousManifest.get(relative);
@@ -381,8 +336,7 @@ public class DataGenerationBatch {
                 }
             }
         } catch (IOException | RuntimeException e) {
-            // Unreadable manifest: fall back to "nothing is generator-owned", i.e. publish
-            // only creates and never overwrites. Deletion is never an option for user data.
+            // Without a recorded hash, an existing file is treated as user-owned.
             NekoJS.LOGGER.warn(
                     "generateData manifest for stage '{}' is unreadable ({}); treating every active file as user-owned — nothing will be overwritten",
                     stage, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
@@ -390,12 +344,8 @@ public class DataGenerationBatch {
         return files;
     }
 
-    /**
-     * Accumulate only: previously generated files absent from this batch keep their OLD hash
-     * (if the user edited such a file, the stale hash keeps marking it user-owned forever);
-     * regenerated files record the hash of the content just published. Entries are never
-     * removed — script-generated data is not unconditionally regenerable (data protection).
-     */
+    /// Refresh hashes only for files published in this batch. Retain earlier hashes so later
+    /// batches can still detect edits to files skipped this time.
     private Map<String, String> accumulateManifest(Map<String, String> previous,
             List<String> published) throws IOException {
         Map<String, String> all = new LinkedHashMap<>(previous);

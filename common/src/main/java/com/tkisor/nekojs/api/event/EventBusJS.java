@@ -36,17 +36,14 @@ import com.tkisor.nekojs.eventbus.EventBusBase;
 import graal.graalvm.polyglot.PolyglotException;
 import org.jetbrains.annotations.ApiStatus;
 
-/**
- * JavaScript event bus handle that wraps {@link EventBus} and implements {@link ProxyExecutable}.
- * Scripts register listeners by directly invoking the bus object (e.g. {@code ServerEvents.tickPre(...)}).
- *
- * <p>Listeners are stored as Graal {@link Value} instances and executed on the posting thread (typically
- * the main game thread). Each listener token is tracked by the registering script's {@link ScriptType} and
- * scriptId for cleanup during script reload. On cancellable buses, returning {@code true} cancels the event.
- * Dispatch buses route events by key.
- *
- * @author ZZZank
- */
+/// Scripts register listeners by calling the bus, for example `ServerEvents.tickPre(listener)`.
+/// Dispatch buses route by key. On cancellable buses a listener can return `true` to cancel.
+///
+/// Callbacks run on the posting thread. Post on the owning thread (server tick or client
+/// render); hand off network events first. Normal dispatch skips dead generations and
+/// uncommitted candidates. Managed callbacks must not reenter load or reload.
+///
+/// @author ZZZank
 public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
     private static Predicate<Class<?>> externalCancellabilityPredicate = c -> false;
 
@@ -103,19 +100,9 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
     private final EventBus<EVENT> bus;
     private final ThreadLocal<Boolean> collectionDispatch = new ThreadLocal<>();
     private final ThreadLocal<boolean[]> checkedDispatch = new ThreadLocal<>();
-    /**
-     * Script listener tokens bucketed by ScriptType. Uses a ConcurrentHashMap and CopyOnWriteArrayList
-     * to safely support concurrent registrations from script loading threads alongside iterations from
-     * probe callers.
-     */
+    /// Cleanup uses the registering script's type and ID.
     private final Map<ScriptType, List<ScriptEventListenerToken<EVENT>>> tokensByType;
-    /**
-     * Script type this bus was registered for. Used ONLY as an immutability guard
-     * (see {@link #scriptType(ScriptType)}) — it is intentionally NOT used for
-     * listener filtering or isolation. Listener tokens are bucketed by the
-     * registering script's ScriptType in {@link #tokensByType}, not by this field.
-     * (DEAD-5: do not repurpose this for filtering without auditing the bucketing.)
-     */
+    /// The bound type guards against rebinding; it does not filter listeners.
     private ScriptType scriptType;
     private String groupName;
     private String eventName;
@@ -311,13 +298,10 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         }
     }
 
-    /** Unregisters the JS listener registered by the specified {@code scriptId} under the given {@link ScriptType}. Does nothing if {@code scriptId} is {@code null} or blank. */
+    /// Removes all listeners for the given script ID and type. Ignores null or blank IDs.
     public void clearTokens(ScriptType type, String scriptId) {
         if (scriptId == null || scriptId.isBlank()) return;
-        // Empty bucket removal must be atomic with registration (computeIfAbsent + add) for the same key: ConcurrentHashMap.compute
-        // holds the bin lock, preventing concurrent insertions during computeIfAbsent. If we used the previous approach of 'removeIf(isEmpty) then'
-        // remove(type)', a concurrent registration could add a new token to a list being removed. The underlying bus.listen would still take effect,
-        // but our mirror would lose the entry, making subsequent clearTokens(type) calls unable to unregister it, leading to permanent listener leaks.
+        // Remove empty buckets atomically with respect to token insertion for the same type.
         List<ScriptEventListenerToken<EVENT>> removed = new ArrayList<>();
         tokensByType.compute(type, (ignored, tokens) -> {
             if (tokens == null) return null;
@@ -330,23 +314,17 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
                     kept.add(token);
                 }
             }
-            if (removed.isEmpty()) return tokens; // No match: leave original list unchanged.
-            // Returning null atomically removes the empty bucket; otherwise, replace with a new CopyOnWriteArrayList (preserving concurrent read semantics).
+            if (removed.isEmpty()) return tokens;
             return kept == null ? null : new CopyOnWriteArrayList<>(kept);
         });
-        // bus.unregister must be performed outside of compute: must not trigger side effects
-        // that could re-enter this map (or bus) while holding the map bin lock.
+        // Unregister outside the map lock because callbacks can reenter the bus.
         for (ScriptEventListenerToken<EVENT> token : removed) {
             bus.unregister(token.token());
         }
     }
 
-    /**
-     * Unregisters listeners by scriptId prefix: clears all JS listeners registered by scripts whose id starts
-     * with {@code scriptIdPrefix}. Used for bulk unloading of script packs (especially WORLD packs)—
-     * pack script IDs carry a {@code packs/<id>/} or {@code worldpacks/<id>/} prefix (see ScriptPack#idPathPrefix).
-     * Concurrent constraints are the same as {@link #clearTokens(ScriptType, String)} (compute atomic bucketing).
-     */
+    /// Removes all listeners of this type whose source script ID starts with the given
+    /// pack prefix. Ignores null or blank prefixes.
     public void clearTokensByPrefix(ScriptType type, String scriptIdPrefix) {
         if (scriptIdPrefix == null || scriptIdPrefix.isBlank()) return;
         List<ScriptEventListenerToken<EVENT>> removed = new ArrayList<>();
@@ -422,12 +400,8 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         }
     }
 
-    // The runtime type of the bus is determined by the of() factory based on dispatchKey; canDispatch()
-    // ensures it is a DispatchEventBus. This is just generic narrowing via erasure.
-    /**
-     * Posts an event to the dispatch bus using a key. Throws {@link IllegalStateException} if the bus
-     * does not support directional dispatch. Returns whether the event was cancelled. Listener exceptions
-     */
+    /// Posts by key and returns whether the event was cancelled. Logs caught dispatch
+    /// exceptions and returns `false`. Throws [IllegalStateException] on a non-dispatch bus.
     @SuppressWarnings("unchecked")
     public boolean post(EVENT event, KEY key) {
         if (canDispatch()) {
@@ -455,26 +429,17 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         return Set.of();
     }
 
-    /**
-     * {@link ProxyExecutable} entry point: scripts register listeners by directly invoking the bus object.
-     * Returns {@code true} if registration succeeds. Supported call shapes:
-     * <ul>
-     *   <li>{@code bus(listener)} — Standard listener, NORMAL priority</li>
-     *   <li>{@code bus(priority, listener)} — First argument is the priority name
-     *       (HIGHEST/HIGH/NORMAL/LOW/LOWEST, case-insensitive)</li>
-     *   <li>{@code bus(key, listener)} / {@code bus(priority, key, listener)} —
-     *       Directional registration by key for dispatch buses</li>
-     * </ul>
-     * For cancellable buses, the listener returns {@code true} to cancel the event. Throws
-     * {@link IllegalArgumentException} for invalid arguments (e.g., missing listener). Listeners are
-     *
-     * <p>Candidate generation: when the registration context is a candidate environment still
-     * being built, the registration is <strong>not</strong> applied to the underlying bus right
-     * away, so it stays invisible until commit. The {@code ScriptManager} collects it as a
-     * {@link PendingListener} instead. Once all candidate stages pass, it is applied at the commit
-     * point through {@link PendingListener#activate()}. If candidate generation fails, the pending
-     * registrations are discarded and the listeners that are already active stay unaffected.
-     */
+    /// Returns `true` when a registration is accepted. Candidate registrations receive
+    /// production events only after commit. Registration throws [IllegalArgumentException]
+    /// if the listener is missing or not callable.
+    ///
+    /// - `bus(listener)` uses `NORMAL` priority.
+    /// - `bus(priority, listener)` sets the priority on a non-dispatch bus.
+    /// - Dispatch buses accept `bus(key, listener)` or `bus(priority, key, listener)`.
+    ///   In the two-argument form, even `"HIGH"` is a key.
+    ///
+    /// Priorities are case-insensitive: `HIGHEST`, `HIGH`, `NORMAL`, `LOW`, `LOWEST`.
+    /// Return `true` from the listener to cancel a cancellable event.
     @Override
     public Object execute(Value... args) {
         return executeFiltered(args, null);
@@ -497,35 +462,19 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         PendingListener pending = new PendingListener(this, subscription.priority(), listener, subscription.key(), type, scriptId,
                 filter, stableModule);
         if (ScriptManager.collectPendingListener(listener.getContext(), pending)) {
-            // Candidate generation: suspend registration, activate on commit (see class comment)
             return true;
         }
         pending.activate();
         return true;
     }
 
-    /**
-     * Decide whether {@code args[0]} should be consumed as a priority name.
-     *
-     * <p>On a non-dispatch bus any leading priority-name string keeps its legacy
-     * meaning. On a dispatch bus a leading string is only a priority when there are
-     * still at least two arguments after it (key + listener); otherwise it is the
-     * dispatch key itself — so {@code listen("HIGH", listener)} registers key
-     * {@code "HIGH"} instead of misreading {@code "HIGH"} as a priority.
-     */
+    /// A dispatch priority must be followed by both a key and a listener.
     static int priorityArgOffset(Value[] args, boolean dispatchable) {
         return EventSubscriptionArguments.priorityArgOffset(args, dispatchable);
     }
 
-    /**
-     * A complete description of a script listener registration: collected by {@code ScriptManager} during
-     * the candidate phase, then activated at the commit point via {@link #activate()}. Pending registrations
-     * do not touch the underlying bus or type-bucketing mirror, making candidate listeners completely invisible
-     *
-     * <p>Review A1: The commit point must not fail—tasks that might throw during {@link #activate()} (e.g.,
-     * {@code Value.as(keyType)} conversion for a dispatch key) are moved to the candidate phase completion
-     * via {@link #prepareForActivation()}. If the candidate phase fails, it follows the candidate discard path
-     */
+    /// A listener registration that can be collected before it is attached to the bus.
+    /// Prepare candidate keys before activating the batch.
     public static final class PendingListener {
         private final EventBusJS<?, ?> owner;
         private final byte priority;
@@ -536,9 +485,8 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         private final @Nullable Predicate<Object> filter;
         private final boolean stableModule;
 
-        /** Key parsed by {@link #prepareForActivation()} that can be mounted directly (null if not prepared). */
+        /// Resolved dispatch key, or `null` for an unkeyed listener or before preparation.
         private Object resolvedKey;
-        /** Whether prepared: when true, {@link #activate()} performs no further Value → Java key conversion. */
         private boolean prepared;
         /** The token is retained so a failed commit can remove a partially activated listener. */
         private EventListenerToken<?> activatedToken;
@@ -580,13 +528,8 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
             return resolvedKey == null || Objects.equals(resolvedKey, dispatchKey);
         }
 
-        /**
-         * Runs the listener for candidate collection. The listener callback runs directly on the
-         * owner thread, with the same scriptId switch and callback depth marking as production
-         * dispatch, but exceptions <b>propagate upwards</b>, so the candidate fails or the error is
-         * recorded in the domain plan. This bypasses the production rule of "log the error and keep
-         * going". The underlying bus is not touched; the listener is only called.
-         */
+        /// Invokes the listener directly on the owner thread with its script ID and callback
+        /// scope. Unlike normal dispatch, collection propagates failures to the collector.
         public void executeForCollection(Object event) {
             if (!accepts(event)) return;
             Context context = listener.getContext();
@@ -620,28 +563,15 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
             return listener;
         }
 
-        /**
-         * Candidate phase preparation: Moves work that might throw at the commit point (dispatch key → Java key conversion) forward.
-         *
-         * <p>Must be called before commit and <strong>not within a JS call frame</strong> (in this repository, called by the
-         * {@code ScriptManager} during the candidate EVENT_PLAN phase): exceptions during conversion bubble directly to the
-         * transactional reload's candidate failure path, bypassing the "script-level error does not fail reload" semantics
-         * of {@code ScriptExecutor.executeEntry}. Idempotent; not called on non-candidate registration paths to maintain
-         * in-place conversion within {@link #activate()} (behavior unchanged).
-         */
+        /// Resolves the dispatch key once without registering the listener. Call before
+        /// candidate activation and outside a JS call frame so conversion errors fail the reload.
         public void prepareForActivation() {
             owner.preparePending(this);
         }
 
-        /**
-         * Activation: Builds the dispatch closure, attaches to the underlying bus, and records it in the type-bucketing mirror.
-         * Called only at the commit point (or on non-candidate registration paths); repeated activate calls will cause double registration.
-         *
-         * <p>Pending registrations already prepared via {@link #prepareForActivation()} will <strong>not</strong>
-         * throw here: key conversion is already completed in the candidate phase, and the remaining operations are only
-         * {@code bus.listen(...)} (CopyOnWriteArrayList addition + compilation snapshot invalidation) and the mirror's
-         * {@code ConcurrentHashMap.compute}, both of which have no conditional throwing paths.
-         */
+        /// Call once to register the listener; repeated calls create duplicates. Prepared
+        /// keys need no further conversion. If a later step fails, call [#deactivate()]
+        /// to remove the registration.
         public void activate() {
             owner.activatePending(this);
         }
@@ -652,12 +582,9 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         }
     }
 
-    /**
-     * Replace one generation's listeners without exposing a half-committed route.
-     * Candidate listeners are activated while the old tokens are still installed; if any
-     * activation throws, only the listeners activated by this call are removed. The old token
-     * snapshot is removed only after every candidate activation succeeds.
-     */
+    /// Activates candidates while retaining the old tokens. An activation failure removes
+    /// the candidates already activated by this call. Finish the batch to remove the old
+    /// tokens, or roll it back to remove the new ones.
     public PendingCommit preparePendingListeners(ScriptType type, List<PendingListener> pending) {
         return preparePendingListeners(type, pending, context -> true);
     }
@@ -738,9 +665,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
     private void finishPending(PendingCommit commit) {
         List<ScriptEventListenerToken<EVENT>> old = (List<ScriptEventListenerToken<EVENT>>) (List<?>) commit.old;
 
-        // The activation phase is complete, so this final route switch cannot expose a partial
-        // candidate. EventBusBase.unregister is the only operation left and is non-throwing for
-        // its own token implementation.
+        // Remove only the tokens captured before activation.
         tokensByType.computeIfPresent(commit.type, (ignored, tokens) -> {
             tokens.removeIf(old::contains);
             return tokens.isEmpty() ? null : tokens;
@@ -750,17 +675,13 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         }
     }
 
-    /**
-     * Candidate phase preparation (see {@link PendingListener#prepareForActivation()}): only parses the dispatch key,
-     * does not touch the underlying bus or mirror (candidate listeners remain completely invisible to the production route before commit).
-     */
+    /// Resolves the key without changing the bus or token buckets.
     @SuppressWarnings({"unchecked", "rawtypes"})
     private void preparePending(PendingListener pending) {
         if (pending.prepared) return;
         Object resolved = null;
         if (canDispatch() && pending.key != null) {
             var dispatchBus = (DispatchEventBus<EVENT, KEY>) this.bus;
-            // Invalid/unconvertible keys throw here (candidate phase): ClassCastException / conversion failure.
             resolved = pending.key.as(dispatchBus.dispatchKey().keyType());
         }
         pending.resolvedKey = resolved;
@@ -778,8 +699,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         try {
             if (dispatch) {
                 var dispatchBus = (DispatchEventBus<EVENT, KEY>) this.bus;
-                // Already prepared: use the key parsed during the candidate phase (cannot throw at commit point, Review A1);
-                // if not prepared (non-candidate registration path): keep in-place conversion, behavior identical to before refactoring.
+                // Only unprepared registrations convert the key here.
                 KEY dispatchKey = pending.prepared
                         ? (KEY) pending.resolvedKey
                         : (pending.key == null ? null : pending.key.as(dispatchBus.dispatchKey().keyType()));
@@ -798,7 +718,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
                 token = self.register(priority, listener, pending);
             }
             EventListenerToken<EVENT> activated = token;
-            // The entire registration is placed within compute to avoid orphan tokens between cleanup and mirror addition.
+            // Publish the token atomically with respect to bucket cleanup.
             this.tokensByType.compute(pending.type, (ignored, tokens) -> {
                 List<ScriptEventListenerToken<EVENT>> list =
                         tokens == null ? new CopyOnWriteArrayList<>() : tokens;
@@ -861,22 +781,12 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         Context context = listener.getContext();
         ScriptType type = ScriptContextRegistry.scriptTypeOf(context);
         String scriptId = ScriptContextRegistry.currentScriptIdOf(context);
-        // Owner-thread dispatch is serialized with lifecycle work. Graal itself rejects
-        // direct concurrent access; ScriptContextCancellationTest covers that constraint.
-
         return this.bus.listen(priority, event -> {
             if (skipDeadContext(context)) {
-                // A callback captured this terminated generation; do not enter it again.
                 return;
             }
             try {
                 if (!pending.accepts(event)) return;
-                // Dispatch happens only on the owner thread (SERVER = tick, CLIENT = render; a network
-                // receiver hands the event over first, then dispatches), so dispatch and lifecycle changes
-                // on that thread are serialized naturally. Cross-thread concurrency is covered by Graal's
-                // single-thread rule: a concurrent eval is rejected. Listener callbacks record their
-                // nesting depth, and a lifecycle request on the same thread is rejected outright - no
-                // recursion, no waiting on the current thread.
                 String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
                 ScriptManager.noteCallbackEnter();
                 try {
@@ -888,8 +798,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
             } catch (Throwable e) {
                 if (e instanceof InterruptedException) Thread.currentThread().interrupt();
                 if (e instanceof Error) throw (Error) e;
-                // When a Context is closed by a statement limit, the kill can only be discovered from the callback path
-                // (as the entry point has already finished): report to the ScriptManager so it can automatically rebuild
+                // A callback can terminate its Context after the entry script has returned.
                 ScriptManager.reportContextKilled(context, e);
                 propagateCollectionFailure(e);
                 recordListenerError(context, type, scriptId, "normal", null, event, e);
@@ -905,13 +814,10 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
 
         return bus.listen(priority, event -> {
             if (skipDeadContext(context)) {
-                // Context already closed by Graal (e.g., statement limit): skip dispatch to avoid repetitive error logs on a dead environment.
                 return false;
             }
             try {
                 if (!pending.accepts(event)) return false;
-                // Threading rules are the same as in register(): dispatch on the owner thread, plus
-                // callback depth marking.
                 String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
                 ScriptManager.noteCallbackEnter();
                 try {
@@ -943,13 +849,10 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
                 priority,
                 event -> {
                     if (skipDeadContext(context)) {
-                        // Context already closed by Graal (e.g., statement limit): skip dispatch to avoid repetitive error logs on a dead environment.
                         return;
                     }
                     try {
                         if (!pending.accepts(event)) return;
-                        // Threading rules are the same as in register(): dispatch on the owner thread, plus
-                        // callback depth marking.
                         String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
                         ScriptManager.noteCallbackEnter();
                         try {
@@ -982,13 +885,10 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
                 priority,
                 event -> {
                     if (skipDeadContext(context)) {
-                        // Context already closed by Graal (e.g., statement limit): skip dispatch to avoid repetitive error logs on a dead environment.
                         return false;
                     }
                     try {
                         if (!pending.accepts(event)) return false;
-                        // Threading rules are the same as in register(): dispatch on the owner thread, plus
-                        // callback depth marking.
                         String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
                         ScriptManager.noteCallbackEnter();
                         try {

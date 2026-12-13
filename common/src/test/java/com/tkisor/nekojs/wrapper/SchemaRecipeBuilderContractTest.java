@@ -33,15 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Tests recipe schema, type and namespace handling in common: a representative
- * {@link RecipeTypeDefinition} (minecraft-style smelting plus a namespaced custom type) drives
- * {@link SchemaRecipeBuilder} over a recording {@link RecipeBuilder}. Required fields must be
- * supplied, defaults are applied, schema-field setters convert values through the
- * {@link com.tkisor.nekojs.api.recipe.RecipeSchemaHost} (scalar kinds and array wrapping), and
- * unknown members stay unknown. All assertions observe the JSON the builder produced or the
- * host received; no platform (Minecraft/loader) types are involved.
- */
+/// Checks required fields, conversions and defaults against the JSON produced by
+/// [SchemaRecipeBuilder] or received by the recipe host.
 class SchemaRecipeBuilderContractTest {
 
     private static Context context;
@@ -204,7 +197,6 @@ class SchemaRecipeBuilderContractTest {
     void missingRequiredFieldFailsTheWholeConstruction() {
         Map<String, Value> initial = new LinkedHashMap<>();
         initial.put("ingredient", value("minecraft:iron_ore"));
-        // result missing
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> new SchemaRecipeBuilder(new RecordingBuilder(), smeltingDefinition(),

@@ -13,22 +13,11 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Fabric hook (the first one) for the fluid-hardening event ({@code BlockEvents.fluidPlaced}): the
- * two {@code Level.setBlockAndUpdate} call sites inside
- * {@code LiquidBlock#shouldSpreadLiquid(Level, BlockPos, BlockState)} (INVOKE, javap offsets 114
- * and 154).
- *
- * <p>With one handler per ordinal, and newState computed the same way as vanilla (javap and patch
- * source), the script payload {@code newState} equals the value actually written: an obsidian or
- * cobblestone block placed when lava meets water, and basalt for soul soil plus blue ice.
- *
- * <p>Cancelling: {@code cir.setReturnValue(true)}. A return value of {@code true} from
- * {@code shouldSpreadLiquid} means "not hardened, flows normally", so a cancelled event leaves
- * the fluid unconverted and without fizz and the vanilla flowing continues. This differs from
- * NeoForge, where 26.1.2 has no patch point in this method and its FluidPlaceBlockEvent only
- * hooks three places in LavaFluid, so the event fires in fewer cases here.
- */
+/// Posts `BlockEvents.fluidPlaced` when lava would harden into obsidian or cobblestone
+/// on contact with water, or basalt near blue ice over soul soil.
+///
+/// Versioned cancellation returns `true` from `shouldSpreadLiquid` so flow can continue
+/// without hardening. Stable cancellation passes the original block state to the write instead.
 @Mixin(LiquidBlock.class)
 public abstract class MixinLiquidBlock {
 

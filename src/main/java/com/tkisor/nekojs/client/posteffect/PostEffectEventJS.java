@@ -1,8 +1,5 @@
-// 26.x implementation, so this file must not contain version guards. The 1.21.1 implementation
-// is the same-named file under versions/1.21.1/src; changing this file's behavior means
-// updating that one too.
-// The @Doc/@Param text on the script side already differs between the two trees and the
-// probe-type golden checks it, so do not copy it into the twin file.
+// Keep this 26.x implementation free of version guards. Sync behavior with the
+// 1.21.1 counterpart, but keep @Doc and @Param specific to each version's options.
 package com.tkisor.nekojs.client.posteffect;
 
 import com.tkisor.nekojs.api.annotation.Doc;
@@ -24,28 +21,9 @@ import org.jetbrains.annotations.Nullable;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * Payload of the {@code ClientEvents.postEffects} declaration event: the declaration half of
- * the {@code PostEffects} feature, separate from the runtime binding
- * ({@code PostEffects.set/clear/toggle/current}).
- *
- * <p>The event only <b>collects</b> declarations into an inert candidate plan. It never mounts
- * a production listener, activates a post chain or touches the current client frame. The
- * platform adapter ({@link PostEffectDomainOwner}) commits the collected generation at the
- * reload commit point; a failed or interrupted candidate keeps the previous active
- * generation.
- *
- * <pre>
- * // client_scripts
- * ClientEvents.postEffects(event => {
- *   event.register('nekojs:gray', {
- *     fragmentShader: '... GLSL ...',
- *     uniformsJson: '{"Intensity": 0.5}'
- *   })
- *   event.unregister('nekojs:old_effect')
- * })
- * </pre>
- */
+/// Collects `ClientEvents.postEffects` declarations for the next client generation.
+/// [PostEffectDomainOwner] installs them at commit. A candidate rejected before
+/// publication leaves the active generation unchanged.
 @Doc("Post-effect declaration event: register/unregister runtime post-effect chains for the next client generation.")
 public final class PostEffectEventJS implements ProxyObject {
 
@@ -57,22 +35,17 @@ public final class PostEffectEventJS implements ProxyObject {
         this.plan = plan;
     }
 
-    /**
-     * Declares a post-effect chain from options (same option shape as the previous
-     * {@code PostEffects.register} binding):
-     * <ul>
-     *   <li>{@code chainJson} — full 26.x post-chain JSON
-     *       ({@code assets/<ns>/post_effect/<path>.json} format);</li>
-     *   <li>{@code fragmentShader} — GLSL source; a two-pass blit chain
-     *       ({@code main -> swap -> main}) is generated around it;</li>
-     *   <li>{@code fragmentShaderId} — shader id for the generated chain (default {@code <ns>:post/<path>});</li>
-     *   <li>{@code fragmentShaders} / {@code vertexShaders} — extra GLSL source tables;</li>
-     *   <li>{@code uniformsJson} — JSON object literal merged into pass-1 uniforms;</li>
-     *   <li>{@code blurRadius} / {@code blurRounds} — generate a vanilla box-blur chain instead.</li>
-     * </ul>
-     * An invalid payload records a collection error: the whole batch fails at preflight and
-     * the previous active generation keeps serving (no partial declaration).
-     */
+    /// Declares an effect using the first available source in this order:
+    ///
+    /// 1. `chainJson`: full 26.x chain JSON in `assets/<ns>/post_effect/<path>.json` format.
+    /// 2. `fragmentShader`: GLSL for a two-pass `main -> swap -> main` chain.
+    ///    `fragmentShaderId` defaults to `<ns>:post/<path>`. The first pass uses
+    ///    `uniformsJson` as a JSON object, falling back to `{}` for invalid JSON.
+    /// 3. `blurRadius`: vanilla box blur with a radius of 0 to 64 pixels.
+    ///    `blurRounds` must be an integer from 1 to 8 and defaults to 1.
+    ///
+    /// `fragmentShaders` and `vertexShaders` map shader IDs to additional GLSL sources.
+    /// A collection error blocks the entire batch at preflight.
     @Doc("Declares a post-effect chain from options { chainJson?, fragmentShader?, fragmentShaderId?, fragmentShaders?, vertexShaders?, uniformsJson?, blurRadius?, blurRounds? }.")
     @Param(name = "id", value = "effect id, e.g. 'nekojs:my_invert'")
     @Param(name = "options", value = "{ chainJson?: string, fragmentShader?: string, fragmentShaderId?: string, fragmentShaders?: object, vertexShaders?: object, uniformsJson?: string, blurRadius?: number, blurRounds?: number }")

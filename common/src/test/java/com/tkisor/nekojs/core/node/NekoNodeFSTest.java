@@ -54,7 +54,6 @@ class NekoNodeFSTest {
         Files.createDirectories(root);
         Path file = root.resolve("neko-node-fs-oversized-string-" + System.nanoTime() + ".bin");
         try {
-            // RandomAccessFile.setLength extends the file without eagerly writing 256 MiB of zeros on NTFS.
             try (RandomAccessFile raf = new RandomAccessFile(file.toFile(), "rw")) {
                 raf.setLength(NekoNodeBuffer.MAX_ALLOC_BYTES + 1L);
             }

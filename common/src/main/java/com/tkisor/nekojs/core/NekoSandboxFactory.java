@@ -24,14 +24,8 @@ import java.util.Set;
 import com.tkisor.nekojs.core.ui.BuiltinUiRuntime;
 import com.tkisor.nekojs.script.ScriptTypeEnv;
 
-/**
- * Creates sandbox contexts. Uses the injected {@link NekoCoreContext} (paths, engine, sandbox
- * config, class filter) and {@link ScriptCompilerRegistry} (require extension aliases) to build one
- * GraalVM {@link Context} per {@link ScriptType}.
- */
+/// Builds a sandboxed GraalVM [Context] for a [ScriptType] and its generation's module session.
 public final class NekoSandboxFactory {
-    // Prefix console.warn with [NekoJS_WARN] and console.debug with [NekoJS_DEBUG]
-    // for easy grep-filtering of script output in server logs.
     static final String CONSOLE_PATCH_JS = """
             (function() {
                 const originalWarn = console.warn;

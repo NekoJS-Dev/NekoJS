@@ -28,9 +28,7 @@ class NekoJSCommandsEditorRemovalTest {
                 VanillaRegistryProbe.registryMetadataAvailable(),
                 "native command permissions require bootstrapped registry metadata");
         CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
-        // The root is only captured by the command executor lambda and is not dereferenced while the tree
-        // is built. This test asserts the command tree shape only, so it passes null instead of
-        // pulling in a full assembly fixture.
+        // Building the command tree does not dereference the runtime root, so this test can pass null.
 //? if >=26.4 {
 /*        CommandBuildContext buildContext = CommandBuildContext.simple(FeatureFlagSet.of());
 *///?} else {

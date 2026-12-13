@@ -3,25 +3,19 @@ package com.tkisor.nekojs.api.ui;
 import java.util.List;
 import java.util.Optional;
 
-/**
- * Structured difference report between a reference inspector snapshot and an actual one.
- * Entries are ranked by deviation, largest first, so the first entry names the
- * node/property that drifted the most; structural breaks (a node missing or added)
- * outrank any measurement drift. Provenance fields retain the inputs (both snapshot
- * sources), the environments, both profiles and viewports, the reference image id, and
- * the actual capture metadata.
- *
- * @param matches          true when no entry was produced
- * @param entries          ranked differences, largest deviation first
- * @param referenceSource  source of the reference snapshot
- * @param actualSource     source of the actual snapshot
- * @param referenceProfile profile the reference was measured under
- * @param actualProfile    profile the actual was measured under
- * @param referenceViewport reference viewport (reference sizes for the comparison)
- * @param actualViewport   actual viewport
- * @param referenceImage   reference image identifier, null when none was supplied
- * @param actualScreenshot actual capture metadata, null when none was captured
- */
+/// Compares an inspector capture with a reference. Added and missing nodes
+/// rank first, then measurements in descending order of deviation.
+///
+/// @param matches true when there are no differences
+/// @param entries ranked differences
+/// @param referenceSource baseline snapshot source
+/// @param actualSource captured snapshot source
+/// @param referenceProfile baseline measurement profile
+/// @param actualProfile capture profile
+/// @param referenceViewport reference dimensions used for comparison
+/// @param actualViewport captured viewport
+/// @param referenceImage reference image ID, or `null` if omitted
+/// @param actualScreenshot capture metadata, or `null` if no screenshot was taken
 public record SnapshotDiff(
         boolean matches,
         List<Entry> entries,

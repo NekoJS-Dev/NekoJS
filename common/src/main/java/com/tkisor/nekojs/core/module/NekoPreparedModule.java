@@ -4,25 +4,8 @@ import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.module.cjs.CjsModuleRecord;
 import com.tkisor.nekojs.core.module.esm.NekoEsmModuleAst;
 
-
-/**
- * An immutable prepared module: the output of script preparation and the input to module
- * resolution/cache and to the script execution environment.
- *
- * <p>Callers can observe the language id, module mode, code/IR, source map, original diagnostic
- * location ({@link #sourcePath()}) and stable cache key ({@link #cacheKey()}). The type stays
- * immutable: it is a record, so the class and all its components are final, and the dependency
- * list of {@link CjsModuleRecord} is copied into an immutable {@link java.util.List} in the
- * constructor. Resolution/cache code that wants to "modify" a module can only build a new
- * instance, whose {@link #cacheKey()} is necessarily different because the key covers
- * path/language/mode/code/sourceMap. Changing the old instance is impossible at compile time
- * (final components have no setter); reflection on a final field throws.
- *
- * <p>The base artifact key ({@link #stableCacheKey}) is {@code SHA-256("nekojs-prepared/v2" +
- * sourcePath + languageId + mode + code + sourceMap)}. The path is part of the module identity,
- * so two modules with the same content at different paths do not collide in later key-based
- * caches. The preparation pipeline also includes the captured frontend and ordered checks.
- */
+/// A prepared module snapshot for resolution and execution. The constructor keeps an
+/// explicit cache key or derives one from normalized inputs when the key is null or blank.
 public record NekoPreparedModule(
         /** Language id, such as {@code javascript}, {@code typescript}, {@code python} or {@code legacy:<ext>}. */
         String languageId,
@@ -34,7 +17,6 @@ public record NekoPreparedModule(
         NekoEsmModuleAst esmAst,
         CjsModuleRecord cjsRecord,
         int prependedLineCount,
-        /** Stable cache key (see the class javadoc); the constructor computes it when left empty. */
         String cacheKey,
         String diagnosticSourceMap
 ) {
@@ -63,10 +45,7 @@ public record NekoPreparedModule(
         }
     }
 
-    /**
-     * Stable cache key derived from source path, language id, mode, code and sourceMap. A change to
-     * any one input produces a different key.
-     */
+    /// Includes the normalized source path so identical code at different paths can be cached separately.
     static String stableCacheKey(String sourcePath, String languageId, NekoModuleMode mode,
                                  String code, String sourceMap) {
         String normalizedPath = sourcePath == null ? "" : sourcePath.replace('\\', '/');

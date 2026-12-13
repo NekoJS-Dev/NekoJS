@@ -38,13 +38,9 @@ import java.util.Collection;
 import java.util.Deque;
 import java.util.function.Function;
 
-/// Plugin bootstrap engine: extension point registration -> topological collection -> produces [NekoPluginRuntime].
-///
-/// **Point-first execution order:** sequentially executes each enabled extension point in topological
-/// order: `initializer builds accumulator -> iterates plugin collectors -> finisher produces result ->
-/// seal -> publish -> next point`. Later points can read earlier points' products via
-/// [NekoExtensionContext#result]. Products are published to the bootstrap context, the returned
-/// [NekoExtensionHandle], and the result container handed to [NekoPluginRuntime].
+/// Runs enabled extension points in topological order with a fresh registry and
+/// accumulators for each bootstrap. Later points can read completed products
+/// through [NekoExtensionContext#result(NekoExtensionPoint)].
 public final class NekoPluginBootstrap {
 
     private NekoPluginBootstrap() {
@@ -75,10 +71,7 @@ public final class NekoPluginBootstrap {
         List<NekoJSPlugin> plugins = ownedPlugins.stream()
                 .map(OwnedPlugin::plugin)
                 .toList();
-        // Addon attribution for extension-registry failures: provider
-        // registration, duplicate ids, freeze-window violations and dependency errors
-        // name the plugin that caused them. Owned bootstrap uses the owner identity,
-        // the plain overload falls back to the plugin class name.
+        // Attribute registration failures to the owner of each plugin instance.
         Map<NekoJSPlugin, String> ownerLabels = new IdentityHashMap<>();
         for (OwnedPlugin owned : ownedPlugins) {
             ownerLabels.putIfAbsent(owned.plugin(), owned.identity().ownerId());
@@ -100,19 +93,11 @@ public final class NekoPluginBootstrap {
                 : ScriptTypePredicate.exact(ScriptType.CLIENT).negate();
     }
 
-    /// Registers and collects all extension points in topological order, returning a result container of `pointId -> artifact`.
+    /// Returns products keyed by extension point ID. Missing required dependencies
+    /// and cycles fail before collection. Optional dependencies count only when
+    /// registered. [NekoExtensionContext] distinguishes skipped points from unfinished ones.
     ///
-    /// Full rebuild per bootstrap: extension point list (including built-in points) and accumulators are created new this round,
-    /// neither extension point instances nor accumulators carry cross-round state -- consecutive bootstrap rounds (full reload) do not interfere.
-    ///
-    /// Execution order (ADR-0002): performs Kahn topological sort on all `dependsOn` and present `dependsOnOptional` edges during freeze
-    /// (registration order used for same-level tie-breaking; built-in precedence is guaranteed by the graph root); fail-fast on cycles, printing the full path,
-    /// and fail early on freeze if required dependency IDs are unregistered. Points with false environment predicates are skipped and recorded,
-    /// allowing [NekoExtensionContext] to distinguish between "skipped" and "incomplete".
-    ///
-    /// @param ownerLabels plugin -> addon label (owner id or class name) used to attribute
-    ///                    extension-registry failures to the causing addon; null-safe
-    ///                    (a missing label falls back to the plugin class name)
+    /// @param ownerLabels resolves the plugin owner for diagnostics, falling back to the class name
     static Map<String, Object> collect(List<NekoJSPlugin> plugins,
                                         Function<NekoJSPlugin, String> ownerLabels,
                                         ScriptPropertyRegistry scriptProperties) {
@@ -301,9 +286,6 @@ public final class NekoPluginBootstrap {
 
         List<NekoExtensionPoint<?>> freeze() {
             frozen = true;
-            // ADR-0002 (1): Fail early on unregistered required dependency IDs (typos exposed before collection starts).
-            // Optional dependencies (dependsOnOptional) do not trigger fail-early: a bootstrap missing the target
-            // (e.g., common tests without version tree plugins) creates no edge and does not error.
             for (NekoExtensionPoint<?> point : extensionPoints.values()) {
                 for (String depId : point.dependencies()) {
                     if (!extensionPoints.containsKey(depId)) {
@@ -313,8 +295,7 @@ public final class NekoPluginBootstrap {
                     }
                 }
             }
-            // ADR-0002: Kahn topological sort, same-level by registration order (registration order is only a stable tiebreaker, carries no dependency semantics);
-            // fail-fast on cycles, error prints full path
+            // Kahn's algorithm uses registration order to break ties among points ready together (ADR-0002).
             Map<String, Integer> inDegree = new LinkedHashMap<>();
             Map<String, List<String>> dependents = new LinkedHashMap<>();
             for (String id : extensionPoints.keySet()) {
@@ -326,7 +307,7 @@ public final class NekoPluginBootstrap {
                     dependents.get(depId).add(point.id());
                     inDegree.merge(point.id(), 1, Integer::sum);
                 }
-                // Optional temporal dependency: build edges only if the other side is registered (equivalent to hard dependency if present, includes cycle detection)
+                // Present optional dependencies participate in cycle detection.
                 for (String depId : point.optionalDependencies()) {
                     if (extensionPoints.containsKey(depId)) {
                         dependents.get(depId).add(point.id());

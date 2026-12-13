@@ -18,14 +18,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
-/**
- * Concurrency safety of the lazy initialization in {@link ScriptTypedValue#at(ScriptType)}.
- *
- * <p>Before the fix the check-then-act in at() was unsynchronized, so concurrent first calls could each
- * run the initializer and create duplicate Logger / BindingRegistry instances and other heavy
- * resources. Only the lazy-initialization branch is synchronized (double-checked locking), which runs
- * the initializer exactly once per type.
- */
+/// Concurrent first calls to [ScriptTypedValue#at(ScriptType)] initialize each script type once.
 class ScriptTypedValueConcurrencyTest {
 
     @Test

@@ -12,40 +12,24 @@ import net.minecraft.world.phys.Vec3;
 import java.util.List;
 import java.util.function.Consumer;
 
-/**
- * Global {@code EntitySelectors} binding: the factory and query entry point for
- * {@link EntitySelectorBuilderJS}.
- *
- * <p>A query binding: the factory, builder and query only read, they never fire events and have no
- * lifecycle Point. Queries need a {@code ServerLevel}, so they are limited to the server and test
- * side. Invalid input throws an ordinary error that carries the domain and the call entry point
- * (the source position comes from the script stack through the shared error pipeline); it carries
- * no fix hint.
- *
- * <p><b>Scope base</b>: {@link #builder()} and {@link #create} start from a <b>player set</b>
- * ({@code includesEntities=false}, equivalent to {@code @a}); {@link #allEntities()} /
- * {@link #nearestEntity()} / {@link #randomEntity()} start from an <b>entity set</b>.
- * {@code type(...)} and {@code typeTag(...)} do <b>not</b> change the scope (only a player type
- * adjusts that bit), so finding a non-player entity requires an entity base preset.
- *
- * <p>Script example:
- * <pre>{@code
- * // Five cows within 32 blocks, sorted by distance: entity base + type filter
- * const cows = EntitySelectors.find(level,
- *     EntitySelectors.allEntities().type('minecraft:cow').distance(0, 32).limit(5).create());
- * // The nearest player
- * const players = EntitySelectors.find(level, EntitySelectors.nearestPlayer().create(),
- *     player.x, player.y, player.z);
- * }</pre>
- *
- * <p>The {@code find} anchor (x/y/z) is both the origin for distance measurement and the anchor of
- * the volume selection; when it is not passed it defaults to {@code (0, 0, 0)}. The builder's
- * {@code x()/y()/z()} override the matching component of the anchor (vanilla selector semantics).
- * Always pass the anchor explicitly for ordering selectors (nearest/furthest/random).
- */
+/// Builds and runs read-only entity queries against a `ServerLevel` for server and test scripts.
+///
+/// [#builder()] and [#create] start with players only. Non-player type filters and tag filters
+/// do not widen the selection. To include non-players, start with [#allEntities()],
+/// [#nearestEntity()] or [#randomEntity()].
+///
+/// The anchor defaults to `(0, 0, 0)` and determines distance, volume and proximity ordering.
+/// The builder's `x()`, `y()` and `z()` override individual coordinates.
+///
+/// ```js
+/// // Find up to five cows within 32 blocks of the player, nearest first.
+/// const selector = EntitySelectors.allEntities().type("minecraft:cow")
+///     .distance(0, 32).orderNearest().limit(5).create();
+/// const cows = EntitySelectors.find(level, selector, player.x, player.y, player.z);
+/// ```
 public class EntitySelectorsJS {
 
-    /** Creates a selector from a builder config callback, e.g. {@code create(b => b.type('minecraft:cow'))}. */
+    /// Configures a player-based selector, for example `EntitySelectors.create(b => b.limit(5))`.
     public EntitySelector create(Consumer<EntitySelectorBuilderJS> config) {
         if (config == null) {
             throw new IllegalArgumentException("EntitySelectors.create: config must not be null");
@@ -55,7 +39,7 @@ public class EntitySelectorsJS {
         return builder.create();
     }
 
-    /** Returns an empty builder for chained configuration. */
+    /// Returns a builder that selects players by default.
     public EntitySelectorBuilderJS builder() {
         return new EntitySelectorBuilderJS();
     }
@@ -114,31 +98,14 @@ public class EntitySelectorsJS {
         try {
             return selector.findEntities(source);
         } catch (Exception e) {
-            // findEntities declares CommandSyntaxException, but a selector built by a script
-            // (usesSelector=false) never takes the syntax or permission path; this catch is a
-            // defensive fallback that turns the failure into a runtime exception
+            // Preserve the cause while identifying the failed script entry point.
             throw new IllegalStateException("EntitySelectors.find: entity selector query failed", e);
         }
     }
 
-    /**
-     * Resolves an entity type tag id (such as {@code 'minecraft:skeletons'}) to a {@link TagKey}.
-     *
-     * <p>This method does <b>not</b> check that the current data pack declares the tag. An
-     * undeclared tag resolves to a {@link TagKey} with no members, so any filter that uses it is
-     * always false and the query always returns nothing (a silent no-op).
-     *
-     * <p>That silent no-op is a known gap. Throwing a normal error that names the domain and the
-     * entry point would fix it, but that turns a silently empty result into an error, which is a
-     * public behavior change, so it needs a maintainer decision instead of being done here.
-     *
-     * <p>The only input validation kept is {@code null}: {@code tagId == null} throws a normal
-     * error that names the domain and the entry point, the same prefix used by the
-     * {@code distance} and limit messages, instead of letting {@code Identifier.parse(null)}
-     * throw a bare NPE. This changes no observable behavior, since a null id was already an
-     * error path; only the error type and its readability change. The behavior is covered by
-     * {@code EntitySelectorsQueryBindingTest.typeTagNullErrorCarriesDomainAndEntry}.
-     */
+    /// Creates an entity type tag key without checking whether a data pack defines the tag.
+    ///
+    /// @throws IllegalArgumentException if `tagId` is `null`
     static TagKey<EntityType<?>> resolveEntityTypeTag(String tagId) {
         if (tagId == null) {
             throw new IllegalArgumentException("EntitySelectors.typeTag: tag must not be null");

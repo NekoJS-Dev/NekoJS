@@ -34,29 +34,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Readback test for the script-facing asset members: drives
- * {@code Assets.blockState/blockModel/itemModel/texture} from real GraalJS script code, the same
- * host-method path production scripts go through (the members take {@code Value} parameters, so
- * JS object/array/string arguments must survive the polyglot conversion exactly), then reads the
- * produced files back from disk and pins the deterministic outputs:
- *
- * <ul>
- *   <li>JSON structure per member, including parameter normalization (plain-string model
- *       shorthand, JSON-string input) and default namespace/path completion
- *       ({@code plain_block} -> {@code minecraft:plain_block}, texture {@code block/} default,
- *       texture shorthand {@code my_tex} -> {@code <ns>:block/my_tex});</li>
- *   <li>the placeholder PNG's exact identity: signature, 16x16 8-bit truecolor IHDR, chunk order
- *       and CRCs, and the full decompressed magenta pixel payload (with a SHA-256 content
- *       constant). The zlib-compressed IDAT bytes are output of {@code java.util.zip.Deflater}
- *       (native zlib), stable within one JVM build but not across builds, so the pinned identity
- *       is the zlib-independent structure above plus byte-equality of independently written
- *       placeholders (per-run determinism), not a whole-file hash.</li>
- * </ul>
- *
- * <p>No golden files are used: the readback assertions pin the same determinism without a second
- * artifact to keep in sync.
- */
+/// Reads back JSON and placeholder textures written by GraalJS calls to `Assets`.
+/// Compressed PNG bytes can vary across JVM builds, so compare whole files only
+/// within a run and use decoded pixels for the cross-JVM check.
 class Ticket29AssetsReadbackFixtureTest {
 
     /** SHA-256 of the expected decompressed placeholder pixel payload (16 rows x (1 filter + 16x3 magenta)). */
@@ -228,14 +208,7 @@ class Ticket29AssetsReadbackFixtureTest {
                 "the kind overload writes the same placeholder payload");
     }
 
-    /**
-     * Pins the placeholder PNG identity from raw bytes: signature, chunk order (IHDR, IDAT,
-     * IEND), per-chunk CRC validity, exact IHDR fields (16x16, 8-bit, truecolor RGB, no
-     * compression/filter/interlace surprises), the full decompressed magenta pixel payload
-     * (byte-for-byte plus a SHA-256 constant), and an empty IEND. Whole-file hashing is
-     * intentionally not used: see the class javadoc for why the IDAT stream is not a
-     * cross-JVM contract.
-     */
+    /// Verifies the PNG structure and uncompressed magenta pixel data.
     private static void assertPlaceholderIdentity(Path file) throws IOException {
         assertTrue(Files.isRegularFile(file), "expected placeholder texture at " + file);
         byte[] bytes = Files.readAllBytes(file);

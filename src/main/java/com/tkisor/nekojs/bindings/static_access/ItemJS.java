@@ -7,15 +7,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
-/**
- * Item factory and helpers for scripts, bound as both the {@code Item} and {@code ItemJS} globals.
- *
- * <p>Matches KubeJS semantics: {@code Item.of('minecraft:stone')} returns an {@link ItemStack}.
- * It is a wrapper object instead of static methods injected into the MC {@code Item} class,
- * because SpongePowered Mixin forbids injecting public static methods and the ASM copy approach
- * in IMixinConfigPlugin triggers a {@code SymbolTable} NPE during bootstrap
- * (see memory: mixin-static-inject-bootstrap-npe).
- */
+/// Creates item stacks and resolves registry IDs for the `Item` script binding.
+/// For example, `Item.of("minecraft:stone")` returns an [ItemStack].
 public class ItemJS {
 
     /** Creates an item stack from a string id, KubeJS style; supports the {@code "1xminecraft:stone"} count syntax. */

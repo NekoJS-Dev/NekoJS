@@ -325,11 +325,6 @@ class GlobalBindingMemberValidatorTest {
         assertTrue(reported.isEmpty(), "imports/catch params/JS builtins must not be reported: " + reported);
     }
 
-    /**
-     * Reproduces a real failure (test_entity_goal.js): a const local, negative arguments and a mix
-     * of if statements and template strings, where the local variable entity must not be reported
-     * as an unknown identifier.
-     */
     @Test
     void locallyDeclaredEntityWithNegativeArgsAndTemplateIsNotFlagged() {
         validate(file("entity"),
@@ -350,8 +345,6 @@ class GlobalBindingMemberValidatorTest {
                 "locally declared entity must not be reported: " + reported);
     }
 
-    /** Reproduces a real failure (startup_scripts): multi-line chained callback parameters
-     * (builder, goals) must not be reported as unknown identifiers. */
     @Test
     void multilineChainedCallbackParamsAreNotFlagged() {
         validate(file("builder"),
@@ -378,8 +371,6 @@ class GlobalBindingMemberValidatorTest {
                 "chained callback params must not be reported: " + reported);
     }
 
-    /** Reproduces a real failure (client_scripts): a function declared in the same file and called
-     * later must not be reported as an unknown identifier. */
     @Test
     void namedFunctionDeclarationAndCallAreNotFlagged() {
         validate(file("fn"),

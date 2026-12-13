@@ -19,15 +19,9 @@ import com.tkisor.nekojs.client.gui.ErrorDashboardScreens;
 import com.tkisor.nekojs.fabric.resource.FabricClientPackResources;
 import com.tkisor.nekojs.platform.compat.McClientCompat;
 
-/// Fabric client entry: wires client event bridges, registers client domain collectors, and hooks
-/// `CLIENT` script loading and asset/language generation into client startup and F3+T reloads.
-///
-/// On Fabric, `MixinClientRegistration#nekojs$loadBeforeOptions` loads `CLIENT` scripts before
-/// initial `Options` construction and before `PackRepository.openAllSelected()` invokes
-/// `FabricDirectoryPackSource.openFull`. That guarantees initial `ClientEvents.generateAssets` and
-/// `ClientEvents.lang` listeners are already registered before the first client resource reload,
-/// and subsequent F3+T reloads re-run `CLIENT` scripts and regeneration through the same `openFull`
-/// hook without any additional Mixin.
+/// Wires Fabric client startup and resource reloads. Client scripts must register
+/// asset and language listeners before resources are first enumerated. Subsequent
+/// reloads regenerate both assets and translations.
 public final class NekoJSFabricClient implements ClientModInitializer {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("NekoJS-Fabric");
@@ -67,8 +61,6 @@ public final class NekoJSFabricClient implements ClientModInitializer {
         }
         FabricClientRenderEvents.register();
         FabricClientEventBindings.register(() -> {
-            // The root comes from the loader entry's package-private accessor, because the loader
-            // instantiates the fabric entrypoint reflectively and cannot inject it.
             var root = NekoJSFabricMod.runtimeRootOrNull();
             if (root == null) {
                 throw new IllegalStateException("[NEKO-1017] Fabric CLIENT runtime root is not assembled");

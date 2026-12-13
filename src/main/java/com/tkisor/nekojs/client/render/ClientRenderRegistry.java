@@ -17,37 +17,16 @@ import java.util.concurrent.ConcurrentHashMap;
 import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
 import java.util.Set;
 
-/**
- * Registry of script HUD and world renderers: callbacks registered through
- * {@code ClientEvents.hudRender}/{@code worldRender} are recorded by id (owner scriptId,
- * layer, priority and Graal Value), and the platform render hooks ({@link ClientRenderEvents})
- * dispatch them sorted by (layer, priority) every frame.
- *
- * <p>Generation semantics: renderer registrations made while a candidate generation's scripts
- * run do <b>not</b> go into the production tables. They are collected into that candidate's
- * {@link Candidate} batch, which is inert (render hooks cannot see it). At the commit point
- * {@link Candidate#publish()} swaps the whole tables, and if the candidate fails or is
- * cancelled the renderers of the old active generation keep serving. Initial load, kill and
- * rebuild, and single-file reload take the non-transactional path: the first registration from
- * the new generation's Context swaps the whole table, and later registrations from the same
- * Context only replace entries with the same id (see {@link #beginActiveGeneration}).
- *
- * <p>Error handling and cleanup follow the listener execution path of {@code EventBusJS}:
- * <ul>
- *   <li>a throwing callback is recorded through {@link ScriptErrorReporter} and does not stop
- *       the other renderers in the same frame;</li>
- *   <li>when the Graal Context that owns a callback Value is dead (statement limit hit, for
- *       example), dispatch skips the entry and removes it (self-cleanup, so a leak lasts at
- *       most until the next event);</li>
- *   <li>there are only two swap points: the candidate commit point and the first registration
- *       of a new active Context. There is no separate "clear the whole table before scripts
- *       load" step, since that would clear the old active renderers as well.</li>
- * </ul>
- *
- * <p>This class references no Minecraft client type; the version-side listener builds the
- * render context object and passes it through ({@link HudRenderContextJS}/
- * {@link WorldRenderContextJS}).
- */
+/// Stores `ClientEvents.hudRender` and `worldRender` callbacks by ID.
+/// [ClientRenderEvents] dispatches each layer in ascending priority order with
+/// a [HudRenderContextJS] or [WorldRenderContextJS]. Dispatch evicts callbacks
+/// from dead contexts and reports script exceptions through [ScriptErrorReporter]
+/// without stopping the remaining callbacks.
+///
+/// Each [Candidate] stages registrations until commit. Table replacement and
+/// dispatch run on the client owner thread, so a frame cannot observe a partial
+/// update. Failure or cancellation before commit leaves both active tables intact.
+/// Direct registrations follow [#beginActiveGeneration] instead.
 public final class ClientRenderRegistry {
     /** HUD render layer: BACKGROUND runs before the vanilla HUD (RenderGuiEvent.Pre), NORMAL and FOREGROUND after it. */
     public enum HudLayer {
@@ -59,12 +38,6 @@ public final class ClientRenderRegistry {
         EARLY, NORMAL, LATE
     }
 
-    /**
-     * id to renderer entry. Reads and writes all happen on the client owner thread (script
-     * loading and render dispatch both run on the Render thread); ConcurrentHashMap only
-     * tolerates one traversal snapshot while a whole batch is swapped in, and does not mean there
-     * is cross-thread write contention.
-     */
     private static final Map<String, Entry> HUD_RENDERERS = new ConcurrentHashMap<>();
     private static final Map<String, Entry> WORLD_RENDERERS = new ConcurrentHashMap<>();
     private static final Comparator<Entry> BY_PRIORITY = Comparator.comparingInt(Entry::priority);
@@ -73,17 +46,11 @@ public final class ClientRenderRegistry {
     private static volatile List<List<Entry>> hudByLayer;
     private static volatile List<List<Entry>> worldByLayer;
 
-    /**
-     * Pending batches of candidate generations, keyed by the candidate Context under
-     * construction. The batch exists only during candidate construction: it is removed at the
-     * commit point through {@link Candidate#publish()}, and on candidate failure or
-     * cancellation it is removed right then through {@link CandidateStatePlan#discard()}
-     * instead of lingering until the first registration of the next candidate round prunes it.
-     */
+    /// Batches remain keyed by context until [Candidate#publish()], joint publication,
+    /// or [CandidateStatePlan#discard()].
     private static final Map<Context, Candidate> CANDIDATE_BATCHES = new ConcurrentHashMap<>();
 
-    /** Context of the generation that owns the production tables; the non-transactional path checks
-     * it to decide when to swap the tables. */
+    /// Contexts contributing to the active tables, including all participants in a joint commit.
     private static final Set<Context> activeContexts = ConcurrentHashMap.newKeySet();
 
     /** Domain id of the candidate batch, shared by the collector and the candidate plan and used for
@@ -143,22 +110,12 @@ public final class ClientRenderRegistry {
         invalidateAllCaches();
     }
 
-    /**
-     * Read-only lifecycle query: how many pending candidate registration batches exist right
-     * now. A committed, failed or cancelled candidate leaves none behind, because the batch is
-     * inert bookkeeping tied to a candidate Context; a nonzero count after a candidate ended
-     * means candidate resources were not fully released. This is deliberately only a count: the
-     * map, its Context keys and the registered callbacks stay private.
-     */
+    /// Returns the number of pending context batches, not the number of renderers.
     public static int pendingCandidateRegistrations() {
         return CANDIDATE_BATCHES.size();
     }
 
-    /**
-     * Dispatches the renderers of the given HUD layer in ascending priority order, calling each
-     * with {@code (ctx, graphics)}. A throwing callback is only recorded and does not stop the
-     * others; entries whose Context is dead are skipped and removed.
-     */
+    /// Dispatches HUD callbacks for this layer with `(ctx, graphics)` in ascending priority order.
     public static void dispatchHud(HudLayer layer, Object ctx, Object graphics) {
         dispatch(Kind.HUD, layer.ordinal(), "hudRender", ctx, graphics);
     }
@@ -191,11 +148,6 @@ public final class ClientRenderRegistry {
         worldByLayer = null;
     }
 
-    /**
-     * Routes one script registration: when the source Context belongs to a candidate generation
-     * under construction, the entry goes into the candidate batch. Otherwise the current active
-     * generation is claimed or reused and the entry is written to the production table.
-     */
     private static void register(Kind kind, String id, String scriptId, Context context,
                                  int layer, int priority, Value callback) {
         Entry entry = new Entry(id, scriptId, context, layer, priority, callback);
@@ -206,13 +158,7 @@ public final class ClientRenderRegistry {
         }
     }
 
-    /**
-     * Candidate collection: when {@code context} is a candidate Context under construction, the
-     * entry goes into that candidate's inert batch, so the production tables stay untouched and
-     * render hooks cannot see it. The batch hangs off the candidate's {@code CandidateStatePlan},
-     * is published as a whole at the commit point and is dropped with the candidate on failure
-     * or cancellation. Returns {@code false} when this is not a candidate registration.
-     */
+    /// Returns `false` when the registration belongs in the active tables.
     private static boolean collectIntoCandidate(Kind kind, String id, Entry entry, Context context) {
         if (context == null) {
             return false;
@@ -221,10 +167,8 @@ public final class ClientRenderRegistry {
         if (batch == null) {
             Candidate fresh = new Candidate(context);
             if (!ScriptManager.registerCandidatePlan(context, fresh)) {
-                // Non-candidate Context (initial load, kill and rebuild, single-file reload): production table path
                 return false;
             }
-            // Each participant owns its batch; teardown releases failed candidates.
             fresh.registered = true;
             CANDIDATE_BATCHES.put(context, fresh);
             batch = fresh;
@@ -233,17 +177,8 @@ public final class ClientRenderRegistry {
         return true;
     }
 
-    /**
-     * Domain collector entry point (DOMAIN_PLAN phase): attaches this candidate's batch to the
-     * candidate's preflight and publish steps.
-     *
-     * <p>Registration happens <b>unconditionally</b>, even for an empty batch: "the new
-     * generation registers no renderer at all" is the only path that retires the old renderers,
-     * and only an empty batch that also reaches the commit point turns the production tables
-     * into empty tables (the empty-plan rule of
-     * {@link com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector}). When the same batch
-     * instance was already registered during candidate execution, it is not registered again.
-     */
+    /// Registers a batch once per context. Under [CandidateDomainCollector], even
+    /// an empty batch must participate so a commit can retire all old renderers.
     static void registerCandidateBatch(Context context,
             CandidateDomainCollector.Handle handle) {
         if (context == null) {
@@ -252,8 +187,7 @@ public final class ClientRenderRegistry {
         Candidate existing = CANDIDATE_BATCHES.get(context);
         Candidate batch = existing != null ? existing : new Candidate(context);
         if (!batch.registered) {
-            // Register the plan first, put the map entry second: if the candidate is already
-            // tearing down (registerPlan throws), a fresh batch never enters the map at all.
+            // A failed plan registration must not leave a pending batch behind.
             batch.registered = true;
             handle.registerPlan(batch);
         }
@@ -289,18 +223,8 @@ public final class ClientRenderRegistry {
         });
     }
 
-    /**
-     * Claims the generation that owns the production tables: the first registration from a new
-     * Context swaps the whole table. Initial load and kill and rebuild each get their own new
-     * Context (the scripts rerun from the same set of sources), while a single-file reload
-     * reuses the current active Context, so it does not clear the other renderers of the same
-     * generation. The candidate commit sets the same identity through
-     * {@link Candidate#publish()}.
-     *
-     * <p>Table swaps and render dispatch both run on the client owner thread (an F3+T resource
-     * reload and {@code ClientReloadExecutor} both hand off to the Render thread), so nothing
-     * reads the table between clear and put.
-     */
+    /// The first direct registration from a new context clears both tables.
+    /// A single-file reload reuses an active context and replaces only matching IDs.
     private static void beginActiveGeneration(Context context) {
         if (context == null || activeContexts.contains(context)) {
             return;
@@ -386,8 +310,7 @@ public final class ClientRenderRegistry {
         for (int i = 0, n = entries.size(); i < n; i++) {
             Entry entry = entries.get(i);
             if (ScriptManager.isContextDead(entry.context())) {
-                // Self-cleanup: a closure on a dead Context can never run again, so remove it safely (only if
-                // the entry under this id is still the same one)
+                // The same ID may already refer to a replacement registered during this frame.
                 live(kind).remove(entry.id(), entry);
                 evicted = true;
                 continue;
@@ -428,22 +351,12 @@ public final class ClientRenderRegistry {
     private record Entry(String id, String scriptId, Context context, int layer, int priority, Value callback) {
     }
 
-    /**
-     * Renderer registrations collected for one candidate generation (inert: it only records ids
-     * and never touches the production tables).
-     *
-     * <p>It only hangs off the candidate's {@code CandidateStatePlan}. Preflight has nothing to
-     * reject, because payload validation happens at the collection point in
-     * {@code RenderRegistrationBusJS#execute}, where an invalid id, layer or callback fails right
-     * away, so this batch only serves the commit point. On failure or cancellation it is dropped
-     * with the candidate and the old active renderers are not affected.
-     */
+    /// Renderer registrations staged by a single candidate context.
     private static final class Candidate implements CandidateStatePlan {
 
         private final Context context;
 
-        /** Whether the batch is already attached to the candidate's plan: either the first registration
-         * during execution or the DOMAIN_PLAN collection attaches it, never both. */
+        /// Script execution and domain collection may both encounter the same batch.
         private boolean registered;
         private boolean delegated;
         private boolean published;
@@ -463,18 +376,13 @@ public final class ClientRenderRegistry {
             return CANDIDATE_DOMAIN;
         }
 
-        /** This batch has nothing to reject at the candidate phase (see the class comment); it exists
-         * only for the commit-time swap. */
+        /// The registration callback already validated the renderer ID, layer, and callback.
         @Override
         public void preflight() {
         }
 
-        /**
-         * Commit point (owner thread): swaps the whole production tables for this batch. Ids the
-         * old generation declared but this batch does not are cleared too, so no stale renderer
-         * remains. The plan contract requires publish not to throw, and neither bulk operation
-         * does.
-         */
+        /// Publishes the whole batch unless a joint plan owns publication for all
+        /// participants. Publication must not throw after preflight.
         @Override
         public void publish() {
             if (delegated) return;
@@ -488,13 +396,9 @@ public final class ClientRenderRegistry {
             invalidateAllCaches();
         }
 
-        /**
-         * Candidate failure or cancellation (the discardCandidate path, owner thread): releases
-         * the inert batch right away instead of letting it linger keyed by the dead candidate
-         * Context until the next round prunes it. The production renderer tables are untouched
-         * because publish never ran, so the old active generation keeps serving. Idempotent and
-         * non-throwing per the plan contract.
-         */
+        /// Releases an unpublished batch without changing live renderers. On generation
+        /// close, removes only entries still owned by this context. Must be idempotent
+        /// and must not throw.
         @Override
         public void discard() {
             CANDIDATE_BATCHES.remove(context, this);

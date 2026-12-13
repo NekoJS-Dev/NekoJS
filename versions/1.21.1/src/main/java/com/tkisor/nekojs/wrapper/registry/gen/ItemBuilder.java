@@ -1,6 +1,3 @@
-// 1.21.1 implementation, paired with the same-named 26.x file under src/ in the version tree.
-// Its content equals that file evaluated at this node. Keep this file in sync when the 26.x
-// side changes behavior.
 package com.tkisor.nekojs.wrapper.registry.gen;
 
 import com.tkisor.nekojs.wrapper.registry.FoodBuilderJS;
@@ -21,15 +18,8 @@ import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.crafting.RecipeType;
 
-/**
- * Builds an item. Assigning a property and calling its explicit setter write through the same
- * path:
- * <pre>
- * event.item('mymod:ruby', b =&gt; { b.maxStackSize = 16; b.rarity = 'epic' })
- * </pre>
- * Composite configuration (food) stays a void method. Glowing and fuel use an anonymous subclass
- * only when a method must be overridden.
- */
+/// Builds a 1.21.1 item. Script property writes use the same validation as explicit
+/// setters. Configure food through a callback.
 public class ItemBuilder extends RegistryObjectBuilder<Item> implements TaggableBuilder<ItemBuilder> {
 
     /** Items assigned to a creative tab: item id to tab id, consumed during BuildCreativeModeTabContents. */
@@ -193,8 +183,7 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
             GROUP_ASSIGNMENTS.put(id, ResourceLocation.parse(groupTab));
         }
 
-        // Use an anonymous subclass only when a method must be overridden (glowing or fuel); otherwise
-        // create a plain Item.
+        // Only glint or fuel overrides require a custom item subclass.
         if (!glowing && burnTime <= 0) {
             return new Item(props);
         }

@@ -277,10 +277,7 @@ public final class NekoSourceLexerBase {
         return -1;
     }
 
-    /// Returns whether the `/` at `slash` begins a JS/TS regular expression literal rather than
-    /// division, accounting for preceding operators, delimiters, comments, and expression-leading
-    /// keywords (`return`, `throw`, `case`, `typeof`, `void`, `delete`, `instanceof`, `in`,
-    /// `new`, `yield`, `await`).
+    /// Uses the preceding non-trivia token to distinguish a likely JS/TS regex literal from division.
     public static boolean looksLikeRegexStart(CharSequence source, int slash) {
         return looksLikeRegexStart(source, source.length(), slash);
     }
@@ -442,8 +439,8 @@ public final class NekoSourceLexerBase {
         return lc[0] + ":" + lc[1];
     }
 
-    /// Skips a comment or regex literal at `slash` using the caller's forward lexical `state`
-    /// in $O(1)$ without backward rescanning. Returns `slash` when `/` is division.
+    /// Uses forward lexical `state` to classify `/` without rescanning earlier tokens.
+    /// Scans past a comment or regex literal, or returns `slash` for division.
     public static int skipSlash(CharSequence source, int length, int slash, int state) {
         if (slash + 1 >= length) return slash;
         char next = source.charAt(slash + 1);

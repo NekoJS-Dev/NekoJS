@@ -19,21 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
-/**
- * Fixture addon mimicking a future third-party plugin: it is compiled only
- * against the public engine surface ({@code common} main output), carries both
- * loader metadata files in its jar, and exercises the documented addon channels:
- *
- * <ul>
- *   <li>hook projection: {@code registerBinding} contributes the
- *       {@code ExampleAddon} global binding, and {@code registerEvents}
- *       contributes {@code AddonEvents} across versioned and stable event modules;</li>
- *   <li>provider channel: registers the custom extension point
- *       {@code exampleaddon:greetings}, which depends on {@code nekojs:bindings}
- *       and derives its frozen product from that point's result;</li>
- *   <li>callback face: {@code init()} counts plugin bootstrap executions.</li>
- * </ul>
- */
+/// Fixture addon compiled against the public engine API and packaged with both loaders' metadata.
 @RegisterNekoJSPlugin(priority = 1200)
 public final class ExampleAddonPlugin implements NekoExtensionProvider, GreetingContributor {
 
@@ -97,8 +83,7 @@ public final class ExampleAddonPlugin implements NekoExtensionProvider, Greeting
         ExampleAddonSurface.get().noteRegistration();
         GREETINGS_HANDLE.set(registry.register(
                 NekoExtensionPoint.builder(POINT_ID, GreetingContributor.class)
-                        // timing dependency on the built-in bindings point: greetings must finish
-                        // after nekojs:bindings so its initializer may read the frozen binding map
+                        // The initializer reads the binding map only after it freezes.
                         .dependsOn("nekojs:bindings")
                         .initializer(ExampleAddonPlugin::newAccumulator)
                         .collector((plugin, accumulator) -> {
@@ -110,7 +95,6 @@ public final class ExampleAddonPlugin implements NekoExtensionProvider, Greeting
     }
 
     private static GreetingAccumulator newAccumulator(NekoExtensionContext context) {
-        // data dependency on the frozen nekojs:bindings product (ordering declared via dependsOn)
         Map<ScriptType, Map<String, Binding>> bindings = context.result("nekojs:bindings", mapType());
         int serverBindings = bindings == null ? 0
                 : bindings.getOrDefault(ScriptType.SERVER, Map.of()).size();

@@ -9,19 +9,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Minimal classfile annotation reader: parses the constant pool and the annotation attributes of
- * .class bytes directly.
- *
- * <p>Why not reflection: ModDev's test environment rewrites annotation class definitions in memory
- * with a javaagent (mixin classes lose their annotations in the test JVM while the bytes on disk
- * stay intact). ASM is not an option either, it is unreliable on the test classpath.
- * {@code getResourceAsStream} returns the raw file bytes, which the agent does not touch, and it
- * sees both RuntimeVisible and RuntimeInvisible (CLASS retention) annotations.
- *
- * <p>The parser reads strings, classes, enums, integers, nested annotations, and arrays of those.
- * Other annotation values are skipped.
- */
+/// Reads runtime-visible and class-retained annotations from class files because
+/// the test agent can change the annotations visible through reflection.
+/// Supports strings, class references, enum constants, integers, nested annotations,
+/// and arrays of those values.
 final class ClassFileAnnotations {
 
     /**

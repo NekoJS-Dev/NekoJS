@@ -8,16 +8,9 @@ import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.List;
 
-/**
- * Builds the pack signature payload and canonicalizes the manifest, shared by signing and
- * verification.
- *
- * <p>The payload is a 0x00-separated byte stream: the domain string
- * {@code nekojs-pack-signature-v1}, the syncId, the scope enum name, the canonical manifest JSON
- * <b>without the {@code signature} key</b> (re-serialized by Gson, which absorbs differences in key
- * order and original formatting) and the files in path order (each: relative path + 0x00 + bytes +
- * 0x00).
- */
+/// Signing and verification share a SHA-256 digest over `nekojs-pack-signature-v1`,
+/// the sync ID, scope name, unsigned manifest and each file's path and bytes in path order.
+/// Text is UTF-8; every field, including the last file's bytes, ends with a zero byte.
 final class PackSignaturePayload {
 
     static final String DOMAIN = "nekojs-pack-signature-v1";
@@ -44,10 +37,8 @@ final class PackSignaturePayload {
         return digest.digest();
     }
 
-    /**
-     * Canonical manifest with the signature key removed. Returns the input unchanged when parsing fails;
-     * verification then fails on the signature mismatch.
-     */
+    /// Reserializes the manifest without `signature`. Key order still matters.
+    /// If the input cannot be read as a JSON object, returns it unchanged.
     static String canonicalManifestWithoutSignature(String manifestJson) {
         try {
             JsonObject root = JsonParser.parseString(manifestJson).getAsJsonObject();

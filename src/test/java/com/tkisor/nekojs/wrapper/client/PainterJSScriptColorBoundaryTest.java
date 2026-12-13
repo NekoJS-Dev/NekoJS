@@ -16,20 +16,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Regression for script-side ARGB color literals: they are unsigned JS numbers >= 2^31
- * ({@code 0xFFFFFF00} = 4294967040). Declaring painter color parameters as Java {@code int}
- * saturates them to {@code 0x7FFFFFFF} (translucent white) during the engine conversion, so the
- * painter takes a {@link Number} and reads the bits through {@code UiColor.argbBits} instead.
- *
- * <p>The test uses a real GraalJS {@link Context} (production-shaped
- * {@link NekoSharedHostAccess} plus interop options) to drive the <b>production {@link PainterJS}</b>
- * through its measurement-only test constructor. Colors are asserted at the graphics sink through a
- * recording subclass of the platform graphics type. The platform constructor dereferences a live
- * {@code Minecraft} client, so the recorder is allocated without running any constructor
- * ({@code Unsafe.allocateInstance}); its only state is the recorded colors, which never touch
- * platform fields.
- */
+/// Checks that [PainterJS] preserves all 32 ARGB bits when script color
+/// literals exceed the signed Java `int` range.
 class PainterJSScriptColorBoundaryTest {
 
     /** Deterministic fake: every glyph is 6px wide at a 12px line box (same as the text-members suite). */
@@ -56,8 +44,6 @@ class PainterJSScriptColorBoundaryTest {
         Integer lastGradientBottom;
         Integer lastOutline;
 
-        // Never invoked: instances come from Unsafe.allocateInstance (see below). Declared
-        // only so the default constructor does not reference a nonexistent super form.
         private RecordingGraphics() {
             super(null, null, 0, 0);
         }
@@ -217,12 +203,8 @@ class PainterJSScriptColorBoundaryTest {
         return context;
     }
 
-    /**
-     * Allocates the recorder without running any constructor: the only reachable platform
-     * constructor dereferences a live {@code Minecraft} client, which no headless test has.
-     * The recorder's own state is the recorded colors (boxed so the no-constructor default
-     * null marks "nothing painted yet").
-     */
+    /// Bypasses the graphics constructor, which requires a live client. Boxed
+    /// colors remain `null` until the recorder receives a draw call.
     @SuppressWarnings("removal")
     private static RecordingGraphics allocateRecordingGraphics() {
         try {

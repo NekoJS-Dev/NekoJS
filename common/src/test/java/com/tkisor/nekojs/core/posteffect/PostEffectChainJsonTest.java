@@ -9,12 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Checks the structure of {@link PostEffectChainJson} output: the generated JSON parses, and
- * its fields match the target version's post-chain format ({@code PostChainConfig} in 26.x,
- * {@code PostChain} in 1.21.1). The two-pass main -> swap -> main shape matches vanilla's
- * invert chain.
- */
+/// Checks post-effect JSON for the target version: `targets` is a map in 26.x and a string array in 1.21.1.
 class PostEffectChainJsonTest {
 
     private static JsonObject parse(String json) {
@@ -26,7 +21,6 @@ class PostEffectChainJsonTest {
         String json = PostEffectChainJson.simpleBlitChainModern("nekojs:post/invert", null);
         JsonObject root = parse(json);
 
-        // targets is an object map (Codec.unboundedMap in 26.x), not an array
         assertTrue(root.getAsJsonObject("targets").has("swap"));
         JsonArray passes = root.getAsJsonArray("passes");
         assertEquals(2, passes.size());
@@ -44,8 +38,6 @@ class PostEffectChainJsonTest {
         assertEquals(PostEffectChainJson.MAIN_TARGET, pass2.get("output").getAsString());
         JsonObject input2 = pass2.getAsJsonArray("inputs").get(0).getAsJsonObject();
         assertEquals(PostEffectChainJson.SWAP_TARGET, input2.get("target").getAsString());
-        // The blit pass's BlitConfig block maps straight to the list of entries, as in the second
-        // pass of vanilla invert.json
         JsonObject colorModulate = pass2.getAsJsonObject("uniforms").getAsJsonArray("BlitConfig")
                 .get(0).getAsJsonObject();
         assertEquals("ColorModulate", colorModulate.get("name").getAsString());
@@ -82,7 +74,6 @@ class PostEffectChainJsonTest {
                 first.getAsJsonArray("inputs").get(0).getAsJsonObject().get("target").getAsString());
         assertEquals(PostEffectChainJson.SWAP_TARGET, first.get("output").getAsString());
         assertTrue(first.getAsJsonArray("inputs").get(0).getAsJsonObject().get("bilinear").getAsBoolean());
-        // uniforms: {"BlurConfig": [{"name":"BlurDir","type":"vec2","value":[1.0,0.0]}, ...]}
         JsonObject blurDir = first.getAsJsonObject("uniforms").getAsJsonArray("BlurConfig")
                 .get(0).getAsJsonObject();
         assertEquals("BlurDir", blurDir.get("name").getAsString());
@@ -107,7 +98,6 @@ class PostEffectChainJsonTest {
         String json = PostEffectChainJson.simpleBlitChainLegacy("minecraft:invert");
         JsonObject root = parse(json);
 
-        // In 1.21.1 targets is an array of strings
         assertEquals("swap", root.getAsJsonArray("targets").get(0).getAsString());
         JsonArray passes = root.getAsJsonArray("passes");
         assertEquals(2, passes.size());

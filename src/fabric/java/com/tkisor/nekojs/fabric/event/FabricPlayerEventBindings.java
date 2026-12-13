@@ -27,18 +27,8 @@ import net.minecraft.world.level.Level;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-/**
- * Fabric bridge v1 for the mixin-driven player events: container open/close
- * (containerOpened/containerClosed plus the deprecated aliases), crafting/smelting/destroying
- * (crafted/smelted/destroyed, dispatched by item id), advancements, entity interaction
- * (entityInteract, cancellable) and dimension change (changedDimension).
- *
- * <p>fabric-api has no equivalent callback for any of these six, so mixins under the node's
- * fabric/mixin directory fire them (see the comment on each mixin). This class only supplies
- * static post entry points; it needs no register() wiring. The buses are declared in the node
- * twin {@link PlayerEvents}, whose "PlayerEvents" group is merged with
- * {@code FabricServerEventBindings.PLAYER_EVENTS} by EventGroupRegistry.
- */
+/// Fabric mixins post player events directly through the static methods here.
+/// Inventory changes in [PlayerEvents] also require [#registerLifecycle()].
 public final class FabricPlayerEventBindings {
 
     private FabricPlayerEventBindings() {}
@@ -343,17 +333,8 @@ public final class FabricPlayerEventBindings {
         PlayerEvents.CHANGED_DIMENSION.post(new PlayerChangedDimensionEventJS(player, from, to));
     }
 
-    /**
-     * Attaches the inventory listener lifecycle for {@code PlayerEvents.inventoryChanged}. It sits in
-     * the same place as {@code PlayerEventListener} on NeoForge (PlayerLoggedInEvent and
-     * PlayerEvent.Clone) but uses fabric-api callbacks, so it needs no mixin.
-     * {@code InventoryChangeListener.getOrCreate} is idempotent (it caches in a WeakHashMap), and
-     * COPY_FROM re-attaches the listener to the new entity after death, respawn or a dimension
-     * change.
-     *
-     * <p>{@code NekoJSFabricMod.onInitialize} calls it. The callbacks register on both dedicated and
-     * integrated servers, and the event itself only fires for ServerPlayer.
-     */
+    /// Attaches the inventory listener when a player joins and reattaches it
+    /// to the new player entity on `COPY_FROM`.
     public static void registerLifecycle() {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
                 InventoryChangeListener.getOrCreate(handler.player));

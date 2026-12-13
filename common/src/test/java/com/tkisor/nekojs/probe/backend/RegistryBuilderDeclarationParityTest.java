@@ -12,18 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Parity fixture for typed builder declarations: the TS renderer ({@link RegistryBuilderTsRenderer},
- * behind the probe backend's {@code @registry-builders/index.d.ts}) and the Python renderer
- * ({@link RegistryBuilderPyRenderer}, behind {@code _registry_builders/__init__.pyi}) render the same
- * entry list. Member name order, the member kind (writable, read-only, method) and the type mapping
- * match on both sides. Output is deterministic: rendering twice is byte-for-byte identical.
- *
- * <p>The real entries are derived in the version tree by reflecting the builder class; a golden test
- * in the root test tree, {@code RegistryBuilderSurfaceGoldenTest}, freezes that surface. This fixture
- * uses hand-written entries shaped like the real derivation to pin the two renderers to each other.
- * The common tree has no MC types.
- */
+/// [RegistryBuilderTsRenderer] and [RegistryBuilderPyRenderer] must agree on member
+/// order, types and writability. Each renderer must produce deterministic output.
 class RegistryBuilderDeclarationParityTest {
 
     private static List<RegistryBuilderSurfaceEntry> fixtureEntries() {

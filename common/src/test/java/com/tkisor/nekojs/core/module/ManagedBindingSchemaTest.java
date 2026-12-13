@@ -29,11 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Candidate/active schema transaction semantics now live on the package-private
- * {@link BindingSchemaStore} owned by {@link NekoModulePipelineCache}. This test drives the store
- * directly so the removed public {@code ScriptBindingSchema.Owner} bridge is not needed.
- */
+/// Checks candidate and active schema transactions directly on [BindingSchemaStore].
 class ManagedBindingSchemaTest {
 
     private static final ApiSymbolId STABLE_ID = ApiSymbolId.parse("global:Stable");

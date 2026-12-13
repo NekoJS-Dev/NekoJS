@@ -6,13 +6,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Block;
 
-/**
- * Script-side helper for blocks, bound as the global {@code Block}.
- *
- * <p>Matches KubeJS semantics: {@code Block.id('minecraft:stone')} looks up a block by string id.
- * A wrapper object is used instead of injecting static methods into Minecraft's {@code Block}
- * class (same reason as in the ItemJS comment).
- */
+/// Registry lookups exposed to scripts as the `Block` global.
 public class BlockJS {
 
     /** Looks up a block by string id; returns null when it does not exist. The id defaults to the

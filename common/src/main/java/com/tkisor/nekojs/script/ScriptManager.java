@@ -68,20 +68,12 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-/**
- * Core lifecycle scheduler for the NekoJS script engine.
- * <p>
- * Each instance manages the complete script lifecycle for a specific {@link ScriptType} (STARTUP, SERVER, CLIENT, or TEST).
- * Collaborators such as {@link ScriptEventBridge}, {@link ErrorTracker}, and {@link NekoJSPaths} are injected via the constructor.
- */
+/// Manages the lifecycle of one [ScriptType]. The instance lock serializes loads, reloads
+/// and teardown. Managed callbacks cannot start a load or reload; a startup reload can
+/// nest one load. A close request blocks new loads and reloads.
 public final class ScriptManager implements AutoCloseable {
 
-    // ---- Minimal static: Context → ScriptManager reverse lookup ----
-    // Use ConcurrentHashMap instead of synchronizedMap(WeakHashMap): isContextDead / reportContextKilled.
-    // In the hot path of every event and timer callback, synchronizedMap serializes all callbacks on the map lock.
-    // Keys are changed to strong references; the invariant is that Context destruction must go through closeRuntimeResources (which guarantees removal).
-    // All current destruction paths (kill-rebuild, transaction reload success/failure, resetEnvironment, close) satisfy this.
-    // If a new destruction path bypassing closeRuntimeResources is added, it will leak both Context and ScriptManager.
+    /// The map holds strong references to both Context and manager. Remove each entry during teardown.
     private static final Map<Context, ScriptManager> CONTEXT_TO_MANAGER = new ConcurrentHashMap<>();
 
     /**
@@ -108,31 +100,14 @@ public final class ScriptManager implements AutoCloseable {
         }
     }
 
-    /**
-     * Short-circuit check for JS callback dispatch (event listeners and timers): has the Context captured
-     * by the closure died?
-     *
-     * <p>The relocated Graal polyglot API used here has no {@code Context.isOpen()}, so this mirrors it
-     * with ScriptManager state:
-     * <ul>
-     *   <li>active Context: dead once {@code contextKilled} is set, until an explicit recovery;</li>
-     *   <li>candidate Context (being built): dead once {@code candidateKilled} is set. Candidate timers
-     *       can run on the candidate execution path (the {@code waitForEvaluation} flush), but candidate
-     *       listeners are not attached to the bus before commit, so a candidate listener can never
-     *       receive production events early;</li>
-     *   <li>registered but neither active nor candidate: a leftover closure of an old generation, so
-     *       dead. This stops the old generation from receiving new callbacks right after a commit, even
-     *       when a concurrent dispatch slips in between the bus sweep and the activation, so old and new
-     *       never both run.</li>
-     * </ul>
-     * Unregistered Contexts (tests, for example) return false and take the existing try/catch path.
-     */
+    /// Whether callbacks should skip this Context. Registered contexts are skipped if
+    /// superseded, terminated or, for the active generation, blocked by pack activation.
+    /// A null or unregistered Context returns `false`; callers still handle dispatch errors.
     public static boolean isContextDead(Context context) {
         if (context == null) return false;
         ScriptManager manager = CONTEXT_TO_MANAGER.get(context);
         if (manager == null) return false;
-        // Graal's Value.getContext() might return a wrapper object with a different reference but
-        // same equals/hashCode as Context.Builder.build(); must compare using equals, otherwise normal callbacks will be misidentified as dead.
+        // Graal may return a different wrapper for the same Context. Compare by value.
         Context active = manager.runtime.context();
         if (active != null && active.equals(context)) {
             return manager.contextKilled || !manager.packActivationAllowed.getAsBoolean();
@@ -150,17 +125,8 @@ public final class ScriptManager implements AutoCloseable {
         return manager != null && manager.candidateContext != null && manager.candidateContext.equals(context);
     }
 
-    /**
-     * The committed generation number of the manager that owns this Context, or {@code -1} when no
-     * manager knows the Context.
-     *
-     * <p>Only the currently active generation of a live manager answers with a non-negative number: a
-     * candidate being built, a Context of a superseded generation, a killed active Context, a closed
-     * manager and an unregistered Context all report {@code -1}. Read-only domain queries (see
-     * {@code com.tkisor.nekojs.core.villager.VillagerTradeDomainState}) use it to turn "this token
-     * belongs to an old generation" into an explicit stale result instead of silently serving the new
-     * generation's data to the old one.
-     */
+    /// Returns the committed generation for the open manager's active, non-terminated
+    /// Context, or `-1` for any other Context. Use this to detect stale query tokens.
     public static long activeGenerationOf(Context context) {
         if (context == null) return -1L;
         ScriptManager manager = CONTEXT_TO_MANAGER.get(context);
@@ -180,14 +146,9 @@ public final class ScriptManager implements AutoCloseable {
     private final SandboxConfig sandboxConfig;
     private final ScriptExecutor scriptExecutor;
     private final ScriptEnvironmentFactory environmentFactory;
-    /** Candidate domain collector owned by the root (consumed in the TICKET 39 DOMAIN_PLAN phase; shared by reference with the root). */
+    /// Domain collectors shared with the runtime root in registration order.
     private final List<CandidateDomainCollector> domainCollectors;
-    /**
-     * Prepared module cache, injected explicitly: production passes the root-owned instance through
-     * {@code NekoRuntimeRoot}, which owns the module session lifetime. The other constructor creates its
-     * own isolated instance.
-     */
-    /** Root-owned cache/session owner; mutable module entries live only in generation sessions. */
+    /// The shared cache opens a separate module session for each generation.
     private final NekoModulePipelineCache preparationCache;
 
     /**
@@ -195,14 +156,8 @@ public final class ScriptManager implements AutoCloseable {
      */
     public final ScriptType scriptType;
 
-    /**
-     * An inseparable snapshot of the context and its companion resources (node runtime, out/err streams).
-     *
-     * <p>The whole snapshot must be published through a single volatile reference. The tick thread reads
-     * these fields without a lock, so separate fields would let it see a new context paired with an old
-     * runtime (after a reload a timer fires into the closed runtime), or a field cleared between the null
-     * check and its use, which throws an NPE.
-     */
+    /// Publish the Context and its resources as one volatile snapshot so lock-free readers
+    /// always pair a runtime with its own Context.
     private record RuntimeEnvironment(Context context, NekoNodeRuntime nodeRuntime,
                                       LoggerStream outStream, LoggerStream errStream,
                                       GenerationGlobals globals,
@@ -243,35 +198,15 @@ public final class ScriptManager implements AutoCloseable {
         executionEntries.put(entry.scriptId(), entry);
     }
 
-    /**
-     * Number of the committed generation, increasing monotonically.
-     *
-     * <p>All writes happen inside the owner thread's instance-lock critical section (initial load, kill
-     * rebuild, transactional commit). {@link #generationId()} is a public read point, though, and the
-     * command surface and platform callers may read it on other threads, so the field is volatile like
-     * the other state published with it. The cost is negligible (one write per reload) and readers need
-     * no lock of their own.
-     */
+    /// Committed generation number, readable without taking the instance lock.
     private volatile long generation;
 
-    /**
-     * Context of the candidate generation being built; null when no candidate is in progress. During the
-     * candidate stages (preparation/execution/binding) this Context is alive only temporarily: timer
-     * callbacks can run on the candidate execution path (the candidate flush in
-     * {@code ScriptExecutor.waitForEvaluation}), but candidate listeners are only collected
-     * ({@link #pendingListeners}) and never attached to the production bus, so they stay invisible until
-     * commit.
-     */
+    /// Candidate timers can run during evaluation. Production dispatch skips candidate
+    /// listeners until the generation switch.
     private volatile Context candidateContext;
 
-    /**
-     * The full candidate environment being built, published together with {@link #candidateContext}. When
-     * close preempts an in-flight candidate, it uses this to interrupt the candidate evaluation and to
-     * discard all candidate resources during the deterministic teardown. It is written and cleared only
-     * inside the instance-lock critical section; a stale value read by close before it takes the lock
-     * only makes the interruption faster and does not affect correctness, which the
-     * {@code closeRequested} check before commit guarantees.
-     */
+    /// Close may interrupt the candidate before taking the lock. The pre-commit check
+    /// decides whether the reload can proceed.
     private volatile RuntimeEnvironment candidateEnvironment;
 
     /** Candidate termination is tracked separately from the active {@link #contextKilled} state. */
@@ -280,14 +215,7 @@ public final class ScriptManager implements AutoCloseable {
     /** First candidate script whose execution terminated its Context, used for failure attribution. */
     private ScriptContainer candidateKillScript;
 
-    /** Active error state saved while candidate execution is allowed to reuse script ids. */
-
-    /**
-     * Pending listener registrations collected by the candidate generation
-     * ({@code EventBusJS.PendingListener}). They are read and written only on the owner thread, which
-     * holds the instance lock during a reload, and are all activated at the commit point; on failure they
-     * are discarded with the candidate.
-     */
+    /// Candidate listeners collected on the reload owner thread for batch activation.
     private final List<EventBusJS.PendingListener> pendingListeners = new ArrayList<>();
     private final CopyOnWriteArrayList<EventBusJS.PendingListener> activePackListeners =
             new CopyOnWriteArrayList<>();
@@ -304,18 +232,8 @@ public final class ScriptManager implements AutoCloseable {
 
     // ---- Constructors ----
 
-    /**
-     * Constructor that takes the set of candidate domain collectors: {@code NekoRuntimeRoot
-     * .createScriptManager} passes the root-owned collector registry, which the DOMAIN_PLAN stage of a
-     * reload consumes (see {@link com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector}). The
-     * collectors are shared by reference, so a root registration that happens after the manager was
-     * created is still visible, and reads happen only inside the owner-thread critical section of a
-     * reload.
-     */
-    /**
-     * Constructor that takes the root-owned prepared cache: {@code NekoRuntimeRoot.createScriptManager}
-     * passes the same instance the execution side shares (sandbox factory, module host and filesystem).
-     */
+    /// Shares the root's preparation cache and collector list. Reloads see collectors
+    /// registered after construction.
     public ScriptManager(ScriptType scriptType, ScriptEventBridge scriptEventBridge, IPluginRuntime pluginRuntime, ScriptPropertyRegistry scriptProperties, ErrorTracker errorTracker, NekoJSPaths paths, SandboxConfig sandboxConfig, ScriptEnvironmentFactory environmentFactory, List<CandidateDomainCollector> domainCollectors, NekoModulePipelineCache preparationCache) {
         this.scriptType = scriptType;
         this.scriptEventBridge = scriptEventBridge;
@@ -472,17 +390,8 @@ public final class ScriptManager implements AutoCloseable {
         }
     }
 
-    /**
-     * Registration hook for api.event callbacks (called by {@code EventBusJS.execute}): when the Context
-     * that registers is the candidate generation being built, the pending registration goes into the
-     * candidate collector and this returns true (the registration stays invisible to the production bus
-     * and is activated at the commit point); otherwise it returns false, meaning the normal registration
-     * path, where the caller activates it.
-     *
-     * <p>Threading: candidate construction and collection both happen on the owner thread of a reload,
-     * which holds the instance lock, so there are no concurrent writes. The full owner-thread queue and
-     * reentrant scheduling are handled elsewhere.
-     */
+    /// On the reload owner thread, queues a candidate listener and returns `true`.
+    /// A `false` result leaves activation to the caller.
     public static boolean collectPendingListener(Context context, EventBusJS.PendingListener pending) {
         if (context == null || pending == null) return false;
         ScriptManager manager = CONTEXT_TO_MANAGER.get(context);
@@ -522,14 +431,8 @@ public final class ScriptManager implements AutoCloseable {
         return CONTEXT_TO_MANAGER.values().stream().anyMatch(manager -> manager.candidateContext != null);
     }
 
-    /**
-     * Registers a plan while a candidate runs: when the source Context belongs to the candidate
-     * generation being built, the plan is attached to that candidate's {@code GenerationGlobals} (the
-     * STATE_PLAN stage prechecks all plans together, and they are all published at the commit point or
-     * none of them on failure), and this returns true. A non-candidate Context returns false, and the
-     * caller decides whether to reject. Java-side bindings and test plans enter this way, so domain
-     * semantics never reach the global owner.
-     */
+    /// Adds a plan to the current candidate for joint validation and publication.
+    /// Returns `false` for a missing plan or a Context without candidate globals.
     public static boolean registerCandidatePlan(Context context,
             CandidateStatePlan plan) {
         if (context == null || plan == null) return false;
@@ -545,16 +448,8 @@ public final class ScriptManager implements AutoCloseable {
 
     // ---- UI roots owned by a generation ----
 
-    /**
-     * Registers a UI root: attaches the root to the {@code GenerationGlobals} of the generation that
-     * owns the source Context. A Context of a candidate being built attaches to the candidate globals
-     * (invisible to production before commit, discarded with the candidate on failure); an active
-     * Context attaches to the active globals (released when the old generation closes as a commit
-     * switches generations). Returns that generation's binding info (globals, whether candidate,
-     * generation number) for the caller's epoch checks, and returns null when the Context is neither
-     * candidate nor active (superseded, closed or unregistered). In that case the caller must fail
-     * creation explicitly instead of attaching to any global registry.
-     */
+    /// Attaches a UI root to its candidate or active generation and returns the binding
+    /// for epoch checks. A `null` result means creation must fail, not fall back to a global root.
     public static UiRootBinding registerUiRoot(Context context,
             GenerationGlobals.UiRoot root) {
         if (context == null || root == null) return null;
@@ -580,17 +475,10 @@ public final class ScriptManager implements AutoCloseable {
     public record UiRootBinding(GenerationGlobals globals,
                                 boolean candidate, long generation) {}
 
-    // ---- Candidate collection handles: built by the DOMAIN_PLAN stage, alive only inside the collect
-    // call ----
+    // Candidate collection handles are valid only during the collector call.
 
-    /**
-     * Implementation of {@link CandidateDomainCollector.Handle}: collection dispatch reads only the
-     * subset of this candidate's {@link #pendingListeners} that belongs to the target bus (nothing is
-     * attached to the production bus before commit) and sorts it stably in the same order as the
-     * {@code EventBusBase} compiled snapshot (priority from high to low, registration order within one
-     * priority). Exceptions from listener callbacks propagate up to the collection logic, which fails the
-     * candidate or handles them itself.
-     */
+    /// Dispatches only this candidate's listeners for the requested bus, highest priority
+    /// first and in registration order within a priority. Listener failures reach the collector.
     private final class CandidateCollectionHandleImpl implements CandidateDomainCollector.Handle {
 
         private final Context candidate;
@@ -613,9 +501,7 @@ public final class ScriptManager implements AutoCloseable {
         public List<EventBusJS.PendingListener> listenersOf(
                 EventBusJS<?, ?> bus) {
             if (bus.canDispatch()) {
-                // A key-dispatched bus needs a key to decide its delivery subset, and collection dispatch has no
-                // key context. Reject it explicitly instead of silently degrading to a full dispatch that
-                // ignores the key; see the Handle#listenersOf contract.
+                // Collection has no dispatch key, so it cannot select a keyed subset.
                 throw new UnsupportedOperationException(
                         "domain collection dispatch does not support key-dispatched buses: " + bus);
             }
@@ -625,8 +511,6 @@ public final class ScriptManager implements AutoCloseable {
                     ofBus.add(pending);
                 }
             }
-            // Priority from high to low (HIGHEST = Byte.MAX_VALUE first); List.sort is stable, so listeners with
-            // the same priority keep their registration order.
             ofBus.sort((a, b) -> -Byte.compare(a.priority(), b.priority()));
             return List.copyOf(ofBus);
         }
@@ -647,13 +531,8 @@ public final class ScriptManager implements AutoCloseable {
 
     // ---- Callback markers, public observation points and explicit scheduling entry points ----
 
-    /**
-     * Marks entry into a managed callback: the four EventBusJS dispatch points and the NekoNodeTimers
-     * callback body call this before and after they run a guest callback. It only bumps a counter local
-     * to the calling thread, takes no lock and does not touch the Context. A lifecycle request on the
-     * same thread that sees a non-zero count is rejected right away; it neither recurses nor waits on
-     * its own queue.
-     */
+    /// Marks a managed callback on the calling thread to block lifecycle reentry.
+    /// Pair with [#noteCallbackExit()] in a `finally` block.
     public static void noteCallbackEnter() {
         ScriptLifecycleGate.enterCallback();
     }
@@ -669,10 +548,7 @@ public final class ScriptManager implements AutoCloseable {
         return lifecycleGate.isActiveFailed();
     }
 
-    /**
-     * Whether terminal close has finished. After this returns true, every new lifecycle request
-     * is rejected.
-     */
+    /// Whether terminal close has finished. Further loads and reloads are rejected.
     public boolean isClosed() {
         return lifecycleGate.isClosed();
     }
@@ -685,14 +561,8 @@ public final class ScriptManager implements AutoCloseable {
         return lifecycleGate.isCloseRequested();
     }
 
-    /**
-     * Explicit reload entry for callbacks and any thread. It uses the same scheduling gate as
-     * {@link #reloadScripts()}. When the gate rejects the call (reentrant, inside a callback,
-     * closing, already closed), it returns the decision and does no work. When the gate lets the
-     * call through, the reload runs synchronously: a call from another thread first queues on the
-     * instance lock monitor, and that queueing is itself observable. A failure inside the work
-     * still throws {@link NekoReloadException} (structured phase result), same as a direct call.
-     */
+    /// Requests a synchronous reload from any thread. Returns the gate decision without
+    /// running a rejected reload. Reload failures still throw [NekoReloadException].
     public synchronized ScriptLifecycleGate.Decision requestReload() {
         ScriptLifecycleGate.Decision decision =
                 lifecycleGate.tryEnter(ScriptLifecycleGate.Operation.RELOAD);
@@ -707,15 +577,8 @@ public final class ScriptManager implements AutoCloseable {
         }
     }
 
-    /**
-     * Explicit scheduling entry for a non-owner thread or a thread created by guest code that
-     * needs to reach a managed lifecycle. The work runs in the instance lock monitor queue,
-     * in the same sequence as evaluate/reload/close, so it never touches the Context, bindings,
-     * listeners or timers concurrently with another lifecycle. This method does not enter the
-     * lifecycle gate itself; lifecycle calls inside the work pass it individually. Guest
-     * advanced Java/thread features (allowThreads and the like) are unaffected; only the
-     * entry point into a managed lifecycle is constrained. Once closed, the call is rejected.
-     */
+    /// Runs the work on the calling thread under the manager lock, unless already closed.
+    /// Lifecycle calls inside the work must still pass the gate.
     public synchronized <T> T scheduleOnOwner(Callable<T> work) throws Exception {
         if (lifecycleGate.isClosed()) {
             throw new IllegalStateException(
@@ -743,12 +606,7 @@ public final class ScriptManager implements AutoCloseable {
         } else {
             Context active = this.runtime.context();
             if (active == null || !active.equals(context)) {
-                // Kill report from a leftover closure of an old generation, dispatched concurrently
-                // between the commit sweep and the bus activation. Such a Context is neither active
-                // nor candidate, so isContextDead already reports it dead and nothing has side
-                // effects; it is ignored here too. Otherwise a healthy new active would be marked
-                // as an isolated failure, and the next getOrCreateEnvironment would rebuild it,
-                // breaking the rule that a second active is never created automatically.
+                // A late termination report must not mark the new generation as failed.
                 return;
             }
             this.contextKilled = true;
@@ -760,14 +618,7 @@ public final class ScriptManager implements AutoCloseable {
     private synchronized RuntimeEnvironment getOrCreateEnvironment() {
         if (runtime.isEmpty() || contextKilled) {
             if (!runtime.isEmpty()) {
-                // Release registrations and resources belonging to the terminated Context.
-                // This must match the teardown in resetEnvironment / close: listener closures hold
-                // Values that point at the dead Context, and the errorTracker, modules, ESM cache
-                // and binding state also belong to the old environment. Miss one step and a kill
-                // rebuild silently carries dirty state, for example leftover errorTracker entries
-                // that are never cleared, or a cached old Context helper that reports closed on
-                // next use. Scripts cannot be re-run here to rebuild listeners (a rebuild only
-                // creates an empty environment); recovery needs another reload.
+                // A rebuild clears stale registrations but does not rerun scripts.
                 resetEnvironment();
             }
             NekoModulePipelineCache moduleSession = preparationCache.openSession(scriptType,
@@ -796,13 +647,8 @@ public final class ScriptManager implements AutoCloseable {
             CONTEXT_TO_MANAGER.put(created.context(), this);
             ScriptContextRegistry.bind(created.context(), scriptType);
             contextKilled = false;
-            // A rebuild on an explicit lifecycle entry counts as recovery, so the isolated failure
-            // is cleared. Only explicit lifecycle calls (the loadScripts / reloadScriptFile path)
-            // reach this method; the timer/event dispatch path never does, so it cannot clear the
-            // isolated failure by accident.
+            // Explicit lifecycle work can recover the active generation; callbacks cannot.
             lifecycleGate.clearActiveFailed();
-            // A new active environment instance means a new generation: an initial load and a kill
-            // rebuild each bump it once, and a transactional reload bumps it at the commit point.
             this.generation++;
             return created;
         }
@@ -854,25 +700,13 @@ public final class ScriptManager implements AutoCloseable {
 
     // ---- Script loading and execution ----
 
-    /**
-     * Loads and runs all scripts in order.
-     *
-     * <p>synchronized: shares the instance lock with {@link #reloadScripts()} and
-     * {@link #reloadScriptFile(String)}. The first load (platform init / client setup) and a
-     * command-triggered reload can come from different threads; running them concurrently would
-     * let both threads create a candidate Context in {@link #getOrCreateContext()}, and the
-     * loser's Context (with its timer dispatch thread) would never be closed. The lock is
-     * reentrant, so a reloadScripts call into this method is unaffected.
-     */
+    /// Runs scripts in load order. Non-startup types use a transactional reload when
+    /// required by the event bridge.
     public synchronized void loadScripts() {
         if (scriptType != ScriptType.STARTUP && scriptEventBridge.requiresTransactionalLoad(scriptType)) {
             reloadScripts();
             return;
         }
-        // The instance lock serializes evaluate/reload/close for one ScriptType; the gate only
-        // decides reentrancy (a nested LOAD inside the STARTUP RELOAD is allowed), requests made
-        // inside a callback, and close priority or already closed. On rejection it throws a
-        // structured failure without recursing and without waiting on its own queue.
         ScriptLifecycleGate.Decision decision =
                 lifecycleGate.tryEnter(ScriptLifecycleGate.Operation.LOAD);
         if (decision != ScriptLifecycleGate.Decision.EXECUTED) {
@@ -880,9 +714,7 @@ public final class ScriptManager implements AutoCloseable {
         }
         try {
             doLoadScripts();
-            // A success on an explicit load entry counts as recovery. But if the active was killed
-            // during this round (contextKilled, for example from a runaway entry), the isolated
-            // failure must survive instead of being cleared right after it was set.
+            // Keep a failure reported during this load isolated until recovery.
             if (!contextKilled) {
                 lifecycleGate.clearActiveFailed();
             }
@@ -955,13 +787,7 @@ public final class ScriptManager implements AutoCloseable {
         return true;
     }
 
-    /**
-     * When a preload read fails (encoding, permission, the file disappeared), {@code disabled}
-     * is set and {@code shouldRun()} skips the script silently; nothing reads the old
-     * {@code lastError}, so the script simply vanishes from the logs and the error panel. This
-     * reports to the error panel and writes an error log, so "why didn't my script run" stays
-     * visible.
-     */
+    /// Report read failures before disabled entries are skipped.
     private void reportPreloadFailure(ScriptContainer script) {
         reportPreloadFailure(script, null);
     }
@@ -976,10 +802,6 @@ public final class ScriptManager implements AutoCloseable {
         // ---- Reload ----
 
         public synchronized void reloadScripts () {
-            // Reload scheduling gate: concurrent reloads queue on the instance lock monitor, so
-            // each round has exactly one candidate. A reentrant call on the same thread or a
-            // request from inside a callback is rejected outright, as is a request while
-            // closeRequested or closed.
             ScriptLifecycleGate.Decision decision =
                     lifecycleGate.tryEnter(ScriptLifecycleGate.Operation.RELOAD);
             if (decision != ScriptLifecycleGate.Decision.EXECUTED) {
@@ -1023,41 +845,10 @@ public final class ScriptManager implements AutoCloseable {
             }
         }
 
-        /**
-         * Transactional full reload. A candidate generation goes through preparation, binding and
-         * execution (including event plan collection), and only then does a single commit point
-         * switch it to active. If any stage fails, the candidate is closed and the active is kept.
-         *
-         * <p>Generation isolation:
-         * <ul>
-         *   <li>The candidate Context, binding installation and script execution leave the
-         *       production routing of the active untouched throughout. Candidate listeners are
-         *       only collected as {@link EventBusJS.PendingListener} (they are not on the bus
-         *       before commit), and candidate timers only go into the candidate's own node
-         *       runtime (the production tick flush still flushes the active);</li>
-         *   <li>On failure, the candidate Context, timers, listeners (pending registrations) and
-         *       compiled module artifacts are all closed, and the active Context, listeners,
-         *       timers and script state stay usable as they were;</li>
-         *   <li>On commit: the candidate state is published, then the pending activation batch
-         *       atomically replaces the old listeners, then the old module session is released,
-         *       then the old environment is released in timer-before-Context ownership order.</li>
-         * </ul>
-         *
-         * <p>The commit point cannot fail. Before listeners are activated, the EVENT_PLAN stage
-         * already moved work that would throw during commit, such as converting dispatch keys,
-         * forward ({@link EventBusJS.PendingListener#prepareForActivation()}). So any candidate
-         * failure happens before commit and always takes the {@link #discardCandidate} path;
-         * there is never a half-activated generation where the old listeners are already swept,
-         * the candidate runtime is published and activation throws midway.
-         *
-         * <p>Threading: the candidate is built and executed synchronously on the calling (owner)
-         * thread, and an instance lock serializes reloads. Candidate work never calls
-         * {@link com.tkisor.nekojs.api.data.Binding#close(ScriptType)}: that callback may clean
-         * process-wide dynamic registry, post-effect or platform listener state, and a failed
-         * candidate cannot restore those live mutations. Reversible candidate plans for domain
-         * adapters belong to the candidate collectors; old-generation resources are released only
-         * on a successful commit or on a full manager teardown.
-         */
+        /// Builds and evaluates a candidate synchronously on the reload owner thread.
+        /// Production timers stay on the active runtime while the candidate stages its
+        /// listeners and managed writes. Discard a failed candidate without calling
+        /// `Binding.close`, which can mutate process-wide registrations.
         private void reloadScriptsTransactional () {
             ReloadProgressTracker.begin(scriptType.name, 7);
             boolean progressSuccess = false;
@@ -1067,10 +858,7 @@ public final class ScriptManager implements AutoCloseable {
                 RuntimeEnvironment oldEnvironment = this.runtime;
                 RuntimeEnvironment candidateEnvironment = null;
                 try {
-                    // Candidate errors are staged per Context. Active errors stay live, so an
-                    // active callback observed while the candidate runs is not lost if the
-                    // candidate fails.
-                    // ---- Phase PREPARATION: candidate Context + node runtime (production routing untouched) ----
+                    // Stage errors by Context so a failed candidate cannot erase active diagnostics.
                     try {
                         candidateEnvironment = createCandidateEnvironment(candidateGeneration);
                     } catch (Throwable t) {
@@ -1078,8 +866,6 @@ public final class ScriptManager implements AutoCloseable {
                     }
                     ReloadProgressTracker.step(scriptType.name, "candidate environment created");
 
-                    // ---- Phase BINDING: install event groups, plugin bindings, schema and the
-                    // global+shared views into the candidate Context ----
                     try {
                         environmentFactory.installEnvironmentBindings(
                                 candidateEnvironment.context(), scriptType, candidateEnvironment.globals(),
@@ -1089,8 +875,6 @@ public final class ScriptManager implements AutoCloseable {
                     }
                     ReloadProgressTracker.step(scriptType.name, "candidate bindings installed");
 
-                    // ---- Phase EXECUTION + EVENT_PLAN: run the candidate scripts; listeners are
-                    // only collected and timers only go into the candidate collector ----
                     List<ScriptContainer> candidateScripts;
                     try {
                         candidateScripts = discoverWithPacks();
@@ -1124,18 +908,7 @@ public final class ScriptManager implements AutoCloseable {
                         throw reloadFailure(candidateGeneration, ReloadPhase.EXECUTION, null, "script-execution", t);
                     }
 
-                    // ---- Phase EVENT_PLAN: completeness and mountability preparation for the
-                    // candidate's pending listeners ----
-                    // The commit point cannot be rolled back, so work that would throw during
-                    // commit is moved here: converting an EventBusJS dispatch key
-                    // (Value.as(keyType)). Candidate listeners are still not on the production bus
-                    // before commit; this stage only resolves keys and produces no bus or mirror
-                    // side effects. A failure therefore happens before commit and takes the
-                    // discardCandidate path (candidate resources all closed, active untouched),
-                    // instead of leaving a half-activated state where the old listeners are
-                    // already swept, the candidate runtime is published and activation throws
-                    // midway. The activation step in commitGeneration is then left with
-                    // registrations that cannot throw.
+                    // Resolve dispatch keys before activation to attribute failures to the registering script.
                     try {
                         for (var pending : List.copyOf(this.pendingListeners)) {
                             try {
@@ -1154,17 +927,7 @@ public final class ScriptManager implements AutoCloseable {
                     }
                     ReloadProgressTracker.step(scriptType.name, "candidate event plan prepared");
 
-                    // ---- Phase DOMAIN_PLAN: domain collection ----
-                    // root-owned domain collectors dispatch their collection events into the
-                    // candidate's pending listeners (they read only this candidate's
-                    // pendingListeners subset and never touch the production bus) and produce
-                    // inert domain plans (such as Item/Block modification) that are attached to
-                    // the candidate plan. Together with the global/shared top-level write set they
-                    // are preflighted in STATE_PLAN and published jointly at the commit point:
-                    // success or failure happens as a whole, never half committed. An exception
-                    // from a collector or from a listener callback propagates from here, fails the
-                    // candidate and keeps the old active; collection order is collector
-                    // registration order.
+                    // Collectors see only candidate listeners and run in registration order.
                     for (CandidateDomainCollector collector : List.copyOf(domainCollectors)) {
                         if (collector.scriptType() != scriptType) continue;
                         try {
@@ -1180,16 +943,7 @@ public final class ScriptManager implements AutoCloseable {
                     }
                     ReloadProgressTracker.step(scriptType.name, "candidate domain plans collected");
 
-                    // ---- Phase STATE_PLAN: joint preflight of managed state ----
-                    // The global private write set, the shared write set and external candidate
-                    // plans (CandidateStatePlan) are preflighted together: if another writer
-                    // committed the same managed top-level key during the candidate (or committed
-                    // to that store after a clear), it is a conflict, so the candidate fails, none
-                    // of the write sets are published, and the other writer's committed values
-                    // survive (no write is lost). The authoritative recheck still happens inside
-                    // publishJoint at the commit point, under the lock; failing early here only
-                    // attributes the conflict to the candidate stage and avoids needless commit
-                    // work.
+                    // Detect conflicts early. publishJoint must recheck under the publication lock.
                     try {
                         candidateEnvironment.globals().preflightJoint();
                     } catch (GlobalStateException e) {
@@ -1200,11 +954,7 @@ public final class ScriptManager implements AutoCloseable {
                     }
                     ReloadProgressTracker.step(scriptType.name, "candidate state plan validated");
 
-                    // ---- Close preemption check before COMMIT: close wins over a candidate that
-                    // has not committed yet. When closeRequested is already set (whether the
-                    // in-flight candidate is failing fast because of an interrupt or happens to
-                    // reach this point), the candidate is discarded here, so a half-activated
-                    // generation never appears and nothing commits after close.
+                    // A close request observed before commit takes precedence.
                     if (lifecycleGate.isCloseRequested() || lifecycleGate.isClosed()) {
                         throw reloadFailure(candidateGeneration, ReloadPhase.COMMIT, null,
                                 "close-preempted",
@@ -1212,7 +962,6 @@ public final class ScriptManager implements AutoCloseable {
                                         + " reload preempted by close before commit"));
                     }
 
-                    // ---- COMMIT POINT (a single atomic switch, run synchronously on the owner thread) ----
                     commitGeneration(candidateGeneration, candidateEnvironment, candidateScripts, oldEnvironment);
                     ReloadProgressTracker.step(scriptType.name, "committed");
                     progressSuccess = true;
@@ -1229,14 +978,7 @@ public final class ScriptManager implements AutoCloseable {
             }
         }
 
-        /**
-         * Creates the candidate generation environment: the Context, the node runtime and the
-         * global/shared views of a transactional generation (candidate top-level writes go into
-         * the write set and are published only at commit), and registers the Context to manager
-         * mapping and the candidate marker (the liveness check of candidate timer callbacks
-         * depends on that registration). reloadScriptsTransactional runs the BINDING stage
-         * separately so the stage split stays as it is.
-         */
+        /// Registers the candidate before binding so timer callbacks can check its liveness.
         private RuntimeEnvironment createCandidateEnvironment (long candidateGeneration) {
             GenerationGlobals candidateGlobals =
                     packInstance == null ? environmentFactory.newGeneration(scriptType, true)
@@ -1276,39 +1018,9 @@ public final class ScriptManager implements AutoCloseable {
             }
         }
 
-        /**
-         * The single commit point: the atomic switch after every candidate stage has passed.
-         *
-         * <p>Order of steps, all inside the owner thread's critical section:
-         * <ol>
-         *   <li>Joint managed state publish (step 0): the global private and shared write sets
-         *       plus external candidate plans are published together under one lock, with no
-         *       half commit. It can throw only when no commit-time change has happened yet (a
-         *       recheck conflict, or a plan violating the publish contract); throwing takes the
-         *       discardCandidate path and leaves the active intact;</li>
-         *   <li>Sweep the old generation's listeners. At this moment the bus type bucket only
-         *       holds tokens of the old generation (candidate listeners are collected pending
-         *       and never reached the bus), so clearing the whole type is the old-generation
-         *       sweep. The shared static bus cannot bucket by generation, so this step and the
-         *       next together amount to "switch production routing and stop the old generation
-         *       from receiving"; the critical section for cross-thread dispatch is covered by
-         *       owner-thread serialization;</li>
-         *   <li>Publish the new runtime: the production timer flush target and the
-         *       isContextDead verdict switch together, so a given event is from then on
-         *       received only by the new generation (old closures are also caught by
-         *       isContextDead reporting them dead);</li>
-         *   <li>Activate the candidate's pending listeners: the new generation becomes the only
-         *       receiver of new callbacks. Key conversion for pending registrations already
-         *       happened in the candidate EVENT_PLAN stage, so only registrations that cannot
-         *       throw remain here;</li>
-         *   <li>Release the old module session (compiled module cache and virtual ESM URIs are
-         *       cleared per type);</li>
-         *   <li>Release the old environment in timer-before-Context ownership order
-         *       (closeRuntimeResources: node runtime/timers, then Context, then streams). During
-         *       this the old generation's global/shared guest values are invalidated by
-         *       generation; non-guest values stay in the root-level store.</li>
-         * </ol>
-         */
+        /// Switches the runtime after joint state publication and listener finalization.
+        /// If publication or the switch fails, attempt to roll back the listener batch,
+        /// deactivate candidate listeners and restore the previous schema and diagnostics.
         private void commitGeneration (long candidateGeneration, RuntimeEnvironment candidateEnvironment,
                 List<ScriptContainer> candidateScripts, RuntimeEnvironment oldEnvironment) {
             var candidateEntries = candidateScripts.stream()
@@ -1395,20 +1107,13 @@ public final class ScriptManager implements AutoCloseable {
                 throw reloadFailure(candidateGeneration, ReloadPhase.COMMIT, null,
                         "candidate-commit", failure);
             }
-            // (4) Release the old environment in ownership order: timer, Context, streams, module session
             if (!oldEnvironment.isEmpty()) {
                 closeRuntimeResources(oldEnvironment);
             }
             candidateEnvironment.globals().finishPublishedPlans();
         }
 
-        /**
-         * Discards a candidate generation: pending listeners are dropped outright (they never
-         * reached the bus), the candidate global/shared write set is discarded (no top-level
-         * set/delete/clear is published), and the candidate Context/timers/streams are closed in
-         * timer, Context, streams order. The active runtime, scripts, listeners, timers and
-         * generation number stay exactly as they were.
-         */
+        /// Releases the candidate and restores the active module views, if any.
         private void discardCandidate (RuntimeEnvironment candidateEnvironment) {
             RuntimeEnvironment candidate = candidateEnvironment != null
                     ? candidateEnvironment : this.candidateEnvironment;
@@ -1590,18 +1295,8 @@ public final class ScriptManager implements AutoCloseable {
             Context ctx = getOrCreateContext();
             String modulePath = "./" + rootRelativePath(target);
 
-            // A single-file reload always takes the "invalidate the affected modules, then re-run
-            // the affected entries" path. A ModuleSliceRelinker shortcut once tried to relink
-            // without re-running entries, but Graal caches a module instance per virtual module
-            // URI, so import bindings cannot see the new exports unless the entry runs again, and
-            // its revision lookup was wrong (a new revision queried against the old record), which
-            // made it a silent no-op that still returned success=true. The shortcut is gone.
-            //
-            // Invalidate and re-run must happen as a pair: the try/finally runs cleanupScriptEntry
-            // (idempotent) for entries that were not re-run when something fails midway (for
-            // example the invalidating eval throws or the Context rebuild fails), so nothing stays
-            // half invalidated with the module tree dropped but old listeners and timers still
-            // running. Recovery needs another reload.
+            // Graal caches modules by URI, so affected entries must rerun to see new exports.
+            // On failure, clean up registrations for entries whose rerun did not finish.
             int rerunCount = 0;
             try {
                 synchronized (ctx) {
@@ -1649,10 +1344,6 @@ public final class ScriptManager implements AutoCloseable {
                     }
                 }
             }
-            // Every affected entry recorded in the dependency graph must be re-run, including the
-            // target file when it is an entry itself: Graal caches a module instance per virtual
-            // module URI, so re-running only the target module does not let the import bindings of
-            // already loaded entries see the new exports.
             List<ScriptContainer> affectedEntries = scripts.stream()
                     .filter(script -> affectedIds.contains(rootRelativePath(script.path)))
                     .toList();
@@ -1776,17 +1467,11 @@ public final class ScriptManager implements AutoCloseable {
 
         // ---- Test scripts ----
 
-        // synchronized: runTestScripts goes through reloadScriptsTransactional, which creates a
-        // candidate Context. It shares the instance lock with loadScripts / reloadScripts /
-        // close, so a command thread triggering a TEST run concurrently cannot leave the loser's
-        // candidate Context leaked (Context plus timer dispatch thread).
+        /// Runs a transactional reload and drains ready timers on the test runner or platform owner thread.
         public synchronized void runTestScripts () {
             if (scriptType != ScriptType.TEST) {
                 throw new IllegalStateException("runTestScripts() can only be called on TEST ScriptManager");
             }
-            // A TEST run goes through the transactional reload, so it uses the same scheduling gate
-            // as every other lifecycle. The TEST owner is the test runner or the platform owner
-            // thread the command runs on.
             ScriptLifecycleGate.Decision decision =
                     lifecycleGate.tryEnter(ScriptLifecycleGate.Operation.RELOAD);
             if (decision != ScriptLifecycleGate.Decision.EXECUTED) {
@@ -1802,8 +1487,6 @@ public final class ScriptManager implements AutoCloseable {
         private void doRunTestScripts () {
             ScriptTypeEnv.logger(scriptType).info("正在运行 TEST 脚本... — running test scripts");
 
-            // TEST also goes through the transactional reload: on failure it keeps the previous
-            // TEST Context instead of destroying it and then trying to load.
             reloadScriptsTransactional();
             flushTestTimers();
 
@@ -1811,16 +1494,12 @@ public final class ScriptManager implements AutoCloseable {
         }
 
         private void flushTestTimers () {
-            // One snapshot read plus one lock object: the old code re-read the volatile context
-            // each round and used it as the lock, so a concurrent reload could make one round lock
-            // A and the next lock B, or even NPE. The snapshot keeps the whole loop on one Context.
+            // Use one Context lock for the entire timer loop.
             RuntimeEnvironment env = this.runtime;
             NekoNodeRuntime nodeRuntime = env.nodeRuntime();
             Context context = env.context();
             if (nodeRuntime == null || context == null) return;
-            // Limit of 1000 rounds (about 1s): enough for the usual asynchronous assertions after
-            // await setTimeout(...). A runaway interval also stops here, so /nekojs test never
-            // hangs.
+            // Bound the polling rounds even when an interval keeps scheduling work.
             for (int i = 0; i < 1000 && nodeRuntime.hasPendingTimers(); i++) {
                 synchronized (context) {
                     nodeRuntime.flushReadyTimers();
@@ -1905,16 +1584,9 @@ public final class ScriptManager implements AutoCloseable {
             }
         }
 
-        // Close wins: set the volatile close flag <i>before</i> taking the lock, so a new
-        // lifecycle that acquires the lock afterwards is rejected by the gate. Then try to
-        // interrupt the synchronous evaluation of the in-flight candidate as best we can (the
-        // in-flight reload's owner thread throws on the interrupt and takes the candidate discard
-        // or failure path instead of committing a partial result; the time close waits on the
-        // instance lock for it to exit is bounded by cancellation points). Finally take the lock
-        // for a deterministic teardown: cancel and close the candidate first (candidate work that
-        // has not started is already blocked by the flag), then close the active session and the
-        // root resources. Idempotent: a repeated close only sets the flag and cleans nothing
-        // else, and does not throw.
+        /// Requests close before taking the lock so queued loads and reloads cannot start.
+        /// Teardown discards the candidate before closing the active generation.
+        /// Repeated calls after teardown have no effect.
         @Override
         public void close () {
             lifecycleGate.requestClose();
@@ -1924,10 +1596,7 @@ public final class ScriptManager implements AutoCloseable {
                 ScriptLifecycleGate.Decision decision =
                         lifecycleGate.tryEnter(ScriptLifecycleGate.Operation.CLOSE);
                 if (decision != ScriptLifecycleGate.Decision.EXECUTED) {
-                    // A nested close from the same thread inside a lifecycle body: the flag is
-                    // already set (the in-flight operation will fail at its cancellation point), so
-                    // teardown is not inlined here. The caller can close again once that operation
-                    // ends.
+                    // A nested close leaves the request pending. Retry after the lifecycle operation exits.
                     ScriptTypeEnv.logger(scriptType).warn(
                             "{} close deferred: another lifecycle operation is running on this thread; "
                                     + "it will fail at its cancellation point", scriptType.name);
@@ -1944,13 +1613,8 @@ public final class ScriptManager implements AutoCloseable {
             }
         }
 
-        /**
-         * Tries to interrupt the synchronous evaluation of the in-flight candidate to speed up
-         * close preemption. The interrupt only makes the evaluation throw; the actual discard and
-         * failure attribution still happen on the owner thread's reload path. A failed interrupt
-         * (no in-flight candidate, Context already closed) is ignored silently; correctness rests
-         * on the pre-commit check and the cancellation points between scripts.
-         */
+        /// Interrupts candidate evaluation if possible. The owner checks for close between
+        /// scripts and before commit even if interruption fails.
         private void interruptCandidateBestEffort () {
             Context candidate = this.candidateContext;
             if (candidate == null) {
@@ -1973,11 +1637,7 @@ public final class ScriptManager implements AutoCloseable {
         }
 
         public void flushReadyNodeTimers () {
-            // Snapshot read: context and nodeRuntime must come from the same paired publication,
-            // and the whole block uses one lock. The old code read the two fields separately and
-            // locked on whichever context it had just read, so a concurrent reload could flush the
-            // new runtime's timers while holding the old Context's lock (or the reverse), which
-            // Graal rejects immediately as Multi threaded access.
+            // Lock the Context from the same snapshot as the timer runtime.
             RuntimeEnvironment env = this.runtime;
             Context context = env.context();
             NekoNodeRuntime nodeRuntime = env.nodeRuntime();

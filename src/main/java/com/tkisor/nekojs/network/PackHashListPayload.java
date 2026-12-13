@@ -10,13 +10,9 @@ import net.minecraft.resources.Identifier;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * S2C configuration-phase pack hash list ({@code nekojs:pack_hashes}): {@code [(syncId, hash)]}.
- * An empty list is valid too: the client uses it to clear the remote packs and reload client scripts.
- *
- * <p>Wire format (same as the packet of the same name in neoforge-1.21.1): varint count + per entry
- * UTF(syncId) + UTF(hash).
- */
+/// Server-to-client configuration payload `nekojs:pack_hashes`: a VarInt count
+/// followed by UTF pairs of sync ID and hash. An empty list deactivates remote
+/// packs without deleting cached files and reloads client scripts if any packs were active.
 public record PackHashListPayload(List<HashEntry> entries) implements CustomPacketPayload {
 
     public record HashEntry(String syncId, String hash) {}

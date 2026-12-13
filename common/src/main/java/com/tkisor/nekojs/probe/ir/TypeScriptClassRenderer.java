@@ -182,8 +182,7 @@ public final class TypeScriptClassRenderer {
                 && method.returnType.ref.equals(TypeReflector.toRef(method.sourceMethod.getGenericReturnType()));
     }
 
-    // Overrides getter return types (FQN -> property name -> { returnType, importStatement })
-    // Keys are property names (e.g., "recipes"), matching ClassDeclGenerator lookup conventions.
+    /// Getter overrides keyed by fully qualified class name, then exposed property name.
     private final Map<String, Map<String, GetterOverride>> getterOverrides = new LinkedHashMap<>();
 
     public TypeScriptClassRenderer(TypeAliasRegistry aliases) {
@@ -217,10 +216,7 @@ public final class TypeScriptClassRenderer {
         refreshMethodSelectors();
     }
 
-    /**
-     * Returns all getter overrides and their imports for a class (merged by IndexFileGenerator when writing package index.d.ts).
-     * Mirrors legacy ClassDeclGenerator#getExtraImports.
-     */
+    /// Returns the distinct imports required by getter overrides for this class.
     public Set<String> getExtraImports(String className) {
         Map<String, GetterOverride> overrides = getterOverrides.get(className);
         if (overrides == null || overrides.isEmpty()) return Set.of();
@@ -301,15 +297,11 @@ public final class TypeScriptClassRenderer {
 
         if (d.superType != null) {
             String superTs = renderHeritageSlot(d.superType, aliases);
-            // Parent slots may map to primitive TS types via TypeConverter (e.g., Number subclasses → number, $Double extends number),
-            // or via Probe edits (changeSuper/assign_type) to unions/callbacks (extends string | number).
-            // These cannot serve as heritage; omit the entire extends clause (implements clauses remain as is).
+            // An invalid superclass drops the entire extends clause.
             if (isHeritageSafe(superTs)) {
                 sb.append(" extends ").append(superTs);
             }
         }
-        // Implements entries may be rewritten by probe.assign_type to arbitrary refs (primitives/unions/callbacks).
-        // Omit unsafe entries (see isHeritageSafe); retain other entries and the clause itself.
         List<String> implemented = renderHeritageEntries(d.interfaces);
         if (!implemented.isEmpty()) {
             sb.append(" implements ").append(String.join(", ", implemented));
@@ -556,8 +548,6 @@ public final class TypeScriptClassRenderer {
         sb.append("    export interface $").append(effectiveClassName(d));
         appendTypeParameters(sb, d);
         if (!d.interfaces.isEmpty()) {
-            // Interface extends lists, like class implements, may be injected with unsafe refs (extends string) via assign_type.
-            // Filter entries individually (see isHeritageSafe).
             List<String> extended = renderHeritageEntries(d.interfaces);
             if (!extended.isEmpty()) {
                 sb.append(" extends ").append(String.join(", ", extended));
@@ -787,10 +777,6 @@ public final class TypeScriptClassRenderer {
             "let", "static", "yield", "await", "implements", "interface", "package", "private",
             "protected", "public", "arguments", "eval");
 
-    /**
-     * Checks if a rendered type string is a TS primitive keyword (number/string/boolean, etc.)—these
-     * cannot appear in "extends" clauses (TypeConverter maps Number subclasses to number; String/Boolean analogously).
-     */
     private static boolean isTsPrimitiveKeyword(String tsType) {
         return switch (tsType) {
             case "number", "string", "boolean", "void", "object", "unknown", "any" -> true;
@@ -798,9 +784,7 @@ public final class TypeScriptClassRenderer {
         };
     }
 
-    /**
-     * Renders the interfaces slot list, removing heritage-unsafe entries; returns an empty list if all are removed (callers omit the entire clause).
-     */
+    /// Filters interface entries individually. Callers omit empty `extends` or `implements` lists.
     private List<String> renderHeritageEntries(List<TypeSlot> slots) {
         return slots.stream()
                 .map(s -> renderHeritageSlot(s, aliases))
@@ -808,22 +792,9 @@ public final class TypeScriptClassRenderer {
                 .toList();
     }
 
-    /**
-     * Checks if a rendered type string is safe for heritage positions (class extends/implements, interface extends).
-     * Heritage only accepts standard type references; unsafe forms:
-     * <ul>
-     *   <li>TS primitive keywords (including any/void/object) — {@link #isTsPrimitiveKeyword}</li>
-     *   <li>Union types (containing "|"; rendered as "A | B")</li>
-     *   <li>Callback types (containing "=>"; rendered as "(...args: any[]) => any")</li>
-     * </ul>
-     *
-     * <p>Paths: probe.assign_type can rewrite any SYMBOL slot (including implements/interface extends entries)
-     * to arbitrary refs (e.g., probe.assign("java.lang.CharSequence", "string"));
-     * probe.modify_type.changeSuper can replace parent slots with unions/callbacks/primitive types.
-     *
-     * <p><b>Strategy: Omit, do not fail</b>—unsafe entries are dropped, while others and the declaration body
-     * render as usual, ensuring valid generated declarations. This renderer is a pure function without logging channels, thus this comment records this silent strategy.
-     */
+    /// Type conversion and probe edits can produce types unsuitable for `extends`
+    /// or `implements`. Skip blanks, the keywords in [#isTsPrimitiveKeyword] and any rendering
+    /// containing `|` or `=>` without discarding the rest of the declaration.
     private static boolean isHeritageSafe(String renderedTs) {
         if (renderedTs == null || renderedTs.isBlank()) return false;
         if (isTsPrimitiveKeyword(renderedTs)) return false;
@@ -1066,14 +1037,13 @@ public final class TypeScriptClassRenderer {
         if (aliases != null) {
             raw = aliases.resolveClass(fqn);
             if (raw == null) {
-                // Missing metadata must not broaden a callback payload into an input value domain.
+                // Without metadata, preserve the declared payload rather than widening it to the input type.
                 return true;
             }
         } else {
             try {
                 raw = Class.forName(fqn, false, Thread.currentThread().getContextClassLoader());
             } catch (ClassNotFoundException | LinkageError unavailable) {
-                // Missing metadata must not broaden a callback payload into an input value domain.
                 return true;
             }
         }

@@ -1,7 +1,3 @@
-// Fabric node-local catalog snapshot. A `//? if fabric` guard is an inert comment for the active
-// node (26.1.2 NeoForge, which compiles the shared tree from disk), so the code would compile and
-// run on the wrong platform; hence this test lives in the node-local test tree. Both Fabric nodes
-// carry a copy with the same name and body.
 package com.tkisor.nekojs.bindings.event;
 
 import com.tkisor.nekojs.api.ScriptType;
@@ -89,18 +85,8 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Catalog snapshot fixture for the Fabric runtime event surface.
- *
- * <p>{@link FabricCorePlugin#registerEvents(EventGroupRegistry)} directly bootstraps
- * {@code FabricBlockEventBindings} (including v2) and {@code FabricLevelEventBindingsV2} before
- * merging same-named groups into the registry, so driving {@link FabricCorePlugin} directly
- * reproduces the complete runtime event catalog without manual {@code Class.forName} hooks.
- *
- * <p>Cancellability on Fabric comes from explicit {@code EventBusJS.of(type, true, ...)} bus
- * declarations across the Fabric event twins and adapter bindings, and {@code CapabilityEvents}
- * is explicitly registered for Fabric API lookup capability providers.
- */
+/// Checks the Fabric-only event catalog produced by [FabricCorePlugin] through
+/// `registerEvents` and `registerClientEvents`.
 class Ticket24FabricGameplayEventCatalogTest {
 
     /**

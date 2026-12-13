@@ -8,31 +8,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Committed backing store for a single managed top-level namespace.
- *
- * <p>Each {@code ScriptType} in a root has a private store ({@code global}), plus one shared
- * store ({@code shared}, a work name; the final public symbols are frozen by MANAGED_SURFACE
- * and this class does not carry naming). {@link GlobalStateStores} creates the store and the
- * root owns it. It persists across normal reloads, server stops and world switches, and is
- * released on root close. Generation close only clears the <b>guest values written by that
- * generation</b> (see {@link #evictGuestOwned}); it does not empty the store.
- *
- * <p>Concurrency and conflicts: each key keeps a version number and the store keeps an epoch,
- * and both are incremented on <b>committed</b> changes. A top-level set/delete/clear in a
- * candidate generation does not write directly to the store; it is recorded in
- * {@link MapWriteSet} and takes the version baseline at the first write. Before commit, a joint
- * precheck reports a conflict when another writer committed the same key, or when anything
- * committed to the store since a clear. Writes are not lost: the other committed values are
- * preserved and the candidate fails. Private keys of different types never conflict, because
- * each store keeps its own versions; competing writes to the shared store are detected
- * explicitly by this mechanism.
- *
- * <p>Lock model: all stores of this root share the single lock of {@link GlobalStateStores} and
- * every read and write completes under it. The private and shared write sets can therefore be
- * validated and published jointly in one lock acquisition, with no half commit, and an observer
- * can never see half the state.
- */
+/// Committed state for one namespace managed by [GlobalStateStores]. Per-type and shared
+/// stores survive reloads, server stops and world switches until root close. Pack-scoped
+/// stores can be released earlier. Closing a generation evicts only its guest values
+/// (see [#evictGuestOwned]).
+///
+/// Candidates stage writes in [MapWriteSet]. All stores in the root use the same lock so
+/// private and shared changes can be validated and published atomically.
 public final class GlobalStore {
 
     /**
@@ -51,21 +33,10 @@ public final class GlobalStore {
         }
     }
 
-    /**
-     * The top-level write set of a candidate generation.
-     *
-     * <ul>
-     *   <li>read-your-writes: {@link #effectiveGet} looks at the write set first and then at the
-     *       committed store;</li>
-     *   <li>first-write baseline: the first set/delete on a key records the committed version at
-     *       that moment, and clear records the store epoch at that moment (clear covers the whole
-     *       store, so any later commit is a conflict);</li>
-     *   <li>entries written after a clear inside the candidate count as writes made again after
-     *       the clear, and entries from before the clear are dropped;</li>
-     *   <li>{@link #validate} is the joint preflight; {@link #apply} publishes under the lock and
-     *       bumps the versions.</li>
-     * </ul>
-     */
+    /// Stages a candidate's changes. [#effectiveGet] checks pending writes before committed data.
+    /// The first set or delete captures the key version. A clear discards earlier writes and
+    /// captures the store epoch, so any later commit to that store conflicts with the clear.
+    /// [#validate] checks these baselines before [#apply] publishes the changes.
     static final class MapWriteSet {
         static final class PendingOp {
             final Object value;
@@ -145,10 +116,7 @@ public final class GlobalStore {
             }
         }
 
-        /**
-         * Top-level set: records the key in the write set. The first write records the committed
-         * version baseline, and later writes reuse the same baseline.
-         */
+        /// Records a value and returns the previous effective value.
         Object set(String key, Object value) {
             synchronized (store.owner.lock) {
                 Object previous = effectiveGet(key);
@@ -189,10 +157,7 @@ public final class GlobalStore {
             }
         }
 
-        /**
-         * Joint preflight: any commit by another writer after the baseline is a conflict. Committed
-         * values stay exactly as they are.
-         */
+        /// Checks whether two candidates touch the same keys. A clear overlaps every write to its store.
         boolean overlaps(MapWriteSet other) {
             return store == other.store && hasWrites() && other.hasWrites()
                     && (cleared || other.cleared || ops.keySet().stream().anyMatch(other.ops::containsKey));
@@ -216,10 +181,7 @@ public final class GlobalStore {
             }
         }
 
-        /**
-         * Publishes the write set. The caller must already hold the root lock and validate must have
-         * passed. It clears first, then sets or deletes each key and bumps the versions as it goes.
-         */
+        /// Publishes the validated write set while the caller holds the root lock.
         void apply(GenerationGlobals generation) {
             if (cleared) {
                 store.rawClear();
@@ -232,8 +194,7 @@ public final class GlobalStore {
                     store.rawPut(entry.getKey(), op.value, generation, op.guest);
                 }
             }
-            // The write set is consumed once: publishing clears it, so hasWrites() is false afterwards
-            // and a repeated publish/discard that slips in has no entries left to act on
+            // Consume the write set so a second publish cannot replay it.
             ops.clear();
             cleared = false;
             clearBaseEpoch = 0L;
@@ -393,10 +354,7 @@ public final class GlobalStore {
         return epoch;
     }
 
-    /**
-     * Generation close: clears only the guest values written by that generation. Being in the map
-     * does not keep a value alive forever.
-     */
+    /// Evicts guest values still owned by the closing generation.
     void evictGuestOwned(GenerationGlobals generation) {
         if (generation == null) return;
         synchronized (owner.lock) {
@@ -408,9 +366,7 @@ public final class GlobalStore {
             }
             for (String key : toRemove) {
                 values.remove(key);
-                // Bumped as a committed change, so a candidate that is still being built detects the
-                // invalidation sweep that ran after its baseline, the same way it sees any other
-                // writer's commit.
+                // Pending candidates must detect eviction as a committed change.
                 bump(key);
             }
         }

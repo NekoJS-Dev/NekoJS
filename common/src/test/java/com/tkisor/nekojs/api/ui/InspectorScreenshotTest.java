@@ -47,28 +47,24 @@ class InspectorScreenshotTest {
         byte[] input = original.clone();
         InspectorScreenshot first = new InspectorScreenshot("minecraft-framebuffer", 2, 1, input);
 
-        // Mutating caller input must not mutate the stored bytes.
+        // Neither the constructor input nor the returned PNG array may alias stored bytes.
         input[0] ^= 0xFF;
         assertTrue(first.hasPixels());
         byte[] returned = first.pngBytes();
         assertArrayEquals(original, returned);
 
-        // Mutating returned array must not mutate the stored bytes.
         returned[0] ^= 0xFF;
         assertArrayEquals(original, first.pngBytes());
 
-        // Value equality and hashCode compare payload bytes.
         InspectorScreenshot equalCopy = new InspectorScreenshot("minecraft-framebuffer", 2, 1, original);
         assertEquals(first, equalCopy);
         assertEquals(first.hashCode(), equalCopy.hashCode());
         byte[] different = UiPngEncoder.encodeArgb(new int[] { 0xFF778899, 0xFF445566 }, 2, 1);
         assertNotEquals(first, new InspectorScreenshot("minecraft-framebuffer", 2, 1, different));
 
-        // Base64 round-trip and concise toString().
         assertArrayEquals(original, Base64.getDecoder().decode(first.pngBase64()));
         assertTrue(first.toString().contains(original.length + " bytes"));
 
-        // Disk export creates parent directories and writes exact PNG bytes.
         Path output = tempDir.resolve("nested/captures/frame.png");
         first.writePng(output);
         assertTrue(Files.isRegularFile(output));

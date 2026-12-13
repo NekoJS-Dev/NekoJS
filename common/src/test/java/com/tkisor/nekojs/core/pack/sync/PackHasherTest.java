@@ -14,11 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Pack hash tests: the hash is stable whatever order the files were created in, it changes when
- * the content or the manifest changes, and only content directories count (scripts/assets/data
- * take part, state files do not).
- */
+/// Pack hashes depend on the manifest and content, not the pack directory name or file creation order.
 class PackHasherTest {
 
     @BeforeAll
@@ -31,8 +27,8 @@ class PackHasherTest {
 
     @Test
     void hashIsStableAcrossFileCreationOrder() throws Exception {
-        Path a = buildPack("pack_a", true); // Writes one.js before two.js.
-        Path b = buildPack("pack_b", false); // Writes two.js before one.js; the content is the same.
+        Path a = buildPack("pack_a", true);
+        Path b = buildPack("pack_b", false);
 
         assertEquals(PackHasher.hashPackDir(a), PackHasher.hashPackDir(b));
     }
@@ -99,9 +95,7 @@ class PackHasherTest {
         }
     }
 
-    /** Builds a pack: a manifest (both packs use the same id, since the manifest bytes take part in
-     * the hash and the directory name does not) plus two server_scripts files
-     * (one.js=hello, two.js=second, written in either order). */
+    /// Creates identical pack contents in either file creation order.
     private Path buildPack(String id, boolean oneFirst) throws Exception {
         Path pack = packRoot.resolve(id);
         Files.createDirectories(pack.resolve("server_scripts"));

@@ -42,17 +42,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Engine semantics of the self-contained extension point shape (`initializer` / `collector` /
-/// `finisher` / handle), immutable staged builder contracts, and point-first execution order:
-///
-/// - Point-first order is observable: a point registered later sees an earlier point's product
-///   inside collect.
-/// - A finisher product can be retrieved through the registered [NekoExtensionHandle] and through
-///   the result container (`NekoPluginRuntime.extensionProduct`).
-/// - Two consecutive bootstraps (a full reload) share no state and throw no NPE.
-/// - Immutable staged builder instances can be safely branched without cross-contamination, fail
-///   fast on invalid inputs, filter by plugin subtype, and support direct `isEnabled`/`collect`
-///   execution with [Sealable#seal()] invoked after `finisher`.
+/// Later extension points can read earlier products. Separate bootstraps and
+/// branches of an immutable staged builder must not share accumulated state.
 class NekoPluginExtensionPointTest {
 
     @BeforeAll
@@ -150,7 +141,6 @@ class NekoPluginExtensionPointTest {
                 "product type mismatch must fail fast");
     }
 
-    /** Two consecutive bootstraps (a full reload): no leaked state, no NPE. */
     private static final class NodeModulePlugin implements NekoJSPlugin, NodeModulesPoint.Contributor {
         @Override
         public void registerNodeModules(NodeModuleRegister registry) {
@@ -165,8 +155,7 @@ class NekoPluginExtensionPointTest {
         assertEquals("module.exports = 'round'", first.nodeModules().get("test:round"),
                 "first round must see the plugin-registered module");
 
-        // The second round clears no static singleton by reflection: the probe finisher's setInstance
-        // must replace the old one
+        // Leave the previous registry installed so the new bootstrap must replace it.
         NekoPluginRuntime second = assertDoesNotThrow(
                 () -> NekoPluginBootstrap.bootstrap(List.of(), new ScriptPropertyRegistry.Impl()),
                 "second bootstrap (simulated full reload) must not crash on static singletons");
@@ -176,8 +165,6 @@ class NekoPluginExtensionPointTest {
         assertTrue(ProbeBackendRegistry.get().isLocked(),
                 "probe singleton must be replaced (not duplicated) by the second bootstrap");
 
-        // The second round registers the same module id again: the new accumulator accepts writes and
-        // the product is delivered
         NekoPluginRuntime third = NekoPluginBootstrap.bootstrap(
                 List.of(new NodeModulePlugin()), new ScriptPropertyRegistry.Impl());
         assertEquals("module.exports = 'round'", third.nodeModules().get("test:round"));

@@ -53,15 +53,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Repeatable tests for the root lifecycle: independent roots do not pollute each other,
- * root-owned state is released when the root closes, an exception during close does not block
- * later cleanup, and closing twice does not run callbacks twice.
- *
- * <p>Process-level exception: NekoSharedEngine is shared within one process but must not
- * couple roots. This test asserts that the error side and the manager sets stay isolated while
- * both roots use the same NekoSharedEngine.get() instance.
- */
+/// Runtime roots share an engine but keep separate script managers and error trackers.
+/// Cleanup must tolerate repeated closes and continue after a callback fails.
 class NekoRuntimeRootLifecycleTest {
 
     /** A recording bridge: it counts bindEvents and clearListeners calls and can be configured to throw for one type. */
@@ -139,8 +132,6 @@ class NekoRuntimeRootLifecycleTest {
         }
     }
 
-    /** Two independent roots share the process-level NekoSharedEngine, but their error side and manager
-     * sets do not pollute each other. */
     @Test
     void independentRootsDoNotPolluteEachOther() {
         RecordingBridge bridge1 = new RecordingBridge();
@@ -148,7 +139,6 @@ class NekoRuntimeRootLifecycleTest {
         NekoRuntimeRoot root1 = new RootBuilder(bridge1).build();
         NekoRuntimeRoot root2 = new RootBuilder(bridge2).build();
 
-        // Process-level exception: the shared Engine is the same instance for every root.
         assertSame(NekoSharedEngine.get(), NekoSharedEngine.get());
 
         root1.createScriptManager(ScriptType.SERVER);
@@ -177,10 +167,7 @@ class NekoRuntimeRootLifecycleTest {
 
         assertNull(root.scriptManagerOrNull(ScriptType.SERVER), "managers released on close");
         assertNull(root.scriptManagerOrNull(ScriptType.CLIENT), "managers released on close");
-        // Closing the root releases the manager set, the bridge listeners and the resources.
-        // ErrorTracker is deliberately **not** cleared by close (the error surface must outlive
-        // close so diagnostics stay readable), and where its generation belongs is tracked
-        // separately. This asserts the current behavior so a change in it gets noticed.
+        // Diagnostics remain readable after the root releases its managers.
         assertEquals(0, root.errors().count(), "tracker keeps its lifetime contract across close (see ledger A9)");
         Set<ScriptType> cleared = bridge.clearListenersCalls.keySet();
         assertTrue(cleared.contains(ScriptType.STARTUP) && cleared.contains(ScriptType.SERVER)

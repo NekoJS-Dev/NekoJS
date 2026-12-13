@@ -1,7 +1,3 @@
-// 1.21.1 implementation, paired with the 26.x file of the same name under the version tree's src/.
-// The 26.x file carries //? if >=26 guards. This node's registry shape is the classic static pools
-// (VillagerTrades.TRADES / WANDERING_TRADER_TRADES), unlike the reloadable VILLAGER_TRADE /
-// TRADE_SET registries on 26.x, so this node's paired file is implemented separately.
 package com.tkisor.nekojs.wrapper.event.server;
 
 import com.tkisor.nekojs.NekoJS;
@@ -45,32 +41,19 @@ import java.util.IdentityHashMap;
 import java.util.Locale;
 import sun.misc.Unsafe;
 
-/**
- * Domain owner and 1.21.1 adapter for villager trades: the 1.21.1 twin of the 26.x owner.
- *
- * <p>Registry shape differs: 1.21.1 keeps trades in the two static pools
- * {@code VillagerTrades.TRADES} (profession -> level -> listings) and
- * {@code VillagerTrades.WANDERING_TRADER_TRADES} (level -> listings), so the trade set id is the
- * pool id ({@code '<profession>/level_<n>'} or {@code 'wandering_trader/<pool>'}). The pools are
- * plain static fields, so they are replaced with rebuilt immutable copies instead of reflective
- * registry surgery.
- *
- * <p>Everything else behaves like 26.x: collection is inert
- * ({@link CandidateDomainCollector}), the preflight decides when to commit, and the commit
- * restores the captured vanilla pools before applying the complete new plan. So a declaration
- * that disappeared never keeps stale listings, and an ordinary reload never deletes vanilla
- * trades.
- */
+/// Maps 1.21.1 trade set IDs to the static villager and wandering trader pools.
+/// `<profession>/level_<n>` selects a profession and level; `wandering_trader/<pool>`
+/// selects a wandering trader pool. Collection leaves both pools unchanged until commit.
 public final class VillagerTradeDomainOwner
         implements CandidateDomainCollector, VillagerTradeApplier, AutoCloseable {
 
     /** Collector identity (aligned with {@code VillagerTradeCandidatePlan.DOMAIN}). */
     public static final String DOMAIN = VillagerTradeCandidatePlan.DOMAIN;
 
-    /** Vanilla pool baseline captured on first touch (never mutated afterwards). */
+    /// Baseline for rebuilding trade pools without duplicating injected listings.
     private volatile Map<VillagerProfession, Int2ObjectMap<VillagerTrades.ItemListing[]>> originalTrades;
     private volatile Int2ObjectMap<VillagerTrades.ItemListing[]> originalWanderingTrades;
-    /** Registry epoch of the captured baseline (bumped when the server instance changes). */
+    /// Advances when the baseline is first captured or refreshed after a resource reload.
     private long registryEpoch = -1L;
     private volatile MinecraftServer boundServer;
     private volatile VillagerTradeSetSnapshot committedSnapshot = VillagerTradeSetSnapshot.EMPTY;
@@ -88,12 +71,12 @@ public final class VillagerTradeDomainOwner
         return state;
     }
 
-    /** Binds the running server (pools die with the instance, so the baseline is re-captured). */
+    /// Associates subsequent trade operations with the running server.
     public void bindServer(MinecraftServer server) {
         this.boundServer = server;
     }
 
-    /** Drops the server binding and the pool baseline (a new server instance starts from vanilla). */
+    /// Restores the captured pools and clears the server binding and trade state.
     public void clearServer() {
         if (originalTrades != null) {
             setStaticField(TRADES_FIELD, "TRADES", originalTrades);
@@ -256,10 +239,8 @@ public final class VillagerTradeDomainOwner
         }
     }
 
-    /**
-     * Commit point: restore the captured vanilla pools, then append the whole declaration list
-     * to fresh copies. The shared plan retains omitted listings until explicitly retired.
-     */
+    /// Rebuilds both pools from the captured baseline and the declarations accepted by the plan.
+    /// If either replacement fails, attempts to restore both previous pools.
     @Override
     public void apply(List<VillagerTradeDeclaration> declarations, Set<String> obsoleteTradeSets) {
         snapshotOriginals();
@@ -470,7 +451,7 @@ public final class VillagerTradeDomainOwner
         return lastDiagnostics;
     }
 
-    /** Root close: restores the captured vanilla pools and clears all records. */
+    /// Attempts to restore the captured pools before clearing state and uninstalling the adapter.
     @Override
     public void close() {
         try {

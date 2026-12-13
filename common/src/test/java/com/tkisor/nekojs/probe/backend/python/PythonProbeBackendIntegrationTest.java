@@ -450,7 +450,7 @@ class PythonProbeBackendIntegrationTest {
 
     @Test
     void generate_producesStubsAndCrossPackageImports(@TempDir Path temp) throws Exception {
-        // IR: pkg.a.Foo.getBar() returns pkg.b.Bar (a cross-package reference)
+        // A return type from another package requires an import in the referring module.
         TypeDecl foo = new TypeDecl(TypeDecl.Kind.CLASS, null, "pkg.a.Foo");
         MethodDecl getBar = new MethodDecl("getBar");
         getBar.returnType = new TypeSlot(null, ApiTypeRef.symbol(new ApiSymbolId("java", "pkg.b.Bar")));
@@ -469,21 +469,17 @@ class PythonProbeBackendIntegrationTest {
         ProbeBackend.GenerateResult res = new PythonProbeBackend().generate(ctx);
         assertTrue(res.success(), "generate failed: " + res.message());
 
-        // pkg.a module: cross-package import of Bar, class Foo and its methods
         String a = Files.readString(outputDir.resolve("nekojs/_java/pkg/a/__init__.pyi"));
         assertTrue(a.contains("from nekojs._java.pkg.b import Bar"), "cross-package import missing: " + a);
         assertTrue(a.contains("class Foo:"), a);
         assertTrue(a.contains("def getBar(self) -> Bar"), "return type should resolve to Bar: " + a);
 
-        // pkg.b module: class Bar
         String b = Files.readString(outputDir.resolve("nekojs/_java/pkg/b/__init__.pyi"));
         assertTrue(b.contains("class Bar:"), b);
 
-        // Marker files for the ancestor packages
         assertTrue(Files.exists(outputDir.resolve("nekojs/_java/pkg/__init__.pyi")), "ancestor __init__.pyi missing");
         assertTrue(Files.exists(outputDir.resolve("nekojs/_java/__init__.pyi")), "_java root marker missing");
 
-        // Binding entry point (empty bindings give __all__ = []) plus py.typed and README
         String init = Files.readString(outputDir.resolve("nekojs/__init__.pyi"));
         assertTrue(init.contains("__all__"), init);
         assertTrue(Files.exists(outputDir.resolve("nekojs/py.typed")));
@@ -504,9 +500,7 @@ class PythonProbeBackendIntegrationTest {
 
     @Test
     void generate_javaTypeBindingNamedLikeClassEmitsImportOnly_notSelfAlias(@TempDir Path temp) throws Exception {
-        // The javaType is collected and the binding name equals the type's simple name (Items: Items).
-        // A self-referential alias would make pyright report "Type of Items is unknown because it
-        // refers to itself".
+        // An import already provides the binding name; a second alias would refer to itself.
         TypeDecl item = new TypeDecl(TypeDecl.Kind.CLASS, FakeProbeEvent.class, FakeProbeEvent.class.getName());
         List<TypeDecl> ir = List.of(item);
 
@@ -576,15 +570,13 @@ class PythonProbeBackendIntegrationTest {
         assertTrue(res.success(), "generate failed: " + res.message());
 
         Path out = temp.resolve("probe-python");
-        // Server event module: the group class, the plain signature and a dispatch key overload whose key
-        // is widened through the adapter alias
+        // The adapter widens the dispatch key, not the handler payload.
         String server = Files.readString(out.resolve("nekojs/_events/server/__init__.pyi"));
         assertTrue(server.contains("class ServerEventsType:"), server);
         assertTrue(server.contains("def recipes(handler: Callable[[FakeProbeEvent], None]) -> None: ..."), server);
         assertTrue(server.contains("def recipes(extra: FakeProbeEvent_, handler: Callable[[FakeProbeEvent], None]) -> None: ..."),
                 "dispatch overload should widen key via adapter alias: " + server);
-        // Both signatures of a dispatch event must carry @overload. Two plain defs with the same name
-        // make Pylance report a redeclaration that hides the earlier declaration (reportRedeclaration).
+        // Both signatures need @overload to remain visible together.
         assertEquals(2, countOccurrences(server, "@overload"),
                 "dispatch event overloads must be declared with @overload: " + server);
         assertTrue(server.contains("from typing import Any, Callable, overload"),
@@ -592,13 +584,11 @@ class PythonProbeBackendIntegrationTest {
         assertTrue(server.contains("from nekojs._java.com.tkisor.nekojs.probe.backend.python import FakeProbeEvent"), server);
         assertTrue(server.contains("import FakeProbeEvent_"), "alias import for widened key missing: " + server);
 
-        // Client event module
         String client = Files.readString(out.resolve("nekojs/_events/client/__init__.pyi"));
         assertTrue(client.contains("class ClientEventsType:"), client);
         assertTrue(client.contains("def tick(handler: Callable[[FakeProbeEvent], None]) -> None: ..."), client);
         assertEquals(0, countOccurrences(client, "@overload"),
                 "non-dispatch events must not carry @overload: " + client);
-        // Marker file for the {@code _events} namespace
         assertTrue(Files.exists(out.resolve("nekojs/_events/__init__.pyi")), "_events marker missing");
 
         String init = Files.readString(out.resolve("nekojs/__init__.pyi"));
@@ -802,7 +792,6 @@ class PythonProbeBackendIntegrationTest {
 
     @Test
     void generate_hiddenClassNotImportedAndNotRendered(@TempDir Path temp) throws Exception {
-        // A references pkg.b.Hidden; Hidden is hide()d (mutated + hidden)
         TypeDecl a = new TypeDecl(TypeDecl.Kind.CLASS, null, "pkg.a.A");
         MethodDecl getH = new MethodDecl("getH");
         getH.returnType = new TypeSlot(null, ApiTypeRef.symbol(new ApiSymbolId("java", "pkg.b.Hidden")));
@@ -815,12 +804,11 @@ class PythonProbeBackendIntegrationTest {
         ProbeBackend.GenerateResult res = runGenerate(temp, emptySnapshot(), ir, List.of("pkg.a", "pkg.b"));
         assertTrue(res.success(), "generate failed: " + res.message());
 
-        // Module A: no import of Hidden, and references to Hidden fall back to Any
+        // References to a hidden type must fall back to Any without importing it.
         String aMod = Files.readString(temp.resolve("probe-python/nekojs/_java/pkg/a/__init__.pyi"));
         assertFalse(aMod.contains("import Hidden"), "hidden class must not be imported: " + aMod);
         assertTrue(aMod.contains("def getH(self) -> Any"), "hidden SYMBOL should degrade to Any: " + aMod);
 
-        // Module of Hidden: the class does not appear
         String bMod = Files.readString(temp.resolve("probe-python/nekojs/_java/pkg/b/__init__.pyi"));
         assertFalse(bMod.contains("class Hidden"), "hidden class must not be rendered: " + bMod);
     }
@@ -948,7 +936,6 @@ class PythonProbeBackendIntegrationTest {
 
         Path out = temp.resolve("probe-python");
 
-        // Ancestor namespace markers
         assertTrue(Files.exists(out.resolve("nekojs/_modules/__init__.pyi")), "_modules root marker missing");
         assertTrue(Files.exists(out.resolve("nekojs/_modules/server/__init__.pyi")), "server side marker missing");
         assertTrue(Files.exists(out.resolve("nekojs/_modules/server/api/__init__.pyi")), "api ancestor marker missing");
@@ -960,7 +947,6 @@ class PythonProbeBackendIntegrationTest {
         assertTrue(Files.exists(out.resolve("nekojs/_modules/server/event/__init__.pyi")),
                 "event ancestor marker missing");
 
-        // Stable API bindings module: nekojs/api/stable
         String apiStable = Files.readString(out.resolve("nekojs/_modules/server/api/stable/__init__.pyi"));
         assertTrue(apiStable.contains("# Module: nekojs/api/stable"), apiStable);
         assertTrue(apiStable.contains("from nekojs._java.com.tkisor.nekojs.api.facade import IdFacade"), apiStable);
@@ -971,13 +957,13 @@ class PythonProbeBackendIntegrationTest {
         assertTrue(apiStable.contains("Uncollected: Any"), apiStable);
         assertTrue(apiStable.contains("__all__ = [\"ID\", \"StaticEvent\", \"Uncollected\"]"), apiStable);
 
-        // Plugin API bindings module with hyphenated owner sanitized to underscore
+        // Sanitize the owner in the Python path but retain its original spelling in the module ID.
         String pluginStable = Files.readString(
                 out.resolve("nekojs/_modules/server/plugins/my_addon/api/stable/__init__.pyi"));
         assertTrue(pluginStable.contains("# Module: nekojs/plugins/my-addon/api/stable"), pluginStable);
         assertTrue(pluginStable.contains("ID: IdFacade"), pluginStable);
 
-        // Stable event module: nekojs:event/stable (must not be overwritten by child my_addon marker)
+        // A child module's package marker must not overwrite the parent's declarations.
         String eventStable = Files.readString(out.resolve("nekojs/_modules/server/event/stable/__init__.pyi"));
         assertTrue(eventStable.contains("# Module: nekojs:event/stable"), eventStable);
         assertTrue(eventStable.contains("from nekojs._java.com.tkisor.nekojs.api.event import StableServerTickEvent"),
@@ -991,7 +977,7 @@ class PythonProbeBackendIntegrationTest {
         assertTrue(eventStable.contains("ServerEvents: _ServerEventsGroup"), eventStable);
         assertTrue(eventStable.contains("__all__ = [\"ServerEvents\"]"), eventStable);
 
-        // Versioned event module: dispatchable + cancellable overloads + widened enum key
+        // Dispatch overloads accept a widened key and preserve the cancellation return type.
         String eventVersioned = Files.readString(out.resolve("nekojs/_modules/server/event/versioned/__init__.pyi"));
         assertTrue(eventVersioned.contains("# Module: nekojs:event/versioned"), eventVersioned);
         assertTrue(eventVersioned.contains(
@@ -1012,14 +998,13 @@ class PythonProbeBackendIntegrationTest {
         assertTrue(eventVersioned.contains("ServerEvents: _ServerEventsGroup"), eventVersioned);
         assertTrue(eventVersioned.contains("__all__ = [\"ServerEvents\"]"), eventVersioned);
 
-        // Plugin event module under nekojs:event/stable/<owner> with dot sanitized to underscore
         String addonEvent = Files.readString(
                 out.resolve("nekojs/_modules/server/event/stable/my_addon/__init__.pyi"));
         assertTrue(addonEvent.contains("# Module: nekojs:event/stable/my.addon"), addonEvent);
         assertTrue(addonEvent.contains("from nekojs._java.com.tkisor.nekojs.api.data import NekoId"), addonEvent);
         assertTrue(addonEvent.contains("AddonEvents: _AddonEventsGroup"), addonEvent);
 
-        // Module-only exports must not leak into global nekojs/__init__.pyi
+        // Module-only exports must stay out of the global namespace.
         String globalInit = Files.readString(out.resolve("nekojs/__init__.pyi"));
         assertFalse(globalInit.contains("ID"), globalInit);
         assertFalse(globalInit.contains("ServerEvents"), globalInit);

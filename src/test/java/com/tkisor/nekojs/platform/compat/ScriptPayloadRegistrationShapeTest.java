@@ -35,20 +35,11 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
-/**
- * NeoForge compat fixture (26.x shape) for the script custom channel: registering
- * {@link NekoScriptPayload} through {@link McPlatformCompat.Impl#registerScriptPayload} registers
- * exactly one bidirectional payload, and both handlers it carries work in the existing shape of
- * network thread -> {@code enqueueWork} -> neutral delivery.
- *
- * <p>{@code NetworkRegistrationSourceTraceTest} pins by source trace that registration happens only
- * at the loader's native initialisation point ({@code RegisterPayloadHandlersEvent}). The loader
- * firing that event exactly once is a loader contract and is out of scope for a JVM unit test.
- */
+/// Checks one bidirectional NeoForge script payload registration and both handlers'
+/// use of `enqueueWork`. This fixture does not exercise a thread switch.
 class ScriptPayloadRegistrationShapeTest {
 
-    /** Registrar stub that records {@code playBidirectional} calls. It never touches the platform
-     * registry; it only keeps evidence. */
+    /// Captures bidirectional registrations without modifying the platform registry.
     static final class RecordingRegistrar extends PayloadRegistrar {
         record Bidirectional(String id, IPayloadHandler<?> serverHandler, IPayloadHandler<?> clientHandler) {}
 
@@ -69,13 +60,7 @@ class ScriptPayloadRegistrationShapeTest {
         }
     }
 
-    /**
-     * {@link IPayloadContext} stub: {@code enqueueWork} runs immediately (simulating the switch to
-     * the main thread), and there is no player. {@code enqueueWorkCalls} counts the hops, so a
-     * handler that regresses to posting on the bus directly and bypasses {@code enqueueWork} leaves
-     * the count unchanged; the tests then use that count to assert that handling a hit always takes
-     * the hop.
-     */
+    /// Counts runnable submissions and executes them inline without a player.
     static final class ImmediateContext implements IPayloadContext {
         int enqueueWorkCalls;
 
@@ -165,10 +150,7 @@ class ScriptPayloadRegistrationShapeTest {
         assertEquals(1, serverHits.get(),
                 "serverbound packet must reach the SERVER bus after the enqueueWork hop");
 
-        // The clientbound handler has the same shape: it posts to the CLIENT bus after enqueueWork.
-        // This JVM has no CLIENT listeners, so the assertion is only that nothing throws, meaning
-        // the main-thread task does not blow up; CLIENT bus routing is covered by
-        // NetworkGenerationRoutingTest.
+        // With no client listeners, clientbound delivery must still enqueue without hitting the server bus.
         assertDoesNotThrow(() ->
                 ((IPayloadHandler<NekoScriptPayload>) registration.clientHandler()).handle(payload, context));
         assertEquals(2, context.enqueueWorkCalls,

@@ -45,14 +45,7 @@ public final class IndexFileGenerator {
     private boolean authoringIndexEnabled;
     private final ConcurrentHashMap<String, TypeScriptAuthoringEmission.Declaration> authoringDeclarations = new ConcurrentHashMap<>();
     private final Set<String> authoredClasses = ConcurrentHashMap.newKeySet();
-    /**
-     * Cache of enum input aliases: FQN to the alias name plus the declaration line emitted next to the
-     * enum. predeclareClass computes an entry from the {@link TypeDecl}, and generate() emits it inside
-     * the module of the package that holds the enum ({@code $Color_ = $Color | "RED" | ...}). Parameter
-     * widening is handled by the lazy alias resolution that
-     * {@link com.tkisor.nekojs.probe.types.TypeAliasRegistry} performs for enum FQNs, the same path
-     * adapter aliases take through registerClassAlias.
-     */
+    /// Enum input aliases keyed by fully qualified class name.
     private final ConcurrentHashMap<String, EnumAlias> enumAliasCache = new ConcurrentHashMap<>();
 
     /**
@@ -61,13 +54,8 @@ public final class IndexFileGenerator {
      */
     private record EnumAlias(String aliasName, String declaration) {}
 
-    /**
-     * FQNs of the classes that {@code probe.modify_type} hides. generate filters the imports and type
-     * aliases of these classes so other classes cannot keep a dangling reference to a hidden class
-     * through the imports collected by reflection. The backend sets the set through
-     * {@link #setHiddenClasses(Set)} before every generate; {@link #clearCaches()} does not clear it, the
-     * backend sets it again.
-     */
+    /// Imports and aliases must not refer to classes hidden by `probe.modify_type`.
+    /// The backend supplies this set for each generation; [#clearCaches()] retains it.
     private volatile Set<String> hiddenClasses = Set.of();
 
     public IndexFileGenerator(TypeScriptClassRenderer irRenderer, AdapterAliasGenerator adapterAliasGenerator) {
@@ -94,8 +82,6 @@ public final class IndexFileGenerator {
         StringBuilder sb = new StringBuilder();
         String modulePath = "java:" + packageName.replace('.', '/');
 
-        // Collect the classes that need an import. predeclareClass already computed them from the IR and
-        // cached them; a missing cache entry means reflection failed for that class, so it is skipped.
         Set<String> importsNeeded = new LinkedHashSet<>();
         for (String simpleName : classNames) {
             String fullName = packageName + "." + simpleName;
@@ -121,8 +107,6 @@ public final class IndexFileGenerator {
             sb.append("import type { RegistryTypes } from \"@special/types\";\n");
         }
 
-        // Drop the hidden classes. The reflection-based import collection of other classes still
-        // references them, which would leave dangling names, so they are removed here.
         if (!hiddenClasses.isEmpty()) {
             importsNeeded.removeIf(hiddenClasses::contains);
         }
@@ -190,10 +174,7 @@ public final class IndexFileGenerator {
                 ? adapterAliasGenerator.aliasRegistry().withReferences(importNames::reference)
                 : adapterAliasGenerator.aliasRegistry();
 
-        // Emit the import statements, grouped by package. Symbol names inside a package are sorted
-        // alphabetically so the output is identical on every JVM run: reflection gives no guaranteed
-        // order for getInterfaces/getDeclaredMethods, and keeping first-insertion order makes the output
-        // drift between runs.
+        // Sort packages and imported names for reproducible output regardless of reflection order.
         if (!importsNeeded.isEmpty()) {
             Map<String, List<String>> importsByPackage = new TreeMap<>();
             for (var binding : importNames.bindings().entrySet()) {
@@ -255,9 +236,7 @@ public final class IndexFileGenerator {
                 }
             }
 
-            // Emit the type aliases: adapter-driven input aliases first (such as $ItemStack_), then the
-            // enum literal aliases ($DyeColor_ = $DyeColor | "RED" | ...), and otherwise the collection
-            // and leftover aliases.
+            // For each type, an adapter alias takes precedence over inferred input aliases.
             for (String simpleName : classNames) {
                 String fullName = packageName + "." + simpleName;
                 if (hiddenClasses.contains(fullName)) continue;
@@ -574,19 +553,8 @@ public final class IndexFileGenerator {
                 .usesRegistry();
     }
 
-    /**
-     * Computes and caches the input alias declaration for an enum {@link TypeDecl}
-     * ({@code $Color_ = $Color | "RED" | ...}), so {@link #generate} can emit it next to the enum inside
-     * the module of the package that holds it. The constant order matches the static constant emission
-     * of {@code TypeScriptClassRenderer.renderEnum} exactly, because it uses the same
-     * {@code decl.fields} order, which TypeReflector has already sorted by name. Nothing is truncated:
-     * as in ProbeJS, long enums still get the full literal union.
-     *
-     * <p>Skipped: types that are not enums; hidden enums, whose declaration is empty so the alias would
-     * dangle; and synthetic enums that have no sourceClass and were not renamed, because no stable name
-     * consistent with the declaration can be derived. When an adapter targets an enum, the adapter alias
-     * wins (decided in generate).
-     */
+    /// Builds the full literal union for a visible, named enum. Use the same field
+    /// order and effective names as the rendered enum constants.
     private void registerEnumAlias(String fqn, TypeDecl decl) {
         if (decl.kind != TypeDecl.Kind.ENUM || decl.hidden) return;
         String name = decl.effectiveTypeName() != null ? decl.effectiveTypeName() : tsEnumName(decl.sourceClass);
@@ -595,8 +563,6 @@ public final class IndexFileGenerator {
         StringBuilder union = new StringBuilder(aliasName).append(" = $").append(name);
         for (FieldDecl f : decl.fields) {
             if (!f.hidden && f.isEnumConstant) {
-                // Enum constant names are valid Java identifiers, so they are wrapped in double quotes as
-                // is, with the same name as the static constant that renderEnum emits.
                 union.append(" | \"").append(f.effectiveName()).append("\"");
             }
         }

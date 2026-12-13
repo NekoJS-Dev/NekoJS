@@ -12,12 +12,7 @@ import graal.graalvm.polyglot.Value;
 import java.util.List;
 import static com.tkisor.nekojs.api.AdapterInputShape.*;
 
-/**
- * Generic codec adapter: any JS value → {@link JsonElement} → {@code codec.parse(JsonOps)}.
- *
- * <p>precedence={@link ConversionPrecedence#LOWEST}: it is the fallback mapping, so it does
- * not take precedence over a more specific adapter.
- */
+/// Fallback adapter that decodes strings, objects and arrays through a JSON codec.
 public final class CodecAdapter<T> extends AbstractJSTypeAdapter<T> {
     private final Class<T> target;
     private final Codec<T> codec;
@@ -39,7 +34,7 @@ public final class CodecAdapter<T> extends AbstractJSTypeAdapter<T> {
 
     @Override
     protected T fromHostObject(Object host) {
-        // A null return means not recognized (tests use it to return false)
+        // A null result signals an unrecognized host value.
         return target.isInstance(host) ? target.cast(host) : null;
     }
 

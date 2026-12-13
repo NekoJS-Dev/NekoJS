@@ -104,9 +104,7 @@ public final class NekoEsmLexer {
         return NekoSourceLexerBase.skipRegex(source, length, start);
     }
 
-    // Token-based regex-start detection: structurally different from NekoSourceLexerBase's
-    // char-based version (this lexer has a real token stream). Kept local on purpose —
-    // the char-based base heuristic is not applicable here.
+    /// Uses the previous token rather than a single character to distinguish regex from division.
     private boolean looksLikeRegexStart(List<NekoEsmToken> tokens) {
         if (tokens.isEmpty()) return true;
         NekoEsmToken previous = tokens.get(tokens.size() - 1);
@@ -133,7 +131,6 @@ public final class NekoEsmLexer {
         return NekoSourceLexerBase.readIdentifierEnd(source, length, start);
     }
 
-    // Unified onto NekoSourceLexerBase (Unicode identifier rules + '$' + '_').
     private static boolean isIdentifierStart(char c) {
         return NekoSourceLexerBase.isIdentifierStart(c);
     }

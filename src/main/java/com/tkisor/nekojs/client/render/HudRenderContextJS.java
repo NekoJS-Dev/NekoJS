@@ -1,5 +1,4 @@
-// 26.x implementation. This file should not contain any version guards. The 1.21.1 implementation is in the file with the same name under versions/1.21.1/src.
-// When changing the behavior of this file, synchronize the 1.21.1 file.
+// Keep HUD behavior aligned with the 1.21.1 override.
 package com.tkisor.nekojs.client.render;
 
 import com.tkisor.nekojs.api.ui.UiColor;
@@ -9,18 +8,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 
-/**
- * Provides the callback context for {@code ClientEvents.hudRender} (the 26.x
- * {@link GuiGraphicsExtractor} render state model). Carries partial ticks and the scaled screen dimensions,
- * and offers common drawing helpers (ported from Katton's HUD draw helpers, named to align with
- * {@code PainterJS}; {@code drawText}/{@code fillRect}/{@code drawTexture} are aliases for task specifications).
- *
- * <p>Color parameters are in ARGB format (e.g., {@code 0x80FF0000} = translucent red) and are received as
- * {@link Number}, read as uint32 bits ({@link UiColor#argbBits}). Script literals like
- * {@code 0xFF......} are unsigned numbers ≥ 2³¹; when directly passed to a Java {@code int} parameter,
- * they are saturated by the engine to {@code 0x7FFFFFFF} (translucent white; defect D6, governed
- * similarly to {@code PainterJS}).
- */
+/// Drawing context for `ClientEvents.hudRender`, based on Katton's HUD helpers.
+/// Coordinates use GUI-scaled dimensions. Read colors as unsigned 32-bit ARGB via
+/// [UiColor#argbBits] so script literals retain all bits, including alpha.
 public class HudRenderContextJS {
     private final GuiGraphicsExtractor graphics;
     private final Font font;

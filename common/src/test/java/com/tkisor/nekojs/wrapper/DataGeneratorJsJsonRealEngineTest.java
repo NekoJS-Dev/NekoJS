@@ -24,21 +24,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Regression test for defect D-B: {@code DataGeneratorJS.json(path, value)} must serialize JS
- * object arguments to real JSON when called from script code on the real GraalJS engine.
- *
- * <p>Root cause: values proxied from GraalJS into the {@code Object} parameter arrive as host
- * {@code Map}/{@code List} proxies ({@code com.oracle.truffle.polyglot.PolyglotMap/List}), never
- * as {@code graal.graalvm.polyglot.Value}, so the {@code instanceof Value} branch was unreachable
- * from scripts and the {@code String.valueOf} fallback wrote the literal
- * {@code [object Object]} / {@code [object Array]}.
- *
- * <p>The test builds a real GraalJS {@link Context} the way {@code NekoSandboxFactory.build}
- * does (same {@link NekoSharedHostAccess} + {@link ClassFilter} + interop options, as in
- * {@code AdvancedJavaInteropSmokeTest}), exposes the generator as a binding and calls it from
- * JS, so the argument goes through the same host-method conversion as production scripts.
- */
+/// Tests `DataGeneratorJS.json(path, value)` through GraalJS. Script objects and arrays
+/// must serialize as structured JSON, including nested `null` values. String inputs pass
+/// through verbatim.
 class DataGeneratorJsJsonRealEngineTest {
 
     private static Path base;
@@ -78,7 +66,6 @@ class DataGeneratorJsJsonRealEngineTest {
         return context;
     }
 
-    /** The headline case from the defect: a JS object literal must land as proper JSON. */
     @Test
     void jsObjectSerializesToProperJsonThroughTheRealEngine() throws IOException {
         try (Context context = newScriptContext(new DataGeneratorJS(root))) {
@@ -128,7 +115,6 @@ class DataGeneratorJsJsonRealEngineTest {
         assertTrue(JsonParser.parseString(Files.readString(root.resolve("bool.json"))).getAsBoolean());
     }
 
-    /** The pre-existing JSON-string form (and plain-string passthrough) must keep working. */
     @Test
     void jsonStringFormStillPassesThroughVerbatim() throws IOException {
         try (Context context = newScriptContext(new DataGeneratorJS(root))) {
@@ -140,7 +126,7 @@ class DataGeneratorJsJsonRealEngineTest {
                 "a String argument is written verbatim (JSON-string form); structural validation stays downstream");
     }
 
-    /** null / undefined must fail loudly in English instead of writing a literal \"null\" file. */
+    /// Top-level `null` or `undefined` must raise an error without creating a file.
     @Test
     void nullAndUndefinedAreExplicitlyRejected() {
         try (Context context = newScriptContext(new DataGeneratorJS(root))) {

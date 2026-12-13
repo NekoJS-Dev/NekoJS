@@ -2,7 +2,7 @@ package dev.latvian.mods.kubejs.recipe.filter;
 
 import dev.latvian.mods.rhino.Context;
 
-/** Native context accessor; no recipe filtering engine is installed. */
+/// Exposes the script context for recipe matching.
 public interface RecipeMatchContext {
     Context cx();
 }

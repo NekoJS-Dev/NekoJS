@@ -27,20 +27,10 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 
-/// Instantiated module compilation pipeline (Script Preparation). Takes a [ScriptCompilerRegistry]
-/// and a [SandboxConfig], compiles modules through their captured [NekoScriptLanguage], and
-/// analyzes them for CommonJS or ESM execution.
-///
-/// All dependencies are passed explicitly to the constructor; the class holds no process-wide static
-/// state. Callers that need an instance must obtain one from the [NekoModulePipelineCache] owned by
-/// `NekoRuntimeRoot`.
-///
-/// The produced [NekoPreparedModule] carries the language id, module mode, executable code, the
-/// source map produced by the compiler (or a conservative identity fallback), the original
-/// diagnostic source path, and a stable cache key. It is immutable.
-///
-/// This class does not create a Graal Context, does not decide HostAccess, and does not read
-/// Minecraft or the loader (see `ModulePipelineIsolationTest`).
+/// Compiles and analyzes CommonJS and ESM modules without executing them.
+/// The runtime's [NekoModulePipelineCache] owns the pipeline. It uses the
+/// [NekoScriptLanguage] captured from [ScriptCompilerRegistry] and the runtime's
+/// [SandboxConfig] to produce an immutable [NekoPreparedModule].
 public final class NekoModulePipeline {
     private final ScriptCompilerRegistry compilers;
     private final SandboxConfig config;

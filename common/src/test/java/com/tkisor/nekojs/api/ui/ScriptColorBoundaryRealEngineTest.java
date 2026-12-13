@@ -11,32 +11,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/**
- * Regression test: script-side ARGB color literals are unsigned JS numbers ≥ 2³¹
- * ({@code 0xFFFFFF00} = 4294967040). This suite pins both halves of the behavior on
- * the real GraalJS engine:
- *
- * <ul>
- *   <li><b>Engine behavior</b>: a host method that declares the color as a Java
- *       {@code int} receives {@code Integer.MAX_VALUE} — the engine's number to int
- *       host conversion saturates instead of wrapping, which is why a painter with an
- *       {@code int} parameter rendered {@code 0xFF......} colors as translucent white.
- *       Production code must not rely on this; script-facing color parameters declare
- *       {@link Number}.</li>
- *   <li><b>Fixed behavior</b>: a {@link Number}-typed color parameter receives the
- *       true value, and {@link UiColor#argbBits(Number)} reads it as ARGB bits
- *       (unsigned literals wrap to negative int32s, Java int32 bit patterns pass
- *       through unchanged).</li>
- * </ul>
- *
- * <p>Test geometry: a real GraalJS {@link Context} wired like
- * {@code NekoSandboxFactory.build} (same {@link NekoSharedHostAccess} +
- * {@link ClassFilter} + interop options, precedent
- * {@code DataGeneratorJsJsonRealEngineTest}); the probes expose the exact parameter
- * shapes a production binding goes through and are called from JS. The full painter
- * path over the production {@code PainterJS} is covered in the version-tree suite
- * {@code PainterJSScriptColorBoundaryTest}.
- */
+/// Compares GraalJS conversion to a signed `int` with ARGB bit preservation through
+/// [Number] and [UiColor#argbBits(Number)] under the script host access policy.
 class ScriptColorBoundaryRealEngineTest {
 
     /** Host probe that takes the color as a raw {@code int} parameter. */
@@ -71,12 +47,7 @@ class ScriptColorBoundaryRealEngineTest {
         return context;
     }
 
-    /**
-     * Pins the engine's number to int host conversion: out-of-range values saturate to
-     * {@code Integer.MAX_VALUE} (= {@code 0x7FFFFFFF}, translucent white) instead of
-     * wrapping to the int32 bits. If a Graal upgrade changes this, the assertion flags
-     * that the suite needs review; production code does not rely on it.
-     */
+    /// An `int` parameter clamps an oversized positive ARGB literal to `Integer.MAX_VALUE`.
     @Test
     void intParametersSaturateInsteadOfWrapping() {
         try (Context context = newScriptContext(new IntColorSeamProbe())) {
@@ -87,7 +58,6 @@ class ScriptColorBoundaryRealEngineTest {
         }
     }
 
-    /** The main case through a {@link Number} parameter: yellow arrives as its int32 bits. */
     @Test
     void uint32LiteralsArriveAsArgbBitsThroughNumberSeam() {
         try (Context context = newScriptContext(new NumberColorSeamProbe())) {
@@ -100,7 +70,7 @@ class ScriptColorBoundaryRealEngineTest {
         }
     }
 
-    /** Values already inside int32 were never broken; the fix must not disturb them. */
+    /// Signed 32-bit values must retain their original bit patterns.
     @Test
     void int32RangeValuesPassThroughNumberSeamUnchanged() {
         try (Context context = newScriptContext(new NumberColorSeamProbe())) {

@@ -13,14 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Generation semantics for JSX UI roots, tested without Minecraft: {@link UiRootLifecycle} for the
- * epoch state machine and {@link GenerationGlobals} for the per-generation root registry. The
- * real-client smoke flows (reload success and failure, closing the old Screen, stale event
- * invalidation, keeping the active UI) map one-to-one onto the scenarios below. Running them
- * against a live client needs the registered Minecraft smoke environment, so this class does not
- * run them.
- */
+/// Checks JSX root state transitions and per-generation cleanup without a Minecraft client.
 class Ticket42UiGenerationLifecycleTest {
 
     // ---- state machine ----
@@ -31,8 +24,7 @@ class Ticket42UiGenerationLifecycleTest {
         GenerationGlobals candidateGlobals = stores.newGeneration(ScriptType.CLIENT, true);
         UiRootLifecycle root = new UiRootLifecycle(true, 6, candidateGlobals);
 
-        // While the candidate builds (active is still 5) the root is usable for data
-        // preparation but invisible to production surfaces.
+        // Candidate roots are usable for preparation but not yet visible to the active UI.
         assertTrue(root.isUsable(5), "candidate root must remain usable for preparation");
         assertFalse(root.isProduction(5), "candidate root must not be production-visible");
 
@@ -45,12 +37,11 @@ class Ticket42UiGenerationLifecycleTest {
     @Test
     void failedCandidateRootStaysUnusableEvenWhenALaterCandidateReusesTheNumber() {
         GlobalStateStores stores = new GlobalStateStores();
-        // Candidate generation 6 fails: its globals are closed during candidate teardown.
         GenerationGlobals failed = stores.newGeneration(ScriptType.CLIENT, true);
         UiRootLifecycle failedRoot = new UiRootLifecycle(true, 6, failed);
         failed.close();
 
-        // A later candidate also numbered 6 is building while active is still 5.
+        // A retry can reuse the failed generation number without reviving its roots.
         GenerationGlobals retry = stores.newGeneration(ScriptType.CLIENT, true);
         UiRootLifecycle retryRoot = new UiRootLifecycle(true, 6, retry);
 
@@ -69,8 +60,7 @@ class Ticket42UiGenerationLifecycleTest {
         UiRootLifecycle root = new UiRootLifecycle(false, 5, globals);
         assertTrue(root.isProduction(5));
 
-        // The next generation commits: the old active root must be unusable — an ACTIVE
-        // root is never reinterpreted as the in-flight candidate of activeGeneration + 1.
+        // A superseded active root cannot become a candidate again.
         assertFalse(root.isUsable(6), "superseded active root must be unusable");
         assertEquals(UiRootLifecycle.State.ACTIVE, root.state(), "superseded roots are closed, not demoted to candidate");
     }

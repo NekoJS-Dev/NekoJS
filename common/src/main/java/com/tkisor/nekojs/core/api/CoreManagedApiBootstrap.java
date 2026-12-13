@@ -308,18 +308,11 @@ public final class CoreManagedApiBootstrap {
                         PERFORMANCE_GLOBAL, performance));
     }
 
-    /// Reflects the portable core API symbols from the Java facades, data types, and common event
-    /// registration classes. These Java types are the single source of truth for the core surface:
-    ///
-    /// - The 7 facade interfaces via [ContractReflector#extractSymbols] (emitting global, member,
-    ///   and receiver forms);
-    /// - Own methods on data types via [ContractReflector#reflectDataType]
-    ///   (`TextValue`, `RegistryView`, `NbtEntry`, `ModInfo`, `PerfTimer`);
-    /// - Common-side event registration classes via [ContractReflector#reflectEventRegistrationSymbols]
-    ///   (`ScriptEventRegistrationEvent`).
+    /// Builds the portable API from facades ([ContractReflector#extractSymbols]), data types
+    /// ([ContractReflector#reflectDataType]) and event registrations
+    /// ([ContractReflector#reflectEventRegistrationSymbols]).
     public static List<ApiSymbol> buildContractSymbols() {
         List<ApiSymbol> symbols = new ArrayList<>();
-        // The 7 facades: each yields the global, member and receiver symbols
         symbols.addAll(ContractReflector.extractSymbols("ID", IdFacade.class));
         symbols.addAll(ContractReflector.extractSymbols("Platform", PlatformFacade.class));
         symbols.addAll(ContractReflector.extractSymbols("Text", TextFacade.class));
@@ -327,14 +320,12 @@ public final class CoreManagedApiBootstrap {
         symbols.addAll(ContractReflector.extractSymbols("NBT", NbtFacade.class));
         symbols.addAll(ContractReflector.extractSymbols("Registry", RegistryFacade.class));
         symbols.addAll(ContractReflector.extractSymbols("Performance", PerformanceFacade.class));
-        // Methods on the data types that the receiver form misses, because no facade method takes them as
-        // its first parameter
+        // Include methods whose receiver is not the first parameter of a facade method.
         symbols.addAll(ContractReflector.reflectDataType("TextValue", TextValue.class));
         symbols.addAll(ContractReflector.reflectDataType("RegistryView", RegistryView.class));
         symbols.addAll(ContractReflector.reflectDataType("NbtEntry", NbtEntry.class));
         symbols.addAll(ContractReflector.reflectDataType("ModInfo", ModInfoValue.class));
         symbols.addAll(ContractReflector.reflectDataType("PerfTimer", PerfTimerValue.class));
-        // Event registration classes on the common side (every Graal Value/ScriptType maps to object)
         symbols.addAll(ContractReflector.reflectEventRegistrationSymbols());
         return List.copyOf(symbols);
     }

@@ -10,11 +10,8 @@ public interface Binding {
         return new SimpleBinding(name, value);
     }
 
-    /// Sets [valueType] explicitly for cases where Java reflection cannot see the script-visible
-    /// members of value's own class. The typical case is a [graal.graalvm.polyglot.proxy.ProxyObject]
-    /// proxy delegate: reflection cannot reach its dynamic members, so preflight
-    /// ([com.tkisor.nekojs.core.compiler.GlobalBindingMemberValidator]) wrongly reports
-    /// "has no member". Point valueType at the class that actually holds those members.
+    /// Specify the script-visible [#valueType()] when reflection cannot see dynamic members,
+    /// for example on a [graal.graalvm.polyglot.proxy.ProxyObject] delegate.
     static Binding of(String name, Object value, Class<?> valueType) {
         return new TypedBinding(name, value, valueType);
     }

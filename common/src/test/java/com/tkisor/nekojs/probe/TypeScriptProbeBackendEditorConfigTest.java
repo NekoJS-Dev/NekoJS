@@ -19,15 +19,10 @@ import com.tkisor.nekojs.probe.events.Snippet;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Checks {@link TypeScriptProbeBackend#contributeEditorConfig} with a recording contributor: every
- * injected path alias points at the backend's real {@code typescript/} output directory, which fixes
- * the stale paths.
- */
+/// Checks that [TypeScriptProbeBackend#contributeEditorConfig] resolves aliases relative to
+/// each project's configuration file.
 class TypeScriptProbeBackendEditorConfigTest {
 
-    /** Static initialization of ScriptType needs Platform ({@code NekoJSPaths.get}),
-     * so this runs first even when the class runs alone. */
     @BeforeAll
     static void initPlatform() {
         TestPlatformInit.ensureInitialized();
@@ -54,19 +49,15 @@ class TypeScriptProbeBackendEditorConfigTest {
                 .findFirst().orElseThrow(() -> new AssertionError("server_scripts contribution missing"));
         Map<String, List<String>> aliases = serverCall.getValue();
 
-        // Relative path from server_scripts to .neko_probe/typescript = ../../.neko_probe/typescript
         assertEquals(List.of("../../.neko_probe/typescript/@package/*"), aliases.get("java:*"),
                 "java:* must point at typescript/ output (stale fix)");
         assertEquals(List.of("../../.neko_probe/typescript/@side-only/server"), aliases.get("@side-only/server"));
         assertEquals(List.of("../../.neko_probe/typescript/@side-only/server/*"), aliases.get("@side-only/server/*"));
         assertEquals(List.of("../../.neko_probe/typescript/@special"), aliases.get("@special"));
         assertEquals(List.of("../../.neko_probe/typescript/@special/*"), aliases.get("@special/*"));
-        // Only this env's @side-only; other sides must not leak in
         assertNull(aliases.get("@side-only/client"), "must not inject other env's side-only");
 
-        // server_scripts includes: globs for the script files (a jsconfig project must include its own
-        // scripts or the IDE gets no completion), plus the globs probe declares (relative form copied
-        // from WorkspaceGenerator with tsOut as the base).
+        // Completion requires the project to include its own scripts alongside generated declarations.
         var serverIncludeCall = rec.includeCalls.stream()
                 .filter(e -> posix(e.getKey()).endsWith("server_scripts/jsconfig.json"))
                 .findFirst().orElseThrow(() -> new AssertionError("server_scripts include contribution missing"));
@@ -79,7 +70,6 @@ class TypeScriptProbeBackendEditorConfigTest {
                 "../../.neko_probe/typescript/@nekojs/managed/server/**/*.d.ts"), serverIncludeCall.getValue(),
                 "server_scripts include must cover script files and typescript/ output");
 
-        // server_scripts typeRoots: @package points at tsOut, and the node_modules relative forms stay as they are
         var serverTypeRootCall = rec.typeRootCalls.stream()
                 .filter(e -> posix(e.getKey()).endsWith("server_scripts/jsconfig.json"))
                 .findFirst().orElseThrow(() -> new AssertionError("server_scripts typeRoots contribution missing"));
@@ -98,14 +88,13 @@ class TypeScriptProbeBackendEditorConfigTest {
         assertFalse(aliases.containsKey("nekojs/mixin"), "declaration module must not leak into runtime scripts");
         assertTrue(serverIncludeCall.getValue().stream().noneMatch(value -> value.contains("@mixin")));
 
-        // jsconfig in the probe directory: the relative path is "./typescript", because without a
-        // baseUrl the values of the paths mapping must stay relative.
+        // Without baseUrl, aliases must remain relative to the probe project.
         var probeCall = rec.jsCalls.stream()
                 .filter(e -> posix(e.getKey()).endsWith(".neko_probe/jsconfig.json"))
                 .findFirst().orElseThrow();
         Map<String, List<String>> probeAliases = probeCall.getValue();
         assertEquals(List.of("./typescript/@package/*"), probeAliases.get("java:*"));
-        // The probe directory covers every side
+        // Unlike a runtime project, the probe project includes all sides.
         assertNotNull(probeAliases.get("@side-only/server"));
         assertNotNull(probeAliases.get("@side-only/client"));
     }

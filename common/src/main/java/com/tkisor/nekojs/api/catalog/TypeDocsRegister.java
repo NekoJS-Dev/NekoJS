@@ -25,10 +25,8 @@ public interface TypeDocsRegister {
                 + "this type-docs collector does not support projections");
     }
 
-    /// Records a structured entry for the typed Builder side. The version tree derives it by
-    /// reflecting over a builder class's API, and the TS and Python declaration backends render
-    /// from the same input. The default implementation is empty so existing implementors stay
-    /// compatible.
+    /// Registers the builder contract shared by declaration backends.
+    /// The default is a no-op for compatibility with existing implementations.
     default void registerRegistryBuilderSurface(RegistryBuilderSurfaceEntry entry) {
     }
 }

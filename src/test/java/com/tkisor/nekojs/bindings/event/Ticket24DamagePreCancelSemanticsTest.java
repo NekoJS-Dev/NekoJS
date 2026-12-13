@@ -23,20 +23,9 @@ import net.neoforged.bus.api.ICancellableEvent;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Checks that script-side cancellation of {@code EntityEvents.damagePre} is a real lever and
- * not a silent no-op. NeoForge's native {@code LivingDamageEvent.Pre} does not implement
- * {@code ICancellableEvent} (checked across all NeoForge 1.21.1 and 26.x nodes), so the family
- * declares the bus explicitly cancellable and the FORGE_BRIDGE maps the bus's cancel result to
- * {@code setNewDamage(0)}, the documented zero-damage lever. The native damage sequence itself
- * still completes: damagePost keeps firing with zero damage.
- *
- * <p>This test pins the bus-side half on the real family bus: the bus stays cancellable under
- * the production predicate, and a cancelling listener short-circuits and is observable from
- * {@code post}. The bridge half (cancel result applied through the adapter-supplied action)
- * lives in {@code EventBusForgeBridgeCancelActionTest}; a maintainer session on 2026-09-28
- * recorded the real-machine evidence (damage still applied after returning true).
- */
+/// Checks that cancelling `EntityEvents.damagePre` stops later script listeners
+/// and returns `true` from `post`. NeoForge's bridge sets damage to zero without
+/// aborting the native sequence; `EventBusForgeBridgeCancelActionTest` covers that action.
 class Ticket24DamagePreCancelSemanticsTest {
 
     @BeforeAll
@@ -50,8 +39,7 @@ class Ticket24DamagePreCancelSemanticsTest {
 
     @BeforeEach
     void initCancellabilityPredicate() {
-        // production init order: the predicate precedes any family class-init; with the D4
-        // fix the damagePre bus is cancellable regardless (explicit EventBusJS.of(type, true))
+        // Install the production predicate before the event family initializes.
         EventBusJS.setExternalCancellabilityPredicate(
                 ICancellableEvent.class::isAssignableFrom);
     }

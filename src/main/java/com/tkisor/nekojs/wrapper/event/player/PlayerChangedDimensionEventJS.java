@@ -6,20 +6,8 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 
-/**
- * Loader-neutral payload for the player changed dimension event
- * ({@code PlayerEvents.changedDimension}).
- *
- * <p>The members follow NeoForge {@code PlayerEvent.PlayerChangedDimensionEvent}:
- * {@code event.player} / {@code event.from} (getFrom, the old dimension) / {@code event.to}
- * (getTo, the new dimension), both typed {@code ResourceKey<Level>} (the level registration
- * key).
- *
- * <p>26.1.2 platform fact: vanilla {@code ServerPlayer#changeDimension(...)} no longer exists,
- * and dimension changes now happen inside {@code ServerPlayer#teleport(TeleportTransition)}.
- * NeoForge 26.1.2 also fires PlayerChangedDimensionEvent at the end of that method, and the
- * fabric hook matches it.
- */
+/// `PlayerEvents.changedDimension` exposes the player and two `ResourceKey<Level>`
+/// values: `from` identifies the dimension left and `to` the dimension entered.
 @Doc("Fired when a player changes dimension (PlayerEvents.changedDimension).")
 @Doc("event.from / event.to are ResourceKey<Level> of the old and new dimensions.")
 @Getter

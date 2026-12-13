@@ -129,10 +129,7 @@ public final class WorkspaceGenerator {
         return false;
     }
 
-    /**
-     * Build the jsconfig model for a given script type without writing to disk or invoking plugins.
-     * Extracted for testability.
-     */
+    /// Builds the script directory's configuration without writing files or invoking plugins.
     static JSConfigModel buildConfigForEnv(ScriptType scriptType, Path scriptDir, Path probeDir) {
         JSConfigModel model = new JSConfigModel();
         applyEngineJsxRuntime(model);
@@ -171,16 +168,8 @@ public final class WorkspaceGenerator {
         return model;
     }
 
-    /**
-     * Generates a jsconfig.json in the {@code .neko_probe/} root. The script-directory jsconfig does
-     * not cover anything inside {@code .neko_probe/} (both are siblings), and the {@code .d.ts} files
-     * probe generates are full of {@code import { $X } from "java:<pkg>"} (GraalJS interop module
-     * specifiers), which TypeScript and IDEs do not understand for the {@code java:} scheme (TS2307).
-     * A paths entry relative to this file maps {@code java:*} to {@code @package/*} (where the
-     * {@code $X} aliases are actually declared), so the IDE can resolve imports inside
-     * {@code .neko_probe}. One {@code java:*} rule is enough: the TS {@code *} wildcard matches a
-     * whole path, including {@code /}.
-     */
+    /// Generated declarations live outside the script directories. Give them their own
+    /// `jsconfig.json` so `java:*` and other aliases resolve relative to the probe root.
     private static void createProbeDirConfig() {
         Path probeDir = NekoJSPaths.get().probeDir();
         JSConfigModel model = new JSConfigModel();
@@ -208,14 +197,7 @@ public final class WorkspaceGenerator {
         writeConfigIfMissing(configPath, model);
     }
 
-    /**
-     * Picks the jsconfig JSX runtime mode from the engine config, so IDE type checking matches the
-     * runtime compile. When {@code jsxAutomaticRuntime=true} (in {@code nekojs/config/engine.toml}),
-     * the config switches to the TS automatic runtime ({@code jsx: "react-jsx"} plus
-     * {@code jsxImportSource: "nekojs"}, which TS resolves to
-     * {@code import { jsx } from "nekojs/jsx-runtime"}, matching what {@code NekoJsxCompiler}
-     * emits). The default is false, which keeps the classic {@code __nekoJsxFactory} global factory.
-     */
+    /// Match the editor's JSX mode to the runtime compiler's classic or automatic transform.
     private static void applyEngineJsxRuntime(JSConfigModel model) {
         if (ClassFilter.INSTANCE.config().jsxAutomaticRuntime()) {
             model.useAutomaticJsxRuntime();
@@ -225,9 +207,7 @@ public final class WorkspaceGenerator {
     private static void createSnippets() {
         TypeOutputLayout layout = NekoScriptCatalog.outputLayout();
         if (layout == null) {
-            // No catalog provider is installed (plain common environment or tests): the EMPTY
-            // provider returns null from outputLayout(), so there is no snippets output path;
-            // skip instead of throwing an NPE.
+            // Without a catalog layout there is no destination for snippets.
             NekoJS.LOGGER.debug("No catalog output layout available, skipping snippets file creation");
             return;
         }

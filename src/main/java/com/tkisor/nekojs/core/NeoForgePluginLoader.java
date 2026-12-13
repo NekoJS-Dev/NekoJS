@@ -1,4 +1,3 @@
-// TODO(fabric): there is no Fabric implementation yet; remove this whole-file guard once the port is done
 //? if neoforge {
 package com.tkisor.nekojs.core;
 

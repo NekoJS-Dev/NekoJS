@@ -22,23 +22,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * End-to-end fixture for the item half of the modification flow. All nine nodes share this
- * code, and the test runs only where a vanilla registry is available. A real script collects
- * declarations through the {@code ItemEvents.modification} event surface, and the platform
- * {@link ModificationDomainOwner} Adapter applies them to the real {@code Item} at commit, so
- * the assertions read platform-observable results instead of a private static Map.
- *
- * <p>Covers: the collection point of the initial generation (about-to-start), candidate-phase
- * inertness (live components keep the old active value until commit), a successful reload
- * applying the new complete plan, removing a declaration restoring the NekoJS baseline
- * (RESTORED), a pre-check rejection keeping the whole batch on the old active value
- * (STATE_PLAN), a collection error failing the whole batch (DOMAIN_PLAN), and property writes
- * and explicit setters producing equivalent results from the script side.
- *
- * <p>Environment gate: needs a vanilla registry ({@link VanillaRegistryProbe}). A bare JVM
- * reports the test as skipped; ModDev and dev environments run it for real.
- */
+/// Checks `ItemEvents.modification` against vanilla item components when registries
+/// are available. A candidate must not change live components before commit, and a
+/// failed reload must retain the previous values.
 class Ticket39ModificationScriptE2ETest {
 
     private Ticket39ModificationScriptHarness harness;
@@ -107,10 +93,7 @@ class Ticket39ModificationScriptE2ETest {
         harness.applyInitialPlan();
         assertEquals(16, maxStackSizeOfDiamond());
 
-        // Second round: during candidate construction (after domain collection, before commit)
-        // the live component must still hold the old active value. The probe collector registers
-        // after the real owner, so it sees the live value with this round's declarations already
-        // collected but not yet applied.
+        // Register after the owner to observe live components between collection and commit.
         List<Integer> seenDuringCandidate = new ArrayList<>();
         harness.root.registerDomainCollector(new CandidateDomainCollector() {
             @Override public String domain() { return "e2e-probe"; }

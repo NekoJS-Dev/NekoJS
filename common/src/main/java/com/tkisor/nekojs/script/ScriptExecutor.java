@@ -18,14 +18,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
-/**
- * Runs scripts: sets and restores the current script id, enters and leaves the Java class-load
- * telemetry scope, asks the module loader host to load the entry, waits for the native ESM
- * evaluation / TLA to finish, and hands execution errors to {@link ErrorTracker}.
- *
- * <p>{@link ScriptManager} keeps the top-level discover/load/reload/close lifecycle and does not
- * handle execution details itself.
- */
+/// Runs a script entry and reports failures to [ErrorTracker]. The current script ID
+/// stays set through native ES module evaluation, including top-level `await`,
+/// and is cleared even on failure.
 public final class ScriptExecutor {
     private final ErrorTracker errorTracker;
     private final NekoJSPaths paths;
@@ -45,9 +40,7 @@ public final class ScriptExecutor {
                              NekoModulePipelineCache moduleSession) {
         try {
             synchronized (ctx) {
-                // Pack scripts may carry platform-relative paths (WORLD packs before the registry normalized
-                // them; see ScriptPackRegistry#activateWorldPacks) while the nekojs root is always
-                // absolute — relativize over mixed inputs throws IAE, so normalize first.
+                // Pack paths may be relative. Match the absolute root before calling relativize.
                 Path relativePath = paths.root().relativize(script.path.toAbsolutePath().normalize());
                 String requirePath = "./" + relativePath.toString().replace("\\", "/");
 
@@ -80,8 +73,6 @@ public final class ScriptExecutor {
             script.lastError = t;
 
             ScriptError scriptError = errorTracker.record(ctx, script, t);
-            // The log line reuses the same frozen record: the attribution line is appended after the existing
-            // detail text, so the body format stays unchanged.
             ScriptTypeEnv.logger(script.type).error("[NEKO-1003] 脚本执行失败: {}\n{}\n{} — script execution failed",
                     script.id.toString(), scriptError.getLogDetailText(sandboxConfig.conciseScriptErrorLogs()),
                     scriptError.diagnostic().describe());

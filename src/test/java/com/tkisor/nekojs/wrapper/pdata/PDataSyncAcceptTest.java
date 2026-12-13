@@ -10,12 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Client-side dedup and clear semantics for pdata sync: acceptClientSync advances by revision
- * monotonically, and a packet with empty data clears that entity's mirror. clearClientMirrors
- * clears everything (disconnect or world change). This is plain static Map logic with no live
- * Entity: the receivers on both platforms (NeoForge and Fabric) feed the same entry point.
- */
+/// Checks client mirrors by entity ID. Older revisions are ignored; the same revision
+/// may replace or clear data. Disconnecting clears all mirrors and revisions.
 class PDataSyncAcceptTest {
 
     @AfterEach
@@ -32,10 +28,6 @@ class PDataSyncAcceptTest {
     @Test
     void acceptStoresAndMirrorsReadBackByEntityId() {
         PDataSyncService.acceptClientSync(new PDataSyncPacket(7, 1, tagOf("mana", 5)));
-
-        // Reading the mirror needs an Entity. acceptClientSync stores data and compares revisions
-        // without one, so mirror visibility is checked through clear and overwrite semantics
-        // (clientMirror(Entity) needs a real entity, covered by the entity-side tests).
         assertTrue(PDataSyncService.hasPendingClientData(7), "revision-1 data must be stored");
     }
 
@@ -58,8 +50,6 @@ class PDataSyncAcceptTest {
         PDataSyncService.acceptClientSync(new PDataSyncPacket(7, 2, new CompoundTag()));
 
         assertTrue(PDataSyncService.hasPendingClientData(7), "stale empty packet must not clear the current mirror");
-        // The stale packet is ignored and the mirror keeps the revision 3 content; a fresh empty
-        // packet is the contrasting case that checks the clear.
         PDataSyncService.acceptClientSync(new PDataSyncPacket(7, 4, new CompoundTag()));
         assertFalse(PDataSyncService.hasPendingClientData(7), "empty-data packet clears the mirror");
     }
@@ -73,7 +63,7 @@ class PDataSyncAcceptTest {
         assertFalse(PDataSyncService.hasPendingClientData(1), "entity 1 cleared");
         assertTrue(PDataSyncService.hasPendingClientData(2), "entity 2 untouched");
 
-        // Re-delivering the same revision (a resend) must not throw and must be idempotent.
+        // Resending the same data at the same revision leaves the mirror unchanged.
         PDataSyncService.acceptClientSync(new PDataSyncPacket(2, 1, tagOf("b", 2)));
         assertTrue(PDataSyncService.hasPendingClientData(2));
     }
@@ -103,8 +93,6 @@ class PDataSyncAcceptTest {
     }
 
     private static CompoundTag mirrorOfCleared(int entityId) {
-        // The getOrDefault path after a clear returns an empty tag; this helper checks that semantic
-        // directly.
         return PDataSyncService.clientMirrorById(entityId);
     }
 }

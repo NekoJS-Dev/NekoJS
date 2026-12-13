@@ -37,14 +37,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Presentation-surface fixture for GUI and render: the render, world render and screen render
- * callbacks keep reusing the existing {@code ClientEvents} events and Adapters. Member uniqueness,
- * payload shapes, side filter, registration-entry vs listener-bus distinction, platform type
- * boundaries and catalog/golden consistency are all asserted through the <b>production registration
- * path</b> ({@link NekoJSCorePlugin#registerEvents} + {@code registerClientEvents}) or through
- * read-only golden checks. Ordinary tests only read the golden and never update it.
- */class Ticket27ClientGuiRenderSurfaceTest {
+/// Checks GUI and render events through [NekoJSCorePlugin#registerEvents] and
+/// [NekoJSCorePlugin#registerClientEvents] against a read-only cross-node baseline.
+class Ticket27ClientGuiRenderSurfaceTest {
 
     /** Script-visible render / GUI presentation members (registration entries and listener buses). */
     private static final Set<String> RENDER_PRESENTATION_MEMBERS =
@@ -171,9 +166,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
     @Test
     void platformRenderAdapterMountsOnTheClientDistOnly() {
-        // The platform Adapter (ClientRenderEvents) mounts via Dist.CLIENT, so a dedicated server never
-        // subscribes to the render hooks. The dispatch-thread rule is documented on the shared
-        // registry Javadoc and in ClientReloadExecutor (the CLIENT owner thread is the render thread).
+        // Dedicated servers must not subscribe to client render hooks.
         EventBusSubscriber subscription = ClientRenderEvents.class.getAnnotation(EventBusSubscriber.class);
         assertNotNull(subscription, "the render dispatch hook must mount via EventBusSubscriber");
         assertEquals(List.of(Dist.CLIENT), Arrays.asList(subscription.value()),

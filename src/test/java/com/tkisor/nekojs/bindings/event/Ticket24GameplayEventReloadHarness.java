@@ -47,25 +47,13 @@ import java.lang.reflect.Field;
 import java.util.Set;
 import net.neoforged.bus.api.ICancellableEvent;
 
-/**
- * Reload harness for script paths (version-tree test tree, NeoForge side): a real root, the real
- * Graal pipeline and the real gameplay event groups (static singletons). Scripts register
- * listeners through {@code PlayerEvents/LevelEvents/CommandEvents/...}, and SERVER load/reload
- * goes through the production lifecycle entries ({@code loadScripts} / {@code root.reload}).
- *
- * <p>Uses the same assembly sequence and the same Platform/gameDir stub as the other script-path
- * harnesses; this harness's families are the gameplay event groups, and its constructor installs the
- * cancellability predicate on the <b>very first line</b>, following the production
- * {@code NekoJSMod} constructor order, so cancellable family buses are not frozen wrong. It needs
- * no vanilla registry: scripts only attach key-less listeners (keyed registration needs real
- * {@code Item}/{@code EntityType} values), so its cases truly run, and only run, on a headless
- * JVM.
- */
+/// Headless NeoForge harness for gameplay listener reloads. A platform stub and a minimal
+/// plugin runtime supply the script environment. Unkeyed listeners avoid game registry lookups.
 final class Ticket24GameplayEventReloadHarness implements AutoCloseable {
 
     private final Map<String, EventGroup> groups = new LinkedHashMap<>();
     private final StubPluginRuntime pluginRuntime = new StubPluginRuntime(groups);
-    /** The production bridge (batch swap on prepare/finish), not the interface's legacy fallback. */
+    /// Swaps listener batches across the prepare and finish phases.
     private final DefaultScriptEventBridge bridge =
             new DefaultScriptEventBridge(null);
 
@@ -73,7 +61,7 @@ final class Ticket24GameplayEventReloadHarness implements AutoCloseable {
     final NekoRuntimeRoot root;
 
     Ticket24GameplayEventReloadHarness() {
-        // production init order: predicate first, family class-init afterwards
+        // Event groups capture cancellability during initialization.
         EventBusJS.setExternalCancellabilityPredicate(
                 ICancellableEvent.class::isAssignableFrom);
         groups.put("BlockEvents", BlockEvents.GROUP);
@@ -98,7 +86,7 @@ final class Ticket24GameplayEventReloadHarness implements AutoCloseable {
         root.createScriptManager(ScriptType.SERVER).discoverScripts();
     }
 
-    /** Platform stub and gameDir (test-tree convention: {@code TestGameDirs.unique} isolates by PID). */
+    /// Installs a test platform if this JVM has none.
     static void ensurePlatformInitialized() {
         try {
             Field instance = Platform.class.getDeclaredField("INSTANCE");
@@ -130,19 +118,19 @@ final class Ticket24GameplayEventReloadHarness implements AutoCloseable {
         Files.writeString(dir.resolve(name), source);
     }
 
-    /** Non-transactional initial load (production triggers it at server about-to-start / startup construction). */
+    /// Loads initial scripts directly into the active environment.
     void loadScripts(ScriptType type) {
         var manager = root.scriptManagerOf(type);
         manager.discoverScripts();
         manager.loadScripts();
     }
 
-    /** Transactional reload (production triggers it via /nekojs reload server). */
+    /// Uses the root's reload path, which is transactional for server scripts.
     void reloadScripts(ScriptType type) {
         root.reload(type);
     }
 
-    /** Empties the script directory of the given type (each case stays isolated, no cross-case leftovers). */
+    /// Clears the script directory between cases.
     static void clearScripts(ScriptType type) throws Exception {
         Path dir = ScriptTypeEnv.scriptsDir(type);
         Files.createDirectories(dir);

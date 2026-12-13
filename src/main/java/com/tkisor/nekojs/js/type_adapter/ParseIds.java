@@ -1,22 +1,14 @@
-// 26.x implementation. This file must not contain version guards again. The 1.21.1 implementation is
-// the same-named file under versions/1.21.1/src, and changing behavior here requires updating it too.
 package com.tkisor.nekojs.js.type_adapter;
 
 import com.tkisor.nekojs.api.data.ValueConversionException;
 import net.minecraft.resources.Identifier;
 
-/**
- * Shared id parsing for items, blocks and item stacks, replacing the duplicated logic in Block, Item
- * and ItemStack.
- *
- * <p>The rules, in order: {@code trim}, add the {@code minecraft:} prefix when missing, reject a
- * {@code #} prefix (a tag id), then {@link Identifier#tryParse(String)}. A parse failure throws
- * {@link ValueConversionException}.
- */
+/// Parses item and block IDs with `minecraft` as the default namespace.
+/// Tag references and invalid IDs raise [ValueConversionException].
 public final class ParseIds {
     private ParseIds() {}
 
-    /** Parses an item or block id; an empty string returns {@code minecraft:air}. */
+    /// Returns `minecraft:air` for null or blank input.
     public static Identifier parseItemOrBlockId(String raw) {
         if (raw == null || raw.isBlank()) return Identifier.withDefaultNamespace("air");
         String id = raw.trim();

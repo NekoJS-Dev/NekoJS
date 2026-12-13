@@ -2,13 +2,8 @@ package com.tkisor.nekojs.core.pack.sync;
 
 import java.util.List;
 
-/**
- * Snapshot of one script pack to distribute; the platform-independent transfer unit. Carries the
- * {@code syncId} (scope segment and pack id, for example {@code packs:demo} or
- * {@code worldpacks:demo}), the scope enum name, the raw manifest JSON, the content file list and
- * the pack hash. Each platform converts between this record and its own payload or ByteBuf
- * encoding.
- */
+/// Platform-independent snapshot of one script pack. The `syncId` includes the
+/// scope to distinguish global and world packs, e.g. `packs:demo` and `worldpacks:demo`.
 public record SyncedPack(
     String syncId,
     String scopeName,

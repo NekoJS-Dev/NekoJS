@@ -31,15 +31,12 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-/// Candidate generation plan for `StageEvents.customize` definitions and `StageEvents.gates`
-/// declarative stage gate rules.
+/// Collects `StageEvents.customize` definitions and `StageEvents.gates` rules.
+/// Preflight validates names, rule IDs and registry targets without changing live
+/// state. Additions invalidate the preflight snapshot. Collection failure,
+/// publication or discard prevents further additions.
 ///
-/// Participates in joint `CandidateStatePlan` preflight and publication:
-/// - `preflight()` validates unique stage definition names, unique gate rule IDs, non-blank stage
-///   identifiers, and explicit registry targets against `StageRegistryAccess` without mutating
-///   active server state.
-/// - `publish()` atomically installs customized `StageDefinition`s into `StageStore` and swaps the
-///   active `CompiledStageGateSnapshot` via the commit callback.
+/// Publication updates the stage store and notifies the commit callback when supplied.
 public final class StageCandidatePlan implements CandidateStatePlan {
 
     /// Plan domain identifier reported in structured reload failure diagnostics.
@@ -61,8 +58,8 @@ public final class StageCandidatePlan implements CandidateStatePlan {
     private volatile boolean published;
     private boolean discarded;
 
-    /// Creates a candidate stage plan wired to a `StageStore`, `InlineRecipeStageRegistry`,
-    /// `StageRegistryAccess`, and active snapshot commit callback.
+    /// The consumer receives only the compiled snapshot. A null recipe registry
+    /// defaults to `InlineRecipeStageRegistry.SHARED`.
     public StageCandidatePlan(
             @Nullable Collection<StageDefinition> definitions,
             @Nullable Collection<StageGateDeclaration> declarations,
@@ -83,7 +80,7 @@ public final class StageCandidatePlan implements CandidateStatePlan {
         );
     }
 
-    /// Creates a candidate stage plan using `InlineRecipeStageRegistry.SHARED`.
+    /// Uses `InlineRecipeStageRegistry.SHARED`.
     public StageCandidatePlan(
             @Nullable Collection<StageDefinition> definitions,
             @Nullable Collection<StageGateDeclaration> declarations,
@@ -103,7 +100,7 @@ public final class StageCandidatePlan implements CandidateStatePlan {
         );
     }
 
-    /// Creates a candidate stage plan with a combined definitions + compiled snapshot commit callback.
+    /// Passes both the frozen definitions and the compiled snapshot to the commit callback.
     public StageCandidatePlan(
             @Nullable Collection<StageDefinition> definitions,
             @Nullable Collection<StageGateDeclaration> declarations,
@@ -131,7 +128,7 @@ public final class StageCandidatePlan implements CandidateStatePlan {
         this.commitCallback = commitCallback;
     }
 
-    /// Creates an initially empty candidate stage plan for incremental collection before preflight.
+    /// Starts with no definitions, declarations or whitelisted containers.
     public StageCandidatePlan(
             @Nullable StageStore stageStore,
             @Nullable InlineRecipeStageRegistry inlineRecipes,
@@ -146,7 +143,6 @@ public final class StageCandidatePlan implements CandidateStatePlan {
         return DOMAIN;
     }
 
-    /// Appends candidate stage definitions during collection.
     public synchronized void addDefinitions(Collection<StageDefinition> items) {
         ensureMutable();
         requireNoNullElements(items, "definition");
@@ -154,14 +150,12 @@ public final class StageCandidatePlan implements CandidateStatePlan {
         this.preflightSnapshot = null;
     }
 
-    /// Appends a single candidate stage definition during collection.
     public synchronized void addDefinition(StageDefinition definition) {
         ensureMutable();
         this.definitions.add(Objects.requireNonNull(definition, "definition"));
         this.preflightSnapshot = null;
     }
 
-    /// Appends candidate stage gate declarations during collection.
     public synchronized void addDeclarations(Collection<StageGateDeclaration> items) {
         ensureMutable();
         requireNoNullElements(items, "declaration");
@@ -169,14 +163,12 @@ public final class StageCandidatePlan implements CandidateStatePlan {
         this.preflightSnapshot = null;
     }
 
-    /// Appends a single candidate stage gate declaration during collection.
     public synchronized void addDeclaration(StageGateDeclaration declaration) {
         ensureMutable();
         this.declarations.add(Objects.requireNonNull(declaration, "declaration"));
         this.preflightSnapshot = null;
     }
 
-    /// Appends whitelisted container menu IDs during collection.
     public synchronized void addWhitelistedContainers(Collection<NekoId> menuIds) {
         ensureMutable();
         requireNoNullElements(menuIds, "menuId");
@@ -184,7 +176,7 @@ public final class StageCandidatePlan implements CandidateStatePlan {
         this.preflightSnapshot = null;
     }
 
-    /// Appends whitelisted slot indices per container menu ID during collection.
+    /// Each menu requires at least one nonnegative slot index. Repeated entries merge by menu.
     public synchronized void addWhitelistedContainerSlots(Map<NekoId, Set<Integer>> menuSlots) {
         ensureMutable();
         Objects.requireNonNull(menuSlots, "menuSlots");

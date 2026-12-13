@@ -245,15 +245,11 @@ class StartupRegistryRuntimeEndToEndTest {
     @Test
     void coRegistrationTargetingAnAlreadyPassedRegistryIsReportedNotRegistered() {
         RegistryRepository repository = new RegistryRepository();
-        // The main object lives in VILLAGER_TYPE and its co-registration points at SOUND_EVENT, but
-        // the SOUND_EVENT pass happens first.
         repository.add(Registries.VILLAGER_TYPE, new GadgetBuilder(Identifier.parse("mymod:late"), true), "basic", "test");
         StartupRegistryRuntime runtime = new StartupRegistryRuntime(NODE, repository);
 
-        // Drain SOUND_EVENT first, so the target registry is already past when the source is drained.
+        // A missed target pass rejects the derived entry, not the main registration.
         runtime.drainFor(Registries.SOUND_EVENT, new RecordingSink());
-        // Draining VILLAGER_TYPE delivers the co-registered object, and its target pass is already
-        // done: the runtime records an error and does not register it.
         RecordingSink sink = new RecordingSink();
         StartupRegistryRuntime.DrainResult drained = runtime.drainFor(Registries.VILLAGER_TYPE, sink);
 
@@ -271,10 +267,7 @@ class StartupRegistryRuntimeEndToEndTest {
 
     @Test
     void additionalCollidingWithAnUnrelatedMainEntryIsRejectedAtCollection() {
-        // An additional object does not clash with the same id outside its source object. When the
-        // target registry already holds a main entry with that id from a different source, the
-        // co-registration fails fast during collection and reports an observable error instead of
-        // silently overwriting it.
+        // A main entry reserves its ID even before its registry pass. Reject a conflicting derived entry.
         RegistryRepository repository = new RegistryRepository();
         repository.add(Registries.SOUND_EVENT,
                 new SoundEventBuilder(Identifier.parse("mymod:clash")), "basic", "create:minecraft:sound_event");
@@ -282,8 +275,6 @@ class StartupRegistryRuntimeEndToEndTest {
                 new GadgetBuilder(Identifier.parse("mymod:clash"), true), "basic", "test");
         StartupRegistryRuntime runtime = new StartupRegistryRuntime(NODE, repository);
 
-        // Drain VILLAGER_TYPE first: the gadget delivers a co-registered (SOUND_EVENT, mymod:clash)
-        // entry, which clashes with a main object that has not been drained yet.
         StartupRegistryRuntime.DrainResult drained = runtime.drainFor(Registries.VILLAGER_TYPE, new RecordingSink());
         assertEquals(1, drained.registered().size(), "主对象本身照常注册");
         assertEquals(1, drained.errors().size(), "冲突的连带投递被拒绝: " + drained.errors());
@@ -293,8 +284,6 @@ class StartupRegistryRuntimeEndToEndTest {
         assertEquals("additional-collect", error.source());
         assertTrue(error.message().contains("collides with a main entry"), error.message());
 
-        // The main object protected by the clash check is unaffected and registers on its own pass
-        // as usual.
         RecordingSink soundSink = new RecordingSink();
         StartupRegistryRuntime.DrainResult soundPass = runtime.drainFor(Registries.SOUND_EVENT, soundSink);
         assertEquals(List.of("minecraft:sound_event|mymod:clash"), soundSink.registered);

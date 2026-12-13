@@ -2,14 +2,7 @@ package com.tkisor.nekojs.api.data;
 
 import java.util.Objects;
 
-/**
- * JS numeric value that also carries its original text, preserving the literal form the
- * script wrote.
- *
- * <p>Used to reproduce the exact text of a JS number in JSON, NBT and similar output (for
- * example {@code "1e21"} or {@code "0.1"}), while still offering the standard {@link Number}
- * accessors. The value must be finite. Immutable.
- */
+/// Pairs a finite numeric value with its canonical text, which may differ from the source literal.
 public final class JsNumber extends Number {
     private static final long serialVersionUID = 1L;
 
@@ -49,7 +42,7 @@ public final class JsNumber extends Number {
     @Override public float floatValue() { return (float) value; }
     @Override public double doubleValue() { return value; }
 
-    /** Returns the canonical text form, so the number prints the way the script wrote it. */
+    /// Returns the canonical text supplied at construction.
     @Override
     public String toString() {
         return canonicalText;

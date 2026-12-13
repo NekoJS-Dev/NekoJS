@@ -47,11 +47,7 @@ public final class StableDatapackSyncEvent {
         this.player = player;
     }
 
-    /**
-     * Returns the player targeted by a single-player datapack sync.
-     *
-     * @return target player, or null for a broadcast or when unavailable
-     */
+    /// @return the target player, or `null` for broadcasts or when the player is unavailable
     @Doc("Returns the player targeted by a single-player datapack sync.")
     @Return("target player, or null for a broadcast or when unavailable")
     @ScriptNullable
@@ -59,33 +55,21 @@ public final class StableDatapackSyncEvent {
         return player;
     }
 
-    /**
-     * Returns the target player name, or an empty string when syncing to multiple players.
-     *
-     * @return non-null target player name
-     */
+    /// @return the target player's name, or an empty string for broadcasts or a missing name
     @Doc("Returns the target player name, or an empty string when syncing to multiple players.")
     @Return("non-null target player name")
     public String getPlayerName() {
         return playerName;
     }
 
-    /**
-     * Returns the number of players receiving the datapack sync.
-     *
-     * @return recipient player count
-     */
+    /// @return the number of players receiving the sync
     @Doc("Returns the number of players receiving the datapack sync.")
     @Return("recipient player count")
     public int getPlayerCount() {
         return playerCount;
     }
 
-    /**
-     * Returns whether this synchronization was triggered by a reload.
-     *
-     * @return true for reload sync, false for login sync
-     */
+    /// @return `true` for a reload, `false` for a login
     @Doc("Returns whether this synchronization was triggered by a reload.")
     @Return("true for reload sync, false for login sync")
     public boolean isReloadSync() {

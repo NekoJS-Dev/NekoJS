@@ -1,8 +1,4 @@
-// 26.x implementation, so this file must not contain version guards. The 1.21.1 implementation
-// is the same-named file under versions/1.21.1/src; changing this file's behavior means
-// updating that one too.
-// The @Doc/@Param text on the script side already differs between the two trees and the
-// probe-type golden checks it, so do not copy it into the twin file.
+// Keep behavior aligned with the 1.21.1 override. Script annotations are version-specific.
 package com.tkisor.nekojs.client.posteffect;
 
 import com.google.gson.JsonParseException;
@@ -28,27 +24,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Runtime registry for client post effects (client side only; ported from Katton's
- * {@code ClientPostEffectManager}).
- *
- * <p><b>Runtime binding face.</b> {@link #set}/{@link #clear}/{@link #toggle}/
- * {@link #current} back the {@code PostEffects} runtime binding and keep their existing
- * caller-visible behaviour (client-thread renderer mutation, resource-backed ids only).
- *
- * <p><b>Declaration face.</b> Scripts no longer register definitions through a binding:
- * {@code ClientEvents.postEffects} declarations are collected into an inert
- * {@code PostEffectCandidatePlan} and only the commit point installs the active generation
- * through {@link #installGeneration}. A generation owns exactly the definitions it declared;
- * the previous generation's definitions and their cached chains are released when the new
- * batch applies (event listeners are owned by the reload pipeline, not by this class).
- * A declared id without a matching {@code post_effect} resource still cannot be activated:
- * the activation path is {@code com.tkisor.nekojs.mixin.ShaderManagerMixin}, which this node
- * ships ({@code //? if >=26}), so {@link #set} refuses such an id explicitly instead of
- * silently rendering an empty frame.
- *
- * <p>All renderer mutations run on the client thread via {@code Minecraft#execute}.
- */
+/// Client post-effect registry based on Katton's `ClientPostEffectManager`.
+/// `ClientEvents.postEffects` supplies a complete generation of definitions; renderer
+/// changes from the `PostEffects` binding run on the client thread.
 public final class PostEffectManager {
 
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -87,25 +65,13 @@ public final class PostEffectManager {
                 Map.copyOf(fragmentShaders), Map.copyOf(vertexShaders));
     }
 
-    /**
-     * Installs one generation's definitions at the commit point and retires the rest. Every id
-     * the swap removes — a previously installed definition the new set does not re-declare, or
-     * a {@code retired} id that was installed — is dropped and its cached runtime chain closed;
-     * a retired id that was never installed has no cache to release. The previous generation's
-     * definitions never survive the swap (no stale definition from an old generation), and the
-     * swap is observable through {@link #activeGeneration()} / {@link #installedDefinitions()}.
-     *
-     * <p>Production callers: {@code PostEffectDomainOwner#apply} (transactional COMMIT via
-     * {@code PostEffectCandidatePlan#publish}) and {@code PostEffectDomainOwner#applyInitialPlan}
-     * (the non-transactional client startup collection point). Both run on the client/owner thread.
-     */
+    /// Installs a validated batch on the client thread at startup or reload commit.
+    /// Closes cached chains for definitions that were removed, retired or changed.
     public static void installGeneration(long generation, Map<Identifier, Definition> definitions,
                                          Set<Identifier> retired) {
         Map<Identifier, Definition> previous = Map.copyOf(DEFINITIONS);
         Set<Identifier> removed = removedIds(previous, definitions, retired);
-        // The cache key is only (id, allowedTargets), not the definition content: re-declaring the same
-        // id with a different chain must invalidate both, otherwise getPostChain hits the old
-        // chain while the shader source already comes from the new definition (half update).
+        // The cache key omits definition content, so changed definitions need eviction even under the same ID.
         Set<Identifier> changed = redefinedIds(previous, definitions);
         for (Identifier id : removed) {
             DEFINITIONS.remove(id);
@@ -120,10 +86,7 @@ public final class PostEffectManager {
                 generation, definitions.size(), removed.size(), changed.size());
     }
 
-    /**
-     * Ids the swap drops: installed definitions the new set does not re-declare, plus retired
-     * ids that were installed. Package-private so the decision is unit-testable without a GPU.
-     */
+    /// Previously installed IDs omitted from the new batch or explicitly retired.
     static Set<Identifier> removedIds(Map<Identifier, Definition> previous,
                                       Map<Identifier, Definition> next,
                                       Set<Identifier> retired) {
@@ -141,12 +104,7 @@ public final class PostEffectManager {
         return removed;
     }
 
-    /**
-     * Ids whose runtime chain cache must be dropped even though they stay installed: the cache
-     * key carries the id but not the definition, so a same-id re-declaration with different
-     * chain JSON would otherwise keep serving the previous chain while the shader source already
-     * comes from the new definition (a half update). Package-private for the same reason.
-     */
+    /// IDs present in both batches whose definitions changed.
     static Set<Identifier> redefinedIds(Map<Identifier, Definition> previous,
                                         Map<Identifier, Definition> next) {
         Set<Identifier> redefined = new LinkedHashSet<>();
@@ -176,11 +134,8 @@ public final class PostEffectManager {
 
     // ---- activation (vanilla-resource-backed effects; client-thread execution) ----
 
-    /**
-     * Activates the post effect {@code id}. Returns {@code false} when the id is only known
-     * as a declaration without a resource (needs the shader-manager activation path) or the
-     * id cannot be found.
-     */
+    /// Requests activation on the client thread. Returns `false` only for an installed declaration
+    /// without a matching `post_effect` resource. A `true` result does not confirm the effect loaded.
     public static boolean set(Identifier id) {
         if (isDeclarationOnly(id)) {
             LOGGER.warn("Post effect {} was declared without a post_effect resource and cannot be activated;"
@@ -216,7 +171,7 @@ public final class PostEffectManager {
         return set(id);
     }
 
-    /** Currently active effect id ({@code GameRenderer#currentPostEffect()}), or null. */
+    /// Current effect ID, or `null` if none is selected.
     @Nullable
     public static Identifier current() {
 //? if >=26.3 {
@@ -226,10 +181,7 @@ public final class PostEffectManager {
 //?}
     }
 
-    /**
-     * Whether an effect is currently applied. {@code effectActive} is a private
-     * {@code GameRenderer} field (no public getter), read via reflection.
-     */
+    /// Whether the renderer reports an active effect. A failed field lookup returns `false`.
     public static boolean isActive() {
         return GameRendererFields.isEffectActive();
     }
@@ -296,8 +248,6 @@ public final class PostEffectManager {
         return parsed;
     }
 
-    // ---- post chain cache (keyed by the definition, reused across frames) ----
-
     private record CacheKey(Identifier id, Set<Identifier> allowedTargets) {
     }
 
@@ -306,11 +256,8 @@ public final class PostEffectManager {
     /** Declaration generation whose definitions are installed ({@code -1} = none yet). */
     private static volatile long ACTIVE_GENERATION = -1L;
 
-    /**
-     * Loads (and caches) the runtime {@link PostChain} for an installed definition.
-     * {@code com.tkisor.nekojs.mixin.ShaderManagerMixin} (this node only) injects at
-     * {@code ShaderManager#getPostChain} HEAD and returns this when non-null.
-     */
+    /// Reuses a [PostChain] by effect ID and allowed targets across frames.
+    /// Returns `null` if no definition is installed or the chain cannot be loaded.
     @Nullable
     public static PostChain getOrCreatePostChain(Identifier id, Set<Identifier> allowedTargets,
                                                  TextureManager textureManager,
@@ -366,12 +313,7 @@ public final class PostEffectManager {
         }
     }
 
-    /**
-     * Cached reflective accessor for the private {@code GameRenderer} post-effect active flag.
-     * On 26.x both {@code postEffectId} and {@code effectActive} exist but only the pair of
-     * public accessors {@code currentPostEffect()}/{@code togglePostEffect()} expose them, so
-     * {@code effectActive} is read reflectively (no AT/mixin needed for a plain read).
-     */
+    /// Caches the version-specific renderer flag and stops retrying after a reflection failure.
     private static final class GameRendererFields {
         private static volatile Field cachedField;
         private static volatile boolean lookupFailed;

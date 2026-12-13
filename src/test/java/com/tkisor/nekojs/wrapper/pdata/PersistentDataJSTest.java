@@ -13,12 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/**
- * S5 regression test: array getters (and the array branches of {@code get(String)})
- * must return defensive copies; mutating the returned array must not mutate the
- * underlying NBT tag and must not fire the dirty marker. The putter methods must
- * also copy their source arrays.
- */
+/// Array reads and writes use defensive copies. Mutating a returned array must neither change
+/// the underlying NBT nor mark the data dirty.
 class PersistentDataJSTest {
 
     @Test
@@ -144,13 +140,7 @@ class PersistentDataJSTest {
         assertEquals(5, mirror.getInt("mana"));
     }
 
-    /**
-     * Writes fire the dirty marker and reads do not. {@code sync()} fires only the syncer, the
-     * immediate-sync entry point that bypasses the dirty queue, and does not fire dirty. In the
-     * production wiring the dirty callback goes to PDataSyncService.markDirty, which flushes on
-     * the next server tick, and the syncer callback goes to syncNow. This test pins that
-     * behaviour at the PersistentDataJS layer.
-     */
+    /// Writes mark data dirty, `sync()` requests immediate synchronization, and reads trigger neither.
     @Test
     void writesFireDirtyMarkerButReadsAndExplicitSyncDoNot() {
         CompoundTag tag = new CompoundTag();
@@ -162,7 +152,6 @@ class PersistentDataJSTest {
         assertEquals(1, dirty.get(), "a write must fire the dirty marker exactly once");
         assertEquals(0, synced.get(), "plain writes must not bypass the dirty queue");
 
-        // Read side: the getters, contains and copyTag fire neither dirty nor the syncer.
         pdata.getInt("mana");
         pdata.getString("missing");
         pdata.getBoolean("missing");
@@ -172,13 +161,11 @@ class PersistentDataJSTest {
         assertEquals(1, dirty.get(), "reads must not fire the dirty marker");
         assertEquals(0, synced.get(), "reads must not fire the syncer");
 
-        // A batch edit and a clear each record dirty once as well.
         pdata.edit(t -> t.putInt("hp", 3));
         assertEquals(2, dirty.get());
         pdata.clear();
         assertEquals(3, dirty.get());
 
-        // An explicit sync() fires only the syncer and does not record dirty again.
         pdata.sync();
         assertEquals(1, synced.get(), "sync() must invoke the immediate-sync hook");
         assertEquals(3, dirty.get(), "sync() must not fire the dirty marker");

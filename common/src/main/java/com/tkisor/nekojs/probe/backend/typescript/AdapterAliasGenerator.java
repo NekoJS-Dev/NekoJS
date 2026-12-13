@@ -19,23 +19,10 @@ import com.tkisor.nekojs.probe.types.TypeScriptTypeExpressions;
 import java.util.Collections;
 import java.util.Objects;
 
-/**
- * Generates input aliases from adapter declarations.
- *
- * <p>Consumes the shapes an adapter declares ({@link AdapterCatalogEntry#getShapes() adapter-declared shapes}),
- * renders them into TypeScript input aliases ({@code $Foo_}), and:
- * <ol>
- *   <li>registers {@code targetType -> $Foo_} in {@link TypeAliasRegistry} so {@link TypeConverter} automatically
- *       widens every method parameter that references that type (this fixes the earlier defect where aliases were
- *       generated but never reached the parameters);</li>
- *   <li>caches the {@link AdapterAlias} by target class FQN (the alias union type plus its imports), so
- *       {@link IndexFileGenerator} can emit the {@code export type} next to the target class in its own package
- *       module.</li>
- * </ol>
- *
- * <p>{@link #prepare} must run before {@link IndexFileGenerator#pregenerateClass} and before parameters are
- * rendered.
- */
+/// Builds TypeScript input aliases from [AdapterCatalogEntry#shapes()].
+/// Run [#prepare(List, Set, List)] before [IndexFileGenerator#predeclareClass] so
+/// [TypeScriptClassRenderer] can resolve parameter aliases through [TypeAliasRegistry].
+/// [IndexFileGenerator] emits each [AdapterAlias] alongside its target class.
 public final class AdapterAliasGenerator {
     private final TypeAliasRegistry aliasRegistry;
     private final Map<String, AdapterAlias> aliases = new LinkedHashMap<>();
@@ -105,13 +92,8 @@ public final class AdapterAliasGenerator {
         }
     }
 
-    /**
-     * Host types referenced by aliases, including same-package types, used to complete declaration dependencies.
-     *
-     * <p>Returns an immutable snapshot in collection order. The iteration order of {@link Set#copyOf} is unspecified
-     * (it may differ across JVMs and platforms), and exposing it directly would break the determinism of probe
-     * output, so the set is copied in insertion order.
-     */
+    /// Returns an immutable snapshot of referenced host types, including same-package types.
+    /// Preserve insertion order for deterministic declarations; [Set#copyOf] does not guarantee it.
     public Set<String> hostImports() {
         return Collections.unmodifiableSet(new LinkedHashSet<>(hostImports));
     }

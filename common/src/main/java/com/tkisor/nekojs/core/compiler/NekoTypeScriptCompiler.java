@@ -22,16 +22,11 @@ public final class NekoTypeScriptCompiler {
         return new TypeScriptTransformResult(erased, NekoSourceMapBuilder.identity(file, original, erased));
     }
 
-    /**
-     * Erases TypeScript type annotations and returns JS source code ready for evaluation (synchronizing enum/namespace/parameter property downgrades).
-     *
-     * <p>Used for "script-style .ts to JS" scenarios, such as the node module loader: .ts modules use a script-compatible syntax
-     * (IIFE + {@code __nekoNodeDefine}), and type annotations erased by this method allow for evaluation within the script context.
-     *
-     * @param file   File path used for error location (can be a virtual path).
-     * @param source TypeScript source code.
-     * @return JS source code with types erased.
-     */
+    /// Erases TypeScript annotations and lowers enums, namespaces and parameter properties.
+    ///
+    /// @param file source path for diagnostics; may be virtual
+    /// @param source TypeScript source
+    /// @return JavaScript with the type annotations removed
     public static String eraseTypescript(Path file, String source) {
         String original = source == null ? "" : source;
         return new Eraser(file, original).erase();
@@ -309,13 +304,10 @@ public final class NekoTypeScriptCompiler {
                     }
                     if ("abstract".equals(word)) {
                         if (startsWithKeyword(nextNonWhitespace(end), "class")) {
-                            // abstract class: Erase only the modifier; keep the class declaration as is.
                             eraseRange(i, end);
                             i = end;
                         } else {
-                            // Abstract members in a class body (abstract m(): void; / abstract field: T;):
-                            // TS semantics act as a placeholder without implementation. Residual methods without bodies or uninitialized fields in a JS class are SyntaxErrors,
-                            // so erase the entire member (consistent with TS official elide behavior).
+                            // Abstract members have no runtime implementation.
                             int memberEnd = statementOrBlockDeclarationEnd(i);
                             eraseRange(i, memberEnd);
                             i = memberEnd;
@@ -323,7 +315,7 @@ public final class NekoTypeScriptCompiler {
                         lex.reset(NekoSourceLexerBase.STATE_REGEX_ALLOWED);
                         continue;
                     }
-                    // enum/namespace/module: Do not throw an exception; skip as a normal identifier and leave for the transformation stage (transformEnums/Namespaces) to handle.
+                    // Leave enums and namespaces for the transformation pass.
                     if ("declare".equals(word)) {
                         i = eraseDeclare(i);
                         lex.reset(NekoSourceLexerBase.STATE_REGEX_ALLOWED);
@@ -389,8 +381,6 @@ public final class NekoTypeScriptCompiler {
                     continue;
                 }
                 if (c == '@' && decoratorAt(i)) {
-                    // Decorators (@Component / @Log(...)): NekoJS is a script engine, not a TS framework, and does not support decorators.
-                    // Explicitly report an error instead of passing it through as invalid JS (a naked '@' is illegal in JS; GraalJS would report an error but with an unclear message).
                     throw unsupported("decorator (@)", i);
                 }
                 if (c == '<' && genericTypeArgumentsAt(i)) {
@@ -417,8 +407,8 @@ public final class NekoTypeScriptCompiler {
                 if (c == '!') {
                     if (definiteAssignmentAt(i)) {
                         eraseRange(i, i + 1);
-                        // After erasing the '!' in a definite assignment assertion 'x!: T', the '!' remains in the source.
-                        // 'typeAnnotationAt' would misinterpret it as a non-type annotation because ':' is preceded by '!'. -> Therefore, erase ': T' along with it.
+                        // Lookahead reads the original `x!: T`, so handle the type here before
+                        // `typeAnnotationAt` sees the `!` immediately before the colon.
                         int colon = nextNonWhitespace(i + 1);
                         if (colon < length && source.charAt(colon) == ':') {
                             int tend = typeAnnotationEnd(colon + 1);
@@ -1064,8 +1054,8 @@ public final class NekoTypeScriptCompiler {
             StringBuilder sb = new StringBuilder();
             sb.append("var ").append(name).append("; (function (").append(name).append(") { ");
             double next = 0;
-            // Name of the previous numeric member (used when the previous member is a "computed value", for runtime self-increment E["prev"] + 1 of the next member without a value).
-            // lastNumericKnown=true means next is a compile-time known value (literal number); false means the previous numeric member is a computed value.
+            // Implicit members use `next` when the base is known. After a computed member,
+            // emit a runtime increment of the preceding member instead.
             String lastNumericName = null;
             boolean lastNumericKnown = true;
             for (EnumMember m : members) {
@@ -1073,13 +1063,10 @@ public final class NekoTypeScriptCompiler {
                 if (nm.isEmpty()) continue;
                 if (!m.hasValue()) {
                     if (lastNumericName != null && !lastNumericKnown) {
-                        // Previous was a computed numeric member: runtime self-increment E["prev"] + 1 (compile-time does not know the value of 'prev')
                         String expr = name + "[\"" + lastNumericName + "\"] + 1";
                         sb.append(name).append("[").append(name).append("[\"").append(nm).append("\"] = " + expr + "] = \"").append(nm).append("\"; ");
                         lastNumericName = nm;
-                        // This member itself is also of "computed" nature (value depends on runtime 'prev'), subsequent ones continue to +1
                     } else {
-                        // Known numeric base (or the first member starts from 0): use compile-time literal
                         sb.append(name).append("[").append(name).append("[\"").append(nm).append("\"] = ").append(formatEnumNumber(next)).append("] = \"").append(nm).append("\"; ");
                         lastNumericName = nm;
                         lastNumericKnown = true;
@@ -1101,11 +1088,9 @@ public final class NekoTypeScriptCompiler {
                     lastNumericName = nm;
                     lastNumericKnown = true;
                 } else if (looksLikeNumberLiteral(m.valueExpr())) {
-                    // Looks like a numeric literal but failed 'isNumberLit' (e.g., 1e, 1e+): report a compile-time error; cannot pass it through as invalid JS.
+                    // Reject malformed literals rather than emitting them as expressions.
                     throw badEnumNumberLiteral(m.valueExpr(), m.valueStart());
                 } else {
-                    // Computed member: value is only known at runtime. As a numeric base (TS treats computed enum members as 'number'),
-                    // the next member without a value uses E["thisMember"] + 1 for runtime self-increment.
                     sb.append(name).append("[").append(name).append("[\"").append(nm).append("\"] = ").append(m.valueExpr()).append("] = \"").append(nm).append("\"; ");
                     lastNumericName = nm;
                     lastNumericKnown = false;
@@ -1118,8 +1103,7 @@ public final class NekoTypeScriptCompiler {
         private boolean isStringLit(String v) { return !v.isEmpty() && (v.charAt(0) == '"' || v.charAt(0) == '\''); }
 
         private boolean isNumberLit(String v) {
-            // Accept TS numeric literal forms (DEFECT-D2): optional sign, decimal int/float,
-            // hex/octal/binary, exponent, and trailing bigint `n`. Excludes exponent-only / empty.
+            // Allow a sign and optional `n` suffix on decimal and radix-prefixed literals.
             if (v.isEmpty()) return false;
             String core = v;
             if (core.charAt(0) == '+' || core.charAt(0) == '-') core = core.substring(1);
@@ -1179,23 +1163,14 @@ public final class NekoTypeScriptCompiler {
             return String.valueOf(v);
         }
 
-        /**
-         * Enumeration member values that look like numeric literals but failed {@link #isNumberLit} (e.g., {@code 1e}, {@code 1e+},
-         * {@code 0b2}, {@code 0o8}, {@code 0xG}). The entire string must match the numeric token form (optional sign,
-         * 0x/0o/0b prefix plus alphanumeric, decimal/exponent, n suffix), so {@code 1 + 2},
-         * {@code (1+2)}, {@code 0xff + 1}, {@code 1 << 2} do not match. The prefix branch uses a loose character class,
-         * as this method is only called after {@link #isNumberLit} returns false, and legal literals are unaffected.
-         */
+        /// After {@link #isNumberLit} fails, distinguish a malformed token such as `1e+`
+        /// from a computed expression such as `1 + 2`.
         private boolean looksLikeNumberLiteral(String v) {
             if (v.isEmpty()) return false;
             return v.matches("[+-]?(?:(?:0[xX][0-9a-zA-Z]*)|(?:0[oO][0-9a-zA-Z]*)|(?:0[bB][0-9a-zA-Z]*)|(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d*)?)n?");
         }
 
-        /**
-         * @param valueStart authored offset of the offending member value, or {@code -1} when it could
-         *                   not be established. The position is never guessed by searching the file for
-         *                   the same text: a coincidental earlier comment or token would win that search.
-         */
+        /// @param valueStart authored offset of the member value, or `-1` if unknown
         private NekoCompileException badEnumNumberLiteral(String literal, int valueStart) {
             return diagnostic("Invalid TypeScript enum numeric literal '" + literal + "' in " + file, valueStart);
         }
@@ -1325,8 +1300,7 @@ public final class NekoTypeScriptCompiler {
                             lex.reset(NekoSourceLexerBase.STATE_REGEX_ALLOWED);
                             continue;
                         } else if (kwLen == -1) {
-                            // interface/type: No runtime value; remove 'export' but do not export as a member.
-                            // Its declaration body was already erased to spaces by pass 1, leaving only naked 'export' + name; erase 'export' here too.
+                            // Type-only exports have no runtime binding.
                             cleaned.append(body, lastCopy, i).append("      ");
                             lastCopy = end;
                             i = end;
@@ -1431,9 +1405,6 @@ public final class NekoTypeScriptCompiler {
             if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "module")) return 6;
             if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "let")) return 3;
             if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "var")) return 3;
-            // interface/type: No value member produced at runtime, but pass 1 has already erased their declaration bodies to spaces.
-            // Return the length to remove their 'export' keyword and avoid naked 'export' in the IIFE body.
-            // Note: Do not add these members to the 'members' list (they have no runtime binding to export).
             if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "interface")) return -1; // Sentinel: remove 'export' but do not treat as a value member
             if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "type")) return -1;
             return 0;
@@ -2064,7 +2035,7 @@ public final class NekoTypeScriptCompiler {
                     || startsWithKeyword(after, "const") || startsWithKeyword(after, "let") || startsWithKeyword(after, "var")
                     || startsWithKeyword(after, "class") || startsWithKeyword(after, "abstract") || startsWithKeyword(after, "function")
                     || startsWithKeyword(after, "enum")) {
-                // Erase the entire environment declaration: 'declare const x: T' - erasing only 'declare' would leave an uninitialized 'const' -> SyntaxError
+                // Removing only `declare` would leave an uninitialized `const`.
                 int end = statementOrBlockDeclarationEnd(start);
                 eraseRange(start, end);
                 return end;
@@ -2079,14 +2050,8 @@ public final class NekoTypeScriptCompiler {
             return end;
         }
 
-        /**
-         * Erases only the {@code export type ...} / {@code export interface ...} declaration itself,
-         * unlike {@link #eraseStatement}, which scans until a newline or semicolon. Another statement
-         * may follow {@code export interface I { ... }} closely, especially inside a namespace, and
-         * 'statementEnd' would run past it and swallow the following statements.
-         * 'statementOrBlockDeclarationEnd' is used instead: it stops after matching the interface's
-         * {...} body.
-         */
+        /// Unlike {@link #eraseStatement}, stop at the end of an exported interface body
+        /// so a following statement on the same line survives.
         private int eraseExportTypeDeclaration(int start) {
             int typeStart = nextNonWhitespace(start + "export".length());
             int typeEnd = readIdentifierEnd(typeStart);
@@ -2212,18 +2177,16 @@ public final class NekoTypeScriptCompiler {
             return -1;
         }
 
-        /** Erases all inline 'type X' specifiers (including trailing commas) in an import/export named block, keeping value bindings and the entire statement. */
+        /// Removes inline type specifiers and adjacent commas while preserving value bindings.
         private int eraseInlineTypeSpecifiers(int start, int afterKeyword) {
             int brace = findNamedClauseBrace(afterKeyword);
             if (brace < 0) return afterKeyword;
             int close = matchingCloseBracket(brace, '{', '}');
             if (close < 0) return afterKeyword;
-            // Repeatedly erase inline 'type' specifiers within the block.
             int scanFrom = brace + 1;
             while (true) {
                 int typeStart = findInlineTypeInBlock(scanFrom, close);
                 if (typeStart < 0) break;
-                // 'type' specifier range: from typeStart to before the next value binding (including trailing comma and whitespace)
                 int specEnd = readIdentifierEnd(typeStart + 1); // end of the 'type' keyword
                 int nameStart = nextNonWhitespace(specEnd);
                 int nameEnd = readIdentifierEnd(nameStart + 1); // end of X
@@ -2235,12 +2198,11 @@ public final class NekoTypeScriptCompiler {
                     }
                 }
                 int eraseTo = nameEnd;
-                // Consume following comma (if any)
                 int afterComma = nextNonWhitespace(nameEnd);
                 if (afterComma < close && source.charAt(afterComma) == ',') {
                     eraseTo = afterComma + 1;
                 } else {
-                    // No trailing comma: consume preceding comma ('type X' is the last one)
+                    // The last specifier can share a comma with the preceding binding.
                     int before = previousNonWhitespace(typeStart - 1);
                     if (before >= brace + 1 && source.charAt(before) == ',') {
                         typeStart = before;
@@ -2270,17 +2232,15 @@ public final class NekoTypeScriptCompiler {
             int previous = previousNonWhitespace(start - 1);
             if (previous < 0) return false;
             char previousChar = source.charAt(previous);
-            // Valid lead-in for generic arguments or a generic arrow: an identifier/`)`/`]` (foo<T>, (a)<T>), or the
-            // contexts a generic arrow can follow: assignment (`=` in const id = <T>...), argument (`,`/`(`),
-            // statement start (`return`/`=>`/`{`/`;`). In none of them can `<...>(` or `<...> =>` be a comparison
-            // (a comparison never continues with a `(` call), so erasing the angle group is safe.
+            // Use the surrounding tokens to distinguish type arguments and generic arrows
+            // from comparisons. A matching angle pair alone is ambiguous.
             boolean arrowContext = previousChar == '=' || previousChar == ','
                 || previousChar == '(' || previousChar == '{' || previousChar == ';'
                 || previousChar == '\n' || previousChar == '\r' || previousChar == ':';
             if (!isIdentifierPart(previousChar) && previousChar != ')' && previousChar != ']' && previousChar != '.' && !arrowContext) {
                 return false;
             }
-            // After a statement-start keyword (return/throw/yield/await and the like) a <T>( is also a generic arrow
+            // A generic arrow can also follow an expression-introducing keyword.
             if (isIdentifierPart(previousChar)) {
                 int ws = previous;
                 while (ws > 0 && isIdentifierPart(source.charAt(ws - 1))) ws--;
@@ -2300,16 +2260,12 @@ public final class NekoTypeScriptCompiler {
                     if (range.headerStart() < start && start < range.open()) return true;
                 }
             }
-            // <T>(  or  <T> =>  -- generic arrow or generic call
             if (nextChar == '(' || nextChar == '{') return true;
             if (nextChar == '=' && next + 1 < length && source.charAt(next + 1) == '>') return true;
-            // Outside an arrow context (identifier/) / ] lead-in) <T>( is still a generic call (e.g. foo<T>(x))
             if ((isIdentifierPart(previousChar) || previousChar == ')' || previousChar == ']' || previousChar == '.') && nextChar == '(') {
                 return true;
             }
-            // Generic arguments in an expression that do not continue into a call: foo<T>, / foo<T>) / foo<T>] / foo<T>;
-            // (typical case: the Foo<number> expression left after lowering a TSX generic component <Foo<number>/>).
-            // Only accepted when the lead-in is an identifier/`)`/`]`; a `,`/`=` lead-in is arrow context, covered above.
+            // A lowered TSX component can leave a standalone expression such as `Foo<number>`.
             if ((isIdentifierPart(previousChar) || previousChar == ')' || previousChar == ']' || previousChar == '.')
                 && (nextChar == ',' || nextChar == ')' || nextChar == ']' || nextChar == ';'
                     || nextChar == '\n' || nextChar == '\r')) {
@@ -2319,11 +2275,9 @@ public final class NekoTypeScriptCompiler {
         }
 
         private boolean typeAnnotationAt(int colon) {
-            // A case/default/label colon is not a type annotation (the digit before `case 1:` also counts as an
-            // identifier character; the label colon in `outer: for` would otherwise erase the whole loop as a type).
+            // Labels and `case` clauses can also end in an identifier or digit.
             if (caseOrLabelColon[colon]) return false;
-            // The `:` of a ternary cond ? a : b is not a type annotation. Checked first, so every lead-in is covered,
-            // including )/]/}/digit/string; isTernaryColon already excludes ?: optional parameters and ?. optional chaining.
+            // Check ternaries before testing the token preceding the colon.
             if (isTernaryColon(colon)) return false;
             int previous = previousNonWhitespace(colon - 1);
             if (previous < 0) return false;
@@ -2426,10 +2380,7 @@ public final class NekoTypeScriptCompiler {
             if (c != '{' && c != ',') return false;
             int objectStart = enclosingOpenBrace(previousToken);
             if (objectStart < 0 || !objectLiteralContext(objectStart)) return false;
-            // Method shorthand parameter list: the `,` before a property name sits inside a `(` that follows
-            // the object literal's `{` and is still open (e.g. the comma before b in
-            // { m(a: T, b: U) {} }). That comma separates parameters, not properties, and the `:`
-            // after it is a parameter type annotation that must go through normal erasure.
+            // Inside `m(a: T, b: U)` the comma separates parameters, not properties.
             if (c == ',' && parenDepthBetween(objectStart + 1, previousToken) > 0) return false;
             return true;
         }
@@ -2641,10 +2592,7 @@ public final class NekoTypeScriptCompiler {
                         i++;
                         continue;
                     }
-                    // A `:` at the top level (not inside an object, function or generics) must separate a ternary
-                    // (e.g. expr as T : fallback), so the type ends here. Object type { a: T } colons have
-                    // brace>0 and function/arrow type (a: T)=>R colons have paren>0; neither reaches this
-                    // branch.
+                    // An unmatched top-level colon may belong to a ternary, as in `x as T : y`.
                     if (c == '=' || c == ',' || c == ';' || c == ')' || c == '}' || c == ':' || c == '\n' || c == '\r') {
                         return i;
                     }
@@ -2673,29 +2621,24 @@ public final class NekoTypeScriptCompiler {
         private boolean definiteAssignmentAt(int bang) {
             int previous = previousNonWhitespace(bang - 1);
             int next = nextNonWhitespace(bang + 1);
-            // Only `:` (x!: T) or `;` (x!;) is accepted, never `=`, so the `!` in `a != b` is not mistaken for a
-            // definite assignment assertion and erased.
+            // Restrict the following delimiter to avoid consuming `!=`.
             return previous >= 0 && next < length && isIdentifierPart(source.charAt(previous)) && (source.charAt(next) == ':' || source.charAt(next) == ';');
         }
 
-        /** Non-null assertion `a!.x` / `a!`: the previous non-whitespace char is an identifier part, `)` or
-         *  `]`, and the char after `!` is not `=` (excludes `!=` and `!==`). */
+        /// Looks for a postfix non-null assertion, excluding `!=` and `!==`.
         private boolean nonNullAssertionAt(int bang) {
             int previous = previousNonWhitespace(bang - 1);
             if (previous < 0) return false;
             char pc = source.charAt(previous);
             if (!isIdentifierPart(pc) && pc != ')' && pc != ']') return false;
             if (bang + 1 >= length || source.charAt(bang + 1) != '=') {
-                // A `!` after a keyword such as `return !!x` or `typeof !!x` is logical negation, not an
-                // assertion (an assertion can only follow an expression). Without this exclusion
-                // return !!x would be erased to return !x, inverting the logic
+                // Preserve prefix negation in expressions such as `return !!x`.
                 return !keywordImmediatelyBefore(previous);
             }
             return false;
         }
 
-        /** Whether the identifier ending at previous (inclusive) is a statement or operator keyword; an
-         *  assertion can never directly follow one. */
+        /// Checks whether the preceding identifier is a statement or operator keyword.
         private boolean keywordImmediatelyBefore(int end) {
             int start = end;
             while (start > 0 && isIdentifierPart(source.charAt(start - 1))) start--;
@@ -2707,12 +2650,8 @@ public final class NekoTypeScriptCompiler {
             }
         }
 
-        /**
-         * A bare optional parameter {@code b?} with no {@code : T} type annotation: the {@code ?} is
-         * preceded by an identifier and followed (ignoring whitespace) by `,` or `)`. The {@code ?} of a
-         * ternary {@code x ? a : b} is followed by an expression, and optional chaining {@code a?.} and
-         * nullish coalescing {@code a??} do not match either, so none of them are affected.
-         */
+        /// Treats `?` after an identifier and before `,` or `)` as an untyped optional
+        /// parameter marker, rather than a ternary or optional chain.
         private boolean bareOptionalParameterAt(int question) {
             int previous = previousNonWhitespace(question - 1);
             if (previous < 0 || !isIdentifierPart(source.charAt(previous))) return false;
@@ -2720,13 +2659,7 @@ public final class NekoTypeScriptCompiler {
             return next < length && (source.charAt(next) == ',' || source.charAt(next) == ')');
         }
 
-        /**
-         * Whether this is a decorator ({@code @Component} / {@code @Log(...)}).
-         * The criterion: {@code @} is directly followed by an identifier start character, and the
-         * previous non-whitespace character starts a declaration ({@code \n} / {@code }} / {@code ;} /
-         * {@code {} or the start of the file). A decorator always comes before a declaration (class,
-         * method, property, parameter) and never follows a value expression.
-         */
+        /// Looks for `@` followed by an identifier at a possible declaration boundary.
         private boolean decoratorAt(int at) {
             if (at + 1 >= length) return false;
             char next = source.charAt(at + 1);

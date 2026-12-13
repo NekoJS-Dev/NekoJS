@@ -293,8 +293,7 @@ public final class NekoJsxCompiler {
                 if (valueEnd - 1 <= index || source.charAt(valueEnd - 1) != valueStart || isEscapedQuote(index + 1, valueEnd - 1)) {
                     throw jsxError("Unterminated JSX attribute value", index);
                 }
-                // Consistent with React/TS JSX semantics: string attribute values decode HTML entities (&amp; → &),
-                // and are escaped via stringLiteral (copying multi-line attribute values literally would produce invalid JS string literals).
+                // Escape decoded line breaks so multiline attributes produce valid JavaScript literals.
                 String decoded = decodeHtmlEntities(source.substring(index + 1, valueEnd - 1));
                 GeneratedPart valuePart = GeneratedPart.unmapped(stringLiteral(decoded));
                 String key = attributeKey(name);
@@ -459,11 +458,8 @@ public final class NekoJsxCompiler {
             return false;
         }
 
-        /**
-         * Decodes HTML entities in JSX text (consistent with React/JSX specification).
-         * Supports named entities (amp/lt/gt/quot/apos/nbsp) and numeric entities (&#NN; / &#xHH;).
-         * Entities in string attribute values are literal (retained as-is by parseAttribute); this method only applies to element text.
-         */
+        /// Decodes named and numeric HTML entities in JSX text and quoted attributes.
+        /// Unrecognized entities remain literal.
         private String decodeHtmlEntities(String text) {
             if (text.indexOf('&') < 0) return text;
             StringBuilder sb = new StringBuilder(text.length());
@@ -633,7 +629,7 @@ public final class NekoJsxCompiler {
             return false;
         }
 
-        /** Identifies TSX generic arrow ambiguity, such as <T>(...) => or <T,>(...) =>. */
+        /// Distinguishes generic arrow functions such as `<T,>(x: T) => x` from JSX opening tags.
         private boolean looksLikeTsxGenericArrow(int start) {
             int typeParametersEnd = skipGenericArgsIfPresent(start);
             if (typeParametersEnd == start) {

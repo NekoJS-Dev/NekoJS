@@ -6,23 +6,12 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * The {@code global}/{@code shared} view bound to a single Context.
- *
- * <p>The script-facing surface matches the host {@link Map} binding it replaces: {@code global.foo}
- * reads a member, {@code global.foo = v} writes one, {@code delete global.foo} removes one and
- * {@code global.clear()} empties the view. GraalJS member access on a host {@link Map} is
- * get/put/remove. This class implements {@link Map} to keep that interop semantics: a member key
- * resolves to the Map interface method names, the same behavior the previous
- * ConcurrentHashMap binding had.
- *
- * <p>For a transactional (candidate) generation, top-level set/delete/clear go into
- * {@link GlobalStore.MapWriteSet}, which gives read-your-writes, discards the writes on failure
- * and publishes them jointly on commit. For a non-transactional generation they commit into the
- * store directly. <b>No deep rollback is promised</b>: changes made inside nested objects,
- * lists or already shared Java objects stay outside the write-set transaction. A script that
- * needs transaction protection should build a new value and replace the top-level key with it.
- */
+/// Per-context `global` or `shared` view. Implementing [Map] preserves GraalJS member access.
+/// A transactional candidate reads its own top-level writes from [GlobalStore.MapWriteSet]
+/// until commit or discard. Non-transactional writes go directly to the store.
+///
+/// Mutations inside shared objects cannot be rolled back. Replace the top-level value
+/// when changes need to participate in the transaction.
 public final class GlobalView implements Map<String, Object> {
 
     private final GenerationGlobals generation;

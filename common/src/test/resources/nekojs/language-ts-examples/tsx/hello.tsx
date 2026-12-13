@@ -1,5 +1,4 @@
-// 最小 TSX 示例（ESM）：类型注解擦除与 JSX 下降共存；
-// TSX 泛型组件/泛型箭头歧义由既有 TSX 语料覆盖，本示例只用已过 gate 的形态。
+// TSX example: import a type and render a JSX list with a typed map callback.
 import { label, type LabelProps } from './greet.tsx';
 
 const props: LabelProps = { text: 'tsx' };

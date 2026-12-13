@@ -79,8 +79,7 @@ class EventGroupSchemaWiringTest {
         ScriptBindingSchema.View view = new ScriptBindingSchema.View(schema, Set.of());
 
         Path file = ScriptTypeEnv.scriptsDir(ScriptType.SERVER).resolve("main.js");
-        // Matches the file from the real incident: CRLF line endings and a dangling member access written as
-        // an expression statement
+        // Keep CRLF line endings and the incomplete member access as a standalone expression.
         String source = "ServerEvents.recipes(event => {\r\n    event.rec\r\n})\r\n";
 
         EventCallbackSourceValidator.validate(file, source, view);

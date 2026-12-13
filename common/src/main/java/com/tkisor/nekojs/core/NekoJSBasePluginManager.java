@@ -15,21 +15,12 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-/**
- * Manages all NekoJS base plugins.
- *
- * <p>The platform PluginLoader only discovers classes marked with {@link RegisterNekoJSPlugin}
- * and hands them to {@link #registerClass(Class)}, which filters them by
- * clientOnly/requiredMods, instantiates them and orders them by priority. {@link #getPlugins()}
- * returns a view sorted by priority from highest to lowest; equal priorities fall back to the
- * implementation class FQN in lexicographic order, because registration order comes from the
- * platform annotation scan and is not deterministic.
- */
+/// Registers plugins that meet client and mod requirements. [#getPlugins()]
+/// defines their order independently of platform discovery order.
 public final class NekoJSBasePluginManager {
     private record PluginEntry(PluginIdentity identity, NekoJSPlugin plugin, int priority) {}
 
-    // All three fields are non-final only so tests can reset or inject ENTRIES and clear
-    // both derived views together; do not reassign them in production code.
+    // Only tests may replace ENTRIES. Reset both cached views when doing so.
     private static List<PluginEntry> ENTRIES = new CopyOnWriteArrayList<>();
     private static volatile List<NekoJSPlugin> sortedView = null;
     private static volatile List<OwnedPlugin> ownedView = null;
@@ -116,11 +107,7 @@ public final class NekoJSBasePluginManager {
     }
 
     private static boolean shouldRegister(PluginIdentity identity, Class<?> clazz) {
-        // The same (identity, class) pair is registered only once: the dev classpath can list
-        // the same jar twice (common/common-api may each appear twice and getResources reports
-        // them twice), and NeoForge's ModList scan data can likewise return several
-        // AnnotationData for one class. Registering the same class under a different identity
-        // (a different owner) stays allowed.
+        // Deduplicate repeated scan results without merging registrations from different owners.
         if (isAlreadyRegistered(identity, clazz)) {
             NekoJS.LOGGER.debug("Skip duplicate plugin registration: {} (owner {})", clazz.getName(), identity.ownerId());
             return false;
@@ -171,23 +158,14 @@ public final class NekoJSBasePluginManager {
         return URI.create("legacy:" + clazz.getName());
     }
 
-    /**
-     * Plugin order: priority from highest to lowest, then the implementation class FQN, then the
-     * owner id, both lexicographic.
-     *
-     * <p>Priority alone is not enough: 7 of the 8 built-in plugins use the default 1000, and
-     * registration order comes from the platform annotation scan (NeoForge's
-     * {@code getAllScanData()} is a Set, so iteration order is not guaranteed) while binding
-     * registration is first-wins. Relying on registration order within one priority would let
-     * "whose binding wins" change between JVM runs. The FQN tie-break makes the order fully
-     * deterministic on the same classpath.
-     */
+    /// Stable tie-breaking matters because the first binding registered for a name wins.
     private static final Comparator<PluginEntry> ORDER = Comparator
             .comparingInt(PluginEntry::priority).reversed()
             .thenComparing(entry -> entry.plugin().getClass().getName())
             .thenComparing(entry -> entry.identity().ownerId());
 
-    /** Returns every registered plugin, sorted by priority from highest to lowest, then by class FQN. */
+    /// Returns plugins by descending priority, then by fully qualified class name
+    /// and owner ID in ascending lexicographic order.
     public static synchronized List<NekoJSPlugin> getPlugins() {
         List<NekoJSPlugin> view = sortedView;
         if (view != null) return view;

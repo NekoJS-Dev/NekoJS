@@ -22,11 +22,7 @@ public enum StageScope {
         this.id = id;
     }
 
-    /**
-     * Returns the lowercase canonical identifier for this stage scope.
-     *
-     * @return canonical stage scope identifier
-     */
+    /// @return the canonical lowercase scope ID
     @Doc("Returns the lowercase canonical identifier for this stage scope.")
     @Return("canonical stage scope identifier")
     public String id() {
@@ -55,13 +51,11 @@ public enum StageScope {
         };
     }
 
-    /**
-     * Evaluates whether a stage requirement is satisfied for the given player and server state.
-     *
-     * @param playerHas whether the player possesses the stage
-     * @param serverHas whether the server possesses the stage
-     * @return true if the scope condition is satisfied
-     */
+    /// Checks the selected scope. `EITHER` accepts one or both holders; `BOTH` requires both.
+    ///
+    /// @param playerHas whether the player has the stage
+    /// @param serverHas whether the server has the stage
+    /// @return whether the stage requirement is met
     @Doc("Evaluates whether a stage requirement is satisfied for the given player and server state.")
     @Param(name = "playerHas", value = "whether the player possesses the stage")
     @Param(name = "serverHas", value = "whether the server possesses the stage")

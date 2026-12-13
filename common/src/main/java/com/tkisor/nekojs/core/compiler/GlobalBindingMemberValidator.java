@@ -10,30 +10,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import com.tkisor.nekojs.NekoJS;
 
-/**
- * Preflight check of global binding members outside events: checks member access on schema
- * bindings (Utils/Item/… including event groups) anywhere in a script. Three layers:
- * <ol>
- *   <li><b>Direct members</b>: {@code Utils.serverTel()} (a typo) is checked against
- *       {@link ScriptBindingSchema.BindingMembers#memberNames()} (covers helper bindings on
- *       DelegatingBinding plus the target class's static members);</li>
- *   <li><b>Chained type flow</b>: {@code Item.of(x).witherCont(3)} — members reached after a
- *       call or property read on a binding are checked against the reflected members of
- *       {@link BindingMembers#valueClasses()} (second level and deeper);</li>
- *   <li><b>Undefined identifiers</b>: unknown identifiers used as the object of a member access
- *       ({@code Util.xxx}, a misspelled binding name) or as the call target ({@code qwq()}).
- *       The known set is declarations in the file (parameters included), names collected from
- *       import/class/catch/destructuring/for-of, schema binding names, and
- *       {@link ScriptBindingSchema#knownGlobals the full set of globals collected at runtime}.
- *       When globals are not registered (tests, degraded mode) this layer is skipped entirely.
- *       A bare identifier used as an expression statement ({@code qwq} on its own) is
- *       **not** reported: ValParser leaks the operand of {@code typeof x} as a separate
- *       statement, so it cannot be told apart from a real undefined name.</li>
- * </ol>
- *
- * <p>Reporting does not block compilation or execution; a file ValParser fails to parse is
- * skipped entirely (warn log).
- */
+/// Reports unknown binding members, including chained accesses, without blocking compilation or execution.
+/// Checks for unknown receivers and call targets require a populated runtime global set.
 public final class GlobalBindingMemberValidator {
 
     /**
@@ -73,7 +51,6 @@ public final class GlobalBindingMemberValidator {
         try {
             ast = parsed.ast();
         } catch (Exception e) {
-            // Same as EventCallbackSourceValidator: do not skip silently; log that this file has no preflight protection
             NekoJS.LOGGER.warn(
                     "Binding preflight skipped for {}: source not parseable by ValParser ({}: {})",
                     file, e.getClass().getSimpleName(), e.getMessage());
@@ -83,7 +60,7 @@ public final class GlobalBindingMemberValidator {
         SourceFacts facts = parsed.bindingFacts(ast);
         Map<String, String> remap = facts.remap();
 
-        // Local variable type flow: const s = Item.of(x) means later members of s are checked against its return type (two passes propagate dependencies between declarations)
+        // A second pass propagates types between local declarations.
         Map<String, Set<Class<?>>> localTypes = new HashMap<>();
         collectLocalTypes(ast, schema, remap, localTypes);
         collectLocalTypes(ast, schema, remap, localTypes);
@@ -96,12 +73,8 @@ public final class GlobalBindingMemberValidator {
 
     // ==================== Known identifier set ====================
 
-    /**
-     * Every identifier resolvable in this file. The AST gives a flat union of all declared names and
-     * all function/arrow parameters (a cross-scope union can only under-report); forms it cannot cover
-     * (import/class/catch/destructuring/for-of) come from source-level regexes since ValParser is a lossy
-     * parser and those constructs break up into unrecognizable fragments.
-     */
+    /// Combines globals and bindings with names collected across local scopes.
+    /// Source patterns cover declarations the parser does not retain.
     private static Set<String> collectKnownIdentifiers(SourceFacts facts,
                                                         Map<String, ScriptBindingSchema.BindingMembers> schema,
                                                         ScriptBindingSchema.View view) {
@@ -184,7 +157,7 @@ public final class GlobalBindingMemberValidator {
         node.forEachChild(child -> collectRemaps(child, remap));
     }
 
-    /** Local variable -> the type of its initializer (propagated through bindings and other resolved locals; collectLocalTypes runs twice to cover dependencies between declarations). */
+    /// Infers local types from initializers using bindings and previously resolved locals.
     private static void collectLocalTypes(ValNode node, Map<String, ScriptBindingSchema.BindingMembers> schema,
                                           Map<String, String> remap, Map<String, Set<Class<?>>> out) {
         if (node == null) return;
@@ -308,7 +281,8 @@ public final class GlobalBindingMemberValidator {
         return null;
     }
 
-    /** Undefined identifier: reported only at a member-access object / call-target position (a bare identifier is not reported because of typeof leakage). */
+    /// Checks only receivers and call targets. The parser can emit the operand of `typeof`
+    /// as a bare statement, so reporting bare identifiers would produce false positives.
     private static void checkUnknownIdentifier(ValNode.Identifier id,
                                                Map<String, ScriptBindingSchema.BindingMembers> schema,
                                                Map<String, String> remap,

@@ -24,29 +24,17 @@ public interface StagesFacade {
     @Return("player stage handle")
     StageHandle player(StagePlayerRef player);
 
-    /**
-     * Returns the global server stage handle.
-     *
-     * @return server stage handle
-     */
+    /// @return the global server stage handle
     @Doc("Returns the global server stage handle.")
     @Return("server stage handle")
     StageHandle server();
 
-    /**
-     * Returns a read-only view of the local client player's synchronized stages.
-     *
-     * @return read-only client player stage view
-     */
+    /// @return a read-only view of the local player's synchronized stages
     @Doc("Returns a read-only view of the local client player's synchronized stages.")
     @Return("read-only client player stage view")
     StageReadView clientPlayer();
 
-    /**
-     * Returns a read-only view of the client's synchronized server stages.
-     *
-     * @return read-only client server stage view
-     */
+    /// @return a read-only view of the server stages synchronized to this client
     @Doc("Returns a read-only view of the client's synchronized server stages.")
     @Return("read-only client server stage view")
     StageReadView clientServer();

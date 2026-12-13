@@ -37,19 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Exercises the Python transpiler output through the shared Resolution/Cache and a real Graal
- * execution. Existing Python semantics (indentation, definitions/classes/calls, comments, module
- * imports) are pinned by execution results; runtime exceptions map back through the source map to
- * their authored .py line and column while keeping the module identity; error stages and module
- * ownership stay observable when Python and JS/ESM load together; a changed dependency invalidates
- * the cache.
- *
- * <p>Observations are made at the top-level caller: the value returned by
- * {@code loadEntry}/{@code loadEntryAsync}, the exception object fields
- * (stage/owner/sourcePath/sourceLine/sourceColumn/moduleId), the guest cause and the shared
- * prepared cache. Private parser object identity is not inspected.
- */
+/// Checks execution, source attribution and cache behavior for transpiled Python modules in Graal.
 class NekoPythonRuntimeTest {
 
     @TempDir
@@ -236,22 +224,7 @@ class NekoPythonRuntimeTest {
         assertTrue(staged.sourceColumn() > 0, staged.detail());
     }
 
-    /**
-     * A link failure of the generated JS. Python's {@code from <sibling> import <name>} transpiles into
-     * an ESM static import; if the imported module does not export that name, the failure happens in JS
-     * during linking, not in Python source parsing:
-     *
-     * <ul>
-     *   <li>{@code cache.prepare} must succeed, because the Python source and the transpile are valid;</li>
-     *   <li>{@code loadEntry} throws {@code Stage.LINK} / {@code Module Resolution/Cache}, whose cause
-     *       is {@link NekoEsmLinkException}, the real JS link diagnostic;</li>
-     *   <li>the failure stays distinguishable from {@code EXECUTE} (runtime exception) and
-     *       {@code PREPARE} (Python source error).</li>
-     * </ul>
-     *
-     * <p>The stage assertion fails if link failures are mislabeled as {@code EXECUTE}, for example when
-     * the host swallows {@code NekoEsmLinkException}.
-     */
+    /// A missing export in a transpiled Python import fails during ESM linking, not preparation.
     @Test
     void generatedJsLinkFailureIsDistinguishedFromPythonSourceAndExecutionErrors() throws Exception {
         write("link_sibling.py", "def present():\n"
@@ -261,8 +234,6 @@ class NekoPythonRuntimeTest {
         Path entry = write("link_entry.py", "from link_sibling import absent_name\n"
                 + "value = 1\n");
 
-        // Preparation cannot see this: the source is valid and transpiles to
-        // `import { absent_name } from './link_sibling'`.
         NekoPreparedModule prepared = cache.prepare(entry);
         assertEquals("python", prepared.languageId());
         assertTrue(prepared.code().contains("import { absent_name }"), prepared.code());
@@ -279,8 +250,6 @@ class NekoPythonRuntimeTest {
         assertInstanceOf(NekoEsmLinkException.class, staged.getCause(),
                 "the diagnostic must be the real generated-JS link failure, not a Python source error");
 
-        // Distinguishing it from EXECUTE: the same sibling that exists but throws at runtime takes the other
-        // path (EXECUTE).
         write("link_sibling.py", "def present():\n"
                 + "    raise ValueError('sibling-runtime-boom')\n");
         write("link_entry.py", "from link_sibling import present\n"
@@ -365,16 +334,6 @@ class NekoPythonRuntimeTest {
                 "a changed Python dependency must invalidate through the shared cache, not a second resolver");
     }
 
-    /**
-     * Dependency-driven invalidation: nothing calls {@code invalidateModuleTree} or {@code invalidate},
-     * only the imported .py changes before the entry runs again. The host's
-     * {@code refreshPreparedExecutionTree} must notice the child module's prepared key change and
-     * invalidate it before the entry is served from the cache.
-     *
-     * <p>Complements {@code changedPythonDependencyIsReloadedThroughTheSharedCache}, which calls
-     * {@code invalidateModuleTree} explicitly: that test proves explicit invalidation, this one
-     * proves invalidation driven by the dependency.
-     */
     @Test
     void changedPythonDependencyIsObservedWithoutAnExplicitInvalidate() throws Exception {
         write("auto_lib.py", "def tag():\n"

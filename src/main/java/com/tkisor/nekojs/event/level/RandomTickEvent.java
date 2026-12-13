@@ -8,14 +8,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.Event;
 
-/**
- * Block random tick event ({@code BlockEvents.randomTick}).
- *
- * <p>Vanilla has no matching NeoForge event, so {@code BlockBehaviourMixin} injects at the
- * HEAD of {@code BlockBehaviour.BlockStateBase.randomTick} and posts to
- * {@code NeoForge.EVENT_BUS}. It fires only for blocks whose {@code isRandomlyTicking()}
- * returns true (matching vanilla / KubeJS semantics).
- */
+/// Fires at the start of a server random tick for a block state that opts into random ticking.
 public class RandomTickEvent extends Event {
     private final ServerLevel level;
     private final BlockPos pos;

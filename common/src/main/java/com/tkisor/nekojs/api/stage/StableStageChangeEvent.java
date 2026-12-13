@@ -113,88 +113,56 @@ public final class StableStageChangeEvent {
         return new StableStageChangeEvent("server", stage, "", "", temporary, remainingTicks, reason);
     }
 
-    /**
-     * Returns the scope of this stage transition ({@code "player"} or {@code "server"}).
-     *
-     * @return {@code "player"} or {@code "server"}
-     */
+    /// @return `"player"` or `"server"`
     @Doc("Returns the scope of this stage transition ('player' or 'server').")
     @Return("'player' or 'server'")
     public String getScope() {
         return scope;
     }
 
-    /**
-     * Returns the affected stage identifier.
-     *
-     * @return non-null stage identifier
-     */
+    /// @return the non-null stage identifier
     @Doc("Returns the affected stage identifier.")
     @Return("non-null stage identifier")
     public String getStage() {
         return stage;
     }
 
-    /**
-     * Returns the canonical player UUID string, or an empty string for server-scoped events.
-     *
-     * @return non-null player UUID string
-     */
+    /// @return the canonical player UUID, or an empty string for server events
     @Doc("Returns the canonical player UUID string, or an empty string for server-scoped events.")
     @Return("non-null player UUID string")
     public String getPlayerUuid() {
         return playerUuid;
     }
 
-    /**
-     * Returns the player name, or an empty string for server-scoped events.
-     *
-     * @return non-null player name
-     */
+    /// @return the player name, or an empty string for server events
     @Doc("Returns the player name, or an empty string for server-scoped events.")
     @Return("non-null player name")
     public String getPlayerName() {
         return playerName;
     }
 
-    /**
-     * Returns whether the affected stage entry is temporary.
-     *
-     * @return true if temporary
-     */
+    /// @return whether the affected stage entry is temporary
     @Doc("Returns whether the affected stage entry is temporary.")
     @Return("true if temporary")
     public boolean isTemporary() {
         return temporary;
     }
 
-    /**
-     * Returns remaining ticks associated with the stage transition.
-     *
-     * @return remaining tick count ({@code -1L} when permanent, {@code 0L} when removed/expired)
-     */
+    /// @return ticks remaining, `-1L` for permanent entries or `0L` on removal or expiry
     @Doc("Returns remaining ticks associated with the stage transition.")
     @Return("remaining tick count (-1 when permanent, 0 when removed or expired)")
     public long getRemainingTicks() {
         return remainingTicks;
     }
 
-    /**
-     * Returns the transition reason ({@code "manual"}, {@code "clear"}, {@code "replace"}, or {@code "expired"}).
-     *
-     * @return non-null reason string
-     */
+    /// @return the transition reason (`"manual"`, `"clear"`, `"replace"` or `"expired"`)
     @Doc("Returns the transition reason ('manual', 'clear', 'replace', or 'expired').")
     @Return("non-null reason string")
     public String getReason() {
         return reason;
     }
 
-    /**
-     * Returns the live stage handle for the player or server associated with this event.
-     *
-     * @return non-null stage handle
-     */
+    /// @return the live, non-null stage handle for this player or server, read-only on the client
     @Doc("Returns the live stage handle for the player or server associated with this event.")
     @Return("non-null stage handle")
     public StageHandle getStages() {

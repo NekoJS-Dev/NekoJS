@@ -29,39 +29,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Covers the writes of a representative managed Builder fixture, the NBT compound builder:
- * <ul>
- *   <li>explicit setters ({@code putString/putInt/...}) and the generic typed write
- *       ({@code put(key, NbtValue)}) take the same validation and normalization path and produce
- *       the same {@code build()} result;</li>
- *   <li>the {@code build()} result is a final immutable snapshot; later builder changes do not
- *       write back into it;</li>
- *   <li>read-only members (the NbtEntry accessors) only promise accessor symbols in the contract,
- *       never setter symbols;</li>
- *   <li>builder creation ({@code NBT.compound}) is part of the contract, and the manifest and TS
- *       declaration derive from it.</li>
- * </ul>
- *
- * <p>Graal's built-in JavaBean property assignment on host objects is not a commitment, so this
- * fixture does not pin a contract for property writes. The public equivalence is covered by the
- * runtime fixture that uses explicit setters and typed put.
- */
+/// Checks managed builder field writes, equivalent NBT writes and snapshot isolation.
+/// The contract exposes NBT builder creation and read-only entry accessors.
 class ManagedBuilderWriteSemanticsTest {
 
     private static final URI CODE_SOURCE = URI.create("file:///test-nekojs-builder.jar");
 
-    /** Runtime fixture for the managed Builder write path. Under real Graal execution, a script
-     *  property assignment writes the **public field** of the managed Builder, the current shape,
-     *  like {@code ItemBuilder.maxStackSize}: `b.maxStackSize = 16` is a host field write. The
-     *  fixture pins that path, so a Graal upgrade that changes field writes fails here first.
-     *
-     *  <p>Measured on Graal 25.x (2026-09-12): with a private field plus a bare bean setter,
-     *  {@code p.maxStackSize = 16} **silently does nothing** (no error, the setter is not called).
-     *  That is why Graal's natural bean behavior is not a commitment. Setter-equivalent dispatch
-     *  is implemented by the managed Builder mechanism (ADR-0005 revision) and does not rely on
-     *  it.</p>
-     */
+    /// Compares script assignment with direct Java field writes, not implicit JavaBean setter calls.
     @Test
     void propertyAssignmentWritesPublicFieldThroughGraalRuntime() {
         try (Context context = Context.newBuilder("js")
@@ -81,7 +55,7 @@ class ManagedBuilderWriteSemanticsTest {
         }
     }
 
-    /** Representative managed Builder shape: public fields only, no setters, same structure as ItemBuilder. */
+    /// Public fields without setters isolate host field assignment.
     public static final class FieldSemanticsBuilder {
         public int maxStackSize = 64;
         public String rarity = "common";
@@ -131,7 +105,6 @@ class ManagedBuilderWriteSemanticsTest {
         assertTrue(contractIds.stream().noneMatch(id -> id.startsWith("member:NbtEntry.set")
                         || id.startsWith("member:NbtEntry.with") || id.startsWith("member:NbtEntry.clear")),
                 "read-only members must not gain setter symbols in the contract");
-        // NbtEntry is a read-only record: its accessors are its only public members
         for (var method : NbtEntry.class.getDeclaredMethods()) {
             if (method.isSynthetic() || method.isBridge()) continue;
             assertTrue(Modifier.isPublic(method.getModifiers()),

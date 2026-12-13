@@ -11,19 +11,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import com.tkisor.nekojs.script.ScriptContextRegistry;
 
-/**
- * Payload of the {@code ServerEvents.tradeDeclaration} data sub-event: server scripts append
- * trades to existing trade sets here.
- *
- * <p>The public surface of the first version is {@code add} only, with no remove/replace/modify.
- * Collection normalizes the configuration into a {@link VillagerTradeDeclaration}. Invalid
- * configuration throws, which fails the whole batch and keeps the old active trades serving
- * instead of silently skipping a trade.
- *
- * <p>The platform/version adapter dispatches the payload at its two legal collection points: the
- * initial generation on server start and the candidate DOMAIN_PLAN phase of a SERVER reload. The
- * payload itself never mutates a live registry.
- */
+/// Server scripts append trades to existing sets through `ServerEvents.tradeDeclaration`
+/// at server startup or during `DOMAIN_PLAN` on a server reload. Invalid configuration
+/// for a {@link VillagerTradeDeclaration} rejects the whole batch.
 @ScriptTypeView(VillagerTradeDeclarationEvent.class)
 public final class VillagerTradeDeclarationEventJS implements VillagerTradeDeclarationEvent {
 

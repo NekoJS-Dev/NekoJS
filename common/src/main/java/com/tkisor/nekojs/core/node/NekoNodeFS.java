@@ -17,8 +17,6 @@ public final class NekoNodeFS {
 
     public NekoNodeFS(SandboxConfig sandboxConfig) {
         this.paths = NekoJSPaths.get();
-        // The single source of truth for write policy (nekojs/config rejects writes and
-        // allowFsWriteOutsideNekojs narrows the rest), shared with the Graal FS
         this.policy = new SandboxPolicy(sandboxConfig, paths);
         this.currentWorkingDirectory = paths.gameDir();
     }
@@ -79,10 +77,7 @@ public final class NekoNodeFS {
         writeFile(path, data, encoding, true, false);
     }
 
-    /**
-     * Flag semantics after fs.ts normalizes them: append means append, exclusive means fail when
-     * the file already exists (wx/x/ax).
-     */
+    /// Exclusive creation fails if the target already exists, even in append mode.
     private static OpenOption[] openOptions(boolean append, boolean exclusive) {
         if (exclusive) {
             return append
@@ -208,9 +203,7 @@ public final class NekoNodeFS {
     }
 
     private Path verifyWriteParentForCreate(Path path) throws IOException {
-        // Decided by the same policy as writing, including the protected-config rejection. A normal
-        // path cannot put the parent inside nekojs/config; this only blocks bypassing the check by
-        // passing the parent directly
+        // Apply the same write restrictions when creating parent directories.
         return policy.resolveWrite(path);
     }
 }

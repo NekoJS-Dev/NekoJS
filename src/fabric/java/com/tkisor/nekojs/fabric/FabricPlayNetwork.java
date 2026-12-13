@@ -52,10 +52,7 @@ public final class FabricPlayNetwork {
         PayloadTypeRegistry.clientboundPlay().register(
                 ShowErrorListPacket.TYPE, ShowErrorListPacket.STREAM_CODEC);
         PlayPacketDispatchers.install(new FabricDispatcher());
-        // Script-defined channel (Network.sendToServer/sendToPlayer/sendToAll): types in both directions
-        // plus the server receiver. The receiver runs on the network thread, so it hops to the server
-        // main thread first and posts the event neutrally (script callbacks that touch MC objects must
-        // run on the main thread).
+        // Run script callbacks on the corresponding main thread before they access game objects.
         PayloadTypeRegistry.serverboundPlay().register(
                 NekoScriptPayload.TYPE, NekoScriptPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(
@@ -77,7 +74,7 @@ public final class FabricPlayNetwork {
         if (currentServer == server) currentServer = null;
     }
 
-    /// Client side: receivers, plus clearing the store and stage mirror on disconnect and world change.
+    /// Registers client receivers and clears connection state on disconnect.
     public static void registerClient() {
         ClientOnly.registerClient();
     }
@@ -88,8 +85,7 @@ public final class FabricPlayNetwork {
         private static String syncedPlayerUuid;
         private static String syncedPlayerName;
 
-        /// Clears only when the client leaves an old world; the null-to-level change on first join does not
-        /// clear. See [ClientLevelWatch].
+        /// [ClientLevelWatch] ignores the first world join so data received during login survives.
         private static final ClientLevelWatch LEVEL_WATCH = new ClientLevelWatch();
 
         private ClientOnly() {}
@@ -104,8 +100,6 @@ public final class FabricPlayNetwork {
                     context.client().execute(() ->
                             ErrorDashboardScreens.showOrUpdate(
                                     payload.errors(), payload.openIfMissing())));
-            // Script channel client receiver: hops to the client main thread first, then posts the event
-            // neutrally
             ClientPlayNetworking.registerGlobalReceiver(NekoScriptPayload.TYPE,
                     (payload, context) -> context.client().execute(() ->
                             NetworkMessageHandler.postClientEvent(payload)));
@@ -124,9 +118,6 @@ public final class FabricPlayNetwork {
                     clearClientStages();
                 });
             });
-            // Watching the client level instance clears only when leaving an existing world (the previous
-            // level is non-null); the null-to-level change on first join does not clear, so data pushed on
-            // join is preserved. The rule lives in ClientLevelWatch.
             ClientTickEvents.END_CLIENT_TICK.register(client -> {
                 if (LEVEL_WATCH.leftPreviousLevel(client.level)) {
                     ClientDataStore.SHARED.clear();

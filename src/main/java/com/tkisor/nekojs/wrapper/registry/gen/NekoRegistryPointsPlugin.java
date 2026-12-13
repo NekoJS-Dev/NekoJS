@@ -12,18 +12,10 @@ import com.tkisor.nekojs.core.plugin.TypeDocsPoint;
 import net.minecraft.core.registries.Registries;
 import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
 
-/**
- * Plugin that defines the extension points for the common registries. It registers the two
- * engine-level extension points {@code nekojs:registry_infos} and {@code nekojs:registry_types}
- * through the same provider path a third-party plugin uses. It publishes {@link StartupEvents}, opens
- * static registries for STARTUP scripts, and contributes the built-in builder types.
- *
- * <p>Both points touch Minecraft types, so they live in the version tree. That is why they are
- * registered here, by this plugin (found by the {@code @RegisterNekoJSPlugin} scan), instead of
- * going through the common {@code NekoBuiltinPointsPlugin} manifest: an engine extension point
- * defined in the version tree is registered this way. registry_types declares
- * {@code dependsOn(registry_infos)}, and the engine guarantees the topological order.
- */
+/// Publishes [StartupEvents] and built-in registry builders. Both extension points
+/// use Minecraft types and live in the version tree. `nekojs:registry_types` depends
+/// on `nekojs:registry_infos` so registry metadata is available before type registration.
+/// Only NeoForge exposes the fluid builder here.
 @RegisterNekoJSPlugin
 public final class NekoRegistryPointsPlugin
         implements NekoJSPlugin, NekoExtensionProvider,
@@ -67,8 +59,7 @@ public final class NekoRegistryPointsPlugin
 
     @Override
     public void registerRegistryTypes(RegistryTypesPoint.RegistryTypesCollector collector) {
-        // Platform-neutral types, built from vanilla only. The builder class is registered with the type
-        // because the contract reads it by reflection
+        // Register the builder class alongside its factory so the declaration contract can inspect it.
         collector.registerType(Registries.SOUND_EVENT, "basic", SoundEventBuilder.class, SoundEventBuilder::new);
         collector.setDefault(Registries.SOUND_EVENT, "basic");
         collector.registerType(Registries.MOB_EFFECT, "basic", MobEffectBuilder.class, MobEffectBuilder::new);
@@ -77,17 +68,11 @@ public final class NekoRegistryPointsPlugin
         collector.setDefault(Registries.POTION, "basic");
         collector.registerType(Registries.VILLAGER_TYPE, "basic", VillagerTypeBuilder.class, VillagerTypeBuilder::new);
         collector.setDefault(Registries.VILLAGER_TYPE, "basic");
-        // The builders themselves are platform-neutral and depend on no loader. Fabric injects them in one
-        // batch through FabricRegistryAdapter and appends entity attributes and groupTab entries at the end
-        // (NeoForge consumes the same bookkeeping through EntityAttributeCreationEvent and
-        // BuildCreativeModeTabContentsEvent).
         collector.registerType(Registries.ITEM, "basic", ItemBuilder.class, ItemBuilder::new);
         collector.setDefault(Registries.ITEM, "basic");
         collector.registerType(Registries.BLOCK, "basic", BlockBuilder.class, BlockBuilder::new);
         collector.setDefault(Registries.BLOCK, "basic");
 //? if neoforge {
-// The fluid system is a NeoForge feature (FluidStack/FluidIngredient); the fabric equivalent
-// would have to be redesigned
         collector.registerType(Registries.FLUID, "basic", FluidBuilder.class, FluidBuilder::new);
         collector.setDefault(Registries.FLUID, "basic");
 //?}

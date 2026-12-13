@@ -42,9 +42,7 @@ public final class NekoNodeModuleInstaller {
             // Strict CJS require may enter the special resolver only for ids registered by a
             // plugin. The complete allow-list is installed before any plugin module evaluates.
             moduleLoaderHost.registerSpecialModules(pluginModules.keySet());
-            // The manifest's modules/timers.ts registers the global timers. The manifest is loaded
-            // synchronously before any user script runs, so no simplified implementation that drops
-            // extra arguments needs to be installed ahead of it
+            // The manifest installs global timers before plugin modules and user scripts run.
             loadManifest(context, preparationCache);
             loadPluginModules(context, pluginModules);
             return runtime;
@@ -88,23 +86,19 @@ public final class NekoNodeModuleInstaller {
         }
     }
 
-    /**
-     * Loads the JavaScript modules a plugin registered through {@code registerNodeModules}:
-     * evaluates each with a CommonJS wrapper (injecting {@code module}/{@code exports}/{@code require}),
-     * then registers it in the built-in module table through {@code __nekoNodeDefine} so
-     * {@code require('moduleId')} resolves to {@code module.exports}.
-     */
+    /// Returns the registered CommonJS module sources, or an empty map before plugin bootstrap.
     private static Map<String, String> pluginModules() {
         NekoPluginRuntime runtime;
         try {
             runtime = NekoPluginRuntime.current();
         } catch (IllegalStateException ignored) {
-            return Map.of(); // The runtime has not bootstrapped (a standalone install, for example), so there are no plugin modules.
+            return Map.of();
         }
         Map<String, String> modules = runtime.nodeModules();
         return modules == null ? Map.of() : modules;
     }
 
+    /// Evaluates each plugin module so `require(id)` returns its CommonJS `module.exports`.
     private static void loadPluginModules(Context context, Map<String, String> modules) {
         if (modules.isEmpty()) return;
         for (Map.Entry<String, String> entry : modules.entrySet()) {

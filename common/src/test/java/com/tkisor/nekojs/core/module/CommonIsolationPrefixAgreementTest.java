@@ -13,31 +13,11 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * The rule that common imports no Minecraft or loader class is enforced in three places, and all
- * three prefix lists must hold the same set. Running only one of the gates is weaker than the
- * combined check when the lists disagree:
- *
- * <ol>
- *   <li>{@code checkCommonIsolation.forbiddenPrefixes} in {@code common/build.gradle}
- *       (:common:check)</li>
- *   <li>{@code mcLoaderImport} in {@code guardLint} in {@code stonecutter.gradle.kts}
- *       (:guardLint)</li>
- *   <li>the forbidden list in {@code scan()} in {@link ModulePipelineIsolationTest} (the test in
- *       this package)</li>
- * </ol>
- *
- * <p>The lists did not agree: the Gradle gate had 3 prefixes (missing {@code net.fabricmc} and
- * {@code com.mojang}), the second had 4 (missing {@code com.mojang}) and the third had 5, so a new
- * file in common that imported only {@code net.fabricmc} passed {@code :common:check}.
- *
- * <p>This test parses the prefix list out of the actual text of all three files and asserts they
- * are the same set, so narrowing any one of them fails.
- */
+/// `checkCommonIsolation`, `guardLint` and {@link ModulePipelineIsolationTest} must reject
+/// the same Minecraft and loader package prefixes in `common`.
 class CommonIsolationPrefixAgreementTest {
 
-    /** The single source of truth for the expected set: the result parsed from each of the three
-    files must equal it. Sorted alphabetically to match the normalization the parsers apply. */
+    /// Sorted to match the normalized output of each parser.
     private static final List<String> EXPECTED = List.of(
             "com.mojang", "net.fabricmc", "net.minecraft", "net.minecraftforge", "net.neoforged");
 
@@ -77,9 +57,7 @@ class CommonIsolationPrefixAgreementTest {
 
     private static List<String> parseGuardLintPrefixes() throws IOException {
         String text = read("stonecutter.gradle.kts");
-        // Locate the declaration by literal text, not by a regex: the text being matched is full of
-        // escapes, and nesting another regex inside it is easy to get wrong and fails silently. Cutting
-        // out the first "(...)" group is enough to get the prefix list.
+        // Read the first group literally to avoid nesting regular expression escapes.
         int marker = text.indexOf("val mcLoaderImport = Regex(");
         assertTrue(marker >= 0, "stonecutter.gradle.kts 里找不到 mcLoaderImport 声明");
         int open = text.indexOf("(", text.indexOf("\"\"\"", marker));

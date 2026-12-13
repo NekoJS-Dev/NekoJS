@@ -26,12 +26,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Event groups registered dynamically through ScriptEvents must appear in the
- * {@link NekoScriptCatalog} event catalog: both the probe declaration generation ({@code .d.ts} /
- * {@code .pyi}) and the payload reflection BFS seeds come from the catalog, so without the dynamic
- * entries the custom event groups a script registers are invisible to the IDE.
- */
+/// Checks that dynamic events enter the catalog used for declarations and payload type collection.
 class NekoScriptCatalogScriptEventsTest {
 
     @BeforeAll

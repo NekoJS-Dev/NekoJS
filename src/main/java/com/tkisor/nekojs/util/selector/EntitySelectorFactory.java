@@ -16,14 +16,8 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-/**
- * Builds {@link EntitySelector} for 26.1 and 26.2. Both versions have the same 13-argument
- * constructor, but {@code MinMaxBounds} lives in a different package (26.1
- * {@code advancements.criterion}, 26.2 {@code advancements.predicates}), so 26-shared cannot
- * reference either FQN statically. The class resolves the {@code Doubles} factory from the FQN that
- * exists at runtime and calls the constructor through reflection.
- * The 1.21.1 copy does not use this class; its FQN is unique, so it builds the selector statically.
- */
+/// Builds [EntitySelector] instances for 26.x. Resolve `MinMaxBounds.Doubles`
+/// and the constructor at runtime because the bounds type moved between packages.
 final class EntitySelectorFactory {
 
     private static final String[] DOUBLES_FQNS = {
@@ -42,25 +36,19 @@ final class EntitySelectorFactory {
     private EntitySelectorFactory() {
     }
 
-    /** {@code MinMaxBounds.Doubles.between(min, max)}。 */
     static Object doublesBetween(double min, double max) {
         return invoke(BETWEEN, null, min, max);
     }
 
-    /** {@code MinMaxBounds.Doubles.atMost(v)}。 */
     static Object doublesAtMost(double v) {
         return invoke(AT_MOST, null, v);
     }
 
-    /** {@code MinMaxBounds.Doubles.atLeast(v)}。 */
     static Object doublesAtLeast(double v) {
         return invoke(AT_LEAST, null, v);
     }
 
-    /**
-     * Returns the upper bound of the range, used to compute the AABB padding; returns {@code null} when
-     * there is no upper bound.
-     */
+    /// Returns the upper bound for AABB padding, or `null` when the range or its upper bound is absent.
     static Double maxOf(Object range) {
         if (range == null) {
             return null;
@@ -73,11 +61,7 @@ final class EntitySelectorFactory {
         return max instanceof Optional<?> optional ? (Double) optional.orElse(null) : (Double) max;
     }
 
-    /**
-     * Calls the 13-argument constructor through reflection (currentEntity=false / playerName=null /
-     * entityUUID=null / usesSelector=false; the builder decides the rest). {@code range} is a Doubles
-     * instance produced by this factory, or {@code null}.
-     */
+    /// Accepts a `range` created by this factory, or `null`.
     static EntitySelector create(
             int maxResults,
             boolean includesEntities,
@@ -117,7 +101,6 @@ final class EntitySelectorFactory {
             try {
                 return Class.forName(fqn);
             } catch (ClassNotFoundException ignored) {
-                // Try the next FQN
             }
         }
         NekoJS.LOGGER.warn("MinMaxBounds$Doubles not found for either {} — distance selectors disabled",

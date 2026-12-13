@@ -28,15 +28,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Covers {@link NekoModulePipelineCache#prepare} for .ts, .jsx and .tsx: each file gets the right
- * language id, module mode, executable code and a usable source map; prepare-stage syntax and
- * transform errors carry the original authored file, line and column; a change to the source,
- * language or mode invalidates the cache key.
- *
- * <p>Assertions check observable results at the top-level caller (prepared module fields, exception
- * object fields, cache key), not private AST layout.
- */
+/// {@link NekoModulePipelineCache#prepare} turns TS, JSX and TSX into executable JavaScript
+/// with diagnostics mapped to authored positions. Source, language and mode changes must
+/// invalidate the cache key.
 class NekoTypeScriptJsxPrepareTest {
 
     @TempDir

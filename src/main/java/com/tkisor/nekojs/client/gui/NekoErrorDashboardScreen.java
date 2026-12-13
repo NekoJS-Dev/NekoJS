@@ -14,7 +14,7 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 
-/** Minecraft API adapter for the approved blue-a-2 dashboard. */
+/// Adapts the error dashboard to the Minecraft screen API.
 public final class NekoErrorDashboardScreen extends AbstractErrorDashboardScreen {
     private NekoErrorDashboardScreen() { super(); }
     public static NekoErrorDashboardScreen create(List<ErrorSummaryDTO> errors) {

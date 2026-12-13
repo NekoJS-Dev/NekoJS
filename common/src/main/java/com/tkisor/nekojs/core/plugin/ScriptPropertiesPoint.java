@@ -4,13 +4,7 @@ import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 
-/**
- * Built-in extension point {@code nekojs:script_properties}.
- *
- * <p>This one is a closure: the accumulator is the {@link ScriptPropertyRegistry} passed in by
- * bootstrap, and its value differs on every round. There is therefore no static constant.
- * {@link #point(ScriptPropertyRegistry)} builds the point at registration time instead.
- */
+/// Each bootstrap calls [#point(ScriptPropertyRegistry)] with its own [ScriptPropertyRegistry].
 public final class ScriptPropertiesPoint {
 
     /** Extension point id. */

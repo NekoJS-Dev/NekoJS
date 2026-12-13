@@ -68,12 +68,7 @@ public final class DataGeneratorJS {
         this.writeObserver = observer;
     }
 
-    /**
-     * Package-private: called by {@link DataGenerationBatch} after the batch published
-     * successfully — read-back is re-rooted to the published active root (keeping the same
-     * {@code getJson} path), and further writes are permanently rejected (no bypassing the
-     * candidate area once the batch is closed).
-     */
+    /// After [DataGenerationBatch] publishes, read from the active root and reject further writes.
     void sealForReadBack(Path publishedRoot) {
         this.sealed = true;
         this.sealedReadRoot = publishedRoot;
@@ -91,17 +86,14 @@ public final class DataGeneratorJS {
     @Param(name = "path", value = "relative path inside the pack root; must not escape it")
     @Param(name = "value", value = "JS object, JS array, or JSON string")
     public void json(String path, Object value) {
-        // JS null and undefined arrive as Java null. A literal "null" file is never what a script
-        // author wants, so reject here instead of letting the serializer write garbage.
+        // Both JavaScript null and undefined arrive here as Java null.
         if (value == null) {
             throw new IllegalArgumentException(
                     "value must not be null or undefined (path: " + path
                             + "); pass a JS object, JS array, or a JSON string");
         }
-        // A String argument is the pre-encoded JSON-string form and is written verbatim; structural
-        // validation stays with the generation batch. All other shapes go through the shared
-        // host-value conversion: on the real engine, script objects arrive as Map/List host
-        // proxies, never as Value.
+        // Write pre-encoded JSON strings verbatim and serialize structured values through the adapter.
+        // In batch mode, validation runs on the generated JSON files before publication.
         String content = value instanceof String text
                 ? text
                 : JsonObjectAdapter.convertHostValueToJson(value).toString();
@@ -124,7 +116,7 @@ public final class DataGeneratorJS {
         text(path, content);
     }
 
-    /** Reads back a generated JSON file; returns null when it does not exist. */
+    /// Returns `null` if the file is missing, unreadable or invalid.
     @Doc("Reads back a previously generated JSON file.")
     @Param(name = "path", value = "relative path inside the pack root")
     @Return("parsed JSON, or null when the file is missing, unreadable, or invalid")
@@ -191,10 +183,8 @@ public final class DataGeneratorJS {
         }
     }
 
-    /**
-     * Package-private: {@link AssetGeneratorJS} in the same package reuses this containment check
-     * for binary writes, so it cannot be bypassed.
-     */
+    /// Checks that the target stays inside the game directory and pack root. [AssetGeneratorJS]
+    /// uses the same check for binary writes.
     Path resolve(String path) {
         Path relative = Path.of(path).normalize();
         if (relative.isAbsolute() || relative.startsWith("..")) {

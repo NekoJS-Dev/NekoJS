@@ -31,28 +31,15 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/**
- * Client-side pack distribution pipeline, independent of the platform: receives the hash manifest
- * and bundle, saves them to the cache with traversal protection, rescans the disk and recomputes the
- * hash against the expected values, verifies the signature (Ed25519 with keyId pinning), decides
- * trust, then activates the SERVER_CACHE packs and triggers a CLIENT script reload. If trust fails
- * or the pack is rejected, it returns the disconnect message (v1 UX: disconnect and tell the player
- * to run {@code /nekojs trust <address>} and reconnect).
- *
- * <p>Threading: platform handlers receive packets on the network thread and switch to the main
- * thread through {@code enqueueWork} to run the methods here. The NeoForge configuration-phase
- * handler blocks the network thread with {@link #prepareMainThreadWork},
- * {@link #completeMainThreadWork} and {@link #awaitMainThreadWork} until the main thread finishes,
- * so the following registry sync happens after the remote scripts have run. Loaders without a
- * configuration phase run this after login and do not block.
- *
- * <p>The client's own engine.toml: mode=off ignores every synced pack; mode=hashOnly clears the
- * cache and never runs remote packs (single player and local memory connections skip sync entirely
- * at the platform entry point).
- */
+/// Handles remote pack sync on the client main thread. During configuration the network
+/// handler calls [#prepareMainThreadWork] before scheduling work, then [#awaitMainThreadWork]
+/// to delay registry sync until [#completeMainThreadWork] or the wait times out.
+///
+/// Client modes `off` and `hashOnly` skip remote execution. Pack or trust rejection returns
+/// an [Outcome] carrying the disconnect reason.
 public final class PackSyncClient {
 
-    /** Bundle size limits, so a malicious oversized pack cannot exhaust memory or disk. */
+    /// Limits on bundle counts and byte sizes before staging.
     public static final int MAX_PACKS_PER_BUNDLE = 64;
     public static final int MAX_FILES_PER_PACK = 4096;
     public static final int MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -116,11 +103,8 @@ public final class PackSyncClient {
 
     /* ================= Hash list ================= */
 
-    /**
-     * Handles a hash list on the main thread. An empty list clears the remote packs and reloads;
-     * the hashOnly client mode clears them in the same way and never executes them. A non-empty
-     * list records the expected hashes and waits for the bundle that follows.
-     */
+    /// Records the expected hashes on the main thread. An empty list or `hashOnly` deactivates
+    /// remote packs and reloads client scripts if any packs were removed.
     public static synchronized Outcome handleHashList(NekoRuntimeRoot runtimeRoot,
                                                       String serverAddress, List<HashEntry> entries) {
         ActiveState previousState = pendingRollbackState != null ? pendingRollbackState : activeState();
@@ -152,6 +136,7 @@ public final class PackSyncClient {
         activeBucket = nextBucket;
         expectedHashes = hashes;
         boolean revoked = false;
+        // Keep the running packs available for rollback only when the server and pack directories match.
         boolean sameBucketReplacement = !connectionChanged && activeSetChanged
                 && !ScriptPackRegistry.get().serverCachePacks().isEmpty()
                 && activePackDirectories().equals(hashes.keySet().stream()
@@ -159,7 +144,7 @@ public final class PackSyncClient {
         pendingRollbackState = sameBucketReplacement ? previousState : null;
         if (connectionChanged || (!ScriptPackRegistry.get().serverCachePacks().isEmpty()
                 && activeSetChanged && !sameBucketReplacement)) {
-            // Do not let the previous active/credential set run while this server's bundle is pending.
+            // Revoke the previous packs and credentials before waiting for a different set.
             Outcome outcome = deactivateAndReload("server pack hash list changed", previousState, runtimeRoot, true);
             if (outcome.shouldDisconnect()) {
                 restoreConnectionState(previousState);
@@ -170,8 +155,7 @@ public final class PackSyncClient {
         }
 
         if (hashes.isEmpty()) {
-            // The server has no synced packs: unload the cached remote packs (the cache files stay) and
-            // reload the client scripts
+            // Deactivation leaves the cache files on disk.
             if (!revoked) {
                 Outcome outcome = deactivateAndReload("server sent an empty pack hash list", previousState, runtimeRoot, true);
                 if (outcome.shouldDisconnect()) {
@@ -192,20 +176,13 @@ public final class PackSyncClient {
             }
             pendingRollbackState = null;
         }
-        // Not hashOnly: a replacement in the same bucket keeps the old active set until the bundle
-        // transaction replaces it. If the new bundle fails while hashing, persisting, trusting or
-        // reloading, the old physical directory and runtime can still be restored.
         return Outcome.accepted();
     }
 
     /* ================= bundle ================= */
 
-    /**
-     * Handles a bundle on the main thread: size check, write to disk, rescan and recompute the
-     * hashes, verify signatures, decide trust, then activate, reload and pin the signing keys.
-     * Returns an Outcome; when disconnect is non-null the platform disconnects and shows the
-     * message.
-     */
+    /// Checks and activates an expected bundle on the main thread. The replacement commits only
+    /// after authorization and client script reload succeed.
     public static synchronized Outcome handleBundle(NekoRuntimeRoot runtimeRoot, List<SyncedPack> packs) {
         if (clientModeOff()) {
             Outcome outcome = deactivateAndReload("client packSync mode is off", activeState(), runtimeRoot, true);
@@ -256,11 +233,8 @@ public final class PackSyncClient {
         boolean clientReloadSucceeded = false;
 
         try {
-            // 1) Per-pack validation: the manifest must parse as a JSON object (the activation
-            //    scan would otherwise silently skip the pack — reject here with the reason in
-            //    the trust result instead of accepting a pack that never activates), then verify
-            //    the signature (unsigned packs are governed by allowUnsigned). The old active
-            //    directory is still untouched at this point.
+            // Reject malformed manifests before the activation scan can skip them. Check Ed25519
+            // signatures, existing key pins and the unsigned-pack policy before staging.
             for (SyncedPack pack : packs) {
                 if (!expectedHashes.containsKey(pack.syncId())) {
                     NekoJS.LOGGER.warn("Ignoring unexpected server pack {}", pack.syncId());
@@ -281,16 +255,14 @@ public final class PackSyncClient {
                 }
             }
 
-            // 2) Write into a staging directory in the same bucket. The old active directory only moves
-            //    to the rollback directory when the runtime replacement really starts, so a hash
-            //    or persist failure has no destructive effect.
+            // Stage within the bucket so write and hash failures leave the active directory intact.
             stagingRoot = ServerPackCache.createStagingRoot(bucketDir);
             for (SyncedPack pack : packs) {
                 if (!expectedHashes.containsKey(pack.syncId())) continue;
                 ServerPackCache.stagePack(stagingRoot, pack.syncId(), pack.manifestJson(), pack.files());
             }
 
-            // 3) Rescan the staging directory and recompute the hashes to compare against the expected ones.
+            // Every expected pack must exist on disk and match its expected hash.
             Map<String, ServerPackCache.CachedPack> resolved = new LinkedHashMap<>();
             for (Map.Entry<String, String> expected : expectedHashes.entrySet()) {
                 ServerPackCache.CachedPack cached = ServerPackCache.loadPack(stagingRoot, expected.getKey());
@@ -324,8 +296,7 @@ public final class PackSyncClient {
                 return Outcome.accepted();
             }
 
-            // 4) The trust decision and the remote key evidence are both settled before the physical
-            // replacement.
+            // Require server trust and signing key evidence before replacing active files.
             if (!trustStore.isServerTrusted(activeBucket)) {
                 restoreConnectionState(previousState);
                 return Outcome.disconnect(untrustedMessage(activeAddress));
@@ -343,7 +314,7 @@ public final class PackSyncClient {
             List<ScriptPack> previousActive = previousState.activePacks();
             Path previousActiveRoot = previousState.activeRoot();
 
-            // 5) Atomically replace staged directories while retaining old physical files.
+            // Retain the old files until the replacement commits after a successful reload.
             replacement = ServerPackCache.replaceStaged(stagingRoot, bucketDir, resolved.keySet());
             List<NekoTrustContext.RemoteSource> currentSources = remoteSources(bucketDir, resolved);
             if (currentSources == null) {
@@ -354,8 +325,7 @@ public final class PackSyncClient {
                         "NekoJS remote script pack rejected: explicit signing key evidence is required"));
             }
 
-            // 6) Activate + authorize + reload. Any failure restores old files first, then
-            //    rebuilds the old registry/credentials against those restored paths.
+            // On failure, restore files before rebuilding the previous registry and credentials from them.
             try {
                 if (previousActiveRoot == null || !previousActiveRoot.equals(remoteRoot)) runtimeRoot.revokeRemoteSources(remoteRoot);
             } catch (Exception failure) {

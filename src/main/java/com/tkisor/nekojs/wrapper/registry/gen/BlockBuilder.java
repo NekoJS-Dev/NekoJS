@@ -1,5 +1,4 @@
-// 26.x implementation, this file should no longer contain version guards. The 1.21.1 implementation
-// is the same-named file under versions/1.21.1/src; synchronize it when changing behavior here.
+// 26.x block builder. Version 1.21.1 has its own implementation.
 package com.tkisor.nekojs.wrapper.registry.gen;
 
 import com.tkisor.nekojs.wrapper.registry.TaggableBuilder;
@@ -22,22 +21,22 @@ import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.material.MapColor;
 
-/**
- * Block builder (boilerplate for the three-part registration):
- * <pre>
- * event.block('mymod:ruby_block', b =&gt; { b.hardness = 3; b.noItem() })
- * event.block('mymod:ruby_block', b =&gt; { b.item.maxStackSize = 16 })   // Customizes automatic BlockItem
- * </pre>
- * Three parts: the {@link #item} sub-builder is pre-created during construction (by default the
- * BlockItem registration is bundled), it is suppressed via {@link #noItem()} (the same
- * {@link #setItem} write point as {@code b.item = null}), and this class {@code implements Supplier}
- * (BlockItem references the block lazily via {@link #get()} and is constructed only during the
- * registry event drain phase). Data attributes are private with setters; both writing styles share
- * the same write semantics.
- */
+/// Builds a block and, by default, a matching `BlockItem`. The item is created lazily
+/// during item registration. Configure the nested builder through `item` or suppress it
+/// with [#noItem()]. Property writes and explicit setters share validation.
+///
+/// ```js
+/// import { StartupEvents } from "nekojs:event/versioned";
+/// StartupEvents.registry("block", event => {
+///     event.create("mymod:ruby_block", block => {
+///         block.hardness = 3;
+///         block.item.maxStackSize = 16;
+///     });
+/// });
+/// ```
 public class BlockBuilder extends RegistryObjectBuilder<Block> implements TaggableBuilder<BlockBuilder> {
 
-    /** Blocks with a declared renderType (26.x asset generation consumption: translucent uses force_translucent texture reference). */
+    /// Declared render layers by block ID. Default models use `force_translucent` for `translucent`.
     public static final Map<Identifier, String> RENDER_TYPES = new HashMap<>();
 
     private float hardness = 1.5f;
@@ -48,7 +47,7 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
     private String sound = "stone";
     /** Map color name (e.g., 'dirt'/'water'/'gold'/'color_red'). Defaults to stone. */
     private String mapColor = "stone";
-    /** Client render layer: solid / cutout / cutout_mipped / translucent. 26.x model-driven, documentary only. */
+    /// Optional render layer used when generating default block models.
     private String renderType = null;
 
     /** Pre-created BlockItem sub-builder: {@code b.item.maxStackSize = 16} customizes directly; {@link #noItem()} suppresses. */
@@ -142,12 +141,8 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
         return item;
     }
 
-    /**
-     * The only write point for suppressing or restoring the bundled BlockItem: both
-     * {@code b.item = null} and {@link #noItem()} go through this setter. The script side only
-     * accepts null (suppress); restoring the default sub-builder is done from Java, and script
-     * customization goes through {@code b.item.xxx} or {@link #item(Consumer)}.
-     */
+    /// Setting `item` to `null` suppresses the bundled block item before the definition freezes.
+    /// Customize the existing builder through [#getItem()] or [#item(Consumer)]; it cannot be replaced.
     public void setItem(@ScriptNullable ItemBuilder item) {
         if (itemDefinitionFrozen) throw new IllegalStateException("[NEKO-4035] Block item definition is frozen after collection");
         if (item == this.item) {

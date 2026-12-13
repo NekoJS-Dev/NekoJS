@@ -20,15 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Fixture for the post-effect declaration surface: it is contributed only by the existing
- * {@code ClientEvents} resource/reload sub-events, its event member is unique in the catalog and
- * golden output, and it adds no second PostEffects event.
- *
- * <p>Assertions only use the production registration path
- * ({@link NekoJSCorePlugin#registerClientEvents}) and real bus metadata; there is no parallel member
- * table.
- */
+/// Checks that `ClientEvents.postEffects` is the only post-effect declaration event.
 class PostEffectDeclarationSurfaceTest {
 
     @Test
@@ -41,8 +33,6 @@ class PostEffectDeclarationSurfaceTest {
         assertTrue(clientEvents.viewBuses().containsKey("postEffects"),
                 "the declaration face is ClientEvents.postEffects (existing resource/reload sub-events)");
 
-        // No second PostEffects domain exists anywhere in the event set: postEffects appears once, and no
-        // group is named PostEffects*.
         Set<String> postEffectBuses = new HashSet<>();
         for (var group : registry.view().values()) {
             for (var entry : group.viewBuses().entrySet()) {

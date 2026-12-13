@@ -14,11 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Focused tests for the script pack model: lenient manifest parsing, state file precedence, directory
- * scan rules (non-pack directories ignored, broken manifests skipped, id sanitizing and
- * deduplication, alphabetical order), and WORLD activation and unload.
- */
+/// The state file overrides manifest defaults. Scans include disabled packs, but script
+/// discovery uses only enabled ones.
 class ScriptPackRegistryTest {
 
     @BeforeAll
@@ -37,13 +34,13 @@ class ScriptPackRegistryTest {
         Path dir = pack(packsRoot, "demo", "{\"version\": \"1.2.3\"}");
         ScriptPackManifest manifest = ScriptPackManifest.load(dir, "demo");
 
-        assertEquals("demo", manifest.id()); // A missing id falls back to the directory name.
-        assertEquals("demo", manifest.name()); // A missing name falls back to the id.
+        assertEquals("demo", manifest.id());
+        assertEquals("demo", manifest.name());
         assertEquals("1.2.3", manifest.version());
         assertEquals("", manifest.description());
         assertTrue(manifest.authors().isEmpty());
-        assertTrue(manifest.enabledByDefault()); // Enabled by default.
-        assertTrue(manifest.clientSync()); // Shipped with the server by default
+        assertTrue(manifest.enabledByDefault());
+        assertTrue(manifest.clientSync());
         assertNull(manifest.signature());
     }
 
@@ -67,13 +64,10 @@ class ScriptPackRegistryTest {
         ScriptPackRegistry registry = new ScriptPackRegistry();
         registry.refreshGlobalPacks(packsRoot);
 
-        // Only on_by_state is enabled: the manifest disables it and the state file enables it.
-        // off_by_manifest (manifest disabled, no state file) and off_by_state (state file
-        // disabled) are not discovered.
         assertEquals(
             List.of("on_by_state"),
             registry.enabledPacks().stream().map(ScriptPack::id).toList());
-        assertEquals(3, registry.globalPacks().size()); // All packs are scanned; a disabled pack is only left out of discovery.
+        assertEquals(3, registry.globalPacks().size());
     }
 
     @Test
@@ -112,7 +106,7 @@ class ScriptPackRegistryTest {
         assertEquals(List.of("world_pack"), activated.stream().map(ScriptPack::id).toList());
         assertEquals(
             List.of("global_pack", "world_pack"),
-            registry.enabledPacks().stream().map(ScriptPack::id).toList()); // GLOBAL packs come first.
+            registry.enabledPacks().stream().map(ScriptPack::id).toList());
         assertEquals(ScriptPackScope.WORLD, registry.worldPacks().get(0).scope());
 
         List<ScriptPack> removed = registry.deactivateWorldPacks();

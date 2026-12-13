@@ -11,20 +11,8 @@ import java.util.ArrayList;
 import java.util.Objects;
 import java.util.TreeSet;
 
-/**
- * Generation-scoped candidate plan for villager trade declarations. It holds data only and never
- * touches a live registry.
- *
- * <p>Collection only accumulates declarations, and for the reload sub-event also the trade sets a
- * script marked as no longer managed. The plan holds pure JVM data and cannot mutate a live
- * registry. It joins the same joint preflight/publish path as the global/shared write set
- * ({@code CandidateStatePlan}), so a failed candidate publishes nothing and the old active trades
- * keep serving.
- *
- * <p>Idempotence inside one batch: declarations are keyed by
- * {@link VillagerTradeDeclaration#key()}, so the same declaration twice in one batch, from the
- * same script or not, becomes one listing.
- */
+/// Collects declarations and obsolete trade sets without changing live trades before commit.
+/// Only the first declaration for each {@link VillagerTradeDeclaration#key()} is kept per batch.
 public final class VillagerTradeCandidatePlan implements CandidateStatePlan {
 
     /** Domain id used by reload failure reports and diagnostics. */
@@ -50,7 +38,6 @@ public final class VillagerTradeCandidatePlan implements CandidateStatePlan {
 
     // ---- collection ----
 
-    /** Adds one declaration; a repeated canonical key keeps the first (idempotent re-declaration). */
     public synchronized void add(VillagerTradeDeclaration declaration) {
         if (collectionFailure != null) {
             return; // an already failed batch keeps only its first error
@@ -66,7 +53,7 @@ public final class VillagerTradeCandidatePlan implements CandidateStatePlan {
         obsoleteTradeSets.add(tradeSetId.trim());
     }
 
-    /** First collection error wins; the plan then fails its joint preflight (no silent stale). */
+    /// Records the first collection error for rejection at preflight.
     public synchronized void fail(String reason, Throwable error) {
         if (collectionFailure == null) {
             collectionFailure = reason;

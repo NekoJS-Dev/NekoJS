@@ -25,15 +25,8 @@ public final class TestPlatformInit {
         initialized = true;
     }
 
-    /**
-     * Returns a gameDir unique per test JVM: {@code base} plus the current process PID, the same
-     * scheme as {@code com.tkisor.nekojs.TestGameDirs.unique} in the root test tree, so parallel
-     * test JVMs never delete each other's script directories. New tests use this entry point.
-     *
-     * <p>Platform initializes once per JVM and the first call wins (see the TestGameDirs notes in
-     * the root tree). A later call's directory is a harmless extra request, so calling this entry
-     * point does not break existing tests.
-     */
+    /// Uses the process ID to isolate parallel test JVMs. Within a JVM the first
+    /// platform initialization determines the game directory.
     public static Path uniqueGameDir(String base) {
         return Path.of(System.getProperty("java.io.tmpdir"), base + '-' + ProcessHandle.current().pid());
     }

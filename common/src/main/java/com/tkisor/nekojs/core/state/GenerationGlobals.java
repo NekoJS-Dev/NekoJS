@@ -6,27 +6,12 @@ import java.util.ArrayList;
 import java.util.List;
 import com.tkisor.nekojs.NekoJS;
 
-/**
- * Holds the global/shared views and the candidate write set for one generation.
- *
- * <p>Each Context (candidate or active) creates one. {@link #globalView()} and
- * {@link #sharedView()} are bound as that Context's {@code global}/{@code shared} members. The
- * view itself is separate from the binding definition.
- *
- * <ul>
- *   <li><b>Non-transactional generation</b> (initial load, STARTUP reset+load, single-file FILE
- *       path): a top-level set/delete/clear commits straight into the store;</li>
- *   <li><b>Transactional generation</b> (candidate): top-level writes go into the write set with
- *       read-your-writes. {@link #preflightJoint()} runs the joint preflight (private write set,
- *       shared write set and external {@link CandidateStatePlan} instances);
- *       {@link #publishJoint()} publishes all of them at once at the commit point;
- *       {@link #discard()} drops every write set when the candidate fails;</li>
- *   <li><b>Generation lifetime</b>: {@link #close()} invalidates only the guest values this
- *       generation wrote. Guest functions and Values of a destroyed Context are not kept alive
- *       forever just because they sit in the map. Non-guest values and the store survive reload
- *       as a whole and are released only when the root closes.</li>
- * </ul>
- */
+/// Provides one generation's type-private `global` and cross-type `shared` views.
+/// Active generations write directly. A candidate reads its pending top-level changes
+/// until commit or discard; mutations inside stored objects are not tracked.
+///
+/// Closing the generation evicts its guest values. Other values survive reloads
+/// in the root-owned stores.
 public final class GenerationGlobals implements AutoCloseable {
 
     private final GlobalStateStores stores;
@@ -37,8 +22,7 @@ public final class GenerationGlobals implements AutoCloseable {
     private final GlobalStore.MapWriteSet privateWrites;
     private final GlobalStore.MapWriteSet sharedWrites;
 
-    /** External joint plans of the candidate (test plans and later domain plans). Only the owner thread
-     * building the candidate writes this list. */
+    /// External plans registered by the candidate's owner thread.
     private final List<CandidateStatePlan> plans = new ArrayList<>();
 
     /**
@@ -83,8 +67,7 @@ public final class GenerationGlobals implements AutoCloseable {
         return globalView;
     }
 
-    /** The explicitly shared view of this generation. The working name is {@code shared}; the view is
-     * bound to its Context. */
+    /// Returns the view shared across script types in this root.
     public GlobalView sharedView() {
         if (sharedView == null) {
             sharedView = new GlobalView(this, sharedStoreRef, sharedWrites);
@@ -94,11 +77,7 @@ public final class GenerationGlobals implements AutoCloseable {
 
     // ---- Candidate external plans ----
 
-    /**
-     * Joins a candidate plan while the candidate is running. Calling this on a generation that
-     * is not a candidate is rejected with an explicit exception. {@code ScriptManager} supplies
-     * the Context-side entry point through {@code registerCandidatePlan(Context, plan)}.
-     */
+    /// Adds a plan to an open, unpublished candidate. Other generations reject registration.
     public void addPlan(CandidateStatePlan plan) {
         if (plan == null) throw new NullPointerException("plan");
         synchronized (stores.lock) {
@@ -115,17 +94,8 @@ public final class GenerationGlobals implements AutoCloseable {
 
     // ---- Joint preflight, joint publish and discard (transactional generations) ----
 
-    /**
-     * Runs the joint preflight in the STATE_PLAN phase: it validates the private and shared write
-     * sets for conflicts, then preflights the external plans. Throwing a
-     * {@link GlobalStateException} (structured domain) fails the candidate.
-     *
-     * <p>Write-set validation runs while holding the root lock, because validate reads the
-     * store's version/epoch accounting and racing a concurrent writer's bump would violate the
-     * JMM; the recheck under the lock at the commit point is the authoritative fallback, but
-     * preflight itself must not read without the lock. External plan preflight stays outside the
-     * lock, because arbitrary code must not run while the lock is held.
-     */
+    /// Checks private and shared write versions under the root lock, then releases it
+    /// before running external preflight callbacks. A [GlobalStateException] rejects the candidate.
     public void preflightJoint() {
         List<CandidateStatePlan> plansSnapshot;
         synchronized (stores.lock) {
@@ -146,24 +116,17 @@ public final class GenerationGlobals implements AutoCloseable {
         }
     }
 
-    /**
-     * Publishes jointly at the commit point. No commit-time change may have happened yet. Under
-     * the lock it first revalidates both write sets; a failed recheck means another writer
-     * committed between preflight and commit, so it throws before any state changes and the
-     * active state is fully preserved. It then publishes the external plans (they must not throw
-     * once preflight passed; if one does, the global/shared write sets are not published), and
-     * finally applies the private and shared write sets in one step while still holding the same
-     * lock, so there is no half commit.
-     */
+    /// Under the root lock, rechecks both write sets for intervening commits, publishes
+    /// external plans, then applies the private and shared writes together.
+    ///
+    /// Plans must not throw after preflight. A failing plan prevents both write sets from
+    /// publishing but must handle its own partial effects.
     public void publishJoint() {
         synchronized (stores.lock) {
             if (!isTransactional()) return;
             stores.assertOpen();
-            // (a) Recheck before any change: a conflict throws here and leads to discardCandidate,
-            // so committed writes are never lost
             if (privateWrites != null) privateWrites.validate();
             if (sharedWrites != null) sharedWrites.validate();
-            // (b) Publish the external plans before the global/shared write sets (see CandidateStatePlan)
             for (CandidateStatePlan plan : List.copyOf(plans)) {
                 try {
                     plan.publish();
@@ -174,7 +137,6 @@ public final class GenerationGlobals implements AutoCloseable {
                                     + " plan's own partial effects are its responsibility", t);
                 }
             }
-            // (c) Apply both write sets at once under the lock; no failure path remains after this point
             if (privateWrites != null) privateWrites.apply(this);
             if (sharedWrites != null) sharedWrites.apply(this);
             published = true;
@@ -261,13 +223,7 @@ public final class GenerationGlobals implements AutoCloseable {
         discardPlans(toDiscard);
     }
 
-    /**
-     * Releases candidate-scoped plans before their registrations are dropped: a failed or
-     * cancelled candidate must not leave pending resources behind. When a single plan fails, the
-     * failure is logged and the plan is skipped so one misbehaving plan cannot keep the
-     * candidate teardown from completing. Idempotent; publish has already released committed
-     * plans.
-     */
+    /// Discards each plan independently so one cleanup failure cannot block the others.
     private void discardPlans(List<CandidateStatePlan> plansToDiscard) {
         for (CandidateStatePlan plan : plansToDiscard) {
             try {
@@ -282,11 +238,8 @@ public final class GenerationGlobals implements AutoCloseable {
 
     // ---- Generation lifecycle ----
 
-    /**
-     * Closes the generation; the Context destruction path calls this. It invalidates the guest
-     * values this generation wrote without extending the lifetime of the destroyed Context.
-     * Non-guest values stay in the store across reloads. Idempotent.
-     */
+    /// Evicts this generation's guest values, closes its UI roots and discards remaining plans.
+    /// Repeated calls have no effect.
     @Override
     public void close() {
         List<UiRoot> rootsToClose;
@@ -311,12 +264,8 @@ public final class GenerationGlobals implements AutoCloseable {
 
     // ---- UI root lifecycle ----
 
-    /**
-     * Host-side UI root owned by exactly one generation. Registered at creation into the
-     * creating generation's globals — the in-flight candidate during a reload, the active
-     * generation otherwise — and released exactly once when that generation ends, whatever
-     * teardown path ends it (commit supersede, candidate discard, reset, root close).
-     */
+    /// A host UI root belongs to the generation that created it, including a candidate
+    /// that never commits. Closing that generation releases its registered roots.
     public interface UiRoot {
 
         /**
@@ -329,11 +278,7 @@ public final class GenerationGlobals implements AutoCloseable {
         void closeForGeneration(String reason);
     }
 
-    /**
-     * Binds a UI root to this generation (owner thread only). Rejected on an already closed
-     * generation so a stale script handle fails loudly at creation instead of leaking a Screen
-     * that no generation would ever release.
-     */
+    /// Registers a UI root on the owner thread. A closed generation cannot accept new roots.
     public void registerUiRoot(UiRoot root) {
         if (root == null) throw new NullPointerException("root");
         synchronized (stores.lock) {
@@ -352,16 +297,7 @@ public final class GenerationGlobals implements AutoCloseable {
         }
     }
 
-    /**
-     * Releases every registered UI root once. Called from {@link #close()} so candidate
-     * discard, commit supersede, reset and manager close all route through the same point;
-     * {@link #discard()} needs no call of its own because candidate teardown always closes
-     * the candidate globals afterwards. Failures of single roots are logged and skipped so
-     * one misbehaving root cannot keep the rest of the generation from closing. A root's
-     * pending guest-side reconciles need no host-side cancellation here: destroying the
-     * generation's guest Context drops them with it, so the host has no independent
-     * cancellation mechanism to invoke.
-     */
+    /// Logs each release failure separately so cleanup continues with the remaining roots.
     private void closeUiRoots(String reason, List<UiRoot> rootsToClose) {
         if (rootsToClose.isEmpty()) return;
         for (UiRoot root : rootsToClose) {

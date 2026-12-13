@@ -55,17 +55,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Covers the global and shared candidate write set: the backing store per ScriptType owned by
- * the root, the explicit shared entry, candidate write sets (read-your-writes, discard on
- * failure, conflict detection, joint commit), state retention across the root lifetime, guest
- * Value expiry, the split between global and globalThis, and the old cross-type migration.
- *
- * <p>Assertions go through public APIs: the observable results of script eval and reload, the
- * root-owned {@link GlobalStateStores} (the Java-side "other writer" and the read-back point),
- * and what scripts read back through the Marker binding. The tests never touch private Map or
- * lock fields.
- */
+/// Exercises per-type `global` and cross-type `shared` state across reloads. Scripts
+/// observe the candidate view; the root stores expose what has actually committed.
 class Ticket10GlobalStateTest {
 
     @BeforeAll
@@ -102,8 +93,6 @@ class Ticket10GlobalStateTest {
     }
 
 
-    // ==================== Test bindings (the smallest public API surface) ====================
-
     public static final class Marker {
         public final List<String> hits = new ArrayList<>();
 
@@ -120,11 +109,7 @@ class Ticket10GlobalStateTest {
         }
     }
 
-    /**
-     * Reads and writes committed state from the script side and registers candidate plans. The
-     * "other writer" commits directly through the public API of the root-owned
-     * GlobalStateStores, without going through any generation view.
-     */
+    /// Lets test scripts access committed state directly and register candidate plans.
     public static final class StateTool {
         private final GlobalStateStores stores;
         private final Marker marker;
@@ -145,24 +130,18 @@ class Ticket10GlobalStateTest {
             };
         }
 
-        /** Reads <b>committed</b> state, bypassing the current generation's write set, so a test can
-         * observe the value actually published before commit. */
+        /// Bypasses pending writes to read the committed value.
         public String read(String scope, String key) {
             Object value = store(scope).get(key);
             return value == null ? null : String.valueOf(value);
         }
 
-        /** The "other writer" writes the committed store directly from Java. The store version and
-         * epoch bump with the write. */
+        /// Simulates an independent writer updating the committed store.
         public void write(String scope, String key, String value) {
             store(scope).put(key, value);
         }
 
-        /**
-         * Registers a joint plan while the candidate runs. mode is one of fail-preflight,
-         * publish-throw, pass or other-writer-preflight. Goes through the public
-         * ScriptManager.registerCandidatePlan.
-         */
+        /// Injects a preflight conflict or failure, a publish failure, or a successful plan.
         public boolean plan(String domain, String mode) {
             Context current = Context.getCurrent();
             return ScriptManager.registerCandidatePlan(current, new CandidateStatePlan() {
@@ -172,9 +151,7 @@ class Ticket10GlobalStateTest {
                         throw new IllegalStateException("plan preflight boom: " + domain);
                     }
                     if ("other-writer-preflight".equals(mode)) {
-                        // Simulates another writer slipping in between STATE_PLAN and commit: the write-set check has
-                        // already run, so only the re-check under the lock at the commit point can catch this
-                        // committed write.
+                        // Only the locked recheck at commit can catch a write after initial validation.
                         stores.sharedStore().put("backstopKey", "other-writer");
                     }
                 }
@@ -221,8 +198,7 @@ class Ticket10GlobalStateTest {
         @Override public Object managedApiImplementation(ApiSymbolId globalId) { return null; }
     }
 
-    /** Wires up managers for several script types: one root state domain plus a real Graal
-     * environment. No event groups are involved, so the tests focus on state semantics. */
+    /// Runs several script types against one root using Graal.
     static final class Harness implements AutoCloseable {
         final Engine engine = Engine.newBuilder().build();
         final GlobalStateStores stores = new GlobalStateStores();
@@ -285,8 +261,6 @@ class Ticket10GlobalStateTest {
     }
 
     private static SandboxConfig testConfig() {
-        // 5 s of wall clock plus a 100k statement limit. Failure injection works by exhausting the
-        // statement limit.
         return new SandboxConfig(false, false, false, false, true, true, false, true);
     }
 
@@ -299,8 +273,6 @@ class Ticket10GlobalStateTest {
         impl.freeze();
         return impl;
     }
-
-    // ==================== Same type shares state; the four types stay isolated ====================
 
     @Test
     void sameTypeFilesShareGlobalAndAllFourTypesReadBackIndependentValues() throws Exception {
@@ -321,14 +293,12 @@ class Ticket10GlobalStateTest {
             harness.load(ScriptType.CLIENT);
             harness.runTests();
 
-            // Files of the same type share state: b.js reads what a.js wrote (count accumulates and same
-            // is already set).
+            // The second file reads the first file's writes in the same script type.
             assertEquals("b-sees-a:server", harness.marker.first("b-sees-a").orElseThrow(),
                     "second file of the same type must see the first file's global writes");
             assertEquals("client-sees-server:undefined", harness.marker.first("client-sees-server").orElseThrow(),
                     "CLIENT must not observe SERVER's private global (per-type backing store)");
 
-            // Each of the four types reads back its own value for the same key
             assertEquals("startup", harness.stores.storeFor(ScriptType.STARTUP).get("same"));
             assertEquals("server", harness.stores.storeFor(ScriptType.SERVER).get("same"));
             assertEquals("client", harness.stores.storeFor(ScriptType.CLIENT).get("same"));
@@ -338,8 +308,6 @@ class Ticket10GlobalStateTest {
         }
     }
 
-    // ==================== Read-your-writes, publish on success, discard on failure ====================
-
     @Test
     void candidateReadsYourWritesAndSuccessfulCommitPublishes() throws Exception {
         try (Harness harness = new Harness()) {
@@ -347,16 +315,13 @@ class Ticket10GlobalStateTest {
                     "global.keep = 'v1'; global.a = 1; global.b = 2");
             harness.load(ScriptType.SERVER);
 
-            // Inside the candidate: read-your-writes, plus the committed values of the old active
-            // generation, so state carries across reloads
+            // The candidate can read both pending writes and previously committed values.
             harness.writeScript(ScriptType.SERVER, "entry.js", """
                     global.ryw = 'cand'
                     Marker.hit('ryw:' + global.ryw)
                     Marker.hit('sees-committed:' + global.keep)
                     Marker.hit('sees-committed-a:' + global.a)
                     """);
-            // The candidate's writes are not visible before commit. Reload does the whole thing inline, so
-            // a test observes the committed store just before commit instead.
             harness.reload(ScriptType.SERVER);
 
             assertEquals("ryw:cand", harness.marker.first("ryw").orElseThrow(),
@@ -366,9 +331,7 @@ class Ticket10GlobalStateTest {
             assertEquals("cand", harness.stores.storeFor(ScriptType.SERVER).get("ryw"),
                     "successful commit publishes the candidate write set");
 
-            // A candidate's writes never enter the committed store. Mid-flight state cannot be observed
-            // once reload returns, so the next failing candidate shows it: on failure none of set,
-            // delete or clear is published
+            // A failed candidate publishes none of its top-level assignments, deletions or clears.
             harness.writeScript(ScriptType.SERVER, "entry.js", """
                     global.a = 99
                     delete global.b
@@ -382,7 +345,6 @@ class Ticket10GlobalStateTest {
                     "a candidate rejected after state mutations must fail the reload");
             assertEquals(ReloadPhase.EXECUTION, failure.report().phase(), failure.report().describe());
 
-            // Discard on failure: no set, delete or clear pollutes the old active state
             assertEquals(1, harness.stores.storeFor(ScriptType.SERVER).get("a"),
                     "failed candidate's set must be discarded");
             assertEquals(2, harness.stores.storeFor(ScriptType.SERVER).get("b"),
@@ -393,14 +355,11 @@ class Ticket10GlobalStateTest {
                     "writes after clear in the failed candidate must not publish");
             assertEquals("ryw:cand", harness.marker.first("ryw").orElseThrow()); // marker untouched
 
-            // The old active state still works, so the next reload goes through
             harness.writeScript(ScriptType.SERVER, "entry.js", "global.keep = 'v3'");
             harness.reload(ScriptType.SERVER);
             assertEquals("v3", harness.stores.storeFor(ScriptType.SERVER).get("keep"));
         }
     }
-
-    // ========= Conflict detection, no lost writes, no cross-type conflict, shared contention =========
 
     @Test
     void otherWriterDuringCandidacyConflictsWithoutLosingTheOtherWriterValue() throws Exception {
@@ -408,8 +367,7 @@ class Ticket10GlobalStateTest {
             harness.writeScript(ScriptType.SERVER, "entry.js", "global.k = 'base'");
             harness.load(ScriptType.SERVER);
 
-            // The candidate writes k first, with the version committed at that moment as its base. An
-            // "other writer" then commits the same managed key.
+            // Commit a competing write after the candidate has captured the key's version.
             harness.writeScript(ScriptType.SERVER, "entry.js", """
                     global.k = 'cand'
                     State.write('server', 'k', 'other')
@@ -434,9 +392,7 @@ class Ticket10GlobalStateTest {
             harness.load(ScriptType.SERVER);
             harness.load(ScriptType.CLIENT);
 
-            // While the SERVER candidate writes its private global.k, CLIENT (the active generation)
-            // writes its own private global.k. The two stores keep their own versions, so the writes do
-            // not conflict and both hold
+            // Identical keys in separate script types have independent versions.
             harness.writeScript(ScriptType.SERVER, "entry.js", """
                     global.k = 'server'
                     State.write('client', 'k', 'client')
@@ -468,16 +424,12 @@ class Ticket10GlobalStateTest {
         }
     }
 
-    // ==================== One candidate writes both global and shared: joint outcome ====================
-
     @Test
     void candidateWritingBothGlobalAndSharedCommitsJointlyOrNotAtAll() throws Exception {
         try (Harness harness = new Harness()) {
             harness.writeScript(ScriptType.SERVER, "entry.js", "");
             harness.load(ScriptType.SERVER);
 
-            // The failure case: an external plan fails the joint preflight, so neither side publishes and
-            // there is no half commit
             harness.writeScript(ScriptType.SERVER, "entry.js", """
                     global.joint = 'g'
                     shared.joint = 's'
@@ -493,7 +445,6 @@ class Ticket10GlobalStateTest {
             assertNull(harness.stores.sharedStore().get("joint"),
                     "shared write set must not publish (joint failure) — no half commit");
 
-            // The success case: both sides publish together
             harness.writeScript(ScriptType.SERVER, "entry.js", """
                     global.joint = 'g'
                     shared.joint = 's'
@@ -506,16 +457,12 @@ class Ticket10GlobalStateTest {
         }
     }
 
-    // ==================== Joint preflight, no domain semantics ====================
-
     @Test
     void candidateStatePlanBoundaryJoinsJointPreflightAndJointOutcome() throws Exception {
         try (Harness harness = new Harness()) {
             harness.writeScript(ScriptType.SERVER, "entry.js", "");
             harness.load(ScriptType.SERVER);
 
-            // 1) A passing plan runs both preflight and publish, and its write set publishes with the
-            // joint commit
             harness.writeScript(ScriptType.SERVER, "entry.js", """
                     global.p = 'p'
                     State.plan('passing-plan', 'pass')
@@ -525,8 +472,6 @@ class Ticket10GlobalStateTest {
             assertEquals(1, harness.marker.countOf("plan-published:passing-plan"),
                     "a passing plan's publish must run exactly once at the commit point");
 
-            // 2) The plan's preflight throws during STATE_PLAN, so the candidate fails and neither global
-            // nor shared publishes
             harness.writeScript(ScriptType.SERVER, "entry.js", """
                     global.p2 = 'p2'
                     shared.p2 = 's2'
@@ -542,9 +487,8 @@ class Ticket10GlobalStateTest {
             assertEquals(1, harness.marker.countOf("plan-published:passing-plan"),
                     "the failing candidate must not publish any plan");
 
-            // 3) The plan breaks the publish rule: preflight passes, then publish throws, so the global
-            // and shared write sets stay unpublished. The plan's own partial side effects are not
-            // rolled back; the plan author owns them
+            // A plan that throws during publication is responsible for its own partial effects.
+            // The candidate's store writes must still be withheld.
             harness.writeScript(ScriptType.SERVER, "entry.js", """
                     global.p3 = 'p3'
                     State.plan('publish-violator', 'publish-throw')
@@ -556,8 +500,7 @@ class Ticket10GlobalStateTest {
             assertNull(harness.stores.storeFor(ScriptType.SERVER).get("p3"),
                     "global/shared write sets must stay unpublished when a plan violates publish");
 
-            // 4) Another writer slips in between STATE_PLAN and commit; the re-check under the lock at the
-            // commit point catches it
+            // A competing write during preflight must be detected at commit.
             harness.writeScript(ScriptType.SERVER, "entry.js", """
                     shared.backstopKey = 'cand'
                     State.plan('sneaky-writer', 'other-writer-preflight')
@@ -570,8 +513,6 @@ class Ticket10GlobalStateTest {
                     "the sneaking writer's committed value is retained; candidate write not published");
         }
     }
-
-    // ==================== Root lifetime: retained, released, a separate root starts empty ====================
 
     @Test
     void rootOwnedStateSurvivesReloadAndStopCycleAndIsReleasedByRootClose() throws Exception {
@@ -594,7 +535,6 @@ class Ticket10GlobalStateTest {
         try {
             Files.createDirectories(ScriptTypeEnv.scriptsDir(ScriptType.STARTUP));
 
-            // A separate root starts with empty state
             assertTrue(root.globalState().storeFor(ScriptType.SERVER).isEmpty(),
                     "a fresh root must start with empty global state");
             assertTrue(root.globalState().sharedStore().isEmpty());
@@ -607,34 +547,24 @@ class Ticket10GlobalStateTest {
             root.scriptManagerOf(ScriptType.SERVER).loadScripts();
             assertEquals(1, root.globalState().storeFor(ScriptType.SERVER).get("retained"));
 
-            // A normal reload: closing the generation must not clear anything, so values that are not guest
-            // values survive. entry.js increments on every run, so retained going from 1 to 2 shows the old
-            // value was readable and kept
+            // The script increments the value retained across generation changes.
             root.reload(ScriptType.SERVER);
             assertEquals(2, root.globalState().storeFor(ScriptType.SERVER).get("retained"),
                     "generation close must not clear root-level state (reloaded script read the"
                             + " retained value and incremented it)");
             assertEquals("root-one", root.globalState().sharedStore().get("anchor"));
 
-            // Simulates a server stop or world switch: it only clears the WORLD pack listeners, as the
-            // platform hook does, and root state is retained. This leg passes an empty WORLD list, so the
-            // hook path does not actually clean up entries. The real support is structural: the only
-            // caller of closeAll() is NekoRuntimeRoot.closeSilently, and the production server stop and
-            // world unload hook (ServerEventListener -> clearWorldPackListeners) never touches the state
-            // domain.
+            // An empty world-listener cleanup must leave root state intact.
             root.scriptManagerOf(ScriptType.SERVER).clearWorldPackListeners(List.of());
             root.scriptManagerOf(ScriptType.SERVER).discoverScripts();
             assertEquals(2, root.globalState().storeFor(ScriptType.SERVER).get("retained"),
                     "server stop / world switch must not clear global/shared");
 
-            // Another reload: it keeps accumulating on the retained value, observed from the script side
-            // across reloads
             root.reload(ScriptType.SERVER);
             assertEquals(3, root.globalState().storeFor(ScriptType.SERVER).get("retained"),
                     "reloaded scripts must see and keep incrementing the retained value");
 
-            // Closing the root releases the state. After close, acquiring a store is explicitly rejected;
-            // a reference acquired earlier reads the released, empty state
+            // Closing the root empties existing store references and blocks new lookups.
             GlobalStore serverStoreRef = root.globalState().storeFor(ScriptType.SERVER);
             GlobalStore sharedStoreRef = root.globalState().sharedStore();
             root.closeSilently();
@@ -647,7 +577,6 @@ class Ticket10GlobalStateTest {
                     () -> root.globalState().storeFor(ScriptType.SERVER),
                     "acquiring stores from a released root must be explicitly rejected");
 
-            // A separate root, as a test runner uses, starts empty: the two never see each other's state
             Engine engine2 = Engine.newBuilder().build();
             DefaultErrorTracker tracker2 = new DefaultErrorTracker(paths, config);
             NekoCoreContext core2 = new NekoCoreContext(engine2, config, new ClassFilter(config), tracker2);
@@ -672,8 +601,6 @@ class Ticket10GlobalStateTest {
         }
     }
 
-    // ==================== Guest Value lifetime: no promise of deep rollback ====================
-
     @Test
     void storedGuestFunctionsExpireWithTheirGenerationWhileHostValuesSurvive() throws Exception {
         try (Harness harness = new Harness()) {
@@ -687,9 +614,7 @@ class Ticket10GlobalStateTest {
             assertNotNull(harness.stores.storeFor(ScriptType.SERVER).get("fn"),
                     "guest function is stored while its generation is alive");
 
-            // Reload: the old generation is still alive while the candidate runs, so its committed guest
-            // values are readable by the candidate (read-committed semantics). The old generation closes at
-            // commit, and its guest values expire with it
+            // The candidate can still read guest values until the old generation closes at commit.
             harness.writeScript(ScriptType.SERVER, "entry.js", """
                     Marker.hit('candidate-sees-live-old-gen:' + (typeof global.fn))
                     """);
@@ -701,9 +626,7 @@ class Ticket10GlobalStateTest {
                     "guest functions from the destroyed generation must expire at commit"
                             + " (no permanent keep-alive from being stored in the map)");
 
-            // What is observed after commit, through a FILE reload probe inside the new active generation:
-            // the guest function has expired while the host scalar value survives, because root state is
-            // kept across reloads
+            // A file reload probes the new active generation without replacing it.
             harness.writeScript(ScriptType.SERVER, "probe.js", """
                     Marker.hit('v2-fn:' + (typeof global.fn))
                     Marker.hit('v2-helper:' + global.helper)
@@ -719,9 +642,7 @@ class Ticket10GlobalStateTest {
     @Test
     void nestedMutationsAreNotDeepRolledBack() throws Exception {
         try (Harness harness = new Harness()) {
-            // Within one generation: file1 stores a nested object and file2 mutates the inner field in
-            // place. Nested mutations never enter the write set and take effect immediately, so a failed
-            // candidate explicitly does not roll them back
+            // The active scripts mutate a nested object in place, outside the top-level write set.
             harness.writeScript(ScriptType.SERVER, "one.js", "global.box = { v: 1 }");
             harness.writeScript(ScriptType.SERVER, "two.js", """
                     global.box.v = 99
@@ -730,7 +651,7 @@ class Ticket10GlobalStateTest {
             harness.load(ScriptType.SERVER);
             assertEquals("nested-mutated:99", harness.marker.first("nested-mutated").orElseThrow());
 
-            // A failed candidate discards top-level writes without rolling back nested state.
+            // The failing candidate writes a top-level key, not the nested object.
             harness.writeScript(ScriptType.SERVER, "one.js", """
                     global.doomed = 'cand'
                     throw Error('candidate rejected after state mutations')
@@ -740,8 +661,7 @@ class Ticket10GlobalStateTest {
             assertNull(harness.stores.storeFor(ScriptType.SERVER).get("doomed"),
                     "top-level candidate write is discarded");
 
-            // The FILE reload probe inside the same active generation reads the nested value back: it is
-            // still 99, so nothing was deep-rolled-back
+            // Discarding the candidate must not roll back the active generation's nested change.
             Files.delete(ScriptTypeEnv.scriptsDir(ScriptType.SERVER).resolve("one.js"));
             harness.writeScript(ScriptType.SERVER, "probe.js",
                     "Marker.hit('box-after-failed-candidate:' + global.box.v)");
@@ -751,8 +671,6 @@ class Ticket10GlobalStateTest {
                     "nested mutations are explicitly NOT deep-rolled-back by a failed candidate");
         }
     }
-
-    // ==================== global, the state container, vs globalThis, the language global ====================
 
     @Test
     void globalIsTheStateContainerWhileGlobalThisStaysTheLanguageGlobal() throws Exception {
@@ -793,12 +711,9 @@ class Ticket10GlobalStateTest {
         }
     }
 
-    // ==================== Migration: same-type usage unchanged, cross-type implicit reads gone ====================
-
     @Test
     void sameTypeUsageUnchangedAndLegacyCrossTypeFallbackIsGone() throws Exception {
         try (Harness harness = new Harness()) {
-            // Same-type usage is unchanged: scripts read and write global.foo directly, KubeJS style
             harness.writeScript(ScriptType.SERVER, "entry.js", """
                     global.counter = (global.counter || 0) + 1
                     shared.cross = 'explicit'
@@ -808,9 +723,7 @@ class Ticket10GlobalStateTest {
             assertEquals(2, harness.stores.storeFor(ScriptType.SERVER).get("counter"),
                     "same-type global.foo usage is unchanged across reloads");
 
-            // The old implicit cross-type fallback is deleted. CLIENT reading global.cross gets undefined,
-            // because no process-wide Map is shared any more, and cross-type sharing goes through the
-            // explicit shared entry
+            // Only the explicit shared entry crosses script types.
             harness.writeScript(ScriptType.CLIENT, "entry.js", """
                     Marker.hit('legacy-implicit-gone:' + (typeof global.cross))
                     Marker.hit('explicit-shared:' + shared.cross)
@@ -825,15 +738,9 @@ class Ticket10GlobalStateTest {
         }
     }
 
-    // ==================== Staying in scope: no second owner and no static state ====================
-
     @Test
     void stateDomainHasNoStaticStateAndNoSecondOwner() throws Exception {
-        // The global state domain is held entirely by the root instance, so key types in the
-        // core.state package must have no mutable static fields; otherwise the old process-wide
-        // NekoGlobal problem returns. Guard lint and code review cover the "add nothing" rule for the
-        // permission system, the network sync protocol and a generic transaction framework. This test
-        // pins down the key rule: no mutable static state.
+        // Check these state classes for non-final static fields.
         for (Class<?> clazz : List.of(GlobalStateStores.class, GlobalStore.class,
                 GenerationGlobals.class, GlobalView.class)) {
             for (Field field : clazz.getDeclaredFields()) {

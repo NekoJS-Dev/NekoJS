@@ -2,17 +2,8 @@ package com.tkisor.nekojs.api.data;
 
 import java.util.List;
 
-/**
- * Interface for building an NBT compound tag. The methods chain and produce an immutable
- * {@link NbtValue.CompoundValue}.
- *
- * <p>Declared in common-api so {@code NbtFacade.compound()} can return a typed interface
- * instead of a bare {@code Object}, which avoids leaking the type. The implementation
- * {@link com.tkisor.nekojs.wrapper.nbt.CompoundTagBuilderJS} lives in the common layer.
- *
- * <p>Scripts create the builder with {@code NBT.compound()} and add entries with
- * {@code put/putByte/.../build()}.
- */
+/// Call `NBT.compound()`, chain entries such as `putInt` and `putString`, then call
+/// [#build()] to obtain an immutable [NbtValue.CompoundValue].
 public interface CompoundBuilder {
 
     CompoundBuilder put(String key, NbtValue value);

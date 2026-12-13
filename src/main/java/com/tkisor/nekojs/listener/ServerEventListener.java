@@ -1,5 +1,4 @@
-// 26.x implementation. This file must not carry version guards again. The 1.21.1 implementation
-// is the file of the same name under versions/1.21.1/src; keep it in sync when you change this file.
+// NeoForge 26.x server lifecycle hooks. Version 1.21.1 has its own implementation.
 //? if neoforge {
 package com.tkisor.nekojs.listener;
 
@@ -112,14 +111,8 @@ public class ServerEventListener {
         activateWorldPacks(server);
         NeoForgeCommandRegistration.postInstalled(server);
         mountScriptPackData(server);
-        // Item and Block property changes, collection point for the initial generation: the event goes to
-        // the active bus listeners, and once the domain owner's preflight passes, the baseline is
-        // restored and the full plan applied (a failed preflight leaves the whole batch blocked at its
-        // current values). The SERVER transaction reload of `/nekojs reload server` and of vanilla
-        // /reload collects through pending candidate listeners in the DOMAIN_PLAN stage and applies
-        // them together at the commit point, under the same owner. The client does not resync on its
-        // own: lighting and other visual changes appear only after the player rejoins the world or the
-        // chunk resyncs.
+        // Startup collects item and block changes from active listeners and applies them after preflight.
+        // Transactional reloads collect from candidate listeners and apply the plan at commit.
         ModificationDomainOwner modificationDomain = modificationDomain();
         if (modificationDomain != null) {
             modificationDomain.applyInitialPlan(server);
@@ -170,13 +163,8 @@ public class ServerEventListener {
                 ? owner : null;
     }
 
-    /**
-     * Mounts the {@code data/} directory of script packs as a synthetic server datapack; only enabled
-     * packs that contain data/ take part. Costs nothing when the content signature has not changed.
-     * When it has changed, runs repository.reload, setSelected and server.reloadResources on the
-     * server thread, then removes the nekojs pack id from the worldData config without writing it to
-     * disk.
-     */
+    /// Mounts `data/` from enabled script packs. Skips the server resource reload
+    /// when no pack contributes data or the mounted content is unchanged.
     private static void mountScriptPackData(MinecraftServer server) {
         try {
             var packs = ScriptPackRegistry.get().enabledPacks();
@@ -190,12 +178,8 @@ public class ServerEventListener {
         }
     }
 
-    /**
-     * Activates the world script packs stored under {@code <world>/nekojs_packs/}. A regular SERVER
-     * reload happens while resources load ({@link #onServerResourceReload}), which is before this
-     * event, so when world packs were activated, one more full SERVER reload brings their scripts in.
-     * With no world packs the call costs nothing.
-     */
+    /// World packs activate after the initial resource load. Reload `SERVER` scripts
+    /// only when packs were found and a runtime root is available.
     private static void activateWorldPacks(MinecraftServer server) {
         var worldPacks = ScriptPackRegistry.get()
                 .activateWorldPacks(server.getWorldPath(LevelResource.ROOT));

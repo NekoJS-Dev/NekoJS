@@ -1,13 +1,6 @@
 #!/usr/bin/env node
-/**
- * Runs all Probe TypeScript typechecks and completion checks in parallel.
- *
- * Uses Node worker_threads with the in-process TypeScript Compiler API and a
- * per-worker immutable SourceFile cache for `node_modules/` (lib.*.d.ts, @types/*)
- * so 99+ tsconfig checks complete in seconds instead of spawning 99 separate tsc
- * processes, while keeping individual `npm run test:probe-*` scripts in package.json
- * as the single source of truth.
- */
+// Run Probe type and completion checks in parallel, including tasks from package.json.
+// Each TypeScript worker reuses parsed source files from node_modules across checks.
 
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';

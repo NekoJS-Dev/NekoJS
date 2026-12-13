@@ -11,13 +11,7 @@ import org.slf4j.Logger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/**
- * Engine-side environment for {@link ScriptType}. Script directories, loggers and log file
- * resolution used to live inside {@code ScriptType} (the enum constant class captured
- * {@code NekoJSPaths} during initialization) and now all live in this engine class. The contract
- * enum keeps only names and predicate semantics, so the engine package can move to common-api
- * once its dependencies are gone.
- */
+/// Resolves script directories, loggers and log files by [ScriptType].
 public final class ScriptTypeEnv {
 
     private ScriptTypeEnv() {
@@ -65,7 +59,7 @@ public final class ScriptTypeEnv {
         return file;
     }
 
-    /** Creates a platform-independent id for a script file from its absolute path ({@code ScriptType#makeId}). */
+    /// Converts an absolute file path to a script ID relative to its script directory, using `/` separators.
     public static ScriptId makeId(ScriptType type, Path file) {
         Path relativePath = scriptsDir(type).relativize(file);
         String cleanPath = relativePath.toString().replace('\\', '/');

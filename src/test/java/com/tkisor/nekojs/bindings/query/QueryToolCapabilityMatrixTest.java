@@ -21,19 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Capability matrix across the loader axis (neoforge / fabric).
- *
- * <p>Each capability row comes from a <b>real probe</b>: a real plugin registered into a real
- * {@link BindingRegistry}, real class loadability and the real registration path. The status
- * vocabulary is common's three-state {@link CapabilityStatus}. The loader axis is decided by
- * runtime loadability: this file must compile from the active stonecutter node's sources, so
- * loader-specific classes are probed by reflection and never referenced at compile time. The
- * derived table is compared against the matching golden, read-only.
- *
- * <p>Golden update rule: change the behavior or the probe first, then update the golden and
- * record the golden diff in the report.
- */
+/// Compares the active loader's query capabilities with its checked-in baseline.
+/// Rows distinguish registration checks, reflective class availability and source-only evidence.
 class QueryToolCapabilityMatrixTest {
 
     private static final String GOLDEN_NEOFORGE = "/golden/query/capability-matrix-neoforge.txt";
@@ -75,12 +64,8 @@ class QueryToolCapabilityMatrixTest {
 
     // ---- probes ----
 
-    /**
-     * DataMap binding availability: on neoforge the binding registers into the real registry for
-     * each ScriptType. On fabric the registration class does not exist and the row is explicitly
-     * unavailable: the script-side preflight reports an undefined identifier instead of a silent
-     * no-op.
-     */
+    /// Checks `DataMap` registration for non-client NeoForge script types.
+    /// On Fabric, checks that the NeoForge binding class is absent.
     private static void probeDataMapBinding(Map<String, String> rows, boolean neoforge) {
         if (neoforge) {
             Class<?> corePlugin = loadClassQuiet("com.tkisor.nekojs.core.NekoJSCorePlugin");
@@ -91,12 +76,7 @@ class QueryToolCapabilityMatrixTest {
                 String evidence;
                 CapabilityStatus status;
                 if (type == ScriptType.CLIENT) {
-                    // A bare JVM cannot initialize the MC client classes of the client binding
-                    // branch (same fact as VanillaRegistryProbe), and no client-side runtime smoke
-                    // has run, so this row stays at the source-trace level. It is reported as
-                    // PARTIAL: partly true under the stated conditions, with the difference
-                    // recorded, and the evidence states only the source trace was collected and
-                    // the client path was never measured live.
+                    // The bare JVM cannot initialize the client branch. Source evidence alone warrants PARTIAL.
                     status = CapabilityStatus.PARTIAL;
                     evidence = "source trace only: same unconditional registerBinding path, but the "
                             + "client class init is not probeable in a bare JVM and no client runtime "

@@ -47,26 +47,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Regression test for relative WORLD pack paths. The world directory the platform hands in may
- * be relative (a Windows dedicated server passed {@code .\world\.}) while the nekojs root is
- * always absolute. If pack script paths stay relative,
- * {@code paths.root().relativize(script.path)} in {@code ScriptExecutor} mixes absolute and
- * relative inputs and throws IAE. After WORLD pack activation the SERVER reload then fails
- * every script of that pack, with the errors in the panel and the scripts disabled: "activated
- * but never ran".
- *
- * <p>{@link ScriptPackRegistry#activateWorldPacks} fixes this by normalizing the world
- * directory to an absolute path before scanning, so pack script paths are already absolute
- * when they enter ScriptContainer.
- *
- * <p>The shared test gameDir lives on the system temp drive, which may not be the same drive as
- * the Gradle CWD (the module directory), so no relative path from the CWD can reach it. This
- * test therefore swaps the {@code NekoJSPaths} singleton for a gameDir built under
- * {@code build/} on the CWD's drive, which makes a relative world dir reachable, and restores
- * the original instance and global pack scan afterwards. The swap uses reflection, as the
- * same-tree tests already do for Platform.INSTANCE.
- */
+/// Checks that activating a world pack from a relative directory yields absolute
+/// pack roots and executable server scripts.
 class WorldPackRelativePathExecutionTest {
 
     @BeforeAll
@@ -86,7 +68,7 @@ class WorldPackRelativePathExecutionTest {
         Files.writeString(packScripts.getParent().resolve("manifest.json"), "{\"id\": \"g4demo\"}");
         Files.writeString(packScripts.resolve("w.js"), "TestRecorder.record('g4-world-pack-ok');\n");
 
-        // World dir in relative form: same shape the production platform entry (server.getWorldPath) was observed handing in
+        // Keep the world on the working directory's drive; Windows cannot relativize paths across drives.
         Path relativeWorldDir = cwd.relativize(worldDir);
         assertFalse(relativeWorldDir.isAbsolute(), "test setup must hand the registry a relative world dir");
 

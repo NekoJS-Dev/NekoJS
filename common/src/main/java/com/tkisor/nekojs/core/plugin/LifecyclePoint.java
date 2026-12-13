@@ -11,11 +11,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-/// Built-in extension point `nekojs:lifecycle`, self-contained in this file. Collects five
-/// lifecycle hook lists without keyed conflicts.
+/// Collects plugin lifecycle hooks in registration order for `nekojs:lifecycle`.
 public final class LifecyclePoint {
 
-    /** Extension point id; tests and diagnostics depend on this value. */
     public static final String ID = "nekojs:lifecycle";
 
     private LifecyclePoint() {
@@ -25,9 +23,7 @@ public final class LifecyclePoint {
     /// point, with the same effect as overriding the matching [NekoJSPlugin] hook.
     public interface Contributor extends NekoJSPlugin {
 
-        /// Registers additional lifecycle hooks. The five convenience callbacks (`init`,
-        /// `initStartup`, `afterInit`, `beforeScriptsLoaded`, `afterScriptsLoaded`) are always
-        /// registered by `LifecyclePoint` before this method runs.
+        /// Called after the plugin's built-in [NekoJSPlugin] callbacks have been registered.
         default void registerLifecycleHooks(PluginLifecycleRegister registry) {
         }
     }
@@ -47,7 +43,7 @@ public final class LifecyclePoint {
         }
     }
 
-    /** Accumulator: the five hook lists. It seals after the snapshot. */
+    /// Collects hooks until the first snapshot seals the bucket.
     static final class Bucket implements PluginLifecycleRegister, Sealable {
         private final List<Runnable> initHooks = new ArrayList<>();
         private final List<Runnable> initStartupHooks = new ArrayList<>();

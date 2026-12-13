@@ -19,24 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Checks reload cleanup on the NeoForge side with the real Graal pipeline: scripts register
- * listeners on the real family buses, and after repeated SERVER reloads there is no duplicate
- * dispatch, old generations no longer receive callbacks, cancellation results follow the active
- * generation, and a failed candidate keeps the old active generation with no half-cleaned state.
- * Bus-level concurrency stress lives in common's {@code EventBusJSExternalBehaviorStressTest}.
- *
- * <p>The probe is a {@code List}: the script callback does {@code event.add(tag)}, and the Java
- * side posts a fresh List and reads back what was actually invoked, so assertions depend on no
- * private registry or callback object identity. The synthetic payload carries only the probe
- * (a headless JVM has no real MC event instances; the native event to payload conversion and the
- * source trace of platform callbacks are in {@code Ticket24GameplayEventPhaseTraceTest}).
- *
- * <p>Thread and timing: this harness runs load/reload/post serially on the test thread, matching
- * the production owner-thread model, where SERVER dispatch and reload both happen on the server
- * thread. Cross-thread re-entrancy is backstopped by Graal's single-thread constraint (already
- * frozen by {@code ScriptContextCancellationTest}), not repeated here.
- */
+/// Checks serial NeoForge server reloads: only the active generation handles each
+/// event and determines cancellation. A failed reload leaves the previous listeners active.
 class Ticket24GameplayEventReloadLifecycleTest {
 
     private Ticket24GameplayEventReloadHarness harness;
@@ -125,9 +109,7 @@ class Ticket24GameplayEventReloadLifecycleTest {
         harness.loadScripts(ScriptType.SERVER);
         assertEquals(List.of("old"), post(PlayerEvents.LOGGED_IN));
 
-        // A peer domain in the same candidate batch throws in the STATE_PLAN preflight, so the
-        // whole candidate batch fails. This fabricates a failure without changing production code.
-        // The peer rejects only once, which keeps the recovery path testable.
+        // Reject one preflight so the next reload can exercise recovery.
         harness.root.registerDomainCollector(new CandidateDomainCollector() {
             private boolean rejected;
 

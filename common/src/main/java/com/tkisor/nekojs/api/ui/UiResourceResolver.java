@@ -1,14 +1,8 @@
 package com.tkisor.nekojs.api.ui;
 
-/**
- * Resolves controlled UI resource ids against the NekoJS disk pack and the platform
- * resource manager. There is exactly one resource root policy: the pack plus the vanilla
- * resource stack, with no second root and no second event.
- *
- * <p>Resolving never throws for a bad or missing resource; the status carries the
- * diagnostic. Icons are textures by id; item-stack icons go through the item binding
- * instead of this resolver.
- */
+/// Resolves UI textures and fonts against the NekoJS disk pack and platform resource manager.
+/// Invalid or missing resources produce a diagnostic status rather than an exception.
+/// Use the item binding for item-stack icons.
 public interface UiResourceResolver {
     /**
      * Resolves a texture id such as {@code mymod:gui/panel} (the {@code .png}

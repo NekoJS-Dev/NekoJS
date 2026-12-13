@@ -10,16 +10,8 @@ import net.minecraft.resources.ResourceKey;
 
 import java.util.List;
 
-/**
- * Contract for a registry builder whose objects can carry tags: the implementation supplies the registry key the
- * tags belong to ({@link #getTagRegistry()}) and the id of the tagged object ({@link #getLocation()}); by default
- * {@link #tag(String...)} records entries into {@link BuilderTags}, which land on the real tags during the tag
- * loading phase (the {@code ServerEvents.tags} mechanism).
- *
- * <p>An implementation needs 1-3 lines: implement this interface (with the self type as the generic parameter) and
- * have {@link #getTagRegistry()} return the registry key (such as {@code return Registries.ITEM;}). When one builder
- * registers several objects (a fluid's source/flowing, say), override {@link #getTagTargets()} to add targets.
- */
+/// {@link #tag(String...)} records the IDs from {@link #getTagTargets()} in {@link BuilderTags}
+/// for the registry returned by {@link #getTagRegistry()}. Entries apply when tags load.
 public interface TaggableBuilder<Self extends TaggableBuilder<Self>> {
 
     /** The registry key the tags belong to (such as {@link Registries#ITEM} / {@link Registries#BLOCK}). */
@@ -28,21 +20,14 @@ public interface TaggableBuilder<Self extends TaggableBuilder<Self>> {
     /** The id of the object being tagged (the builder's registration id). */
     Identifier getLocation();
 
-    /// The default target is the registration id alone; override when one builder registers several objects
-    /// (such as `FluidBuilder`'s source + flowing fluids, matching the vanilla water tag, which holds both
-    /// `water` and `flowing_water`).
+    /// Defaults to {@link #getLocation()}. Override this method for builders that
+    /// register multiple objects, such as source and flowing fluids.
     default List<Identifier> getTagTargets() {
         return List.of(getLocation());
     }
 
-    /**
-     * Tags the registered object: records it into the pending set of {@link BuilderTags} and lands it during the tag
-     * loading phase.
-     *
-     * <p>Accepts {@code 'namespace:name'} and a bare {@code 'name'} (-> {@code minecraft:name}); a {@code '#'} prefix is
-     * allowed (handy when copying {@code '#minecraft:mineable/pickaxe'} from documentation). Calls can be chained;
-     * blank arguments are ignored.
-     */
+    /// Queues tags in {@link BuilderTags} and returns this builder. Bare names default to the
+    /// `minecraft` namespace. A leading `#` is optional; blank entries are ignored.
     @Doc("Adds this object to one or more registry tags, e.g. tag('c:tools/pickaxe') or tag('minecraft:mineable/pickaxe', 'c:my_tag').")
     @Doc("Entries are pending facts about the registered object: they are applied every time tags load (server start and /reload) before ServerEvents.tags listeners run, so scripts can still add or remove entries on top.")
     @Param(name = "tags", value = "tag id(s): 'namespace:name', or plain 'name' for 'minecraft:name'; a leading '#' is tolerated")

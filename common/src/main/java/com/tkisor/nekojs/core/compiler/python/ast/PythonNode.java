@@ -3,16 +3,7 @@ package com.tkisor.nekojs.core.compiler.python.ast;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Python AST node hierarchy for the {@code python} → JS transpiler
- * ({@link com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler}).
- *
- * <p>A deliberately compact sealed-union of records covering the supported Python subset
- * (see {@code ai_arch/} Python design notes). Statement and expression nodes share one root
- * interface; the parser/emitter distinguish by record type.
- *
- * <p>Not a faithful Python grammar — only what v1 transpiles.
- */
+/// Statements and expressions in the Python subset supported by the JavaScript transpiler.
 public sealed interface PythonNode {
 
     // ---- module ----
@@ -78,28 +69,27 @@ public sealed interface PythonNode {
     record With(List<WithItem> items, List<PythonNode> body) implements PythonNode {}   // 1+ context-manager items
     record Match(PythonNode subject, List<MatchCase> cases) implements PythonNode {}
 
-    /** Function/lambda parameter (helper, not itself a node).
-     *  starArg → {@code *name} (varargs); kwDict → {@code **name} (keyword dict). */
+    /// Function or lambda parameter: `starArg` denotes `*name` and `kwDict` denotes `**name`.
     record Param(String name, PythonNode defaultValue, boolean starArg, boolean kwDict) {}
 
-    /** Import spec (helper, not itself a node). name = module (import) or imported name (from-import); alias null = none. */
+    /// The module or imported name, with a `null` alias when `as` is omitted.
     record Spec(String name, String alias) {}
 
-    /** {@code except} clause (helper, not itself a node). types empty → bare except; name null → no binding. */
+    /// An empty type list denotes a bare `except`; a `null` name means no binding.
     record ExceptClause(List<PythonNode> types, String name, List<PythonNode> body) {}
 
-    /** {@code with} item (helper, not itself a node). target == null → no {@code as} binding. */
+    /// A `with` item has a `null` target when `as` is omitted.
     record WithItem(PythonNode context, PythonNode target) {}
 
-    /** Comprehension clause (helper, not itself a node): a {@code for} loop or an {@code if} guard. */
+    /// A `for` loop or `if` guard in a comprehension.
     sealed interface CompClause permits ForComp, IfComp {}
     record ForComp(PythonNode target, PythonNode iter) implements CompClause {}
     record IfComp(PythonNode cond) implements CompClause {}
 
-    /** One {@code case} of a {@code match} (helper, not itself a node). guard == null → no guard. */
+    /// A `match` case with a `null` guard when no condition is given.
     record MatchCase(Pattern pattern, PythonNode guard, List<PythonNode> body) {}
 
-    /** A {@code case} pattern (helper, not itself a node). */
+    /// Pattern tested by a `case` clause.
     sealed interface Pattern permits LiteralPat, CapturePat, OrPat, SequencePat, MappingPat, ClassPat {}
     record LiteralPat(PythonNode value) implements Pattern {}                                   // 1 / 'x' / True / None / -1
     record CapturePat(String name) implements Pattern {}                                        // bare name; "_" → wildcard (no bind)

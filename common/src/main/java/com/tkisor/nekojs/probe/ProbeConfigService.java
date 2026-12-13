@@ -7,20 +7,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.attribute.BasicFileAttributes;
 
-/**
- * Reads and caches probe.toml, split out of {@link ProbeCoordinator}. It reloads when the cache stamp
- * changes, supports dropping the cache, and persists {@code enabled}. It keeps no shared state: an
- * instance holds one {@link NekoJSPaths} binding and therefore owns an independent cache domain, so
- * instances do not affect each other.
- */
+/// Caches `probe.toml` per service instance and persists the probe switch.
 final class ProbeConfigService {
 
     private final NekoJSPaths paths;
     private final ProbeConfigLoader configLoader = new ProbeConfigLoader();
     private volatile CachedConfig cached;
 
-    /** Cache stamp for the config. An mtime alone misses writes that keep the same timestamp but change the
-     *  content, because some file systems have coarse mtime granularity, so size is the second factor. */
+    /// Size catches some edits that preserve the modification time.
     private record ConfigStamp(long mtime, long size) {
         static final ConfigStamp MISSING = new ConfigStamp(Long.MIN_VALUE, -1L);
     }
@@ -31,30 +25,22 @@ final class ProbeConfigService {
         this.paths = paths;
     }
 
-    /**
-     * Reads the probe config, re-reading it automatically from the cache. Each call compares the mtime
-     * and size stamp of probe.toml and reloads when the file was modified, appeared or went missing, so
-     * no manual reload is needed. Under concurrency two threads may reload the same file at once; load is
-     * idempotent and the later write wins, so the result is the same.
-     */
+    /// Loads the config when the cache is empty or the modification time or size changes.
+    /// Concurrent readers may load the same file independently.
     ProbeConfig readConfig() {
         CachedConfig entry = cached;
         ConfigStamp stamp = configStamp();
         if (entry == null || !stamp.equals(entry.stamp())) {
             ProbeConfig loaded = configLoader.load(paths.probeConfig());
-            // load() may create the file when it is missing (autosave writes the defaults), which changes the
-            // stamp on disk. Take the stamp again so the next read does not mistake that for a change and
-            // reload a second time.
+            // Loading may create the file or write defaults, so cache the resulting stamp.
             cached = new CachedConfig(loaded, configStamp());
             return loaded;
         }
         return entry.config();
     }
 
-    /**
-     * Modification time and size of probe.toml. A missing or unreadable file returns
-     * {@link ConfigStamp#MISSING}, which always counts as changed, so every call reloads.
-     */
+    /// Missing files and unreadable attributes share the same `MISSING` stamp.
+    /// Consecutive missing stamps compare equal.
     private ConfigStamp configStamp() {
         try {
             BasicFileAttributes attrs = Files.readAttributes(paths.probeConfig(), BasicFileAttributes.class);
@@ -64,20 +50,13 @@ final class ProbeConfigService {
         }
     }
 
-    /**
-     * Drops the cached config so the next {@link #readConfig()} reads from disk again.
-     * {@code /nekojs probe reload} uses it to force a refresh; a normal config edit is already
-     * noticed by readConfig, so callers do not need this.
-     */
+    /// Forces the next [#readConfig()] to reload even if the stamp has not changed.
     void reloadConfigCache() {
         cached = null;
     }
 
-    /**
-     * Writes {@code enabled} to probe.toml and reloads the cache. Used by
-     * {@code /nekojs probe enable|disable}. A write failure only logs a warning: the command looks
-     * successful but the setting is not persisted.
-     */
+    /// Attempts to persist `enabled` and invalidates the cache for the next read.
+    /// A write failure logs a warning rather than propagating to the caller.
     void applyEnabled(boolean enabled) {
         try {
             ProbeConfigLoader.setEnabled(paths.probeConfig(), enabled);

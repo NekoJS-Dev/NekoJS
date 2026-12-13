@@ -24,11 +24,7 @@ public final class StableClientEvent {
         this.stage = Objects.requireNonNullElse(stage, "");
     }
 
-    /**
-     * Returns the client event stage name.
-     *
-     * @return non-null client stage name
-     */
+    /// @return the stage name, or an empty string if no stage was supplied
     @Doc("Returns the client event stage name.")
     @Return("non-null client stage name")
     public String getStage() {

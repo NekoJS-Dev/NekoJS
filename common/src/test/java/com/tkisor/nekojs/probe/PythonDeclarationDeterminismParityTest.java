@@ -24,13 +24,8 @@ import com.tkisor.nekojs.api.catalog.TypeOutputLayout;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Deterministic derivation fixture for the Python side: it reflects the same set of fixture classes
- * ({@link TypeReflector}) into runtime members and generates the Python declarations (.pyi) twice. The
- * whole output tree must be byte-identical between the two runs, and the .pyi members must match the
- * runtime members by name and module attribution. Output only goes to {@code @TempDir}; no golden file
- * is touched.
- */
+/// Checks that repeated Python stub generation produces identical files and that
+/// the fixture package exposes the expected classes, methods and properties.
 class PythonDeclarationDeterminismParityTest {
 
     @BeforeAll
@@ -93,8 +88,6 @@ class PythonDeclarationDeterminismParityTest {
         assertMemberPresent(module, "@staticmethod\n    def of(id: str) -> str");
         assertMemberPresent(module, "@property\n    def name(self) -> str");
 
-        // The output must not declare methods that do not exist at runtime; a nonexistent name is the negative
-        // sample.
         assertTrue(!module.contains("def notARuntimeMember("), "phantom member leaked into declaration");
     }
 

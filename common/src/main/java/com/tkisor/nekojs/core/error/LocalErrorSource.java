@@ -13,16 +13,8 @@ import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.network.ErrorSummaryDTO;
 import java.nio.charset.StandardCharsets;
 
-/**
- * Resolves an error location into a verified local script file. Both entry points share one
- * validation path: the error DTO (wire projection) and the frozen diagnostic record, handed in
- * as a {@link DiagnosticOpenAction}.
- *
- * <p>A remote dedicated server never guesses a local path. Local mode must still point inside the
- * NekoJS script root and pass the real-path check in
- * {@link NekoJSPaths#verifyInsideNekoRoot(Path)}. The column always comes from the existing
- * {@code line} field; this class never parses {@code fullDetails} to invent a structured column.
- */
+/// Resolves error summaries and diagnostic open actions to readable local scripts.
+/// Both paths require an integrated server and a file inside the verified script root.
 public final class LocalErrorSource {
     private final NekoJSPaths paths;
 
@@ -34,13 +26,9 @@ public final class LocalErrorSource {
         return new LocalErrorSource(paths);
     }
 
-    /**
-     * Resolves the location of an error.
-     *
-     * @param integratedSingleplayerServer must be passed explicitly by the caller: only the script
-     *                                     root of an integrated singleplayer server counts as a
-     *                                     local path
-     */
+    /// Resolves the path and line from an error summary.
+    ///
+    /// @param integratedSingleplayerServer true only for a local singleplayer server
     public Result resolve(ErrorSummaryDTO error, boolean integratedSingleplayerServer) {
         if (error == null) {
             return Result.unavailable(Status.NO_ERROR);
@@ -48,15 +36,9 @@ public final class LocalErrorSource {
         return resolveLocation(error.path(), error.line(), integratedSingleplayerServer);
     }
 
-    /**
-     * Resolves the location from the frozen diagnostic record's open action. It runs the same
-     * validation as the DTO path; the action's source and line come from the record itself, so there
-     * is no second source of truth.
-     *
-     * @param integratedSingleplayerServer must be passed explicitly by the caller: only the script
-     *                                     root of an integrated singleplayer server counts as a
-     *                                     local path
-     */
+    /// Resolves the source path and line captured in a diagnostic open action.
+    ///
+    /// @param integratedSingleplayerServer true only for a local singleplayer server
     public Result resolve(DiagnosticOpenAction action, boolean integratedSingleplayerServer) {
         if (action == null) {
             return Result.unavailable(Status.NO_ERROR);
@@ -64,7 +46,6 @@ public final class LocalErrorSource {
         return resolveLocation(action.sourcePath(), action.line(), integratedSingleplayerServer);
     }
 
-    /** Location validation shared by the DTO path and the open action: maps path and line to a verified local script file. */
     private Result resolveLocation(String rawPath, int requestedLine, boolean integratedSingleplayerServer) {
         if (!integratedSingleplayerServer) {
             // The remote check runs before any path parsing. A dedicated server path may be a remote absolute

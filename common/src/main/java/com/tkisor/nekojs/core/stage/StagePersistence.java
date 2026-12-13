@@ -21,12 +21,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/// JSON persistence codec and atomic file writer for server and per-player stage state under
-/// `<worldRoot>/nekojs/stages/server.json` and `<worldRoot>/nekojs/stages/players/<uuid>.json`.
-///
-/// Reads fail loudly with `IllegalStateException` (`[NEKO-4072]`) on corrupt JSON, unsupported
-/// schema versions, or I/O failures so damaged world data is never silently overwritten with
-/// empty defaults.
+/// Stores stage data under `<worldRoot>/nekojs/stages/` in `server.json` and `players/<uuid>.json`.
+/// Invalid data raises `IllegalStateException` (`[NEKO-4072]`) rather than silently resetting stages.
 public final class StagePersistence {
 
     /// Current JSON schema version written and accepted by this persistence layer.
@@ -55,41 +51,41 @@ public final class StagePersistence {
         }
     }
 
-    /// Resolves `<worldRoot>/nekojs/stages` from a Minecraft world save directory.
+    /// Returns the stage directory for a world save.
     public static Path resolveWorldStageDir(Path worldRoot) {
         Objects.requireNonNull(worldRoot, "worldRoot");
         return worldRoot.resolve("nekojs").resolve("stages");
     }
 
-    /// Resolves `<worldStageDir>/server.json`.
+    /// Returns the server stage file in the given stage directory.
     public static Path serverFile(Path worldStageDir) {
         Objects.requireNonNull(worldStageDir, "worldStageDir");
         return worldStageDir.resolve("server.json");
     }
 
-    /// Resolves `<worldStageDir>/players/<uuid>.json`, rejecting path traversal inputs.
+    /// Returns the player's stage file, rejecting path traversal in the player ID.
     public static Path playerFile(Path worldStageDir, String playerUuid) {
         Objects.requireNonNull(worldStageDir, "worldStageDir");
         String safeUuid = sanitizePlayerFileKey(playerUuid);
         return worldStageDir.resolve("players").resolve(safeUuid + ".json");
     }
 
-    /// Reads server stage data from `<worldStageDir>/server.json`, or `StageData.EMPTY` if absent.
+    /// Reads server stages, returning [StageData#EMPTY] if the file is absent.
     public static StageData readServer(Path worldStageDir) {
         return readFile(serverFile(worldStageDir));
     }
 
-    /// Atomically writes server stage data to `<worldStageDir>/server.json`.
+    /// Atomically replaces the server stage file.
     public static void writeServer(Path worldStageDir, Set<String> permanent, Map<String, Long> temporary) {
         writeFile(serverFile(worldStageDir), permanent, temporary);
     }
 
-    /// Reads player stage data from `<worldStageDir>/players/<uuid>.json`, or `StageData.EMPTY` if absent.
+    /// Reads player stages, returning [StageData#EMPTY] if the file is absent.
     public static StageData readPlayer(Path worldStageDir, String playerUuid) {
         return readFile(playerFile(worldStageDir, playerUuid));
     }
 
-    /// Atomically writes player stage data to `<worldStageDir>/players/<uuid>.json`.
+    /// Atomically replaces the player's stage file.
     public static void writePlayer(
             Path worldStageDir,
             String playerUuid,

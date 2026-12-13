@@ -432,13 +432,8 @@ tasks.register("sandboxCheck") {
     )
 }
 
-// ---- Ticket 08: external addon fixture artifact isolation gate -----------------------
-// None of the five production node jars may contain any class, resource or loader
-// metadata of the test-only external addon fixture (shipping the fixture inside a
-// production fat jar would publish the test surface to players). The gate also
-// positively verifies the fixture jar itself carries both loader metadata files
-// (discovery-input shape integrity).
-// Fixture content markers shared by verifyExternalAddonIsolation (ticket 08 AC1).
+// Production JARs must exclude the test addon. The fixture JAR itself must contain
+// the plugin classes and discovery metadata for both loaders.
 val addonFixturePackagePrefix = "com/example/addon/"
 val addonFixtureModId = "exampleaddon"
 val addonFixtureMetadataEntries = setOf("fabric.mod.json", "META-INF/neoforge.mods.toml")
@@ -481,7 +476,6 @@ val externalAddonIsolation = tasks.register("verifyExternalAddonIsolation") {
     description = "Asserts all production node jars contain no external addon fixture content (ticket 08)."
 
     val addonJarTask = project(":common").tasks.named("externalAddonJar")
-    // Production jars = all version subprojects (the root is a container without a jar task)
     val nodeJarTasks = subprojects
         .filter {
             it.name != "common" && it.name != "common-api-processor"

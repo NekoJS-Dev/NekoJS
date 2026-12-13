@@ -6,25 +6,20 @@ import net.minecraft.sounds.SoundEvent;
 import java.util.Optional;
 //?}
 
-/**
- * Builder for sound events. It is the first built-in type of the general registry system and
- * exercises the whole chain: {@code registry_types -> sugar methods -> collect first, build
- * later -> pass draining}.
- *
- * <pre>
- * event.soundEvent('mymod:boom', b =&gt; { b.fixedRange = 16 })
- * </pre>
- */
+/// Builds a sound event with an optional fixed audible range in blocks.
+///
+/// ```js
+/// event.soundEvent('mymod:boom', b => { b.fixedRange = 16 });
+/// ```
 public final class SoundEventBuilder extends RegistryObjectBuilder<SoundEvent> {
 
-    /** Fixed audible range in blocks. When null, the sound definition file decides. */
     private Float fixedRange;
 
     public SoundEventBuilder(Identifier id) {
         super(id);
     }
 
-    /** Fixed audible range; null means the sound definition file decides it. */
+    /// Returns the fixed range in blocks, or `null` for variable range.
     public Float getFixedRange() {
         return fixedRange;
     }

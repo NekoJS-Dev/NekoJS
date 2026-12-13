@@ -22,15 +22,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
-/**
- * Fabric bridge for block events: broken plus rightClicked / leftClicked
- * (26.x fabric-api {@code UseBlockCallback} / {@code AttackBlockCallback}, neither deprecated,
- * both fired on server and client; the binding filters client interactions so the SERVER bus
- * only sees server instances).
- *
- * <p>Stage gates run before script event listeners so locked block breaks, block interactions,
- * and held-item uses/attacks are deterministically denied first.
- */
+/// Forwards server-side block breaks and clicks to scripts. Applicable stage gates run
+/// before listeners, including checks on the held item.
 public final class FabricBlockEventBindings {
 
     private FabricBlockEventBindings() {}

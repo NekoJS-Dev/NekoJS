@@ -10,7 +10,7 @@ import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 import java.util.List;
 
-/** Minecraft API adapter for the approved blue-a-2 dashboard. */
+/// Adapts the shared error dashboard to the 1.21.1 screen API.
 public final class NekoErrorDashboardScreen extends AbstractErrorDashboardScreen {
     private NekoErrorDashboardScreen() { super(); }
     /** Creates a new error dashboard screen populated with the given error summaries. */

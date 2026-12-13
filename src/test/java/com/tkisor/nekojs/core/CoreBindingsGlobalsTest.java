@@ -11,12 +11,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Globals added for wrapper parity: once registered into the {@code SERVER} binding set they must
- * appear in the known-globals set. The preflight undefined-identifier check uses that set as its
- * source of truth, so a missing registration reports "undefined" even when the script author spells
- * the name correctly.
- */
+/// Checks that the expected global names are registered for `SERVER` scripts.
 class CoreBindingsGlobalsTest {
 
     @Test
@@ -37,9 +32,7 @@ class CoreBindingsGlobalsTest {
         new NekoJSCorePlugin().registerBinding(registry);
 
         Set<String> names = registry.viewRegistered().keySet();
-        // The existing globals survive the parity work: with first-wins, a second registration under the
-        // same name silently pushes the first one out. (Text, NBT and Registry are managed facade
-        // globals registered outside registerBinding, so they are not asserted here.)
+        // Managed facade globals are registered outside registerBinding.
         for (String existing : List.of("Item", "Block", "Utils", "Color", "Direction")) {
             assertTrue(names.contains(existing), "'" + existing + "' 是既有全局，不应被 parity 工作破坏");
         }

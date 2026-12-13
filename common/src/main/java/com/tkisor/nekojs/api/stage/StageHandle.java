@@ -9,9 +9,10 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 
-/**
- * Mutable handle for reading, granting, revoking, and synchronizing stages on a player or server.
- */
+/// Reads and updates stages for a player or server. Client handles and scripts
+/// preparing a new generation cannot mutate live stages ([IllegalStateException]).
+/// The server validates stage names before applying changes: names must be
+/// nonblank and at most 256 characters after trimming.
 @Doc("Mutable handle for reading, granting, revoking, and synchronizing stages on a player or server.")
 public interface StageHandle extends StageReadView {
 
@@ -149,12 +150,10 @@ public interface StageHandle extends StageReadView {
         };
     }
 
-    /**
-     * Grants a stage using default notification rules.
-     *
-     * @param stage stage identifier
-     * @return true if the stage set changed
-     */
+    /// Calls [#add(String,StageNotifyOptions)] with [StageNotifyOptions#DEFAULT].
+    ///
+    /// @param stage ID to grant
+    /// @return `true` if the stage state changed
     @Doc("Grants a stage using default notification rules.")
     @Param(name = "stage", value = "stage identifier")
     @Return("true if the stage set changed")
@@ -162,25 +161,21 @@ public interface StageHandle extends StageReadView {
         return add(stage, StageNotifyOptions.DEFAULT);
     }
 
-    /**
-     * Grants a stage with explicit notification options.
-     *
-     * @param stage   stage identifier
-     * @param options notification overrides
-     * @return true if the stage set changed
-     */
+    /// Grants the stage using its configured duration, if any.
+    ///
+    /// @param stage ID to grant
+    /// @param options notification overrides for this operation
+    /// @return `true` if the stage state changed
     @Doc("Grants a stage with explicit notification options.")
     @Param(name = "stage", value = "stage identifier")
     @Param(name = "options", value = "notification overrides")
     @Return("true if the stage set changed")
     boolean add(String stage, StageNotifyOptions options);
 
-    /**
-     * Grants all stages in the collection using default notification rules.
-     *
-     * @param stages stage identifiers to grant
-     * @return true if at least one stage changed
-     */
+    /// Calls [#addAll(Collection,StageNotifyOptions)] with [StageNotifyOptions#DEFAULT].
+    ///
+    /// @param stages IDs to grant
+    /// @return `true` if at least one stage changed
     @Doc("Grants all stages in the collection using default notification rules.")
     @Param(name = "stages", value = "stage identifiers to grant")
     @Return("true if at least one stage changed")
@@ -188,26 +183,23 @@ public interface StageHandle extends StageReadView {
         return addAll(stages, StageNotifyOptions.DEFAULT);
     }
 
-    /**
-     * Grants all stages in the collection with explicit notification options.
-     *
-     * @param stages  stage identifiers to grant
-     * @param options notification overrides
-     * @return true if at least one stage changed
-     */
+    /// Validates all names before granting any stage.
+    ///
+    /// @param stages IDs to grant
+    /// @param options notification overrides for this operation
+    /// @return `true` if at least one stage changed
     @Doc("Grants all stages in the collection with explicit notification options.")
     @Param(name = "stages", value = "stage identifiers to grant")
     @Param(name = "options", value = "notification overrides")
     @Return("true if at least one stage changed")
     boolean addAll(Collection<String> stages, StageNotifyOptions options);
 
-    /**
-     * Grants a temporary stage for {@code ticks} server ticks using default notification rules.
-     *
-     * @param stage stage identifier
-     * @param ticks positive duration in ticks
-     * @return true if the stage state changed
-     */
+    /// Calls [#grantTemporary(String,long,StageNotifyOptions)] with [StageNotifyOptions#DEFAULT].
+    ///
+    /// @param stage ID to grant temporarily
+    /// @param ticks positive duration in server ticks
+    /// @return `true` if the temporary stage was added or its duration changed
+    /// @throws IllegalArgumentException if the server receives a nonpositive duration or an invalid name
     @Doc("Grants a temporary stage for the given number of ticks using default notification rules.")
     @Param(name = "stage", value = "stage identifier")
     @Param(name = "ticks", value = "positive duration in ticks")
@@ -216,14 +208,13 @@ public interface StageHandle extends StageReadView {
         return grantTemporary(stage, ticks, StageNotifyOptions.DEFAULT);
     }
 
-    /**
-     * Grants a temporary stage for {@code ticks} server ticks with explicit notification options.
-     *
-     * @param stage   stage identifier
-     * @param ticks   positive duration in ticks
-     * @param options notification overrides
-     * @return true if the stage state changed
-     */
+    /// Sets the remaining duration unless the stage is permanent.
+    ///
+    /// @param stage ID to grant temporarily
+    /// @param ticks positive duration in server ticks
+    /// @param options notification overrides for this operation
+    /// @return `true` if the temporary stage was added or its duration changed
+    /// @throws IllegalArgumentException if the server receives a nonpositive duration or an invalid name
     @Doc("Grants a temporary stage for the given number of ticks with explicit notification options.")
     @Param(name = "stage", value = "stage identifier")
     @Param(name = "ticks", value = "positive duration in ticks")
@@ -231,12 +222,10 @@ public interface StageHandle extends StageReadView {
     @Return("true if the stage state changed")
     boolean grantTemporary(String stage, long ticks, StageNotifyOptions options);
 
-    /**
-     * Revokes a stage using default notification rules.
-     *
-     * @param stage stage identifier
-     * @return true if the stage was present and removed
-     */
+    /// Calls [#remove(String,StageNotifyOptions)] with [StageNotifyOptions#DEFAULT].
+    ///
+    /// @param stage ID to revoke
+    /// @return `true` if the stage was present and removed
     @Doc("Revokes a stage using default notification rules.")
     @Param(name = "stage", value = "stage identifier")
     @Return("true if the stage was present and removed")
@@ -244,25 +233,21 @@ public interface StageHandle extends StageReadView {
         return remove(stage, StageNotifyOptions.DEFAULT);
     }
 
-    /**
-     * Revokes a stage with explicit notification options.
-     *
-     * @param stage   stage identifier
-     * @param options notification overrides
-     * @return true if the stage was present and removed
-     */
+    /// Revokes a temporary or permanent stage.
+    ///
+    /// @param stage ID to revoke
+    /// @param options notification overrides for this operation
+    /// @return `true` if the stage was present and removed
     @Doc("Revokes a stage with explicit notification options.")
     @Param(name = "stage", value = "stage identifier")
     @Param(name = "options", value = "notification overrides")
     @Return("true if the stage was present and removed")
     boolean remove(String stage, StageNotifyOptions options);
 
-    /**
-     * Revokes all stages in the collection using default notification rules.
-     *
-     * @param stages stage identifiers to revoke
-     * @return true if at least one stage was removed
-     */
+    /// Calls [#removeAll(Collection,StageNotifyOptions)] with [StageNotifyOptions#DEFAULT].
+    ///
+    /// @param stages IDs to revoke
+    /// @return `true` if at least one stage was removed
     @Doc("Revokes all stages in the collection using default notification rules.")
     @Param(name = "stages", value = "stage identifiers to revoke")
     @Return("true if at least one stage was removed")
@@ -270,13 +255,11 @@ public interface StageHandle extends StageReadView {
         return removeAll(stages, StageNotifyOptions.DEFAULT);
     }
 
-    /**
-     * Revokes all stages in the collection with explicit notification options.
-     *
-     * @param stages  stage identifiers to revoke
-     * @param options notification overrides
-     * @return true if at least one stage was removed
-     */
+    /// Validates all names before revoking any stage.
+    ///
+    /// @param stages IDs to revoke
+    /// @param options notification overrides for this operation
+    /// @return `true` if at least one stage was removed
     @Doc("Revokes all stages in the collection with explicit notification options.")
     @Param(name = "stages", value = "stage identifiers to revoke")
     @Param(name = "options", value = "notification overrides")

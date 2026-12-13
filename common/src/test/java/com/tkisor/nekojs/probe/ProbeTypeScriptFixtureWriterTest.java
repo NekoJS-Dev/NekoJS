@@ -18,15 +18,10 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Generates managed API declarations from a fixed test fixture and asserts that
- * the output is byte-identical to the checked-in golden file
- * {@code common/src/test/probe-ts/generated/index.d.ts}.
- *
- * <p>The golden file is consumed by the TypeScript probe gate ({@code npm run test:probe-types}).
- * This test writes its actual output to {@code common/build/probe-ts-actual/index.d.ts}
- * for inspection but never mutates the source tree.
- */
+/// Compares managed API declarations with `common/src/test/probe-ts/generated/index.d.ts`
+/// after normalizing line endings and trailing whitespace. The actual output is always saved
+/// under `common/build/probe-ts-actual/`. Only explicit regeneration
+/// (`-Dnekojs.golden.regenerate=true`) updates the golden file and skips comparison.
 class ProbeTypeScriptFixtureWriterTest {
 
     private static final Path GOLDEN_PATH = Path.of(
@@ -96,27 +91,20 @@ class ProbeTypeScriptFixtureWriterTest {
         assertFalse(actual.contains("net.neoforged"), "Should not contain net.neoforged: " + actual);
         assertFalse(actual.contains("net.minecraftforge"), "Should not contain net.minecraftforge: " + actual);
 
-        // Write actual output for inspection
         Files.createDirectories(ACTUAL_PATH.getParent());
         Files.writeString(ACTUAL_PATH, actual, StandardCharsets.UTF_8);
 
-        // Regeneration mode (-Dnekojs.golden.regenerate=true, set by the gradle task regenerateGoldens):
-        // the actual output is written back over the golden file and the assertion is skipped. Review the
-        // diff by hand and commit it afterwards.
         if (ProbeGoldenSupport.regenerateEnabled()) {
             Files.createDirectories(GOLDEN_PATH.getParent());
             Files.writeString(GOLDEN_PATH, actual, StandardCharsets.UTF_8);
             Assumptions.assumeTrue(false, "goldens regenerated; review and commit");
         }
 
-        // Compare with golden
         assertTrue(Files.exists(GOLDEN_PATH),
                 "Golden file missing: " + GOLDEN_PATH.toAbsolutePath()
                         + "\nRun the test once, review the actual output at " + ACTUAL_PATH
                         + ", then copy it to " + GOLDEN_PATH);
 
-        // Normalizes line endings: the Windows runner checks out golden files with CRLF while the generated
-        // content uses LF. Same rule as TypeScriptNoopIrGoldenTest.normalize.
         String golden = normalize(Files.readString(GOLDEN_PATH, StandardCharsets.UTF_8));
         assertEquals(golden, normalize(actual),
                 "Generated declaration does not match golden. "

@@ -37,20 +37,12 @@ import com.tkisor.nekojs.core.pack.ScriptPackResourceState;
 import com.tkisor.nekojs.core.pack.ScriptPackScope;
 import sun.misc.Unsafe;
 
-/**
- * Mounts {@code data/} directories of enabled script packs as synthetic server data packs
- * (port of Katton's ScriptPackDataManager to NekoJS pack model).
- *
- * <p>For each enabled {@link ScriptPack} whose root contains a {@code data/} directory a
- * synthetic {@link Pack} is supplied through a {@link RepositorySource} reflectively
- * installed into the server's {@link PackRepository} {@code sources} set. Pack ids use the
- * {@code nekojs_pack_<scope>_<packId>} prefix, are forced to {@link Pack.Position#TOP} and
- * are scrubbed back out of {@code WorldDataConfiguration} after each reload so they never
- * persist into the save. The {@code data/} directories are content-hashed: an unchanged
- * signature skips the resource reload entirely.</p>
- *
- * <p>Client {@code assets/} mounting is intentionally out of scope here.</p>
- */
+/// Mounts enabled non-mod script packs' `data/` directories as top-priority
+/// server datapacks. A successful reload removes synthetic IDs from the world's
+/// saved pack lists. An unchanged, applied selection needs no reload unless the
+/// repository changes while packs are selected.
+///
+/// Adapted from Katton's `ScriptPackDataManager`.
 public final class ScriptPackDataManager {
 
     private ScriptPackDataManager() {}
@@ -221,7 +213,7 @@ public final class ScriptPackDataManager {
         }
     }
 
-    /** Removes the nekojs pack ids from worldData so they never persist into the save. */
+    /// Removes synthetic IDs from both enabled and disabled pack lists.
     private static void restoreWorldDataConfiguration(MinecraftServer server) {
         WorldDataConfiguration current = server.getWorldData().getDataConfiguration();
         DataPackConfig packs = current.dataPacks();
@@ -391,12 +383,6 @@ public final class ScriptPackDataManager {
         }
     }
 
-    // ------------------------------------------------------------------
-    // Cached reflective access to PackRepository#sources. Standard
-    // Field.get/set is always attempted first; sun.misc.Unsafe is loaded
-    // lazily only if standard reflection fails (e.g. on a final field).
-    // ------------------------------------------------------------------
-
     private static final class SourcesReflection {
         private static final Field FIELD = findSourcesField();
 
@@ -407,7 +393,7 @@ public final class ScriptPackDataManager {
                     try {
                         f.setAccessible(true);
                     } catch (Exception ignored) {
-                        // Fall back to Unsafe offset access only if standard reflection fails.
+                        // Keep the field for offset lookup if reading or writing it fails.
                     }
                     return f;
                 } catch (NoSuchFieldException ignored) {

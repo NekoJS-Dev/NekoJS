@@ -257,9 +257,7 @@ class Ticket41JsxHostAdapterTest {
         int guestClose = body.indexOf("root.invokeMember(\"forceClose\")");
         int beginClose = body.indexOf("lifecycle.beginClose()");
         assertTrue(guestClose > 0 && beginClose > 0, "teardown must notify the guest and enter CLOSING");
-        // The common root releases its retained nodes through the same host transaction channel
-        // as any other update, so notifyGuest must run while the lifecycle is still usable:
-        // closing first made every Screen close report NEKO-7001 and lose the release.
+        // Notify the guest before closing so its release transaction can still reach the host.
         assertTrue(guestClose < beginClose,
                 "the guest release must run before the lifecycle leaves CANDIDATE/ACTIVE");
     }
@@ -277,35 +275,30 @@ class Ticket41JsxHostAdapterTest {
         txn.commit(List.of(ok, off, named, field, plain));
 
         List<JsxHostTree.Node> roots = tree.roots();
-        // No focus yet: nothing is narrated.
+        // Label priority here: narration, text, input value, placeholder, primitive name.
         assertEquals("", JsxHostAdapter.narrationText(roots));
 
-        // text prop is used when no explicit narration is present.
         roots.get(0).focused = true;
         assertEquals("Confirm", JsxHostAdapter.narrationText(roots));
         roots.get(0).focused = false;
 
-        // disabled stays audible rather than silently skipped; the localized marker is
-        // composed by JsxScreen (nekojs.gui.narration.disabled), not by this Minecraft-free text.
+        // JsxScreen supplies the localized disabled marker separately from the label.
         roots.get(1).focused = true;
         assertEquals("Nope", JsxHostAdapter.narrationText(roots));
         assertTrue(JsxHostAdapter.narrationDisabled(roots));
         roots.get(1).focused = false;
         assertFalse(JsxHostAdapter.narrationDisabled(roots), "nothing focused means no disabled marker");
 
-        // explicit narration prop wins over text.
         roots.get(2).focused = true;
         assertEquals("Explicit label", JsxHostAdapter.narrationText(roots));
         roots.get(2).focused = false;
 
-        // empty input narrates its placeholder, then its typed value.
         roots.get(3).focused = true;
         assertEquals("Search", JsxHostAdapter.narrationText(roots));
         roots.get(3).inputValue = "abc";
         assertEquals("abc", JsxHostAdapter.narrationText(roots));
         roots.get(3).focused = false;
 
-        // last resort is the primitive name, never an empty announcement.
         roots.get(4).focused = true;
         assertEquals("button", JsxHostAdapter.narrationText(roots));
     }

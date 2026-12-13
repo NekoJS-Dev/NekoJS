@@ -1,8 +1,3 @@
-// Catalog platform provider for the Fabric node. It mirrors the shared NeoForgeCatalogPlatformProvider
-// (guarded neoforge for the whole file) with three differences: hostExtensions omits the ItemStack and
-// BlockState sources because both extension interfaces are still guarded whole-file on Fabric and the
-// classes do not exist; snippets, registryTypes and modIds are reused verbatim. Once ItemStackExtension
-// and BlockStateExtension are ported, this file merges back into the shared copy.
 package com.tkisor.nekojs.fabric;
 
 import com.tkisor.nekojs.api.ScriptType;
@@ -63,9 +58,6 @@ public class FabricCatalogPlatformProvider implements NekoCatalogPlatformProvide
 
     @Override
     public Collection<HostExtensionSource> hostExtensions() {
-        // Nine sources, same as the NeoForge version: the ItemStack and BlockState extensions join once the
-        // inject chain is active and MixinItemStack/MixinBlockState are listed in
-        // nekojs-fabric-shared.mixins.json
         return List.of(
                 HostExtensionSource.any(ItemStack.class, ItemStackExtension.class),
                 HostExtensionSource.any(Item.class, ItemExtension.class),

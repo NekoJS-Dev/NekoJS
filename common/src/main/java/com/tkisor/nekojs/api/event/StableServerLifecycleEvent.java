@@ -28,22 +28,14 @@ public final class StableServerLifecycleEvent {
         this.tick = tick;
     }
 
-    /**
-     * Returns the server lifecycle stage name.
-     *
-     * @return non-null lifecycle stage name
-     */
+    /// {@return the lifecycle stage name, or an empty string if none was supplied}
     @Doc("Returns the server lifecycle stage name.")
     @Return("non-null lifecycle stage name")
     public String getStage() {
         return stage;
     }
 
-    /**
-     * Returns the native server tick count at the lifecycle transition.
-     *
-     * @return server tick count
-     */
+    /// {@return the server tick count captured at the transition, not the current count}
     @Doc("Returns the native server tick count at the lifecycle transition.")
     @Return("server tick count")
     public int getTick() {

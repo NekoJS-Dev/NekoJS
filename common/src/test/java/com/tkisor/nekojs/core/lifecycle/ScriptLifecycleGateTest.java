@@ -10,12 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Unit checks for the owner-thread scheduling gate: entries run one at a time, reload is not
- * reentrant, LOAD nests inside RELOAD (STARTUP reset plus load), requests from inside a callback
- * are rejected, close wins over other operations and is rejected after shutdown, a same-thread
- * nested close is rejected, and the isolation-failure mark is only cleared by an explicit reset.
- */
+/// Checks lifecycle nesting, callback isolation and close priority.
+/// Closing blocks subsequent loads and reloads; repeated closes are idempotent.
 class ScriptLifecycleGateTest {
 
     @Test
@@ -174,7 +170,6 @@ class ScriptLifecycleGateTest {
                 gate.tryEnter(ScriptLifecycleGate.Operation.RELOAD));
         assertEquals(ScriptLifecycleGate.Decision.REJECTED_CLOSED,
                 gate.tryEnter(ScriptLifecycleGate.Operation.LOAD));
-        // A repeated close after shutdown still passes idempotently (there is nothing left to clean up).
         assertEquals(ScriptLifecycleGate.Decision.EXECUTED,
                 gate.tryEnter(ScriptLifecycleGate.Operation.CLOSE));
         gate.exit(ScriptLifecycleGate.Operation.CLOSE);

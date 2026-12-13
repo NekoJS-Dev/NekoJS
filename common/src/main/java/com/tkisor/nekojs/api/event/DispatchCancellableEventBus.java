@@ -5,40 +5,16 @@ import com.tkisor.nekojs.eventbus.dispatch.DispatchCancellableEventBusImpl;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
-/**
- * A dispatch (keyed) event bus that is also cancellable.
- *
- * <p>This interface intentionally combines the keyed {@code Consumer} overloads
- * inherited from {@link DispatchEventBus} with the keyed {@link Predicate}
- * overloads declared here:
- * <ul>
- * <li>{@code listen(K, Consumer<E>)} / {@code listen(K, byte, Consumer<E>)} —
- *     inherited: fire-and-forget keyed listeners that never cancel;</li>
- * <li>{@code listen(K, Predicate<E>)} / {@code listen(K, byte, Predicate<E>)} —
- *     declared here: cancellable keyed listeners whose boolean result decides
- *     cancellation.</li>
- * </ul>
- * The two shapes coexist so one keyed bus can carry both plain consumers and
- * cancelling predicates. Because {@code Consumer} and {@link Predicate} are
- * both single-argument functional interfaces, a bare lambda such as
- * {@code listen("key", event -> ...)} is ambiguous for Java plugin authors.
- *
- * <p>Recommended unambiguous call forms:
- * <ul>
- * <li>Consumer listener: {@code listen(key, (E event) -> { ... })} — a block
- *     body with no return value;</li>
- * <li>Predicate listener: {@code listen(key, (E event) -> true/false)} — a
- *     boolean expression body;</li>
- * <li>or explicit casts / typed lambda blocks, e.g.
- *     {@code listen(key, (Consumer<E>) event -> doSomething(event))} and
- *     {@code listen(key, (Predicate<E>) event -> shouldCancel(event))}.</li>
- * </ul>
- *
- * <p>These APIs are primarily invoked from JS via {@code EventBusJS}, where
- * Java lambda overload resolution does not apply.
- *
- * @author ZZZank
- */
+/// A [DispatchEventBus] whose keyed listeners can cancel an event. A [Predicate]
+/// cancels by returning `true`; a `Consumer` never cancels.
+///
+/// If Java cannot resolve the lambda overload, make the listener type explicit:
+/// - `listen(key, (Consumer<E>) event -> log(event))`
+/// - `listen(key, (Predicate<E>) event -> shouldCancel(event))`
+///
+/// JavaScript listeners do not need these Java casts.
+///
+/// @author ZZZank
 public interface DispatchCancellableEventBus<E, K> extends CancellableEventBus<E>, DispatchEventBus<E, K> {
 
     static <E, K> DispatchCancellableEventBus<E, K> create(
@@ -48,11 +24,9 @@ public interface DispatchCancellableEventBus<E, K> extends CancellableEventBus<E
         return new DispatchCancellableEventBusImpl<>(eventType, dispatchKey, new ConcurrentHashMap<>());
     }
 
-    // suppress overloads: intentional dual Consumer/Predicate overloads; see class javadoc
     @SuppressWarnings("overloads")
     EventListenerToken<E> listen(K key, byte priority, Predicate<E> listener);
 
-    // suppress overloads: intentional dual Consumer/Predicate overloads; see class javadoc
     @SuppressWarnings("overloads")
     EventListenerToken<E> listen(K key, Predicate<E> listener);
 

@@ -10,12 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Pure parsing logic for {@link KeyBindEvents}, with no EventGroup or bridge. It is a separate
- * class so plain JUnit can test it: the static initializer of KeyBindEvents registers the event
- * group and probes cancellability, which needs the FML runtime. This class only touches vanilla
- * constants that initialize in a bare environment ({@code KeyMapping.Category} and so on).
- */
+/// Parses key bindings and categories without initializing the event bridge.
 final class KeyBindIds {
 
     private KeyBindIds() {}
@@ -47,10 +42,7 @@ final class KeyBindIds {
             Map.entry("key.categories.ui", KeyMapping.Category.MISC),
             Map.entry("ui", KeyMapping.Category.MISC));
 
-    /**
-     * Parses a binding/category id: {@code 'namespace:path'} or a bare {@code 'path'} (default
-     * namespace {@code nekojs}), mirroring the {@code IdentifierAdapter} conventions.
-     */
+    /// Parses `namespace:path` or a bare path in the `nekojs` namespace.
     static Identifier parseIdentifier(String raw) {
         String trimmed = raw.trim();
         if (trimmed.contains(":")) {
@@ -64,8 +56,6 @@ final class KeyBindIds {
         try {
             return Identifier.fromNamespaceAndPath(NekoJS.MODID, trimmed);
         } catch (RuntimeException e) {
-            // For the bare-path branch, invalid characters (spaces, '!' and so on) make vanilla throw
-            // IdentifierException; turn that into an actionable error.
             throw new IllegalArgumentException(
                     "invalid id '" + trimmed + "': expected 'namespace:path' or 'path'", e);
         }

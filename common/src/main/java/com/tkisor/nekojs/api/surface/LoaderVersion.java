@@ -6,17 +6,12 @@ import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * A mod loader version such as {@code "4.0.0"}: up to four numeric segments plus an
- * optional alphabetic qualifier.
- *
- * <p>Implements {@link Comparable}: numeric segments compare one by one with missing
- * segments read as 0, then the qualifier compares, and a version without a qualifier
- * sorts above one with a qualifier. Immutable.
- *
- * @param segments  numeric segments (immutable list, may be empty)
- * @param qualifier qualifier such as {@code "beta"}, may be {@code null}
- */
+/// Parses up to four numeric segments and an optional qualifier, e.g. `4.0.0-beta1`.
+/// [Comparable] ordering treats missing segments as zero and compares qualifiers
+/// with [String#compareTo]. At equal numeric versions the unqualified release sorts last.
+///
+/// @param segments  numeric segments (immutable list, may be empty)
+/// @param qualifier qualifier such as `beta`, or `null` for a release
 public record LoaderVersion(List<Integer> segments, String qualifier) implements Comparable<LoaderVersion> {
 
     private static final Pattern LOADER_VER = Pattern.compile(
@@ -41,8 +36,6 @@ public record LoaderVersion(List<Integer> segments, String qualifier) implements
         return new LoaderVersion(segs, q);
     }
 
-    /** Compares numeric segments one by one with missing segments read as 0, then compares the
-     * qualifier; a version without a qualifier sorts above one with a qualifier. */
     @Override
     public int compareTo(LoaderVersion other) {
         int maxLen = Math.max(this.segments.size(), other.segments.size());
@@ -52,11 +45,9 @@ public record LoaderVersion(List<Integer> segments, String qualifier) implements
             int c = Integer.compare(a, b);
             if (c != 0) return c;
         }
-        // Same numeric segments: prerelease < release
         if (this.qualifier == null && other.qualifier == null) return 0;
-        if (this.qualifier == null) return 1;  // release > prerelease
-        if (other.qualifier == null) return -1; // prerelease < release
-        // Both have qualifier: compare by Unicode code-point
+        if (this.qualifier == null) return 1;
+        if (other.qualifier == null) return -1;
         return this.qualifier.compareTo(other.qualifier);
     }
 

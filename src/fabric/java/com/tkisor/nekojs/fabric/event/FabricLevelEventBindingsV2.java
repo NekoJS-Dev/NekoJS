@@ -11,30 +11,9 @@ import com.tkisor.nekojs.wrapper.event.level.LevelSavedEventJS;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Explosion;
 
-/**
- * Fabric bridge v2 for level event surface: saved / explosionStart / explosionDetonate
- * (+ {@code beforeExplosion} / {@code afterExplosion} historical aliases).
- *
- * <p>The bus is declared in <b>this class</b> and registered into the node-twin
- * {@link LevelEvents}' {@code GROUP} (same-name group, merged at load time)—it shares a
- * namespace with v1's loaded/unloaded/tickPre/tickPost; scripts see a single complete
- * {@code LevelEvents}. Names and aliases match the NeoForge LevelEvents implementation:
- * <ul>
- *   <li>{@code saved} — NeoForge {@code LevelEvent.Save} (uncancellable).</li>
- *   <li>{@code explosionStart} / {@code beforeExplosion} (Deprecated) —
- *       NeoForge {@code ExplosionEvent.Start} (cancellable).</li>
- *   <li>{@code explosionDetonate} / {@code afterExplosion} (Deprecated) —
- *       NeoForge {@code ExplosionEvent.Detonate} (informational).</li>
- * </ul>
- *
- * <p><b>Critical initialization discipline:</b> {@code EventGroup} freezes after plugin
- * bootstrapping (see {@code EventsPoint#freezeEventGroups})—{@code GROUP.add} for bus fields in
- * this class must occur before freezing. Sequencing: {@code NekoJSFabricMod.onInitialize} first
- * runs each {@code register()} (before plugin boot/freezing in {@code initializeScripts()}),
- * so calling {@link #bootstrap()} in {@code FabricLevelEventBindings.register()} is sufficient.
- * Do not delay until the first mixin post (by then, it is frozen and {@code GROUP.add} throws
- * an IllegalStateException).
- */
+/// Adds save and explosion events to [LevelEvents]. Only `explosionStart` and its
+/// deprecated alias `beforeExplosion` can cancel an explosion. `saved` and
+/// `explosionDetonate` (deprecated alias `afterExplosion`) are notifications.
 public final class FabricLevelEventBindingsV2 {
 
     private FabricLevelEventBindingsV2() {}
@@ -82,13 +61,8 @@ public final class FabricLevelEventBindingsV2 {
     public static final EventBusJS<LevelExplosionEventJS, Void> AFTER_EXPLOSION =
             LevelEvents.GROUP.server("afterExplosion", LevelExplosionEventJS.class, api -> api.versioned());
 
-    /**
-     * Triggers initialization of this class, registering the buses above into {@code LevelEvents.GROUP}.
-     * Must be called before the event group freezes (plugin bootstrap): the only safe timing is early
-     * in {@code NekoJSFabricMod.onInitialize} (add a line to {@code FabricLevelEventBindings.register()}).
-     */
+    /// Call before `LevelEvents.GROUP` freezes so class initialization can register these buses.
     public static void bootstrap() {
-        // Empty body: touching any bus constant is enough to finish the class initialisation
     }
 
     /**

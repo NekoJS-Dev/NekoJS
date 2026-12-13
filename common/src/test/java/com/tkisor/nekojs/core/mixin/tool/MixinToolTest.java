@@ -651,13 +651,13 @@ class MixinToolTest {
     }
 
     @Test void constructorRejectsModifyConstantCancellableAndInvokeOrFieldPoints() throws Exception {
-        // P0-2: MODIFY_CONSTANT on <init> is rejected
+        // Constructor hooks cannot modify constants.
         assertThrows(IllegalArgumentException.class, () -> new MixinPlan.Hook(
                 "demo:ctor-const", "demo.Target", "<init>", "()V",
                 "MODIFY_CONSTANT", "CONSTANT", "", "", "", -1, -1, "I", "1",
                 false, false, false, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY));
 
-        // P0-3: cancellable=true on <init> is rejected even for TAIL and RETURN
+        // Even at TAIL and RETURN, constructor hooks must not be cancellable.
         assertThrows(IllegalArgumentException.class, () -> new MixinPlan.Hook(
                 "demo:ctor-cancel-tail", "demo.Target", "<init>", "()V",
                 "INJECT", "TAIL", "", "", "", -1, -1, "", "",
@@ -667,7 +667,7 @@ class MixinToolTest {
                 "INJECT", "RETURN", "", "", "", -1, -1, "", "",
                 false, false, true, "SERVER", "SERVER_MAIN", 1, false, MixinPlan.DEFAULT_PRIORITY));
 
-        // P0-3: INVOKE and FIELD points on <init> are rejected (including MODIFY_ARG and REDIRECT)
+        // Constructors reject INVOKE and FIELD targets, including MODIFY_ARG and REDIRECT hooks.
         assertThrows(IllegalArgumentException.class, () -> new MixinPlan.Hook(
                 "demo:ctor-invoke", "demo.Target", "<init>", "()V",
                 "INJECT", "INVOKE", "Ldemo/Helper;step(I)I", "", "", -1, -1, "", "",

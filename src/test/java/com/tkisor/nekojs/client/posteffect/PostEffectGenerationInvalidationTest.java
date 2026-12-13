@@ -13,22 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Cache invalidation fixture for post-effect generation swaps (shared by all nine nodes). It drives
- * only the invalidation decision and the install surface of the adapter and loads no GPU resources, so
- * no registry is needed.
- *
- * <p><b>Regression</b>: the {@code PostChain} cache key is {@code (id, allowedTargets)} and does not
- * include the definition content. When the same id is redeclared in a new generation with a different
- * chain JSON, invalidating only the ids that were removed or no longer declared leaves the old chain
- * reachable by {@code getOrCreatePostChain} while the shader source already reflects the new
- * definition, the half-update the design forbids. This fixture pins that a redeclaration puts the id
- * into the invalidation set.
- *
- * <p>The id type is spelled {@code Identifier}: this file lives in the shared test tree, and for the
- * 1.21.1 node stonecutter's {@code !mc_ids} rule evaluates it to {@code Identifier}, matching the twin
- * implementation.
- */
+/// A post-chain cache key contains the ID and allowed targets, not the definition.
+/// Redeclaring an ID with new content must invalidate its cached chain.
 class PostEffectGenerationInvalidationTest {
 
     private static final String SHADER_A = "minecraft:post/invert";
@@ -88,15 +74,11 @@ class PostEffectGenerationInvalidationTest {
         first.put(id("nekojs:gray"), definition("nekojs:gray", chainJson(SHADER_A)));
         PostEffectManager.installGeneration(1L, first, Set.of());
 
-        // The same id is redeclared with a different chain, so the definition must really differ.
-        // Otherwise the cache problem cannot show up.
         Map<Identifier, PostEffectManager.Definition> second = new LinkedHashMap<>();
         second.put(id("nekojs:gray"), definition("nekojs:gray", chainJson(SHADER_B)));
         assertFalse(first.get(id("nekojs:gray")).equals(second.get(id("nekojs:gray"))),
                 "the fixture must redeclare the id with a genuinely different definition");
 
-        // The core assertion: before the fix this set is empty, so the old cache is still hit and the
-        // result is an old chain with the new shader source.
         assertEquals(Set.of("nekojs:gray"), strings(PostEffectManager.redefinedIds(first, second)),
                 "a same-id re-declaration with different content must invalidate its cached chain");
 
@@ -131,8 +113,6 @@ class PostEffectGenerationInvalidationTest {
                 set("nekojs:a", chainJson(SHADER_A), "nekojs:b", chainJson(SHADER_B));
         PostEffectManager.installGeneration(1L, first, Set.of());
 
-        // b is no longer declared and a is redeclared with new content: b lands in removed, a in
-        // redefined, and the two sets do not intersect.
         Map<Identifier, PostEffectManager.Definition> second = new LinkedHashMap<>();
         second.put(id("nekojs:a"), definition("nekojs:a", chainJson(SHADER_B)));
         Set<String> removed = strings(PostEffectManager.removedIds(first, second, Set.of()));

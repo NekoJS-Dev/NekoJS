@@ -30,20 +30,10 @@ import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Fabric bridge for entity events:
- * joinLevel (dispatched by entity type through {@code ServerLevelMixin}),
- * death (dispatched through {@code ServerLivingEntityEvents.ALLOW_DEATH}),
- * damagePre/damagePost (dispatched through {@code ALLOW_DAMAGE}/{@code AFTER_DAMAGE}),
- * plus stage gate enforcement on {@code AttackEntityCallback} and death-drop capture support for
- * {@code MixinLivingEntityDeathDrops}.
- *
- * <p>Bus names and dispatch behavior match the shared entity event group across loaders. The
- * payloads are neutral classes with members named after the vanilla event getters.
- */
+/// Bridges Fabric join, death and damage callbacks to the shared `EntityEvents` group.
+/// Stable join listeners may veto admission; versioned listeners are notified after the join.
 public final class FabricEntityEventBindings {
 
-    /** Shares the group name with bindings/event/EntityEvents (Fabric subset). */
     public static final EventGroup ENTITY_EVENTS = EventGroup.of("EntityEvents");
 
     public static final EventBusJS<EntityJoinLevelEventJS, EntityType<?>> JOIN_LEVEL =
@@ -129,7 +119,6 @@ public final class FabricEntityEventBindings {
             }
             return InteractionResult.PASS;
         });
-        // joinLevel is triggered by ServerLevelMixin through postJoinLevelPre / onEntityJoinedLevel.
         ServerLivingEntityEvents.ALLOW_DEATH.register((entity, source, damageAmount) ->
                 !DEATH.post(new LivingDeathEventJS(entity, source), entity.getType()));
     }
@@ -192,10 +181,8 @@ public final class FabricEntityEventBindings {
         return frame.drops();
     }
 
-    /**
-     * Pre-join hook entry for {@code ServerLevelMixin}: called at {@code ServerLevel#addEntity}
-     * HEAD. Returning {@code true} cancels the entity join.
-     */
+    /// Captures an item drop for the innermost matching owner and level.
+    /// A `true` result tells the caller to skip spawning the drop directly.
     public static boolean captureSpawnedDrop(Entity owner, Level level, Entity entity) {
         Deque<DeathDropCapture> stack = DEATH_DROP_CAPTURES.get();
         if (stack == null || !(entity instanceof ItemEntity drop)) return false;
@@ -225,10 +212,7 @@ public final class FabricEntityEventBindings {
         }
     }
 
-    /**
-     * Post-join hook entry for {@code ServerLevelMixin}: called at {@code ServerLevel#addEntity}
-     * TAIL when {@code addEntity} accepted the entity, applying script-registered AI goals.
-     */
+    /// Applies script-registered AI goals after the persistent entity manager accepts an entity.
     public static void onEntityJoinedLevel(Entity entity, ServerLevel level) {
         GoalRegistry.onEntityJoinLevel(entity, level);
     }

@@ -64,7 +64,7 @@ public record SandboxConfig(
                 packSyncAllowUnsigned, false);
     }
 
-    /// Short constructor for the eight independent script permission and authoring settings.
+    /// Disables pack sync and MixinJS by default.
     public SandboxConfig(
             boolean allowThreads, boolean allowReflection, boolean allowAsm, boolean allowFsWriteOutsideNekojs,
             boolean enableEsmAuthoring, boolean conciseScriptErrorLogs, boolean jsxAutomaticRuntime,

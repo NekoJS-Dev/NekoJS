@@ -1,8 +1,5 @@
 //~ mc_legacy_api
-// File-level mc_legacy_api absorbs 1.21.1 vs 26.x renames (.identifier() <-> .location(),
-// .listRegistryKeys() <-> .listRegistries(), and global Identifier <-> ResourceLocation).
-// Two remaining version guards handle shape/method renames (Registry get/getTag and
-// RegistryAccess lookup/registry).
+// Registry and tag lookups still need version-specific calls after the legacy API renames.
 package com.tkisor.nekojs.api.registry;
 
 import net.minecraft.core.Registry;

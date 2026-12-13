@@ -31,15 +31,8 @@ public interface EntityEvents {
     /** Event group published as {@code EntityEvents} in the versioned and stable event modules. */
     EventGroup GROUP = EventGroup.of("EntityEvents");
 
-    // damagePre: LivingDamageEvent.Pre does not implement ICancellableEvent (the same in 21.1.227,
-    // 26.1.2.71 and 26.2.0.57). The default predicate path would freeze the bus as
-    // non-cancellable, so a script returning true would silently do nothing. This bus is created
-    // cancellable explicitly, and FORGE_BRIDGE maps a cancellation to setNewDamage(0): damage drops
-    // to 0 while the native damage chain still runs, so damagePost still fires with 0 damage.
-    /**
-     * Fired before a living entity takes damage. Dispatched by entity type; cancelling sets
-     * the new damage to 0 while still allowing {@link #DAMAGE_POST} to fire.
-     */
+    /// Dispatched by entity type before damage. Cancellation sets the new damage to zero
+    /// without stopping the native damage chain, so [#DAMAGE_POST] can still fire.
     @Doc("Fired before a living entity takes damage (dispatched by entity type). Return true to negate damage (sets damage to 0).")
     EventBusJS<LivingDamageEvent.Pre, EntityType<?>> DAMAGE_PRE =
             GROUP.add("damagePre", ScriptType.SERVER, EventBusJS.of(
@@ -229,7 +222,6 @@ public interface EntityEvents {
 
     /** Native NeoForge event bus bridge for entity events. */
     EventBusForgeBridge FORGE_BRIDGE = EventBusForgeBridge.create(NeoForge.EVENT_BUS)
-            // Cancelling means setNewDamage(0): the native Pre event has no cancellation, so zeroing the damage is the cancel.
             .bindCancellable(DAMAGE_PRE, event -> event.setNewDamage(0))
             .bind(DAMAGE_POST, NeoForgeDamagePostRouting::capture)
             .bind(DEATH)

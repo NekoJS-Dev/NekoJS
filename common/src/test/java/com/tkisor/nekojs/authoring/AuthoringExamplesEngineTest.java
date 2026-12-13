@@ -31,7 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Executes bundled source unchanged through the real module pipeline, not a documentation-only parser. */
+/// Runs bundled examples through the real compiler and module pipeline with test hosts.
+/// Native rendering, clipboard access and device input are outside this suite.
 class AuthoringExamplesEngineTest {
     @TempDir
     Path gameDir;
@@ -168,7 +169,6 @@ class AuthoringExamplesEngineTest {
     @Test
     void bundledCounterUsesRealTsxAndSignalsWithOnlyTheClientHostReplaced() throws Exception {
         boot(ScriptType.CLIENT);
-        // This adapter proves common engine behavior, not NeoForge rendering, input routing or GPU resources.
         context.eval("js", CLIENT_UI_HOST);
         Path entry = copyExample("client/counter.tsx", paths.clientScripts().resolve("examples/counter.tsx"));
 
@@ -200,7 +200,6 @@ class AuthoringExamplesEngineTest {
     @Test
     void bundledControlsUseRealTsxControlledStateAndDisabledGuards() throws Exception {
         boot(ScriptType.CLIENT);
-        // The fake host proves compiler, module and control contracts, not native clipboard or rendering.
         context.eval("js", CLIENT_UI_HOST);
         Path entry = copyExample("client/controls.tsx", paths.clientScripts().resolve("examples/controls.tsx"));
         loader.loadEntry(entry.toString());
@@ -246,7 +245,6 @@ class AuthoringExamplesEngineTest {
     @Test
     void bundledFormsUseRealValidationTabsAndControlledModalDispatch() throws Exception {
         boot(ScriptType.CLIENT);
-        // Exercise the real compiler and runtime; this host does not prove native input or rendering.
         context.eval("js", CLIENT_UI_HOST);
         Path entry = copyExample("client/forms-and-dialogs.tsx",
                 paths.clientScripts().resolve("examples/forms-and-dialogs.tsx"));
@@ -313,7 +311,6 @@ class AuthoringExamplesEngineTest {
     @ValueSource(strings = {"taskbar", "floating", "custom"})
     void bundledWorkspaceRunsThroughTheRealLoaderWithScopedWindowEvents(String presentation) throws Exception {
         boot(ScriptType.CLIENT);
-        // This transactional host proves guest integration, not native rendering or physical input.
         context.eval("js", CLIENT_UI_HOST);
         Path entry = copyExample("client/workspace.tsx",
                 paths.clientScripts().resolve("examples/workspace.tsx"));

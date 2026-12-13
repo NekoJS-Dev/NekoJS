@@ -16,19 +16,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
-/// Coordinates Fabric client script reloads (F3+T) and client asset/language generation during
-/// `FabricDirectoryPackSource.openFull`, without introducing any extra Mixin.
-///
-/// Startup sequence on Fabric:
-/// 1. `MixinClientRegistration#nekojs$loadBeforeOptions` loads initial `CLIENT` scripts and calls
-///    [#markInitialScriptsLoaded()] before `PackRepository.openAllSelected()`.
-/// 2. The first `openFull` runs [#postClientGeneration()] directly (skipping a redundant
-///    `root.reload(CLIENT)`) so initial generated assets, default models, and lang files are ready
-///    before `MultiPackResourceManager` enumerates resources.
-/// 3. Subsequent `openFull` invocations (such as F3+T or resource-pack toggles) reload `CLIENT`
-///    scripts and regenerate assets, default models, and lang files, unless invoked inside
-///    [#runWithoutScriptReload(Runnable)] by a caller that already reloaded client scripts
-///    (world-pack activation or remote pack sync).
+/// After [#markInitialScriptsLoaded()], the first `openFull` calls [#postClientGeneration()]
+/// to prepare assets, models and language files without reloading client scripts. Later opens
+/// reload scripts first unless a caller that already did so uses [#runWithoutScriptReload(Runnable)].
 public final class FabricClientResourceReload {
     private final Supplier<Path> assetsRootSupplier;
     private final Runnable reloadScripts;

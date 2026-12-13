@@ -9,12 +9,8 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 
-/**
- * Fabric bridge for level events: loaded, unloaded, tickPre and tickPost. The payloads are
- * neutral and their member names match the getters of the NeoForge level event. The explosion
- * events (explosionStart/explosionDetonate) and saved need mixins on Level#explode and
- * ServerLevel#save and come in a later batch.
- */
+/// Registers Fabric level load, unload and tick callbacks.
+/// See [FabricLevelEventBindingsV2] for saves and explosions.
 public final class FabricLevelEventBindings {
 
     private FabricLevelEventBindings() {}

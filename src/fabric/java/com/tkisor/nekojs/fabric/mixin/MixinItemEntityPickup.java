@@ -14,16 +14,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Fabric hook for item-pickup stage gate enforcement and {@code ItemEvents.canPickUp},
- * {@code ItemEvents.pickedUpPre}, and {@code ItemEvents.pickedUp}:
- * {@code ItemEntity#playerTouch(Player)}.
- *
- * <p>Pre is injected at HEAD and is cancellable: stage gate denial or a listener returning true
- * calls {@code ci.cancel()}, skipping the pickup cleanly. Post is injected at TAIL and checks
- * both {@code isRemoved()} and whether the stack count decreased so partial pickups also fire
- * {@code postPickedUp}. Both filter client instances with {@code level().isClientSide()}.
- */
+/// Checks pickup eligibility before Fabric adds items to the inventory.
+/// The stable event reports the amount actually picked up, including partial pickups.
+/// The versioned post event fires after the item entity is removed.
 @Mixin(ItemEntity.class)
 public abstract class MixinItemEntityPickup {
 

@@ -91,15 +91,8 @@ class NekoJSPathsTest {
                 paths.verifyInsideGameDirForCreate(deep));
     }
 
-    /**
-     * Regression for the Windows 8.3 short name and case alias: the CI runner's
-     * {@code java.io.tmpdir} is the short form {@code C:\Users\RUNNER~1\...}, while
-     * {@code toRealPath()} resolves it to the long name. Mixing the two forms once made every
-     * existing file fail with "Symlink escape detected", and Windows players with non-ASCII user
-     * names hit the same problem. The test simulates that mismatch on the same filesystem with a
-     * case-flipped alias, and is skipped when the filesystem is case-sensitive (the alias does not
-     * exist).
-     */
+    /// On case-insensitive filesystems, a case change simulates two spellings of the
+    /// same root, like a Windows short name and its expanded path.
     @Test
     void verifyInsideGameDirToleratesRealFormAliasOfRoot() throws Exception {
         Path alias = aliasByCase(gameDir);
@@ -138,13 +131,7 @@ class NekoJSPathsTest {
         return constructor.newInstance(gameDir);
     }
 
-    /**
-     * An absolute path outside gameDir that works on every platform: it uses the filesystem root of
-     * gameDir. On Windows that is {@code C:\nekojs-test-outside\evil.js}, on Linux CI it is
-     * {@code /nekojs-test-outside/evil.js}; both are absolute and necessarily outside gameDir.
-     * A hardcoded {@code C:/...} is a relative path on Linux, so it would resolve inside gameDir and
-     * the assertion would no longer test anything.
-     */
+    /// Use the game directory's filesystem root so the outside path is absolute on every platform.
     private Path outsideRootAbsPath() {
         return gameDir.toAbsolutePath().getRoot().resolve("nekojs-test-outside/evil.js");
     }

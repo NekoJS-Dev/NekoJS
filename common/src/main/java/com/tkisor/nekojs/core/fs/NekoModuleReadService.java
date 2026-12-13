@@ -51,10 +51,7 @@ public final class NekoModuleReadService {
         return originalPath;
     }
 
-    /**
-     * Reads prepared bytes. The caller passes its runtime-owned cache instance; no static cache is
-     * hidden inside.
-     */
+    /// Reads virtual sources directly and prepares supported files with the caller's runtime cache.
     public static Optional<byte[]> readPreparedBytes(Path path, NekoModulePipelineCache preparationCache,
                                                      NekoVirtualModuleView virtualModules) throws IOException {
         String virtualSource = virtualModules.source(path);

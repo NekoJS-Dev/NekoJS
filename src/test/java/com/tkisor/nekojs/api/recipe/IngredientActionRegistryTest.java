@@ -23,22 +23,12 @@ import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Ingredient actions: the matching and transformation semantics of
- * {@link IngredientActionRegistry}.
- *
- * <p>Except for the water bucket remainder case, every test uses custom Item instances
- * ({@code new Item(new Item.Properties())} does not touch the registry), so they run under plain
- * JUnit. Tests that initialize vanilla registry classes are guarded by
- * {@code VanillaRegistryProbe} and skip in a JVM without the FML loader; they run for real once
- * ModDev unitTest is wired in. MixinTargetResolutionTest checks the mixin target at byte level.
- */
+/// Tests ingredient matching and transformations when vanilla registries are available.
 class IngredientActionRegistryTest {
 
     @BeforeAll
     static void requireVanillaRegistries() {
-        // In 26.x, Item construction and ItemStack components both reach
-        // DataComponents -> BuiltInRegistries; plain JUnit skips them, see VanillaRegistryProbe.
+        // Even custom items can initialize vanilla registries through stack components.
         Assumptions.assumeTrue(
                 VanillaRegistryProbe.available(),
                 "item stack components need vanilla registries (no FML loader in bare JUnit)");

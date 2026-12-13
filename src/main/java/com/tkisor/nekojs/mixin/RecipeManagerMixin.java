@@ -141,10 +141,8 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
     @Unique
     private final Map<Identifier, JsonElement> nekojs$rawJsons = new HashMap<>();
 
-    // Permanently caches the raw recipe JSON that prepare() read, so nekojs$applyScripts() can be called
-    // again and again by /nekojs reload server (hot reload). rawJsons is the working set of one
-    // applyScripts call: condition filtering mutates it and the end of the call clears it. baseJsons
-    // is only rebuilt as a whole during prepare.
+    /// Retain the unfiltered recipe map between data pack loads. Each script replay needs
+    /// a fresh working map because condition checks remove entries.
     @Unique
     private final Map<Identifier, JsonElement> nekojs$baseJsons = new HashMap<>();
     @Unique
@@ -212,13 +210,9 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
                 nekojs$rawJsons.put(id, JsonParser.parseReader(reader));
             } catch (Exception e) {
                 this.nekojs$sourceJsonsValid = false;
-                // Bad recipe JSON is not dropped silently: log a warning with the id so modpack authors can find
-                // the broken entry.
                 NekoJS.LOGGER.warn("Failed to parse recipe JSON '{}'; it will be skipped", id, e);
             }
         }
-        // Sync the permanent cache; on a hot reload nekojs$applyScripts() rebuilds its working set from
-        // baseJsons.
         nekojs$baseJsons.clear();
         nekojs$baseJsons.putAll(nekojs$rawJsons);
     }
@@ -280,27 +274,19 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
         boolean[] successful = {this.nekojs$sourceJsonsValid};
         boolean replaySucceeded = false;
         try {
-            // Rebuild the working set from the permanent cache so the method can run again on every
-            // /nekojs reload server. Condition filtering mutates rawJsons and the end of the call clears it,
-            // so the copy from baseJsons is remade on each entry.
             this.nekojs$rawJsons.clear();
             this.nekojs$rawJsons.putAll(this.nekojs$baseJsons);
             nekojs$filterRecipeConditions(this.nekojs$rawJsons);
 
             RecipeEventJS eventJS = new RecipeEventJS(this.nekojs$rawJsons, nekojs$registries(), RecipeTypeDefinitionStorage.nonScript());
             try {
-                // Ingredient actions (damage/keep/replaceIngredient) are pure script state: the whole table is
-                // cleared before the scripts rerun and rebuilt by the RecipeJsonBuilder calls made while the
-                // scripts run, so actions of deleted scripts disappear with them.
+                // Rebuild the action table so removed scripts leave no actions behind.
                 IngredientActionRegistry.clear();
                 NekoRuntimeAccess.get().beforeRecipeLoading(eventJS);
                 if (!ServerEvents.RECIPES.postChecked(eventJS)) successful[0] = false;
                 eventJS.prepareRecipesForDecode();
             } catch (PolyglotException e) {
                 successful[0] = false;
-                // Errors are reported through the ScriptErrorReporter facade, the static reporting face of the
-                // root-owned ErrorTracker that the shared assembly function installs; static mixin context cannot
-                // inject the root.
                 ScriptErrorReporter.recordEventError(ScriptType.SERVER, e);
             } catch (Exception e) {
                 successful[0] = false;
@@ -310,10 +296,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
             // Keep registry lookup reuse within this decode pass and after the modification hooks.
             RecipeMap newRecipes = nekojs$decodeRecipes(eventJS, draft, null, successful);
 
-            // After the whole batch has parsed, the RecipeMap is replaced in one go: a single reference commit,
-            // never a half update. afterRecipes (script event and plugin hooks) fires only after that commit,
-            // so consumers see the committed recipe table, and changes made during afterRecipes do not enter
-            // this commit.
+            // Run afterRecipes only after publication. Its edits are not part of this commit.
             if (!successful[0]) return false;
             nekojs$setRecipes(newRecipes);
             IngredientActionRegistry.publishDraft(actions);
@@ -407,8 +390,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
     private void nekojs$filterRecipeConditions(Map<Identifier, JsonElement> jsons) {
 //? if neoforge {
         int beforeCount = jsons.size();
-// Same as: ! ICondition.conditionsMatched(JsonOps.INSTANCE, entry.getValue())
-// Written this way only to avoid creating the ConditionalOps repeatedly.
+        // Reuse one conditional codec for the entire filtering pass.
         var conditionalCodec = ConditionalOps.createConditionalCodec(Unit.CODEC);
         jsons.entrySet().removeIf(entry -> ICondition.getWithConditionalCodec(conditionalCodec, JsonOps.INSTANCE, entry.getValue()).isEmpty());
 

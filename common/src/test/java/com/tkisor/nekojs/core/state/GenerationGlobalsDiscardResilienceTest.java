@@ -9,17 +9,10 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Discard resilience: when a candidate generation is discarded, every plan must be torn down
- * even if one plan's {@code discard()} throws. A misbehaving plan must not block the cleanup
- * of the others; that failure is logged as NEKO-1001 and skipped.
- */
+/// A failing candidate plan must not prevent the remaining plans from releasing their resources.
 class GenerationGlobalsDiscardResilienceTest {
 
-    /**
-     * In-memory plan recording release calls; honors the {@link CandidateStatePlan#discard()}
-     * idempotency contract (a second call is a no-op) and optionally throws on the FIRST call.
-     */
+    /// Records one release even if the first [CandidateStatePlan#discard()] call throws.
     private static final class RecordingPlan implements CandidateStatePlan {
         final String domain;
         final RuntimeException discardFailure;

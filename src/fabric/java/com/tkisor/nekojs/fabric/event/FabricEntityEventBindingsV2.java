@@ -28,21 +28,9 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.ArrayList;
 
-/**
- * Fabric bridge for the second group of entity events: drops, finalizeSpawn, tickPre, tickPost,
- * leaveLevel, and the stable item-use hooks (useItemStarted, useItemStopped, useItemFinished,
- * useItemTick). The buses live in the node twin {@link EntityEvents}, whose "EntityEvents"
- * group merges by name with joinLevel/death/damagePre/damagePost from v1; this class only
- * supplies the dispatch entry points.
- *
- * <p>drops, finalizeSpawn, tick, and item-use events come from {@code fabric/mixin/*}: fabric-api
- * 5.0.2 entity-events-v1 only converts Elytra/Sleep/Combat/Living damage and death and has no
- * drop, spawn, tick, or item-use callbacks (checked with javap). leaveLevel uses fabric-api
- * {@code ServerEntityEvents.ENTITY_UNLOAD}, whose FQN now lives in
- * {@code net.fabricmc.fabric.api.event.lifecycle.v1}. {@code NekoJSFabricMod} must not be
- * changed, so {@code MixinEntityTick} registers ENTITY_UNLOAD lazily on the first tick through
- * {@link #ensureRegistered()}, which is idempotent.
- */
+/// Routes Fabric entity callbacks to {@link EntityEvents}. Mixins supply drops, spawn,
+/// tick and item-use events. {@link #ensureRegistered()} connects `leaveLevel` to the
+/// server's entity unload callback.
 public final class FabricEntityEventBindingsV2 {
 
     private static final AtomicBoolean UNLOAD_REGISTERED = new AtomicBoolean(false);
@@ -50,12 +38,7 @@ public final class FabricEntityEventBindingsV2 {
 
     private FabricEntityEventBindingsV2() {}
 
-    /**
-     * Registers the fabric-api callback for leaveLevel lazily; calling it again has no effect.
-     * {@code MixinEntityTick} calls it on the first entity tick, which on the server always comes
-     * before any entity unloads or leaves a level. When this code is wired into
-     * {@code NekoJSFabricMod.onInitialize}, move this call there instead.
-     */
+    /// Registers the unload callback once during entity event setup. Repeated calls do nothing.
     public static void ensureRegistered() {
         if (!UNLOAD_REGISTERED.compareAndSet(false, true)) {
             return;
@@ -81,14 +64,9 @@ public final class FabricEntityEventBindingsV2 {
         }
     }
 
-    /**
-     * Death drops: called by {@code MixinLivingEntityDeathDrops} at the entry of
-     * {@code LivingEntity#dropAllDeathLoot(ServerLevel, DamageSource)}.
-     *
-     * @return {@code true} if a listener cancelled the vanilla drops (the mixin then calls
-     *         {@code ci.cancel()}; items that scripts pushed into {@code event.drops} are spawned
-     *         with {@code Entity#spawnAtLocation} at that point)
-     */
+    /// Offers captured death drops to script listeners before spawning them.
+    ///
+    /// @return the selected stacks, or `null` if a listener cancelled the drops
     public static List<ItemStack> collectDrops(LivingEntity entity, DamageSource source, List<ItemEntity> drops) {
         List<ItemStack> stacks = drops.stream().map(ItemEntity::getItem).toList();
         if (!EntityEvents.DROPS.hasListeners()) return new ArrayList<>(stacks);
@@ -122,7 +100,7 @@ public final class FabricEntityEventBindingsV2 {
         return ACTIVE_FINALIZE_SPAWN.get() != mob && postFinalizeSpawn(mob, level, difficulty, reason, data);
     }
 
-    /** Spawn setup finished: {@code MixinMobFinalizeSpawn} calls this at the TAIL of {@code Mob#finalizeSpawn}. */
+    /// Posts the spawn event before vanilla finalization so listeners can cancel it.
     private static boolean postFinalizeSpawn(Mob mob, ServerLevelAccessor level, DifficultyInstance difficulty,
                                             EntitySpawnReason spawnType, SpawnGroupData spawnData) {
         if (!EntityEvents.FINALIZE_SPAWN.hasListeners()) {
@@ -133,8 +111,7 @@ public final class FabricEntityEventBindingsV2 {
                 mob.getType());
     }
 
-    /** Before an entity ticks: {@code MixinEntityTick} calls this at the HEAD of {@code Entity#tick}
-     *  (client entities are already filtered out). */
+    /// Runs before a non-passenger entity ticks on the server.
     public static void postTickPre(Entity entity) {
         if (!EntityEvents.TICK_PRE.hasListeners()) {
             return;
@@ -142,8 +119,7 @@ public final class FabricEntityEventBindingsV2 {
         EntityEvents.TICK_PRE.post(new EntityTickEventJS(entity, entity.level()), entity.getType());
     }
 
-    /** After an entity ticks: {@code MixinEntityTick} calls this at the TAIL of {@code Entity#tick}
-     *  (client entities are already filtered out). */
+    /// Runs after a non-passenger entity ticks on the server.
     public static void postTickPost(Entity entity) {
         if (!EntityEvents.TICK_POST.hasListeners()) {
             return;
@@ -205,12 +181,9 @@ public final class FabricEntityEventBindingsV2 {
 
     private record PassengerTickDelivery(EntityTickEventJS event, boolean stable) {}
 
-    /**
-     * Item use started: {@code MixinLivingEntityUseItem} calls this at the HEAD of
-     * {@code LivingEntity#startUsingItem(InteractionHand)} on the server.
-     *
-     * @return {@code true} if a listener cancelled starting item use
-     */
+    /// Checks item use before the server writes the active stack.
+    ///
+    /// @return `true` if a listener cancelled starting item use
     public static boolean postUseItemStarted(LivingEntity entity, ItemStack stack, int duration) {
         if (!EntityEvents.USE_START.hasListeners() || stack.isEmpty()
                 || !ServerLevelEventThread.isCurrent(entity.level())) {
@@ -220,12 +193,9 @@ public final class FabricEntityEventBindingsV2 {
         return EntityEvents.USE_START.post(payload, stack.getItem());
     }
 
-    /**
-     * Item use stopped early: {@code MixinLivingEntityUseItem} calls this at the HEAD of
-     * {@code LivingEntity#releaseUsingItem()} on the server.
-     *
-     * @return {@code true} if a listener cancelled releasing the item
-     */
+    /// Checks early release before the server invokes the stack's release action.
+    ///
+    /// @return `true` if a listener cancelled releasing the item
     public static boolean postUseItemStopped(LivingEntity entity, ItemStack stack, int remainingTicks) {
         if (!EntityEvents.USE_STOP.hasListeners() || stack.isEmpty()
                 || !ServerLevelEventThread.isCurrent(entity.level())) {
@@ -235,10 +205,7 @@ public final class FabricEntityEventBindingsV2 {
         return EntityEvents.USE_STOP.post(payload, stack.getItem());
     }
 
-    /**
-     * Item use finished: {@code MixinLivingEntityUseItem} calls this at the HEAD of
-     * {@code LivingEntity#completeUsingItem()} on the server.
-     */
+    /// Reports completed server-side use with the stack and remaining ticks captured before completion.
     public static void postUseItemFinished(LivingEntity entity, ItemStack stack, int remainingTicks) {
         if (!EntityEvents.USE_FINISHED.hasListeners() || stack.isEmpty()
                 || !ServerLevelEventThread.isCurrent(entity.level())) {
@@ -248,12 +215,9 @@ public final class FabricEntityEventBindingsV2 {
         EntityEvents.USE_FINISHED.post(payload, stack.getItem());
     }
 
-    /**
-     * Item use tick: {@code MixinLivingEntityUseItem} calls this at the HEAD of
-     * {@code LivingEntity#updatingUsingItem()} on the server.
-     *
-     * @return {@code true} if a listener cancelled continuing item use
-     */
+    /// Checks whether item use should continue at the start of a server update.
+    ///
+    /// @return `true` if a listener cancelled continued use
     public static boolean postUseItemTick(LivingEntity entity, ItemStack stack, int remainingTicks) {
         if (!EntityEvents.USE_TICK.hasListeners() || stack.isEmpty()
                 || !ServerLevelEventThread.isCurrent(entity.level())) {

@@ -8,14 +8,8 @@ import com.tkisor.nekojs.api.data.ConversionPrecedence;
 import java.util.List;
 import java.util.Optional;
 
-/**
- * An adapter catalog entry: the target type of a {@link JSTypeAdapter}, its declared input shapes
- * and its precedence.
- *
- * <p>It stays in memory and is never serialized. {@code NekoScriptCatalog.adapters()} builds these
- * entries, {@code NekoScriptCatalogSnapshot} hands them to the probe, and
- * {@code AdapterAliasGenerator} consumes them.
- */
+/// In-memory catalog entry for a [JSTypeAdapter]: its target type, accepted input
+/// shapes, conversion precedence and optional syntax documentation.
 public record AdapterCatalogEntry(
         Class<?> targetType,
         List<AdapterInputShape> shapes,

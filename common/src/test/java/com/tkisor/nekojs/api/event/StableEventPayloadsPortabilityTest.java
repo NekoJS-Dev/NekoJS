@@ -19,9 +19,7 @@ import java.util.function.ToIntFunction;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Portability and read-only Bean projection tests for all 19 stable event payload classes.
- */
+/// Checks the portability and read-only JavaBean properties of stable event payloads.
 class StableEventPayloadsPortabilityTest {
 
     private static final List<Class<?>> ALL_STABLE_EVENT_TYPES = List.of(
@@ -162,36 +160,30 @@ class StableEventPayloadsPortabilityTest {
         try (var context = Context.newBuilder("js").allowAllAccess(true).build()) {
             context.enter();
             try {
-                // 0. StableServerTickEvent
                 bind(context, new StableServerTickEvent(42), StableServerTickEvent.class);
                 assertEquals(42, context.eval("js", "e.tick").asInt());
                 assertReadOnly(context, "tick", "99");
 
-                // 1. StableServerLifecycleEvent
                 bind(context, new StableServerLifecycleEvent("starting", 1), StableServerLifecycleEvent.class);
                 assertEquals("starting", context.eval("js", "e.stage").asString());
                 assertEquals(1, context.eval("js", "e.tick").asInt());
                 assertReadOnly(context, "stage", "'stopped'");
 
-                // 2. StableDatapackSyncEvent
                 bind(context, new StableDatapackSyncEvent("Alex", 4, true), StableDatapackSyncEvent.class);
                 assertEquals("Alex", context.eval("js", "e.playerName").asString());
                 assertEquals(4, context.eval("js", "e.playerCount").asInt());
                 assertTrue(context.eval("js", "e.reloadSync").asBoolean());
                 assertReadOnly(context, "reloadSync", "false");
 
-                // 3. StableTagsUpdatedEvent
                 bind(context, new StableTagsUpdatedEvent("server_data_load", false), StableTagsUpdatedEvent.class);
                 assertEquals("server_data_load", context.eval("js", "e.cause").asString());
                 assertFalse(context.eval("js", "e.clientPacket").asBoolean());
                 assertReadOnly(context, "cause", "'other'");
 
-                // 4. StableLootTableLoadEvent
                 bind(context, new StableLootTableLoadEvent("minecraft:chests/simple_dungeon"), StableLootTableLoadEvent.class);
                 assertEquals("minecraft:chests/simple_dungeon", context.eval("js", "e.tableId").asString());
                 assertReadOnly(context, "tableId", "'minecraft:empty'");
 
-                // 5. StableLevelEvent
                 bind(context, new StableLevelEvent("minecraft:overworld", false, 24000L, 6000L), StableLevelEvent.class);
                 assertEquals("minecraft:overworld", context.eval("js", "e.dimension").asString());
                 assertFalse(context.eval("js", "e.clientSide").asBoolean());
@@ -199,7 +191,6 @@ class StableEventPayloadsPortabilityTest {
                 assertEquals(6000L, context.eval("js", "e.dayTime").asLong());
                 assertReadOnly(context, "dimension", "'minecraft:the_nether'");
 
-                // 6. StableExplosionEvent
                 bind(context, new StableExplosionEvent("minecraft:the_nether", 10.5, 64.0, -20.25, 4.5f, 18, 3), StableExplosionEvent.class);
                 assertEquals("minecraft:the_nether", context.eval("js", "e.dimension").asString());
                 assertEquals(10.5, context.eval("js", "e.x").asDouble(), 0.0001);
@@ -210,7 +201,6 @@ class StableEventPayloadsPortabilityTest {
                 assertEquals(3, context.eval("js", "e.affectedEntityCount").asInt());
                 assertReadOnly(context, "affectedBlockCount", "0");
 
-                // 7. StablePlayerEvent
                 bind(context, new StablePlayerEvent("Steve", "00000000-0000-0000-0000-000000000001", "minecraft:overworld", 12.5, 72.0, -4.5), StablePlayerEvent.class);
                 assertEquals("Steve", context.eval("js", "e.playerName").asString());
                 assertEquals("00000000-0000-0000-0000-000000000001", context.eval("js", "e.playerUuid").asString());
@@ -220,14 +210,12 @@ class StableEventPayloadsPortabilityTest {
                 assertEquals(-4.5, context.eval("js", "e.z").asDouble(), 0.0001);
                 assertReadOnly(context, "playerName", "'Alex'");
 
-                // 8. StablePlayerChatEvent
                 bind(context, new StablePlayerChatEvent("Steve", "00000000-0000-0000-0000-000000000001", "hello world"), StablePlayerChatEvent.class);
                 assertEquals("Steve", context.eval("js", "e.playerName").asString());
                 assertEquals("00000000-0000-0000-0000-000000000001", context.eval("js", "e.playerUuid").asString());
                 assertEquals("hello world", context.eval("js", "e.message").asString());
                 assertReadOnly(context, "message", "'tampered'");
 
-                // 9. StablePlayerDimensionChangeEvent
                 bind(context, new StablePlayerDimensionChangeEvent("Steve", "00000000-0000-0000-0000-000000000001", "minecraft:overworld", "minecraft:the_end"), StablePlayerDimensionChangeEvent.class);
                 assertEquals("Steve", context.eval("js", "e.playerName").asString());
                 assertEquals("00000000-0000-0000-0000-000000000001", context.eval("js", "e.playerUuid").asString());
@@ -235,14 +223,12 @@ class StableEventPayloadsPortabilityTest {
                 assertEquals("minecraft:the_end", context.eval("js", "e.toDimension").asString());
                 assertReadOnly(context, "toDimension", "'minecraft:overworld'");
 
-                // 10. StablePlayerAdvancementEvent
                 bind(context, new StablePlayerAdvancementEvent("Steve", "00000000-0000-0000-0000-000000000001", "minecraft:story/mine_stone"), StablePlayerAdvancementEvent.class);
                 assertEquals("Steve", context.eval("js", "e.playerName").asString());
                 assertEquals("00000000-0000-0000-0000-000000000001", context.eval("js", "e.playerUuid").asString());
                 assertEquals("minecraft:story/mine_stone", context.eval("js", "e.advancementId").asString());
                 assertReadOnly(context, "advancementId", "'minecraft:story/root'");
 
-                // 11. StablePlayerItemEvent
                 bind(context, new StablePlayerItemEvent("Steve", "00000000-0000-0000-0000-000000000001", "minecraft:diamond", 5), StablePlayerItemEvent.class);
                 assertEquals("Steve", context.eval("js", "e.playerName").asString());
                 assertEquals("00000000-0000-0000-0000-000000000001", context.eval("js", "e.playerUuid").asString());
@@ -250,18 +236,15 @@ class StableEventPayloadsPortabilityTest {
                 assertEquals(5, context.eval("js", "e.count").asInt());
                 assertReadOnly(context, "itemId", "'minecraft:dirt'");
 
-                // 12. StableCommandRegistrationEvent
                 bind(context, new StableCommandRegistrationEvent("ALL"), StableCommandRegistrationEvent.class);
                 assertEquals("ALL", context.eval("js", "e.environment").asString());
                 assertReadOnly(context, "environment", "'DEDICATED'");
 
-                // 13. StableCommandExecuteEvent
                 bind(context, new StableCommandExecuteEvent("/say hi", "Server"), StableCommandExecuteEvent.class);
                 assertEquals("/say hi", context.eval("js", "e.input").asString());
                 assertEquals("Server", context.eval("js", "e.sourceName").asString());
                 assertReadOnly(context, "input", "'/stop'");
 
-                // 14. StableBlockEvent
                 bind(context, new StableBlockEvent("minecraft:overworld", 100, 65, -30, "minecraft:stone", "Steve"), StableBlockEvent.class);
                 assertEquals("minecraft:overworld", context.eval("js", "e.dimension").asString());
                 assertEquals(100, context.eval("js", "e.x").asInt());
@@ -271,7 +254,6 @@ class StableEventPayloadsPortabilityTest {
                 assertEquals("Steve", context.eval("js", "e.actorName").asString());
                 assertReadOnly(context, "blockId", "'minecraft:air'");
 
-                // 15. StableItemEvent
                 bind(context, new StableItemEvent("minecraft:apple", 3, "Steve", "minecraft:overworld"), StableItemEvent.class);
                 assertEquals("minecraft:apple", context.eval("js", "e.itemId").asString());
                 assertEquals(3, context.eval("js", "e.count").asInt());
@@ -279,7 +261,6 @@ class StableEventPayloadsPortabilityTest {
                 assertEquals("minecraft:overworld", context.eval("js", "e.dimension").asString());
                 assertReadOnly(context, "count", "64");
 
-                // 16. StableEntityEvent
                 bind(context, new StableEntityEvent("minecraft:zombie", "00000000-0000-0000-0000-000000000099", "minecraft:overworld", -8.0, 63.0, 14.25, 6.5f), StableEntityEvent.class);
                 assertEquals("minecraft:zombie", context.eval("js", "e.entityTypeId").asString());
                 assertEquals("00000000-0000-0000-0000-000000000099", context.eval("js", "e.entityUuid").asString());
@@ -290,12 +271,10 @@ class StableEventPayloadsPortabilityTest {
                 assertEquals(6.5, context.eval("js", "e.amount").asDouble(), 0.0001);
                 assertReadOnly(context, "entityTypeId", "'minecraft:skeleton'");
 
-                // 17. StableClientEvent
                 bind(context, new StableClientEvent("tick_pre"), StableClientEvent.class);
                 assertEquals("tick_pre", context.eval("js", "e.stage").asString());
                 assertReadOnly(context, "stage", "'tick_post'");
 
-                // 18. StableClientInputEvent
                 bind(context, new StableClientInputEvent(false, true, false, "MAIN_HAND"), StableClientInputEvent.class);
                 assertFalse(context.eval("js", "e.attack").asBoolean());
                 assertTrue(context.eval("js", "e.useItem").asBoolean());

@@ -40,10 +40,8 @@ public record BindingCatalogEntry(
         );
     }
 
-    /// Returns a copy that adds documentation source classes: the probe merges their public members
-    /// into the .d.ts of this binding. Used for [com.tkisor.nekojs.js.DelegatingBinding] proxies,
-    /// whose valueType is the helper while the proxy also delegates to the static members of
-    /// targetClass, so the probe must include those members in completions too.
+    /// Returns a copy whose documentation also includes public members of the supplied classes,
+    /// for example the target of a [com.tkisor.nekojs.js.DelegatingBinding].
     public BindingCatalogEntry withExtraDocTypes(List<Class<?>> extras) {
         return new BindingCatalogEntry(
                 name, scriptType, javaType, staticClass, hostClass, emit,

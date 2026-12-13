@@ -21,9 +21,7 @@ public final class RecipeTypeDefinitionRegistry {
     }
 
     public RecipeTypeDefinitionRegistry merge(RecipeTypeDefinitionRegistry other) {
-        // The inner maps are immutable (unmodifiableMap at construction): copy them before putAll,
-        // or merging into an existing namespace (for example a plugin overriding an auto-discovered
-        // namespace) throws UnsupportedOperationException.
+        // Copy each immutable namespace map before merging overrides into it.
         Map<String, Map<String, RecipeTypeDefinition>> merged = new LinkedHashMap<>();
         definitions.forEach((namespace, types) -> merged.put(namespace, new LinkedHashMap<>(types)));
         for (var entry : other.definitions.entrySet()) {

@@ -1,6 +1,3 @@
-// Fabric copy of PlayerEvents (the shared tree's copy is guarded by `//? if neoforge`).
-// Holds the mixin-backed player events on Fabric; loggedIn/loggedOut/chat/tickPre/tickPost/
-// cloned/respawned are supplied by FabricServerEventBindings and merged by EventGroupRegistry.
 package com.tkisor.nekojs.bindings.event;
 
 import com.tkisor.nekojs.api.ScriptType;
@@ -23,11 +20,7 @@ import com.tkisor.nekojs.fabric.event.FabricPlayerEventBindings;
 import com.tkisor.nekojs.wrapper.event.player.PlayerEntityInteractEventJS;
 import net.minecraft.world.item.Item;
 
-/**
- * Player event group for server scripts (Fabric mixin subset): container open/close,
- * crafting/smelting, item break, advancement, entity interaction, dimension change, and
- * inventory change.
- */
+/// Mixin-backed events join the other Fabric server bindings under the `PlayerEvents` group name.
 @Doc("Player event group for server scripts: containers, crafting, smelting, item break, advancements, entity interaction, dimension changes, and inventory updates.")
 public interface PlayerEvents {
     /** Event group published as {@code PlayerEvents}. */

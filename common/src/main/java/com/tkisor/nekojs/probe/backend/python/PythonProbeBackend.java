@@ -38,34 +38,8 @@ import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.probe.EventPayloadDeclarations;
 
-/**
- * Built-in Python probe backend: Renders the shared IR into PEP 484/561 compliant {@code .pyi} stub packages,
- * enabling autocompletion in pyright, pylance, and Jedi for NekoJS Python scripts.
- *
- * <p>Layout (output directory = {@code <baseDir>/python}):
- * <pre>
- * nekojs/
- *   __init__.pyi     # Global bindings (target for `from nekojs import *`), defined by __all__
- *   py.typed         # PEP 561 marker
- *   README.md        # Usage instructions
- *   _java/           # Java type stubs (organized by Java package)
- *     __init__.pyi
- *     net/minecraft/.../__init__.pyi
- *   _events/         # Event declarations (organized by script side)
- *     __init__.pyi
- *     server/__init__.pyi
- *   _modules/        # Scoped API module declarations (organized by script side and module path)
- *     __init__.pyi
- *     server/.../__init__.pyi
- * </pre>
- *
- * <p>Usage: Include {@code from nekojs import *} at the top of scripts; the transpiler strips this line
- * (no JS output, source map remains unchanged). The IDE resolves the stub package via pyright's
- * {@code extraPaths} (automatically written to {@code nekojs/pyrightconfig.json}).
- *
- * <p>{@link #requiresIr} is always true: Python has no legacy path and requires the shared IR
- * built by {@code ProbeCoordinator}.
- */
+/// Renders Python `.pyi` stubs from the shared Java type declarations, script catalog
+/// and configured globals. Rendering requires a nonempty shared IR.
 public final class PythonProbeBackend implements ProbeBackend {
     private final Set<String> renderWarnings = new LinkedHashSet<>();
 
@@ -106,9 +80,7 @@ public final class PythonProbeBackend implements ProbeBackend {
         PythonEditorConfig.reset(paths);
     }
 
-    /**
-     * Renders all Python artifacts to memory (relative path to output directory -> content). Disk writing and atomic commitment are handled by the {@code generate} interface; this method does not touch the disk.
-     */
+    /// Returns stub contents keyed by relative output path, without writing to disk.
     @Override
     public Map<String, String> render(ProbeContext ctx) {
         renderWarnings.clear();
@@ -131,27 +103,23 @@ public final class PythonProbeBackend implements ProbeBackend {
         return renderFiles(ir, ctx.snapshot(), ctx.overrides().globals(), ctx.sharedPool());
     }
 
-    // ============================== Generation Main Body ==============================
-
     private Map<String, String> renderFiles(List<TypeDecl> ir, NekoScriptCatalogSnapshot snapshot,
                                             List<GlobalDecl> globals, ExecutorService sharedPool) {
         Map<String, String> files = new LinkedHashMap<>();
 
-        // 1. Group by Java package + set of available FQNs
         Map<String, List<TypeDecl>> byPkg = new TreeMap<>();
         Set<String> availableFqns = new HashSet<>();
         for (TypeDecl d : ir) {
             String pkg = pkgOf(d.fqn);
-            if (pkg.isEmpty()) continue; // Skip default package (all collected classes are in named packages)
+            if (pkg.isEmpty()) continue;
             byPkg.computeIfAbsent(pkg, k -> new ArrayList<>()).add(d);
             availableFqns.add(d.fqn);
         }
-        // C5a: Exclude hidden classes from availableFqns (before constructing type renderers). When other modules reference them,
-        // import is avoided (preventing dangling imports), and the renderer treats them as uncollected SYMBOLs, downgrading to Any; their own module renders as an empty string.
+        // Exclude hidden classes before resolving imports so references fall back to Any.
         for (TypeDecl d : ir) {
             if (d.hidden) availableFqns.remove(d.fqn);
         }
-        // Ancestor packages (including self), ensuring every level in the import path has an __init__.pyi
+        // Every package in the import path needs an __init__.pyi, even without classes.
         Set<String> allPkgs = new TreeSet<>();
         for (String pkg : byPkg.keySet()) allPkgs.addAll(ancestorsOf(pkg));
 
@@ -164,8 +132,6 @@ public final class PythonProbeBackend implements ProbeBackend {
         ApiTypeRefPyRenderer typeR = new ApiTypeRefPyRenderer(availableFqns, exportedNames);
         PythonClassRenderer classR = new PythonClassRenderer(typeR, ir);
 
-        // 1.5 Adapter input aliases: Target FQN -> <Simple>_ = <Simple> | <input types>
-        // Registry literal lookup (typeName -> entries): RegistryValue shape -> Literal[...] (small registry) / str (large registry)
         Map<String, RegistryTypeCatalogEntry> registries = new LinkedHashMap<>();
         if (snapshot.registryTypes() != null) {
             for (RegistryTypeCatalogEntry r : snapshot.registryTypes()) {
@@ -176,10 +142,9 @@ public final class PythonProbeBackend implements ProbeBackend {
         Map<String, List<AdapterCatalogEntry>> adaptersByPkg = groupAdaptersByPackage(snapshot.adapters());
         Map<String, PyAdapterAlias> adapterAliases = buildAdapterAliases(snapshot.adapters(), availableFqns,
                 registries, namespaceInput, typeR);
-        // Enum literal aliases: Color_ = Color | Literal["RED", ...] (mirrors $Color_ input alias on TS side)
         Map<String, PyAdapterAlias> enumAliases = buildEnumAliases(ir, availableFqns);
         reserveInputAliasNames(byPkg, adapterAliases, enumAliases);
-        // Dispatch key widening view: Merge adapters + enum aliases (enum keys widened to Enum_ via PythonEventRenderer)
+        // Dispatch keys accept both adapter inputs and enum literals.
         Map<String, PyAdapterAlias> wideningAliases = new LinkedHashMap<>(adapterAliases);
         wideningAliases.putAll(enumAliases);
 
@@ -205,10 +170,9 @@ public final class PythonProbeBackend implements ProbeBackend {
             metaclassImportsByPkg.put(entry.getKey(), collectMetaclassImports(entry.getKey(), entry.getValue(), classR));
         }
 
-        // _java/__init__.pyi (namespace marker)
         files.put("nekojs/_java/__init__.pyi", "# Auto-generated namespace marker.\n");
 
-        // 2. Each package module (parallelized across packages after reservation completes; deterministic file order)
+        // Render in parallel but collect results in package order, not completion order.
         ExecutorService pool = sharedPool != null
                 ? sharedPool
                 : Executors.newFixedThreadPool(Math.min(Runtime.getRuntime().availableProcessors(), 8));
@@ -238,19 +202,14 @@ public final class PythonProbeBackend implements ProbeBackend {
             }
         }
 
-        // 3. Event declarations: nekojs/_events/<side>/__init__.pyi
         writeEventStubs(files, snapshot, typeR, availableFqns, wideningAliases);
 
-        // 3b. Typed Builder contract declarations: the same structured contract input as the TS backend
         writeRegistryBuilderStubs(files, snapshot);
 
-        // 3c. Scoped API module declarations: nekojs/_modules/<side>/.../__init__.pyi
         PythonApiModuleRenderer.writeModuleStubs(files, snapshot, typeR, availableFqns, wideningAliases);
 
-        // 4. nekojs/__init__.pyi (Global bindings + event group entry + probe.add_global global declarations)
         writeBindingsInit(files, snapshot, availableFqns, typeR, globals);
 
-        // 5. py.typed (PEP 561) + README
         files.put("nekojs/py.typed", "");
         files.put("nekojs/README.md", README_TEXT);
 
@@ -271,13 +230,7 @@ public final class PythonProbeBackend implements ProbeBackend {
         }
     }
 
-    /**
-     * Typed Builder contract declarations: {@code nekojs/_registry_builders/__init__.pyi}.
-     * Input is {@link com.tkisor.nekojs.api.catalog.RegistryBuilderSurfaceEntry}, the same entry list as the TS
-     * backend {@code @registry-builders/index.d.ts}: runtime members, TS and Python declarations derived from the
-     * same contract reflection input. Member names stay verbatim to the JS side
-     * ({@code maxStackSize}/{@code setMaxStackSize}).
-     */
+    /// Renders builder stubs from shared registry contracts, preserving script member names.
     private void writeRegistryBuilderStubs(Map<String, String> files, NekoScriptCatalogSnapshot snapshot) {
         var entries = snapshot.registryBuilderSurfaces();
         if (entries == null || entries.isEmpty()) {
@@ -289,7 +242,7 @@ public final class PythonProbeBackend implements ProbeBackend {
         }
     }
 
-    /** Renders the __init__.pyi for a single Java package: cross-package imports + all classes in this package + adapter/enum input aliases for this package. */
+    /// Renders one Java package with its imports, classes and input aliases.
     private String renderPackageModule(String javaPkg, List<TypeDecl> classes,
                                        PythonImports importByName, List<String> metaclassImports,
                                        PythonClassRenderer classR, ApiTypeRefPyRenderer baseTypeR,
@@ -327,11 +280,9 @@ public final class PythonProbeBackend implements ProbeBackend {
             if (alias == null) continue;
             String line = alias.aliasName() + " = " + effectivePyName(d)
                     + " | " + String.join(" | ", alias.inputTypes());
-            // RegistryValue shapes for large registries (>=512 entries) are abbreviated to str, with source registry annotated in trailing comments.
             if (alias.note() != null) line += "  # " + alias.note();
             aliasLines.add(line);
         }
-        // Enum literal aliases: Color_ = Color | Literal["RED", ...] (constant order matches PythonClassRenderer.renderEnum)
         for (TypeDecl d : classes) {
             PyAdapterAlias alias = enumAliases.get(d.fqn);
             if (alias == null) continue;
@@ -339,13 +290,9 @@ public final class PythonProbeBackend implements ProbeBackend {
                     + " | " + String.join(" | ", alias.inputTypes()));
         }
 
-        // Cross-package imports (only available, cross-package ones; de-duplicated by simple name)
-
         StringBuilder sb = new StringBuilder();
         sb.append("# Auto-generated by NekoJS probe — Python stubs for Java package ").append(javaPkg).append(".\n");
         sb.append("# Do not edit; regenerate with `/nekojs probe python`.\n\n");
-        // Literal imports only when alias uses literal unions in this module (enum aliases / small registry RegistryValue);
-        // overload imports only if defs with the same name (Java overloaded methods/constructors) exist.
         boolean usesLiteral = aliasLines.stream().anyMatch(l -> l.contains("Literal["));
         boolean usesOverload = classes.stream().anyMatch(classR::hasRenderedOverloads);
         boolean usesProtocol = classes.stream().anyMatch(classR::hasClassBindings)
@@ -635,21 +582,16 @@ public final class PythonProbeBackend implements ProbeBackend {
 
     // ============================== Adapter Input Aliases ==============================
 
-    /**
-     * Adapter input aliases (Python version): {@code <Simple>_ = <Simple> | <input types>}.
-     * When {@code note} is non-empty, appends {@code # note} comment to alias line (annotates registry name when large registries are abbreviated to str).
-     */
+    /// An input alias combines the host type with accepted alternatives. An optional note
+    /// names the registries represented by `str` instead of literal IDs.
     record PyAdapterAlias(String aliasName, List<String> inputTypes, Set<String> importFqns, String note) {}
 
     private record PrecomputedLiteral(String type, String largeRegistryName) {}
 
-    /**
-     * Builds input aliases (target FQN -> alias) from adapter directory. Only handles collected target classes (declared in IR),
-     * avoiding dangling aliases; shapes unmappable to Python (uncollected host/RawValue/missing registry in snapshot) are skipped and logged at debug level.
-     *
-     * @param registries     Registry literal lookup (typeName -> entries), for RegistryValue shape to render Literal unions
-     * @param namespaceInput Precomputed NamespaceValue literal union
-     */
+    /// Builds aliases for visible adapter targets, skipping input shapes that cannot be represented.
+    ///
+    /// @param registries registry entries by type name
+    /// @param namespaceInput precomputed namespace literals or `str`
     private Map<String, PyAdapterAlias> buildAdapterAliases(List<AdapterCatalogEntry> adapters,
                                                             Set<String> availableFqns,
                                                             Map<String, RegistryTypeCatalogEntry> registries,
@@ -678,17 +620,13 @@ public final class PythonProbeBackend implements ProbeBackend {
             String note = largeRegistries.isEmpty() ? null
                     : String.join(", ", largeRegistries) + " registry ids abbreviated as str ("
                       + REGISTRY_LITERAL_LIMIT + "+ entries)";
-            // TreeSet: Deterministic iteration (Set.copyOf iteration order has no specification guarantee, causes jitter in .pyi output across JVMs)
+            // Sort imports so stub output is stable across runs.
             out.put(fqn, new PyAdapterAlias(simple + "_", List.copyOf(inputs), new TreeSet<>(inputFqns), note));
         }
         return out;
     }
 
-    /**
-     * Enum literal input aliases: {@code Color_ = Color | Literal["RED", ...]}.
-     * Constant order = {@code decl.fields} order (TypeReflector already sorted stably by name, consistent with renderEnum emission order).
-     * Only handles collected and non-hidden enums; empty enums (no constants) are skipped.
-     */
+    /// Uses visible constants in IR field order for enum literal aliases. Skips empty enums.
     private Map<String, PyAdapterAlias> buildEnumAliases(List<TypeDecl> ir, Set<String> availableFqns) {
         Map<String, PyAdapterAlias> out = new LinkedHashMap<>();
         for (TypeDecl d : ir) {
@@ -705,21 +643,16 @@ public final class PythonProbeBackend implements ProbeBackend {
         return out;
     }
 
-    /** Enum render name: renameTo preferred, otherwise FQN's Python simple name (consistent with PythonClassRenderer.effectiveClassName). */
+    /// Uses the exported type name when available, otherwise the Python class name.
     private static String effectivePyName(TypeDecl d) {
         return d.effectiveTypeName() != null ? d.effectiveTypeName() : ApiTypeRefPyRenderer.simplePyName(d.fqn);
     }
 
-    /** Truncation threshold for Literal unions of RegistryValue shapes: Registries >= this count abbreviated to str (annotated in trailing comment). */
+    /// At this entry count and above, use `str` instead of listing individual literals.
     private static final int REGISTRY_LITERAL_LIMIT = 512;
 
-    /**
-     * RegistryValue shape -> Python type string: Reuses the same data source as TS {@code @special/types}
-     * (entry list from snapshot.registryTypes). Small registries (<512 entries) -> sorted
-     * {@code Literal["id", ...]} (escapes aligned with TS generateSpecialTypes: backslash then quote);
-     * Large registries -> {@code str} with registry name added to {@code largeRegistries} for trailing comments;
-     * Registries missing from snapshot -> null (skips this shape, consistent with previous behavior).
-     */
+    /// Returns sorted ID literals for a small registry, `str` for an empty or oversized registry,
+    /// or `null` to skip the input when the registry is absent from the snapshot.
     private String renderRegistryInput(String typeName, Map<String, RegistryTypeCatalogEntry> registries,
                                        List<String> largeRegistries) {
         RegistryTypeCatalogEntry entry = registries.get(typeName);
@@ -730,11 +663,7 @@ public final class PythonProbeBackend implements ProbeBackend {
         return renderLiteralUnion(typeName, entry.entries(), largeRegistries);
     }
 
-    /**
-     * RegistryTagValue shape -> Python type string: Same source and rules as {@link #renderRegistryInput},
-     * but uses {@code tagEntries}. If tags are not collected (e.g., 1.12.2 has no tag system), it falls back to {@code str}, consistent with TS
-     * {@code type XTag = string} fallback.
-     */
+    /// Applies [#renderRegistryInput] rules to tag IDs. A known registry without tags accepts `str`.
     private String renderRegistryTagInput(String typeName, Map<String, RegistryTypeCatalogEntry> registries,
                                           List<String> largeRegistries) {
         RegistryTypeCatalogEntry entry = registries.get(typeName);
@@ -745,11 +674,7 @@ public final class PythonProbeBackend implements ProbeBackend {
         return renderLiteralUnion(typeName + "Tag", entry.tagEntries(), largeRegistries);
     }
 
-    /**
-     * NamespaceValue shape -> Python type string: Same source and rules as TS {@code RegistryTypes.Namespace}
-     * - takes the union of loader mod list ({@code snapshot.modIds()}) and {@code ':'} prefixes of registry entry IDs.
-     * If both are empty (snapshot from platform-less unit test), falls back to {@code str}, consistent with TS.
-     */
+    /// Combines mod IDs and registry namespaces. Empty or oversized sets fall back to `str`.
     private PrecomputedLiteral precomputeNamespaceInput(List<String> modIds,
                                                           Map<String, RegistryTypeCatalogEntry> registries) {
         Set<String> namespaces = new TreeSet<>(modIds);
@@ -768,12 +693,12 @@ public final class PythonProbeBackend implements ProbeBackend {
 
     private String renderLiteralUnion(String typeName, List<String> rawEntries, List<String> largeRegistries) {
         List<String> entries = new ArrayList<>(rawEntries);
-        if (entries.isEmpty()) return "str"; // TS @special also falls back to string for empty registries
+        if (entries.isEmpty()) return "str";
         if (entries.size() >= REGISTRY_LITERAL_LIMIT) {
             largeRegistries.add(typeName);
             return "str";
         }
-        Collections.sort(entries); // Determinism: Does not rely on snapshot entry order
+        Collections.sort(entries); // Keep output independent of snapshot order.
         StringBuilder sb = new StringBuilder("Literal[");
         for (int i = 0; i < entries.size(); i++) {
             if (i > 0) sb.append(", ");

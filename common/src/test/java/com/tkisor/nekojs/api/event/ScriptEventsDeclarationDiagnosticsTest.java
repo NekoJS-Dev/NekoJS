@@ -40,28 +40,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Diagnosable failures of dynamic ScriptEvents declarations, plus declaration parity.
- *
- * <p>Failures that must be diagnosable:
- * <ul>
- *   <li>registration conflicts: the group name clashes with a built-in event group, with a
- *       built-in binding, or repeats the same key from another source. All throw
- *       {@link IllegalArgumentException} with a specific message;</li>
- *   <li>invalid identifiers: a group or name that is not a JS identifier is rejected outright;</li>
- *   <li>unknown group or member: script-side access to a built-in or a dynamic group reports
- *       "No such ... bus", and a side where the group does not apply reports
- *       "not available in SIDE";</li>
- *   <li>side filtering: a SERVER-target dynamic group is not bound in a CLIENT environment, so
- *       scripts there cannot see it.</li>
- * </ul>
- *
- * <p>Parity: dynamic events go through the <strong>same</strong> catalog derivation as built-in
- * events ({@link NekoScriptCatalog#events}) and produce an {@link EventCatalogEntry}. Those
- * entries then drive TS ({@link EventDeclarationGenerator}) and Python
- * ({@link PythonEventRenderer}) declaration generation, so both backends consume one entry list
- * and produce the same member shape: an any payload and a post that fires exactly once.
- */
+/// Checks diagnostics and side visibility for dynamic `ScriptEvents` declarations,
+/// plus agreement between the TypeScript and Python declarations.
 class ScriptEventsDeclarationDiagnosticsTest {
 
     private ScriptEventsJS scriptEvents;
@@ -139,10 +119,7 @@ class ScriptEventsDeclarationDiagnosticsTest {
     void reloadCleanupMakesReregistrationPossibleAfterDiagnosableConflict() {
         scriptEvents.register(ScriptType.SERVER, "MyEvents", "bossKilled", "scripts/a.js");
 
-        // The production sequence (ScriptManager.doLoadScripts): a STARTUP reload clears all
-        // definitions first, then replays ScriptEvents.post. A repeat registration that was not
-        // cleared, including one from the same source, is rejected at the registration entry with a
-        // diagnosable error; it never silently stacks a second definition.
+        // A STARTUP reload must clear existing definitions before replaying registrations.
         IllegalArgumentException conflict = assertThrows(IllegalArgumentException.class,
                 () -> scriptEvents.register(ScriptType.SERVER, "MyEvents", "bossKilled", "scripts/a.js"));
         assertTrue(conflict.getMessage().contains("MyEvents.bossKilled"),
@@ -155,7 +132,6 @@ class ScriptEventsDeclarationDiagnosticsTest {
                 .filter(e -> e.group().equals("MyEvents")).count(),
                 "full STARTUP sweep must remove the dynamic definitions");
 
-        // Re-registering the same key after the cleanup succeeds, and the catalog still holds exactly one entry
         scriptEvents.register(ScriptType.SERVER, "MyEvents", "bossKilled", "scripts/a.js");
         assertEquals(1, NekoScriptCatalog.events(runtime).stream()
                 .filter(e -> e.group().equals("MyEvents")).count(),
@@ -205,9 +181,6 @@ class ScriptEventsDeclarationDiagnosticsTest {
         bridge.bindEvents(serverBindings, ScriptType.SERVER);
         assertTrue(serverBindings.hasMember("MyEvents"),
                 "SERVER-target dynamic group is visible to server scripts");
-        // External behavior of listening and firing (ScriptEventBusJS: calling registers a listener,
-        // post fires it; the JS object passed to post becomes a PolyglotMap through as(Object.class)
-        // and is read back by property in JS)
         Value bus = serverBindings.getMember("MyEvents").getMember("bossKilled");
         bus.execute(context.eval("js",
                 "(payload) => recorder.ledger(payload ? payload.boss : null)"));
@@ -225,8 +198,6 @@ class ScriptEventsDeclarationDiagnosticsTest {
         }
     }
 
-    // ---- TS and Python declaration parity: one shared catalog derivation path ----
-
     @Test
     void runtimeMembersAndDeclarationsDeriveFromTheSameCatalogEntries() {
         scriptEvents.register(ScriptType.SERVER, "MyEvents", "bossKilled", "scripts/a.js");
@@ -235,22 +206,19 @@ class ScriptEventsDeclarationDiagnosticsTest {
                 .map(e -> e.group() + "." + e.name()).toList());
         assertTrue(entries.getFirst().scriptDefined());
 
-        // The same entry list drives the TS declarations
+        // Render the same catalog entries in both backends.
         TypeAliasRegistry aliases = new TypeAliasRegistry();
         String ts = new EventDeclarationGenerator(aliases, new AdapterAliasGenerator(aliases))
                 .generate(entries, ScriptType.SERVER);
-        // The same entry list drives the Python declarations
         String py = new PythonEventRenderer(new ApiTypeRefPyRenderer(Set.of()), Set.of())
                 .render(ScriptType.SERVER, entries, null);
 
-        // TS: an any payload, and post exactly once
         assertEquals(1, countOccurrences(ts, "function bossKilled(handler: ((payload: any) => void)): void;"),
                 "TS declares the script event listener exactly once");
         assertEquals(1, countOccurrences(ts, "function post(payload?: any): void;"),
                 "TS declares the script event post member exactly once");
         assertFalse(ts.contains("$Object"), "no java.lang.Object leak as payload");
 
-        // Python: an Any payload and post exactly once, derived from the same catalog entry as TS
         assertEquals(1, countOccurrences(py,
                 "def __call__(self, handler: Callable[[Any], None]) -> None: ..."),
                 "Python declares the script event listener exactly once");

@@ -18,18 +18,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Command tree shape: the trust address argument accepts host:port input, and the bare /nekojs
- * root runs a usage fallback instead of brigadier's "Unknown or incomplete command". The
- * {@code register()} call touches {@code Commands.LEVEL_GAMEMASTERS}, whose class init needs
- * bootstrapped vanilla registries, which a bare 26.x JVM cannot provide; runs that cannot
- * initialize {@code Commands} skip here. Parse behavior itself stays covered by
- * {@link AddressArgumentTest}, which needs no Minecraft classes. Passes a null root for the same
- * reason as {@link NekoJSCommandsEditorRemovalTest}.
- */
+/// Checks the `/nekojs` usage fallback and `host:port` trust argument. Command registration
+/// requires bootstrapped vanilla registries; {@link AddressArgumentTest} covers parsing without them.
+///
+/// @see NekoJSCommandsEditorRemovalTest
 class NekoJSCommandsTrustArgumentAndUsageTest {
 
-    /** Commands is the only registry-dependent class register() reaches during tree build. */
     private static boolean commandsClassInitializable() {
         try {
             Class.forName("net.minecraft.commands.Commands", true,
@@ -67,8 +61,7 @@ class NekoJSCommandsTrustArgumentAndUsageTest {
                         + address.getClass().getName());
         assertEquals("address", address.getName(), "getAddress(context, \"address\") must keep resolving");
 
-        // The usage fallback lists top-level children derived from the live tree, so the root
-        // must actually have the expected subtree names to list.
+        // Usage is derived from the root's registered children.
         assertNotNull(root.getChild("reload"));
         assertNotNull(root.getChild("error"));
         assertNotNull(root.getChild("probe"));

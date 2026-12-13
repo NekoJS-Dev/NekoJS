@@ -1,31 +1,11 @@
 //? if neoforge {
-// NeoForge-side facade: its signatures reference NeoForge-only types (PayloadRegistrar), so the
-// fabric node does not compile this file (fabric's network channel uses FabricPlayNetwork's own
-// implementation).
 package com.tkisor.nekojs.platform.compat;
 
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
-/**
- * Version facade for symbol differences shared by both sides (client and server). It covers three
- * kinds of differences:
- * <ul>
- *   <li>dist check: {@code FMLEnvironment.getDist()} in 26.x, the {@code FMLEnvironment.dist} field
- *       in 1.21.1;</li>
- *   <li>OP check: {@code Commands.LEVEL_GAMEMASTERS.check(permissions())} in 26.x,
- *       {@code Player#hasPermissions(2)} in 1.21.1;</li>
- *   <li>bidirectional registration of NekoScriptPayload: {@code playBidirectional} takes 4
- *       arguments in 26.x (one handler per direction) and only 3 in 1.21.1 (the handler tells the
- *       direction from the flow), so the whole registration moves down into the implementation.</li>
- * </ul>
- * The implementations live in the shared compat package ({@code Nf1211PlatformCompat} for 1.21.1
- * and {@code NeoForge26PlatformCompat} for 26.x) and are resolved by ServiceLoader through
- * {@code META-INF/services} on first use.
- *
- * <p>The signatures only reference types that exist on both sides and load on both sides;
- * client-only symbols go through {@link McClientCompat}.
- */
+/// NeoForge compatibility services shared by the client and dedicated server.
+/// Keep signatures loadable on both sides. Client-only symbols belong in [McClientCompat].
 public final class McPlatformCompat {
 
     private static final Impl IMPL = CompatServiceLoader.loadUnique(
@@ -40,22 +20,13 @@ public final class McPlatformCompat {
     }
 
     public interface Impl {
-        /**
-         * Whether the current process is on the client side (26.x: {@code FMLEnvironment.getDist()};
-         * 1.21.1: {@code FMLEnvironment.dist}).
-         */
+        /// Tests the physical distribution, not the current logical side.
         boolean isClientDist();
 
-        /**
-         * Whether the player is a game master (26.x: {@code Commands.LEVEL_GAMEMASTERS.check};
-         * 1.21.1: {@code hasPermissions(2)}).
-         */
+        /// Checks whether the player has game master permissions.
         boolean isGameMaster(Player player);
 
-        /**
-         * Bidirectional registration of NekoScriptPayload; the whole registration shape moves down into each
-         * version's implementation.
-         */
+        /// Registers `NekoScriptPayload` in both directions.
         void registerScriptPayload(PayloadRegistrar registrar);
     }
 }

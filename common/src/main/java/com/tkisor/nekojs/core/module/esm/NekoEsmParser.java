@@ -669,9 +669,7 @@ public final class NekoEsmParser {
                 continue;
             }
             if (c == '{') {
-                // Idempotent (DEFECT-D5): exported functions get markFunctionBodyStart called twice
-                // (parseExport + the main-loop replayScopeSyntax pass). If this body-start offset was
-                // already recorded, don't push a second orphan PendingFunctionParameters entry.
+                // Exported functions may be visited twice. Queue their parameters only once.
                 if (!functionBodyStarts.add(i)) {
                     return;
                 }
@@ -1327,9 +1325,6 @@ public final class NekoEsmParser {
     }
 
     private boolean newlineTerminatesModuleStatement(int start) {
-        // Full trimmed statement, not a 64-char prefix window (RISK-C8): the cap could cut off a
-        // long line mid-token and misclassify the statement boundary. startsWith is unaffected by
-        // the trailing length, so only the rest of the source up to end of statement is needed.
         String prefix = trimStatementFrom(start);
         return prefix.startsWith("import")
                 || prefix.startsWith("export {")
@@ -1357,17 +1352,10 @@ public final class NekoEsmParser {
                 && !prefix.startsWith("export default class");
     }
 
-    /** Returns the statement text starting at {@code start}, trimmed (RISK-C8: replaced the old
-     *  64-char prefix window with the full trimmed statement so long statements are not cut off
-     *  mid-token). All callers use startsWith, so only the leading tokens matter, but the full
-     *  text is returned to preserve newline-spanning signatures.
-     *  Cap at the next statement terminator (`;` or unmatched `}`) to bound the substring; if none
-     *  is found, fall back to a generous window. */
+    /// Returns trimmed text up to the first semicolon outside strings and templates, or end of input.
     private String trimStatementFrom(int start) {
         int begin = start;
         while (begin < length && Character.isWhitespace(code.charAt(begin))) begin++;
-        // Bound the scan: walk forward skipping balanced strings/templates/comments and find the
-        // first top-level `;`. If none within the remaining source, take to end.
         int end = begin;
         while (end < length) {
             char c = code.charAt(end);
@@ -1385,9 +1373,6 @@ public final class NekoEsmParser {
     }
 
     // ---- Scanner primitives: delegate to the shared NekoSourceLexerBase ----
-    // Previously these were hand-rolled copies that had to be kept in sync manually
-    // (the "Mirror exactly (BUG-B1)" comment below used to live here). Now they all
-    // delegate to the single source of truth in core.compiler.
 
     private int skipString(int start, char quote) {
         return NekoSourceLexerBase.skipString(code, length, start, quote);
@@ -1613,9 +1598,6 @@ public final class NekoEsmParser {
         }
     }
 
-    // Unified onto NekoSourceLexerBase (Unicode identifier rules + '$' + '_').
-    // The previous Letter+Digit rules rejected combining marks, ZWJ, and other
-    // Unicode identifier characters that the ES spec permits.
     private static boolean isIdentifierStart(char c) {
         return NekoSourceLexerBase.isIdentifierStart(c);
     }

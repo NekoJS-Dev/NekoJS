@@ -3,18 +3,13 @@ package com.tkisor.nekojs.api.surface;
 import java.util.Map;
 import java.util.Objects;
 
-/**
- * Thrown when API resolution fails. Carries an error code and details.
- *
- * <p>Extends {@link IllegalStateException} because the runtime state cannot satisfy the resolution.
- */
+/// Reports an API resolution failure with an error code and immutable details.
 public class ApiResolutionException extends IllegalStateException {
 
     private static final long serialVersionUID = 1L;
 
     private final String code;
-    // The diagnostic payload is read-only at runtime and the exception is never serialized across
-    // processes; the field stays non-transient so serialization cannot silently drop it
+    // These details are for in-process diagnostics.
     @SuppressWarnings("serial")
     private final Map<String, String> details;
 

@@ -6,18 +6,9 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.storage.loot.LootTable;
 
-/**
- * Loader-neutral event object for {@code ServerEvents.lootTableLoad}.
- *
- * <p>NeoForge passes its native {@code LootTableLoadEvent} directly (whole-table
- * {@code getTable}/{@code setTable} and cancellable) and does not use this class; on Fabric,
- * {@code FabricServerEventBindings} adapts {@code LootTableEvents.MODIFY} from Fabric Loot API v3.
- *
- * <p><b>Platform differences:</b> On Fabric, {@code table} is a {@link LootTable.Builder} modified
- * in place (for example {@code event.table.addPool(...)}) and the event cannot be cancelled; on
- * NeoForge, scripts replace the table via {@code event.getTable()}/{@code setTable()} and cancelling
- * yields an empty table.
- */
+/// Fabric payload for the versioned `ServerEvents.lootTableLoad` event. Scripts edit
+/// the [LootTable.Builder] in place and cannot cancel this versioned notification.
+/// NeoForge exposes a native event that allows table replacement and cancellation.
 @Doc("Fired when a loot table is loaded (ServerEvents.lootTableLoad).")
 @Doc("Modify via event.table (builder on fabric, full table on NeoForge).")
 @Getter

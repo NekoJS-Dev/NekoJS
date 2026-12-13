@@ -2,32 +2,12 @@ package com.tkisor.nekojs.core.bridge;
 
 import graal.graalvm.polyglot.Value;
 
-/**
- * Normalizes script numbers to narrow Java primitives where a script passes a value into a
- * Java parameter.
- *
- * <p>Script numbers are doubles. {@link Value#asFloat()} additionally refuses any
- * double that cannot round-trip through {@code float} exactly, and
- * {@link Value#asInt()}/{@link Value#asLong()} refuse fractional values, so
- * perfectly valid script values such as {@code 0.9} for a float-typed property
- * throw a raw engine {@code PolyglotException} ("Invalid or lossy primitive
- * coercion") at the parameter. During a reload collection point such an exception fails
- * the whole reload phase instead of just the offending call.
- *
- * <p>These methods read the number once as a double and narrow it with an explicit policy:
- *
- * <ul>
- *   <li>{@code toFloat}: any finite number narrows with Java casting semantics;
- *       magnitudes beyond the float range are rejected instead of silently
- *       collapsing to infinity;</li>
- *   <li>{@code toInt}/{@code toLong}: integral numbers within the target range
- *       narrow exactly; fractional or out-of-range numbers are rejected.</li>
- * </ul>
- *
- * <p>All rejections are English {@link IllegalArgumentException}s carrying the
- * caller-supplied member context, so a bad value fails the offending call with a
- * legible message instead of surfacing an engine coercion error.
- */
+/// Converts finite script numbers to Java primitives. Unlike [Value#asFloat()],
+/// `toFloat` permits rounding but rejects overflow to infinity. As with
+/// [Value#asInt()] and [Value#asLong()], integer conversions reject fractions
+/// and values outside the target range.
+///
+/// Validation failures raise [IllegalArgumentException] with the caller's member context.
 public final class ScriptNumberCoercion {
 
     private ScriptNumberCoercion() {}

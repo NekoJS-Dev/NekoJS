@@ -12,31 +12,13 @@ import java.util.Map;
 import java.util.function.Predicate;
 import java.util.PriorityQueue;
 
-/**
- * Works out the order scripts load in. The main order is a stable sort by
- * {@link ScriptProperty#PRIORITY} from high to low; within one priority, scripts that declare
- * {@link ScriptProperty#AFTER} dependencies are topologically sorted with Kahn's algorithm, keeping
- * ties stable.
- *
- * <p>Rules for resolving an {@code after:} reference (lenient):
- * <ul>
- * <li>{@code aaa/bbb.js} — relative to the script type root;</li>
- * <li>{@code ./ccc.js} — relative to the directory of the declaring script;</li>
- * <li>{@code aaa/*} — every file under the script type root {@code aaa/};</li>
- * <li>a {@code nekojs/}, {@code nekojs:<type>/} or {@code <type>/} prefix is allowed, and a
- * backslash counts as {@code /};</li>
- * <li>unknown references are ignored and recorded in the diagnostics; cyclic dependencies fall back
- * to the original stable order.</li>
- * </ul>
- *
- * <p>A dependency edge only applies between scripts in the same priority group that will both run
- * ({@code shouldRun}). A reference to another priority group or to a script that will not run is
- * allowed and silently ignored.
- *
- * <p>Determinism: scripts that {@code after} cannot order keep their original relative order after
- * the stable priority sort (the discovery order, which matches path lexicographic order), so the
- * result is reproducible from the input batch order.
- */
+/// Sorts by descending priority, then applies `after` dependencies between runnable
+/// scripts of equal priority. A cycle restores the original order for that whole
+/// priority group. Package prerequisites take precedence over the resulting file order.
+///
+/// Paths start at the script type root. Use `./` to resolve from the declaring script's directory.
+/// A trailing `/*` matches descendants. The resolver accepts backslashes and the
+/// prefixes `nekojs/`, `nekojs:` and `<type>/`. Unknown references are ignored.
 final class ScriptLoadOrderSorter {
 
     private ScriptLoadOrderSorter() {
@@ -90,34 +72,26 @@ final class ScriptLoadOrderSorter {
         }
     }
 
-    /**
-     * Reorders the script list in place: first a stable sort by priority from high to low, then a stable
-     * topological sort of the {@code after:} dependencies within each group of equal priority.
-     *
-     * @param scripts   the script batch to sort (the same list passed to {@code loadScriptsInto}); it is
-     *                  reordered in place
-     * @param shouldRun decides whether a script will really run ({@link ScriptContainer#shouldRun()});
-     *                  a dependency edge only applies when both sides run
-     * @return the diagnostics; when there are no problems, {@link Result#hasProblems()} is {@code false}
-     */
+    /// Reorders a batch in place.
+    ///
+    /// @param scripts mutable list in discovery order
+    /// @param shouldRun determines which scripts participate in dependency ordering
+    /// @return diagnostics for unresolved references, cycles and package ordering failures
     static Result applyAfterOrder(List<ScriptContainer> scripts, Predicate<ScriptContainer> shouldRun) {
         List<String> problems = new ArrayList<>();
 
-        // 1. Stable sort by priority from high to low; this sets the main order.
         scripts.sort((s1, s2) -> {
             int p1 = s1.properties.getOrDefault(ScriptProperty.PRIORITY);
             int p2 = s2.properties.getOrDefault(ScriptProperty.PRIORITY);
             return Integer.compare(p2, p1);
         });
 
-        // 2. Known keys of the whole batch: tells an unknown reference (warned) apart from a known one in
-        // another priority group or in a script that does not run (silent).
+        // Distinguish unknown paths from known targets outside the runnable group.
         Map<String, Boolean> knownKeys = new HashMap<>();
         for (ScriptContainer script : scripts) {
             knownKeys.putIfAbsent(keyOf(script), shouldRun.test(script));
         }
 
-        // 3. Stable topological sort of each priority group.
         int i = 0;
         while (i < scripts.size()) {
             int priority = scripts.get(i).properties.getOrDefault(ScriptProperty.PRIORITY);
@@ -236,12 +210,9 @@ final class ScriptLoadOrderSorter {
             problems.add(formatProblems(unresolved.size() + " 个 after 引用无法解析，已忽略", unresolved));
         }
 
-        // Snapshot of the original stable order, used to fall back for the whole group on a cycle
-        // (see the sorted.size() < n branch below).
         List<ScriptContainer> originalOrder = new ArrayList<>(scripts.subList(from, to));
 
-        // Kahn: fill the initial ready queue in the group's original order, which keeps the result
-        // stable and deterministic.
+        // Seed the queue in discovery order.
         ArrayDeque<Integer> ready = new ArrayDeque<>();
         for (int k = 0; k < n; k++) {
             if (inDegree[k] == 0) {
@@ -261,10 +232,6 @@ final class ScriptLoadOrderSorter {
         }
 
         if (sorted.size() < n) {
-            // Cyclic dependency: the whole group falls back to the original stable order, as the class
-            // documentation promises, instead of appending the cycle members after the already sorted
-            // ones. Appending would move unrelated scripts (it pushes independent scripts to the
-            // front) and break the after semantics.
             List<String> cycled = new ArrayList<>();
             for (int k = 0; k < n; k++) {
                 if (inDegree[k] > 0) {
@@ -336,18 +303,7 @@ final class ScriptLoadOrderSorter {
         return new Ref(key, glob);
     }
 
-    /**
-     * The script's relative key inside its type scope, with forward slashes, spelled the same way as
-     * {@link com.tkisor.nekojs.api.ScriptType#makeId} and {@link ScriptPack#idPathPrefix()}. It takes
-     * the {@link ScriptId} computed during discovery as the single source and strips the leading type
-     * segment: a flat script becomes {@code foo/bar.js}, a pack script becomes
-     * {@code packs/<id>/foo/bar.js}.
-     *
-     * <p>A pack script does not live under the type root, so relativizing against the type root would
-     * produce {@code ../packs/...} keys, which the {@code ..} escape check in {@link #resolve} rejects.
-     * That silently drops both {@code after:} references into a pack and the {@code ./sibling.js}
-     * references inside a pack.
-     */
+    /// Derive keys from the discovered script ID so packs outside the type root remain addressable.
     private static String keyOf(ScriptContainer script) {
         String path = script.id.path();
         String prefix = script.type.name + "/";

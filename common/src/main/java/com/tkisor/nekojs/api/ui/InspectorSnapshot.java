@@ -2,20 +2,15 @@ package com.tkisor.nekojs.api.ui;
 
 import java.util.List;
 
-/**
- * Frozen one-frame measurement of one JSX UI root. A snapshot never holds runtime state:
- * every field is copied data, so a script or test can keep it while the UI keeps
- * changing. Fields come from the public host API only: no Java object identity, native
- * widget, {@code GuiGraphics}, or reconciler internals are exposed.
- *
- * @param rootId      id of the measured UI root
- * @param source      which environment collected the frame, e.g. {@code fake-host}
- * @param viewport    logical viewport and safe-area facts for this frame
- * @param nodes       measured node tree, roots first
- * @param diagnostics layout diagnostics of the frame, in produced order
- * @param errors      retained phase-tagged runtime failures, oldest first
- * @param screenshot  auxiliary capture metadata, null when no frame was captured
- */
+/// One frame of a JSX UI root, safe to retain as the live UI changes.
+///
+/// @param rootId      id of the measured UI root
+/// @param source      which environment collected the frame, e.g. `fake-host`
+/// @param viewport    logical viewport and safe-area facts for this frame
+/// @param nodes       measured node tree, roots first
+/// @param diagnostics layout diagnostics of the frame, in produced order
+/// @param errors      retained phase-tagged runtime failures, oldest first
+/// @param screenshot  auxiliary capture metadata, null when no frame was captured
 public record InspectorSnapshot(
         String rootId,
         String source,

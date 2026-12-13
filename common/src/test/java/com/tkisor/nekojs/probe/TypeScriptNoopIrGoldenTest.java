@@ -33,23 +33,8 @@ import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Three guarantees of the IR render path:
- * <ol>
- *   <li>(C1) An <b>unedited</b> IR produces the same output as the old ClassDeclGenerator path: the
- *       same collection result is generated once with {@code ir=null} and once with a non-null
- *       unedited IR list; both output trees must have the same file set and the same content.
- *   </li>
- *   <li>(A1) The getter override (RecipeEventJS.recipes -> DocumentedRecipes) also applies on the IR
- *       re-render path: at renderer level (render the mutated TypeDecl directly) and at backend level
- *       (run the full generate with the mutated IR). A third mechanism-level test does not depend on
- *       RecipeEventJS and uses a fixture class that is always present on the test classpath: the
- *       override key is the class name plus the getter property name, independent of the class, so
- *       any class can register an override.
- *   </li>
- *   <li>The docs list of a TypeDecl renders as a JSDoc block.</li>
- * </ol>
- */
+/// Checks that unedited IR leaves the declaration tree unchanged, getter
+/// overrides survive edits, and declaration docs render as JSDoc.
 class TypeScriptNoopIrGoldenTest {
 
     private static final String RECIPE_EVENT_JS_FQN = "com.tkisor.nekojs.wrapper.event.server.RecipeEventJS";
@@ -62,19 +47,12 @@ class TypeScriptNoopIrGoldenTest {
     @TempDir
     Path tempDir;
 
-    /**
-     * Builds the same ProbeConfig as {@link ProbeOutputCompatibilityTest#generateAt}: the explicit
-     * five-prefix whitelist, maxDepth 5 and SMART mode.
-     */
+    /// Matches the scan settings in [ProbeOutputCompatibilityTest#generateAt].
     private static ProbeConfig goldenConfig() {
         return new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("java", "net.minecraft", "net.minecraftforge", "net.neoforged", "com.tkisor.nekojs"),
                 List.of(), List.of(), List.of("minecraft"), 5, "SMART"));
     }
-
-    // ------------------------------------------------------------------
-    //  C1: an unedited IR produces the same tree as the old path
-    // ------------------------------------------------------------------
 
     @Test
     void uneditedIrTreeMatchesLegacyTreeExactly() throws Exception {
@@ -83,16 +61,13 @@ class TypeScriptNoopIrGoldenTest {
         List<Class<?>> collected = new ArrayList<>(ProbeCoordinator.collectClasses(snapshot, cfg));
         assertFalse(collected.isEmpty(), "shared collection must not be empty");
 
-        // Unedited IR: every collected class is reflected into a TypeDecl. A class that fails reflection is
-        // skipped, and the two trees should still match, because an IR that is not touched has no effect
-        // on the TS output.
         TypeReflector reflector = new TypeReflector();
         List<TypeDecl> ir = new ArrayList<>();
         for (Class<?> cls : collected) {
             try {
                 ir.add(reflector.reflect(cls));
             } catch (Throwable ignored) {
-                // Reflection failures are skipped: the old path, pregenerateDeclarations, also tolerates them per class.
+                // Match the baseline path, which skips individual reflection failures.
             }
         }
         assertFalse(ir.isEmpty(), "at least one class must be reflectable");
@@ -100,7 +75,6 @@ class TypeScriptNoopIrGoldenTest {
         Path outA = tempDir.resolve("legacy").resolve("probe-types");
         Path outB = tempDir.resolve("ir").resolve("probe-types");
 
-        // Each generate call uses its own backend instance, so cache entries or state cannot leak between them.
         ProbeContext ctxA = ctx(snapshot, collected, cfg, outA, null);
         ProbeContext ctxB = ctx(snapshot, collected, cfg, outB, ir);
 
@@ -121,14 +95,6 @@ class TypeScriptNoopIrGoldenTest {
         }
     }
 
-    // ------------------------------------------------------------------
-    //  A1: the getter override applies on the IR re-render path
-    // ------------------------------------------------------------------
-
-    /**
-     * Renderer level: a mutated TypeDecl is rendered by a renderer with the override registered, so the
-     * recipes getter returns {@code DocumentedRecipes}.
-     */
     @Test
     void getterOverrideSurvivesIrRerender() throws Exception {
         Class<?> recipeEventClass = recipeEventClassOrSkip();
@@ -142,8 +108,6 @@ class TypeScriptNoopIrGoldenTest {
             return;
         }
 
-        // Finds the getter whose property is "recipes" and touches an unrelated method to simulate a
-        // modify_type edit.
         MethodDecl recipes = null;
         MethodDecl other = null;
         for (MethodDecl m : decl.methods) {
@@ -161,15 +125,9 @@ class TypeScriptNoopIrGoldenTest {
         String out = renderer.render(decl);
         assertTrue(out.contains("get recipes(): DocumentedRecipes;"),
                 "override must survive IR re-render:\n" + out);
-        // Mirrors ClassDeclGenerator: when an override matches, only the get line is emitted; the original
-        // method name is not emitted as well.
         assertFalse(out.contains("getRecipes():"), out);
     }
 
-    /**
-     * Backend level: an IR with a mutated RecipeEventJS goes through the full {@code generate()}, and the
-     * output carries the overridden getter type and its import.
-     */
     @Test
     void getterOverrideSurvivesFullGenerateWithMutatedIr() throws Exception {
         Class<?> recipeEventClass = recipeEventClassOrSkip();
@@ -181,7 +139,7 @@ class TypeScriptNoopIrGoldenTest {
             Assumptions.assumeTrue(false, "RecipeEventJS reflection failed: " + t);
             return;
         }
-        decl.mutated = true; // The mutated IR goes through applyMutatedOverrides, which re-renders with the renderer.
+        decl.mutated = true;
 
         Path out = tempDir.resolve("probe-types");
         ProbeContext ctx = ctx(emptySnapshot(), List.of(recipeEventClass), goldenConfig(),
@@ -190,7 +148,6 @@ class TypeScriptNoopIrGoldenTest {
         ProbeBackend.GenerateResult result = new TypeScriptProbeBackend().generate(ctx);
         assertTrue(result.success(), result.message());
 
-        // The package path is the FQN's package; a nested class (with $) is written into that same package.
         Path declFile = out.resolve("@package/com/tkisor/nekojs/wrapper/event/server/index.d.ts");
         assertTrue(Files.exists(declFile), "declaration file missing: " + declFile);
         String content = Files.readString(declFile, StandardCharsets.UTF_8);
@@ -200,22 +157,13 @@ class TypeScriptNoopIrGoldenTest {
                 "extra import must be merged by IndexFileGenerator:\n" + content);
     }
 
-    /**
-     * Mechanism level, without RecipeEventJS so an assumption cannot skip the test: the override key is
-     * the class name plus the getter property name and is independent of the overridden class. A fixture
-     * class that is always on the test classpath proves it: after a ClassEditor touches an unrelated
-     * member and marks the TypeDecl as mutated, the override registered on the renderer
-     * (label -> MyCustomType) replaces the getter return type on re-render, and getLabel() is not
-     * emitted as well.
-     */
+    /// Uses a local fixture so the override test also runs without `RecipeEventJS` on the classpath.
     @Test
     void getterOverrideAppliesToArbitraryClassOnTestClasspath() {
         TypeAliasRegistry aliases = new TypeAliasRegistry();
 
         TypeDecl decl = new TypeReflector().reflect(OverrideMechanismFixture.class);
 
-        // Hides an unrelated member through the public ClassEditor entry point
-        // (ProbeModifyTypeEventJS.forClass) to simulate a probe.modify_type edit, which marks decl as mutated.
         var event = new ProbeModifyTypeEventJS(Map.of(decl.fqn, decl));
         var editor = event.forClass(decl.fqn);
         assertNotNull(editor, "forClass 必须返回 fixture 的 ClassEditor");
@@ -236,25 +184,15 @@ class TypeScriptNoopIrGoldenTest {
                 "被 hideMethod 隐藏的成员不应出现在重渲染输出:\n" + out);
     }
 
-    /**
-     * Fixture for the mechanism test: one getter (getLabel becomes the property "label") and one
-     * unrelated member (ping). It must be a public static class for TypeReflector to reflect its public
-     * members.
-     */
+    /// Keep this fixture public and static so [TypeReflector] can inspect its members.
     public static class OverrideMechanismFixture {
         public String getLabel() {
             return "label";
         }
 
         public void ping() {
-            // Unrelated member: only there to be touched by ClassEditor.hideMethod, which marks the TypeDecl as
-            // mutated.
         }
     }
-
-    // ------------------------------------------------------------------
-    //  Docs render as JSDoc blocks
-    // ------------------------------------------------------------------
 
     @Test
     void rendererEmitsJsDocBlocksForDocs() {
@@ -288,22 +226,16 @@ class TypeScriptNoopIrGoldenTest {
         TypeScriptClassRenderer renderer = new TypeScriptClassRenderer(aliases);
         String out = renderer.render(decl);
 
-        // A single-line doc becomes a one-line block comment
         assertTrue(out.contains("    /** Class-level doc */\n    export class $Unknown"), out);
         assertTrue(out.contains("        /** field doc */\n        value: number"), out);
         assertTrue(out.contains("        /** ctor doc */\n        constructor();"), out);
         assertTrue(out.contains("        /** getter doc */\n        get x(): string"), out);
-        // A multi-line doc becomes one star-prefixed line per doc line
         assertTrue(out.contains("        /**\n"
                 + "         * method line one\n"
                 + "         * method line two\n"
                 + "         */\n"
                 + "        run(): void"), out);
     }
-
-    // ------------------------------------------------------------------
-    //  Helpers
-    // ------------------------------------------------------------------
 
     /** Skips the current test when {@code forName} fails because RecipeEventJS is not on the test classpath. */
     private static Class<?> recipeEventClassOrSkip() {
@@ -328,8 +260,7 @@ class TypeScriptNoopIrGoldenTest {
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of());
     }
 
-    /** Mirrors {@link ProbeOutputCompatibilityTest#readTree}: keys are paths relative to the root with
-     * '/' separators, and values have normalized line endings. */
+    /// Compares relative paths with `/` separators and normalized line endings.
     private Map<String, String> readTree(Path root) throws IOException {
         Map<String, String> files = new TreeMap<>();
         if (!Files.exists(root)) return files;

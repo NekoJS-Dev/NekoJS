@@ -84,19 +84,9 @@ public final class JsonObjectAdapter implements JSTypeAdapter<JsonObject> {
         return new JsonPrimitive(value.toString());
     }
 
-    /**
-     * Converts a host-side value received on an {@code Object}-typed parameter into a Gson tree.
-     *
-     * <p>On the real engine, guest values proxied into an {@code Object} parameter never arrive
-     * as {@link Value} — GraalJS maps them to host proxies instead: JS objects (and any guest
-     * object with members) arrive as {@code Map} ({@code PolyglotMap}), JS arrays as
-     * {@code List} ({@code PolyglotList}), primitives as boxed types, {@code null}/{@code
-     * undefined} as Java {@code null}. A {@link Value} argument (from Java-side callers or
-     * explicit {@code Value} parameters) and pre-built {@link JsonElement} trees pass through.
-     *
-     * <p>Anything else is rejected instead of being stringified: silent {@code String.valueOf}
-     * fallbacks previously turned unknown shapes into literal {@code [object Object]} files.
-     */
+    /// Converts maps, lists, strings, numbers, booleans and Graal values to a Gson tree.
+    /// Existing JSON elements pass through; `null` becomes JSON null.
+    /// Other host types are rejected rather than stringified.
     public static JsonElement convertHostValueToJson(Object value) {
         if (value == null) return JsonNull.INSTANCE;
         if (value instanceof Value graalValue) return convertValueToJson(graalValue);

@@ -25,21 +25,10 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Regression tests for the cross-bucket listener bookkeeping:
- *
- * <ul>
- *   <li>{@link ScriptEventRegistry#register} must be idempotent when the same key is
- *       re-registered with the same {@code sourceScriptId} (ScriptEvents re-fires after a
- *       full STARTUP reload, and a targeted STARTUP file reload degrades to one), and must
- *       still reject the same key from a different source.</li>
- *   <li>{@link DefaultScriptEventBridge#clearListeners(ScriptType, String)} for STARTUP must
- *       clear definitions of ALL target types by script id, because ScriptEvents.post always
- *       registers definitions with targetType SERVER or CLIENT.</li>
- *   <li>{@link DefaultScriptEventBridge#clearListeners(ScriptType)} for STARTUP must clear
- *       definitions of ALL target types (full STARTUP reload), not just STARTUP ones.</li>
- * </ul>
- */
+/// {@link ScriptEventRegistry#register} allows replacement by the same source, not another
+/// script. Startup cleanup spans all target types, both for a single source via
+/// {@link DefaultScriptEventBridge#clearListeners(ScriptType, String)} and for a full reload
+/// via {@link DefaultScriptEventBridge#clearListeners(ScriptType)}.
 class ScriptEventRegistryTest {
 
     private static final String SCRIPT_ID = "startup_scripts/events.js";

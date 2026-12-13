@@ -2,28 +2,17 @@ package com.tkisor.nekojs.api.catalog;
 
 import java.util.List;
 
-/**
- * A structured catalog entry for a typed builder surface. It is derived from reflecting the
- * builder classes against the contract in the version tree ({@code RegistryBuilderContract}), and
- * the <b>same contract input</b> drives both the TS declaration (probe TS backend) and the Python
- * declaration (probe Python backend): each backend only renders and keeps no member table of
- * its own.
- *
- * <p>Unlike {@link ManualDeclarationCatalogEntry}, which holds hand-written strings, this entry
- * carries structured facts: the member names, their kinds (writable property, read-only property,
- * method) and the type annotations on both sides all come from one reflection result. common
- * introduces no Minecraft, loader or Graal types, so the reflection input is produced in the
- * version tree and this record only carries data.
- *
- * @param builderName    builder type name on both sides (such as {@code ItemBuilder}), empty for event-only entries
- * @param registryKey    full registry key (such as {@code minecraft:item})
- * @param typeName       registry type name (such as {@code basic})
- * @param sugarName      script sugar method name (such as {@code item}); only the default type has one
- * @param members        contract members in name order; each method overload has its own entry
- * @param description    description used in probe documentation
- * @param eventPayload   optional declaration-only event association; never grants host lookup access
- * @param nestedBuilders callback-only helper surfaces derived from the same host contracts; not registry factories
- */
+/// TypeScript and Python render the same reflected builder contract. Unlike
+/// [ManualDeclarationCatalogEntry], this entry stores structured members rather than declaration text.
+///
+/// @param builderName    builder type name in both languages (e.g. `ItemBuilder`), empty for event-only entries
+/// @param registryKey    full registry key (e.g. `minecraft:item`)
+/// @param typeName       registry type name (e.g. `basic`)
+/// @param sugarName      script shorthand (e.g. `item`), available only for the default type
+/// @param members        contract members in name order, one entry per overload
+/// @param description    description used in probe documentation
+/// @param eventPayload   optional declaration-only event association; never grants host lookup access
+/// @param nestedBuilders callback-only helper surfaces derived from the same host contracts, not registry factories
 public record RegistryBuilderSurfaceEntry(
         String builderName,
         String registryKey,

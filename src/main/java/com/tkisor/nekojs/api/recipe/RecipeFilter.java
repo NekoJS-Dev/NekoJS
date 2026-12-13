@@ -1,6 +1,3 @@
-// Version differences live in version-neutral static helpers of RecipeEventJS (the two-argument
-// overload of getRecipeOutputId, recipeHolderId, recipeGroup, ingredientMatches), so this file has
-// no version guards.
 package com.tkisor.nekojs.api.recipe;
 
 import com.google.gson.JsonElement;

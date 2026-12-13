@@ -31,30 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Per-family caller-to-result behavior on <b>real family buses</b> (NeoForge side): verifies
- * registration, payload pass-through, priority ordering, cancellation short-circuit,
- * exactly-once delivery across repeated subscriptions, and the reload cleanup entry for
- * {@code LevelEvents.LOADED}, {@code PlayerEvents.CHAT}, {@code CommandEvents.COMMAND},
- * {@code EntityEvents.DEATH}, {@code BlockEvents.BROKEN}, {@code ItemEvents.MODIFICATION},
- * {@code GoalEvents.REGISTER} and {@code CapabilityEvents.REGISTER}. In other words, the
- * dispatch semantics script listeners rely on hold on the family buses. Bus-agnostic concurrency
- * stress lives in common's {@code EventBusJSExternalBehaviorStressTest} and is not repeated
- * here.
- *
- * <p>Listeners go through the Java-side {@code bus().listen(priority, ...)}, the same
- * registration surface {@code EventBusForgeBridge.CancellableListener/Listener} uses to deliver
- * the script buses. A headless JVM cannot construct real MC event instances (Level/ServerPlayer
- * etc.), so posts use synthetic payloads shaped like the family's own. The underlying post does
- * not validate the event type, so payloads reach listeners <b>verbatim</b> and payload
- * pass-through is testable. The platform native event to payload conversion lives in
- * {@code EventBusForgeBridge}, whose side filter and cancellation write-back are already covered
- * by {@code EventBusForgeBridgeSideFilterTest}; the source trace of real platform callbacks is in
- * {@code Ticket24GameplayEventPhaseTraceTest}.
- *
- * <p>The static groups are shared across cases: each case cleans up after itself (token
- * unregister plus {@code clearTokens}) and does not pollute other tests in the same JVM.
- */
+/// Exercises NeoForge event buses with Java listeners and synthetic payloads.
+/// These tests cover dispatch and listener cleanup, not native event conversion.
 class Ticket24GameplayFamilyBusBehaviorTest {
 
     /** (bus, token) pairs registered by each case; {@link #tearDown} unregisters them as a fallback. */
@@ -288,11 +266,8 @@ class Ticket24GameplayFamilyBusBehaviorTest {
         bus.post(new CapabilityRegistryEventJS());
         assertEquals(1, seen.size());
 
-        // Ownership split (documented on EventBusJS.bus()): script reload cleanup
-        // (clearTokens) only unregisters JS-registered listeners; Java listeners registered
-        // by a platform bridge are owned by that adapter and survive the script reload sweep.
-        // The JS-side cleanup path is exercised end to end by
-        // Ticket24GameplayEventReloadLifecycleTest with real Graal listeners.
+        // Script reload clears JavaScript listeners. Platform adapters own their
+        // Java listeners and unregister them separately.
         CapabilityEvents.GROUP.clearListeners(ScriptType.STARTUP);
         bus.post(new CapabilityRegistryEventJS());
         assertEquals(2, seen.size(),

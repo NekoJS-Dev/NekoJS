@@ -8,13 +8,8 @@ import com.tkisor.nekojs.wrapper.viewer.RecipeViewerEntryListJS;
 import com.tkisor.nekojs.wrapper.viewer.RecipeViewerInformationJS;
 import com.tkisor.nekojs.wrapper.viewer.RecipeViewerRecipeListJS;
 
-/**
- * Recipe viewer integration events (JEI). Scripts listen from CLIENT scripts; the events are
- * fired by {@code RecipeViewerJeiPlugin} when JEI rebuilds at runtime (resource reload).
- *
- * <p>Matches KubeJS RecipeViewerEvents, trimmed down: entry events dispatch by type
- * ({@code 'item'} / {@code 'fluid'}), recipe and category events dispatch by id.
- */
+/// CLIENT events for JEI registration and resource reloads. Entry events dispatch by
+/// type (`'item'` or `'fluid'`); recipe and category removals identify targets by ID.
 public interface RecipeViewerEvents {
     EventGroup GROUP = EventGroup.of("RecipeViewerEvents");
 

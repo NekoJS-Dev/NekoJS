@@ -28,15 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * .py through {@link NekoModulePipelineCache#prepare} gets language id=python, the correct module
- * mode, executable JS and a usable statement-level source map. Python parse and transform errors in
- * the PREPARE stage carry the original .py line and column. A change to the source, the language or
- * the mode invalidates the prepared identity.
- *
- * <p>Assertions use observable results of the public entry points (prepared module fields,
- * exception fields, cache key, source-map queries) and never read private parser object references.
- */
+/// Checks Python module preparation, cache identity and source maps. Preparation errors
+/// must report the original Python line and column.
 class NekoPythonPrepareTest {
 
     @TempDir
@@ -88,13 +81,8 @@ class NekoPythonPrepareTest {
         assertStatementMap(prepared, source);
     }
 
-    /**
-     * Prepended-line semantics: Python prepends runtime helpers and the exception prelude at the top
-     * of the module as needed. Those lines are generated coordinates and must be explicitly unmapped
-     * rather than treated as authored lines, and they must not shift the mapping of the statements
-     * that follow. That is what {@code prependedLineCount=0} means: the prepended lines are already
-     * accounted for inside the map.
-     */
+    /// The source map already accounts for generated helpers. They remain unmapped and
+    /// must not shift the original Python statements.
     @Test
     void prependedHelperLinesAreUnmappedAndDoNotShiftAuthoredStatements() throws Exception {
         String withHelpers = "value = 7 // 2\n";
@@ -106,14 +94,12 @@ class NekoPythonPrepareTest {
         SourceMapRegistry registry = new SourceMapRegistry(paths.root());
         registry.register(prepared.sourcePath(), prepared.sourceMap(), prepared.prependedLineCount());
 
-        // Prepended helper lines must not map to authored line 1.
         assertNull(mappedLineOrNull(registry, prepared, "__nekoFloorDiv"),
                 "prepended helper lines must stay unmapped, not claim an authored line: " + prepared.code());
-        // The authored statement still maps to its own Python line.
         assertEquals(1, mappedLine(registry, prepared, "var value").line,
                 "prepended helpers must not shift the authored statement line: " + prepared.code());
 
-        // Control case: a Python module with no prepended helpers maps to the same authored Python line.
+        // Compare the same source position without generated helpers.
         NekoPreparedModule plain = cache.prepare(write("py/prepend_plain.py", "value = 7\n"));
         assertFalse(plain.code().contains("__nekoFloorDiv"), plain.code());
         SourceMapRegistry plainRegistry = new SourceMapRegistry(paths.root());
@@ -282,12 +268,8 @@ class NekoPythonPrepareTest {
         return end < 0 ? message.substring(start + "[language=".length()) : message.substring(start + "[language=".length(), end);
     }
 
-    /**
-     * Source map must be usable: every generated line that carries an emitted Python statement maps
-     * to that statement's authored line, and every other generated line (runtime helpers / exception
-     * prelude / export block) is explicitly unmapped instead of inventing a generated line as
-     * authored. Prelude lines are recorded as unmapped on purpose — see the migration material.
-     */
+    /// Checks that mapped positions stay within the Python source and that the emitted
+    /// function points to its original definition.
     private void assertStatementMap(NekoPreparedModule prepared, String authoredSource) {
         assertNotNull(prepared.sourceMap(), "every prepared Python module must publish a source map");
         SourceMapRegistry registry = new SourceMapRegistry(paths.root());
@@ -300,7 +282,7 @@ class NekoPythonPrepareTest {
             SourceMapRegistry.OriginalPosition position =
                     registry.getMappedPosition(prepared.sourcePath(), generatedLine, 1);
             if (position.path == null) {
-                continue;   // helper/prelude/export line: honestly unmapped
+                continue;
             }
             mapped++;
             assertEquals(prepared.sourcePath().replace('\\', '/'), position.path.replace('\\', '/'));
@@ -308,7 +290,6 @@ class NekoPythonPrepareTest {
                     "generated line " + generatedLine + " must map into authored lines, was " + position);
         }
         assertTrue(mapped > 0, "a Python module with statements must publish statement mappings");
-        // The generated line of a top-level define must map exactly to the Python line it came from.
         assertEquals(2, mappedLine(registry, prepared, "function greet").line,
                 "the emitted function must map to its authored def line");
     }

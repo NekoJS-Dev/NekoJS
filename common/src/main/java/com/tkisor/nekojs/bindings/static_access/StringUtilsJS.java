@@ -14,8 +14,7 @@ import java.util.regex.Pattern;
 @Doc("String helpers for blank checks and case-convention conversion.")
 public final class StringUtilsJS {
 
-    /** A camel-case boundary (lowercase or digit followed by uppercase). snakeCase uses it on every
-     * call, so the pattern is compiled once instead of on each call. */
+    /// An ASCII lowercase letter or digit followed by an uppercase letter.
     private static final Pattern CAMEL_BOUNDARY = Pattern.compile("([a-z0-9])([A-Z])");
 
     /** Whether the value is null, empty, or whitespace only. */

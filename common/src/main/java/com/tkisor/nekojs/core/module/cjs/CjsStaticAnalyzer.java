@@ -8,27 +8,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Static analyzer for CommonJS modules.
- *
- * <p>It reuses {@link NekoEsmLexer} to tokenize with string, comment, regex and template awareness,
- * then scans the token stream for the key CommonJS semantics:
- * <ul>
- *   <li>{@code require('literal')} calls become static dependencies (member access such as
- *       {@code x.require(...)} and non-literal arguments are skipped);</li>
- *   <li>whole reassignment through {@code module.exports = ...}, and member assignment through
- *       {@code exports.xxx = ...} / {@code module.exports.xxx = ...};</li>
- *   <li>the {@code __esModule} interop marker (Babel/TS compiler output);</li>
- *   <li>require shadowed by a local declaration (function parameter,
- *       {@code let/const/var require}, {@code require = ...}), which marks the static dependencies
- *       as unreliable.</li>
- * </ul>
- *
- * <p>Limits, as a conservative approximation rather than full AST semantics: assignments inside
- * conditional branches are not checked for reachability, dynamic require (non-literal) is not
- * extracted, and arrow function parameters that shadow require are not detected. When precise
- * semantics matter, the runtime behavior is authoritative.
- */
+/// Scans CommonJS tokens for dependency and export hints. It does not evaluate
+/// dynamic arguments or branch reachability, and may miss `require` shadowing
+/// in arrow functions. A string token at the start of an argument is not proof
+/// that the entire argument is a literal.
 public final class CjsStaticAnalyzer {
 
     private CjsStaticAnalyzer() {}
@@ -112,28 +95,18 @@ public final class CjsStaticAnalyzer {
         return prev != null && (prev.text(".") || prev.text("?."));
     }
 
-    /**
-     * The common patterns that shadow require with a local declaration:
-     * <ul>
-     *   <li>{@code let/const/var require} (declaration);</li>
-     *   <li>{@code require = ...} or a compound assignment (assignment target, whatever the previous
-     *       token is);</li>
-     *   <li>{@code function name(require, ...)} or {@code function (require)} (function parameter).
-     * </ul>
-     */
+    /// Checks for local declarations, assignments and ordinary function parameters that shadow `require`.
     private static boolean isShadowingDeclaration(List<NekoEsmToken> tokens, int index) {
         NekoEsmToken prev = peek(tokens, index - 1);
         if (prev != null) {
             if (prev.identifier("let") || prev.identifier("const") || prev.identifier("var")) {
                 return true;
             }
-            // Function parameter: `function (` or `function name(` directly before require
             if (prev.text("(") || prev.text(",")) {
                 return isInsideFunctionParamList(tokens, index);
             }
         }
-        // Assignment target `require = ...`: require may be the first token of the file, so prev is
-        // null here and this check stands on its own
+        // An assignment can start the file, with no preceding token.
         return isAssignmentOperator(peek(tokens, index + 1));
     }
 

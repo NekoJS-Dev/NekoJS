@@ -7,18 +7,10 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/// Fabric-side JVM fixture for the rule that a payload type can be registered only once.
-/// [FabricPlayNetwork#registerServer()] registers its payload types, and a second registration of
-/// the same payload type is rejected by Fabric API with [IllegalArgumentException], so duplicate
-/// registration cannot happen silently. That `registerServer` is called once from the mod
-/// entrypoint is pinned by `NetworkRegistrationSourceTraceTest` in the shared tree; the loader
-/// contract guarantees the entrypoint fires once.
-///
-/// This test only touches Fabric API's static registry in the test JVM and does not start the game.
+/// Checks that the Fabric payload registry rejects a second server registration in the test JVM.
 class FabricNetworkRegistrationOnceTest {
 
-    /// `registerServer` installs a real `FabricDispatcher` into global `PlayPacketDispatchers`,
-    /// so restore `NOOP` afterwards to leave no static wiring behind.
+    /// Restore the no-op dispatcher after registration installs a real global dispatcher.
     @AfterEach
     void restoreNoopDispatcher() {
         PlayPacketDispatchers.install(PlayPacketDispatchers.NOOP);

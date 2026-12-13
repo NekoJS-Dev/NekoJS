@@ -5,17 +5,9 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-/// Declares which loader and Minecraft version targets a spec interface or method applies to.
-///
-/// On a spec interface, this defines the availability envelope checked at compile time by
-/// `SpecCoverageProcessor` and at test time by `PlatformSpecContractGateTest`:
-/// - `loaders`: case-insensitive loader IDs (for example `"neoforge"`, `"fabric"`, `"cleanroom"`);
-///   empty means all loaders.
-/// - `minMc`: inclusive minimum dot-separated numeric Minecraft version (for example `"26.1"`,
-///   `"1.21.1"`); empty means no lower bound.
-/// - `maxMc`: inclusive maximum dot-separated numeric Minecraft version; empty means no upper bound.
-///
-/// On a single method, it documents that method's availability outside the spec interface level.
+/// Declares the platform targets of a spec. Interface-level availability is
+/// checked at compile time and in contract tests. Method-level annotations
+/// document the availability of individual operations.
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.TYPE, ElementType.METHOD})
 public @interface PlatformAvailability {

@@ -13,32 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Traces the platform adapter sources (pure file reads, runs on every node).
- *
- * <p>Pins the platform wiring that a bare JVM cannot exercise against real Minecraft callbacks,
- * in the same shape as {@code Ticket23RecipeDataPhaseTraceTest}:
- * <ol>
- *   <li><b>Representative caller path</b>: every platform-dispatched bus of the eight gameplay
- *       families is bound to the NeoForge game bus exactly once through the single
- *       {@code EventBusForgeBridge} per family; posted-object buses
- *       ({@code ItemEvents.modification}/{@code BlockEvents.modification}) and the
- *       listener-posted {@code PlayerEvents.inventoryChanged} are deliberately NOT bridge-bound
- *       and have exactly one production poster each.</li>
- *   <li><b>Side</b>: the events that fire on both logical sides but are bound to SERVER buses
- *       carry the {@code !level().isClientSide()} filter, so client instances never enter SERVER
- *       script contexts (Graal rejects the render thread).</li>
- *   <li><b>Per-node source trace</b>: the fabric twins/adapters that carry the fabric subset of
- *       each family exist and post the neutral payloads, including the entity behavior mixins
- *       (death drops / finalize spawn / tick / damage); the 1.21.1 {@code BlockEvents} twin keeps
- *       the same bind surface.</li>
- *   <li><b>No second registration path</b>: {@code EventGroup.of("<Family>")} for each of the
- *       eight families is declared only in its legal platform/node source sites; mutually
- *       exclusive source twins do not create an additional runtime surface.</li>
- * </ol>
- * File reads see the raw shared tree (stonecutter guards included), so the same assertions hold
- * on every node; guards only affect evaluation, not the wiring recorded here.
- */
+/// Checks platform event wiring, logical-side filters and unique registration sites
+/// in the raw sources before Stonecutter preprocessing. No game callbacks run here.
 class Ticket24GameplayEventPhaseTraceTest {
 
     private static final String MAIN = "src/main/java/com/tkisor/nekojs";

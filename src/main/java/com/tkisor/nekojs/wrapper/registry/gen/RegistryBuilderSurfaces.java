@@ -26,17 +26,9 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import net.minecraft.resources.Identifier;
 
-/**
- * Derives the contract entries for typed builders. The builder classes registered in the
- * {@code registry_types} extension point output are the <b>only contract input</b>;
- * {@link RegistryBuilderContract} reflects their members into a catalogue of
- * {@link RegistryBuilderSurfaceEntry} entries, and the probe TS/Python backends render those.
- * Runtime members ({@link BuilderSurface}), definition fingerprints, TS/Python declarations and
- * contract/golden files all come from the same source, so there is no second member table written
- * by hand.
- *
- * <p>Addon factories without builder class metadata keep untyped event overloads.
- */
+/// Builds [RegistryBuilderSurfaceEntry] declarations from registered builder classes
+/// using the same [RegistryBuilderContract] as [BuilderSurface]. Factories without
+/// builder class metadata retain untyped event overloads.
 public final class RegistryBuilderSurfaces {
 
     private RegistryBuilderSurfaces() {}

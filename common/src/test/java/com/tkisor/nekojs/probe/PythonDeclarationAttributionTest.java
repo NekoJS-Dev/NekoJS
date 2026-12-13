@@ -25,17 +25,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Checks that Python declaration and probe output keep their own language and module attribution and
- * are not overwritten by JS/TS declarations.
- *
- * <p>The Python and TypeScript backends consume the same {@link NekoScriptCatalogSnapshot} and the
- * same shared IR, and each renders into its own output directory. In one run neither overwrites the
- * other's language id, output directory or module attribution ({@code ProbeCoordinator} rejects a
- * shared output directory, and {@code ProbeBackend#outputDir} is derived from the language id). The
- * test observes the language ids in the builtin registry plus the real output directories and output
- * content of both backends.
- */
+/// Python and TypeScript share a {@link NekoScriptCatalogSnapshot} in one {@link ProbeCoordinator}
+/// run but retain separate language IDs, module attribution and output directories.
 class PythonDeclarationAttributionTest {
 
     @BeforeAll
@@ -43,21 +34,13 @@ class PythonDeclarationAttributionTest {
         TestPlatformInit.ensureInitialized();
     }
 
-    /**
-     * The real path this protection has to hold on: the TS and Python backends are both present in one
-     * {@link ProbeCoordinator} run, which is what the {@code /nekojs probe all} command does. The test
-     * asserts that each backend writes into its own language directory and neither overwrites the
-     * other. It is not a synthetic proof built by constructing two backends with {@code new} and
-     * generating from them separately.
-     */
     @Test
     void coordinatorRunsTypeScriptAndPythonTogetherWithoutOverwritingEachOther(@TempDir Path temp)
             throws Exception {
         NekoJSPaths paths = NekoJSPaths.fromGameDir(temp);
         Files.createDirectories(paths.root());
 
-        // Real registry session: registers both builtin backends through the extension point and locks the
-        // registry, the same way production bootstrap does.
+        // Reset the shared registry before bootstrapping both backends.
         Field inst = ProbeBackendRegistry.class.getDeclaredField("INSTANCE");
         inst.setAccessible(true);
         inst.set(null, null);
@@ -82,7 +65,6 @@ class PythonDeclarationAttributionTest {
         assertEquals(tsDir, results.get(0).outputDir(), "the TS backend owns the typescript directory");
         assertEquals(pyDir, results.get(1).outputDir(), "the Python backend owns the python directory");
 
-        // Neither overwrites the other: both language outputs exist, and neither has the other's shape.
         assertTrue(Files.exists(pyDir.resolve("nekojs/py.typed")), "Python must emit its PEP 561 marker");
         assertTrue(Files.exists(pyDir.resolve("nekojs/__init__.pyi")), "Python must emit its entry stub");
         assertTrue(Files.exists(tsDir.resolve("index.d.ts")) || Files.isDirectory(tsDir),
@@ -101,10 +83,7 @@ class PythonDeclarationAttributionTest {
         }
     }
 
-    /**
-     * {@link ProbeCoordinator} rejects two backends that share an output directory in one run. That
-     * check is what keeps one language's declarations from overwriting the other's.
-     */
+    /// {@link ProbeCoordinator} rejects a shared output directory.
     @Test
     void coordinatorRejectsTwoBackendsSharingOneOutputDirectory(@TempDir Path temp) throws Exception {
         NekoJSPaths paths = NekoJSPaths.fromGameDir(temp);

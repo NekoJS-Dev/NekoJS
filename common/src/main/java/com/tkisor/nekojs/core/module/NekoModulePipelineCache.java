@@ -33,20 +33,9 @@ import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 import com.tkisor.nekojs.core.error.NekoSourceMapView;
 
-/**
- * Prepared module cache (prepared layer for Script Preparation and Module Resolution/Cache).
- * Manages the cache of prepared modules and publishes source maps; preparation is delegated to
- * the {@link NekoModulePipeline} instance injected via the constructor.
- *
- * <p>Instances are held by the runtime owner ({@code NekoRuntimeRoot}) and injected into the
- * ScriptManager, module host, ESM linker, and reload coordinator. Production code no longer uses
- * static caches.
- *
- * <p>Invalidation: the {@link FileStamp} covers file metadata and content, captured frontend
- * identity and revision, and ordered checks.
- * Overwrites with the same stamp and length but different content are detected; path or mode
- * changes produce different keys.
- */
+/// Runtime-owned cache of modules prepared by {@link NekoModulePipeline} and their source maps.
+/// A cached entry is reusable only while its {@link FileStamp} matches file metadata and content,
+/// module identity, registry revision, frontend and ordered checks.
 public final class NekoModulePipelineCache implements AutoCloseable {
     private final NekoModulePipeline pipeline;
     private final Map<Path, PreparedEntry> preparedCache = new ConcurrentHashMap<>();
@@ -106,16 +95,9 @@ public final class NekoModulePipelineCache implements AutoCloseable {
         this.preflight = owner == null ? new PipelinePreflight(pipeline.selection(), sourceMaps) : owner.preflight;
     }
 
-    /**
-     * Open a generation-owned module session under this runtime owner.
-     *
-     * <p>The pipeline, trust context and path roots are shared immutable policy, while prepared
-     * entries, source maps, virtual sources and preparation observations are private to the
-     * returned session. Only the root owner can open a session; a child cannot become another
-     * session factory or long-lived runtime owner.
-     * Pure built-in transformations are bounded root-owned products shared across sessions;
-     * each session still reads and authorizes files and validates its own binding schema.
-     */
+    /// Opens a generation session on the root cache. Sessions share the pipeline, trust context
+    /// and bounded built-in transformations, but keep separate prepared entries, source maps,
+    /// virtual modules and observers. Each session authorizes files and checks its own bindings.
     public NekoModulePipelineCache openSession() {
         return openSession(ScriptBindingSchema.emptyView());
     }
@@ -340,7 +322,7 @@ public final class NekoModulePipelineCache implements AutoCloseable {
         PipelineException(Throwable cause) { super(cause); }
     }
 
-    /** Clear all prepared entries and corresponding source maps in this instance (runtime owner release semantics). */
+    /// Clears local entries and the shared transformation cache. On the root, also closes all sessions.
     public void clear() {
         builtinTransforms.clear();
         if (owner == null) {
@@ -361,12 +343,8 @@ public final class NekoModulePipelineCache implements AutoCloseable {
         preparationObservers.clear();
     }
 
-    /**
-     * Clear only the prepared module cache and corresponding source maps for the specified {@link ScriptType} in this instance.
-     * Each script root directory is a disjoint subtree under {@code nekojs/<name>_scripts}, so the type is deduced from the key;
-     * keys not under any type script directory (e.g., node_modules, shared across types) are unaffected. The parameterless {@link #clear()}
-     * maintains full-clear semantics, used by ModuleReloadCoordinator, etc., for explicit full-clear paths.
-     */
+    /// Clears prepared entries, transforms, source maps and virtual modules for one {@link ScriptType},
+    /// including all sessions when called on the root. A null type delegates to {@link #clear()}.
     public void clear(ScriptType type) {
         if (type == null) {
             clear();
@@ -414,19 +392,13 @@ public final class NekoModulePipelineCache implements AutoCloseable {
         return bindingSchemaView;
     }
 
-    /**
-     * Installs the active schema on this runtime owner. Mutable store is package-private;
-     * only {@link NekoModulePipelineCache} can install active views or drive candidate transactions.
-     */
+    /// Installs the active schema on the root {@link NekoModulePipelineCache}.
     void installActiveBindingSchema(ScriptType type,
             Map<String, ScriptBindingSchema.BindingMembers> schemas, Set<String> globals) {
         rootOwner().bindingSchema.installActive(type, schemas, globals);
     }
 
-    /**
-     * Active schema view for a new generation. Internal seam consumed by
-     * {@code ScriptManager} and {@code ScriptEnvironmentFactory}.
-     */
+    /// Returns the root's active schema view for a new generation.
     public ScriptBindingSchema.View activeBindingSchemaView(ScriptType type) {
         return rootOwner().bindingSchema.activeView(type);
     }
@@ -635,13 +607,8 @@ public final class NekoModulePipelineCache implements AutoCloseable {
         return fileName != null && fileName.toString().toLowerCase(Locale.ROOT).endsWith(".json");
     }
 
-    /**
-     * Deduce the {@link ScriptType} from the cache key (absolute path of the module file).
-     * Script root directories follow the {@code <name>_scripts} naming convention (consistent with the
-     * root-relative prefix convention in {@link SourceMapRegistry#clearByScriptType}). The first
-     * path segment of the key, relative to the NekoJS root, is the type directory name.
-     * Keys not under any type directory (e.g., node_modules) are treated as cross-type shared cache, returning null.
-     */
+    /// Resolves the {@link ScriptType} for path-based invalidation. A `null` result marks
+    /// shared entries that survive per-type clears. See {@link SourceMapRegistry#clearByScriptType}.
     private ScriptType scriptTypeOf(Path key) {
         try {
             return ScriptPathProvider.typeOf(key);

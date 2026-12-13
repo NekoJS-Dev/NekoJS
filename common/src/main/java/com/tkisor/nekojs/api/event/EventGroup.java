@@ -37,8 +37,7 @@ public class EventGroup {
 
     private EventGroup(String name) {
         this.name = Objects.requireNonNull(name);
-        // LinkedHashMap: Maintains registration order, viewBuses()/probe directory iteration deterministic (HashMap's
-        // String key iteration order depends on internal hashCode layout, fragile across JDK/runs)
+        // Keep bus iteration in registration order.
         this.buses = new LinkedHashMap<>();
     }
 
@@ -173,9 +172,6 @@ public class EventGroup {
      */
     public void merge(EventGroup other) {
         if (!this.name.equals(other.name)) {
-            // DEFECT-D8: previously this branch silently no-oped, hiding a real
-            // misconfiguration (two unrelated groups passed to merge). Warn so the
-            // mismatch is observable; no buses are copied on mismatch.
             NekoJS.LOGGER.warn(
                     "EventGroup.merge skipped: name mismatch ('{}' != '{}')",
                     this.name, other.name);
@@ -195,7 +191,6 @@ public class EventGroup {
      * Removes every JS listener of the given {@link ScriptType} from every bus in this group that
      * applies to that type. Script reload uses this for cleanup.
      */
-    // Removes listeners of the given type. Script reload uses this; the event bus API may still change.
     public void clearListeners(ScriptType type) {
         for (var entry : buses.entrySet()) {
             var registered = entry.getValue();
@@ -271,7 +266,6 @@ public class EventGroup {
         }
     }
 
-    /// using a separate method to avoid problematic generic check
     private static <E> void clearBus(EventBusJS<E, ?> bus, ScriptType type) {
         bus.clearTokens(type);
     }

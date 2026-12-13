@@ -82,9 +82,6 @@ public class NekoJSMod extends NekoJS {
         RegistryEventAdapter.beginBoot();
         initializeWorkspace();
         MixinWorkspace.prepare();
-        // Root is held only by this entry's constructor (a final local) and no static fields are set.
-        // Lifecycle handles are injected into other code through bind/register; there is no public
-        // static root.
         NekoRuntimeRoot root;
         try {
             root = initializeScripts();
@@ -109,7 +106,6 @@ public class NekoJSMod extends NekoJS {
         modEventBus.addListener(RegistryEventAdapter::onEntityAttributeCreation);
         modEventBus.addListener(RegistryEventAdapter::onBuildCreativeTabContents);
         modEventBus.addListener(NekoJSMod::onRegisterCapabilities);
-        // (Command listener registered after root is ready in constructor, see constructor)
         // GoalRegistry hook is neutralized (Entity+Level signature), native events are unwrapped here
         NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class,
                 event -> GoalRegistry.onEntityJoinLevel(event.getEntity(), event.getLevel()));
@@ -192,11 +188,6 @@ public class NekoJSMod extends NekoJS {
 
     private NekoRuntimeRoot initializeScripts() {
         NeoForgePluginLoader.loadAnnotatedPlugins();
-        // Shared assembly sequence, the same on both loaders: plugin bootstrap, event surface wiring,
-        // engine context and sandbox factory and module pipeline binding, root construction, manager
-        // creation and discover, STARTUP load, fireInitStartup. Loader-specific parts (plugin
-        // discovery, wiring order) stay in this class, and the result is held privately by this
-        // entry.
         NekoRuntimeRoot root = NekoRuntimeAssembly.assemble(
                 this.scriptEventBridge,
                 this.scriptProperties,
@@ -205,46 +196,31 @@ public class NekoJSMod extends NekoJS {
                     this.scriptEventsRegistrar.bindRuntime(pluginRuntime);
                     ((DefaultScriptEventBridge) this.scriptEventBridge).setPluginRuntime(pluginRuntime);
                 }).root();
-        // Registers the Item/Block modification domain owner with the root. The root lifetime holds the
-        // process-level baseline; collection and application hang off the reload DOMAIN_PLAN phase
-        // and the server-start collection point.
         root.installAuthoringControlHost(new MinecraftAuthoringControlHost(
                 root, ServerLifecycleHooks::getCurrentServer,
                 McPlatformCompat.get().isClientDist()
                         ? AuthoringClientPlatform.create(root) : null));
+        // The modification baseline must survive script reloads for the lifetime of the root.
         root.registerDomainCollector(new ModificationDomainOwner());
         StageDomainOwner stageDomainOwner = new StageDomainOwner();
         stageDomainOwner.bindReloadRoot(root);
         root.registerDomainCollector(stageDomainOwner);
         ServerEventListener.bindStageDomain(stageDomainOwner);
-        // Villager trades domain owner: event collection and the registry mutation at the legal
-// commit point both live in the Adapter, and the root lifetime holds the domain ledger. The
-// node difference is only in the implementation: 26.x uses the VILLAGER_TRADE / TRADE_SET
-// reloadable registries, and the paired owner on 1.21.1 uses the classic static trade pool.
+        // The trade owner keeps a root-scoped ledger across reloads on both registry implementations.
         VillagerTradeDomainOwner villagerTrades =
                 new VillagerTradeDomainOwner();
         root.registerDomainCollector(villagerTrades);
-        // Process-level lookup for read-only queries (the binding is stateless; install happens once,
-        // during assembly)
         VillagerTradesFacade.install(villagerTrades.state());
         GoalEvents.postRegister();
         return root;
     }
 
     private static void registerClient(IEventBus modEventBus, NekoRuntimeRoot root) {
-        // McPlatformCompat carries the version differences of the dist accessor; this file is the
-        // NeoForge side, where the facade is available
+        // Keep client-only classes off the dedicated server.
         if (McPlatformCompat.get().isClientDist()) {
-            // Registers the post-effect declaration domain owner with the root. It is only registered on the
-            // client dist: the collector runs only in the DOMAIN_PLAN phase of the CLIENT candidate
-            // and at the client initial-load collection point, and a dedicated server registers no
-            // entry and loads no client classes. Runtime set/clear/toggle/current still go through
-            // the PostEffects binding, not this owner.
+            // The collector handles declarations; live effect selection belongs to PostEffects.
             root.registerDomainCollector(new PostEffectDomainOwner());
-            // Collector for the HUD / world renderer registration domain (likewise client dist only). It
-            // also submits an empty batch when this generation registers no renderer, so the commit
-            // point retires the previous generation's renderers. Without this collector the empty
-            // batch never reaches the commit and the old table is never replaced.
+            // Commit even an empty renderer batch to retire the previous generation's renderers.
             root.registerDomainCollector(new ClientRenderDomainOwner());
             NekoJSClient.register(modEventBus, root);
         }

@@ -7,14 +7,7 @@ import com.tkisor.nekojs.api.recipe.definition.RecipeFieldDefinition;
 import com.tkisor.nekojs.api.recipe.definition.RecipeFieldKind;
 import graal.graalvm.polyglot.Value;
 
-/**
- * SPI abstraction over the platform-specific recipe event plus its resolvers/serializers.
- *
- * <p>Centralizes all Minecraft/NeoForge-coupled recipe operations behind a common interface,
- * so the recipe namespace proxies ({@code RecipeNamespaceProxy}, {@code FallbackNamespaceProxy})
- * can live in {@code common} with no mod-loader dependencies.
- * Each platform supplies an implementation wrapping its {@code RecipeEventJS}.
- */
+/// Platform services for building recipes and encoding schema fields.
 public interface RecipeSchemaHost {
 
     /** Create a builder for a schema-driven recipe (recipe type + id prefix). */
@@ -39,11 +32,8 @@ public interface RecipeSchemaHost {
     /** Generic JS value → JSON conversion (the {@code JSON} field kind and raw fallback). */
     JsonElement toJson(Value value);
 
-    /**
-     * Encode the whole field using its explicit codec, or fall back to native scalar/array
-     * conversion (wrapping a single value when the JS value isn't array-shaped). Shared by the
-     * namespace proxies and the schema-driven builder so the conversion logic lives in one place.
-     */
+    /// Uses the field codec when present. Otherwise encodes by field kind,
+    /// wrapping a scalar in a one-element array for array fields.
     default JsonElement convertField(RecipeFieldDefinition field, Value value) {
         if (field.valueCodec() != null) {
             return field.valueCodec().encoder().encode(value, this);
@@ -62,11 +52,8 @@ public interface RecipeSchemaHost {
         return array;
     }
 
-    /**
-     * Apply a JS value to a schema field on the platform builder.
-     * Default: encode to JSON and write via {@link RecipeBuilder#setPath} (datapack-era platforms).
-     * Platforms without a JSON pipeline (1.12.2) override this to apply typed values directly.
-     */
+    /// Writes the encoded JSON to the field path by default. Platforms may
+    /// override this method to apply typed values directly.
     default void applyField(RecipeBuilder builder, RecipeFieldDefinition field, Value value) {
         applyEncodedField(builder, field, convertField(field, value));
     }

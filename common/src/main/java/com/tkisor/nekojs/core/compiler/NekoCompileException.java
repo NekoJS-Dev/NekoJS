@@ -1,14 +1,6 @@
 package com.tkisor.nekojs.core.compiler;
 
-/**
- * Compile-time (erase/lower) diagnostic that keeps the authored line/column of the source it was
- * raised for. Language frontends already know the exact index; this type carries it through
- * preparation so {@code NekoModuleError} can publish the authored position instead of only a
- * formatted message.
- *
- * <p>Extends {@link IllegalArgumentException} and keeps the exact message text of the plain
- * exceptions it replaces, so existing message-based assertions are unaffected.
- */
+/// A compile-time [IllegalArgumentException] carrying the line and column in the original source.
 public final class NekoCompileException extends IllegalArgumentException {
     private static final long serialVersionUID = 1L;
 

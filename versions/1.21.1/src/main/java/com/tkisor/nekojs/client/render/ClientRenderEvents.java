@@ -1,5 +1,3 @@
-// 1.21.1 implementation. It pairs with the same-named 26.x file under src/ in the version
-// tree: this file is that file evaluated for this node. Keep them in sync when 26.x changes.
 package com.tkisor.nekojs.client.render;
 
 import com.tkisor.nekojs.NekoJS;
@@ -9,19 +7,11 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
-/**
- * Dispatch hooks for script renderers (26.x): RenderGuiEvent.Pre/Post drive the HUD layers and
- * the phase-specific RenderLevelStageEvent subclasses drive the world layers. Every frame
- * starts with a hasListeners fast-path check, so a frame with no registered renderers allocates
- * nothing.
- *
- * <p>Layer mapping: HUD {@code background} goes to RenderGuiEvent.Pre (before the vanilla
- * HUD); {@code normal}/{@code foreground} go to RenderGuiEvent.Post (after it, in layer then
- * priority order). In the world, {@code early} goes to AfterTranslucentBlocks, {@code normal}
- * to AfterWeather and {@code late} to AfterLevel. 26.x has no getCamera()/getPartialTick():
- * the camera position comes from {@code LevelRenderState.cameraRenderState} and partialTick
- * from {@code Minecraft#getDeltaTracker}.
- */
+/// Dispatches render callbacks for Minecraft 1.21.1. HUD `background` runs before the vanilla
+/// HUD, then `normal` and `foreground` run after it, in that order.
+///
+/// World layers `early`, `normal` and `late` run after translucent blocks, weather and level
+/// rendering, respectively. Camera position and partial tick come from the stage event.
 @EventBusSubscriber(modid = NekoJS.MODID, value = Dist.CLIENT)
 public class ClientRenderEvents {
 

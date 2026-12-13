@@ -72,7 +72,6 @@ public final class JavaGenericTypes {
             }
             names.put(parameter, name);
         }
-        // Core reflection interns one TypeVariable instance per class parameter, so the map always holds it.
         return names.get(variable);
     }
 

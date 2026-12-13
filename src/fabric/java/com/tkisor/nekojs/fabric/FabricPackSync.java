@@ -28,24 +28,10 @@ import java.util.List;
 import java.util.function.Consumer;
 import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
 
-/**
- * Fabric bridge for pack distribution: the payload classes and the shared core pipeline
- * ({@link PackSyncClient}/{@link PackSyncServer}) come from the same source as NeoForge, so the wire
- * format matches.
- *
- * <p>Server push side: Fabric has no NeoForge {@code RegisterConfigurationTasksEvent}, so the
- * equivalent hook is {@code ServerConfigurationConnectionEvents.CONFIGURE} (vanilla configuration
- * phase, with the peer's channels already negotiated). There {@code addTask} queues a configuration
- * task with the same type id as NeoForge, which behaves the same way: the task runs in the
- * configuration queue and registry sync follows it. Before pushing, {@code canSend} checks that the
- * peer has NekoJS.
- *
- * <p>Client receive side: the Fabric configuration receiver runs on the netty event loop, the same
- * as NeoForge. It reuses the main-thread latch protocol of {@code PackSyncClient} to block the
- * network thread until the files are on disk and the signature is verified, so the remote script
- * output is in place before vanilla validates the registry. An untrusted or failed signature
- * disconnects through {@code Connection.disconnect} and shows the reason.
- */
+/// Pushes remote script packs during Fabric configuration after channel negotiation.
+/// Before registry validation, the network receiver waits for main-thread pack checks,
+/// subject to the [PackSyncClient] timeout. Trust or integrity rejection disconnects
+/// the client with a reason.
 public final class FabricPackSync {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("NekoJS-Fabric");
@@ -61,22 +47,14 @@ public final class FabricPackSync {
                 PackBundlePayload.TYPE, PackBundlePayload.STREAM_CODEC);
         ServerConfigurationConnectionEvents.CONFIGURE.register((handler, server) -> {
             if (!PackSyncServer.enabled()) return;
-            // In-memory connections (the client of a single-player or LAN host) do not take part in
-            // distribution, using the same test as NeoForge PackSyncConfigurationTask#register;
-            // otherwise every world join would recompute the hash of every pack for nothing
+            // Skip local in-memory connections, including the client hosting a LAN world.
             if (((ServerCommonPacketListenerAccessor) handler).nekojs$connection().isMemoryConnection()) return;
             if (!ServerConfigurationNetworking.canSend(handler, PackHashListPayload.TYPE)) return;
             handler.addTask(new PushTask(handler));
         });
     }
 
-    /**
-     * Configuration-phase push task with the same type id as NeoForge
-     * {@code PackSyncConfigurationTask} ({@link PackSyncServer#TASK_ID}) and the same order: the hash
-     * list first, then the bundle immediately after it when the run is not hashOnly and there are
-     * packs. The task runs in the queue, so client registry validation always happens after it
-     * finishes.
-     */
+    /// Sends the hash list first, followed by a bundle when the sync mode and pack count require it.
     private record PushTask(ServerConfigurationPacketListenerImpl handler) implements ConfigurationTask {
 
         static final ConfigurationTask.Type TYPE = new ConfigurationTask.Type(PackSyncServer.TASK_ID);

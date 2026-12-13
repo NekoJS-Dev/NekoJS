@@ -11,35 +11,11 @@ import java.util.Map;
 import graal.graalvm.polyglot.Value;
 import graal.graalvm.polyglot.proxy.ProxyObject;
 
-/**
- * Mutable property view handed to {@code ItemEvents.modification} callbacks.
- * During collection this view only buffers normalized property overrides;
- * {@code ModificationDomainOwner} applies them to live {@code Item} default components at commit time.
- *
- * <h2>JS API (property writes and explicit setters share the same setter via {@link ModificationViewSurface})</h2>
- * <pre>
- * ItemEvents.modification(event {@code ->} {
- *   event.modify('minecraft:diamond', item {@code ->} {
- *     item.maxStackSize = 16;          // equivalent to item.setMaxStackSize(16)
- *     item.rarity = 'epic';
- *     item.fireResistant = true;
- *   });
- *   event.modify('minecraft:stick', item {@code ->} {
- *     item.food = { nutrition: 4, saturation: 0.6, canAlwaysEat: true, eatSeconds: 1.6 };
- *   });
- *   event.modify('minecraft:blaze_rod', item {@code ->} {
- *     item.tool = { miningSpeed: 6 };
- *     item.attackDamage = 6;
- *     item.attackSpeed = -2.4;
- *   });
- * });
- * </pre>
- *
- * <p>Unset properties keep the item's baseline values. Writing a property records it
- * in the declaration ({@link #normalizedProperties()}); properties that accept
- * {@code null} (food, tool) request removal of the corresponding component.
- * The food/tool/attribute mappings live in {@link ItemModificationComponents}.
- */
+/// Buffers changes from `ItemEvents.modification` until commit. Property assignments
+/// and explicit setters use the same write path. Unset properties keep their baseline
+/// values; assigning `null` to `food` or `tool` removes that component.
+///
+/// `event.modify('minecraft:diamond', item => { item.maxStackSize = 16; });`
 public class ItemModificationJS implements ProxyObject {
 
     private ModificationViewSurface surface;
@@ -49,8 +25,6 @@ public class ItemModificationJS implements ProxyObject {
         if (surface == null) surface = ModificationViewSurface.of(this);
         return surface;
     }
-
-    // ---- ProxyObject: property writes and explicit setters share the same Java setter ----
 
     @Override
     public Object getMember(String name) {

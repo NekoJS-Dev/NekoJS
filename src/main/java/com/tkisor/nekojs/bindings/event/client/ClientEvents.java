@@ -77,14 +77,7 @@ public interface ClientEvents {
     EventBusJS<ClientTickEvent.Post, Void> TICK =
             GROUP.client("tick", ClientTickEvent.Post.class, api -> api.versioned());
 
-    /**
-     * Player tick (pre), observed on the client: posts the raw NeoForge
-     * {@link PlayerTickEvent.Pre} whose entity is the local player (typed as the common
-     * {@code Player}, so the shape matches the server-side bus). Fires on the client
-     * thread, only in {@code client_scripts}; the server-side counterpart is
-     * {@code PlayerEvents.tickPre}. The native event fires on both logical sides —
-     * this bus is bound through a side filter and only dispatches client instances.
-     */
+    /// Fires before a client-side player tick. The versioned event exposes [PlayerTickEvent.Pre].
     @Doc("Fired at the start of each local player tick on the client thread.")
     EventBusJS<PlayerTickEvent.Pre, Void> PLAYER_TICK_PRE =
             GROUP.client("playerTickPre", PlayerTickEvent.Pre.class, api -> {
@@ -95,12 +88,7 @@ public interface ClientEvents {
                         .scriptTypes(ScriptType.CLIENT);
             });
 
-    /**
-     * Player tick (post), observed on the client: posts the raw NeoForge
-     * {@link PlayerTickEvent.Post}. Fires on the client thread, only in {@code client_scripts};
-     * the server-side counterpart is {@code PlayerEvents.tickPost}. Same side filter as
-     * {@link #PLAYER_TICK_PRE}: logical-server instances are never dispatched here.
-     */
+    /// Fires after a client-side player tick. The versioned event exposes [PlayerTickEvent.Post].
     @Doc("Fired at the end of each local player tick on the client thread.")
     EventBusJS<PlayerTickEvent.Post, Void> PLAYER_TICK_POST =
             GROUP.client("playerTickPost", PlayerTickEvent.Post.class, api -> {
@@ -111,14 +99,8 @@ public interface ClientEvents {
                         .scriptTypes(ScriptType.CLIENT);
             });
 
-    /**
-     * Interaction key input (attack / use item / pick block), client-side only: posts
-     * the raw NeoForge {@link InputEvent.InteractionKeyMappingTriggered}. Fires on the
-     * client thread when the player presses the attack / use / pick key, only in
-     * {@code client_scripts}. Cancellable: a listener returning {@code true} blocks vanilla
-     * processing of the key. Use {@code isAttack()} / {@code isUseItem()} /
-     * {@code isPickBlock()} to tell them apart; use-item inputs fire once per hand.
-     */
+    /// Fires for attack, use-item or pick-block input on the client thread.
+    /// Use-item input fires once per hand. Return `true` to cancel vanilla handling.
     @Doc("Fired on the client when attack, use-item, or pick-block key input triggers; return true to cancel.")
     EventBusJS<InputEvent.InteractionKeyMappingTriggered, Void> INTERACTION_KEY =
             GROUP.client("interactionKey", InputEvent.InteractionKeyMappingTriggered.class, api -> {
@@ -362,12 +344,9 @@ public interface ClientEvents {
             .bind(TICK_PRE)
             .bind(TICK_POST)
             .bind(TICK)
-            // PlayerTickEvent fires on BOTH logical sides (client instances arrive on the
-            // Render thread): the CLIENT buses below only dispatch client instances —
-            // mirror of the server-side filter in PlayerEvents.FORGE_BRIDGE
+            // Native player ticks fire on both logical sides; forward only client ticks here.
             .bind(PLAYER_TICK_PRE, e -> e.getEntity().level().isClientSide())
             .bind(PLAYER_TICK_POST, e -> e.getEntity().level().isClientSide())
-            // InteractionKeyMappingTriggered only ever fires on the logical client
             .bind(INTERACTION_KEY)
             .bind(LOGGED_IN)
             .bind(LOGGED_OUT)

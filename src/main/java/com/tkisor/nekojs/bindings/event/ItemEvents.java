@@ -100,13 +100,7 @@ public interface ItemEvents {
                                 .scriptTypes(ScriptType.SERVER);
                     });
 
-    /**
-     * Deprecated alias for {@link #CAN_PICK_UP}. Use {@code canPickUp} for cross-loader
-     * compatibility.
-     */
-    // pickedUpPre: a redundant alias for canPickUp (the same Pre event). The cross-platform main
-    // names are canPickUp/pickedUp (some loaders have no separate Pre event), so scripts should
-    // migrate to canPickUp.
+    /// Deprecated alias for [#CAN_PICK_UP]. Use `canPickUp` for cross-loader scripts.
     @Deprecated
     @Doc("Deprecated alias of canPickUp. Fired before a player picks up an item entity (dispatched by item id).")
     EventBusJS<ItemEntityPickupEvent.Pre, Item> PICKED_UP_PRE =
@@ -169,14 +163,8 @@ public interface ItemEvents {
                                 .scriptTypes(ScriptType.SERVER);
                     });
 
-    /**
-     * Fired when a living entity finishes using an item (food eaten, potion drunk, bow drawn,
-     * etc.). Scripts can check {@code event.isFood()} or {@code event.item.isEdible()} to filter
-     * to foods. Dispatched by item.
-     */
-    // Item use finished (finished eating food, using up a shield or bow, and so on). Matches KubeJS
-    // foodEaten and is based on LivingEntityUseItemEvent.Finish. Scripts can tell food apart with
-    // event.item.isEdible() and similar checks.
+    /// `foodEaten` dispatches by item on [LivingEntityUseItemEvent.Finish] for any completed use.
+    /// For food only, check the used stack for the `FOOD` data component.
     @Doc("Fired when a living entity finishes using an item, such as eating food (dispatched by item id).")
     EventBusJS<LivingEntityUseItemEvent.Finish, Item> FOOD_EATEN =
             GROUP.server(

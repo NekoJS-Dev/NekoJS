@@ -296,7 +296,6 @@ class StageStorePersistenceTest {
         );
         assertTrue(zeroTicks.getMessage().contains("[NEKO-4070]"), zeroTicks.getMessage());
 
-        // Adding a customized temporaryStage uses its configured defaultTicks (3 ticks).
         assertTrue(player.add("frenzy"));
         assertTrue(player.has("frenzy"));
         assertTrue(player.isTemporary("frenzy"));
@@ -304,7 +303,6 @@ class StageStorePersistenceTest {
         assertFalse(player.grantTemporary("frenzy", 3L),
                 "Granting the same temporary duration again must be idempotent");
 
-        // Grant trial_pass temporarily (4 ticks) and eternal_aura permanently on the server.
         assertTrue(player.grantTemporary("trial_pass", 4L));
         assertTrue(player.isTemporary("trial_pass"));
         assertEquals(4L, player.remainingTicks("trial_pass"));
@@ -318,13 +316,12 @@ class StageStorePersistenceTest {
         assertEquals("trial_pass", grantedContexts.get(1).getStage());
         assertEquals(4L, grantedContexts.get(1).getRemainingTicks());
 
-        // Tick 1: frenzy -> 2, trial_pass -> 3, eternal_aura -> -1
         store.tickServer();
         assertEquals(2L, player.remainingTicks("frenzy"));
         assertEquals(3L, player.remainingTicks("trial_pass"));
         assertTrue(expiredContexts.isEmpty());
 
-        // Promote trial_pass from temporary to permanent via add().
+        // Promoting a temporary stage to permanent must stop its expiry countdown.
         assertTrue(player.add("trial_pass"));
         assertTrue(player.has("trial_pass"));
         assertFalse(player.isTemporary("trial_pass"));
@@ -332,13 +329,11 @@ class StageStorePersistenceTest {
         assertFalse(player.grantTemporary("trial_pass", 10L),
                 "Temporary grant must not downgrade an already permanent stage");
 
-        // Tick 2: frenzy -> 1, trial_pass stays -1
         store.tickServer();
         assertEquals(1L, player.remainingTicks("frenzy"));
         assertEquals(-1L, player.remainingTicks("trial_pass"));
         assertTrue(expiredContexts.isEmpty());
 
-        // Tick 3: frenzy reaches 0 and expires; trial_pass remains permanent!
         store.tickServer();
         assertFalse(player.has("frenzy"));
         assertFalse(player.isTemporary("frenzy"));

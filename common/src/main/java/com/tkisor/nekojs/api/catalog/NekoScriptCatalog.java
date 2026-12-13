@@ -142,9 +142,6 @@ public final class NekoScriptCatalog {
         return platformProvider.outputLayout();
     }
 
-    // ... (bindings/events/adapters methods unchanged, omitted for brevity)
-    // The rest of the file is the same as before
-
     public static List<BindingCatalogEntry> bindings(IPluginRuntime runtime) {
         List<BindingCatalogEntry> entries = new ArrayList<>();
         for (ScriptType type : ScriptType.all()) {
@@ -193,13 +190,7 @@ public final class NekoScriptCatalog {
         for (EventGroup group : runtime.eventGroups().values()) {
             for (var entry : group.viewBuses().entrySet()) {
                 EventGroup.BusHolder holder = entry.getValue();
-                // Each bus produces exactly one catalog entry, tagged with its canonical ScriptType. Collecting
-                // once per ScriptType does not work: the same SERVER bus would be tagged STARTUP, SERVER
-                // and TEST and enter the catalog several times, and the side filter
-                // (scriptType().test(side)) would put all those entries for the same bus into the same
-                // side file (startup matches both the STARTUP and the SERVER tag), so the same event
-                // would be declared twice in the Python .pyi and the TS .d.ts (Pylance reports the
-                // method declaration as obscured by a same-name declaration).
+                // Record each bus once under its canonical script type, even if several types can use it.
                 var bus = firstApplicableBus(holder);
                 if (bus == null) continue;
                 Class<?> dispatchKeyType = bus.bus() instanceof DispatchEventBus<?, ?> dispatchBus
@@ -211,11 +202,7 @@ public final class NekoScriptCatalog {
                         .withCallSignatures(bus.callSignatures()));
             }
         }
-        // ScriptEvents groups registered at runtime join the catalog so the probe can generate
-        // declarations for them, and the payload event classes enter the reflection BFS through the
-        // catalog seed. validateAvailable guarantees they do not clash with built-in groups or
-        // bindings; registration order follows script load order, which keeps output deterministic;
-        // script events use a PLAIN bus with no dispatch key.
+        // Append dynamic groups in script load order for deterministic declarations.
         for (ScriptEventDefinition definition : ScriptEventRegistry.definitions()) {
             entries.add(EventCatalogEntry.ofScriptEvent(
                     definition.groupName(), definition.eventName(), definition.targetType()));

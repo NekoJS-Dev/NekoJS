@@ -5,31 +5,22 @@ import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
 
-/**
- * Declaratively describes an input shape accepted by a {@link JSTypeAdapter}.
- *
- * <p>Adapters return a set of shapes via {@link JSTypeAdapter#inputShapes()}. The probe's
- * {@code AdapterAliasGenerator} renders these into TypeScript input aliases (e.g., {@code $ItemStack_}),
- * allowing scripts to pass strings, object literals, etc., where an {@code ItemStack} is expected.
- *
- * <p>This type is pure data; rendering logic is handled uniformly by the probe (requiring knowledge
- * of the target type and import collection). Usage example:
- * <pre>{@code
- * @Override
- * public List<AdapterInputShape> inputShapes() {
- *     return List.of(
- *         self(),                          // $ItemStack
- *         string(),                        // "minecraft:apple"
- *         host(Item.class),                // $Item
- *         object(                          // { item|id, count? }
- *             Slot.opt("item", string()),
- *             Slot.opt("count", number()))
- *     );
- * }
- * }</pre>
- *
- * <p>Static factory methods are recommended ({@code import static ...AdapterInputShape.*;}).
- */
+/// One input form accepted by a [JSTypeAdapter]. The probe combines the alternatives
+/// from [JSTypeAdapter#inputShapes()] into a TypeScript input alias such as `$ItemStack_`.
+///
+/// ```java
+/// @Override
+/// public List<AdapterInputShape> inputShapes() {
+///     return List.of(
+///         self(),                          // $ItemStack
+///         string(),                        // "minecraft:apple"
+///         host(Item.class),                // $Item
+///         object(                          // { item?, count? }
+///             Slot.opt("item", string()),
+///             Slot.opt("count", number()))
+///     );
+/// }
+/// ```
 public sealed interface AdapterInputShape permits
         AdapterInputShape.StringValue,
         AdapterInputShape.LiteralValue,
@@ -131,19 +122,8 @@ public sealed interface AdapterInputShape permits
      * prefixed form, wrap it with {@code template("#", registryTag("Item"))}.
      */
     record RegistryTagValue(String typeName) implements AdapterInputShape {}
-    /**
-     * Union of id namespace literals ({@code RegistryTypes.Namespace}).
-     *
-     * <p>It unions two sources: the loader mod list
-     * ({@code NekoCatalogPlatformProvider.modIds()}) covers mods that are installed but register
-     * nothing in a registry, and the {@code ':'} prefix of registry entry ids covers namespaces that
-     * belong to no mod (a script calling {@code event.create('mymod:cool_gem')}, data packs, and so
-     * on).
-     *
-     * <p>Namespaces are not split by registry: whether a namespace works does not depend on which
-     * registry it appears in, and a filter that matches nothing returns an empty result instead of
-     * an error. For the prefixed form ({@code "@create"}), use {@code template("@", namespace())}.
-     */
+    /// `RegistryTypes.Namespace` combines installed mod IDs with registry entry namespaces.
+    /// For prefixed values such as `@create`, use `template("@", namespace())`.
     record NamespaceValue() implements AdapterInputShape {}
     /**
      * A TypeScript template literal type, used for string syntax that has a fixed prefix and

@@ -17,13 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Regression test: on a dispatch bus the first string argument is only parsed as a priority when
- * another key and a listener follow it. Otherwise it is the dispatch key.
- *
- * <p>{@code listen("HIGH", listener)} on a dispatch bus must register the key {@code "HIGH"}
- * rather than treat {@code "HIGH"} as a priority and register on the main bus.
- */
+/// On a keyed bus, `listen("HIGH", listener)` uses `"HIGH"` as the dispatch key.
+/// It denotes priority only when a separate key and listener follow.
 class EventBusJSPriorityKeyTest {
 
     private Context context;

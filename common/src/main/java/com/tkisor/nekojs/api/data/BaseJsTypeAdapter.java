@@ -78,15 +78,13 @@ public abstract class BaseJsTypeAdapter<T> implements JsTypeAdapter<T> {
         throw new ValueConversionException(targetType, "other", value, "not supported");
     }
 
-    /** Dispatches by value type: null → acceptNull, string → supportsString and probe fromString, host object → type matching, others → acceptOther. */
+    /// Probes the same inputs that conversion accepts. String probes may call
+    /// [#fromString(String)]; a [ValueConversionException] means the string is unsupported.
     @Override
     public boolean supports(JsValueView value, ConversionContext context) {
         if (value.isNull()) return acceptNull();
         if (value.isString()) {
             if (!supportsString()) return false;
-            // Probe fromString: the default implementation throws ValueConversionException, meaning the
-            // string shape is not accepted. supports and convert then agree instead of supports passing
-            // while convert throws.
             try {
                 fromString(value.asString());
                 return true;
@@ -101,17 +99,8 @@ public abstract class BaseJsTypeAdapter<T> implements JsTypeAdapter<T> {
         return acceptOther(value);
     }
 
-    /**
-     * Dispatches on the value kind: null is checked against acceptNull and then replaced by
-     * defaultValue, a string goes to fromString, a host object goes to fromHostObject, and
-     * anything else goes to fromOther.
-     *
-     * <p>Matches the contract of {@code AbstractJSTypeAdapter#apply}: when null is not
-     * accepted it throws {@link ValueConversionException} instead of silently returning the
-     * default value. {@code fromHostObject} and {@code fromOther} treat a {@code null} result
-     * for an accepted input the same way and throw, because returning null would leak null into
-     * Graal or cause a downstream NPE.
-     */
+    /// An accepted null input maps to [#defaultValue()]. A rejected null input or a
+    /// null result from `fromHostObject` or `fromOther` raises [ValueConversionException].
     @Override
     public T convert(JsValueView value, ConversionContext context) {
         if (value.isNull()) {

@@ -19,39 +19,18 @@ import java.lang.reflect.Type;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 
-/**
- * Public member contract of a typed Builder. The member catalog is <b>reflected</b> from the Builder
- * class itself, so one contract input drives {@link BuilderSurface} (the runtime members), the
- * definition fingerprint, the TS/Python declarations and the contract/golden files, with no
- * hand-written second member table.
- *
- * <p>Classification is deterministic and the output is sorted by member name:
- * <ul>
- *   <li><b>Writable property</b>: {@code setXxx(T)} exists together with a matching
- *       {@code getXxx():T} (or {@code isXxx()} for a boolean). The script form {@code b.xxx = v}
- *       (through ProxyObject putMember) and an explicit {@code b.setXxx(v)} call (through the member
- *       table) reach <b>the same</b> setter {@link Method} and run the same
- *       validation/normalization/fingerprint path. This is the single write path.</li>
- *   <li><b>Read-only property</b>: has a getter and no setter, including the final identity field
- *       {@code id}; final and read-only members are the only exception.</li>
- *   <li><b>Method</b>: any other public instance method, including the setters themselves, so the
- *       explicit setter form stays callable.</li>
- * </ul>
- *
- * <p>Engine lifecycle members ({@code build}, {@code get}, {@code handleAdditionalObjects}: the lazy
- * build points that collect first and build later) and the internal tag members do not appear in the
- * script-facing API or in the declarations. Objects are created only during the node Adapter's
- * registration pass; a script that calls build early during collection would break collect-first,
- * build-later. static members are not part of the instance side. Reflection results are cached per
- * class, since builder classes do not change.
- */
+/// Script-visible builder members shared by [BuilderSurface], definition fingerprints and
+/// TypeScript and Python declarations.
+///
+/// - A getter paired with a setter defines a writable property. Assignment and an explicit
+///   setter call use the same [Method].
+/// - Getter-only properties and exposed fields such as `id` are read-only.
+/// - Other public instance methods, including explicit setters, remain callable.
+///
+/// Lifecycle and internal tag methods are excluded so object creation waits for registration.
 public final class RegistryBuilderContract {
 
-    /**
-     * Engine lifecycle and internal members: they do not appear in the script-facing API or in the
-     * declarations. {@code entityType()} builds the entity early through {@code get()}, which breaks
-     * collect-first, build-later, so it belongs with build/get as a lifecycle member.
-     */
+    /// `entityType()` calls `get()` and would construct the entity during collection.
     private static final Set<String> ENGINE_SEAM = Set.of(
             "build", "get", "handleAdditionalObjects", "equals", "hashCode", "toString",
             "getLocation", "getTagRegistry", "getTagTargets", "entityType", "buildProperties");
@@ -107,17 +86,14 @@ public final class RegistryBuilderContract {
 
     private final Class<?> builderType;
     private final Map<String, Member> members;
-    /** A final identity field, such as {@code id} from the base class: it becomes a read-only member. */
+    /// Public instance fields exposed for reading when no getter takes precedence.
     private final Map<String, Field> readOnlyFields;
 
     private RegistryBuilderContract(Class<?> builderType) {
         this.builderType = builderType;
         Map<String, Method> getters = new LinkedHashMap<>();
         Map<String, Method> setters = new LinkedHashMap<>();
-        // Method members are grouped by name into an <b>overload list</b>: overloads that share a name but
-        // differ in parameters all stay callable, like the 3-argument and 5-argument forms of
-        // PotionBuilder.effect. Collecting a single Method would lose overloads depending on the
-        // getMethods() order and make some script forms unreachable.
+        // Group methods by name so reflection order cannot discard an overload.
         Map<String, List<Method>> rest = new LinkedHashMap<>();
         Map<String, Field> fields = new LinkedHashMap<>();
         for (Field field : builderType.getFields()) {
@@ -144,7 +120,7 @@ public final class RegistryBuilderContract {
         }
         Map<String, Member> result = new LinkedHashMap<>();
         Map<String, List<Method>> methodOverloads = new LinkedHashMap<>();
-        // Final identity fields such as the base class id enter the catalog as read-only members
+        // Getters below take precedence over fields with the same name.
         fields.forEach((name, field) -> result.putIfAbsent(name,
                 new Member(name, MemberKind.READ_ONLY_PROPERTY, field.getType(), null, null)));
         getters.keySet().forEach(property -> {
@@ -156,14 +132,10 @@ public final class RegistryBuilderContract {
                 result.put(property, new Member(property, MemberKind.READ_ONLY_PROPERTY, getter.getReturnType(), getter, null));
             }
         });
-        // The explicit setter form b.setXxx(v) stays as a method member, backed by the same Method as the
-        // property write
         setters.forEach((property, setter) -> methodOverloads.computeIfAbsent(setter.getName(), k -> new ArrayList<>()).add(setter));
         rest.forEach((name, overloads) -> methodOverloads.computeIfAbsent(name, k -> new ArrayList<>()).addAll(overloads));
         methodOverloads.forEach((name, overloads) -> {
-            // getMethods() order is not guaranteed: the overload list is sorted by parameter count descending,
-            // then by signature string, so the contract, declarations and golden files come out
-            // deterministically. Script calls resolve by argument count and do not depend on this order.
+            // Reflection order varies, so sort overloads for reproducible declarations.
             List<Method> stable = overloads.stream()
                     .sorted(Comparator.comparingInt((Method m) -> -m.getParameterCount())
                             .thenComparing(m -> m.getParameterTypes().length == 0 ? "" : m.toGenericString()))
@@ -225,21 +197,9 @@ public final class RegistryBuilderContract {
         return List.copyOf(members.keySet());
     }
 
-    /**
-     * Normalized member readings for the definition fingerprint: the current value of every property
-     * is read in name order as {@code name=value}. Both write forms go through the same setter, so the
-     * readings always match here.
-     *
-     * <p><b>Normalizing object-valued properties</b>: when the value is a
-     * {@link RegistryObjectBuilder} (such as the {@code item} sub-builder of BlockBuilder),
-     * {@code String.valueOf} is not used, because it embeds {@code @<identityHashCode>} and the
-     * fingerprint of one declaration would drift between instances and between launches. The
-     * sub-builder is expanded recursively into a <b>sub-fingerprint</b> (simple type name + id +
-     * readings of all its writable properties). Nested cycles are cut off and marked with
-     * {@code cycle}; the bundled builders have no cycles today, but no third-party builder is
-     * promised to be acyclic. Suppression (null) and presence (a sub-fingerprint) remain
-     * distinguishable.
-     */
+    /// Returns writable properties in name order as `name=value` pairs for the definition fingerprint.
+    /// Nested [RegistryObjectBuilder] values use their type, ID and writable properties instead of
+    /// object identity. A recursive reference produces `cycle`, distinct from `null`.
     public List<String> normalizedPropertyReadings(Object builder) {
         return normalizedReadingsOf(builder, Collections.newSetFromMap(new IdentityHashMap<>()));
     }
@@ -255,8 +215,7 @@ public final class RegistryBuilderContract {
         return readings;
     }
 
-    /** Canonical string for a single property value: null for null, the sub-fingerprint of a nested builder
-     * (recursive), otherwise String.valueOf. */
+    /// Maps and lists use JSON; nested builders use their own property readings.
     private String canonicalValue(Object value, Set<Object> seen) {
         if (value == null) {
             return "null";

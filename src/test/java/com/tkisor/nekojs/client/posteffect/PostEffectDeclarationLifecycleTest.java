@@ -22,22 +22,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * End-to-end fixture for post-effect declarations, shared by all nine nodes. Real CLIENT scripts
- * declare register/unregister through {@code ClientEvents.postEffects}; declarations stay inert while
- * the candidate is built, and at the commit point the platform {@link PostEffectDomainOwner} adapter
- * installs the new generation and retires the old one.
- *
- * <p>Covers: live definitions stay unchanged while the candidate is built, a committed generation can
- * be read back, declarations of the old generation are retired and no longer visible, an invalid
- * declaration JSON fails the whole batch and keeps the old active state, an explicit unregister and a
- * removed declaration both take effect, generation and stale queries stay read-only, and the runtime
- * binding is not replaced by the declaration event.
- *
- * <p>Assertions only use public entry points: scripts, reload success or failure,
- * {@code owner.lastDiagnostics()} and the read-only queries of {@code PostEffectManager}. They never
- * assert on a private static map.
- */
+/// Checks that client declarations stay isolated until commit, replace the
+/// previous generation on success and preserve it on rejection. The headless
+/// fixture covers declaration state, not rendering.
 class PostEffectDeclarationLifecycleTest {
 
     private PostEffectDeclarationHarness harness;
@@ -64,12 +51,7 @@ class PostEffectDeclarationLifecycleTest {
         PostEffectDeclarationHarness.clearClientScripts();
     }
 
-    /**
-     * A chain JSON payload valid for the running node: 26.x uses the modern
-     * {@code PostChainConfig} shape (bare shader ids), 1.21.1 uses the legacy
-     * {@code shaders/post} shape (program names). Both come from the production generator
-     * ({@code PostEffectChainJson}), so the fixture exercises the real payload contract.
-     */
+    /// Uses bare shader IDs in 26.x and program names in 1.21.1.
     private static String chainJson(String shaderOrProgram) {
 //? if >=26 {
         return com.tkisor.nekojs.core.posteffect.PostEffectChainJson
@@ -108,10 +90,7 @@ class PostEffectDeclarationLifecycleTest {
         assertEquals(List.of("nekojs:gray"), PostEffectDeclarationHarness.installedIds());
         long beforeReload = harness.owner.activeGeneration();
 
-        // While the candidate is built (DOMAIN_PLAN collected, not yet committed) the live definitions
-        // must still be the old generation.
-        // The probe collector is registered after the real owner, so it sees the live state where this
-        // round's declarations are collected but not yet installed.
+        // The probe runs after collection but before publication.
         List<List<String>> seenDuringCandidate = new ArrayList<>();
         harness.root.registerDomainCollector(new CandidateDomainCollector() {
             @Override public String domain() { return "post-effect-e2e-probe"; }
@@ -151,8 +130,6 @@ class PostEffectDeclarationLifecycleTest {
         assertEquals(List.of("nekojs:gray"), PostEffectDeclarationHarness.installedIds());
         long generationBefore = harness.owner.activeGeneration();
 
-        // The candidate JSON is invalid, so the STATE_PLAN preflight rejects the whole batch and the old
-        // generation stays usable.
         harness.writeClientScript("fx.js", """
                 const { ClientEvents } = require('nekojs:event/versioned');
                 ClientEvents.postEffects(event => {
@@ -195,8 +172,6 @@ class PostEffectDeclarationLifecycleTest {
         assertEquals(List.of("nekojs:gray"), PostEffectDeclarationHarness.installedIds(),
                 "neither declaration of the failed batch is installed (whole batch fails)");
 
-        // The candidate resources are dropped with the failure, so the next normal reload can still
-        // commit.
         harness.writeClientScript("fx.js", """
                 const { ClientEvents } = require('nekojs:event/versioned');
                 ClientEvents.postEffects(event => event.register('nekojs:sepia', { chainJson: '%s' }))
@@ -215,8 +190,6 @@ class PostEffectDeclarationLifecycleTest {
         harness.loadAndApplyInitialPlan();
         assertTrue(harness.owner.hasActiveDefinition(Identifier.parse("nekojs:gray")));
 
-        // The script no longer declares anything, so a successful reload retires the old id and it is no
-        // longer visible to this generation.
         harness.writeClientScript("fx.js", "global.noEffects = true\n");
         harness.reloadClientScripts();
 
@@ -254,8 +227,6 @@ class PostEffectDeclarationLifecycleTest {
 
     @Test
     void generationAndStaleQueriesReportTheActiveDeclarationGeneration() throws Exception {
-        // With no declarations the query reports an empty generation (no id) instead of expressing
-        // "nothing declared" as a silent no-op.
         harness.writeClientScript("fx.js", "global.idle = true\n");
         harness.loadAndApplyInitialPlan();
 
@@ -284,10 +255,6 @@ class PostEffectDeclarationLifecycleTest {
 
     @Test
     void aCandidatePreflightThatPassesDoesNotPublishAnObservation() throws Exception {
-        // A passing preflight in this domain does not mean this domain committed: the whole batch can
-        // still be dropped by another domain, by STATE_PLAN, or by a close. lastDiagnostics is the
-        // public read of what the active generation is now, so nothing may write it while the candidate
-        // is built.
         harness.writeClientScript("fx.js", """
                 const { ClientEvents } = require('nekojs:event/versioned');
                 ClientEvents.postEffects(event => event.register('nekojs:gray', { chainJson: '%s' }))
@@ -296,8 +263,7 @@ class PostEffectDeclarationLifecycleTest {
         PostEffectDomainOwner.Diagnostics before = harness.owner.lastDiagnostics();
         assertEquals(PostEffectDomainOwner.Outcome.APPLIED, before.outcome());
 
-        // Another domain fails the STATE_PLAN preflight: this domain passes its own preflight first, but
-        // the batch is not committed.
+        // A later domain can reject the entire batch after this preflight succeeds.
         harness.root.registerDomainCollector(new CandidateDomainCollector() {
             @Override public String domain() { return "post-effect-failing-peer"; }
             @Override public ScriptType scriptType() { return ScriptType.CLIENT; }
@@ -323,12 +289,7 @@ class PostEffectDeclarationLifecycleTest {
 
     @Test
     void reloadTeardownDoesNotTouchTheRuntimePicture() throws Exception {
-        // close(ScriptType) does not clear the screen. The declaration registry is owned by the
-        // generation lifecycle, and runtime screen state is not something a binding cleans up.
-        //
-        // The assertion here is that the binding does NOT override close: the only cleanup path is the
-        // default no-op of Binding, so reload teardown cannot clear the screen as a visible side effect.
-        // The render state itself needs a real client, so a headless JVM cannot assert it.
+        // The generation owns declaration cleanup. The binding should inherit the no-op close method.
         Method close;
         try {
             close = PostEffectsJS.class.getDeclaredMethod("close", ScriptType.class);
@@ -342,9 +303,6 @@ class PostEffectDeclarationLifecycleTest {
 
     @Test
     void runtimeBindingMembersStayAvailableAndAreNotReplacedByTheDeclarationEvent() {
-        // set/clear/toggle/current are still runtime binding members; the declaration event does not
-        // provide them. The members are read by reflection rather than asserted against a literal set,
-        // which would always pass and prove nothing.
         Set<String> bindingMembers = new HashSet<>();
         for (var method : PostEffectsJS.class.getMethods()) {
             bindingMembers.add(method.getName());

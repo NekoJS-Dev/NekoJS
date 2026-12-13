@@ -10,21 +10,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.WeakHashMap;
 
-/**
- * Narrow registry that maps a {@link Context} to a script: it offers {@code scriptTypeOf},
- * {@code currentScriptIdOf}, {@code switchCurrentScriptId} and nothing that exposes
- * {@link com.tkisor.nekojs.script.ScriptManager}.
- *
- * <p>Static entry point used by callbacks in the api layer ({@code EventBusJS}) and the core layer
- * ({@code NekoNodeTimers}).
- *
- * <ul>
- *   <li>Does not implement {@code managerOf(Context)}.</li>
- *   <li>Does not return {@code NekoCoreContext}, {@code NekoRuntimeRoot}, {@code NekoJS} or {@code ScriptManager}.</li>
- *   <li>Offers no generic lookup.</li>
- *   <li>{@link #unbind(Context)} must be called on the {@code ScriptManager.close()} and reset paths.</li>
- * </ul>
- */
+/// Tracks the script type and current script ID for each [Context].
+/// [ScriptManager] must call [#unbind(Context)] on close or reset to release cached bindings.
 public final class ScriptContextRegistry {
     private static final Map<Context, ScriptType> contextToScriptType = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Context, String> contextToScriptId = Collections.synchronizedMap(new WeakHashMap<>());
@@ -92,20 +79,8 @@ public final class ScriptContextRegistry {
         }
     }
 
-    /**
-     * Copies the current script id to the JS global {@code __nekoCurrentScriptId}.
-     *
-     * <p>The only reader of that global is the JS hook of JavaClassLoadTelemetry (see
-     * {@code ScriptEnvironmentFactory#installJavaClassLoadTelemetry}; it is not installed at all
-     * while telemetry is off). This method runs on the hot path of every listener dispatch and
-     * resume, so writing the global with telemetry off is pure waste. It therefore short-circuits on
-     * {@link JavaClassLoadTelemetry#isEnabled()}, which is a volatile read.
-     *
-     * <p>The {@code contextToScriptId} mirror is unaffected. Readers outside telemetry, such as
-     * EventBusJS, NekoNodeTimers and RecipeJsonBuilder, always see the latest value. Only this class
-     * writes the global after a Context is created (ScriptEnvironmentFactory writes null once during
-     * create()), so while telemetry stays on the deduplication cache equals the actual global value.
-     */
+    /// Mirrors the script ID to `__nekoCurrentScriptId` only when [JavaClassLoadTelemetry#isEnabled()].
+    /// With telemetry off, callbacks still read the current ID from the local registry.
     private static void publishScriptIdGlobal(Context context, String scriptId) {
         if (!JavaClassLoadTelemetry.isEnabled()) {
             // Drop the deduplication entry too, so a write after telemetry comes back is not skipped

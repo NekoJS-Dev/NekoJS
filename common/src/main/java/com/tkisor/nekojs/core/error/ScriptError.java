@@ -83,13 +83,8 @@ public class ScriptError {
         this.recordedDuringCandidate = views.candidate();
     }
 
-    /**
-     * Builds and parses a script error.
-     *
-     * <p>{@link #parseException()} runs <b>after</b> construction finishes. Calling it inside the
-     * constructor would hand the not fully initialized {@code this} to a method that may be
-     * overridden (this-escape).
-     */
+    /// Creates a script error. All factories run [#parseException()] after construction
+    /// so diagnostics can use the initialized module views.
     public static ScriptError create(ScriptContainer script, Throwable rawException, DefaultErrorTracker tracker) {
         return create(null, script, rawException, tracker);
     }
@@ -101,11 +96,8 @@ public class ScriptError {
         return error;
     }
 
-    /**
-     * Builds and parses a callback or event error. Same as
-     * {@link #create(ScriptContainer, Throwable, DefaultErrorTracker)}: parsing runs after
-     * construction to avoid this-escape.
-     */
+    /// Creates a callback or event error without a script container.
+    /// @see #create(ScriptContainer, Throwable, DefaultErrorTracker)
     public static ScriptError create(ScriptType scriptType, ScriptId errorId, String fallbackPath, Throwable rawException, DefaultErrorTracker tracker) {
         return create(null, scriptType, errorId, fallbackPath, rawException, tracker);
     }
@@ -172,13 +164,8 @@ public class ScriptError {
         return signature.errorPath != null && !signature.errorPath.isBlank() && signature.hasLocation;
     }
 
-    /**
-     * Prepared-module cache revision lookup: prefer the pre-mapping generated display path
-     * (when a Polyglot frame is mappable), then the final source path — TS/TSX/JSX/Python
-     * source maps are registered under the authored source's relative path (generated and
-     * original share the name), so a staged EXECUTE error's authored sourcePath hits the same
-     * revision. Returns null when nothing is registered; never guesses.
-     */
+    /// Looks up the cache revision by generated display path when available, then by
+    /// source path. Returns `null` if neither has a registered revision.
     private String cacheRevisionOf(ErrorSignature signature, String sourcePath) {
         if (sourceMapsHasLocation(signature) && signature.displayPath != null) {
             String revision = sourceMaps.mappedCacheRevision(signature.displayPath);
@@ -194,12 +181,8 @@ public class ScriptError {
         return diagnostic;
     }
 
-    /**
-     * Lightweight parse that does not read the source file: it extracts only the error message, the
-     * mapped line and column, and similar fields. It serves as the de-duplication signature
-     * ({@code DefaultErrorTracker} compares it before building a full {@code ScriptError}) and as
-     * the input of the full {@link #parseException()}, so both produce identical fields.
-     */
+    /// Extracts the message and location for deduplication and [#parseException()]
+    /// without reading the source file.
     static ErrorSignature parseSignature(DefaultErrorTracker tracker, Throwable rawException, ScriptContainer script) {
         ScriptType type = script == null ? null : script.type;
         DefaultErrorTracker.ModuleViews views = tracker.moduleViews(null, type);

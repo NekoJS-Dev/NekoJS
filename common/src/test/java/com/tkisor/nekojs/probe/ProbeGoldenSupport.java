@@ -13,12 +13,8 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.TreeSet;
 
-/**
- * Golden regeneration support. When the system property {@code nekojs.golden.regenerate=true} is set
- * (the {@code regenerateGoldens} gradle task sets it), each golden comparison test writes its actual
- * output over the golden resource directory and then skips its assertions with an assumption, so the
- * whole regeneration run passes. Review the resource directory by hand afterwards and commit it.
- */
+/// `regenerateGoldens` sets `nekojs.golden.regenerate=true` to overwrite the
+/// source fixtures and skip the corresponding golden comparisons.
 final class ProbeGoldenSupport {
     private ProbeGoldenSupport() {}
 
@@ -27,17 +23,9 @@ final class ProbeGoldenSupport {
         return Boolean.getBoolean("nekojs.golden.regenerate");
     }
 
-    /**
-     * Resolves a classpath resource directory to a Path. Only the file: protocol is supported, which
-     * matches how the tests load goldens. Returns null when the directory cannot be resolved.
-     *
-     * <p>In regeneration mode the write goes to the <b>src/test/resources source tree</b> instead.
-     * Under Gradle the classpath resource points at the {@code build/resources/test} copy, and
-     * processTestResources overwrites that copy from src, so writing the copy would make regeneration
-     * a no-op. Assertion mode (no regen) still reads the build copy, which processTestResources keeps
-     * in sync with src. A non-Gradle layout (a standalone runner whose classpath points straight at
-     * src) has no build/resources/test segment, so the path is returned unchanged.
-     */
+    /// Normal tests read Gradle's `build/resources/test` copy. Regeneration redirects
+    /// that path to `src/test/resources`, leaving other file layouts unchanged.
+    /// Returns `null` for missing, invalid, or non-file resources.
     static Path resourceDir(Class<?> owner, String basePath) {
         var url = owner.getResource(basePath);
         if (url == null || !"file".equals(url.getProtocol())) return null;

@@ -1,5 +1,5 @@
 ;(function () {
-  // npm 风格代码常用 global.xxx；GraalJS 不预定义 global（探针实测 undefined）
+  // GraalJS does not define the global alias expected by Node.js packages.
   if (typeof globalThis.global === 'undefined') globalThis.global = globalThis
 
   const nativeRequire = typeof require === 'function' ? require : undefined

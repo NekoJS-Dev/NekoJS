@@ -44,9 +44,7 @@ class ProbeOutputCompatibilityTest {
 
         Map<String, String> actualFiles = readTree(tempDir.resolve("probe-types"));
 
-        // Regeneration mode (-Dnekojs.golden.regenerate=true, set by the gradle task regenerateGoldens):
-        // the actual output mirrors over the golden resource directory and the assertions are skipped.
-        // Review the diff by hand and commit it afterwards.
+        // Regeneration replaces the golden files and skips the comparisons below.
         if (ProbeGoldenSupport.regenerateEnabled()) {
             Path goldenDir = ProbeGoldenSupport.resourceDir(getClass(), GOLDEN_BASE_PATH);
             assertNotNull(goldenDir, "golden tree resources must resolve to a file: URL under " + GOLDEN_BASE_PATH);
@@ -63,9 +61,7 @@ class ProbeOutputCompatibilityTest {
                     "Legacy file missing from generated output: " + relPath);
         }
 
-        // Guard for the single IR render path: legacy files must match the recorded tree byte for byte, and
-        // reflecting a class once into several outputs (TypeReflector produces a declaration plus its import
-        // set) must not change a single byte of an existing output.
+        // Legacy output must match the golden files byte for byte.
         for (Map.Entry<String, String> entry : legacyGolden.entrySet()) {
             String actual = actualFiles.get(entry.getKey());
             if (!entry.getValue().equals(actual)) {

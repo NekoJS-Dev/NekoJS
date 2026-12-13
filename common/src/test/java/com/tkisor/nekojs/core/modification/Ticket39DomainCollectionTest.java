@@ -56,21 +56,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Fixture for the domain plan mechanism in the common layer, with no Minecraft dependency: the
- * DOMAIN_PLAN collection phase, candidates staying inert until commit, and the joint preflight and
- * joint commit with the global/shared write sets.
- *
- * <p>It uses a real {@link NekoRuntimeRoot}, a real Graal pipeline and <b>synthetic</b> domain
- * collector and Adapter (a numeric store for synthetic:target that follows the same "restore the
- * baseline, then apply in declaration order" contract as the real Item/Block Adapters). Behavior of
- * the real Minecraft adapters belongs to the version tree fixtures (the 26.x E2E and 1.21.1 paired
- * files); this file pins the root-owned collection mount point and how the plans commit together.
- *
- * <p>Every assertion goes through public entry points: reload results, the synthetic Adapter's
- * public counters and store, and committed reads through root.globalState(); no private fields are
- * read.
- */
+/// Exercises domain collection and joint publication with [NekoRuntimeRoot],
+/// GraalJS and a synthetic adapter. Preflight failure must leave both the
+/// committed targets and the global write set unchanged.
 class Ticket39DomainCollectionTest {
 
     /** Synthetic event bus backing the script-side ModEvents.modification(event => ...). */
@@ -130,11 +118,7 @@ class Ticket39DomainCollectionTest {
         }
     }
 
-    /**
-     * Synthetic Adapter: mimics the platform target store and the "restore the baseline, then apply
-     * in declaration order" contract. Preflight failure can be injected; the apply counter and the
-     * store are the public observation points.
-     */
+    /// Restores baselines before applying declarations in order. Tests can inject preflight failures.
     static final class SyntheticApplier implements ModificationApplier {
         final Map<String, Integer> targets = new LinkedHashMap<>();
         final Map<String, Integer> baselines = new LinkedHashMap<>();
@@ -340,9 +324,6 @@ class Ticket39DomainCollectionTest {
 
     @Test
     void candidatePlanIsInertUntilCommit() throws Exception {
-        // The first reload has applied 7. While the second candidate is being built (after collection
-        // dispatch, before commit), the target store must still hold the old active value. A probe
-        // collector records what it sees during DOMAIN_PLAN.
         try (Harness harness = new Harness()) {
             harness.applier.seed("synthetic:alpha", 1);
             harness.writeServerScript("mod.js", "ModEvents.modification(e => e.modify('synthetic:alpha', p => p.setPower(7)))");
@@ -355,9 +336,7 @@ class Ticket39DomainCollectionTest {
                 @Override public String domain() { return "probe"; }
                 @Override public ScriptType scriptType() { return ScriptType.SERVER; }
                 @Override public void collect(Handle handle) {
-                    // The synthetic collector was registered before this probe and has already dispatched this
-                    // round's declarations, yet the store must still hold the old active value: collection
-                    // dispatch has no side effect on live targets.
+                    // This probe runs after collection, while the previous target must still be live.
                     seenDuringCandidate.add(harness.applier.targets.get("synthetic:alpha"));
                 }
             };
@@ -422,9 +401,7 @@ class Ticket39DomainCollectionTest {
             assertEquals(ReloadPhase.STATE_PLAN, second.report().phase(),
                     "range validation joins the preflight, not the apply path");
 
-            // A failure mark recorded during collection (invalid target text with no namespace): the post
-            // phase is not interrupted, which keeps the existing observable order, but the plan must fail
-            // at the joint preflight. Leaving it silently stale is not a success.
+            // A recorded collection failure surfaces during joint preflight.
             harness.writeServerScript("mod.js", "ModEvents.modification(e => e.modify('no-namespace', p => p.setPower(5)))");
             NekoReloadException third = assertThrows(NekoReloadException.class,
                     () -> harness.root.reload(ScriptType.SERVER));
@@ -466,8 +443,6 @@ class Ticket39DomainCollectionTest {
     void domainPlanAndGlobalWriteSetCommitJointlyOrNotAtAll() throws Exception {
         try (Harness harness = new Harness()) {
             harness.applier.seed("synthetic:alpha", 1);
-            // One script does both a top-level global write and a modification declaration. Success case:
-            // both are published together.
             harness.writeServerScript("mod.js", """
                     global.answer = 42
                     ModEvents.modification(e => e.modify('synthetic:alpha', p => p.setPower(7)))
@@ -477,8 +452,6 @@ class Ticket39DomainCollectionTest {
             assertEquals(42, harness.root.globalState().storeFor(ScriptType.SERVER).get("answer"));
             assertEquals(7, harness.applier.targets.get("synthetic:alpha"));
 
-            // Failure case: the Adapter preflight rejects, so the global write set is not published either
-            // and the old active plan stays.
             harness.applier.failPreflightWith = "adapter cannot prove recoverability";
             harness.writeServerScript("mod.js", """
                     global.answer = 99

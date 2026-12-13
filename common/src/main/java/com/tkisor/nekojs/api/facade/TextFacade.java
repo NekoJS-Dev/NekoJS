@@ -52,7 +52,6 @@ public interface TextFacade {
      */
     TextValue join(TextValue separator, List<Object> values);
 
-    // ---- Rich text styles (chained, each call returns a new TextValue carrying the style) ----
     /** Returns a copy with bold set to {@code value}; other styles of the receiver are kept. */
     TextValue bold(TextValue receiver, boolean value);
 
@@ -71,7 +70,6 @@ public interface TextFacade {
     /** Returns a copy colored with the named or hexadecimal ({@code #RRGGBB}) color; blank colors are rejected. */
     TextValue color(TextValue receiver, String color);
 
-    // ---- Shorthands for the 16 colors in KubeJS style (equivalent to .color('red') and so on) ----
     /** Shorthand for {@code color(receiver, "black")}. */
     TextValue black(TextValue receiver);
 

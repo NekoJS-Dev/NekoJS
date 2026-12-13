@@ -249,9 +249,7 @@ public final class DashboardView {
     private int listHeight() {
         if (cards.isEmpty()) return 0;
         int stride = layout.cardHeight() + 4;
-        // If the viewport is shorter than a card, stop at the last card's start rather than
-        // scrolling its text completely above the viewport. This keeps the final item
-        // inspectable on very small GUI-scaled windows.
+        // Stop at the last card's top edge if the viewport is shorter than a card.
         return (cards.size() - 1) * stride + Math.min(layout.cardHeight(), Math.max(1, layout.list().height()));
     }
     private int detailHeight() { return rows.size() * lineStep + 4; }
@@ -309,9 +307,7 @@ public final class DashboardView {
         border(g, card, active ? CARD_ACTIVE_BORDER : LINE);
         if (active) g.fill(new Rect(card.x(), card.y(), 2, card.height()), BLUE);
 
-        // Keep the card geometry invariant. The previous tall/compact branches
-        // moved the path, message and line independently, which made cards with
-        // different text lengths look like they had different proportions.
+        // Keep the path and message positions independent of text length.
         int pad = Math.max(6, lineStep - 2);
         String count = t("count", c.error().count());
         int countWidth = Math.min(Math.max(18, card.width() / 3), measure.applyAsInt(count));

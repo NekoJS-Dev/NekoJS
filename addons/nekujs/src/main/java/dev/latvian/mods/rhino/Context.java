@@ -3,7 +3,7 @@ package dev.latvian.mods.rhino;
 import dev.latvian.mods.rhino.type.TypeInfo;
 import graal.graalvm.polyglot.Value;
 
-/** Stateless conversion facade backed by the caller's Graal context, never an evaluator. */
+/// Converts script values to Java types using the caller's Graal context.
 public class Context {
     public Object jsToJava(Object value, TypeInfo target) {
         value = Wrapper.unwrapped(value);

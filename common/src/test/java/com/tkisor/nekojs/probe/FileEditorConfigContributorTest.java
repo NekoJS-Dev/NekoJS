@@ -14,11 +14,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Merge behaviour of {@link FileEditorConfigContributor}: keys owned by the probe (the paths keys,
- * include, typeRoots and the JSX runtime keys) are replaced with the latest values, while user and
- * unknown keys are kept. A fresh pyrightconfig gets the defaults, and existing entries are deduped.
- */
+/// Checks that [FileEditorConfigContributor] refreshes Probe-managed entries while
+/// preserving user configuration, including custom `include` and `typeRoots` entries.
 class FileEditorConfigContributorTest {
 
     @Test
@@ -40,11 +37,9 @@ class FileEditorConfigContributorTest {
                 Map.of("java:*", List.of("../../.neko_probe/typescript/@package/*")));
 
         String out = Files.readString(jsconfig);
-        // The probe keys are replaced with the new values
         assertTrue(out.contains("../../.neko_probe/typescript/@package/*"), out);
         assertFalse(out.contains("../../.neko_probe/@package/*"),
                 "stale probe value must be replaced: " + out);
-        // The user alias, the other compilerOptions keys and the unknown top-level key all survive
         assertTrue(out.contains("my-alias"), out);
         assertTrue(out.contains("ESNext"), out);
         assertTrue(out.contains("myExtra"), out);
@@ -79,12 +74,10 @@ class FileEditorConfigContributorTest {
                         "../../.neko_probe/typescript/@manual/**/*.d.ts"));
 
         String out = Files.readString(jsconfig);
-        // Probe entries are refreshed and user entries are kept
         assertTrue(out.contains("../../.neko_probe/typescript/@package/**/*.d.ts"), out);
         assertTrue(out.contains("../../.neko_probe/typescript/@manual/**/*.d.ts"), out);
         assertFalse(out.contains("../../.neko_probe/@package"), "stale probe value must be replaced: " + out);
         assertTrue(out.contains("\"src\""), "user include entry must survive (refresh-managed merge): " + out);
-        // The other keys (compilerOptions and the unknown top-level key) are kept
         assertTrue(out.contains("ESNext"), out);
         assertTrue(out.contains("myExtra"), out);
     }
@@ -105,13 +98,11 @@ class FileEditorConfigContributorTest {
                 List.of("../../.neko_probe/typescript/@package", "../node_modules/@types"));
 
         String out = Files.readString(jsconfig);
-        // Probe entries are refreshed and user entries are kept
         assertTrue(out.contains("../../.neko_probe/typescript/@package"), out);
         assertTrue(out.contains("../node_modules/@types"), out);
         assertFalse(out.contains("../../.neko_probe/@package"),
                 "stale probe value must be replaced: " + out);
         assertTrue(out.contains("./my-types"), "user typeRoots entry must survive (refresh-managed merge): " + out);
-        // The other keys are kept
         assertTrue(out.contains("ESNext"), out);
         assertTrue(out.contains("myExtra"), out);
     }
@@ -136,12 +127,10 @@ class FileEditorConfigContributorTest {
                         List.of("../../.neko_probe/typescript/@package")));
 
         String out = Files.readString(jsconfig);
-        // The jsx runtime keys are set to the TypeScript automatic runtime that the engine configures
         assertTrue(out.contains("\"jsx\": \"react-jsx\""), out);
         assertTrue(out.contains("\"jsxImportSource\": \"nekojs\""), out);
         assertFalse(out.contains("jsxFactory"), "classic factory keys must be removed: " + out);
         assertFalse(out.contains("jsxFragmentFactory"), "classic factory keys must be removed: " + out);
-        // User keys are kept
         assertTrue(out.contains("ESNext"), out);
         assertTrue(out.contains("myExtra"), out);
     }
@@ -149,8 +138,7 @@ class FileEditorConfigContributorTest {
     @Test
     void mergeJsConfig_classicRuntimeRestoresClassicJsxKeys(@TempDir Path temp) throws IOException {
         Path jsconfig = temp.resolve("jsconfig.json");
-        // The existing jsconfig is still in automatic runtime mode, while the user has turned the switch
-        // off in engine.toml
+        // Start with automatic JSX settings after the user has switched to classic mode.
         Files.writeString(jsconfig, """
                 {
                   "compilerOptions": {
@@ -165,12 +153,10 @@ class FileEditorConfigContributorTest {
                         Map.of("java:*", List.of("../../.neko_probe/typescript/@package/*"))));
 
         String out = Files.readString(jsconfig);
-        // The jsx runtime keys are set back to the classic global factory mode that the engine configures
         assertTrue(out.contains("\"jsx\": \"react\""), out);
         assertTrue(out.contains("\"jsxFactory\": \"__nekoJsxFactory\""), out);
         assertTrue(out.contains("\"jsxFragmentFactory\": \"__nekoJsxFragment\""), out);
         assertFalse(out.contains("jsxImportSource"), "automatic-runtime key must be removed: " + out);
-        // The paths merge itself is unaffected
         assertTrue(out.contains("../../.neko_probe/typescript/@package/*"), out);
     }
 
@@ -211,7 +197,6 @@ class FileEditorConfigContributorTest {
 
         String out = Files.readString(cfg);
         assertTrue(out.contains("strict"), "user's typeCheckingMode must be preserved: " + out);
-        // Dedup: .neko_probe/python appears only once
         int count = out.split("\\.neko_probe/python", -1).length - 1;
         assertEquals(1, count, "extraPaths must dedup: " + out);
         assertTrue(out.contains("../other"), "existing user extraPath preserved: " + out);
@@ -280,7 +265,6 @@ class FileEditorConfigContributorTest {
                 "extraPaths must dedup: " + out);
         // SET: the leaf owned by the probe is replaced
         assertTrue(out.contains("\"typeCheckingMode\": \"basic\""), "SET leaf written: " + out);
-        // All other existing keys (other backend keys and user keys) are kept
         assertTrue(out.contains("diagnosticMode"), "sibling analysis key kept: " + out);
         assertTrue(out.contains("typescript.tsdk"), "other backend key kept: " + out);
         assertTrue(out.contains("userTop"), "unknown top-level key kept: " + out);

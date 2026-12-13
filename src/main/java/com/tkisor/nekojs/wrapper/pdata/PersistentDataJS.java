@@ -1,5 +1,4 @@
-// 26.x implementation; no version guard should appear in this file again. The 1.21.1 implementation is the
-// file of the same name under versions/1.21.1/src, so changing this file's behavior means updating it too.
+// 26.x persistent data binding. The 1.21.1 override lives under versions/1.21.1/src.
 package com.tkisor.nekojs.wrapper.pdata;
 
 import net.minecraft.nbt.CompoundTag;

@@ -8,35 +8,10 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.phys.Vec3;
 
-/**
- * Loader-neutral payload for explosion events ({@code LevelEvents.explosionStart} /
- * {@code explosionDetonate}, plus the aliases {@code beforeExplosion} / {@code afterExplosion}).
- *
- * <p>The member names follow NeoForge 26.x {@code ExplosionEvent}: {@code event.level} /
- * {@code event.explosion} (NeoForge's {@code getLevel()} / {@code getExplosion()}, where
- * {@link Explosion} is a 26.x vanilla <b>interface</b> and therefore loader-independent). The
- * convenience getters {@code center/radius/sourceEntity/player/indirectSourceEntity} read the
- * public interface members of {@code explosion} directly ({@code center()} /
- * {@code radius()} / {@code getDirectSourceEntity()} / {@code getIndirectSourceEntity()}).
- *
- * <p>Cancellable: only {@code explosionStart} can be cancelled (the NeoForge
- * {@code ExplosionEvent.Start} semantics: cancelled, the whole explosion is not applied;
- * fabric intercepts it at the {@code ServerExplosion#explode()} entry in
- * {@code MixinServerExplosion}). {@code explosionDetonate} is notification only.
- *
- * <p>fabric implementation: {@code MixinServerExplosion} posts before and after the
- * {@code ServerExplosion#explode()} that {@code ServerLevel#explode} constructs, and only on
- * the server (in 26.x the client explosion logic uses the separate
- * {@code ClientLevel#explode} implementation and {@code ClientboundExplodePacket}, which do
- * not go through this class).
- *
- * <p><b>Deliberately no affectedBlocks / affectedEntities</b>: NeoForge 26.x
- * {@code ExplosionEvent.Detonate} exposes getAffectedBlocks()/getAffectedEntities(), but the
- * 26.x vanilla {@code ServerExplosion} does not keep either list (javap-verified:
- * it only has the affected block count returned by {@code explode()}, getHitPlayers() and
- * isSmall(), and the explosion positions are computed temporarily on the method stack), so the
- * payload has no data source and does not invent one.
- */
+/// Server-side [Explosion] payload. Cancelling `LevelEvents.explosionStart` or its
+/// deprecated alias `beforeExplosion` prevents the explosion. `explosionDetonate` and
+/// its deprecated alias `afterExplosion` are notifications only.
+/// This payload does not expose lists of affected blocks or entities.
 @Doc("Fired around an explosion (LevelEvents.explosionStart / explosionDetonate).")
 @Getter
 public class LevelExplosionEventJS extends LevelEventJS {

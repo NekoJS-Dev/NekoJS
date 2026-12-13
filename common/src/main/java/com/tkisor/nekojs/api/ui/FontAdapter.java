@@ -1,13 +1,6 @@
 package com.tkisor.nekojs.api.ui;
 
-/**
- * Platform font measurement source for UI layout and painting.
- *
- * <p>Implementations live on the client side (wrapping the platform font, for example
- * Minecraft's {@code Font}); common layout code only consumes the measurements reported
- * here and never guesses glyph widths. All values are logical GUI pixels at the
- * platform font's base size.
- */
+/// Platform font metrics in logical GUI pixels at the base font size.
 public interface FontAdapter {
     /**
      * Width of a single-line string at the base size (no wrapping, no truncation).

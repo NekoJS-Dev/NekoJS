@@ -36,12 +36,10 @@ import com.tkisor.nekojs.api.data.ValueConversionException;
 import dev.latvian.mods.kubejs.recipe.RecipeScriptContext;
 import dev.latvian.mods.rhino.Context;
 
-/**
- * Finite value bindings for the supplied 1.21.1 schema graph, not a KubeJS schema engine.
- * Runtime numeric integers must be JavaScript-safe; exact JSON constants and typed host codecs retain full longs.
- * Structured runtime item/processing-output component-patch fields are not advertised; exact typed hosts retain them.
- * Item strings also retain the existing native component-patch DSL through the native host converter.
- */
+/// Value bindings for 1.21.1 schemas. Runtime integers must be JavaScript-safe;
+/// exact JSON constants and typed host codecs preserve the full `long` range.
+/// For component patches, use typed host values or the native item string syntax
+/// rather than structured item or processing output literals.
 public final class LegacyRecipeComponents implements SemanticComponents {
     private static final long MAX_SAFE_INTEGER = 9_007_199_254_740_991L;
     private final RecipeSchemaStorage storage;
@@ -359,7 +357,7 @@ public final class LegacyRecipeComponents implements SemanticComponents {
                 validateCustomNumbers(name, encoded);
                 return encoded;
             }
-            // These remaining codec-only inputs do not claim the broader legacy registry-dependent wrappers.
+            // Other custom codecs accept literals only in their declared shapes.
             JsonElement json = literalValue(value);
             requireShape(literalShape, json);
             validateCustomNumbers(name, json);

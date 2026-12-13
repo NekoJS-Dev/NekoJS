@@ -6,14 +6,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-/**
- * Marks a method whose callers are NOT statically discoverable —
- * called from dynamically generated/evaluated code (e.g. {@code context.eval()} strings,
- * GraalVM interop bridges, ProxyObject dispatch, or reflection).
- *
- * <p>These methods will appear unused to IDE "find usages" tools.
- * This annotation serves as documentation for maintainers.
- */
+/// Marks types and members whose dynamic callers may not appear in static usage searches.
 @Documented
 @Retention(RetentionPolicy.SOURCE)
 @Target({ElementType.TYPE, ElementType.METHOD, ElementType.CONSTRUCTOR})

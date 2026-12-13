@@ -16,13 +16,8 @@ import java.util.stream.Stream;
  */
 public abstract class EventBusBase<EVENT, LISTENER> {
     private final Class<EVENT> eventType;
-    // CopyOnWriteArrayList: {@code listen()}/{@code unregister()} run on the reload
-    // thread while {@code getBuilt()}/{@code post()} iterate on the game tick thread.
-    // A plain ArrayList could throw ConcurrentModificationException or expose stale
-    // reads. This is a read-heavy / write-rare pattern, so COW is a good fit. Note:
-    // the COW iterator does not support {@code remove()}; the only mutation paths
-    // here are {@link #listen} ({@code add}) and {@link #unregister}
-    // ({@code List.remove(index/object)}, not iterator removal), so this is safe.
+    /// The reload thread calls [#listen] and [#unregister] while the game thread
+    /// iterates over subscriptions.
     private final List<EventListenerTokenImpl<EVENT, LISTENER>> tokens;
     private final Object key;
     private volatile LISTENER built;
@@ -46,15 +41,10 @@ public abstract class EventBusBase<EVENT, LISTENER> {
     }
 
     public final EventListenerToken<EVENT> listen(byte priority, LISTENER listener) {
-        // The key is held STRONGLY on the token (no WeakReference): see
-        // EventListenerTokenImpl javadoc. A weak ref would let the dispatch key be
-        // GC'd while the token still lives in a per-key child bus, which makes
-        // DispatchEventBusBase.unregister fall back to mainBus and always return false.
+        // The token must retain its key so unregister can find the correct child bus.
         var token = new EventListenerTokenImpl<>(eventType, priority, listener, key);
         tokens.add(token);
-        // Invalidate the compiled snapshot under the same monitor as getBuilt's
-        // recompile, so a concurrent post() never observes a stale non-null `built`
-        // in the window between mutation and invalidation.
+        // Serialize invalidation with compilation so a rebuild cannot overwrite it.
         synchronized (this) {
             built = null;
         }
@@ -80,18 +70,13 @@ public abstract class EventBusBase<EVENT, LISTENER> {
     }
 
     protected final LISTENER getBuilt(Function<Stream<LISTENER>, LISTENER> listenerCompiler) {
-        // Capture into a local: the return must not re-read the volatile `built` field after
-        // releasing the monitor, because a concurrent listen()/unregister() can invalidate it
-        // (built = null) in the window between the synchronized block exit and the return.
-        // Returning the local snapshot guarantees a non-null compiled listener.
+        // Return the local snapshot: a concurrent subscription change can clear built after unlock.
         LISTENER snapshot = built;
         if (snapshot == null) {
             synchronized (this) {
                 snapshot = built;
                 if (snapshot == null) {
-                    // Copy into a mutable list for sorting: CopyOnWriteArrayList's
-                    // sort mutates in place and would otherwise copy the whole array,
-                    // and we want a stable compile snapshot under the lock.
+                    // Sort a snapshot without reordering the live subscriptions.
                     var sorted = new ArrayList<>(tokens);
                     sorted.sort(null);
                     snapshot = listenerCompiler.apply(sorted.stream().map(EventListenerTokenImpl::listener));

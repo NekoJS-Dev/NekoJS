@@ -18,17 +18,14 @@ public class IngredientJS implements NekoWrapper<Ingredient> {
 
     public IngredientJS() {}
 
+    // Constructors populate the list directly because subclasses can override or().
     public IngredientJS(String... ids) {
-        // Inline instead of delegating to or(): calling an instance method from a
-        // constructor can hand a partially initialized `this` out (this-escape).
         for (String id : ids) {
             this.alternatives.add(IngredientResolver.fromString(id));
         }
     }
 
     public IngredientJS(Ingredient ingredient) {
-        // Inline instead of delegating to or(): calling an instance method from a
-        // constructor can hand a partially initialized `this` out (this-escape).
         Ingredient resolved = IngredientResolver.fromIngredient(ingredient);
         if (resolved != null && !resolved.isEmpty()) this.alternatives.add(resolved);
     }
@@ -121,7 +118,7 @@ public class IngredientJS implements NekoWrapper<Ingredient> {
     }
 
     public List<ItemStack> stacks() {
-        // items() has no equivalent non-deprecated API (getValues().stream() does not expand custom ingredients), so it is kept on purpose
+        // On 26.x, items() expands custom ingredients that getValues().stream() misses.
 //? if >=26 {
         @SuppressWarnings("deprecation")
         List<ItemStack> result = unwrap().items().map(ItemStack::new).toList();

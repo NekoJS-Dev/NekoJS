@@ -7,15 +7,10 @@ import com.tkisor.nekojs.core.compiler.python.ast.PythonNode;
 import java.nio.file.Path;
 import java.util.List;
 
-/**
- * Transpiles a Python subset to JavaScript, registered for the {@code .py} extension by
- * {@link PythonTranspilerPlugin}. Pipeline: {@link PythonLexer} (with INDENT/DEDENT) →
- * {@link PythonParser} (recursive-descent AST) → {@link PythonEmitter} (JS source).
- *
- * <p>{@link #compileDetailed} returns both the JS and a statement-granularity v3 source map
- * (via {@link PythonSourceMap}) so runtime stack traces can map JS lines back to Python source.
- * Errors throw {@link IllegalArgumentException} with the file + position.
- */
+/// Transpiles the Python subset registered for `.py` by [PythonTranspilerPlugin].
+/// [#compileDetailed] returns JavaScript and a statement-level [PythonSourceMap].
+/// An [IllegalArgumentException] includes the file path and any position reported
+/// by [PythonLexer], [PythonParser] or [PythonEmitter].
 public final class PythonToJsCompiler implements IScriptCompiler {
 
     @Override
@@ -39,10 +34,7 @@ public final class PythonToJsCompiler implements IScriptCompiler {
             PythonEmitter emitter = new PythonEmitter(parser.srcLines());
             String js = emitter.emit((PythonNode.Module) ast);
             int totalLines = countLines(js);
-            // Publish the authored *path*, not the bare file name: the source-map registry resolves a
-            // mapped position back onto its source entry, so a basename would make every Python
-            // diagnostic land on ".native_esm_modules/<name>.py" instead of the authored module.
-            // Same convention as the other frontends (see NekoSourceMapBuilder.displayName).
+            // A basename alone would resolve relative to the generated module, not the original script.
             String authoredPath = file == null ? "python" : file.normalize().toString().replace('\\', '/');
             String sourceMap = PythonSourceMap.build(authoredPath, sourceCode, emitter.mappings(), totalLines);
             return new ScriptCompileResult(js, sourceMap);

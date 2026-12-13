@@ -13,26 +13,17 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Behavior of {@link EntityPDataStore.Access} and how {@link EntityPDataStore} installs an
- * implementation: getters return defensive copies, writing an empty tag removes the subkey,
- * install replaces the implementation in place, and the fallback keys entries by entity id. Access
- * keys on entity ids, so no real entity is needed; {@code EntityType.PIG} would trigger the
- * NeoForge AttachmentHolder static chain, and plain JUnit has no FML.
- */
+/// Tests [EntityPDataStore] installation and the [EntityPDataStore.Access] contract
+/// with an in-memory store keyed by entity ID. Reads return copies, and writing
+/// an empty tag removes the key.
 class EntityPDataStoreTest {
 
     @AfterEach
     void restore() {
-        // Remove the implementation the test installed and restore the fallback. EntityPDataStore has no
-        // reset, so installing a fallback-shaped implementation is enough.
+        // Install a fresh store so entity data cannot leak between tests.
         EntityPDataStore.install(memoryAccess());
     }
 
-    /**
-     * In-memory implementation with the same copy and remove semantics as the real ones: the NeoForge
-     * implementation is inlined in NekoJSMod, the Fabric one is in FabricPDataSync.
-     */
     private static EntityPDataStore.Access memoryAccess() {
         Map<Integer, CompoundTag> containers = new HashMap<>();
         return new EntityPDataStore.Access() {
@@ -81,15 +72,12 @@ class EntityPDataStoreTest {
         access.set(1, EntityExtension.NEKO_PDATA_KEY, tagOf("mana", 5));
         assertFalse(access.get(1, EntityExtension.NEKO_PDATA_KEY).isEmpty());
 
-        // Clearing pdata from a script: writing an empty tag removes the subkey.
         access.set(1, EntityExtension.NEKO_PDATA_KEY, new CompoundTag());
         assertTrue(access.get(1, EntityExtension.NEKO_PDATA_KEY).isEmpty());
     }
 
     @Test
     void fallbackStoresPerEntityUntilInstalled() {
-        // With a fallback-shaped in-memory implementation installed again, data of different entity ids
-        // stays separate.
         EntityPDataStore.install(memoryAccess());
         EntityPDataStore.get().set(10, "k", tagOf("v", 1));
         EntityPDataStore.get().set(11, "k", tagOf("v", 2));

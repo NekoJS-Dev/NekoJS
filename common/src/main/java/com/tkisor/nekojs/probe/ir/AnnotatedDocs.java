@@ -12,17 +12,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/**
- * Reads {@link Doc}/{@link Param}/{@link Return}/{@link DeprecatedNekojs}
- * annotations into IR doc lines, and {@link Overload} into IR overload nodes.
- *
- * <p>Method/constructor docs compose as: {@code @Doc} paragraphs first, then
- * {@code @param} lines (annotation declaration order), then a single
- * {@code @returns} line, then the {@code @deprecated} line — matching JSDoc
- * conventions so editors render them in signature help. Empty results leave
- * the IR {@code docs} list empty, which the renderers skip entirely
- * (byte-identical output for unannotated classes).
- */
+/// Converts documentation and overload annotations into declaration IR.
+/// Executable docs start with paragraphs, then list parameters in declaration order,
+/// followed by return information and any deprecation notice.
 final class AnnotatedDocs {
 
     private AnnotatedDocs() {}
@@ -47,7 +39,6 @@ final class AnnotatedDocs {
         return out;
     }
 
-    /** Method / constructor docs: paragraphs + {@code @param} lines + {@code @returns} + {@code @deprecated}. */
     static List<String> executableDocs(Executable exec) {
         List<String> out = new ArrayList<>();
         for (Doc doc : exec.getAnnotationsByType(Doc.class)) {

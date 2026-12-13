@@ -46,16 +46,9 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.HashMap;
 
-/**
- * Result container of a bootstrap: it holds every extension point product, keyed from pointId
- * to the finisher product, and its public accessors are typed views derived from those
- * products.
- *
- * <p>The runtime no longer collects anything; {@link NekoPluginBootstrap} does that in
- * point-first execution order, and the runtime only consumes the immutable products. Apart
- * from a few assembly side effects (such as {@code publishRecipeSchemaOverrides}) it is
- * read-only after construction.
- */
+/// Exposes typed views of extension point results collected by [NekoPluginBootstrap].
+/// Construction publishes recipe schema overrides; runtime publication installs the
+/// script compilers and managed callback schemas.
 public final class NekoPluginRuntime implements IPluginRuntime {
     private static NekoPluginRuntime current;
 
@@ -171,11 +164,7 @@ public final class NekoPluginRuntime implements IPluginRuntime {
         if (!snapshots.isEmpty()) {
             ManagedCallbackSchemaRegistry.install(snapshots);
         }
-        // Event callback schema, derived by reflecting the runtime EventGroups (instead of
-        // reading the portable-core JSON events). ContractEvent payload fields come from
-        // bus.eventType(); field names are made uniform across platforms by mixin-injected
-        // neko$ aliases (for example BlockEventExtension.neko$getLevel). Platform reflection
-        // only supplements this (see EventCallbackSourceValidator).
+        // Derive callback fields from the payload types of the registered event buses.
         List<ContractEvent> contractEvents = EventContractReflector.extractEvents(runtime.eventGroups().values());
         ManagedCallbackSchemaRegistry.installContractEvents(contractEvents);
     }

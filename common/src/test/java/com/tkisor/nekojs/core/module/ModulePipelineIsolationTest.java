@@ -34,18 +34,8 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Preparation and resolution/cache create no Graal Context, decide no HostAccess and read no
- * Minecraft or loader class. The Script Execution Environment keeps creating the Context and
- * deciding HostAccess, bindings and execution shutdown. This does not change the existing rule
- * that common may use GraalJS.
- *
- * <p>The test checks both sides: negative assertions scan the preparation and resolution sources
- * for forbidden tokens, and positive assertions check that the execution layer still owns the
- * Context and HostAccess. The scan matches exact tokens ({@code Context.newBuilder} and other
- * construction sites, {@code HostAccess.} decision points, platform package imports) so that a
- * mention in a comment does not trigger a false positive; import lines are matched whole.
- */
+/// Module preparation, resolution and caching must not depend on Minecraft or loaders.
+/// The execution layer owns Graal context creation and host access policy.
 class ModulePipelineIsolationTest {
 
     /** Preparation classes: no Context, no HostAccess, no platform import, including fields that hold
@@ -423,10 +413,10 @@ class ModulePipelineIsolationTest {
         }
     }
 
-    /**
-     * @param forbidContextHolding the pure classes may not mention the Context type at all
-     *                             (imports, fields and signatures)
-     */
+    /// Scans imports and usages outside comments and literals. Match `Context` as a
+    /// complete identifier so names such as `RewriteContext` remain valid.
+    ///
+    /// @param forbidContextHolding also reject `Context` imports, fields and signatures
     private static List<String> scan(List<String> files, boolean forbidContextHolding) throws IOException {
         List<String> violations = new ArrayList<>();
         for (String file : files) {
@@ -440,7 +430,6 @@ class ModulePipelineIsolationTest {
                 if (trimmed.isEmpty()) {
                     continue;
                 }
-                // Import lines: the whole line must match a forbidden platform or Graal Context token.
                 if (trimmed.startsWith("import ")) {
                     if (trimmed.contains("net.minecraft.")
                             || trimmed.contains("net.minecraftforge.")
@@ -453,9 +442,6 @@ class ModulePipelineIsolationTest {
                     }
                     continue;
                 }
-                // Code lines: exact tokens for construction and decisions; Context holding is matched on word
-                // boundaries, so an inner class name like RewriteContext does not count. Comments and string
-                // literals are already stripped.
                 if (line.contains("Context.newBuilder") || line.contains("Context.create")
                         || line.contains("HostAccess.")
                         || line.contains("net.minecraft.") || line.contains("net.minecraftforge.")
@@ -482,8 +468,7 @@ class ModulePipelineIsolationTest {
         return false;
     }
 
-    /** Strips line and block comments and string literals, so a phrase like "does not create a
-    Context" inside a comment is not counted. */
+    /// Preserves line boundaries while stripping comments and literals.
     private static String stripCommentsAndStrings(String source) {
         StringBuilder out = new StringBuilder(source.length());
         int i = 0;

@@ -11,13 +11,8 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
-/**
- * Source-map utility shared by compiler implementations and prepared native modules.
- *
- * <p>This is a source-map utility only, not a parser, lowering, compiler, or language SPI.
- * The fallback map preserves authored source content and conservative line correspondence when no
- * compiler-produced map exists; only unchanged native source receives exact column identity.</p>
- */
+/// Builds and composes source maps. The [#identity] fallback maps exact columns only
+/// for unchanged source and approximates line positions after a transformation.
 public final class NekoSourceMapBuilder {
     private final Path file;
     private final String source;

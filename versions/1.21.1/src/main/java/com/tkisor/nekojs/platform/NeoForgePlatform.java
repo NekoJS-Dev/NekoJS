@@ -1,5 +1,4 @@
-// 1.21.1 implementation, paired with the same-named 26.x file under the version tree src/. Its
-// content is that file as evaluated at this node. Keep this file in sync when the 26.x side changes.
+// 1.21.1 override. Check behavior against the shared 26.x implementation when changing either.
 package com.tkisor.nekojs.platform;
 
 import com.tkisor.nekojs.api.nbt.NbtBinaryCodec;
@@ -82,7 +81,6 @@ public class NeoForgePlatform implements IPlatform {
                     cache = new ConcurrentHashMap<>();
                     for (var mod : ModList.get().getMods()) {
                         String id = mod.getModId();
-                        // Builds our own ModInfo implementation.
                         IModInfo info = new ModInfo(
                                 id,
                                 mod.getDisplayName(),

@@ -17,20 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Source trace for registration timing and for the loader's explicit payload subset (plain file
-/// reads, so every node runs it):
-///
-/// - Platform network registration happens only at a loader's own initialization entry:
-///   NeoForge's `RegisterPayloadHandlersEvent` subscriber (`NekoJSNetwork`) and the Fabric
-///   entrypoints (`NekoJSFabricMod#onInitialize` / `NekoJSFabricClient`).
-///   `PlayPacketDispatchers.install` appears exactly twice in the main sources, once per loader,
-///   and the reload and command files contain no call that registers a payload. Together these pin
-///   that property across repeated SERVER/CLIENT reloads: the reload path registers nothing, and
-///   the lifecycle tests plus this routing fixture never touch the dispatcher.
-/// - The Fabric network side registers its explicit subset of 7 registration calls across 6 payload
-///   types: `script_payload` (both directions), `client_data_sync`, `show_error_list` (error
-///   dashboard display), `pdata_sync`, `pack_hashes`, and `pack_bundle`, while omitting editor
-///   sync packets (`ScriptSyncFiles`, `FetchScriptContent`).
+/// Checks the loader entry points in source: register payloads only at initialization,
+/// never on script reload. Fabric exposes a limited payload set without editor sync.
 class NetworkRegistrationSourceTraceTest {
 
     // ---- Locating the repo root (a node test runs with CWD versions/<node>; walk up to the controller script) ----
@@ -129,10 +117,7 @@ class NetworkRegistrationSourceTraceTest {
         for (String line : expectedDirections) {
             assertTrue(source.contains(line), "NeoForge registration line missing: " + line);
         }
-        // The script custom channel registers in both directions through the version compat facade
-        // (26.x uses the 4-arg playBidirectional, 1.21.1 the 3-arg form plus a flow check). The
-        // exact shape is pinned by ScriptPayloadRegistrationShapeTest; this pins that it does go
-        // through the facade.
+        // The version facade handles differences in the bidirectional registration signature.
         assertTrue(source.contains("McPlatformCompat.get().registerScriptPayload(registrar)"),
                 "the bidirectional script payload must be registered through the version compat facade");
     }
@@ -180,9 +165,6 @@ class NetworkRegistrationSourceTraceTest {
 
     @Test
     void reloadAndCommandPathsContainNoPayloadRegistration() {
-        // Entry points a reload can reach: the command surface (three nodes) and the lifecycle owners
-        // (root and manager). A platform registration call in any of these files means a reload
-        // registers a second time, and the test fails.
         Path root = repoRoot();
         List<Path> reloadFacing = List.of(
                 root.resolve("src/main/java/com/tkisor/nekojs/command/NekoJSCommandSupport.java"),
@@ -220,8 +202,6 @@ class NetworkRegistrationSourceTraceTest {
             // Count call sites only ("PayloadTypeRegistry."), not import lines
             registryCalls += countOccurrences(source, "PayloadTypeRegistry.");
         }
-        // FabricPlayNetwork(4: client_data_sync, show_error_list, and script_payload in both directions)
-        // + FabricPDataSync(1) + FabricPackSync(2: pack_hashes/pack_bundle) = 7 registration calls for 6 payload types
         assertEquals(7, registryCalls,
                 "fabric payload type registrations must stay the explicit seven calls / six types");
     }

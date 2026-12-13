@@ -5,21 +5,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-/**
- * Marks a class as a NekoJS plugin for auto-discovery.
- * The annotated class must implement {@link com.tkisor.nekojs.api.NekoJSPlugin}.
- *
- * <p>Plugins are discovered via {@code NeoForgePluginLoader.loadAnnotatedPlugins()}
- * during mod initialization and registered with the plugin bootstrap system.
- * Plugins are loaded in descending priority order (highest priority first).
- *
- * <p><b>Ordering contract:</b> plugins sharing the same priority are registered in
- * discovery/scan order, which is not stable across platforms — never rely on
- * relative order between same-priority plugins. {@code NekoJSPlugin.CORE_PRIORITY}
- * is reserved for the platform core infrastructure plugin; third-party plugins
- * should stay at the default (or lower it) unless they must register before
- * other third-party plugins.
- */
+/// Marks a concrete [com.tkisor.nekojs.api.NekoJSPlugin] implementation for discovery.
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 public @interface RegisterNekoJSPlugin {
@@ -29,6 +15,8 @@ public @interface RegisterNekoJSPlugin {
     /** Only load this plugin when all of the listed mods are present (AND semantics). */
     String[] requiredMods() default {};
 
-    /** Load priority — higher values load first. Default 1000. Same-priority order is undefined. */
+    /// The plugin manager lists higher priorities first. Ties sort by fully qualified
+    /// implementation class name, then owner ID, both lexicographically.
+    /// [com.tkisor.nekojs.api.NekoJSPlugin#CORE_PRIORITY] is reserved for the core plugin.
     int priority() default 1000;
 }

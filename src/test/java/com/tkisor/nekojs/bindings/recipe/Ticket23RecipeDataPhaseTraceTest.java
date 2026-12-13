@@ -13,27 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Traces the recipe data phase order and the single pipeline (pure file reads, runs on every node).
-///
-/// Pins three platform wiring facts that a bare JVM cannot exercise against a real `RecipeManager`:
-/// 1. In both `RecipeManagerMixin` twins (the 26.x shared tree and the 1.21.1 node tree),
-///    `afterRecipes` (script event and plugin lifecycle hook) fires only AFTER the fully parsed
-///    recipe batch is committed through the existing lifecycle, a single reference swap of the recipe
-///    map; `recipes` fires before it.
-/// 2. Both `ServerEventListener` twins run plugin `generateData` and script
-///    `ServerEvents.generateData` through the one shared batch path
-///    (`PluginGenerationHooks.runGenerateData`). No listener builds a `DataGeneratorJS` against the
-///    active root or fires the plugin hook itself. Relative order inside the reload listener:
-///    `lootTables` is posted first, then the `generateData` batch.
-/// 3. The recipe viewer events (`RecipeViewerEvents`) are registered only by the JEI-gated plugin
-///    (`clientOnly + requiredMods="jei"`), so a node or environment without JEI never exposes a
-///    viewer event that would silently never fire. The JEI plugin is the only poster of the viewer
-///    buses, and it sits behind a NeoForge whole-file guard, so fabric compiles none of it.
-///
-/// Also pins the fabric wiring explicitly: fabric `ServerEvents` declares the `generateData` bus
-/// matching NeoForge and `FabricServerEventBindings` hooks `ServerLifecycleEvents.START_DATA_PACK_RELOAD`
-/// to run it through the same single shared batch pipeline, while the fabric raw root keeps no
-/// recipe-viewer wiring (explicitly unavailable rather than a silent no-op).
+/// Checks source code for recipe phase ordering, the shared data generation entry
+/// point and JEI-only viewer registration. These checks do not run a game reload.
 class Ticket23RecipeDataPhaseTraceTest {
 
     private static Path repoRoot() {
@@ -112,8 +93,6 @@ class Ticket23RecipeDataPhaseTraceTest {
 
     @Test
     void recipeLifecycleNeverTouchesTheGenerateDataPipeline() {
-        // The recipe lifecycle must not leak into data generation (and vice versa): two
-        // pipelines, one per domain, neither bypassing the other.
         String mixin26 = code("src/main/java/com/tkisor/nekojs/mixin/RecipeManagerMixin.java");
         String mixin1211 = code("versions/1.21.1/src/main/java/com/tkisor/nekojs/mixin/RecipeManagerMixin.java");
         for (String mixin : List.of(mixin26, mixin1211)) {
@@ -169,8 +148,6 @@ class Ticket23RecipeDataPhaseTraceTest {
         assertEquals(1, count(gated, "registry.register(RecipeViewerEvents.GROUP)"),
                 "exactly one registration of the viewer group");
 
-        // No fabric-side registration of the group exists (the fabric node compiles neither
-        // the JEI plugin nor any viewer wiring).
         for (String candidate : fabricMainTrees()) {
             String source = code(candidate);
             assertEquals(0, count(source, "RecipeViewerEvents.GROUP"),
@@ -188,8 +165,6 @@ class Ticket23RecipeDataPhaseTraceTest {
         assertTrue(jeiPlugin.contains("@JeiPlugin"),
                 "the poster is a JEI runtime plugin, so buses fire only when JEI is actually present");
 
-        // Every bus post of the viewer group lives in the JEI plugin; the group declaration
-        // itself exists exactly once (single declaration chain).
         for (String candidate : fabricMainTrees()) {
             String source = code(candidate);
             assertEquals(0, count(source, "RecipeViewerEvents.ADD_INFORMATION.post"),

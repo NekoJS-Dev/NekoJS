@@ -75,7 +75,6 @@ class DefaultTextFacadeTest {
         TextValue sep = text.of(", ");
         TextValue result = text.join(sep, List.of("a", "b", "c"));
         TextValue.Sequence seq = assertInstanceOf(TextValue.Sequence.class, result);
-        // 5 elements: a, ", ", b, ", ", c
         assertEquals(5, seq.values().size());
         assertEquals(TextValue.literal("a"), seq.values().get(0));
         assertEquals(sep, seq.values().get(1));
@@ -85,21 +84,17 @@ class DefaultTextFacadeTest {
     @Test
     void joinHandlesSingleAndEmpty() {
         TextValue sep = text.of(", ");
-        // single element returns the element directly (not a sequence)
         assertEquals(TextValue.literal("only"), text.join(sep, List.of("only")));
-        // empty returns empty
         assertTrue(text.join(sep, List.of()).isEmpty());
     }
 
     @Test
     void styleMethodsProduceStyledValueAndChainMerges() {
         TextValue base = text.of("hi");
-        // A single style change produces Styled, and the wrapped value keeps the original literal
         TextValue.Styled bold = assertInstanceOf(TextValue.Styled.class, text.bold(base, true));
         assertEquals(TextValue.literal("hi"), bold.value());
         assertTrue(bold.style().bold());
 
-        // A chained call merges into the existing style and keeps bold
         TextValue.Styled boldRed = assertInstanceOf(TextValue.Styled.class, text.color(bold, "red"));
         assertTrue(boldRed.style().bold());
         assertEquals("red", boldRed.style().color());

@@ -64,22 +64,12 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Tests the village trade mechanism at the common layer, with no Minecraft types: the candidate
- * collection phase, application at commit time, retention on failure, and the generation-bound
- * read-only query.
- *
- * <p>It drives the real {@code NekoRuntimeRoot} and the real Graal pipeline with a
- * <b>synthetic</b> trade applier that implements the same contract as the platform adapters:
- * preflight rejects a whole batch, apply owns the complete desired state, and the committed
- * snapshot is the read model. The real Minecraft adapters (the 26.x trade registries and the
- * 1.21.1 classic pools) live in the version-tree tests. What is pinned here is the shared
- * behavior: collection is inert, a joint failure keeps the old active state, queries respect
- * the generation and reject stale ones, and unavailability is reported explicitly.
- */
+/// Runs server scripts through the Graal runtime with an in-memory trade adapter.
+/// Candidates must not change live trades before commit. A failed batch leaves
+/// the previous generation and its read-only trade snapshot active.
 class Ticket22VillagerTradeDomainTest {
 
-    /** Synthetic event group the scripts subscribe to (the production surface is ServerEvents). */
+    /// Test-only counterpart of the server trade events.
     static final EventGroup GROUP = EventGroup.of("TradeEvents");
     static final EventBusJS<VillagerTradeDeclarationEventJS, Void> DECLARATION =
             GROUP.server("declaration", VillagerTradeDeclarationEventJS.class, api -> api.versioned());
@@ -87,7 +77,7 @@ class Ticket22VillagerTradeDomainTest {
             GROUP.server("reload", VillagerTradeReloadEventJS.class, api -> api.versioned());
     static final EventBusJS<ProbeEvent, Void> PROBE = GROUP.server("probe", ProbeEvent.class, api -> api.versioned());
 
-    /** Payload that reads the generation-bound query from inside a real script callback. */
+    /// Captures the callback's generation token and its view of the trade state.
     public static final class ProbeEvent {
         private final VillagerTradeDomainState state;
         private final List<Context> contexts;
@@ -106,7 +96,6 @@ class Ticket22VillagerTradeDomainTest {
         }
     }
 
-    /** Synthetic adapter: real contract, no Minecraft type. */
     static final class SyntheticTradeApplier implements VillagerTradeApplier {
         final Map<String, Integer> live = new LinkedHashMap<>();
         final Map<String, Integer> baseline = new LinkedHashMap<>();
@@ -234,7 +223,6 @@ class Ticket22VillagerTradeDomainTest {
         @Override public Object managedApiImplementation(ApiSymbolId globalId) { return null; }
     }
 
-    /** Real root + real Graal pipeline + synthetic trade adapter. */
     static final class Harness implements AutoCloseable {
         final Engine engine = Engine.newBuilder().build();
         final SyntheticTradeApplier applier = new SyntheticTradeApplier();
@@ -268,11 +256,7 @@ class Ticket22VillagerTradeDomainTest {
             root.scriptManagerOf(ScriptType.SERVER).loadScripts();
         }
 
-        /**
-         * Captures the currently <b>active</b> generation token by reading the query from inside a
-         * real active-bus callback (a script's own generation). Uses a dedicated probe event so it
-         * does not disturb the DOMAIN_PLAN probe records.
-         */
+        /// Reads the active generation token without changing the candidate's probe records.
         Context getActiveToken() {
             List<Context> tokens = new ArrayList<>();
             List<VillagerTradeQuerySurface> views = new ArrayList<>();
@@ -317,15 +301,9 @@ class Ticket22VillagerTradeDomainTest {
         }
     }
 
-    /** Probe listener executed inside a real script callback (captures the generation token). */
     private static final String PROBE_SCRIPT = "TradeEvents.probe(event => event.capture())";
 
-    /**
-     * Reads the query from inside an <b>active-generation</b> script callback: posting to the
-     * live bus reaches the listeners of the currently active generation, which is exactly what a
-     * script does at runtime. (The DOMAIN_PLAN probe above runs inside the candidate, which must
-     * report stale.)
-     */
+    /// The live bus reads the committed generation; a candidate query during `DOMAIN_PLAN` must report stale.
     private static VillagerTradeQuerySurface readFromActiveGeneration(Harness harness) {
         int before = harness.collector.probeResults.size();
         PROBE.post(new ProbeEvent(harness.state, harness.collector.probeContexts, harness.collector.probeResults));

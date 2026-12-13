@@ -36,44 +36,28 @@ public final class StableLevelEvent {
         this.dayTime = dayTime;
     }
 
-    /**
-     * Returns the namespaced dimension id of the level.
-     *
-     * @return non-null dimension id
-     */
+    /// @return the non-null namespaced dimension ID, or an empty string if none was supplied
     @Doc("Returns the namespaced dimension id of the level.")
     @Return("non-null dimension id")
     public String getDimension() {
         return dimension;
     }
 
-    /**
-     * Returns whether the level is client-side.
-     *
-     * @return true on the logical client, false on the server
-     */
+    /// @return `true` on the logical client and `false` on the logical server
     @Doc("Returns whether the level is client-side.")
     @Return("true on the logical client, false on the server")
     public boolean isClientSide() {
         return clientSide;
     }
 
-    /**
-     * Returns the total elapsed game time of the level in ticks.
-     *
-     * @return elapsed world game time in ticks
-     */
+    /// @return total elapsed game time in ticks
     @Doc("Returns the total elapsed game time of the level in ticks.")
     @Return("elapsed world game time in ticks")
     public long getGameTime() {
         return gameTime;
     }
 
-    /**
-     * Returns the current day-cycle time of the level in ticks.
-     *
-     * @return level day time in ticks
-     */
+    /// @return the level's day-cycle time in ticks
     @Doc("Returns the current day-cycle time of the level in ticks.")
     @Return("level day time in ticks")
     public long getDayTime() {

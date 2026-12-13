@@ -1,7 +1,3 @@
-// Fabric copy of ItemEvents (the shared tree's copy is guarded by `//? if neoforge`).
-// On Fabric, rightClicked is provided by FabricItemEventBindings, tooltip by
-// FabricClientEventBindings (ItemTooltipCallback), and the server-side hooks below by
-// FabricItemEventBindingsV2 + fabric mixins. EventGroupRegistry merges groups sharing "ItemEvents".
 package com.tkisor.nekojs.bindings.event;
 
 import com.tkisor.nekojs.api.ScriptType;
@@ -21,10 +17,7 @@ import com.tkisor.nekojs.wrapper.event.item.PlayerEntityInteractEventJS;
 import com.tkisor.nekojs.wrapper.event.server.ItemModificationEventJS;
 import net.minecraft.world.item.Item;
 
-/**
- * Item event group for server and client scripts (Fabric): tooltip, pick-up, drop,
- * finished use, entity interaction, and item modification. Dispatched by item.
- */
+/// Fabric item bindings merge by group name into `ItemEvents` for client and server scripts.
 @Doc("Item event group for client and server scripts: tooltips, pick-up, drop, finished use, entity interaction, and item modification.")
 public interface ItemEvents {
     /** Event group published as {@code ItemEvents}. */

@@ -164,12 +164,11 @@ public final class PythonLexer {
         int begin = pos;
         while (pos < n && isIdPart(peek())) advance();
         String name = slice(begin);
-        // string prefix: f/r/b (case-insensitive), single char, immediately followed by quote
+        // Only a single f or r immediately before a quote is a prefix, regardless of case.
         if (name.length() == 1 && pos < n && (peek() == '"' || peek() == '\'')) {
             char prefix = Character.toLowerCase(name.charAt(0));
             if (prefix == 'f' || prefix == 'r') {
                 lexString(prefix == 'r');
-                // rewrite the last token to carry prefix? lexString emits STRING; convert to FSTRING if f
                 if (prefix == 'f') {
                     PythonToken t = tokens.get(tokens.size() - 1);
                     tokens.set(tokens.size() - 1, new PythonToken(PythonToken.Type.FSTRING, t.text(), t.line(), t.col()));
@@ -271,12 +270,7 @@ public final class PythonLexer {
 
     private IllegalArgumentException error(String msg) { return errorAt(line, col, msg); }
 
-    /**
-     * Authored lexer diagnostic: the message text is unchanged from the previous plain
-     * {@link IllegalArgumentException}, but the authored line/column now travel with the exception so
-     * the preparation seam can publish them instead of only a formatted string
-     * (see {@code NekoModulePipeline} + {@code NekoModuleError.prepare(..., line, column, ...)}).
-     */
+    /// Retains the original source coordinates for preparation diagnostics.
     private static IllegalArgumentException errorAt(int l, int c, String msg) {
         return new NekoCompileException("python lex error at line " + l + ", col " + c + ": " + msg, l, c);
     }

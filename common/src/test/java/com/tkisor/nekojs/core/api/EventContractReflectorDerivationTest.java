@@ -20,30 +20,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Derives frozen events into the managed contract. {@link EventContractReflector} reflects the
- * event name, payload members, side (tier), dispatch mode and cancellability from each runtime
- * {@link EventGroup}. In production the result is consumed through
- * {@code NekoPluginRuntime.installManagedCallbackSchemas} →
- * {@code ManagedCallbackSchemaRegistry.installContractEvents}.
- *
- * <p>The test pins these rules:
- * <ul>
- *   <li>each bus derives exactly one {@link ContractEvent}, with no
- *       duplicates; server-only, client-only and mixed-side events stay separate entries;</li>
- *   <li>the tier comes from the bus {@code scriptType} (STARTUP/SERVER/CLIENT);</li>
- *   <li>dispatch is PLAIN or BY_ID; a BY_ID event always has dispatchKeyType {@code "string"}
- *       because a script registers with a string id;</li>
- *   <li>cancellable has three states and follows the bus; it is false when no external predicate
- *       is registered;</li>
- *   <li>payload members are the public no-arg getters of the event class (getXxx/isXxx);
- *       {@code neko$} mixin aliases and bridge methods never enter the payload.</li>
- * </ul>
- */
+/// {@link EventContractReflector} derives one {@link ContractEvent} per bus in each
+/// {@link EventGroup}, preserving the script tier, dispatch mode and cancellation semantics.
+/// Payloads expose public getters, not internal aliases or bridge methods.
 class EventContractReflectorDerivationTest {
 
-    /** Payload sample for reflection: getXxx and isXxx enter the payload, neko$ aliases and
-     *  methods with parameters do not. */
     public static final class SamplePayload {
         public String getMessage() {
             return "m";
@@ -64,7 +45,6 @@ class EventContractReflectorDerivationTest {
         public void doThing() {}
     }
 
-    /** Payload with no public no-arg getters: its payload list is empty. */
     public static final class EmptyPayload {
         public void run() {}
     }

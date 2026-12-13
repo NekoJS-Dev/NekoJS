@@ -8,24 +8,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.Block;
 
-/**
- * Loader-neutral payload for the farmland trample event ({@code BlockEvents.farmlandTrample}).
- *
- * <p>The member names follow NeoForge 26.x {@code BlockEvent.FarmlandTrampleEvent}:
- * {@code event.level} / {@code event.pos} / {@code event.state} (the farmland block) /
- * {@code event.entity} / {@code event.fallDistance} (NeoForge's
- * getLevel/getPos/getState/getEntity/getFallDistance). Dispatched by {@code state.getBlock()},
- * the same as {@code dispatchByBlock} on the NeoForge side.
- *
- * <p>Cancellable: when a listener returns {@code true}, the entity does not trample the
- * farmland. The farmland keeps its state and {@code FarmlandBlock#turnToDirt} is not called,
- * which matches the ICancellableEvent semantics of NeoForge FarmlandTrampleEvent.
- *
- * <p>fabric hook: {@code MixinFarmlandBlock} posts at the {@code turnToDirt} call site in
- * {@code FarmlandBlock#fallOn}, so it only fires after the vanilla check has passed
- * (ServerLevel, probability, LivingEntity, mobGriefing or player, volume threshold). NeoForge
- * also fires only after that check passes.
- */
+/// `BlockEvents.farmlandTrample` fires after the trample checks pass, keyed by
+/// the farmland block. Return `true` to prevent it from turning to dirt.
 @Doc("Fired when an entity tramples farmland (BlockEvents.farmlandTrample).")
 @Doc("Return true to prevent the farmland from turning to dirt.")
 @Getter

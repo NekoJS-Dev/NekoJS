@@ -27,13 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Recovers the location of CJS syntax errors. When {@code new Function} in script-loader.js fails to
- * compile, the exception's SourceSection points at internal/script-loader.js, an internal frame, so
- * the real line and column are lost. {@link NekoScriptModuleLoaderHost} re-parses with
- * {@code context.parse} to recover the position and wraps it in a {@link NekoEsmLinkException}
- * diagnostic whose file, line and column point at the user script.
- */
+/// CommonJS syntax errors must identify the user file, line and column rather than
+/// an internal loader frame.
 class NekoScriptModuleLoaderHostSyntaxLocationTest {
     @TempDir
     Path gameDir;

@@ -226,8 +226,7 @@ public class RecipeJsonBuilder implements RecipeBuilder {
         return this;
     }
 
-    // ---- Ingredient actions: they apply to the crafting remainder and are pure script state, never
-    // written to JSON. See IngredientActionRegistry ----
+    // Ingredient actions affect crafting remainders and are not serialized into recipe JSON.
 
     /**
      * A matching crafting ingredient takes amount durability damage when consumed. Unbreakable
@@ -270,12 +269,9 @@ public class RecipeJsonBuilder implements RecipeBuilder {
         return this;
     }
 
-    // ---- Inline recipe stage gates: pure in-memory script state, never written to recipe JSON ----
+    // Inline stage requirements are stored separately from recipe JSON.
 
-    /**
-     * Gates this recipe behind the given player progression stage without mutating the recipe JSON.
-     * Example: {@code event.shapeless('minecraft:stick', ['minecraft:oak_planks']).stage('chapter_1')}.
-     */
+    /// Requires the given stage on the player. See [#stage(String,String)] for other scopes.
     @Doc("Gates this recipe behind the given player progression stage without modifying the underlying recipe JSON.")
     @Param(name = "stage", value = "required non-blank stage name")
     @Return("this builder for fluent chaining")
@@ -283,10 +279,7 @@ public class RecipeJsonBuilder implements RecipeBuilder {
         return stage(stage, "player");
     }
 
-    /**
-     * Gates this recipe behind the given progression stage and evaluation scope without mutating
-     * the recipe JSON. Example: {@code builder.stage('nether_unlocked', 'server')}.
-     */
+    /// Requires a stage in the specified scope, for example `builder.stage("nether_unlocked", "server")`.
     @Doc("Gates this recipe behind the given progression stage in the specified evaluation scope without modifying the underlying recipe JSON.")
     @Param(name = "stage", value = "required non-blank stage name")
     @Param(name = "scope", value = "stage evaluation scope ('player', 'server', 'either', or 'both')")
@@ -317,18 +310,13 @@ public class RecipeJsonBuilder implements RecipeBuilder {
         return "unknown";
     }
 
-    /**
-     * Captures the current script id. While a script callback runs (EventBusJS has switched the
-     * current script id), {@code Context.getCurrent()} returns the current Graal context. On a
-     * non-script thread, such as a plugin calling this directly, it returns null.
-     */
+    /// Returns the active script ID, or `null` if the context or its script ID is unavailable.
     private static String captureScriptId() {
         try {
             var context = Context.getCurrent();
             if (context == null) return null;
             return ScriptContextRegistry.currentScriptIdOf(context);
         } catch (IllegalStateException e) {
-            // Not inside a polyglot context
             return null;
         }
     }

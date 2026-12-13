@@ -9,26 +9,11 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Golden harness for the TS Eraser ({@link NekoTypeScriptCompiler#eraseTypescript}) and JSX
- * transpiler ({@link NekoJsxCompiler#compileJsx}).
- *
- * <p>Unlike {@link NekoTypeScriptCompilerTest} (which asserts on specific features via
- * {@code contains}/{@code assertFalse}), this harness asserts <b>whole-output invariants</b>:
- * <ul>
- *   <li>idempotency — {@code erase(erase(src)) == erase(src)} (erasure is a fixpoint),</li>
- *   <li>line-structure preservation for type-erasure-only inputs,</li>
- *   <li>the erased output parses and runs as JavaScript.</li>
- * </ul>
- * These catch ANY unintended drift in erased output — the safety net that COMP-3 (Eraser
- * decomposition) and COMP-1/2 (entrypoint convergence) need before refactoring the compiler.
- *
- * <p>The idempotency corpus covers only <b>type-erasure</b> responsibilities (annotations,
- * generics, interfaces, type aliases, inline imports, {@code as} assertions, class-member
- * modifiers). Transform-producing features (enum / namespace / parameter-property lowering)
- * are covered by {@link NekoTypeScriptCompilerTest} and are intentionally excluded here so the
- * fixpoint invariant stays clean.
- */
+/// Checks that [NekoTypeScriptCompiler#eraseTypescript] is idempotent on erasure-only
+/// inputs, preserves line counts and produces executable JavaScript. Transformations
+/// such as enum and namespace lowering belong in [NekoTypeScriptCompilerTest].
+///
+/// Also checks [NekoJsxCompiler#compileJsx] output and source maps, and TSX output.
 class NekoCompilerGoldenTest {
 
     static Stream<String> typeErasureCorpus() {

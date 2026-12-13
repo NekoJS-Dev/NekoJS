@@ -6,23 +6,15 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Platform-agnostic registry query contract used by stage gate preflight validation and
- * tag/namespace selector expansion across NeoForge 1.21.1/26.x and Fabric 26.x.
- *
- * <p>This interface resides in {@code common} with zero Minecraft or loader dependencies.
- * Platform adapters supply live implementations backed by game registries, while unit tests
- * without a running game server can use {@link #PERMISSIVE}.
- */
+/// Registry lookups for stage gate preflight checks and tag or namespace expansion.
+/// Tests without live registries can use [#PERMISSIVE].
 public interface StageRegistryAccess {
 
     record RecipeDescriptor(NekoId recipeId, @Nullable NekoId recipeTypeId, @Nullable NekoId outputItemId) {
     }
 
-    /**
-     * Permissive fallback for standalone unit tests where no Minecraft registries are bound.
-     * All existence checks return {@code true} and all tag/namespace expansions return {@link Set#of()}.
-     */
+    /// Accepts item, block, menu, entity, effect, enchantment and recipe type IDs without a registry.
+    /// World registries and the recipe table remain unbound; selector expansions are empty.
     StageRegistryAccess PERMISSIVE = new StageRegistryAccess() {
         @Override
         public boolean itemExists(NekoId id) {

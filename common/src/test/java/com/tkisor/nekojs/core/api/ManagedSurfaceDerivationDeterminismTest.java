@@ -23,14 +23,8 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Generating the manifest and the Probe TypeScript declaration twice from the same contract
- * input produces byte-identical results, and the generated members match the runtime members
- * (the reflected contract symbols) one to one: name, signature and owner/module attribution.
- *
- * <p>The test only reads existing golden files; writing them is a separate explicit regenerate
- * step. Every repeated generation runs in memory and touches no baseline file.
- */
+/// Checks deterministic manifest and TypeScript generation, member names by owner,
+/// global names and declaration anchors.
 class ManagedSurfaceDerivationDeterminismTest {
 
     private static final URI TEST_CODE_SOURCE = URI.create("file:///test-nekojs-determinism.jar");
@@ -60,12 +54,7 @@ class ManagedSurfaceDerivationDeterminismTest {
                 "CLIENT TS declaration must be byte-stable");
     }
 
-    /**
-     * Member parity: the TS declaration member set must equal the contract (runtime member) set.
-     * Each member:Owner.member renders into interface $Owner and each global:X renders as
-     * const X. Nothing extra (unpromised members) and nothing missing (runtime members whose
-     * declaration is absent).
-     */
+    /// Compares distinct member names within each owner interface and the set of global names.
     @Test
     void tsDeclarationMembersHaveRuntimeParity() {
         List<ApiSymbol> symbols = resolvedSurfaceSymbols();
@@ -104,7 +93,7 @@ class ManagedSurfaceDerivationDeterminismTest {
                 "rendered globals must match contract global symbols exactly");
     }
 
-    /** Every contract signature must appear in the TS declaration (signature anchor parity). */
+    /// Looks for a name anchor per symbol. The signature count measures the input fixture, not rendered overloads.
     @Test
     void tsDeclarationRendersEveryContractSignature() {
         List<ApiSymbol> symbols = resolvedSurfaceSymbols();

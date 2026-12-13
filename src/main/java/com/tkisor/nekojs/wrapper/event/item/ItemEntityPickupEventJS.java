@@ -6,20 +6,9 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
-/**
- * Loader-neutral payload for the item entity pickup event
- * ({@code ItemEvents.canPickUp / pickedUpPre / pickedUp}).
- *
- * <p>The member names follow the getters of NeoForge native
- * {@code ItemEntityPickupEvent} (getPlayer / getItemEntity / getItem). On fabric,
- * {@code FabricItemEventBindingsV2} + {@code MixinItemEntityPickup} convert
- * {@code ItemEntity#playerTouch} (Pre at the method entry, Post after a successful pickup).
- *
- * <p>Cancel semantics: {@code canPickUp} / {@code pickedUpPre} (an alias) are cancellable;
- * a listener {@code return true} prevents this pickup, which matches cancelling NeoForge Pre
- * and on fabric skips the whole {@code playerTouch} flow. {@code pickedUp} is the
- * after-success notification and is not cancellable.
- */
+/// Pickup payload for `ItemEvents`. Returning `true` from `canPickUp` or its deprecated
+/// alias `pickedUpPre` prevents pickup. `pickedUp` reports a successful pickup and
+/// cannot be cancelled.
 @Doc("Fired when a player is about to pick up / has picked up an item entity (ItemEvents.canPickUp / pickedUpPre / pickedUp).")
 @Doc("canPickUp / pickedUpPre are cancellable: return true to prevent the pickup. pickedUp is not cancellable.")
 @Getter

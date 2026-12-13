@@ -7,10 +7,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 
-/// Shared evaluator and canonical formatter for [PlatformAvailability] constraints.
-///
-/// Used as the single source of truth by both `SpecCoverageProcessor` (compile-time enforcement)
-/// and `PlatformSpecContractGateTest` (compiled-surface gate verification).
+/// Evaluates and formats [PlatformAvailability] constraints for compile-time checks
+/// and verification of the compiled API.
 public final class PlatformAvailabilityMatcher {
 
     private static final Pattern VERSION_PATTERN =

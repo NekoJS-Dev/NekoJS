@@ -147,7 +147,7 @@ class RecipeFilterAdapterTest {
         }
     }
 
-    /** Uses the established isolated node bootstrap policy, without inventing a modern loader. */
+    /// Uses isolated loading services to bootstrap the native recipe registries.
     @Nested
     @Tag("native-recipe-probe")
     class NativePredicateSelection {

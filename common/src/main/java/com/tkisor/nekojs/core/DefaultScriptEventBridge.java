@@ -75,10 +75,8 @@ public class DefaultScriptEventBridge implements ScriptEventBridge {
         }
         ScriptEventRegistry.clearListeners(type);
         if (type == ScriptType.STARTUP) {
-            // ScriptEvents.post registers definitions with targetType SERVER or CLIENT
-            // (never STARTUP), so a full STARTUP reload must sweep definitions of ALL
-            // target types — otherwise stale SERVER/CLIENT definitions survive and the
-            // re-fired ScriptEvents registration hits "Script event already registered".
+            // Definitions are keyed by target type, not by the registering script's type.
+            // A startup script can leave definitions under both SERVER and CLIENT.
             for (ScriptType target : ScriptType.all()) {
                 ScriptEventRegistry.clearDefinitions(target);
             }
@@ -158,10 +156,6 @@ public class DefaultScriptEventBridge implements ScriptEventBridge {
         }
         ScriptEventRegistry.clearListeners(type, scriptId);
         if (type == ScriptType.STARTUP) {
-            // ScriptEvents.post always registers definitions with targetType SERVER or CLIENT
-            // (never STARTUP), so a per-script STARTUP reload must sweep definitions of ALL
-            // target types by script id — otherwise stale definitions survive and the re-fired
-            // ScriptEvents registration would hit "Script event already registered".
             for (ScriptType target : ScriptType.all()) {
                 ScriptEventRegistry.clearDefinitions(target, scriptId);
             }
@@ -174,10 +168,6 @@ public class DefaultScriptEventBridge implements ScriptEventBridge {
             bus.clearTokensByPrefix(type, scriptIdPrefix);
         }
         ScriptEventRegistry.clearListenersByPrefix(type, scriptIdPrefix);
-        // Same reasoning as the STARTUP-wide scan in clearListeners(type, scriptId): dynamic
-        // event definitions are recorded per targetType while listener tokens are recorded
-        // under the actual ScriptType of the registering script, so scanning every target by
-        // prefix is the only way to also catch leftovers on the definition side.
         for (ScriptType target : ScriptType.all()) {
             ScriptEventRegistry.clearDefinitionsByPrefix(target, scriptIdPrefix);
         }

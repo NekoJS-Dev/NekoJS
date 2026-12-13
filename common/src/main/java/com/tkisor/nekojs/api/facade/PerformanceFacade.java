@@ -2,14 +2,7 @@ package com.tkisor.nekojs.api.facade;
 
 import com.tkisor.nekojs.api.data.PerfTimerValue;
 
-/**
- * Performance measurement tools a script calls directly. It provides a high-resolution timestamp,
- * function timing, batch benchmarks and labelled timers.
- *
- * <p>Scripts use it as {@code Performance.now()} / {@code Performance.time(() => ...)} /
- * {@code Performance.bench(() => ..., 1000)} / {@code Performance.start('label')}. Callback
- * arguments are passed through as {@link Object} (a Graal {@code Value}) and run by the implementation.
- */
+/// Provides high-resolution timing, labelled timers and callback benchmarks for scripts.
 public interface PerformanceFacade {
 
     /**

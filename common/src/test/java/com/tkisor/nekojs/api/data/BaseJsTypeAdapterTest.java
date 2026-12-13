@@ -91,7 +91,6 @@ class BaseJsTypeAdapterTest {
                 () -> adapter.convert(stringView, ConversionContext.empty()));
     }
 
-    /** With acceptNull=false, convert must throw instead of silently returning defaultValue. */
     @Test
     void convertThrowsOnNullWhenAcceptNullIsFalse() {
         JsTypeAdapter<String> adapter = new UpperCaseAdapter();
@@ -101,8 +100,7 @@ class BaseJsTypeAdapterTest {
                 () -> adapter.convert(nullView, ConversionContext.empty()));
     }
 
-    /** When fromHostObject returns null for an accepted host input, convert fails and the message names
-     *  the adapter class. */
+    /// If conversion returns `null` for an accepted input, the error must identify the adapter class.
     @Test
     void convertThrowsWhenFromHostObjectReturnsNull() {
         JsTypeAdapter<String> adapter = new NullHostAdapter();
@@ -116,8 +114,6 @@ class BaseJsTypeAdapterTest {
                 "exception message should name the adapter class: " + e.getMessage());
     }
 
-    /** When fromOther returns null for an accepted other shape, convert fails and the message names the
-     *  adapter class. */
     @Test
     void convertThrowsWhenFromOtherReturnsNull() {
         JsTypeAdapter<String> adapter = new NullOtherAdapter();
@@ -138,8 +134,7 @@ class BaseJsTypeAdapterTest {
         @Override protected String fromHostObject(Object host) { return host.toString(); }
     }
 
-    /** Accepts the host object shape but returns null from fromHostObject, the defect shape seen in real
-     *  subclasses such as ComponentAdapter. */
+    /// Accepts host objects but returns `null` during conversion.
     private static final class NullHostAdapter extends BaseJsTypeAdapter<String> {
         NullHostAdapter() { super(String.class); }
         @Override protected String fromString(String s) { return s; }

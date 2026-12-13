@@ -3,29 +3,14 @@ package com.tkisor.nekojs.core.villager;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Platform/version adapter for villager trade declarations. The real registry work exists only in
- * the adapter; the shared event surface and this whole package contain no Minecraft or loader
- * type.
- *
- * <p>The adapter follows the joint candidate commit path
- * ({@link com.tkisor.nekojs.core.state.CandidateStatePlan}):
- * <ul>
- *   <li>{@link #preflight(List)} runs during the candidate STATE_PLAN phase. It resolves the
- *       trade sets, checks that the node can apply the whole batch and throws for an unknown
- *       trade set or a node that cannot commit. It must not produce externally visible side
- *       effects (read-only resolution). A throw fails the whole batch and keeps the old active
- *       trades serving.</li>
- *   <li>{@link #apply(List, Set)} runs at the commit point and owns the <b>whole</b> desired
- *       state: it restores the adapter's vanilla baselines, removes the entries injected earlier
- *       entries (and any trade set the reload event marked obsolete), then applies the complete
- *       declaration list in order. After a passed preflight it must not throw.</li>
- * </ul>
- *
- * <p>Recovery only covers what NekoJS owns and the adapter proved it can restore: the trade
- * entries NekoJS injected and the trade sets it replaced. It is not a promise to roll back
- * arbitrary Java objects, other mods, worlds, networks or files.
- */
+/// Platform adapter for committing villager trades through [com.tkisor.nekojs.core.state.CandidateStatePlan].
+///
+/// - [#preflight(List)] resolves and validates the entire batch without changing live trades.
+///   An unknown trade set or unavailable registry rejects the batch and leaves active trades intact.
+/// - [#apply(List, Set)] restores the adapter's baselines, removes obsolete listings, and applies
+///   the full declaration list in order. It must not throw after a successful preflight.
+///
+/// Recovery covers only entries this adapter injected and trade sets it replaced.
 public interface VillagerTradeApplier {
 
     /** Adapter node id (diagnostics/capability records, e.g. {@code "26.x-trade-set"}). */

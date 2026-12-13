@@ -1,13 +1,7 @@
 package com.tkisor.nekojs.core.villager;
 
-/**
- * Reports that villager trade mutation is unavailable at the adapter level.
- *
- * <p>Two concrete cases: the node has no implementation at all (Fabric today), or the node has
- * one but cannot commit right now because the reloadable trade registries are not ready at this
- * point of the server lifecycle. Both are reported as an explicit unavailable/blocked result,
- * never as a silent no-op or a fake success.
- */
+/// Trade mutation is unavailable when the platform lacks support or its reloadable trade
+/// registries are not ready.
 public final class VillagerTradeUnavailableException extends IllegalStateException {
 
     private final String reason;

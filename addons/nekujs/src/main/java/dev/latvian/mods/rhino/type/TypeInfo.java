@@ -8,7 +8,7 @@ import java.util.Objects;
 import java.util.ArrayList;
 import java.util.Arrays;
 
-/** Bounded native type metadata; this interface does not implement a JavaScript engine. */
+/// Describes Java types and their generic arguments for legacy value conversion.
 public interface TypeInfo {
     TypeInfo NONE = UnknownTypeInfo.INSTANCE;
     TypeInfo STRING = of(String.class);

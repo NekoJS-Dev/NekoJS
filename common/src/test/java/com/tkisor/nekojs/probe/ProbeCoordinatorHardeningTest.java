@@ -31,19 +31,7 @@ import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Failure paths and lifecycle regressions for runProbe:
- * <ol>
- *   <li>a second concurrent runProbe is rejected (fail-fast mutex, no queueing)</li>
- *   <li>a later backend with the same outputDir is skipped (an in-place sync would delete the
- *       earlier backend's output as stale files)</li>
- *   <li>one backend failing does not affect later backends</li>
- *   <li>a throwing contributeEditorConfig does not fail the successful result (it lands in warnings)</li>
- *   <li>a Python render that fails midway keeps the old output intact (rendering does not touch disk)</li>
- *   <li>.staging/.old left over from the directory-swap era are cleaned up on the next run and leak no content</li>
- *   <li>assign_type is applied before modify_type (an explicit modify setting is not overwritten by assign)</li>
- * </ol>
- */
+/// Checks probe run isolation, output ownership, failure handling and type override order.
 class ProbeCoordinatorHardeningTest {
 
     /** Static initialization of ScriptType needs Platform (both the Python backend and BindingCatalogEntry touch it). */
@@ -242,9 +230,7 @@ class ProbeCoordinatorHardeningTest {
         Files.createDirectories(out);
         Files.writeString(out.resolve("old-marker.txt"), "keep");
 
-        // Poison IR: the fqn contains NUL (the JDK rejects NUL path segments on both Windows and Linux),
-        // so the package path computation inside render fails. Rendering never touches disk, so the old
-        // output survives and no intermediate directory is created.
+        // A NUL in the class name forces rendering to fail before any output is written.
         TypeDecl good = new TypeDecl(TypeDecl.Kind.CLASS, null, "pkg.a.Foo");
         TypeDecl poison = new TypeDecl(TypeDecl.Kind.CLASS, null, "bad\u0000pkg.Cls");
         ProbeContext ctx = new ProbeContext.Of(emptySnapshot(), List.of(),
@@ -261,9 +247,7 @@ class ProbeCoordinatorHardeningTest {
     void legacySwapLeftoversAreCleanedUpAndNeverLeakIntoOutput(@TempDir Path tmp) throws Exception {
         NekoJSPaths paths = NekoJSPaths.fromGameDir(tmp);
         Path out = paths.gameDir().resolve(".neko_probe").resolve("python");
-        // .staging/.old left behind by the directory-swap era (or by a crash during it): they are only
-        // cleaned up now, never restored as the output directory. This run's render alone decides the
-        // output; the old content has nothing worth restoring.
+        // Legacy .staging and .old directories must be deleted, never restored as output.
         Files.createDirectories(out.resolveSibling("python.staging"));
         Files.writeString(out.resolveSibling("python.staging").resolve("junk.txt"), "half-written");
         Files.createDirectories(out.resolveSibling("python.old"));

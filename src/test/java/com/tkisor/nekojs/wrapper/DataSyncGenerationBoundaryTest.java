@@ -77,20 +77,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Fixture for generation boundaries and reload-retained state: the PData mirror and the ClientData
- * store are <b>process-level</b> client state. The receive side (acceptClientSync /
- * ClientDataStore.accept) only writes Java state and never enters any Graal Context, so a
- * SERVER/CLIENT reload, a failed candidate and root close all leave them alone. Only platform
- * domain hooks (disconnect, leaving the old world) clear them. Scripts read the same state through
- * their bindings, so reads give the same results before and after a reload.
- *
- * <p>Entity pdata (the server-side persistent container) likewise survives reloads: container data
- * a script writes is saved with the entity, and a reload only rebuilds the script environment. This
- * test pins the JVM-reachable part of that by comparing player/entity persistent data and script
- * reads before and after a SERVER reload. The joinLevel window and saving to disk with real
- * entities and saves are covered by node-local and characterization tests.
- */
+/// The client PData mirror and ClientData store live outside the script runtime.
+/// They survive reloads, failed candidates, and root closure. Platform hooks
+/// clear them on disconnect or when leaving a world.
+///
+/// Server-side entity data belongs to the entity, so replacing its script
+/// environment must not undo writes made by the previous generation.
 class DataSyncGenerationBoundaryTest {
 
     // ---- Test binding objects ----
@@ -269,8 +261,7 @@ class DataSyncGenerationBoundaryTest {
         EntityPDataStore.install(memoryAccess());
     }
 
-    /** In-memory container keyed by id, the same shape as EntityPDataStoreTest. The joinLevel window
-     * semantics are outside this test; see the trace tests and node fixtures. */
+    /// In-memory persistent data keyed by entity ID.
     private static EntityPDataStore.Access memoryAccess() {
         Map<Integer, CompoundTag> containers = new HashMap<>();
         return new EntityPDataStore.Access() {
@@ -331,8 +322,6 @@ class DataSyncGenerationBoundaryTest {
             NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths,
                     compilers, pluginRuntime, cache);
             ScriptEnvironmentFactory environmentFactory =
-                    // Since ScriptEnvironmentFactory takes the root-owned state domains (4-arg constructor).
-                    // This test does not cover the global/shared side, so pass a separate empty store.
                     new ScriptEnvironmentFactory(bridge, pluginRuntime, sandboxFactory,
                             new GlobalStateStores());
             this.manager = new ScriptManager(scriptType, bridge, pluginRuntime,
@@ -413,11 +402,7 @@ class DataSyncGenerationBoundaryTest {
 
     // ---- fixture ----
 
-    /**
-     * Reload retention: the ClientData store and the pdata mirror (process-level client state) stay
-     * in place across a SERVER reload, and script reads give the same result. A reload only rebuilds
-     * the script environment and never touches the data sync domain.
-     */
+    /// A server reload replaces script listeners but keeps their synchronized data available.
     @Test
     void serverReloadKeepsClientStoresAndScriptReadsStable() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(ScriptType.SERVER)) {
@@ -445,7 +430,6 @@ class DataSyncGenerationBoundaryTest {
         }
     }
 
-    /** A CLIENT reload (the same shape as an F3+T resource reload) does not clear the stores either. */
     @Test
     void clientReloadKeepsClientStores() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(ScriptType.CLIENT)) {
@@ -499,13 +483,7 @@ class DataSyncGenerationBoundaryTest {
         }
     }
 
-    /**
-     * Root close: close only shuts the script environment. The receive side (acceptClientSync /
-     * ClientDataStore.accept) depends on no Context, so a packet that arrives after close is still
-     * written safely, can be read back and does not throw; the closed Context is never touched. Only
-     * platform domain hooks (disconnect, leaving the old world) clear the mirror/store for real, not
-     * root close.
-     */
+    /// Late packets can update Java stores after manager shutdown without invoking closed script callbacks.
     @Test
     void closeKeepsReceiveFaceSafeAndNeverTouchesClosedContext() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(ScriptType.SERVER)) {
@@ -518,8 +496,6 @@ class DataSyncGenerationBoundaryTest {
             Context closedContext = currentContext(harness.manager);
             harness.manager.close();
 
-            // An in-flight packet reaches the receive side after close: safe, no exception, and the
-            // write still takes effect because the state is process-level
             CompoundTag mirrorTag = new CompoundTag();
             mirrorTag.putInt("mana", 9);
             assertDoesNotThrow(() -> PDataSyncService.acceptClientSync(
@@ -528,8 +504,7 @@ class DataSyncGenerationBoundaryTest {
             assertTrue(PDataSyncService.hasPendingClientData(7), "mirror write after close is safe");
             assertEquals(1L, ClientDataStore.SHARED.get("late:key"), "client data write after close is safe");
 
-            // The script callback side, which enters the Context, is gone after close: the packet is
-            // dropped and the closed Context does not come back
+            // The same shutdown must prevent any further script callbacks.
             assertDoesNotThrow(harness::postServerProbe);
             assertEquals(0, harness.recorder.hitsOf("l1"), "no callback may fire after close");
             assertThrows(Exception.class, () -> closedContext.eval("js", "1 + 1"),
@@ -537,11 +512,6 @@ class DataSyncGenerationBoundaryTest {
         }
     }
 
-    /**
-     * Data side of "a reload does not roll back world side effects": entity pdata a script writes is
-     * a persistent container saved with the entity, so it survives a reload and script reads match
-     * across it. A reload only rebuilds the script environment; it does not roll back container data.
-     */
     @Test
     void serverReloadDoesNotRollBackEntityPData() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(ScriptType.SERVER)) {
@@ -561,11 +531,7 @@ class DataSyncGenerationBoundaryTest {
         }
     }
 
-    /**
-     * Checks that the receive side and the script environment are independent: a mirror accept
-     * writes is visible to scripts through their bindings, and the revision deduplication semantics
-     * do not change with a reload, so the domain semantics are not coupled to a generation.
-     */
+    /// After reload, scripts see the synchronized value and the mirror still rejects stale revisions.
     @Test
     void receiveFaceFeedsMirrorsIndependentOfGenerations() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(ScriptType.CLIENT)) {
@@ -576,7 +542,6 @@ class DataSyncGenerationBoundaryTest {
             assertEquals(-1, harness.recorder.valueOf("before"),
                     "nothing synced yet: clientData.get reads back as script null (recorded as -1)");
 
-            // The server pushes a packet that arrives here (PData and ClientData in the same batch)
             CompoundTag mirrorTag = new CompoundTag();
             mirrorTag.putInt("mana", 12);
             PDataSyncService.acceptClientSync(new PDataSyncPacket(7, 2, mirrorTag));
@@ -588,8 +553,6 @@ class DataSyncGenerationBoundaryTest {
             harness.reload();
             assertEquals(12, harness.recorder.valueOf("after"), "synced data must be visible to the new generation");
 
-            // A stale revision is still rejected after the reload; the domain semantics do not depend
-            // on the generation
             CompoundTag staleTag = new CompoundTag();
             staleTag.putInt("mana", 99);
             PDataSyncService.acceptClientSync(new PDataSyncPacket(7, 1, staleTag));

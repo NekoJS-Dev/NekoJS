@@ -27,16 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Smoke test for the minimal runnable JS/CJS/ESM examples that ship with the module pipeline.
- *
- * <p>The example sources live in {@code common/src/test/resources/nekojs/module-examples/} (the
- * same content is inlined in the baseline migration material). The test copies them into an
- * isolated gameDir, loads them through the public entry points and asserts that the output and
- * the cache and reload behavior match what the docs promise. The examples only use module
- * capabilities that already pass the gate: require and module.exports, import and export,
- * invalidation by path plus re-running the entry.
- */
+/// Runs the JS, CommonJS and ES module examples and checks cache keys and invalidation.
 class ModuleExamplesSmokeTest {
     @TempDir
     Path gameDir;
@@ -107,7 +98,7 @@ class ModuleExamplesSmokeTest {
         Path hello = paths.serverScripts().resolve("examples/js/hello.js");
         Path greet = paths.serverScripts().resolve("examples/js/greet.js");
 
-        // Documented promise 1: preparing the same content again hits the cache with a stable key.
+        // Unchanged source should produce the same cache key.
         NekoPreparedModule first = cache.prepare(hello);
         NekoPreparedModule second = cache.prepare(hello);
         assertEquals(first.cacheKey(), second.cacheKey());
@@ -115,8 +106,7 @@ class ModuleExamplesSmokeTest {
         Value before = asValue(host.loadEntry("./server_scripts/examples/js/hello.js"));
         assertEquals("hello, neko!", before.getMember("message").asString());
 
-        // Documented promise 2: after the content changes, invalidating and re-running the entry shows the
-        // new output, and the old module does not come back.
+        // Invalidating the entry tree must pick up the edited dependency.
         Files.writeString(greet, Files.readString(greet).replace("hello, ", "hey, "));
         host.invalidateModuleTree("./server_scripts/examples/js/hello.js");
 

@@ -53,7 +53,6 @@ class LegacyProbeCompatibilityTest {
     @Test
     void legacyEventDeclarationMatchesGolden() throws Exception {
         var aliases = new TypeAliasRegistry();
-        // n/a: converter removed
         var generator = new EventDeclarationGenerator(aliases, new AdapterAliasGenerator(aliases));
         var event = EventCatalogEntry.of("ServerEvents", "sample", ScriptType.SERVER,
                 SampleEvent.class, null, false, false);

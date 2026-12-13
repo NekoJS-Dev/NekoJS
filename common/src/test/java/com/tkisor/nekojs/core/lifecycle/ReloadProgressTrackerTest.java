@@ -11,12 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Checks {@link ReloadProgressTracker} behavior: progress is currentStep / estimatedSteps and is
- * capped at 0.99, a finished reload shows 100% for 1.5s, an updated active snapshot shows for 5s,
- * step/update/finish without a begin are no-ops, and a nested begin while a session is active
- * returns false and keeps the outer session.
- */
+/// Checks the progress cap during reload and the visibility of active and completed sessions.
 class ReloadProgressTrackerTest {
 
     /** Test clock that can be advanced, in milliseconds. */

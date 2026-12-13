@@ -7,50 +7,22 @@ import com.tkisor.nekojs.network.ErrorSummaryDTO;
 
 import java.util.Objects;
 
-/**
- * Frozen diagnostic record of one script failure.
- *
- * <p>The record is created once, when the failure enters the {@link ErrorTracker}, and never
- * mutated afterwards. Attribution fields (id, phase, owner, generation, source, module identity,
- * cache revision, cause) are fixed at record time, so a later generation switch can never
- * re-attribute old history. Consumers derive three projections from this record: the per-type log
- * history, the {@link ErrorSummaryDTO dashboard packet} and the external IDE open action. Java
- * class-load telemetry is a separate bounded channel with its own documented scope; it is not a
- * projection of this record.
- *
- * <p>Field rules:
- * <ul>
- *   <li>{@code generation} is the ScriptManager generation the error was recorded under;
- *       {@code -1} when no generation was published for the environment (bare test setups);</li>
- *   <li>{@code recordedDuringCandidate} is true when the error was observed on a candidate
- *       generation that had not committed yet. After a successful commit the number stays the
- *       committed generation; a failed candidate discards its records entirely;</li>
- *   <li>{@code sourcePath} is the authored or mapped original source location when one is known
- *       (source-mapped for transpiled languages), {@code null} otherwise. It is not a UI display
- *       path: fallback pseudo paths never appear here;</li>
- *   <li>{@code moduleIdentity} keeps the executing module identity (generated module path,
- *       import specifier or ESM file) next to the mapped source;</li>
- *   <li>{@code line}/{@code column} are the original authored positions after source mapping,
- *       {@code -1} when unknown;</li>
- *   <li>{@code message}/{@code cause} are bounded, single-line texts (see
- *       {@link ScriptDiagnostics#boundedCause(Throwable)}); no stack traces, no private
- *       exception object identity.</li>
- * </ul>
- *
- * @param errorId                stable error id ({@code ScriptId#toString()})
- * @param scriptType             owning script type
- * @param phase                  diagnostic phase of the failure
- * @param owner                  owning pipeline module name (e.g. {@code Script Preparation})
- * @param generation             generation the error was recorded under ({@code -1} unknown)
- * @param recordedDuringCandidate whether the error was observed on an uncommitted candidate
- * @param sourcePath             authored/mapped original source path, {@code null} when unknown
- * @param line                   original source line, {@code -1} when unknown
- * @param column                 original source column, {@code -1} when unknown
- * @param moduleIdentity         executing module identity, {@code null} when unknown
- * @param cacheRevision          cache key of the prepared module behind the mapping, {@code null} when not applicable
- * @param message                concise error message
- * @param cause                  bounded cause summary (class + message), never blank
- */
+/// Captures a failure's attribution when it is recorded. A later reload cannot change
+/// that attribution. Rolling back a candidate keeps its staged errors out of active history.
+///
+/// @param errorId stable identifier for the script error or reload failure
+/// @param scriptType owning script type
+/// @param phase phase in which the failure occurred
+/// @param owner pipeline component responsible for the diagnostic
+/// @param generation generation at recording time, or `-1` if unknown
+/// @param recordedDuringCandidate whether the failure occurred before the candidate committed
+/// @param sourcePath original or source-mapped path, or `null` if unknown
+/// @param line original source line, or `-1` if unknown
+/// @param column original source column, or `-1` if unknown
+/// @param moduleIdentity executing module or reload domain, or `null` if unknown
+/// @param cacheRevision prepared module cache key, or `null` if unavailable
+/// @param message bounded single-line error message
+/// @param cause bounded single-line cause summary, never blank
 public record ScriptDiagnosticRecord(
         String errorId,
         ScriptType scriptType,
@@ -83,11 +55,7 @@ public record ScriptDiagnosticRecord(
         cacheRevision = cacheRevision == null || cacheRevision.isBlank() ? null : cacheRevision;
     }
 
-    /**
-     * Projects a transactional reload failure into the same frozen record shape. Reload failures stay
-     * exceptions for the command and log path; this projection only feeds the unified record
-     * consumers (user report, telemetry, workspace open action).
-     */
+    /// Records a failed reload without replacing the exception used by commands and logs.
     public static ScriptDiagnosticRecord ofReloadFailure(NekoReloadException failure) {
         Objects.requireNonNull(failure, "failure");
         ReloadFailureReport report = failure.report();
@@ -107,13 +75,7 @@ public record ScriptDiagnosticRecord(
                 ScriptDiagnostics.boundedCause(report.error() == null ? failure : report.error()));
     }
 
-    /**
-     * The dashboard packet projection. The wire shape (six fields) and the packet content stay
-     * unchanged: the caller supplies the unbounded legacy message, the display path and the
-     * full-detail snapshot exactly as before, so this projection is the single assembly point and
-     * players see the same data. The record's own bounded {@link #message()} is for log and report
-     * lines only.
-     */
+    /// Uses the caller's full message for the dashboard instead of the bounded log message.
     public ErrorSummaryDTO toErrorSummary(
             int occurrenceCount, String displayPath, String legacyMessage, String fullDetails) {
         return new ErrorSummaryDTO(

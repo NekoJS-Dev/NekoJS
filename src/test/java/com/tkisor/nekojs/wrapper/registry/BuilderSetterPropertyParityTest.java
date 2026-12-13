@@ -20,16 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Pins the GraalJS runtime contract: an explicit setter call and a JavaBean-style property
- * assignment invoke the <b>same setter</b> and go through the same validation, normalization,
- * definition fingerprint and registry collection path.
- *
- * <p>GraalJS does not route property writes on a <b>host object</b> to a setter, so plain bean
- * behaviour is not enough. {@link BuilderSurface} (the ProxyObject putMember hook) forwards both
- * forms to the same {@code Method}. This test pins that contract in a real GraalJS Context;
- * rerun it after a GraalJS upgrade to verify the contract again.
- */
+/// Checks that property assignments and explicit setters have the same effects in GraalJS.
 class BuilderSetterPropertyParityTest {
 
     private static final String NODE = "contract-test";
@@ -161,11 +152,7 @@ class BuilderSetterPropertyParityTest {
 
         assertEquals(viaMethod.getItem(), viaProperty.getItem(), "b.item = null 与 noItem() 必须同一写入点（都置 null）");
 
-        // A non-null assignment is rejected on the script side: a child builder cannot be replaced
-        // from outside, only suppressed or configured. A JS object literal never reaches the
-        // setter, because coercion fails first with "item expects ItemBuilder but the value
-        // cannot be converted". Only a direct Java call to setItem can reach the "only accepts
-        // null" check; scripts cannot.
+        // Scripts may configure or suppress the nested item builder, but cannot replace it.
         BlockBuilder rejected = new BlockBuilder(net.minecraft.resources.Identifier.parse("mymod:r"));
         RuntimeException error = assertThrows(RuntimeException.class,
                 () -> evalOn(rejected, "b.item = {};"));
@@ -284,10 +271,7 @@ class BuilderSetterPropertyParityTest {
 
     @Test
     void potionEffectOverloadsAreBothCallableFromScript() {
-        // Passing an Integer (not a String or Holder) as the effect value makes resolveEffect return
-        // null and touches no vanilla registry, so a bare JUnit run can check that both argument
-        // counts resolve to their own overload and execute. With the earlier single-Method
-        // collection, one of the forms threw "expects [...] but got N argument(s)".
+        // An integer skips registry lookup so this test isolates overload selection by argument count.
         PotionBuilder builder = new PotionBuilder(Identifier.parse("mymod:elixir"));
 
         evalOn(builder, "b.effect(123, 100, 1);");

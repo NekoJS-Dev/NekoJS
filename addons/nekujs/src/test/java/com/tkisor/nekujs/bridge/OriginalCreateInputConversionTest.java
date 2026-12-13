@@ -46,7 +46,7 @@ import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
 import net.neoforged.neoforge.registries.NekuJSRecipeRegistryTestFixture;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Exercises unchanged Create wrapper registration through managed native conversion, not a DTO substitute. */
+/// Tests Create's wrapper registration and native input conversion.
 @Tag("expanded-profile")
 class OriginalCreateInputConversionTest {
     @BeforeAll
@@ -71,7 +71,7 @@ class OriginalCreateInputConversionTest {
                     assertThrows(RuntimeException.class, () -> output.encoder().encode(
                             context.eval("js", "({output:'minecraft:stone'})"), fixture.host()));
                     assertOutput(fixture, output.encoder().encode(context.eval("js", "({output:'minecraft:stone',chance:2})"), fixture.host()), 1, 1F);
-                    // The original factory clamps to zero; the genuine component codec still requires a positive chance.
+                    // The factory clamps negative chances to zero, but the codec requires a positive value.
                     for (String chance : List.of("-1", "0")) {
                         var failure = assertThrows(IllegalArgumentException.class, () -> output.encoder().encode(
                                 context.eval("js", "({output:'minecraft:stone',chance:" + chance + "})"), fixture.host()));

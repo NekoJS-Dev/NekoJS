@@ -11,17 +11,11 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-/**
- * Listens for player inventory changes (modeled on KubeJS {@code KubeJSInventoryListener}).
- *
- * <p>Attached to the player's {@code inventoryMenu}, it dispatches slot changes by item id to
- * {@link PlayerEvents#INVENTORY_CHANGED}. {@link #getOrCreate(Player)} caches one instance per player
- * in a WeakHashMap that reclaims it once the player is unloaded, so no mixin is needed.
- */
+/// Attaches one listener per player and dispatches nonempty stack changes
+/// from the player's own inventory, keyed by item.
 public final class InventoryChangeListener implements ContainerListener {
 
-    // WeakHashMap so entries are reclaimed when the player is GC'd; synchronized
-    // because getOrCreate can be reached from multiple event paths.
+    /// Each listener holds its player strongly, so weak keys alone do not release these entries.
     private static final Map<Player, InventoryChangeListener> CACHE = Collections.synchronizedMap(new WeakHashMap<>());
 
     private final Player player;
@@ -44,12 +38,9 @@ public final class InventoryChangeListener implements ContainerListener {
         if (stack.isEmpty()) {
             return;
         }
-        // Short-circuit when nothing listens: slot changes fire very often, so skip building and dispatching
-        // the event object (the same approach ProbeCoordinator takes)
         if (!PlayerEvents.INVENTORY_CHANGED.hasListeners()) {
             return;
         }
-        // React only to the player's own inventory slots (container == player.getInventory())
         if (container.getSlot(index).container != player.getInventory()) {
             return;
         }
@@ -61,6 +52,5 @@ public final class InventoryChangeListener implements ContainerListener {
 
     @Override
     public void dataChanged(AbstractContainerMenu container, int id, int value) {
-        // Ignores data slot changes
     }
 }

@@ -12,12 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.IdentityHashMap;
 
-/**
- * Recursive-descent parser turning {@link PythonLexer} tokens into a {@link PythonNode} AST.
- * Covers the v1 Python subset (see {@code ai_arch/} design). Expression precedence is layered
- * (14 levels) following Python's grammar: {@code test → or → and → not → comparison → | → ^ →
- * & → shift → + - → star / div // % @ → unary → ** → postfix → atom}.
- */
+/// Recursive-descent parser for the supported Python subset. Builds a [PythonNode] tree from [PythonLexer] tokens.
 public final class PythonParser {
 
     private final List<PythonToken> tokens;
@@ -126,10 +121,7 @@ public final class PythonParser {
         if (matchOp("(")) {
             if (!atOp(")")) {
                 base = parseTest();
-                // Multiple inheritance and class keyword arguments: v1 supports single inheritance only.
-                // Skipping extra base classes would silently drop them (parent B would be lost), so
-                // this reports an explicit error with the source position. Trailing commas are still
-                // allowed.
+                // Only single inheritance is supported. Allow a trailing comma, but reject additional arguments.
                 if (matchOp(",") && !atOp(")")) {
                     throw error("multiple base classes (or class keyword args) are not supported"
                             + " (v1: single inheritance only); found extra base '" + peek().text() + "'");
@@ -153,10 +145,7 @@ public final class PythonParser {
             PythonToken elif = peek();
             tokens.set(pos, new PythonToken(PythonToken.Type.NAME, "if", elif.line(), elif.col()));
             PythonNode nested = parseIf();
-            // The nested If this sugar builds never passes through parseStatements, so record its source
-            // line here from the elif header. Without it the inlined else-if has no source map entry,
-            // and emit-time errors inside it would report the outer if's line. Statements in the
-            // elif body are unaffected: parseSuite -> parseStatements records them individually.
+            // The synthetic nested `if` bypasses parseStatements, so map it to the `elif` line here.
             srcLines.put(nested, elif.line());
             elseBody.add(nested);
         } else if (matchKw("else")) {
@@ -996,11 +985,7 @@ public final class PythonParser {
         return null;
     }
 
-    /**
-     * Builds a parser diagnostic. The message text is unchanged from the plain
-     * {@link IllegalArgumentException}; the offending token's line and column now also travel
-     * inside {@link NekoCompileException}, so the caller reports real authored coordinates.
-     */
+    /// Reports the offending token's original Python line and column.
     private IllegalArgumentException error(String msg) {
         PythonToken t = peek();
         return new NekoCompileException("python parse error at line " + t.line() + ", col " + t.col() + ": " + msg,

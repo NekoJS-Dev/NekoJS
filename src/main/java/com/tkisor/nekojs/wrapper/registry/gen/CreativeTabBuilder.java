@@ -11,21 +11,25 @@ import net.minecraft.world.item.Items;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Builder for a creative mode tab: title, icon and entries. The entries are snapshotted into the tab
- * when it is registered, so entries added after registration need a re-registration or a save reload.
- * <pre>
- * event.creativeModeTab('mymod:main', b =&gt; { b.title = 'My Mod'; b.icon = 'minecraft:ruby'; b.add('mymod:ruby') })
- * </pre>
- */
+/// Builds a creative tab whose entries are resolved each time `displayItems` runs.
+///
+/// ```js
+/// import { StartupEvents } from "nekojs:event/versioned";
+///
+/// StartupEvents.registry("creative_mode_tab", event => {
+///   event.create("mymod:main", tab => {
+///     tab.title = "My Mod";
+///     tab.icon = "mymod:ruby";
+///     tab.add("mymod:ruby");
+///   });
+/// });
+/// ```
 public class CreativeTabBuilder extends RegistryObjectBuilder<CreativeModeTab> {
 
     private String title = "NekoJS";
-    /** Icon: an item id string or an ItemStack; null falls back to the barrier icon. */
     private Object icon = null;
 
-    /** Raw entry values (item id string or ItemStack), resolved only during the displayItems callback (see
-     * the build comment). */
+    /// Item IDs or stacks, including entries added after registration.
     private final List<Object> items = new ArrayList<>();
 
     public CreativeTabBuilder(Identifier id) {
@@ -59,14 +63,9 @@ public class CreativeTabBuilder extends RegistryObjectBuilder<CreativeModeTab> {
 
     @Override
     public CreativeModeTab build() {
-        // icon and entries keep their raw values and are resolved in the lazy callback (when rendering or
-        // opening the creative page). Fabric's mod init runs before vanilla item components are bound
-        // ("Components not bound yet"), so building an ItemStack eagerly fails there. By the callback
-        // both sides have components bound, and entries added after registration still resolve.
+        // Defer stack creation until Fabric has bound item components. The icon value
+        // is captured here, but the display callback reads the current entry list.
         final Object iconValue = icon;
-        // NeoForge adds a no-arg overload of CreativeModeTab.builder() (default row and column); vanilla only
-        // has the two-arg (Row,int) form, and fabric reaches the same result through
-        // FabricCreativeModeTab.builder() from the creative-tab api
         CreativeModeTab.Builder tabBuilder;
 //? if neoforge {
         tabBuilder = CreativeModeTab.builder();

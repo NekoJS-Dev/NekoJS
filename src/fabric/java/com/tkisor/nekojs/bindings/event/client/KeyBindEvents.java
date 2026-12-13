@@ -1,11 +1,3 @@
-// Fabric copy of the shared tree's KeyBindEvents class, guarded file-wide by
-// `//? if neoforge && >=26` on the NeoForge side (the RegisterKeyMappingsEvent window, mod-bus
-// subscription and FML runtime probes). The Fabric equivalent is simpler:
-// KeyMappingHelper.registerKeyMapping can be called at any time, with no event window and no
-// pending retry, so state polling hangs off ClientTickEvents.END_CLIENT_TICK (the edge-detect
-// logic is line for line the same as the NeoForge version). Key resolution and categorization
-// reuse KeyBindIds from the shared tree (guarded for >=26, and Fabric 26 keeps it). The shared
-// tree version merges back into a single copy once its payload and RegisterBus are neutral.
 package com.tkisor.nekojs.bindings.event.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
@@ -28,12 +20,8 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.Minecraft;
 
-/**
- * Script-friendly key bindings (Fabric form; the script surface matches the NeoForge version).
- * {@code register(id, key[, category])} registers a binding through KeyMappingHelper, and the
- * {@code pressed} / {@code released} / {@code tick} buses edge-detect {@code KeyMapping.isDown()}
- * on the client tick. Visible only in client_scripts.
- */
+/// Polls Fabric key bindings at the end of each client tick. Client scripts receive
+/// `pressed` and `released` on transitions and `tick` while the key is held.
 public final class KeyBindEvents {
 
     public static final EventGroup GROUP = EventGroup.of("KeyBindEvents");
@@ -50,8 +38,7 @@ public final class KeyBindEvents {
     public static final EventBusJS<KeyBindEventJS, String> TICK =
             GROUP.client("tick", KeyBindEventJS.class, KEY_DISPATCH, api -> api.versioned());
 
-    /** {@code KeyBindEvents.register(id, key[, category])}: registers a binding and returns the
-     * KeyMapping handle. */
+    /// `KeyBindEvents.register(id[, key[, category]])` returns the binding's `KeyMapping`.
     public static final RegisterBus REGISTER =
             GROUP.add("register", ScriptType.CLIENT, new RegisterBus(), api -> api.versioned());
 
@@ -70,15 +57,13 @@ public final class KeyBindEvents {
 
     private KeyBindEvents() {}
 
-    /** Called at client init: hooks state polling on END_CLIENT_TICK, the same place as
-     * ClientTickEvent.Post in the NeoForge version. */
+    /// Installs the polling callback during client initialization.
     public static void register() {
         ClientTickEvents.END_CLIENT_TICK
                 .register(client -> dispatchStateTransitions());
     }
 
-    /** Registers a binding, or returns the existing one: the same id is idempotent, so a CLIENT
-     * script reload does not register it twice. */
+    /// Reuses the first mapping for an ID across client script reloads.
     static KeyMapping registerBinding(Identifier id, InputConstants.Key key, KeyMapping.Category category) {
         String fullId = id.toString();
         Binding existing = BINDINGS.get(fullId);
@@ -92,21 +77,15 @@ public final class KeyBindEvents {
         return mapping;
     }
 
-    /**
-     * Hands the binding to the game. CLIENT scripts load at CLIENT_STARTED, after Options is
-     * built, where fabric-api's KeyMappingHelper hits the 26.x GameOptions double-initialization
-     * guard ("GameOptions has already been initialised"). So this appends to the
-     * options.keyMappings array directly instead; the array is mutable through the access widener
-     * and this is the same replacement RegisterKeyMappingsEvent performs. On failure the binding
-     * stays in BINDINGS, so scripts can still hold the handle, but it does not appear in the
-     * controls screen.
-     */
+    /// Uses Fabric's registration helper before client options exist. After initialization,
+    /// appends to the live key mappings instead. A failed installation leaves the binding
+    /// available to scripts but may hide it from the controls screen.
     private static void installIntoGame(KeyMapping mapping, Identifier id) {
         try {
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft == null || minecraft.options == null) {
                 KeyMappingHelper.registerKeyMapping(mapping);
-                return;   // stay pending and retry on the next tick (dispatchStateTransitions flushes it along the way)
+                return;
             }
             KeyMapping[] current = minecraft.options.keyMappings;
             KeyMapping[] grown = Arrays.copyOf(current, current.length + 1);
@@ -119,8 +98,7 @@ public final class KeyBindEvents {
         }
     }
 
-    /** Custom category: on 26.x the only registration point is Category.register, the same fallback
-     * the NeoForge version uses outside the event window. */
+    /// Attempts to register each category ID once.
     @SuppressWarnings("deprecation")
     private static void installCategory(KeyMapping.Category category) {
         if (!KeyBindIds.INSTALLED_CATEGORIES.add(category.id())) {
@@ -160,8 +138,7 @@ public final class KeyBindEvents {
         }
     }
 
-    /** Entry point for {@code KeyBindEvents.register(...)}: it registers a binding instead of
-     * attaching a listener, the same shape as the NeoForge version. */
+    /// Registers a key mapping instead of attaching a listener.
     public static final class RegisterBus extends EventBusJS<Object, Void> {
 
         RegisterBus() {
@@ -197,7 +174,6 @@ public final class KeyBindEvents {
         }
     }
 
-    /** Event object for pressed / released / tick (same shape as the NeoForge version). */
     @Doc("Key binding trigger event (KeyBindEvents.pressed / released / tick).")
     @Doc("Fires on the client thread; only visible in client_scripts.")
     public static final class KeyBindEventJS {

@@ -7,28 +7,13 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/**
- * Golden end-to-end suite for {@link PythonToJsCompiler}. Each case feeds a realistic
- * (non-toy) Python snippet through the transpiler, executes the emitted JS via GraalJS, and
- * asserts the correct runtime result. Failure messages include the emitted JS so failures are
- * trivial to diagnose.
- *
- * <p>Lives in this package solely to reach the package-private
- * {@link CompilerExecutionAssertions} eval helper, mirroring {@link PythonToJsCompilerTest} and
- * the other compiler golden tests. Every snippet intentionally stays within the documented v1
- * subset (no try/except, slicing, generators, dict-comprehensions, or stdlib methods beyond the
- * listed builtins).
- */
+/// Checks runtime results by executing JavaScript emitted by [PythonToJsCompiler] in GraalJS.
+/// @see PythonToJsCompilerTest
 class PythonGoldenTest {
 
     private final PythonToJsCompiler compiler = new PythonToJsCompiler();
 
-    /**
-     * Transpile helper — every test needs the emitted JS for its failure message. The trailing
-     * {@code export { ... };} block (emitted so .py files are importable) is stripped because ESM
-     * {@code export} cannot appear in a script-mode eval; it carries no diagnostic value and the
-     * asserted runtime value comes from the preceding expression statements.
-     */
+    /// Strip the trailing module export because [CompilerExecutionAssertions#eval] runs in script mode.
     private String py(String src) throws Exception {
         return compiler.compile(Path.of("test.py"), src).replaceFirst("\\nexport \\{[^}]*\\};\\s*$", "");
     }

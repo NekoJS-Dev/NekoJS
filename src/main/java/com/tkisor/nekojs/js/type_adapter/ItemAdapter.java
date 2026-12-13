@@ -1,5 +1,3 @@
-// 26.x implementation. This file must not contain version guards again. The 1.21.1 implementation is
-// the same-named file under versions/1.21.1/src, and changing behavior here requires updating it too.
 package com.tkisor.nekojs.js.type_adapter;
 
 import com.tkisor.nekojs.api.AdapterInputShape;
@@ -50,7 +48,7 @@ public class ItemAdapter extends AbstractJSTypeAdapter<Item> {
         if (host instanceof NekoId id) {
             return itemFromId(Identifier.fromNamespaceAndPath(id.namespace(), id.path()));
         }
-        return null; // Not recognized
+        return null;
     }
 
     private Item itemFromId(Identifier id) {

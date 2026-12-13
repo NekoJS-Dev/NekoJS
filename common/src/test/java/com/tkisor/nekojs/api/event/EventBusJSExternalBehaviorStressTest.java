@@ -29,28 +29,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Pins down the observable behavior of {@link EventBusJS}: registration, remove, dispatch,
- * priority, cancel, side bookkeeping and reload cleanup. A concurrent stress fixture (shaped like
- * {@code EventBusConcurrentStressTest}) checks three things:
- *
- * <ul>
- *   <li>after concurrent mutation (a reload thread clearing the mirror, the owner thread
- *       registering) and posts, the bus ends up empty again, both the JS-side mirror and the
- *       underlying bus;</li>
- *   <li>no event is dispatched twice to the same listener registration: each post reaches each
- *       active registration at most once;</li>
- *   <li>priority order, cancellable semantics, dispatch key targeting and remove by scriptId keep
- *       their existing behavior.</li>
- * </ul>
- *
- * <p>The thread model matches production: registration and listener callbacks only happen on the
- * owner thread. Graal runs single-threaded, every {@code Value} operation enters its owning
- * Context, and Graal rejects {@code execute} from a non-owner thread. Reload cleanup
- * ({@code clearTokens}) only touches host-side bookkeeping, so it can run at the same time as
- * registration and posts; that is the mirror race between registration on the script-load thread
- * and post iteration which the {@link EventBusJS} class comment describes.
- */
+/// Tests [EventBusJS] registration, dispatch, priority, cancellation and cleanup.
+/// Only the owner thread registers listeners or executes Graal callbacks. Reload threads
+/// can clear host-side tokens concurrently without entering the guest context.
 class EventBusJSExternalBehaviorStressTest {
 
     /** Delivery ledger: a host object called from script callbacks; counts deliveries per event and listener. */
@@ -230,18 +211,8 @@ class EventBusJSExternalBehaviorStressTest {
 
     // ---- Concurrency stress: owner registration and posts race the reload cleaners ----
 
-    /**
-     * Shaped like {@code EventBusConcurrentStressTest}: the owner thread alternates between
-     * registering a new listener and posting (registration goes into the mirror's {@code compute}
-     * and into the bus's CopyOnWriteArrayList), while reload threads concurrently clear by
-     * scriptId (single-file reload) and sweep whole types (full reload). All three contend on the
-     * same {@code tokensByType} bin lock and on the bus listener list.
-     *
-     * <p>Every registration has a unique tag (the pre-created listener array), so "no duplicate
-     * dispatch" can be asserted exactly: the delivery count of any (event, registration) pair is
-     * at most 1. After clearing by scriptId and sweeping all types, the mirror and the underlying
-     * bus must both be empty.
-     */
+    /// Each post must reach a given registration at most once. After the final sweep,
+    /// both the JS token mirror and the underlying bus must be empty.
     @Test
     void concurrentMutationAndPostReachesEmptyStateWithoutDuplicateDispatch() throws Exception {
         EventBusJS<Payload, Void> bus = EventBusJS.of(Payload.class);
@@ -255,13 +226,12 @@ class EventBusJSExternalBehaviorStressTest {
         List<Future<?>> futures = new ArrayList<>();
 
         try {
-            // Pre-create the listeners on the owner thread: one unique tag per registration, the duplicate key
+            // Give each registration a distinct tag so the ledger can detect duplicate deliveries.
             Value listeners = context.eval("js", """
                     Array.from({ length: %d }, (_, i) =>
                         (function (event) { ledger.record(event.getId(), i); }))
                     """.formatted(registrations));
 
-            // Cleaner threads: host-side clearing only (never enters Graal), racing the owner's registrations and posts
             for (int t = 0; t < cleanerThreads; t++) {
                 final boolean byScriptId = t % 2 == 0;
                 futures.add(pool.submit(() -> {
@@ -278,8 +248,6 @@ class EventBusJSExternalBehaviorStressTest {
             }
             start.countDown();
 
-            // Owner: alternate registration and posts; registration goes through execute() (mirror compute),
-            // and a post walks the active listeners over a compiled snapshot
             int registered = 0;
             for (int i = 0; i < posts; i++) {
                 if (registered < registrations && i % 5 == 0) {
@@ -291,12 +259,11 @@ class EventBusJSExternalBehaviorStressTest {
             assertEquals(registrations, registered, "all planned registrations were issued");
 
             for (Future<?> f : futures) {
-                f.get(60, TimeUnit.SECONDS); // A throw from any cleaner thread fails here
+                f.get(60, TimeUnit.SECONDS);
             }
             pool.shutdown();
             assertTrue(pool.awaitTermination(15, TimeUnit.SECONDS));
 
-            // Wrap up: clear by scriptId, sweep all types, and end empty
             bus.clearTokens(ScriptType.SERVER, scriptId);
             for (ScriptType type : ScriptType.all()) {
                 bus.clearTokens(type);
@@ -305,8 +272,6 @@ class EventBusJSExternalBehaviorStressTest {
             assertTrue(((EventBusBase<?, ?>) bus.bus()).isEmpty(),
                     "post-stress sweep must empty the underlying bus");
 
-            // No duplicate dispatch: the delivery count of any (event, listener registration) pair is at most 1.
-            // Double bookkeeping in the mirror or a listener mounted twice would deliver one post twice.
             for (int eventId = 0; eventId < posts; eventId++) {
                 for (int tag : ledger.listenerTags()) {
                     int n = ledger.count(eventId, tag);

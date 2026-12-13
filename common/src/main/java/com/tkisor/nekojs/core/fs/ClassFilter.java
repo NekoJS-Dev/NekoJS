@@ -12,32 +12,9 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Filters Java class access in the GraalVM sandbox and supports fine-grained permissions.
- *
- * <p>Use the shared instance through {@link #INSTANCE}; read the configuration through
- * {@link #config()}.
- *
- * <p><b>Security limit (important)</b>: this filter only intercepts host class <b>lookup</b>
- * ({@code Java.type}/{@code Java.loadClass}). It does not govern the member graph of objects that
- * were already returned; what a script may reach on a returned host object is decided by
- * {@code HostAccess}. The blacklist alone is therefore not a complete sandbox, and scripts stay
- * semi-trusted:
- * <ul>
- *   <li>{@code com.tkisor.nekojs.core} prefix: NekoJS's own implementation (fs/config/engine/node/compiler
- *       and so on, including this class and {@link NekoJSPaths}). Scripts should never load these
- *       classes directly; {@code NekoJSPaths.gameDir().resolve(...).toFile()} would hand them the
- *       full file API, and {@link #updateConfig} could flip high-risk switches such as
- *       allowReflection at runtime.</li>
- *   <li>{@code java.awt}/{@code javax.swing}/{@code javax.imageio}: client desktop APIs
- *       (Robot key presses and screenshots, the clipboard).</li>
- *   <li>{@code javax.naming}/{@code java.rmi}: JNDI/RMI remote class-loading channels.</li>
- *   <li>{@code java.sql}/{@code javax.sql}: JDBC data source connections.</li>
- *   <li>{@code org.graalvm}/{@code com.oracle.truffle}: Graal/Truffle engine and polyglot
- *       internals.</li>
- *   <li>{@code java.lang.Module}: module system reflection, listed alongside {@code java.lang.Class}.</li>
- * </ul>
- */
+/// Filters host class lookups. `HostAccess` separately governs member access on returned objects.
+/// This filter alone is not a complete sandbox; scripts must still be semi-trusted.
+/// Use [#INSTANCE] for the shared policy and [#config()] to read its current settings.
 public class ClassFilter implements Predicate<String> {
 
     public static final ClassFilter INSTANCE = new ClassFilter(SandboxConfig.defaultConfig());
@@ -51,21 +28,15 @@ public class ClassFilter implements Predicate<String> {
             "java.lang.Class", "java.lang.Runtime", "java.lang.Process", "java.lang.ProcessBuilder",
             "java.lang.ClassLoader", "java.lang.System", "java.lang.Module",
             "java.io", "java.nio", "java.net", "java.util.jar", "java.util.zip",
-            // Thread and concurrency primitives: allowThreads=false means scripts must not create threads
-            // themselves, so the prefix blacklist must also keep packages that can build thread pools out of
-            // host class lookup
+            // The general restrictions also cover concurrency APIs.
             "java.util.concurrent", "java.lang.management", "java.util.prefs",
             "java.beans", "javax.management", "java.security",
-            // Client desktop APIs (Robot key presses, screenshots, clipboard), JNDI/RMI remote loading
-            // channels, and JDBC
+            // Desktop, remote loading and database APIs.
             "java.awt", "javax.swing", "javax.imageio", "javax.naming", "java.rmi",
             "java.sql", "javax.sql",
-            // NekoJS's own implementation (fs/config/engine/node/compiler and so on, including ClassFilter and
-            // NekoJSPaths): once a script can look these classes up, it can bypass the file policy or
-            // flip high-risk switches at runtime
+            // Engine implementation classes are host-only.
             "com.tkisor.nekojs.core",
-            // Graal/Truffle engine internals: scripts must not reach into the polyglot engine's own runtime
-            // structures
+            // Polyglot runtime internals.
             "org.graalvm", "com.oracle.truffle",
             "sun", "com.sun", "jdk",
             "io.netty", "org.openjdk.nashorn", "jdk.nashorn", "org.lwjgl.system", "org.lwjgl.sdl",
@@ -82,18 +53,8 @@ public class ClassFilter implements Predicate<String> {
         return config;
     }
 
-    /**
-     * Updates the sandbox config at runtime.
-     *
-     * <p><b>Security warning</b>: this method replaces the whole set of switches the blacklist
-     * uses, and only the host side may call it (mod initialization / {@link #loadEngineConfig}).
-     * Never expose it to scripts: once a script can reach it, it turns on {@code allowReflection}
-     * and escapes the sandbox through {@code java.lang.invoke.MethodHandles}.
-     * {@code com.tkisor.nekojs.core} is listed in the {@link #GENERAL_BLACKLIST general blacklist}, so scripts cannot
-     * get this class or {@link #INSTANCE} through {@code Java.type}. New bindings must also never
-     * pass a mutable {@code ClassFilter}/{@code SandboxConfig} reference into the script
-     * environment.
-     */
+    /// Replaces the lookup policy and clears cached decisions. Only the host may call this method.
+    /// Bindings must not expose the filter or mutable configuration to scripts.
     public void updateConfig(SandboxConfig newConfig) {
         this.config = newConfig;
         decisionCache.clear();
@@ -106,7 +67,7 @@ public class ClassFilter implements Predicate<String> {
         return allowed;
     }
 
-    /** Caches allow/deny per class name; test() runs on every class load, so 40 prefix streams are too expensive. */
+    /// Caches lookup decisions by class name until the policy changes.
     private final ConcurrentHashMap<String, Boolean> decisionCache =
             new ConcurrentHashMap<>();
 
@@ -126,14 +87,7 @@ public class ClassFilter implements Predicate<String> {
         return true;
     }
 
-    /**
-     * Package prefix match: a prefix must equal the full class name, or the class name must
-     * continue with {@code .} or {@code $} (the binary name of a nested class). A bare
-     * {@code startsWith} would wrongly catch {@code sunlight.*} under {@code sun.*} and
-     * {@code jdkutil.*} under {@code jdk.*}. The {@code $} branch is required: without it
-     * {@code java.lang.invoke.MethodHandles$Lookup} would slip past the {@code MethodHandles}
-     * prefix.
-     */
+    /// Matches an exact name or a prefix ending at a package (`.`) or nested-class (`$`) boundary.
     private static boolean matchesGroup(String className, Set<String> group) {
         for (String prefix : group) {
             if (className.equals(prefix)
@@ -145,7 +99,7 @@ public class ClassFilter implements Predicate<String> {
         return false;
     }
 
-    /** Loads the canonical engine settings, using the legacy path read-only only when canonical is absent. */
+    /// Uses the read-only legacy settings only if the canonical file is absent.
     public static SandboxConfigLoader.Loaded loadEngineSettings(NekoJSPaths paths) {
         Path canonical = paths.engineConfig();
         Path legacy = paths.legacyEngineConfig();

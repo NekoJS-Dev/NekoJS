@@ -9,32 +9,11 @@ import com.tkisor.nekojs.platform.Platform;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
-/**
- * Client connection wiring for pack distribution (shared by NeoForge 26.x and 1.21.1):
- *
- * <ul>
- *   <li>Installs the CLIENT script reload hook: after activating or unloading the SERVER_CACHE
- *       packs, the {@link PackSyncClient} pipeline reloads the whole type, on the same path as the
- *       CLIENT reload of F3+T.</li>
- *   <li>On disconnect or leaving the world (including a disconnect by the trust gate), unloads the
- *       remote pack cache set and reloads client scripts (the cache files stay and are reused by
- *       hash on the next connection).</li>
- * </ul>
- *
- * <p>Only the client registers this: each platform's {@code NekoJSNetwork} calls {@link #install}
- * in the {@code Dist.CLIENT} branch. The {@code ClientPlayerNetworkEvent} this class references is
- * a client-only event class, so a dedicated server never loads this class.
- *
- * <p>The loader entry ({@code NekoJSMod}) injects the lifecycle handle with {@link #bind} after the
- * root is assembled. The hooks fire on pack sync changes, which is later than assembly, so the
- * null check on the root keeps the previous behavior: a hook that fires before assembly is skipped.
- */
+/// Client-only hooks for reloading CLIENT scripts when remote packs are mounted or
+/// unmounted. Disconnect unloads the packs but retains cached files for reuse by hash.
 public final class PackSyncClientConnections {
 
-    /**
-     * Narrow lifecycle handle injected by the loader entry after assembly. A hook that fires while it is
-     * null is skipped, as before.
-     */
+    /// Reloads are skipped until the client runtime is bound and its script manager is available.
     private static volatile NekoRuntimeRoot runtimeRoot;
 
     private PackSyncClientConnections() {}

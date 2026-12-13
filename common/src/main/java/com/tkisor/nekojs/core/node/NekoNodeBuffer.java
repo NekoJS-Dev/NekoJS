@@ -44,9 +44,7 @@ public final class NekoNodeBuffer {
         }
         String normalized = normalizeEncoding(encoding);
         return switch (normalized) {
-            // Node decodes base64 leniently (invalid characters are ignored), so MimeDecoder is the
-            // closest match; base64/hex/base64url are not charsets and go through their own decoders
-            // instead of Charset.forName
+            // The MIME decoder skips characters outside the Base64 alphabet.
             case "base64" -> new NekoNodeBuffer(Base64.getMimeDecoder().decode(value));
             case "base64url" -> new NekoNodeBuffer(Base64.getUrlDecoder().decode(value));
             case "hex" -> new NekoNodeBuffer(hexToBytes(value));
@@ -342,10 +340,7 @@ public final class NekoNodeBuffer {
         return builder.toString();
     }
 
-    /**
-     * Lenient hex decoding: non-hex characters are ignored and an odd digit count drops the
-     * trailing half byte, matching Node.
-     */
+    /// Ignores non-hex characters and drops an unmatched final digit.
     private static byte[] hexToBytes(String value) {
         StringBuilder digits = new StringBuilder(value.length());
         for (int i = 0; i < value.length(); i++) {

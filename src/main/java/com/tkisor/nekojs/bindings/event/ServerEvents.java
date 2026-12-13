@@ -74,8 +74,6 @@ public interface ServerEvents {
         }
     };
 
-    // Both versions declare this identically (ServerTickEvent / RecipeEventJS have the same package
-    // and name on each side), so no guard is needed.
     /** Fired at the start of each server tick. */
     @Doc("Fired at the start of each server tick.")
     EventBusJS<ServerTickEvent.Pre, Void> TICK_PRE =

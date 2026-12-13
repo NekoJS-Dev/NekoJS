@@ -8,26 +8,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Pure (Minecraft-free) generators for post-effect chain JSON accepted by the
- * {@code PostEffects.register} binding. Two flavors exist because the post-chain
- * JSON format changed between versions:
- *
- * <ul>
- *   <li><b>Modern (26.x, {@code PostChainConfig.CODEC})</b>: {@code targets} is an object map,
- *       passes reference {@code vertex_shader}/{@code fragment_shader} ids such as
- *       {@code minecraft:core/screenquad} and {@code minecraft:post/blit}.</li>
- *   <li><b>Legacy (1.21.1, {@code PostChain} JSON)</b>: {@code targets} is a string array,
- *       passes reference a {@code name} program id resolved from
- *       {@code assets/<ns>/shaders/program/<name>.json}.</li>
- * </ul>
- *
- * <p>The generated chains render {@code minecraft:main -> swap -> minecraft:main} (the same
- * shape as vanilla's {@code invert} chain): pass 1 applies the effect shader into an
- * internal {@code swap} target, pass 2 blits {@code swap} back to the main target. All shader
- * ids are plain strings, so this class stays in common and is unit-testable without
- * Minecraft classes.
- */
+/// Generates post-effect chain JSON for use with the post-effects declaration event.
+/// Both formats render through a swap target before blitting back to the main target.
+/// 26.x uses named targets and shader IDs; 1.21.1 uses a target list and program IDs.
 public final class PostEffectChainJson {
 
     public static final String MAIN_TARGET = "minecraft:main";

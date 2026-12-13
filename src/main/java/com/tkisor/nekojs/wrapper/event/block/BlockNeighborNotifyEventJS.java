@@ -1,7 +1,5 @@
 //? if >=26 {
-// Orientation (net.minecraft.world.level.redstone) does not exist in 1.21.1, so the payload
-// goes with the rest of the 26.x surface behind the version guard (on 1.21.1, neighborNotify
-// still uses the NeoForge native event and does not go through this class).
+// The redstone Orientation type is unavailable on 1.21.1.
 package com.tkisor.nekojs.wrapper.event.block;
 
 import com.tkisor.nekojs.api.annotation.Doc;
@@ -12,36 +10,12 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.redstone.Orientation;
 
-/**
- * Loader-neutral payload for the block neighbor notify event
- * ({@code BlockEvents.neighborNotify}).
- *
- * <p>The member names follow NeoForge 26.x {@code BlockEvent.NeighborNotifyEvent}:
- * {@code event.level} / {@code event.pos} / {@code event.state} (the notified block) /
- * {@code event.forceRedstoneUpdate} (NeoForge's getLevel/getPos/getState/
- * getForceRedstoneUpdate; pos is the neighboring block that gets notified, state is the
- * current block state at that position). Dispatched by {@code state.getBlock()}, the same as
- * {@code dispatchByBlock} on the NeoForge side.
- *
- * <p><b>26.x difference: no notifiedSides</b>: NeoForge's {@code getNotifiedSides()}
- * (EnumSet&lt;Direction&gt;) has no counterpart in the 26.x vanilla notification flow, because
- * neighbor updates were reworked around the {@link Orientation} concept
- * ({@code NeighborUpdater#executeUpdate} posts per neighbor with a single {@code Orientation},
- * as javap shows), so a direction set is never collected in one place. This class uses
- * {@code orientation} + {@code sourceBlock} (the block that started the change) instead.
- * Scripts that need notifiedSides semantics have to aggregate on their own.
- *
- * <p>Cancellable: when a listener returns {@code true}, this neighbor notification is skipped
- * (the cancel happens at the {@code executeUpdate} entry, so the notified side no longer
- * receives {@code handleNeighborChanged}).
- *
- * <p>fabric coverage: in 26.x both SimpleNeighborUpdate (a single neighbor change) and
- * FullNeighborUpdate (the six neighbors of updateNeighborsAt) end up in
- * {@code NeighborUpdater#executeUpdate} (javap-verified). The server collector
- * {@code CollectingNeighborUpdater} and its client equivalent share that single sink; the
- * client side is filtered by {@code isClientSide} at the binding point, so the SERVER bus only
- * receives server instances.
- */
+/// Fabric's versioned `BlockEvents.neighborNotify` fires once per notified neighbor.
+/// `pos` and `state` identify the recipient, `sourceBlock` the origin. The update
+/// provides an optional `orientation` rather than a set of directions. Returning
+/// `true` cancels only this notification.
+///
+/// The stable event instead uses the origin position and can cancel the whole update.
 @Doc("Fired when a block is notified of a neighbor change (BlockEvents.neighborNotify).")
 @Doc("Return true to cancel the neighbor notification.")
 @Getter

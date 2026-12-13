@@ -19,29 +19,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Fixture for the {@code BlockEvents.randomTick} mixin: it must inject into the method vanilla
- * actually dispatches, not into the {@code BlockBehaviour} interface default. That default is
- * empty and every vanilla randomly-ticking block overrides it, so an injection there leaves the
- * event unreachable for vanilla blocks.
- *
- * <p>Two parts, both headless-JVM friendly:
- * <ol>
- *   <li><b>Runtime shape</b> (reflection on the node classpath, mojmap names on both
- *       loaders): {@code BlockBehaviour.BlockStateBase.randomTick(ServerLevel, BlockPos,
- *       RandomSource)} exists as the concrete dispatch method, {@code BlockState} does not
- *       override it (so {@code ServerLevel}'s per-position virtual dispatch lands on it for
- *       every block), and at least one vanilla randomly-ticking block (CropBlock) overrides the
- *       4-arg {@code BlockBehaviour.randomTick}, which proves vanilla overrides never reach the
- *       interface default.</li>
- *   <li><b>Source trace</b>: the mixins of both loader trees target {@code BlockStateBase},
- *       keep the {@code isRandomlyTicking()} gate (vanilla calls this method for every position
- *       in a ticking section; the gate keeps the "only randomly-ticking blocks" behavior) and
- *       the no-listener fast path.</li>
- * </ol>
- * The real dispatch is covered by the runServer smoke run (forceloaded chunk plus script
- * listener markers).
- */
+/// Checks that both loaders hook `BlockStateBase.randomTick` and retain
+/// the ticking and listener guards. Blocks such as `CropBlock` override
+/// `BlockBehaviour.randomTick` and bypass an injection into its default implementation.
 class BlockRandomTickInjectionSiteTest {
 
     @Test
@@ -50,13 +30,10 @@ class BlockRandomTickInjectionSiteTest {
                 .getMethod("randomTick", ServerLevel.class, BlockPos.class, RandomSource.class);
         assertFalse(Modifier.isAbstract(funnel.getModifiers()),
                 "the injected funnel must be concrete on this node");
-        // ServerLevel dispatches blockstate.randomTick(...); BlockState itself must not
-        // re-declare it, or the funnel would not be the single funnel anymore
         for (Method method : BlockState.class.getDeclaredMethods()) {
             assertFalse(method.getName().equals("randomTick"),
                     "BlockState re-declaring randomTick would bypass the injected funnel");
         }
-        // BlockStateBase exposes the gate the mixin applies (documented semantics keeper)
         assertNotNull(BlockBehaviour.BlockStateBase.class.getMethod("isRandomlyTicking"),
                 "the isRandomlyTicking gate must be reachable on the funnel class");
     }
@@ -67,8 +44,6 @@ class BlockRandomTickInjectionSiteTest {
                 "randomTick", BlockState.class, ServerLevel.class, BlockPos.class, RandomSource.class);
         assertFalse(Modifier.isAbstract(vanillaOverride.getModifiers()),
                 "CropBlock is a vanilla randomly-ticking block that overrides the 4-arg method");
-        // and the interface default itself exists (the old, bypassed injection site; it is
-        // compiled protected on the interface, hence getDeclaredMethod)
         assertNotNull(BlockBehaviour.class.getDeclaredMethod(
                 "randomTick", BlockState.class, ServerLevel.class, BlockPos.class, RandomSource.class),
                 "the old interface-default site exists on this node");

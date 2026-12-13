@@ -10,10 +10,8 @@
     return { id: filename, filename, exports: {}, loaded: false }
   }
 
-  // Graal compiles the new Function body with a synthesized header ("function anonymous(exports,…" +
-  // "\n) {\n"), so module code line N is reported as N + bodyLineOffset. Derive the offset from a
-  // probe rather than hardcoding it, and hand it to the host so runtime diagnostics map a guest
-  // location back onto the prepared module before resolving the authored position.
+  // Graal adds wrapper lines to `new Function` bodies. Measure the offset so diagnostics
+  // can map guest line numbers back to the module source.
   function bodyLineOffset() {
     const text = new Function('exports', 'require', 'module', '__filename', '__dirname', 'return 0').toString()
     const brace = text.indexOf('{')

@@ -29,8 +29,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
-/// Fabric 26.3 repository-owned directory discovery using `Pack.ResourcesSupplier#openMetadata`
-/// and `#openResources`.
+/// Discovers NekoJS directories as a Fabric pack with separate metadata and resource reads.
 public final class FabricDirectoryPackSource implements RepositorySource {
     // Fabric's native mod pack already owns "nekojs"; directory content must have its own id.
     public static final String PACK_ID = "nekojs:directory";

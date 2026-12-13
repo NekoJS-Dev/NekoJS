@@ -8,23 +8,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 
-/**
- * Generation-scoped candidate plan for item and block modifications.
- * During collection, it only accumulates inert declarations, invisible to production routing,
- * other generations, and external nodes. Through {@link CandidateStatePlan}, it hooks into
- * candidate preflight and publication so that modifications commit or fail atomically
- * alongside global and shared write sets without partial commits.
- *
- * <p>Candidate collection creates this plan. Failure, preemption or Context termination
- * discards it with {@code GenerationGlobals.discard()} without publication;
- * {@link ModificationApplier} restores the baseline and applies the plan once at commit.
- *
- * <p>Collection failure flags: declaration errors during collection events (unknown targets,
- * invalid values, callback exceptions) are recorded on the plan rather than failing immediately,
- * keeping the observable order where listener errors do not abort event posting. A plan marked
- * with a failure always fails during preflight (failing the entire batch with no partial modifications);
- * silent staleness does not count as success.
- */
+/// A [CandidateStatePlan] for one generation's item and block modifications.
+/// Collection records declarations without changing live objects. At commit,
+/// [ModificationApplier] restores the baseline and applies the validated batch.
 public final class ModificationCandidatePlan implements CandidateStatePlan {
 
     /** Domain identifier for the plan, used in failure results. */
@@ -52,17 +38,9 @@ public final class ModificationCandidatePlan implements CandidateStatePlan {
         declarations.add(Objects.requireNonNull(declaration, "declaration"));
     }
 
-    /**
-     * Marks collection as failed (the first error wins, causing preflight to always fail).
-     *
-     * <p><b>Optional collector API</b>: used by domain collectors that catch collection errors
-     * but still require the entire batch to fail. Recording the error on the plan instead of
-     * throwing immediately preserves the observable order where posting does not abort.
-     * <b>The production item and block modification path does not use this</b>:
-     * {@code ModificationDomainOwner#collect} lets exceptions from {@code ItemModificationEventJS#modify}
-     * propagate directly, allowing {@code ScriptManager} to attribute them to
-     * {@code domain-collect:<domain>} and fail the entire batch during DOMAIN_PLAN.
-     */
+    /// Collectors that defer failure can record the first error here. Further declarations
+    /// are ignored and preflight rejects the batch. Item and block callbacks instead
+    /// propagate collection errors immediately.
     public synchronized void fail(String reason, Throwable error) {
         if (collectionFailure == null) {
             collectionFailure = reason;

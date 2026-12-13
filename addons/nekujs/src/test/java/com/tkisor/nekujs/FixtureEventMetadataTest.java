@@ -19,7 +19,7 @@ import java.net.URL;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Uses unchanged Additions definitions and the shipping facade, not the historical proof ABI. */
+/// Checks the shipping facade against unmodified KubeJS Additions event definitions.
 @Tag("fixtures")
 class FixtureEventMetadataTest {
     @Test

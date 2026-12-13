@@ -29,12 +29,12 @@ class UiPngEncoderTest {
         int width = 3;
         int height = 2;
         int[] argb = {
-                0xFFFF1122, // opaque red-ish: R=FF G=11 B=22 A=FF
-                0x8033EE44, // translucent green-ish: R=33 G=EE B=44 A=80
-                0xFF5566FF, // opaque blue-ish: R=55 G=66 B=FF A=FF
-                0x00000000, // fully transparent black
-                0x40ABCDEF, // translucent arbitrary: R=AB G=CD B=EF A=40
-                0xFFFFFFFF  // opaque white
+                0xFFFF1122,
+                0x8033EE44,
+                0xFF5566FF,
+                0x00000000,
+                0x40ABCDEF,
+                0xFFFFFFFF
         };
 
         byte[] png = UiPngEncoder.encodeArgb(argb, width, height);
@@ -61,11 +61,7 @@ class UiPngEncoderTest {
     void encodeAbgrProducesValidPngMatchingArgbOutput() throws IOException {
         int width = 2;
         int height = 2;
-        // Desired RGBA pixels:
-        // (0,0): R=0x12, G=0x34, B=0x56, A=0xFF -> ARGB 0xFF123456, ABGR 0xFF563412
-        // (1,0): R=0xFE, G=0xDC, B=0xBA, A=0x7F -> ARGB 0x7FFEDCBA, ABGR 0x7FBADCFE
-        // (0,1): R=0xFF, G=0x00, B=0x00, A=0xFF -> ARGB 0xFFFF0000, ABGR 0xFF0000FF
-        // (1,1): R=0x00, G=0x00, B=0xFF, A=0x80 -> ARGB 0x800000FF, ABGR 0x80FF0000
+        // Distinct channels expose a red/blue swap: ARGB 0xFF123456 is ABGR 0xFF563412.
         int[] argb = { 0xFF123456, 0x7FFEDCBA, 0xFFFF0000, 0x800000FF };
         int[] abgr = { 0xFF563412, 0x7FBADCFE, 0xFF0000FF, 0x80FF0000 };
 
@@ -101,8 +97,6 @@ class UiPngEncoderTest {
                 UiPngEncoder.projectRegionToPixels(1280, 720, 640, 360, 10, 20, 100, 50));
 
         // Fractional scale (1.5x): start floors, end ceils
-        // x: floor(3 * 1.5) = 4, ceil(6 * 1.5) = 9 -> width 5
-        // y: floor(5 * 1.5) = 7, ceil(8 * 1.5) = 12 -> height 5
         assertEquals(new UiPngEncoder.PixelRect(4, 7, 5, 5),
                 UiPngEncoder.projectRegionToPixels(150, 150, 100, 100, 3, 5, 3, 3));
 

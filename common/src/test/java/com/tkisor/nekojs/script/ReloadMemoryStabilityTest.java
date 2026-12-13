@@ -42,26 +42,12 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Checks that 50 consecutive transactional reloads keep memory stable instead of growing.
- *
- * <p>Each reload creates a candidate Graal Context, runs the ESM entry (the virtual ESM registry,
- * prepared pipeline cache, and source maps all take part), and closes the old Context after the
- * commit. Known leak sources: leftover CONTEXT_TO_MANAGER / ScriptContextRegistry entries (the close
- * path now removes and unbinds them) and the unbounded generation count in
- * NekoEsmVirtualModuleRegistry (clear(type) resets it).
- *
- * <p>Assertion strategy: after every 10 reloads, force a GC and sample the used heap as one window.
- * The last window must not exceed the first by more than the tolerance; the tolerance covers the
- * one-time warm-up of JIT and Graal internals, and a sustained growth trend is not allowed. The
- * window sequence is printed to stdout so a CI failure can be diagnosed.
- */
+/// Bounds heap growth between the first and last GC samples across transactional reloads.
 class ReloadMemoryStabilityTest {
 
     private static final int RELOADS = 50;
     private static final int WINDOW = 10;
-    /** Upper bound for the one-time warm-up growth; a real leak, which adds a fixed amount per reload,
-     * goes far beyond it. */
+    /// Allowance for runtime warm-up and sampling variation.
     private static final long TOLERANCE_BYTES = 32L * 1024 * 1024;
 
     public static final class Recorder {
@@ -172,8 +158,7 @@ class ReloadMemoryStabilityTest {
                         + ((last - first) / 1024) + " KB over the first window (" + (first / 1024)
                         + " KB) — sustained per-reload leak; windows="
                         + Arrays.toString(Arrays.stream(windows).map(w -> w / 1024).toArray()));
-        // Extra diagnosis: warn when a middle window already rises over the previous one (no failure, so GC
-        // noise does not cause false alarms)
+        // Increases between adjacent samples are diagnostic only.
         for (int i = 1; i < windows.length; i++) {
             if (windows[i] > windows[i - 1]) {
                 System.out.printf("[ReloadMemoryStability] note: window %d (%d KB) > window %d (%d KB)%n",

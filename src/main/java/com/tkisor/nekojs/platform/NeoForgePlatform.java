@@ -1,6 +1,4 @@
-// 26.x implementation; version guards should no longer appear in this file. The 1.21.1
-// implementation is the file of the same name under versions/1.21.1/src, so keep it in sync when
-// changing behavior here.
+// Keep this 26.x implementation in sync with its 1.21.1 counterpart instead of adding version guards.
 //? if neoforge {
 package com.tkisor.nekojs.platform;
 
@@ -100,7 +98,6 @@ public class NeoForgePlatform implements IPlatform {
                     cache = new ConcurrentHashMap<>();
                     for (var mod : ModList.get().getMods()) {
                         String id = mod.getModId();
-                        // Build our own ModInfo implementation
                         IModInfo info = new ModInfo(
                                 id,
                                 mod.getDisplayName(),
@@ -160,9 +157,7 @@ public class NeoForgePlatform implements IPlatform {
 
     @Override
     public List<String> defaultScanPackages() {
-        // com.mojang: MC API signatures reference datafixers(Either)/brigadier/blaze3d/authlib heavily.
-        // Without this package the probe emits imports referencing those types but no declarations,
-        // leaving every one of them unresolved in the IDE
+        // Include com.mojang so the probe declares types referenced by Minecraft signatures.
         return List.of("net.minecraft", "net.neoforged", "com.mojang");
     }
 

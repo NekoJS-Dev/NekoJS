@@ -23,12 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * The frozen diagnostic record of an error keeps the generation it was recorded under. Error
- * history of the old active generation is never re-attributed to a new candidate generation, and
- * candidate errors stay staged, never masquerading as the active generation's errors, until the
- * commit point publishes them.
- */
+/// Candidate errors become visible at commit. Discarding a candidate or rolling
+/// back a publication preserves the original generation of earlier errors.
 class ScriptDiagnosticGenerationTest {
 
     @BeforeAll
@@ -50,7 +46,6 @@ class ScriptDiagnosticGenerationTest {
         NekoModulePipelineCache candidate = newCache(paths);
         try (Context activeContext = Context.newBuilder("js").allowAllAccess(true).build();
              Context candidateContext = Context.newBuilder("js").allowAllAccess(true).build()) {
-            // Active generation 5 with one recorded error.
             tracker.activateModuleViews(ScriptType.SERVER, activeContext, active, 5L);
             tracker.recordCallbackError(activeContext, ScriptType.SERVER, "event", esmError(1, 1, "active-boom"));
             ScriptError activeError = onlyError();
@@ -58,13 +53,11 @@ class ScriptDiagnosticGenerationTest {
             assertFalse(activeError.diagnostic().recordedDuringCandidate(),
                     "an error recorded on the active environment is not a candidate error");
 
-            // Candidate generation 6 stages its own error; the public view stays generation 5.
             tracker.activateCandidateModuleViews(ScriptType.SERVER, candidateContext, candidate, 6L);
             tracker.recordCallbackError(candidateContext, ScriptType.SERVER, "event", esmError(2, 1, "candidate-boom"));
             assertEquals(1, tracker.getErrorCount(), "candidate errors must stay out of the public count");
             assertEquals("active-boom", onlyError().getErrorMessage());
 
-            // Failed candidate: old history survives with its original attribution.
             tracker.discardCandidateModuleViews(candidateContext);
             ScriptError survivor = onlyError();
             assertEquals("active-boom", survivor.getErrorMessage());
@@ -72,7 +65,7 @@ class ScriptDiagnosticGenerationTest {
                     "a discarded candidate must not re-attribute old history to its generation");
             assertFalse(survivor.diagnostic().recordedDuringCandidate());
 
-            // Commit-failure rollback path: publish then restore must also keep the old generation.
+            // A failure after publication requires restoring the saved history.
             Map<ScriptId, ScriptError> saved = tracker.snapshotType(ScriptType.SERVER);
             tracker.activateCandidateModuleViews(ScriptType.SERVER, candidateContext, candidate, 7L);
             tracker.recordCallbackError(candidateContext, ScriptType.SERVER, "event", esmError(3, 1, "candidate-boom-7"));

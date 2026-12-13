@@ -81,7 +81,7 @@ class StageCandidatePlanAndWireTest {
                 Set.of(NekoId.of("minecraft", "sharpness"))
         );
 
-        // 1. Duplicate StageDefinition names in StageCustomizeEvent and StageCandidatePlan
+        // Stage names must be unique in both the event and the candidate plan.
         StageCustomizeEvent dupCustomize = new StageCustomizeEvent();
         dupCustomize.stage("iron_age").displayName("First");
         dupCustomize.stage("iron_age").displayName("Second");
@@ -104,7 +104,7 @@ class StageCandidatePlanAndWireTest {
         );
         assertPreflightRejectedLeavingBaselineIntact(dupDefPlan, store, activeSnapshot, baselineSnapshot);
 
-        // 2. Duplicate StageGateDeclaration rule IDs in StableStageGatesEvent and StageCandidatePlan
+        // Gate IDs must be unique across gate kinds.
         StableStageGatesEvent dupGatesEvent = new StableStageGatesEvent();
         dupGatesEvent.item(NekoId.of("test", "same_id"), "iron_age").item(NekoId.of("minecraft", "diamond"));
         dupGatesEvent.block(NekoId.of("test", "same_id"), "iron_age").block(NekoId.of("minecraft", "obsidian"));
@@ -131,7 +131,7 @@ class StageCandidatePlanAndWireTest {
         );
         assertPreflightRejectedLeavingBaselineIntact(dupRulePlan, store, activeSnapshot, baselineSnapshot);
 
-        // 3. Unknown explicit registry IDs across gate kinds and whitelistedContainers
+        // Validate explicit registry IDs in both gates and whitelisted containers.
         List<StageGateDeclaration> invalidDeclarations = List.of(
                 new ItemGateBuilder(NekoId.of("test", "bad_item"), "s")
                         .item(NekoId.of("minecraft", "missing_item"))
@@ -190,7 +190,7 @@ class StageCandidatePlanAndWireTest {
         );
         assertPreflightRejectedLeavingBaselineIntact(badWhitelistPlan, store, activeSnapshot, baselineSnapshot);
 
-        // 4. Collection-time failure poison
+        // A collection failure must invalidate the candidate before publication.
         StageCandidatePlan poisonedPlan = new StageCandidatePlan(
                 store, inlineRegistry, strictRegistries, activeSnapshot::set);
         poisonedPlan.fail("script evaluation threw an exception", null);
@@ -325,7 +325,6 @@ class StageCandidatePlanAndWireTest {
         mirror.setViewerRefreshListener(primaryRefreshes::incrementAndGet);
         mirror.addViewerRefreshListener(extraRefreshes::incrementAndGet);
 
-        // 1. Full sync with initial stages + compiled gate summary
         String fullJson = StageWireProtocol.encodeFullSync(
                 Set.of("starter"),
                 Map.of("temp_sprint", 2L),
@@ -351,7 +350,7 @@ class StageCandidatePlanAndWireTest {
         mirror.tickClient();
         assertEquals(1L, mirror.playerView().remainingTicks("temp_sprint"));
 
-        // 2. Player ADD delta unlocks combat_2 -> diamond_sword and swordRecipe unhide automatically!
+        // Adding or removing a stage must update both item and recipe visibility without another full sync.
         int beforeAddRefresh = primaryRefreshes.get();
         StageWireProtocol.applyOnClient(
                 StageWireProtocol.encodeDelta("player", "add", "combat_2", 0L),
@@ -366,7 +365,6 @@ class StageCandidatePlanAndWireTest {
         assertTrue(primaryRefreshes.get() > beforeAddRefresh,
                 "Unlocking a gated stage via delta must fire viewer refresh listeners");
 
-        // 3. Player REMOVE delta re-locks combat_2 -> diamond_sword and swordRecipe hide again!
         StageWireProtocol.applyOnClient(
                 StageWireProtocol.encodeDelta("player", "remove", "combat_2", 0L),
                 mirror
@@ -376,7 +374,6 @@ class StageCandidatePlanAndWireTest {
         assertEquals("Sealed Blade", mirror.lockedItemName(diamondSword));
         assertTrue(mirror.isRecipeHidden(swordRecipe));
 
-        // 4. Player CLEAR and REPLACE deltas
         StageWireProtocol.applyOnClient(
                 StageWireProtocol.encodeDelta("player", "clear", "", 0L),
                 mirror
@@ -399,7 +396,7 @@ class StageCandidatePlanAndWireTest {
         assertFalse(mirror.isItemHidden(diamondSword));
         assertFalse(mirror.isRecipeHidden(swordRecipe));
 
-        // 5. Standalone encodeGateSummary + Server ADD / REMOVE / CLEAR / REPLACE deltas
+        // A standalone gate summary must also support subsequent server deltas.
         ClientStageMirror secondMirror = newIsolatedMirror();
         AtomicInteger secondRefresh = new AtomicInteger();
         secondMirror.setViewerRefreshListener(secondRefresh::incrementAndGet);

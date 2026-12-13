@@ -1,6 +1,4 @@
-// 1.21.1 implementation, paired with the 26.x file of the same name under the version tree's src/.
-// The content is that file as evaluated on this node. Keep this file in sync when the 26.x side
-// changes behavior.
+// 1.21.1 override. Check behavior against the shared 26.x implementation when changing either.
 package com.tkisor.nekojs.wrapper.item;
 
 import com.tkisor.nekojs.api.data.NekoId;
@@ -34,27 +32,11 @@ import java.util.regex.Pattern;
 public final class IngredientResolver {
     private IngredientResolver() {}
 
-    /** 26.x's DefaultedRegistry has no asLookup(); take the lookup from vanilla RegistryAccess. */
     private static final HolderLookup.RegistryLookup<Item> ITEM_LOOKUP =
         RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY).lookupOrThrow(Registries.ITEM);
 
-    /**
-     * Caches compiled {@link Pattern} instances keyed by the regex source string from scripts.
-     * The pattern source of {@code /regex/} syntax and {@code {regex: ...}} comes from scripts,
-     * so it is not a compile-time constant and cannot be hoisted into a static final. Pattern is
-     * immutable and thread-safe, so deduplicating by source string skips recompiling when the same
-     * batch of recipes is parsed repeatedly. The number of entries is bounded by the number of
-     * distinct regexes in scripts. An invalid regex throws PatternSyntaxException and is not cached.
-     */
+    /// Caches compiled script patterns by regex source. Invalid patterns are not cached.
     private static final Map<String, Pattern> REGEX_CACHE = new ConcurrentHashMap<>();
-
-    /**
-     * Tag-created ingredients to their {@link TagKey}, so serialization can rewrite them into the
-     * "#id" reference form (see {@link #tagOriginOf}). This is a WeakHashMap: one recipe reload
-     * creates thousands of short-lived ingredients, and they must not leak for the process
-     * lifetime. {@code Ingredient#equals} compares by values, so several instances of the same tag
-     * collide onto the same TagKey, which is harmless.
-     */
 
     private static Pattern compiledRegex(String regex) {
         Pattern cached = REGEX_CACHE.get(regex);
@@ -124,25 +106,10 @@ public final class IngredientResolver {
         return wrapper.unwrap();
     }
 
-    /**
-     * A true wildcard matching every registered item. The live {@code AnyHolderSet}
-     * reflects registry changes immediately.
-     */
+    /// Expands the wildcard to the registered items at the time of construction.
     public static Ingredient wildcard() {
         return ingredientOfHolders(new AnyHolderSet<>(ITEM_LOOKUP));
     }
-
-    /**
-     * Returns the {@link TagKey} of a tag ingredient when serializing recipe JSON. The
-     * HolderSet.Named that {@code #tag} resolves to is bound to the owner from BuiltInRegistries,
-     * while recipe serialization uses the RegistryOps of the current data pack load; the two
-     * wrapper instances differ, so the owner check in {@code HolderSetCodec} always rejects them
-     * ("is not valid in current registry set", which in game makes a shaped recipe that uses a
-     * {@code #tag} ingredient fail). Serialization therefore rewrites the ingredient into the
-     * vanilla-valid {@code {"tag": ...}} reference form, and the current RegistryOps resolves the
-     * tag again when the recipe is parsed. Returns {@code null} for an ingredient that did not
-     * come from a tag.
-     */
 
     /** Negated ingredient: returns a DifferenceIngredient that matches every item except {@code excluded}. */
     public static Ingredient not(Ingredient excluded) {
@@ -168,8 +135,6 @@ public final class IngredientResolver {
         throw new ValueConversionException(Ingredient.class,
             "item / item id / ingredient object / ingredient array", value, "unsupported ingredient value");
     }
-
-    // ===================== Object dispatch (declarative, goes beyond KubeJS) =====================
 
     private static Ingredient fromObject(Value value) {
         // Combinators and predicates take precedence over plain fields
@@ -249,19 +214,14 @@ public final class IngredientResolver {
         if (present.size() == 1) return present.getFirst();
         List<Holder<Item>> holders = new ArrayList<>();
         for (Ingredient ingredient : present) {
-            // No equivalent non-deprecated API for items() (getValues().stream() does not expand custom
-            // ingredients), so keep using it.
+            // Use getItems() here because getValues() does not expand custom ingredients.
             for (ItemStack stack : ingredient.getItems()) {
                 if (!stack.isEmpty()) holders.add(stack.getItemHolder());
             }
         }
         if (holders.isEmpty()) return Ingredient.of();
-        // holders is a List<Holder<Item>>, so it must be unwrapped to Item[] first; otherwise
-        // toArray(new Item[0]) throws arraycopy: element type mismatch because the elements are Holder.
         return Ingredient.of(holders.stream().map(Holder::value).toArray(Item[]::new));
     }
-
-    // ===================== Legacy id normalize (API kept, IngredientJS may use it) =====================
 
     public static String normalizeItemId(String raw) {
         String id = normalizeRaw(raw);

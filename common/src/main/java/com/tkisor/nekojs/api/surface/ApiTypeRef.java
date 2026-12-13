@@ -2,23 +2,14 @@ package com.tkisor.nekojs.api.surface;
 
 import java.util.*;
 
-/**
- * Platform-independent reference to an API type, used to describe types in contracts and
- * signatures (including generic arguments and callback signatures).
- *
- * <p>Instances are built through the static factories, and the constructor enforces the field
- * rules for each {@link Kind}: ARRAY needs exactly one element, UNION needs at least two members
- * that are deduplicated and sorted, CALLBACK needs a callback signature, and VOID carries no extra
- * data.
- *
- * <p>{@link #compatibilityKey()} returns a stable string used to compare compatibility across
- * platforms. Immutable.
- *
- * @param kind              type kind
- * @param name              type name (set for PRIMITIVE/SYMBOL/TYPE_VARIABLE, {@code null} otherwise)
- * @param arguments         generic or member arguments (used by ARRAY/UNION)
- * @param callbackSignature callback signature (used by CALLBACK, {@code null} otherwise)
- */
+/// Immutable API type reference. Unions require at least two distinct members, sorted
+/// by [#compatibilityKey()] for comparison across platforms.
+///
+/// @param kind type kind
+/// @param name name of a primitive, symbol or type variable; `null` otherwise
+/// @param arguments symbol type arguments, a single array element type, or union members;
+///                  empty for other kinds
+/// @param callbackSignature signature for `CALLBACK`, or `null` for other kinds
 public record ApiTypeRef(Kind kind, String name, List<ApiTypeRef> arguments,
                          ApiSignature callbackSignature) {
 
@@ -36,9 +27,6 @@ public record ApiTypeRef(Kind kind, String name, List<ApiTypeRef> arguments,
                 }
             }
             case SYMBOL -> {
-                // SYMBOL may carry generic arguments (such as Map<K, V>): the probe IR uses this to carry
-                // parameterized Java types without loss, and each language renderer chooses the output
-                // form (TS $Map<$K, $V>, sugar in Python).
                 requireName(name);
                 if (callbackSignature != null) {
                     throw new IllegalArgumentException("symbol type cannot have a callback signature");
@@ -82,8 +70,7 @@ public record ApiTypeRef(Kind kind, String name, List<ApiTypeRef> arguments,
         return new ApiTypeRef(Kind.SYMBOL, Objects.requireNonNull(id, "id").value(), List.of(), null);
     }
 
-    /** Creates a symbol type reference with generic arguments (such as {@code Map<K, V>});
-     * the probe IR uses it to carry parameterized Java types without loss. */
+    /// Creates a symbol reference with the supplied generic type arguments.
     public static ApiTypeRef symbol(ApiSymbolId id, List<ApiTypeRef> arguments) {
         return new ApiTypeRef(Kind.SYMBOL, Objects.requireNonNull(id, "id").value(),
                 arguments == null ? List.of() : List.copyOf(arguments), null);

@@ -1,7 +1,5 @@
-// 1.21.1 implementation. It pairs with the same-named 26.x file under src/ in the version
-// tree: this file is that file evaluated for this node. Keep them in sync when 26.x changes.
-// The @Doc/@Param text on the script side differs between the two trees and is checked by the
-// probe-type golden, so do not copy the mainline wording.
+// Keep 1.21.1 behavior in sync with the 26.x counterpart. The version-specific
+// script annotations are checked against separate probe declarations.
 package com.tkisor.nekojs.client.posteffect;
 
 import com.tkisor.nekojs.NekoJS;
@@ -21,26 +19,9 @@ import java.util.Set;
 import com.tkisor.nekojs.api.ScriptType;
 import java.util.stream.Collectors;
 
-/**
- * Owns the post-effect declaration lifecycle and adapts it for the client. It is a
- * root-authorized {@link CandidateDomainCollector} that keeps the <b>declaration</b> lifecycle
- * separate from the runtime binding.
- *
- * <p><b>Collection (candidate, {@code ReloadPhase.DOMAIN_PLAN}).</b> {@link #collect}
- * dispatches {@code ClientEvents.postEffects} into the <b>candidate's</b> pending listeners,
- * collects {@code register}/{@code unregister} declarations into an inert
- * {@link PostEffectCandidatePlan} and hands that plan to the candidate's preflight/publish
- * step. Nothing here mounts a production listener or touches the current client frame.
- *
- * <p><b>Commit (single point).</b> {@link PostEffectCandidatePlan#publish()} calls
- * {@link #apply} exactly once on the owner thread. There the whole new generation is installed
- * and the previous generation's definitions are released, so no old-generation definition
- * survives and no double registration or half update can happen. A failed or interrupted
- * candidate never reaches {@code apply}, and the previous active generation keeps serving.
- *
- * <p><b>Runtime binding.</b> {@code PostEffects.set/clear/toggle/current} behave the same as
- * before for callers and are not replaced by this event.
- */
+/// Collects `ClientEvents.postEffects` declarations separately from runtime
+/// effect controls. A reload candidate installs its generation only at publication.
+/// Discarding it before publication leaves the active definitions in place.
 public final class PostEffectDomainOwner implements CandidateDomainCollector, PostEffectApplier {
 
     /** Collector identity (enters the structured reload failure as {@code domain-collect:<id>}). */
@@ -54,14 +35,11 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
     public PostEffectDomainOwner() {
     }
 
-    // ---- CandidateDomainCollector (DOMAIN_PLAN phase) ----
-
     @Override
     public String domain() {
         return DOMAIN;
     }
 
-    /** CLIENT-only domain: the collector never runs in SERVER/STARTUP/TEST candidates. */
     @Override
     public ScriptType scriptType() {
         return ScriptType.CLIENT;
@@ -69,32 +47,20 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
 
     @Override
     public void collect(CandidateDomainCollector.Handle handle) {
-        // The batch generation is the domain ledger's own sequence number: the initial collection point
-        // and the transactional commit share one increasing line. A domain plan is not visible before
-        // commit, so use this number as the diagnostic/fingerprint label instead of the
-        // ScriptManager generation.
+        // Initial loads and reloads share a domain generation counter independent of ScriptManager.
         PostEffectCandidatePlan plan = PostEffectCandidatePlan.beginBatch(
                 this, activeGeneration + 1L, activeIds);
         try {
             handle.dispatch(ClientEvents.POST_EFFECTS, new PostEffectEventJS(plan));
         } finally {
-            // Even when a listener callback throws and the candidate fails, the plan is already frozen, so
-            // a failed candidate never accumulates more declarations.
+            // Seal the batch even when a listener throws.
             plan.finish();
         }
         handle.registerPlan(plan);
     }
 
-    // ---- Initial generation (collection point after the first client script load) ----
-
-    /**
-     * Collection point for the initial CLIENT generation. The non-transactional
-     * {@code loadScripts()} path has no candidate/commit, so the declarations are dispatched to
-     * the <b>active</b> bus and applied in this owner once preflight passes. A rejected batch
-     * ({@link Outcome#BLOCKED}) keeps the previous active generation and never half-applies.
-     * Unlike the candidate path there is no publish step to join, so the whole batch is validated
-     * here and installed in one step.
-     */
+    /// The initial client load has no transaction. Collect from active listeners
+    /// and install the batch only after preflight succeeds.
     public void applyInitialPlan() {
         PostEffectCandidatePlan plan = PostEffectCandidatePlan.beginBatch(
                 this, activeGeneration + 1L, activeIds);
@@ -121,24 +87,13 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
         apply(plan.declarations());
     }
 
-    // ---- PostEffectApplier: apply at preflight / commit point ----
-
     @Override
     public String adapterId() {
         return "1.21.1-client";
     }
 
-    /**
-     * Candidate preflight: parses every declared chain and rejects the whole batch on the first
-     * invalid payload.
-     *
-     * <p><b>Publishes nothing.</b> A candidate preflight that passes is not an outcome: another
-     * domain's preflight, a joint STATE_PLAN conflict or a close preemption can still discard
-     * the whole candidate, and {@link #lastDiagnostics()} is a public read face for what the
-     * <b>active</b> generation is. Publishing "preflight passed" here would leave a
-     * "preflight passed but never committed" observation behind. The commit point re-parses and
-     * publishes {@link Outcome#APPLIED}.
-     */
+    /// Validates the installation IDs and chains without publishing diagnostics.
+    /// Another domain can still reject the candidate after this check passes.
     @Override
     public void preflight(List<PostEffectDeclaration> declarations) {
         if (declarations == null || declarations.isEmpty()) return;
@@ -155,10 +110,7 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
         }
     }
 
-    /**
-     * Commit point (called by the joint publish): installs the full new generation and
-     * retires everything the batch did not declare. Runs on the owner thread.
-     */
+    /// Installs the new generation on the owner thread and retires any missing definitions.
     @Override
     public void apply(List<PostEffectDeclaration> declarations) {
         List<PostEffectDeclaration> batch = declarations == null ? List.of() : declarations;
@@ -185,8 +137,6 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
                 }
                 installed.put(id, definition);
             }
-            // Ids the old generation declared but the new batch no longer declares are retired with it
-            // (declaration removal).
             for (String previous : activeIds) {
                 ResourceLocation id = ResourceLocation.tryParse(previous);
                 if (id != null && !installed.containsKey(id)) {
@@ -201,15 +151,12 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
             lastDiagnostics = new Diagnostics(Outcome.APPLIED, "commit", generation,
                     installed.size(), retired.size(), List.copyOf(released), null);
         } catch (Throwable failure) {
-            // The candidate contract says apply must not throw once preflight has passed. If it does
-            // anyway, record it as it is and do not claim success.
+            // Record an application failure separately from a preflight rejection.
             lastDiagnostics = new Diagnostics(Outcome.RECOVERY_FAILED, "commit", activeGeneration,
                     installed.size(), retired.size(), List.copyOf(released), String.valueOf(failure));
             throw failure;
         }
     }
-
-    // ---- Observation (read-only generation / stale queries) ----
 
     /** Active declaration generation number ({@code -1} before the first commit). */
     public long activeGeneration() {
@@ -221,24 +168,20 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
         return id != null && activeIds.contains(id.toString());
     }
 
-    /** Last collection/apply outcome (diagnostics read face). */
+    /// Returns the last published outcome, not the status of a pending candidate.
     public Diagnostics lastDiagnostics() {
         return lastDiagnostics;
     }
 
-    /**
-     * Post-effect declaration domain outcome (diagnostics distinguish active / blocked / failed).
-     * Only outcomes the owner actually publishes are listed: a passing candidate preflight is
-     * deliberately <b>not</b> one of them (see {@link #preflight}).
-     */
+    /// Outcomes published by the declaration owner.
     public enum Outcome {
         /** No declaration batch has been processed yet. */
         INITIAL,
         /** New generation installed at the commit point. */
         APPLIED,
-        /** The batch was rejected: the previous active generation keeps serving. */
+        /// Initial preflight rejected the batch without changing active definitions.
         BLOCKED,
-        /** Apply failed after a passing preflight (never claims success). */
+        /// Initial dispatch failed, or installation failed after preflight.
         RECOVERY_FAILED
     }
 

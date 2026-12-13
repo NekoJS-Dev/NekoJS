@@ -4,33 +4,13 @@ import com.tkisor.nekojs.api.annotation.RemapByPrefix;
 import com.tkisor.nekojs.api.spec.PlatformAvailability;
 import com.tkisor.nekojs.api.stage.StageHandle;
 
-/// Cross-platform extension specification for `Player`, required on every loader and Minecraft
-/// version.
+/// Each platform's `PlayerExtension` must override every `neko$` method.
+/// `SpecCoverageProcessor` checks these overrides at compile time; the defaults
+/// throw [UnsupportedOperationException]. Script names must not conflict with
+/// native `Player` methods.
 ///
-/// Each platform's `PlayerExtension` must `extends PlayerSpec` and override each `neko$` method
-/// with its own `default` implementation. The `default` bodies in this interface throw
-/// [UnsupportedOperationException], so an extension that misses a method fails at runtime, and
-/// `SpecCoverageProcessor` reports it at compile time.
-///
-/// **Semantics that must not change:**
-/// - [#neko$addXpLevels(int)] adds levels, not experience points. NeoForge/Fabric implement
-///   `giveExperienceLevels`, Cleanroom implements `addExperienceLevel`.
-/// - [#neko$addXpPoints(int)] adds experience points, not levels. NeoForge/Fabric implement
-///   `giveExperiencePoints`, Cleanroom implements `addExperience`.
-///
-/// There is no combined `neko$addXp(int)` because the name means different things across versions
-/// (modern = Levels, Cleanroom = Points).
-///
-/// **Excluded methods:** the following are **not** in this spec because their zero-argument names
-/// collide with native `Player` methods; Graal cannot dispatch such a call and throws "Multiple
-/// applicable overloads":
-/// - `isCreative()`: platforms already have a native zero-argument `isCreative()` with the same
-///   behavior, so JS calls that directly.
-/// - `sendMessage(Object)`: Cleanroom has a native `sendMessage(ITextComponent)`, which collides at
-///   zero arguments.
-///
-/// **Parameter types:** `give(Object)` takes the platform-native `ItemStack` and Graal converts it
-/// on the JS side. The spec names no MC types to stay within the `common` constraints.
+/// Keep [#neko$addXpLevels(int)] and [#neko$addXpPoints(int)] separate:
+/// the same number of points can represent different fractions of a level.
 @RemapByPrefix("neko$")
 @PlatformAvailability
 public interface PlayerSpec {
@@ -55,12 +35,12 @@ public interface PlayerSpec {
         throw new UnsupportedOperationException("PlayerSpec.neko$getGamemode not implemented");
     }
 
-    /** Adds experience [Levels] (not points). Platforms must implement this as adding levels. */
+    /// Adds whole experience levels.
     default void neko$addXpLevels(int levels) {
         throw new UnsupportedOperationException("PlayerSpec.neko$addXpLevels not implemented");
     }
 
-    /** Adds experience [Points] (not levels). Platforms must implement this as adding experience points. */
+    /// Adds individual experience points.
     default void neko$addXpPoints(int points) {
         throw new UnsupportedOperationException("PlayerSpec.neko$addXpPoints not implemented");
     }

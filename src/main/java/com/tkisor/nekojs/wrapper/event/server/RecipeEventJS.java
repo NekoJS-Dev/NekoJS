@@ -53,25 +53,18 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-/**
- * Server-side recipe modification event. Wraps the raw datapack recipe JSON map
- * and provides query/modify/remove/replace operations.
- *
- * <h2>JS API</h2>
- * <pre>
- * ServerEvents.recipes(event {@code ->} {
- *   event.remove({ mod: "minecraft", output: "minecraft:stick" });
- *   event.forEach({ type: "minecraft:crafting_shaped" }, recipe {@code ->} recipe.setPath("result.count", 4));
- *   event.recipes.minecraft.smelting(Ingredient.of("iron_ore"), ItemJS.of("iron_ingot"));
- *   event.dump({ mod: "create" });  // dump recipes to log
- * });
- * </pre>
- *
- * <h2>Internal</h2>
- * Recipe JSON is stored in a {@code Map<Identifier, JsonElement>} and
- * modifications happen in-place. The mixin {@code RecipeManagerMixin} reads
- * modified JSON during the final CODEC parse phase.
- */
+/// Queries and edits datapack recipes during server reload.
+///
+/// ```js
+/// import { ServerEvents } from "nekojs:event/versioned";
+///
+/// ServerEvents.recipes(event => {
+///   event.remove({ id: "minecraft:stick" });
+///   event.forEach({ id: "minecraft:ladder" }, recipe => recipe.setPath("result.count", 4));
+///   event.smelting(Item.of("minecraft:glass"), Ingredient.of("minecraft:sand"), 0.1, 200);
+///   console.info(event.dump({ mod: "create" }));
+/// });
+/// ```
 public class RecipeEventJS implements RecipeLifecycleContext {
 
     private static final Set<String> DEFAULT_INPUT_KEYS = Set.of("ingredient", "ingredients", "input", "inputs", "key");
@@ -169,11 +162,7 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     @HideFromJS
     public RecipeTypeDefinitionRegistry getScriptRecipeTypeDefinitions() { return this.scriptRecipeTypeDefinitions; }
 
-    /// Registers a script-scoped recipe type schema under a `"namespace:name"` identifier.
-    ///
-    /// The schema becomes available immediately on `event.recipes` and for schema-aware
-    /// `replaceInput`/`replaceOutput` during this reload, overriding lower-priority layers for the
-    /// same key, and is committed to [RecipeTypeDefinitionStorage] only if the reload succeeds.
+    /// Registers a `namespace:name` schema via [#registerSchema(String, String, RecipeJsonValue)].
     @Doc("Registers a script-scoped recipe type schema using a 'namespace:name' identifier.")
     @Param(name = "typeId", value = "recipe type identifier in 'namespace:name' form")
     @Param(name = "definition", value = "JSON schema definition object declaring fields, optional constructors, id_prefix/idPrefix, and unique keys")
@@ -182,11 +171,9 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         registerSchema(parsed.namespace(), parsed.name(), definition);
     }
 
-    /// Registers a script-scoped recipe type schema under `(namespace, name)`.
-    ///
-    /// The schema becomes available immediately on `event.recipes` and for schema-aware
-    /// `replaceInput`/`replaceOutput` during this reload, overriding lower-priority layers for the
-    /// same key, and is committed to [RecipeTypeDefinitionStorage] only if the reload succeeds.
+    /// Registers a schema that immediately overrides lower-priority definitions for
+    /// `event.recipes`, `replaceInput` and `replaceOutput`. [RecipeTypeDefinitionStorage]
+    /// commits the schema only if the reload succeeds.
     @Doc("Registers a script-scoped recipe type schema under a namespace and type name.")
     @Param(name = "namespace", value = "recipe type namespace, e.g. 'coolmod'")
     @Param(name = "name", value = "recipe type name within the namespace, e.g. 'crusher'")
@@ -271,22 +258,14 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         return ItemStack.CODEC.encodeStart(jsonOps, stack).getOrThrow(JsonParseException::new);
     }
 
+    /// Writes tag references as `#namespace:path` because the source and reload registries
+    /// may have different owners. Other nonempty ingredients use `Ingredient.CODEC`.
     public JsonElement serializeIngredient(Ingredient ingredient) {
         if (ingredient == null || ingredient.isEmpty()) return new JsonArray();
-        // A #tag ingredient cannot go through Ingredient.CODEC encode: the creation side (the BuiltInRegistries owner) and
-        // the serialization side (this data pack load's RegistryOps) wrap different instances, so HolderSetCodec's owner
-        // check always rejects it ("is not valid in current registry set"). Rewritten into the vanilla-legal
-        // {"tag": ...} reference form -- the either(TagKey, list) branch of Ingredient.CODEC accepts it directly, and
-        // when RecipeManagerMixin parses it again the current ops resolve the correct Named set.
         var tagKey = IngredientResolver.tagOriginOf(ingredient);
         if (tagKey != null) {
-            // In 26.x the compact tag form is the bare "#<id>" string (TagKey.hashedCodec = STRING with a '#' prefix,
-            // and the first either branch of Ingredient.CODEC accepts it directly)
             return new JsonPrimitive("#" + tagKey.location());
         }
-        // B5: always go through Ingredient.CODEC so the JSON shape matches NF1.21.1
-        // (array/object form). Removed the previous serializeTagIngredient special-case
-        // that produced JsonPrimitive("#"+key) for single-tag ingredients.
         return Ingredient.CODEC.encodeStart(jsonOps,
                 ingredient).getOrThrow(JsonParseException::new);
     }
@@ -374,27 +353,24 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         return modified;
     }
 
-    /** Parse single element through Ingredient.CODEC — works for individual items in arrays. */
-    // items() has no equivalent non-deprecated API (getValues().stream() does not expand custom ingredients), so it is kept on purpose
+    /// Tests one element of an ingredient array. The matching helpers use `items()`
+    /// because `getValues().stream()` does not expand custom ingredients.
     @SuppressWarnings("deprecation")
     private boolean testSingleIngredient(JsonElement node, Ingredient match) {
         try {
             Ingredient nodeIng = Ingredient.CODEC.parse(jsonOps, node).getOrThrow();
-            // For single-element matching: the node must contain the match, not be exactly equal
             return !nodeIng.isEmpty() && nodeIng.items().anyMatch(h -> match.test(new ItemStack(h)));
         } catch (Exception e) {
             return false;
         }
     }
 
-    // items() has no equivalent non-deprecated API (getValues().stream() does not expand custom ingredients), so it is kept on purpose
     @SuppressWarnings("deprecation")
     private boolean testIngredientNode(JsonElement node, Set<Item> matchItems) {
         if (matchItems.isEmpty()) return false;
         try {
             Ingredient nodeIng = Ingredient.CODEC.parse(jsonOps, node).getOrThrow();
-            // Partial match: a non-empty intersection suffices — the size-equality guard
-            // was the common "tag ingredient fails because it has more items than match" trap.
+            // A tag matches if any of its items is in the requested set.
             return !nodeIng.isEmpty() && nodeIng.items().anyMatch(h -> matchItems.contains(h.value()));
         } catch (Exception e) {
             return false;
@@ -480,7 +456,6 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         }
     }
 
-    // items() has no equivalent non-deprecated API (getValues().stream() does not expand custom ingredients), so it is kept on purpose
     @SuppressWarnings("deprecation")
     private boolean testOutputId(Identifier id, Ingredient match) {
         return match.items().anyMatch(holder -> BuiltInRegistries.ITEM.getKey(holder.value()).equals(id));

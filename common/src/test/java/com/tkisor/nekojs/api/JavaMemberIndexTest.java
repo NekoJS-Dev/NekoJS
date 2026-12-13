@@ -15,11 +15,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Tests for {@link JavaMemberIndex}: member name sets (including the asymmetry against
- * propertyMembersOf), spelling suggestions, annotation-driven remapName precedence, and the
- * fall-through marker pattern.
- */
+/// {@link JavaMemberIndex} exposes no-argument getters under both method and property names.
+/// Property lookup excludes methods declared by `Object`; global binding lookup keeps
+/// methods such as `equals` but excludes `getClass`.
 class JavaMemberIndexTest {
 
     // ==================== Member name sets ====================
@@ -35,18 +33,14 @@ class JavaMemberIndexTest {
     @Test
     void allMembersOfContainsMethodsPropertiesAndFields() {
         Set<String> all = JavaMemberIndex.allMembersOf(FakeEvent.class);
-        // Method names, unchanged
         assertTrue(all.contains("getName"), all.toString());
         assertTrue(all.contains("isAlive"), all.toString());
         assertTrue(all.contains("greet"), all.toString());
         assertTrue(all.contains("getNull"), all.toString());
-        // No-arg getter property names (getEntity -> entity)
         assertTrue(all.contains("name"), all.toString());
         assertTrue(all.contains("alive"), all.toString());
         assertTrue(all.contains("null"), all.toString());
-        // Public fields
         assertTrue(all.contains("count"), all.toString());
-        // getClass is explicitly excluded
         assertFalse(all.contains("getClass"), all.toString());
     }
 
@@ -56,7 +50,6 @@ class JavaMemberIndexTest {
         assertTrue(prop.contains("getName"), prop.toString());
         assertTrue(prop.contains("name"), prop.toString());
         assertTrue(prop.contains("count"), prop.toString());
-        // Key difference: propertyMembersOf excludes methods declared on Object.class
         assertFalse(prop.contains("equals"), prop.toString());
         assertFalse(prop.contains("hashCode"), prop.toString());
         assertFalse(prop.contains("toString"), prop.toString());
@@ -64,7 +57,6 @@ class JavaMemberIndexTest {
 
     @Test
     void allMembersOfDoesNotExcludeObjectClassMethods() {
-        // Unlike propertyMembersOf, allMembersOf (used to validate global bindings) keeps Object.class methods
         Set<String> all = JavaMemberIndex.allMembersOf(FakeEvent.class);
         assertTrue(all.contains("equals"), all.toString());
         assertTrue(all.contains("hashCode"), all.toString());
@@ -75,9 +67,9 @@ class JavaMemberIndexTest {
     @Test
     void suggestMemberFindsCloseWithinDistance() {
         Set<String> members = Set.of("getName", "isAlive", "greet");
-        assertEquals("getName", JavaMemberIndex.suggestMember(members, "getNam"));  // Distance 1
-        assertEquals("greet", JavaMemberIndex.suggestMember(members, "grete"));      // Distance 1
-        assertNull(JavaMemberIndex.suggestMember(members, "zzzzzzzzz"));             // Beyond the allowed distance
+        assertEquals("getName", JavaMemberIndex.suggestMember(members, "getNam"));
+        assertEquals("greet", JavaMemberIndex.suggestMember(members, "grete"));
+        assertNull(JavaMemberIndex.suggestMember(members, "zzzzzzzzz"));
     }
 
     @Test

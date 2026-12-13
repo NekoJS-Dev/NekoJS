@@ -63,17 +63,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Phase reported by the reload entry points:
- * <ul>
- *   <li>a transactional reload (SERVER/CLIENT/TEST) that succeeds reports phase COMMIT
- *       (candidate plus commit);</li>
- *   <li>a STARTUP reload keeps the explicit non-transactional path (reset plus load, with no
- *       candidate or commit for irreversible platform registrations) and reports phase STARTUP,
- *       so the entry never presents a STARTUP reload as a successful candidate transaction;</li>
- *   <li>a single-file reload that fails reports phase FILE and carries the source location.</li>
- * </ul>
- */
+/// Checks how reload results distinguish a committed candidate, a startup reset and a file reload.
 class NekoRuntimeRootReloadResultTest {
 
     private static class StubPluginRuntime implements IPluginRuntime {
@@ -394,8 +384,6 @@ class NekoRuntimeRootReloadResultTest {
         assertFalse(post.hasListeners());
     }
 
-    /** A STARTUP reload keeps the non-transactional reset plus load semantics and marks the STARTUP
-     * phase explicitly in the result. */
     @Test
     void startupReloadKeepsExplicitNonTransactionalBoundary() throws Exception {
         writeScript(ScriptType.STARTUP, "marker.js", "console.info('startup marker');\n");
@@ -409,10 +397,7 @@ class NekoRuntimeRootReloadResultTest {
             assertEquals(ReloadPhase.STARTUP, result.phase(),
                     "STARTUP reload must be explicitly marked as the non-transactional boundary (AC6)");
             assertTrue(result.generation() >= 0, "result carries the generation");
-            // The result tells an outside caller which path ran: a non-transactional reload must be
-            // identifiable and must explicitly request a loader restart (irreversible platform
-            // registrations do not roll back). Without that, a caller that only checks success()
-            // would read reset plus load as a successful candidate plus commit transaction.
+            // Irreversible platform registrations require a loader restart even after a successful reset.
             assertTrue(result.nonTransactional(), "STARTUP result must be identifiable as non-transactional");
             assertTrue(result.requiresLoaderRestart(), "STARTUP result must ask the caller for a loader restart");
 
@@ -440,8 +425,6 @@ class NekoRuntimeRootReloadResultTest {
         }
     }
 
-    /** A successful transactional reload reports phase COMMIT; a single-file reload that fails
-     * reports phase FILE. */
     @Test
     void reloadResultPhasesExposeCommitAndFileBoundaries() throws Exception {
         writeScript(ScriptType.SERVER, "marker.js", "console.info('server marker');\n");
@@ -469,8 +452,7 @@ class NekoRuntimeRootReloadResultTest {
             assertEquals(ReloadPhase.FILE, fileResult.phase(),
                     "single-file reload failure must surface the FILE phase");
             assertTrue(fileResult.error() != null, "failure result carries the error");
-            // The FILE path computes the source location, and ReloadResult has to keep it: a failed reload
-            // carries the source location on the non-candidate path as well.
+            // A failed file reload must retain the source location.
             assertTrue(fileResult.sourceLocation() != null
                             && fileResult.sourceLocation().endsWith("missing-file.js"),
                     "FILE failure result must carry the source location: " + fileResult.sourceLocation());

@@ -11,10 +11,7 @@ import java.util.List;
 import com.tkisor.nekojs.core.plugin.BindingsPoint;
 import com.tkisor.nekojs.core.plugin.TypeDocsPoint;
 
-/**
- * Registers the {@code VillagerTrades} binding for SERVER scripts (runtime villager trade
- * modification). Standalone plugin so NekoJSCorePlugin stays untouched.
- */
+/// Registers the read-only `VillagerTrades` binding for server scripts.
 @RegisterNekoJSPlugin
 public class VillagerTradesPlugin implements NekoJSPlugin, BindingsPoint.Contributor, TypeDocsPoint.Contributor {
 

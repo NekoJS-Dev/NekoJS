@@ -1,6 +1,4 @@
-// 26.x implementation, so this file must not contain version guards. The 1.21.1 implementation
-// is the same-named file under versions/1.21.1/src; changing this file's behavior means
-// updating that one too.
+// Keep 26.x rendering behavior in sync with the 1.21.1 counterpart.
 //? if neoforge {
 package com.tkisor.nekojs.client.render;
 
@@ -13,18 +11,9 @@ import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.minecraft.world.phys.Vec3;
 
-/**
- * Dispatch hooks for script renderers (26.x): RenderGuiEvent.Pre/Post drives the HUD layers and
- * the phased RenderLevelStageEvent subclasses drive the world layers. Each frame first checks
- * hasListeners as a fast path, so no registered renderer means no allocation.
- *
- * <p>Layer mapping: HUD {@code background} renders on RenderGuiEvent.Pre (before the vanilla
- * HUD); {@code normal}/{@code foreground} render on RenderGuiEvent.Post (after it, ordered by
- * layer then priority). World {@code early} maps to AfterTranslucentBlocks, {@code normal} to
- * AfterWeather, {@code late} to AfterLevel. 26.x has no getCamera()/getPartialTick(): the camera
- * position comes from {@code LevelRenderState.cameraRenderState} and partialTick from
- * {@code Minecraft#getDeltaTracker}.
- */
+/// Draws the HUD background before vanilla, then normal and foreground layers
+/// after vanilla, in ascending priority order within each layer. World layers run after
+/// translucent blocks (`early`), weather (`normal`) and the level (`late`).
 @EventBusSubscriber(modid = NekoJS.MODID, value = Dist.CLIENT)
 public class ClientRenderEvents {
 

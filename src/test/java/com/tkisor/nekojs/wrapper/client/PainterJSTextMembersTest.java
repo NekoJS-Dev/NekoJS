@@ -9,12 +9,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Direct checks of the {@code PainterJS} text measurement members: {@code textWidth},
- * {@code wrapText} and {@code lineHeight} delegate to the shared {@code TextLayouter} over the
- * painter's {@link FontAdapter}. They run without a live client through the measurement-only
- * constructor; execution against a real client is NOT RUN here.
- */
+/// Checks `PainterJS` text width, wrapping, and line height without a running
+/// client by supplying a deterministic [FontAdapter].
 class PainterJSTextMembersTest {
 
     /** Deterministic fake: every glyph is 6px wide at a 12px line box with a 10px baseline. */

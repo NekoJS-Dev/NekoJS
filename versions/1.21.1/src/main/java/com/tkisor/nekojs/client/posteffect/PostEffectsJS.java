@@ -1,7 +1,4 @@
-// 1.21.1 implementation. It pairs with the same-named 26.x file under src/ in the version
-// tree: this file is that file evaluated for this node. Keep them in sync when 26.x changes.
-// The @Doc/@Param text on the script side differs between the two trees and is checked by the
-// probe-type golden, so do not copy the mainline wording.
+// The 1.21.1 Probe baseline checks version-specific @Doc and @Param text.
 package com.tkisor.nekojs.client.posteffect;
 
 import com.tkisor.nekojs.api.annotation.Doc;
@@ -13,36 +10,13 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Runtime post-effect binding ({@code PostEffects}), for client scripts only.
- *
- * <p><b>Runtime operations.</b> This binding keeps only the runtime operations:
- * {@link #set}/{@link #clear}/{@link #toggle}/{@link #current} (plus {@link #isActive}) work
- * with any effect that exists as a resource — the vanilla presets {@code minecraft:invert},
- * {@code minecraft:spider}, {@code minecraft:creeper}, {@code minecraft:blur},
- * {@code minecraft:entity_outline}, {@code minecraft:transparency} (see {@link #PRESETS}) and
- * any {@code shaders/post} chain JSON supplied by resource packs or other mods. These members
- * are <b>not</b> reload transaction operations.
- *
- * <p><b>Declarations.</b> Runtime chains are declared through
- * {@code ClientEvents.postEffects} ({@code event.register(id, options)} /
- * {@code event.unregister(id)}). The declaration lifecycle is generation-scoped, lives in an
- * inert candidate plan and applies only at the commit point. Use
- * {@link #activeGeneration()} / {@link #hasDefinition} / {@link #installed()} for the
- * read-only declaration query; the direct {@code PostEffects.register} entry point no longer
- * exists.
- *
- * <pre>
- * // client_scripts
- * ClientEvents.postEffects(event => {
- *   event.register('nekojs:gray', { program: 'minecraft:invert' })
- * })
- * </pre>
- */
+/// Client scripts can activate effects backed by `shaders/post` resources at runtime.
+/// Definitions from `ClientEvents.postEffects` take effect only when their generation
+/// commits. Declaring an ID does not supply the resource required for activation.
 @Doc("Client-side post effects: runtime set/clear/toggle/current plus read-only queries for effects declared through ClientEvents.postEffects.")
 public final class PostEffectsJS implements Binding {
 
-    /** Vanilla preset ids usable with {@link #set} on every supported version. */
+    /// Built-in effect IDs for `set` and `toggle`.
     @Doc("Vanilla preset effect ids usable with set/toggle: minecraft:invert, minecraft:spider, minecraft:creeper, minecraft:blur, minecraft:entity_outline, minecraft:transparency.")
     public static final List<String> PRESETS = List.of(
             "minecraft:invert",
@@ -97,18 +71,14 @@ public final class PostEffectsJS implements Binding {
         return current == null ? null : current.toString();
     }
 
-    /** Whether an effect is currently applied (reads GameRenderer#effectActive reflectively). */
+    /// Returns whether the client renderer has an active effect.
     @Doc("Returns whether a post effect is currently applied.")
     @Return("true when GameRenderer.effectActive is set")
     public boolean isActive() {
         return PostEffectManager.isActive();
     }
 
-    /**
-     * Whether the <b>active declaration generation</b> installed a definition for the id.
-     * False for a retired or never-declared id, so callers can tell a live declaration from
-     * a stale one instead of reading an old runtime registration.
-     */
+    /// Checks for a definition in the active generation, not resource availability.
     @Doc("Returns whether the active declaration generation installed a definition for the id.")
     @Param(name = "id", value = "effect id")
     @Return("true when declared through ClientEvents.postEffects by the active generation")
@@ -117,7 +87,7 @@ public final class PostEffectsJS implements Binding {
         return effectId != null && PostEffectManager.hasDefinition(effectId);
     }
 
-    /** Effect ids installed by the active declaration generation (read-only snapshot). */
+    /// Returns a sorted snapshot of the current generation's effect IDs.
     @Doc("Lists the effect ids installed by the active declaration generation.")
     @Return("effect id list")
     public List<String> installed() {
@@ -127,19 +97,14 @@ public final class PostEffectsJS implements Binding {
         return ids;
     }
 
-    /**
-     * Client script generation that installed the active declarations ({@code -1} when no
-     * declaration generation has committed yet). Together with {@link #hasDefinition} this is
-     * the generation/stale query face: a caller that captured an id from an older generation
-     * sees the new number instead of silently reading stale state.
-     */
+    /// Returns the generation that installed the active definitions, or `-1` before the first commit.
     @Doc("Returns the client generation that installed the active post-effect declarations (-1 when none).")
     @Return("generation number")
     public long activeGeneration() {
         return PostEffectManager.activeGeneration();
     }
 
-    /** Whether the effect exists as a shaders/post chain resource (activatable in v1). */
+    /// Checks for a `shaders/post` chain in the active resource packs.
     @Doc("Returns whether the effect exists as a shaders/post chain resource in the active resource packs (activatable without mixins).")
     @Param(name = "id", value = "effect id")
     @Return("true when resource-backed")

@@ -37,17 +37,8 @@ import com.tkisor.nekojs.core.log.LoggerStream;
 import com.tkisor.nekojs.core.node.NekoNodeRuntime;
 import com.tkisor.nekojs.core.ui.BuiltinUiRuntime;
 
-/**
- * Script environment factory: owns Context, Node, bindings, event, and telemetry initialization.
- *
- * <p>This logic was moved down from {@link ScriptManager}'s {@code getOrCreateContext} and
- * {@code installJavaClassLoadTelemetry}. {@code ScriptManager} keeps the top-level discover/load/reload/close lifecycle
- * and no longer handles Context initialization details.
- *
- * <p>{@code create(ScriptType, NekoModulePipelineCache)} returns an {@link Environment} that holds a {@link Context},
- * a {@link com.tkisor.nekojs.core.node.NekoNodeRuntime}, and the close/unbind semantics. The
- * {@link ScriptContextRegistry} is bound here after the Context is created.
- */
+/// Creates an [Environment] with its own [Context] and [NekoNodeRuntime].
+/// [ScriptManager] binds the context to [ScriptContextRegistry] and owns teardown.
 public final class ScriptEnvironmentFactory {
     private final ScriptEventBridge eventBridge;
     private final IPluginRuntime pluginRuntime;
@@ -81,15 +72,9 @@ public final class ScriptEnvironmentFactory {
         return globalStores.newGeneration(scriptType, transactional);
     }
 
-    /**
-     * Creates the bare environment for a candidate or active generation: a sandbox Context plus the
-     * node runtime, <b>without</b> any event groups, plugin bindings or schema installation.
-     *
-     * <p>Generation isolation: preparation (this method) and binding installation
-     * ({@link #installEnvironmentBindings}) are two separate stages, so a failed reload can report
-     * whether it failed in the PREPARATION or in the BINDING stage.
-     */
-    /** Create a bare environment against the supplied generation module session. */
+    /// Prepares a bare environment for the generation's module session. Keeping
+    /// [#installEnvironmentBindings] separate distinguishes preparation failures
+    /// from binding failures.
     public Environment createContext(ScriptType scriptType, NekoModulePipelineCache moduleSession) {
         NekoSandboxFactory.Sandbox sandbox = sandboxFactory.build(scriptType, moduleSession);
         return environmentFrom(sandbox);
@@ -120,22 +105,9 @@ public final class ScriptEnvironmentFactory {
         }
     }
 
-    /**
-     * Installs dynamic script-event groups, plugin bindings, API modules, managed globals, the {@code global}/{@code shared}
-     * state views, the binding schema and class-load telemetry into the given Context (BINDING stage).
-     *
-     * <p>Every write targets {@code context.getBindings("js")}, so a candidate Context and the active
-     * Context each own their member table; a failed installation only affects the candidate environment
-     * and never touches the active one.
-     *
-     * <p>The value bound to {@code global}/{@code shared} is <b>that generation's view</b>
-     * ({@link GenerationGlobals}), not a shared Map instance: top-level writes from a candidate
-     * generation go into the candidate write set, and the active generation commits directly. This keeps
-     * the binding definition (name and schema) apart from the per-generation view. {@code global} is the
-     * NekoJS state container; the language global object is still {@code globalThis} (the Node shim alias
-     * {@code globalThis.global = globalThis} is visible only in shim contexts without bindings, because
-     * polyglot binding members shadow a globalThis property of the same name).
-     */
+    /// Installs bindings and prepares the schema in the supplied context, isolated
+    /// from other generations. [GenerationGlobals] stages a transactional candidate's
+    /// top-level writes to `global` and `shared`. The JS global object is `globalThis`.
     public void installEnvironmentBindings(Context context, ScriptType scriptType, GenerationGlobals globals,
                                           NekoModulePipelineCache moduleSession) {
         if (moduleSession == null) throw new NullPointerException("moduleSession");
@@ -161,9 +133,7 @@ public final class ScriptEnvironmentFactory {
                 }
             });
 
-            // Managed global/shared state views: installed after the plugin bindings, so the state container
-            // semantics come from the root-owned views (there is no process-wide shared Map binding).
-            // Any top-level key is valid; the container is dynamic.
+            // Install the generation's dynamic state views after plugins so the views take precedence.
             bindings.putMember("global", globals.globalView());
             bindings.putMember("shared", globals.sharedView());
             bindingSchema.put("global", ScriptBindingSchema.BindingMembers.dynamicContainer());
@@ -172,12 +142,8 @@ public final class ScriptEnvironmentFactory {
             bindManagedGlobals(bindings, scriptType, bindingSchema, ApiGuestErrorFactory.create(context));
             addScriptEventGroupSchema(bindingSchema, ScriptEventRegistry.groupsFor(scriptType));
 
-            // Known globals for the undefined-identifier check: whatever the runtime Context really exposes —
-            // every globalThis property name (JS built-ins plus engine globals such as console) unioned
-            // with the polyglot binding keys (bindings the platform installed), plus the keywords the
-            // parser treats as identifiers (this/arguments/super). Either source alone misses entries:
-            // console is not a binding key, and bindings the guest side injects are not all on
-            // globalThis.
+            // The identifier check needs both binding keys and globalThis properties,
+            // plus the keywords the parser treats as identifiers.
             Set<String> knownGlobals;
             // Batch only guest inspection; plugin callbacks retain their caller's current Context.
             context.enter();
@@ -216,13 +182,7 @@ public final class ScriptEnvironmentFactory {
         moduleSession.discardBindingSchemaCandidate(moduleSession);
     }
 
-    /**
-     * Creates a complete environment, running the preparation and binding stages in order: it creates
-     * the {@code global}/{@code shared} views of a non-transactional generation, so top-level writes
-     * commit directly. Used by the {@link ScriptManager} lazy creation path for the active environment.
-     * A transactional reload calls the two steps separately ({@code createContext}, then
-     * installEnvironmentBindings with the candidate generation) to tell the failure stages apart.
-     */
+    /// Creates the active environment for [ScriptManager] with direct, non-transactional writes.
     public Environment create(ScriptType scriptType, NekoModulePipelineCache moduleSession) {
         GenerationGlobals globals = newGeneration(scriptType, false);
         Environment environment = null;
@@ -249,12 +209,7 @@ public final class ScriptEnvironmentFactory {
         }
     }
 
-    /**
-     * Creates a bare environment that carries the given generation view. This is the first of the two
-     * steps on the candidate path; the caller runs {@link #installEnvironmentBindings} for the BINDING
-     * stage.
-     */
-    /** Create a bare environment with a generation view and module session. */
+    /// Prepares an unbound environment with the supplied generation views and module session.
     public Environment createContext(ScriptType scriptType, GenerationGlobals globals,
                                      NekoModulePipelineCache moduleSession) {
         Environment bare = createContext(scriptType, moduleSession);

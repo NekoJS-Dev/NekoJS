@@ -3,7 +3,7 @@ package com.tkisor.nekujs.recipe.schema;
 import com.google.gson.JsonParser;
 import java.util.List;
 
-/** Native-supported fallback dependencies; mirror/shrink controls are deliberately not advertised. */
+/// Fallback parent schemas for `minecraft:shaped` and `minecraft:special`.
 public final class NativeRecipeSchemaParents {
     public static final String SHAPED_FACTORY = "nekujs:native_shaped";
     private NativeRecipeSchemaParents() {}

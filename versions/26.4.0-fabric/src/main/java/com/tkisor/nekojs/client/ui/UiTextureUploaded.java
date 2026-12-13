@@ -16,9 +16,8 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import java.io.IOException;
 import java.nio.file.Path;
 
-/// 26.4 `TextureProvider` for UI textures backed by validated encoded bytes.
-/// Allocates GPU resources lazily in `createTexture` and releases each instance in `releaseTexture`,
-/// so F3+T reloads cleanly replace GPU handles and unread entries never leak GPU textures or views.
+/// Creates GPU textures on demand from validated UI image bytes.
+/// On reload, `releaseTexture` closes each allocated instance.
 final class UiTextureUploaded implements TextureProvider<TextureContents, TextureResources> {
 
     private final Identifier resource;

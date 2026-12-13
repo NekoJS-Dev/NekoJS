@@ -28,11 +28,7 @@ public final class ScriptProperty<T> {
             .filter((str) -> !str.isEmpty())
             .toList()
     );
-    /// ```
-    /// // disable:
-    /// or
-    /// // disable: anything here, we don't care about the content
-    /// ```
+    /// The `// disable:` directive ignores any text after the colon.
     public static final ScriptProperty<Boolean> DISABLE = new ScriptProperty<>("disable", false, s -> true);
     /// ```
     /// runs after <root>/aaa/bbb.js

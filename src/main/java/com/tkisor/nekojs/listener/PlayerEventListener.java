@@ -1,5 +1,4 @@
-// 26.x implementation. This file must not carry version guards again. The 1.21.1 implementation
-// is the file of the same name under versions/1.21.1/src; keep it in sync when you change this file.
+// Keep this 26.x listener in sync with its counterpart under versions/1.21.1/src.
 //? if neoforge {
 package com.tkisor.nekojs.listener;
 
@@ -19,23 +18,18 @@ public class PlayerEventListener {
     @SubscribeEvent
     public static void onPlayerJoin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            // Reads the error count through the ScriptErrorReporter facade, the static reporting face of the
-            // root-owned ErrorTracker that the shared assembly function installs; the code does not touch the
-            // static root directly.
             int errorCount = ScriptErrorReporter.errorCount();
             if (player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER) && errorCount > 0) {
 
                 player.sendSystemMessage(NekoErrorUIHelper.getErrorComponent(errorCount), false);
             }
-            // Attaches the inventory listener that fires the inventoryChanged event.
             InventoryChangeListener.getOrCreate(player);
         }
     }
 
     @SubscribeEvent
     public static void onPlayerClone(PlayerEvent.Clone event) {
-        // Re-attaches the inventory listener after a clone (dimension change or death respawn), because
-        // the new player entity has a new inventoryMenu.
+        // A cloned player has a new inventory menu and needs a new listener.
         InventoryChangeListener.getOrCreate(event.getEntity());
     }
 }

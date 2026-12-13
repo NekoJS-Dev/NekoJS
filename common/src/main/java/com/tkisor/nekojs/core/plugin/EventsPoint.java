@@ -12,15 +12,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 
-/**
- * The built-in {@code nekojs:events} extension point; a self-contained Point file (ADR-0001).
- * The registry merges same-owner source groups with disjoint events, preserving each event's
- * explicit module publications. Other owners are isolated. Source groups are not Script API globals.
- * These registration rules are separate from the Point's {@link MergePolicy#failFast} product merge policy.
- *
- * <p>The twin point {@code nekojs:client_events} ({@link ClientEventsPoint}) depends on this one.
- * This is the first built-in use of the V2 dependency semantics (ADR-0002).
- */
+/// The `nekojs:events` extension point (ADR-0001). {@link ClientEventsPoint} depends on it
+/// (ADR-0002). The registry merges disjoint event groups from the same owner, preserving
+/// explicit module publications. Groups from other owners remain separate. Source groups
+/// are not script globals. These rules are independent of {@link MergePolicy#failFast}.
 public final class EventsPoint {
 
     /** The extension point id; part of the observable contract. */

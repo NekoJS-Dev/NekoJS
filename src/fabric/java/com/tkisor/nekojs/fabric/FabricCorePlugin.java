@@ -124,17 +124,9 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-/**
- * Fabric-side core plugin: registers the Fabric bridge event groups, core bindings, and
- * platform-independent type adapters.
- *
- * <p>Compared with {@code NekoJSCorePlugin} in the shared tree, each Fabric event group is
- * registered here and merged by group name in {@link EventGroupRegistry} while keeping neutral
- * payloads across loaders.
- *
- * <p>Adapters map dispatch string keys and script inputs onto registry and stage types; without
- * the matching adapter, dispatch or conversion reports an unsupported target type.
- */
+/// Registers Fabric event groups, script bindings and type adapters. [EventGroupRegistry]
+/// merges groups with the same name and owner, so callbacks and mixins can contribute
+/// distinct buses to the same group.
 @RegisterNekoJSPlugin(priority = NekoJSPlugin.CORE_PRIORITY)
 public final class FabricCorePlugin implements NekoJSPlugin, EventsPoint.Contributor,
         ClientEventsPoint.Contributor,
@@ -166,29 +158,21 @@ public final class FabricCorePlugin implements NekoJSPlugin, EventsPoint.Contrib
                 StagesFacade.class);
         registry.register(stages);
         registry.register(stages, expose -> expose.stable());
-        // Server-to-client key-value push (the read-only clientData side is registered by the common
-        // built-in plugin)
         registry.register("Capabilities", new CapabilitiesJS());
         registry.register("ClientData", ClientDataSyncJS.class);
-        // Recipe side: the Ingredient factory, the same-named vanilla class with its static members
-        // delegated, and the RecipeSchema viewer binding
+        // The factory handles recipe inputs; other static members come from the vanilla class.
         registry.register(Binding.of("Ingredient",
                 new DelegatingBinding(new IngredientFactory(),
                         Ingredient.class,
                         Set.of("of", "item", "tag", "any", "all", "not")),
                 IngredientFactory.class));
         registry.register("RecipeSchema", new RecipeSchemaBinding());
-        // Script-defined network channel (Network.sendToServer/sendToPlayer/sendToAll; the payload types
-        // and the receivers are registered in FabricPlayNetwork)
         registry.register("Network", NetworkJS.class);
-        // ---- Basic static bindings: plain vanilla or neutral helpers ----
-        // Engine-side helpers (common/static_access)
         registry.register("Color", new ColorJS());
         registry.register("UUID", new UUIDJS());
         registry.register("StringUtils", new StringUtilsJS());
         registry.register("Time", new TimeJS());
         registry.register("Utils", new UtilsJS());
-        // Math, icons, damage and particles
         registry.register("JavaMath", Math.class);
         registry.register("KMath", KMathJS.class);
         registry.register("TextIcons", TextIcons.class);
@@ -207,9 +191,7 @@ public final class FabricCorePlugin implements NekoJSPlugin, EventsPoint.Contrib
                 ParticleOptionsJS.class));
         registry.register(ScriptType.TEST, "Test",
                 new TestJS());
-        // global/shared are not registered here: ScriptEnvironmentFactory installs a root-owned view per
-        // generation (a private store per ScriptType plus an explicit shared entry)
-        // Vanilla types and constant classes
+        // The script environment supplies global and shared per generation, not through this registry.
         registry.register("ItemStack", ItemStack.class);
         registry.register("Items", Items.class);
         registry.register(Binding.of("Item",
@@ -239,7 +221,6 @@ public final class FabricCorePlugin implements NekoJSPlugin, EventsPoint.Contrib
         registry.register("MobEffectInstance", MobEffectInstance.class);
         registry.register("DamageTypes", DamageTypes.class);
         registry.register("TriState", TriState.class);
-        // Client class bindings (not registered on a dedicated server)
         if (registry.scriptType() == ScriptType.CLIENT) {
             var i18n = Binding.of("I18n", new I18nJS(),
                     I18nFacade.class);
@@ -256,7 +237,6 @@ public final class FabricCorePlugin implements NekoJSPlugin, EventsPoint.Contrib
 
     @Override
     public void registerRecipeNamespaces(RecipeNamespaceRegister registry) {
-        // minecraft namespace recipe types (shaped/shapeless/smelting and related handlers)
         registry.register(new RecipeNamespaceEntry("minecraft",
                 e -> new MinecraftRecipeHandler(
                         (RecipeEventJS) e),
@@ -265,57 +245,31 @@ public final class FabricCorePlugin implements NekoJSPlugin, EventsPoint.Contrib
 
     @Override
     public void registerEvents(EventGroupRegistry registry) {
-        // Ensure Fabric block and level v2 event bindings initialize their EventHandler fields on
-        // BlockEvents.GROUP and LevelEvents.GROUP even when registerEvents runs standalone in tests or catalogs.
+        // Initialize the block and level buses before their groups freeze, even when
+        // catalog generation runs without Fabric callback registration.
         FabricBlockEventBindings.bootstrap();
         FabricLevelEventBindingsV2.bootstrap();
-        // broken / rightClicked / leftClicked / block v2: FabricBlockEventBindings hooks PlayerBlockBreakEvents.BEFORE and bootstraps v2
         registry.register(BlockEvents.GROUP);
-        // Declaration side of custom script events (ScriptEvents.server/client from STARTUP, platform
-        // independent)
         registry.register(ScriptEvents.GROUP);
-        // Built-in portable StageEvents group (server customize/gates/added/removed/expired and clientAdded/clientRemoved)
         registry.register(StageEvents.GROUP);
-        // Server lifecycle, tick, player join/leave and chat: the neutral payload subset
         registry.register(FabricServerEventBindings.SERVER_EVENTS);
         registry.register(FabricServerEventBindings.PLAYER_EVENTS);
-        // Recipe scripts (recipes/afterRecipes): the bus is declared on the node's twin ServerEvents and
-        // fired by the RecipeManagerMixin twin; merging puts the same-named "ServerEvents" group in the
-        // same group as the lifecycle bus above
         registry.register(ServerEvents.GROUP);
-        // AI goal registration (STARTUP): the consumer FabricEntityEventBindings.postJoinLevel is running,
-        // and NekoJSFabricMod.initializeScripts calls postRegister after the STARTUP scripts load
         registry.register(CapabilityEvents.GROUP);
         registry.register(GoalEvents.GROUP);
-        // Entity joinLevel / death / damagePre / damagePost (dispatched by entity type)
         registry.register(FabricEntityEventBindings.ENTITY_EVENTS);
-        // Item rightClicked (dispatched by item id)
         registry.register(FabricItemEventBindings.ITEM_EVENTS);
-        // Script-defined network channel: the server/client buses dispatch by channel (the receivers live in
-        // FabricPlayNetwork, the send side is NetworkJS to PlayPacketDispatchers)
         registry.register(NetworkEvents.GROUP);
-        // Dimension loaded/unloaded/tickPre/tickPost and v2 save/explosion events (FabricLevelEventBindings + V2, neutral payloads)
         registry.register(LevelEvents.GROUP);
-        // Command registration (FabricCommandEventBindings: scripts register commands on event.dispatcher)
         registry.register(CommandEvents.GROUP);
-        // Item tooltip (client; FabricClientEventBindings hooks ItemTooltipCallback; the group name
-        // "ItemEvents" merges with the rightClicked group from FabricItemEventBindings)
         registry.register(ItemEvents.GROUP);
-        // Mixin-side player event subset (container open/close, crafting, smelting, break, advancement,
-        // entity interaction, dimension change; neutral payloads; merges with the same-named
-        // FabricServerEventBindings.PLAYER_EVENTS)
         registry.register(PlayerEvents.GROUP);
-        // Mixin-side entity event subset (drops/finalizeSpawn/tickPre/tickPost/leaveLevel; merges with the
-        // same-named FabricEntityEventBindings.ENTITY_EVENTS)
         registry.register(EntityEvents.GROUP);
     }
 
     @Override
     public void registerClientEvents(EventGroupRegistry registry) {
-        // Client events (CLIENT scripts are loaded by NekoJSFabricClient before initial Options and resource reload)
         registry.register(FabricClientEventBindings.CLIENT_EVENTS);
-        // Script key bindings (register/pressed/released/tick; twin KeyBindEvents, polled by
-        // NekoJSFabricClient)
         registry.register(KeyBindEvents.GROUP);
     }
 
@@ -335,8 +289,7 @@ public final class FabricCorePlugin implements NekoJSPlugin, EventsPoint.Contrib
         registry.register(new CompoundTagAdapter());
         registry.register(new TagKeyAdapter());
         registry.register(new ItemAdapter());
-        // alias: ItemLike parameters reuse the Item adapter input shape (id strings and so on); the value is
-        // converted to an Item first and then adapted through asItem
+        // ItemLike inputs share the Item adapter's conversion rules.
         registry.registerAlias(ItemLike.class,
                 Item.class, Item::asItem);
         registry.register(new MobEffectAdapter());
@@ -345,7 +298,6 @@ public final class FabricCorePlugin implements NekoJSPlugin, EventsPoint.Contrib
         registry.register(new ParticleTypeAdapter());
         registry.register(new BlockEntityTypeAdapter());
         registry.register(new CreativeModeTabAdapter());
-        // Recipe-side: ItemStack/Ingredient/Filter/Recipe JSON values
         registry.register(new ItemStackAdapter());
         registry.register(new IngredientAdapter());
         registry.register(new RecipeFilterAdapter());

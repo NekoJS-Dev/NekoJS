@@ -62,15 +62,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * The real external addon chain: jar discovery through the production path, contribution through
- * the existing Point/Hook model, reading the frozen product through both an Extension Handle and
- * the script-visible binding, survival of a bootstrap-once plugin across an ordinary script reload,
- * and generation-token invalidation.
- *
- * <p>All fixture classes live in a dedicated {@link URLClassLoader} over the test-only addon jar;
- * nothing here instantiates the addon directly.
- */
+/// Exercises addon discovery and registration through the production entry points.
+/// A dedicated [URLClassLoader] keeps the fixture JAR off the engine classpath.
 class Ticket08ExternalAddonChainTest {
 
     @BeforeAll
@@ -78,9 +71,7 @@ class Ticket08ExternalAddonChainTest {
         TestPlatformInit.ensureInitialized();
     }
 
-    // =====================================================================================
-    // Discovery: jar/mods-dir shape and fabric.mod.json shape through the production path
-    // =====================================================================================
+    // JAR and Fabric metadata discovery
 
     @Test
     void jarDiscoveryRegistersOnlyEligiblePluginsWithJarOwnerIdentity() throws Exception {
@@ -137,9 +128,7 @@ class Ticket08ExternalAddonChainTest {
                 "neoforge.mods.toml must carry the production mod id");
     }
 
-    // =====================================================================================
-    // Contribution + frozen product: Handle/result and script binding observe the same data
-    // =====================================================================================
+    // Frozen contributions shared by handles and script bindings
 
     @Test
     void addonContributesThroughHookAndProviderAndFreezesOneProduct() throws Exception {
@@ -254,9 +243,7 @@ class Ticket08ExternalAddonChainTest {
         }
     }
 
-    // =====================================================================================
-    // Handle read limits and accumulator sealing
-    // =====================================================================================
+    // Handle access and accumulator sealing
 
     @Test
     void handleRejectsReadsBeforeFinishAndSkippedPointsStayUnpublished() {
@@ -325,9 +312,7 @@ class Ticket08ExternalAddonChainTest {
         }
     }
 
-    // =====================================================================================
-    // Reload survival: bootstrap/freeze exactly once, Handle stays readable, tokens go stale
-    // =====================================================================================
+    // Reload and generation tokens
 
     @Test
     void ordinaryReloadKeepsPluginRuntimeFrozenAndInvalidatesGenerationTokens() throws Exception {
@@ -353,12 +338,9 @@ class Ticket08ExternalAddonChainTest {
             NekoPluginRuntime runtime = NekoPluginRuntime.bootstrapOwned(
                     NekoJSBasePluginManager.getOwnedPlugins(),
                     properties);
-            // NekoRuntimeAssembly.assemble fires plugin init() right after bootstrapOwned;
-            // this harness assembles the manager directly, so the same lifecycle step runs here
+            // Direct manager assembly must run the initialization step normally handled by NekoRuntimeAssembly.
             runtime.fireInit();
 
-            // full engine assembly around the real plugin runtime (same shape as the
-            // ScriptReloadRegressionTest harness, but with the real bootstrap result)
             ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
             SandboxConfig config = new SandboxConfig(false, false, false, false, true, true,
                     false, true);
@@ -435,9 +417,7 @@ class Ticket08ExternalAddonChainTest {
         }
     }
 
-    // =====================================================================================
-    // Addon-level failure outputs: failures name the addon that caused them
-    // =====================================================================================
+    // Failure attribution
 
     @Test
     void duplicateExtensionPointIdNamesBothAddons() throws Exception {

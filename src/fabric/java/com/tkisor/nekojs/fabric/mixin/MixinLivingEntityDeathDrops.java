@@ -19,15 +19,8 @@ import com.tkisor.nekojs.stage.StageDamageActors;
 import java.util.IdentityHashMap;
 import net.minecraft.world.item.ItemStack;
 
-/**
- * Fabric hook for {@code EntityEvents.drops} and declarative {@code LootGate} filtering at
- * {@code LivingEntity#dropAllDeathLoot(ServerLevel, DamageSource)}.
- *
- * <p>Captures {@link ItemEntity} instances spawned during {@code dropAllDeathLoot} (whether from
- * vanilla loot tables/equipment or from script-populated {@code event.drops} on cancellation),
- * filters or replaces locked drops via {@link StageGateEnforcer#filterEntityDrops}, and spawns
- * the surviving drops into the {@link ServerLevel}.
- */
+/// Filters captured Fabric death drops before dispatching the script event.
+/// Cancellation discards the selection; the loot gate also checks script-added stacks.
 @Mixin(LivingEntity.class)
 public abstract class MixinLivingEntityDeathDrops {
 

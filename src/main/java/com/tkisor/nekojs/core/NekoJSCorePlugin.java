@@ -1,6 +1,4 @@
 //? if neoforge {
-// Version guards retained in this file are true differences: KeyBindEvents / Assets / IdentifierAdapter are 26.x-unique
-// symbols; TriState moved to net.minecraft.util in 26.x (1.21.1 is in neoforge common util).
 package com.tkisor.nekojs.core;
 
 import com.mojang.blaze3d.platform.InputConstants;
@@ -160,10 +158,8 @@ public class NekoJSCorePlugin implements NekoJSPlugin, BindingsPoint.Contributor
         registry.register(stages, expose -> expose.stable());
         registry.register(Binding.of("Item",
                 new ItemJS()), expose -> expose.versioned());
-        // Same-name vanilla class combination binding (same pattern as Item/Block proxy delegation below): factory methods go to helper,
-        // other members delegate to static members of the same-name vanilla/NeoForge classes (e.g., Ingredient.empty,
-        // Capabilities.ItemHandler.BLOCK). Binding.of's valueType declares helper type for
-        // preflight/probe reflection (dynamic members of the proxy cannot be reflected).
+        // Delegating bindings route selected names to a helper and other names to static members.
+        // Declare the helper type for preflight and Probe because reflection cannot see proxy members.
         registry.register(Binding.of("Ingredient", new DelegatingBinding(new IngredientFactory(),
                 Ingredient.class,
                 Set.of("of", "item", "tag", "any", "all", "not")), IngredientFactory.class));
@@ -199,11 +195,7 @@ public class NekoJSCorePlugin implements NekoJSPlugin, BindingsPoint.Contributor
                 ParticleOptions.class,
                 Set.of("of")),
                 ParticleOptionsJS.class));
-        // Quick query for NeoForge data maps (other maps via Registry.get(...).dataMapValue(...)).
-        // Register an **instance**, not the class: class binding (StaticClass) does not expose
-        // instance methods, so script-side `DataMap.furnaceFuel` is `typeof === 'undefined'`
-        // and calling it reports `Unknown identifier: furnaceFuel`.
-        // DataMapJS has no state, so one singleton instance serves the queries.
+        // Bind an instance so scripts can call the data map query methods.
         registry.register("DataMap", new DataMapJS());
         // NativeEventsJS implements Binding so its close() (→ clear()) runs on STARTUP
         // reload, unregistering the previous round's native NeoForge event listeners
@@ -220,21 +212,14 @@ public class NekoJSCorePlugin implements NekoJSPlugin, BindingsPoint.Contributor
         registry.register("Network", NetworkJS.class);
         // Server→client key-value push (client-side read-only view clientData registered by common built-in plugin)
         registry.register("ClientData", ClientDataSyncJS.class);
-        // Typed asset generation (KubeJS style blockState/blockModel/itemModel/texture), written to
-        // <gameDir>/nekojs/assets resource pack, in same directory as generateAssets event, takes effect on reload (lazy read)
+        // Generated assets join the script resource pack on reload.
 //? if >=26 {
         registry.register("Assets", new AssetGeneratorJS());
 //?}
-// (global/shared is not registered here: ScriptEnvironmentFactory installs root-owned
-// views per generation—a private store per ScriptType plus an explicit shared entry,
-// instead of one process-level shared Map)
+        // ScriptEnvironmentFactory installs the per-type global view and shared view for each generation.
         registry.register("ItemStack", ItemStack.class);
         registry.register("Items", Items.class);
-        // Global Item is ProxyObject proxy delegation (of/empty/id/idOf via ItemJS, others delegate to MC Item class).
-        // Proxy dynamic members cannot be reflected in Java, preflight would falsely report "has no member 'of'",
-        // so Binding.of(name, value, valueType) is used to explicitly declare valueType=ItemJS.
         registry.register(Binding.of("Item", new DelegatingBinding(itemHelper, Item.class, Set.of("id", "idOf", "of", "empty")), ItemJS.class));
-        // Global Block also uses proxy delegation (id/idOf via BlockJS, others delegate to MC Block class).
         BlockJS blockHelper = new BlockJS();
         registry.register(Binding.of("Block", new DelegatingBinding(blockHelper, Block.class, Set.of("id", "idOf")), BlockJS.class));
         registry.register("BlockPos", BlockPos.class);
@@ -307,18 +292,13 @@ public class NekoJSCorePlugin implements NekoJSPlugin, BindingsPoint.Contributor
         registry.register(new CreativeModeTabAdapter());
         // Codec fallback adapter example (precedence=LOWEST): arbitrary JS value -> JsonElement -> codec.parse(JsonOps)
         TypeAdapterDsl.registerCodec(registry, Fireworks.class, Fireworks.CODEC);
-        // Automatic registry adapter fallback: for vanilla registry types without hand-written adapters (Fluid, Attribute,
-        // VillagerProfession etc.) dynamically supplement SimpleRegistryBasedAdapter, string IDs pass through.
-        // Registries (ResourceKey holder) and BuiltInRegistries (Registry holder) cover the same batch of
-        // vanilla types, de-duplicated set guarantees only one registration; mod registry contributes additional holder classes via plugins
+        // Fill missing registry adapters once per type across both registry holders.
         RegistryAutoAdapterScanner.installInto(registry, List.of(BuiltInRegistries.class, Registries.class));
     }
 
     @Override
     public void registerRecipeNamespaces(RecipeNamespaceRegister registry) {
 //        registry.registerSchema();
-        // RecipeEventJS is a split pair (26.x version in version tree + 1.21.1 version in versions/1.21.1), two eras of FQCN
-        // are identical—unified via FQN, no need to switch import/simple names by era.
         registry.register(new RecipeNamespaceEntry("minecraft", e -> new MinecraftRecipeHandler((RecipeEventJS) e), MinecraftRecipeHandler.class));
     }
 

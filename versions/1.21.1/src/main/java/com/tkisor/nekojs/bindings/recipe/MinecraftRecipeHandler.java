@@ -1,6 +1,4 @@
-// 1.21.1 implementation, paired with the file of the same name under the version tree's src/
-// that targets 26.x. Its content equals that file as evaluated for this node.
-// Update this file when behavior changes on the 26.x side.
+// 1.21.1 override. Check behavior against the shared 26.x implementation when changing either.
 package com.tkisor.nekojs.bindings.recipe;
 
 import com.google.gson.JsonArray;

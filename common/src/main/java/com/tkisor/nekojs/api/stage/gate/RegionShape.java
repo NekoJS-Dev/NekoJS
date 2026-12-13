@@ -5,23 +5,21 @@ import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.data.NekoId;
 
-/**
- * Immutable spatial region in a target dimension, modeled as either an axis-aligned bounding box
- * or a sphere.
- *
- * @param dimension target dimension identifier
- * @param mode      spatial geometry mode ({@link Mode#BOX} or {@link Mode#SPHERE})
- * @param minX      minimum X coordinate (normalized with {@link Math#min(double, double)})
- * @param minY      minimum Y coordinate (normalized with {@link Math#min(double, double)})
- * @param minZ      minimum Z coordinate (normalized with {@link Math#min(double, double)})
- * @param maxX      maximum X coordinate (normalized with {@link Math#max(double, double)})
- * @param maxY      maximum Y coordinate (normalized with {@link Math#max(double, double)})
- * @param maxZ      maximum Z coordinate (normalized with {@link Math#max(double, double)})
- * @param centerX   sphere or box center X coordinate
- * @param centerY   sphere or box center Y coordinate
- * @param centerZ   sphere or box center Z coordinate
- * @param radius    sphere radius (strictly positive for {@link Mode#SPHERE}; {@code 0.0} for {@link Mode#BOX})
- */
+/// Immutable region in one dimension. A box orders its two finite bounds on each axis
+/// and computes its center. A sphere derives its bounds from its finite center and radius.
+///
+/// @param dimension target dimension ID
+/// @param mode [Mode#BOX] or [Mode#SPHERE]
+/// @param minX lower X bound
+/// @param minY lower Y bound
+/// @param minZ lower Z bound
+/// @param maxX upper X bound
+/// @param maxY upper Y bound
+/// @param maxZ upper Z bound
+/// @param centerX X coordinate of the center
+/// @param centerY Y coordinate of the center
+/// @param centerZ Z coordinate of the center
+/// @param radius finite, positive sphere radius; set to `0.0` for a box
 @Doc("Immutable spatial region in a target dimension, modeled as either an axis-aligned box or a sphere.")
 public record RegionShape(
         NekoId dimension,

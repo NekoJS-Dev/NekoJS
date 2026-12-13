@@ -33,23 +33,11 @@ public final class ApiValueMarshaller {
     private final ApiRuntimeView runtimeView;
     private final ApiGuestErrorFactory guestErrorFactory;
 
-    /**
-     * Parsed {@link ApiSymbolId} per SYMBOL {@link ApiTypeRef}.
-     *
-     * <p>{@link ApiTypeRef} is an immutable value record, and for SYMBOL refs the parsed id
-     * depends only on {@code name()}. Backing the cache with a {@link ConcurrentHashMap}
-     * avoids global monitor contention on concurrent facade member calls while keeping the
-     * cache bounded by the frozen facade contract size.
-     */
+    /// Parsed symbol IDs keyed by [ApiTypeRef] value, not object identity.
     private final Map<ApiTypeRef, ApiSymbolId> symbolIdCache = new ConcurrentHashMap<>();
 
-    /**
-     * Memoized arity facts per {@link ApiSignature}: {@code [0]} = required (non-optional,
-     * non-varargs) parameter count, {@code [1]} = whether the last parameter is varargs.
-     *
-     * <p>Backed by a {@link ConcurrentHashMap} for lock-free concurrent reads across facade
-     * calls; {@code ApiSignature} is an immutable value record bounded by the facade contract.
-     */
+    /// Arity by signature: `[0]` counts required non-varargs parameters;
+    /// `[1]` is 1 if the final parameter is variadic and 0 otherwise.
     private final Map<ApiSignature, int[]> signatureArityCache = new ConcurrentHashMap<>();
 
     public ApiValueMarshaller(ApiRuntimeView runtimeView) {
@@ -61,10 +49,7 @@ public final class ApiValueMarshaller {
         this.guestErrorFactory = guestErrorFactory;
     }
 
-    /**
-     * Returns the parsed {@link ApiSymbolId} for a SYMBOL {@link ApiTypeRef}, cached per type
-     * ref identity so the {@code "kind:name"} string is parsed at most once per distinct ref.
-     */
+    /// Resolves a `SYMBOL` reference from its `kind:name` string.
     private ApiSymbolId symbolIdOf(ApiTypeRef type) {
         return symbolIdCache.computeIfAbsent(type, ref -> ApiSymbolId.parse(ref.name()));
     }
@@ -586,8 +571,6 @@ public final class ApiValueMarshaller {
 
     private int valueScore(Object value, ApiTypeRef type) {
         if (type.kind() == ApiTypeRef.Kind.UNION) {
-            // Loop version of max: same as stream().mapToInt(...).max().orElse(-1) without allocating a
-            // stream per parameter
             int score = -1;
             for (ApiTypeRef member : type.arguments()) {
                 int memberScore = valueScore(value, member);
@@ -860,8 +843,6 @@ public final class ApiValueMarshaller {
 
     private int returnBranchScore(Object value, ApiTypeRef type) {
         if (type.kind() == ApiTypeRef.Kind.UNION) {
-            // Loop version of max: same as stream().mapToInt(...).max().orElse(-1) without allocating a
-            // stream per branch
             int score = -1;
             for (ApiTypeRef branch : type.arguments()) {
                 int branchScore = returnBranchScore(value, branch);
@@ -874,9 +855,7 @@ public final class ApiValueMarshaller {
         return switch (type.kind()) {
             case PRIMITIVE -> !matchesPrimitive(value, type) ? -1 : "object".equals(type.name()) ? 1 : 4;
             case ARRAY -> value instanceof Iterable<?> || value.getClass().isArray() ? 4 : -1;
-            // Iterable values are accepted: a contract receiver can be iterable itself, as RegistryView is
-            // for for...of. In a union type the ARRAY branch (score 4) still always beats SYMBOL
-            // (score 2), so no ambiguity arises
+            // A symbol receiver may itself be iterable. In a union, ARRAY takes precedence.
             case SYMBOL -> isPrimitive(value) || value.getClass().isArray() ? -1 : 2;
             case CALLBACK -> value instanceof ApiCallback ? 4 : -1;
             case UNION, VOID, TYPE_VARIABLE -> -1;

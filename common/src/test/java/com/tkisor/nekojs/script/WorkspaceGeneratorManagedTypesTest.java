@@ -28,8 +28,6 @@ class WorkspaceGeneratorManagedTypesTest {
 
         String managedPattern = probeDir.relativize(scriptDir).toString().replace('\\', '/')
                 + "/@nekojs/managed/server/**/*.d.ts";
-        // The relative path from scriptDir to probeDir is "../.neko_probe"
-        // So the include should be "../.neko_probe/@nekojs/managed/server/**/*.d.ts"
         String expected = "../.neko_probe/@nekojs/managed/server/**/*.d.ts";
 
         assertTrue(model.include.contains(expected),

@@ -14,15 +14,9 @@ import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
-/**
- * Server address argument for {@code /nekojs trust <address>}: an unquoted token up to the next
- * whitespace, or a brigadier quoted string. Unlike {@link com.mojang.brigadier.arguments.StringArgumentType#string()}
- * the unquoted form keeps characters that words reject — {@code :} in {@code host:port} is the
- * common trust target — so the unquoted {@code 127.0.0.1:25565} form reaches the command instead
- * of failing at parse. Quoted input keeps {@code StringArgumentType.string()} semantics (quotes
- * stripped, escapes and inner spaces honored); embedded spaces in unquoted input stay a parse
- * error. No suggestions: addresses are user-supplied.
- */
+/// Parses `/nekojs trust <address>` up to the next whitespace, including unquoted
+/// `host:port` values. Double-quoted addresses support Brigadier escapes and spaces.
+/// The argument offers no address suggestions.
 //? if >=26.4 {
 /*public final class AddressArgument implements SerializableArgument.BrigadierWrapper<String> {
 

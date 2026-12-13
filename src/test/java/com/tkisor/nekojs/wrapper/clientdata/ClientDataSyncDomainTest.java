@@ -22,14 +22,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Fixture for the domain semantics of the ClientData send side: {@code ClientData.sync} assembles a
- * push through {@link PlayPacketDispatchers}. A valid JSON type goes over the wire as key plus JSON
- * text; the wire hex itself is pinned by PayloadWireFormatGoldenTest and this test pins the domain
- * semantics. A type that is not legacy-contract JSON fails explicitly. A value over the limit
- * (serialized text longer than 32768 characters) fails explicitly and is not sent. The same key
- * overwrites, and key validation rejects a bad key.
- */
+/// `ClientData.sync` sends a key and JSON text through {@link PlayPacketDispatchers}.
+/// Reject invalid keys, unsupported values and JSON longer than 32,768 characters before
+/// sending. On the client, later writes replace earlier values for the same key.
 class ClientDataSyncDomainTest {
 
     private static final class RecordingDispatcher implements PlayPacketDispatcher {
@@ -113,8 +108,6 @@ class ClientDataSyncDomainTest {
 
     @Test
     void sameKeyOverwritesOnTheClientStore() {
-        // Receive-side equivalent: the platform handler parses the JSON text and writes it to SHARED;
-        // for the same key the later write wins (v1 semantics)
         JsonParser parser = new JsonParser();
         ClientDataStore.SHARED.accept("hud:mana", parser.parse("{\"v\":1}"));
         ClientDataStore.SHARED.accept("hud:mana", parser.parse("{\"v\":2}"));

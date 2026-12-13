@@ -30,27 +30,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.portal.PortalShape;
 import net.minecraft.world.level.redstone.Orientation;
 
-/**
- * Fabric bridge v2 for block events: portalSpawn / neighborNotify / farmlandTrample /
- * placed / entityPlaced / fluidPlaced / randomTick / blockEntityTick, plus stable-only
- * entityMultiPlaced / toolModification.
- * NeoForge declares the native counterparts in that platform's BlockEvents implementation.
- * Fabric uses mixins where no Fabric API callback exists.
- *
- * <p>The buses declared here extend the Fabric {@link BlockEvents} {@code GROUP} (merged by
- * name with broken and v1's rightClicked/leftClicked) and dispatch by Block, the same key as
- * {@code state.getBlock()} in NeoForge's {@code dispatchByBlock}:
- * <ul>
- *   <li>{@code portalSpawn}: cancellable (cancelling stops the portal blocks from forming);</li>
- *   <li>{@code neighborNotify}: cancellable (cancelling drops this neighbor notification);</li>
- *   <li>{@code farmlandTrample}: cancellable (cancelling keeps the farmland from turning to dirt).</li>
- * </ul>
- *
- * <p><b>Initialization rule</b>: same as {@code FabricLevelEventBindingsV2}. The
- * {@code EventGroup} freezes after plugin bootstrap, so the {@code GROUP.add} calls for these
- * buses must happen before that freeze: {@code NekoJSFabricMod.onInitialize} calls
- * {@code bootstrap()} from {@code FabricBlockEventBindings.register()} early on.
- */
+/// Adds Fabric mixin events to [BlockEvents]. Call [#bootstrap()] before the event
+/// group freezes so its buses can register.
 public final class FabricBlockEventBindingsV2 {
 
     private FabricBlockEventBindingsV2() {}
@@ -112,8 +93,7 @@ public final class FabricBlockEventBindingsV2 {
                         .scriptTypes(ScriptType.SERVER);
             });
 
-    /** An entity places a block (server scripts; cancellable); posts to both buses at the same site
-     * as {@link #PLACED}. */
+    /// The `entityPlaced` alias runs before [#PLACED] and skips it on cancellation.
     public static final EventBusJS<BlockPlacedEventJS, Block> ENTITY_PLACED =
             BlockEvents.GROUP.add("entityPlaced", ScriptType.SERVER, EventBusJS.of(
                     BlockPlacedEventJS.class, true,
@@ -127,12 +107,8 @@ public final class FabricBlockEventBindingsV2 {
                         .scriptTypes(ScriptType.SERVER);
             });
 
-    /**
-     * A fluid hardens into a block (server scripts; cancellable). Covers the obsidian / cobblestone
-     * / basalt conversion sites in LiquidBlock plus the spreadTo stone site in LavaFluid. This is
-     * a superset of NeoForge 26.1.2, which covers none of the three LiquidBlock sites and two
-     * fewer fire-spread sites; the difference is recorded in the port log.
-     */
+    /// Cancellable server event. The versioned API covers fluid hardening;
+    /// the stable API also covers fire spread from lava.
     public static final EventBusJS<BlockFluidPlacedEventJS, Block> FLUID_PLACED =
             BlockEvents.GROUP.add("fluidPlaced", ScriptType.SERVER, EventBusJS.of(
                     BlockFluidPlacedEventJS.class, true,
@@ -196,19 +172,11 @@ public final class FabricBlockEventBindingsV2 {
                             .selector(String.class, FabricStableEventProjections::resolveBlockSelector)
                             .scriptTypes(ScriptType.SERVER));
 
-    /** Initializes this class so its buses register into {@code BlockEvents.GROUP} (see the freeze
-     * rule in the class comment). */
+    /// Triggers class initialization to register the buses.
     public static void bootstrap() {
-        // Empty body: touching any bus constant initializes the class.
     }
 
-    /**
-     * Before a portal generates: {@code MixinPortalShape} calls this at the HEAD of
-     * {@code PortalShape#createPortalBlocks(LevelAccessor)}.
-     *
-     * @return true if a listener cancelled the portal generation, in which case the mixin should
-     *         call {@code ci.cancel()}
-     */
+    /// @return `true` to prevent the portal blocks from forming
     public static boolean postPortalSpawn(LevelAccessor level, BlockPos pos, BlockState state,
                                           PortalShape portalSize) {
         if (!PORTAL_SPAWN.hasListeners()) {
@@ -230,15 +198,7 @@ public final class FabricBlockEventBindingsV2 {
         }
     }
 
-    /**
-     * A block receives a neighbor notification: {@code MixinNeighborUpdater} calls this at the HEAD
-     * of {@code NeighborUpdater#executeUpdate(Level, BlockState, BlockPos, Block,
-     * Orientation, boolean)}. On 26.x both single-neighbor changes and updateNeighborsAt funnel
-     * into this point, as javap shows.
-     *
-     * @return true if a listener cancelled this notification, in which case the mixin should call
-     *         {@code ci.cancel()}
-     */
+    /// @return `true` to suppress this neighbor update before it reaches the target block
     public static boolean postNeighborNotify(Level level, BlockState state, BlockPos pos,
                                              Block sourceBlock, Orientation orientation,
                                              boolean forceRedstone) {
@@ -264,14 +224,10 @@ public final class FabricBlockEventBindingsV2 {
         }
     }
 
-    /**
-     * Farmland is trampled: {@code MixinFarmlandBlock} calls this at the {@code turnToDirt} INVOKE
-     * point of {@code FarmlandBlock#fallOn}, which is only reached after the vanilla check passes
-     * (javap shows this).
-     *
-     * @return true if a listener cancelled the trampling, in which case the mixin should call
-     *         {@code ci.cancel()} and {@code turnToDirt} does not run
-     */
+    /// The versioned hook runs before the entity size check. The stable hook runs only
+    /// after vanilla checks pass, immediately before farmland conversion.
+    ///
+    /// @return `true` to cancel trampling and keep the farmland intact
     public static boolean postFarmlandTrample(Level level, BlockPos pos, BlockState state,
                                               float fallDistance, Entity entity) {
         if (!FARMLAND_TRAMPLE.hasListeners()) {
@@ -313,14 +269,7 @@ public final class FabricBlockEventBindingsV2 {
                 ? oldState : state;
     }
 
-    /**
-     * A fluid hardens into a block: {@code MixinLiquidBlock} (the obsidian / cobblestone / basalt
-     * conversion sites) and {@code MixinLavaFluid} (the spreadTo stone site) call this at their
-     * respective setBlock INVOKE points.
-     *
-     * @return true if a listener cancelled the hardening, which for the mixins means the fluid does
-     *         not convert and keeps flowing
-     */
+    /// @return `true` to prevent the fluid from hardening at this position
     public static boolean postFluidPlaced(LevelAccessor level, BlockPos pos,
                                           BlockState newState, BlockState oldState) {
         return FLUID_PLACED.hasListeners() && FLUID_PLACED.post(
@@ -333,11 +282,7 @@ public final class FabricBlockEventBindingsV2 {
         }
     }
 
-    /**
-     * A block random-ticks: {@code MixinBlockBehaviourRandomTick} calls this at the HEAD of
-     * {@code BlockBehaviour.BlockStateBase#randomTick}, the twin of the existing NeoForge mixin.
-     * Vanilla overrides bypass the interface's default randomTick.
-     */
+    /// Dispatches from the block state before the block's own random-tick implementation runs.
     public static void postRandomTick(ServerLevel level, BlockPos pos, BlockState state,
                                       RandomSource random) {
         if (!RANDOM_TICK.hasListeners()) {
@@ -405,13 +350,7 @@ public final class FabricBlockEventBindingsV2 {
         return postPlaced(level, pos, state, level.getBlockState(pos.below()), actor);
     }
 
-    /**
-     * A tool (axe, shovel, hoe) is about to modify a block state:
-     * {@code MixinToolBlockModification} calls this at the HEAD of {@code useOn}.
-     *
-     * @return true if a listener cancelled the tool modification, in which case the mixin returns
-     *         {@code InteractionResult.PASS}
-     */
+    /// @return `true` to prevent the tool from changing this block
     public static boolean postToolModification(Level level, BlockPos pos, BlockState state,
                                                Player player) {
         if (!ServerLevelEventThread.isCurrent(level) || !TOOL_MODIFICATION.hasListeners()) {

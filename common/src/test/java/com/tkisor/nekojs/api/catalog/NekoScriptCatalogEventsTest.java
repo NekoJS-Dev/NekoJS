@@ -25,18 +25,7 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Regression test for {@link NekoScriptCatalog#events(IPluginRuntime)} (the full catalog): every
- * bus must produce exactly one {@link EventCatalogEntry}, tagged with the bus's canonical
- * {@link ScriptType}.
- *
- * <p>Collecting buses once per {@link ScriptType} tags the same SERVER bus with STARTUP, SERVER and
- * TEST, so the catalog holds several entries for one bus. The side filter
- * ({@code scriptType().test(side)}) then puts those entries in the same side file (startup matches
- * both the STARTUP and the SERVER tag), and the generated Python {@code .pyi} and TypeScript
- * {@code .d.ts} declare the same event twice (Pylance reports a method declaration shadowed by a
- * declaration of the same name, e.g. {@code ProbeEventsType.modifyType} appearing twice).
- */
+/// Each event bus belongs in the catalog once, under its canonical script type.
 class NekoScriptCatalogEventsTest {
 
     @BeforeAll
@@ -71,8 +60,7 @@ class NekoScriptCatalogEventsTest {
 
         List<EventCatalogEntry> events = NekoScriptCatalog.events(new StubRuntime(registry.view()));
 
-        // SERVER.test(STARTUP) == true (startup accepts the server API), so the startup side includes this
-        // bus, but only once; tagging it with both STARTUP and SERVER would give two entries.
+        // STARTUP can see SERVER events without a second registration.
         assertEquals(1, events.stream().filter(e -> e.scriptType().test(ScriptType.STARTUP)).count());
         assertEquals(1, events.stream().filter(e -> e.scriptType().test(ScriptType.SERVER)).count());
         assertEquals(1, events.stream().filter(e -> e.scriptType().test(ScriptType.TEST)).count());

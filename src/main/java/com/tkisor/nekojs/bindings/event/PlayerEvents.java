@@ -269,9 +269,7 @@ public interface PlayerEvents {
             .bind(LOGGED_IN)
             .bind(LOGGED_OUT)
             .bind(CHAT)
-            // PlayerTickEvent fires on both logical sides: the SERVER bus delivers only server instances
-            // (client player tick runs on the Render thread, and entering the SERVER Context there is
-            // rejected by Graal as multi-threaded access).
+            // Tick and interaction callbacks run on both sides. Only server instances may enter SERVER scripts.
             .bind(TICK_POST, e -> !e.getEntity().level().isClientSide())
             .bind(TICK_PRE, e -> !e.getEntity().level().isClientSide())
             .bind(CLONED)
@@ -282,7 +280,6 @@ public interface PlayerEvents {
             .bind(INVENTORY_OPENED)
             .bind(CONTAINER_CLOSED)
             .bind(INVENTORY_CLOSED)
-            // EntityInteract fires on both logical sides: the SERVER bus delivers only server instances.
             .bind(ENTITY_INTERACT, e -> !e.getLevel().isClientSide())
             .bind(CRAFTED)
             .bind(SMELTED)

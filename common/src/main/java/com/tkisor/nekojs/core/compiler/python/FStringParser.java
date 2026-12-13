@@ -19,12 +19,8 @@ final class FStringParser {
 
     private FStringParser() {}
 
-    /**
-     * @param baseLine source line of the FSTRING token (1-based)
-     * @param baseCol  source column of the first content character of the f-string (1-based; the token
-     *                 column points at the quote, so a single-quoted string is col+1 and a triple-quoted
-     *                 one is off by 2 columns, which is acceptable because the line number is always exact)
-     */
+    /// @param baseLine one-based source line of the f-string token
+    /// @param baseCol one-based content column, which can be two columns early for triple quotes
     static PythonNode.FString parse(String raw, int baseLine, int baseCol) {
         List<PythonNode> parts = new ArrayList<>();
         StringBuilder lit = new StringBuilder();
@@ -106,18 +102,12 @@ final class FStringParser {
         }
     }
 
-    /**
-     * Re-lexes and re-parses an interpolation expression. Parse errors are reported in fragment-relative
-     * coordinates (f"{1 +}" reports col 4), so the FSTRING token line/column plus the in-fragment offset
-     * map back to source coordinates: on the first physical line shift by baseCol + offset + relative
-     * column, while across lines the line number accumulates and the column stays relative.
-     *
-     * @param offset 0-based index of the fragment's first character in the f-string source
-     */
+    /// Parses one expression and maps errors back to the f-string. Only the first line
+    /// of the expression needs a column adjustment.
+    ///
+    /// @param offset zero-based position immediately after the opening brace in the f-string content
     private static PythonNode parseInterpolation(String exprText, int baseLine, int baseCol, int offset) {
         if (exprText.isEmpty()) {
-            // Authored coordinates travel with the exception (see NekoCompileException); the message
-            // text is unchanged.
             throw new NekoCompileException(
                     "python f-string: empty '{}' interpolation (line " + baseLine + ", col " + (baseCol + offset) + ")",
                     baseLine, baseCol + offset);
@@ -148,8 +138,6 @@ final class FStringParser {
         }
         int line = baseLine + relLine - 1;
         int col = relLine == 1 ? baseCol + offset + relCol - 1 : relCol;
-        // Position is already translated into authored f-string coordinates here, so publish it as
-        // NekoCompileException; the message text is unchanged.
         return new NekoCompileException("python parse error at line " + line + ", col " + col
                 + " (in f-string interpolation): " + rest, line, col);
     }

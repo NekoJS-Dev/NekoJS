@@ -23,24 +23,9 @@ import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-/**
- * Test harness that drives the real external addon fixture jar through
- * {@link NekoJSBasePluginManager#registerClass}.
- *
- * <p>The fixture jar is not on any test classpath. The harness opens it through a dedicated
- * {@link URLClassLoader}, the way a loader hands discovered mod classes to the engine. Two
- * input shapes are supported:
- *
- * <ul>
- *   <li><b>jar / mods-dir shape</b> (the real release form): scan the jar's class entries,
- *       resolve each annotated class in the addon class loader, and hand it to the same
- *       registration call, so the annotation filter, {@code clientOnly}/{@code requiredMods}
- *       rules and priority ordering all run in production code;</li>
- *   <li><b>fabric.mod.json shape</b>: read the {@code nekojs} entrypoint list from the jar's
- *       Fabric metadata and register those classes the same way, as
- *       {@code FabricPluginLoader.loadPlugins} does.</li>
- * </ul>
- */
+/// Loads the addon fixture outside the test classpath with a dedicated [URLClassLoader].
+/// Both JAR scanning and `nekojs` entrypoints from `fabric.mod.json` feed discovered
+/// classes to [NekoJSBasePluginManager#registerClass(Class)].
 final class ExternalAddonFixture {
 
     static final String ADDON_PACKAGE = "com.example.addon";
@@ -78,7 +63,6 @@ final class ExternalAddonFixture {
                 throw new AssertionError(name + " must not be visible on the engine class path"
                         + " (discovery may not be faked by classpath visibility)");
             } catch (ClassNotFoundException expected) {
-                // pass
             }
         }
     }

@@ -20,14 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Tests the non-Assets data generation batch: candidate staging, validation (path inclusion,
- * duplicate-key and overwrite policy, JSON structure, read-back), atomic publish with rollback,
- * failure retention and user-file protection.
- *
- * <p>All assertions observe the public file tree and the generator's read-back; the only
- * non-public state asserted is the documented {@link DataGenerationBatch.PublishResult}.
- */
+/// Checks staging, validation, and [DataGenerationBatch.PublishResult] for non-asset
+/// data. Failed batches must retain the previous output and protect user files.
 class DataGenerationBatchTest {
 
     private static Path base;

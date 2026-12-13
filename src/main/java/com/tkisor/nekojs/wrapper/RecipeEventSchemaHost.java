@@ -18,13 +18,7 @@ import com.tkisor.nekojs.wrapper.fluid.FluidResolver;
 import com.tkisor.nekojs.wrapper.item.IngredientResolver;
 import graal.graalvm.polyglot.Value;
 
-/**
- * Platform implementation of {@link RecipeSchemaHost}, bridging the common recipe namespace
- * proxies to the NeoForge {@link RecipeEventJS} and its resolvers/serializers.
- *
- * <p>This is the single place that knows how to turn a JS value into recipe JSON for each
- * {@link RecipeFieldKind} (resolving ingredients/fluids and serializing Minecraft stacks).
- */
+/// Converts script values to recipe JSON according to each field's [RecipeFieldKind].
 final class RecipeEventSchemaHost implements RecipeSchemaHost {
     private static final ItemStackAdapter ITEM_STACK_ADAPTER = new ItemStackAdapter();
 
@@ -90,13 +84,8 @@ default -> throw new UnsupportedOperationException(
         };
     }
 
-    /**
-     * Converts a value together with its field context, so a failure names the recipe field.
-     * Array elements are reported one by one with the field name as well. Overrides the default
-     * {@link RecipeSchemaHost#convertField} implementation and, when scalar or array encoding
-     * fails, throws an error that carries the recipe field name, the expected type and the
-     * actual type.
-     */
+    /// Adds the field name and kind to scalar type errors, including those in arrays.
+    /// The underlying error describes the expected type and the supplied value.
     @Override
     public JsonElement convertField(RecipeFieldDefinition field, Value value) {
         try {

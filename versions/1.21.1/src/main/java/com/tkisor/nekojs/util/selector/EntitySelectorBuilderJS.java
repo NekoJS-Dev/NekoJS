@@ -1,5 +1,3 @@
-// 1.21.1 implementation, paired with the identically named 26.x file in the src directory of the version tree.
-// Its content matches the evaluation of that file in this node. Update this file when 26.x behaviors change.
 package com.tkisor.nekojs.util.selector;
 
 import net.minecraft.commands.arguments.selector.EntitySelector;
@@ -21,18 +19,10 @@ import java.util.function.Predicate;
 import net.minecraft.advancements.critereon.MinMaxBounds;
 import java.util.function.Function;
 
-/**
- * Programmatic {@link EntitySelector} fluent builder (ported from Katton's EntitySelectorBuilder,
- * semantically mirroring {@link EntitySelectorParser}: ±1 AABB padding, order selectors, distance functions,
- * predicates with min/max, limits, etc.), exposed to scripts via global binding {@code EntitySelectors}.
- *
- * <p>Package names for {@code MinMaxBounds} differ between 26.1 and 26.2 (criterion / predicates).
- * Distance ranges and construction are bridged via {@link EntitySelectorFactory} reflection,
- * sharing this class between versions. 1.21.1 mirrors this via direct static construction.
- *
- * <p>Not covered (future v1 items): scores, advancements, NBT, and loot predicate filtering.
- * The constructed selector has {@code usesSelector=false} and does not trigger vanilla selector permission checks.
- */
+/// Fluent {@link EntitySelector} builder for `EntitySelectors`, ported from Katton's
+/// EntitySelectorBuilder. Bounds and ordering follow {@link EntitySelectorParser}.
+/// Scores, advancements, NBT and loot predicates are unsupported. Built selectors use
+/// `usesSelector=false`, so vanilla selector permission checks do not run.
 public class EntitySelectorBuilderJS {
 
     private int maxResults = 0;
@@ -49,17 +39,9 @@ public class EntitySelectorBuilderJS {
     private BiConsumer<Vec3, List<? extends Entity>> order = EntitySelector.ORDER_ARBITRARY;
     private EntityType<?> type;
 
-    /**
-     * Filters by entity type (e.g., {@code 'minecraft:cow'}); inverts the selection when inverse is
-     * {@code true} (this mirrors vanilla {@code type=!cow}: inversion uses predicates and the
-     * constructor type stays null).
-     *
-     * <p>Only a player type adjusts the scope bits; non-player types do <b>not</b> change scope. So with
-     * a player base, {@code create(b => b.type('minecraft:cow'))} matches 0 entities, and cows are
-     * visible only from an {@code allEntities()} base. Making entity type filtering change scope would
-     * be a <b>public selector scope semantic change</b>, so this method keeps the current behavior.
-     * Shared with the 26.x tree.
-     */
+    /// Filters by entity type, excluding matches when `inverse` is true. Only a player filter
+    /// changes scope. A non-player filter cannot broaden a player-only selection; start with
+    /// `allEntities()` to include non-players.
     public EntitySelectorBuilderJS type(String entityTypeId, boolean inverse) {
         EntityType<?> resolved = entityType(entityTypeId);
         if (inverse) {
@@ -81,13 +63,9 @@ public class EntitySelectorBuilderJS {
         return type(entityTypeId, false);
     }
 
-    /**
-     * Filters by entity tag (e.g., {@code 'minecraft:skeletons'}); inverts the selection when inverse
-     * is {@code true}.
-     *
-     * <p>Like {@link #type}, it does <b>not</b> change the scope bit. Known tags are evaluated only on
-     * the base set; see {@link EntitySelectorsJS#resolveEntityTypeTag} for behavior with unknown tags.
-     */
+    /// Filters the existing selection by entity type tag, excluding matches when `inverse`
+    /// is true. Unlike a player filter in {@link #type}, this never changes the candidate set's
+    /// scope. See {@link EntitySelectorsJS#resolveEntityTypeTag} for unknown tags.
     public EntitySelectorBuilderJS typeTag(String tagId, boolean inverse) {
         var tag = EntitySelectorsJS.resolveEntityTypeTag(tagId);
         Predicate<Entity> predicate = entity -> entity.getType().is(tag) != inverse;
@@ -328,7 +306,6 @@ public class EntitySelectorBuilderJS {
                 false);
     }
 
-    /** 1.21.1: {@code Doubles.max()} directly returns Optional (26.x uses {@code bounds().max()}). */
     private static Double maxDistanceOrNull(MinMaxBounds.Doubles range) {
         if (range == null) {
             return null;
@@ -350,11 +327,7 @@ public class EntitySelectorBuilderJS {
         return new AABB(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
-    /**
-     * Resolves entity type by ID (defaults to {@code minecraft:} namespace).
-     * 26.2 removed {@code EntityType.byString}, now uses registry lookup uniformly (consistent with
-     * {@code GoalRegistry}), shared across 26.1, 26.2, and 1.21.1.
-     */
+    /// Resolves an entity type by ID, defaulting to the `minecraft` namespace.
     private static EntityType<?> entityType(String entityTypeId) {
         String normalized = entityTypeId.indexOf(':') >= 0 ? entityTypeId : "minecraft:" + entityTypeId;
         return BuiltInRegistries.ENTITY_TYPE
@@ -362,7 +335,6 @@ public class EntitySelectorBuilderJS {
                 .orElseThrow(() -> new IllegalArgumentException("EntitySelectors.type: unknown entity type: " + entityTypeId));
     }
 
-    /** Checks if entity type is player (26.2 lacks {@code EntityType.PLAYER} constant, uses registry comparison). */
     private static boolean isPlayerType(EntityType<?> resolved) {
         EntityType<?> player = BuiltInRegistries.ENTITY_TYPE.get(ResourceLocation.parse("minecraft:player"));
         return resolved == player;

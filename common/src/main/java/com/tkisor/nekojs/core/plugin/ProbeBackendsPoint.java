@@ -4,16 +4,8 @@ import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 import com.tkisor.nekojs.probe.ProbeBackendRegistry;
 
-/**
- * Built-in extension point {@code nekojs:probe_backends}.
- *
- * <p>The accumulator is the {@link ProbeBackendRegistry} itself. The finisher assembles the
- * result: it calls {@code lock()}, which fails fast on conflicts and seals the registry, then
- * installs the global singleton. A second bootstrap during a full reload replaces that
- * singleton instead of crashing. The merge policy is {@link MergePolicy#failFast}: two entries
- * with the same {@code (languageId, name)} conflict at lock time, which matches the registry's
- * own rule.
- */
+/// Freezing the registry rejects duplicate `(languageId, name)` keys within a
+/// bootstrap. A full reload replaces the previous registry with the newly locked one.
 public final class ProbeBackendsPoint {
 
     /** Extension point id. */
@@ -22,19 +14,9 @@ public final class ProbeBackendsPoint {
     private ProbeBackendsPoint() {
     }
 
-    /** Explicit declaration form: the plugin is collected by the {@code nekojs:probe_backends} extension point, the
-     * same result as overriding the matching NekoJSPlugin hook directly. */
     public interface Contributor extends NekoJSPlugin {
 
-        /**
-         * Registers a probe backend, keyed by {@code (languageId, name)}.
-         *
-         * <p>The built-in backends (TypeScript {@code .d.ts} and Python {@code .pyi}) are registered by
-         * {@code NekoProbeBuiltinPlugin} through this method, the same path a third party uses. A third
-         * party can register a backend for another language, or provide an alternative backend for an
-         * existing language under a different {@code name}. Two entries with the same language and name
-         * conflict when bootstrap ends and the registry locks.
-         */
+        /// Registers probe backends. Use distinct names for alternatives targeting the same language.
         void registerProbeBackends(ProbeBackendRegistry registry);
     }
 

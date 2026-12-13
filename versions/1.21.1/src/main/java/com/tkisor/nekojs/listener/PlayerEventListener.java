@@ -1,6 +1,4 @@
-// 1.21.1 implementation, paired with the same-named 26.x file under the version tree's src/. The content
-// is what that file becomes once evaluated for this node. Keep this file in sync when the 26.x behavior
-// changes.
+// 1.21.1 counterpart of PlayerEventListener in src/main/java.
 package com.tkisor.nekojs.listener;
 
 import com.tkisor.nekojs.NekoJS;
@@ -18,8 +16,6 @@ public class PlayerEventListener {
     @SubscribeEvent
     public static void onPlayerJoin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            // The error count comes through the ScriptErrorReporter facade, the static reporting side of the
-            // root-owned ErrorTracker installed by the shared wiring, so nothing reads the static root directly.
             int errorCount = ScriptErrorReporter.errorCount();
             if (player.hasPermissions(2) && errorCount > 0) {
 

@@ -14,28 +14,14 @@ import java.util.List;
 import java.util.Optional;
 import static com.tkisor.nekojs.api.AdapterInputShape.*;
 
-/**
- * Input adapter for {@link Holder}: lets vanilla methods that take a {@code Holder}, such as
- * {@code stack.enchant('minecraft:sharpness', 1)}, accept an id string directly.
- *
- * <p>Graal's {@code targetTypeMapping} stops at the raw class, so this adapter never sees the type
- * argument of {@code Holder<Enchantment>} and cannot query the enchantment registry alone. It
- * therefore looks the id up across all registries: a missing namespace defaults to {@code minecraft:};
- * when exactly one registry contains the id, its {@link Holder.Reference} is returned; when several
- * registries match, it reports the ambiguity explicitly and lists them, and the caller should use the
- * binding API of the specific registry instead. This differs from {@code IdentifierAdapter}, which only
- * parses the id: the result here is a registry-bound holder that can be passed to vanilla methods.
- *
- * <p>The 1.21.1 side is a mechanical rename copy of this file (Identifier↔Identifier and similar, see
- * scripts/check-platform-drift).
- */
+/// Resolves an ID to a [Holder.Reference]. The raw [Holder] type loses its registry
+/// argument, so the ID must match exactly one built-in registry. An omitted namespace
+/// defaults to `minecraft`. For ambiguous IDs use the registry-specific binding.
 public final class HolderAdapter extends AbstractJSTypeAdapter<Holder<?>> {
 
     private static final String EXPECTED = "registry entry id ('minecraft:sharpness', namespace defaults to minecraft)";
 
-    // Lazy init: the static chain in BuiltInRegistries cannot complete on a bare JVM (no FML Loader), and
-    // touching it during class loading would make even the pure logic path untestable. The first
-    // conversion only happens in game, where FML is always ready.
+    // Resolve on first use; loading this adapter must not trigger registry bootstrap.
     private static volatile RegistryAccess registryAccess;
 
     private static RegistryAccess registryAccess() {
@@ -55,9 +41,7 @@ public final class HolderAdapter extends AbstractJSTypeAdapter<Holder<?>> {
 
     @Override
     public List<AdapterInputShape> inputShapes() {
-        // No literal union per registry: one raw Holder alias has to cover all registries, and unioning
-        // every entry would be thousands of literals. Use a bare string instead: id validity and
-        // ambiguity are checked at runtime, and errors carry context.
+        // The shared Holder alias cannot express registry-specific IDs. Validate them at runtime.
         return List.of(
                 self(),
                 string());

@@ -50,9 +50,8 @@
 
   interface NekoVoidFn { (): void }
 
-  /** GraalJS 无 queueMicrotask：nextTick 退化为 setImmediate 会晚一个游戏 tick。这里用 Promise
-   * 微任务自建队列——同步栈结束后的第一个微任务就排空，顺序保证远好于等 tick（仍非 Node 的
-   * 「先于一切微任务」，引擎层面无法完全复刻）。 */
+  // A Promise microtask drains each batch of nextTick callbacks after the current stack.
+  // It does not take priority over microtasks already queued.
   const tickQueue: NekoVoidFn[] = []
   let tickDrainScheduled = false
 

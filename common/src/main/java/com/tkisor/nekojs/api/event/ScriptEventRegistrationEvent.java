@@ -62,11 +62,7 @@ public class ScriptEventRegistrationEvent {
         return value.asString();
     }
 
-    /**
-     * Source script id of the registration. Only called inside a script callback, while a Context is
-     * active. It reads the current Context's currentScriptId, which is what lets a per-file STARTUP
-     * reload clean up by source.
-     */
+    /// Returns the registering script's ID for cleanup during a per-file STARTUP reload.
     private static String currentSourceScriptId() {
         Context current = Context.getCurrent();
         if (current == null) {

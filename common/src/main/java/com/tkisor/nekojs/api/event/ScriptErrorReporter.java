@@ -4,23 +4,15 @@ import com.tkisor.nekojs.api.ScriptType;
 import graal.graalvm.polyglot.PolyglotException;
 import graal.graalvm.polyglot.Context;
 
-/**
- * Static accessor for script error reporting. It breaks the api to core dependency that
- * {@code EventBusJS} had on {@code DefaultErrorTracker}.
- * <p>
- * Set once during bootstrap by the shared assembly function {@code NekoRuntimeAssembly}, which wraps
- * the root's ErrorTracker. Until the real reporter is installed, the default no-op implementation
- * discards errors silently.
- *
- * <p>Ownership: this class is a process-wide static reporting front for the root-owned ErrorTracker.
- * The assembly sequence sets it once, so it does not become a second runtime owner. It lets static
- * contexts that cannot be injected, such as {@code RecipeManagerMixin}, read the error state.
- */
+/// Routes script errors to the runtime's [Reporter]. Until [#set] installs one, reports are
+/// discarded and error queries return `false` or zero.
 public final class ScriptErrorReporter {
     private static volatile Reporter instance = Reporter.NOOP;
 
     private ScriptErrorReporter() {}
 
+    /// Calls may arrive on any thread, and script reloads reuse the reporter.
+    /// Implementations must synchronize access to shared error state.
     public interface Reporter {
         void recordCallbackError(ScriptType type, String callbackKind, Throwable throwable);
 
@@ -28,14 +20,7 @@ public final class ScriptErrorReporter {
             recordCallbackError(type, callbackKind, throwable);
         }
 
-        /**
-         * Reports a Graal exception thrown by an event callback (recipe scripts and the like); the
-         * semantics match {@code ErrorTracker#recordEventError}.
-         * <p>Threading: callable from any thread (recipe handling runs on the server thread, and a mixin
-         * hit point may run on the render thread), so an implementation must be thread-safe itself.
-         * Reload: {@code set} runs once per process, during assembly, and a reload does not rebuild the
-         * reporter, so an implementation must not assume a new instance per reload.</p>
-         */
+        /// Records a Graal exception from an event callback.
         default void recordEventError(ScriptType type, PolyglotException error) {
             recordCallbackError(type, "event", error);
         }
@@ -44,18 +29,12 @@ public final class ScriptErrorReporter {
             recordCallbackError(context, type, "event", error);
         }
 
-        /**
-         * Whether any error has been recorded; the semantics match {@code ErrorTracker#hasErrors}.
-         * The threading rule is the same as {@link #recordEventError}.
-         */
+        /// Returns whether the tracker currently holds any errors.
         default boolean hasErrors() {
             return false;
         }
 
-        /**
-         * Number of errors; the semantics match the size of the ErrorTracker error set and
-         * {@code ErrorSnapshot#count}. The threading rule is the same as {@link #recordEventError}.
-         */
+        /// Returns the number of distinct errors currently in the tracker, excluding repeat occurrences.
         default int errorCount() {
             return 0;
         }
@@ -84,10 +63,7 @@ public final class ScriptErrorReporter {
         }
     }
 
-    /**
-     * Reports a Graal exception from an event callback through the root tracker. Static contexts use
-     * this in place of an injected tracker.
-     */
+    /// Reports an event callback failure through the installed [Reporter].
     public static void recordEventError(ScriptType type, PolyglotException error) {
         instance.recordEventError(type, error);
     }

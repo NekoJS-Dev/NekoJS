@@ -1,7 +1,3 @@
-// There are three loader forks (the server-side access to the dynamic enchantment registry in
-// enchantById/hasEnchantment, and the component-matching ingredient in componentIngredient). All of
-// them are inline loader guards: the other side's compilation unit disappears entirely (guardLint
-// rule 7 exempts it), so there is no whole-file guard.
 package com.tkisor.nekojs.api.inject;
 
 import com.tkisor.nekojs.api.annotation.HideFromJS;

@@ -49,17 +49,8 @@ import com.tkisor.nekojs.bindings.event.StableCommandBridge;
 import com.tkisor.nekojs.fabric.NekoJSFabricMod;
 import com.tkisor.nekojs.wrapper.event.item.ItemTooltipEventJS;
 
-/// Fabric client event bridge: tick events, Painter HUD/screen events, asset/lang generation,
-/// network/command/input/player client events, setup stages, item tooltips, and the client script
-/// bootstrap hook.
-///
-/// The HUD event uses Fabric's identified HUD layer API and the screen event uses
-/// `ScreenEvents.afterExtract`; both run on the client render thread and pass the native
-/// `GuiGraphicsExtractor` through the shared Painter wrapper.
-///
-/// Fabric loads `CLIENT` scripts before initial `Options` construction (via
-/// `MixinClientRegistration#beforeInitialOptions`), which runs before the initial client
-/// `PackRepository.openAllSelected()` and `ReloadableResourceManager.createReload(...)`.
+/// Bridges Fabric client callbacks to script events. HUD and screen callbacks run
+/// on the client render thread and expose the native graphics extractor through Painter.
 public final class FabricClientEventBindings {
 
     /** Shares the group name with bindings/event/client/ClientEvents (Fabric subset). */
@@ -243,10 +234,9 @@ public final class FabricClientEventBindings {
         }
     }
 
-    /// Registers client event bridges and installs the initial `CLIENT` script load callback
-    /// invoked before initial `Options` construction and initial resource loading.
+    /// Registers client event bridges and installs the initial script loader.
     ///
-    /// @param loadClientScripts loads `CLIENT` scripts before initial `Options` and resource reload
+    /// @param loadClientScripts loads `CLIENT` scripts before initial `Options` construction and resource loading
     public static void register(Runnable loadClientScripts) {
         initialClientLoad = loadClientScripts;
         FabricEventBusBridge bridge = FabricEventBusBridge.create();

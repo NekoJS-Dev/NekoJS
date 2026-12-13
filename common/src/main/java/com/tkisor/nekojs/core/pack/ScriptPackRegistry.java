@@ -19,18 +19,10 @@ import com.tkisor.nekojs.platform.Platform;
 import java.util.Map;
 import java.util.Objects;
 
-/**
- * Registry of script packs. It holds three scanned sets: GLOBAL ({@code nekojs/packs/}), WORLD
- * ({@code <world>/nekojs_packs/}, activated and unloaded by the platform when the server starts and
- * stops) and SERVER_CACHE ({@code nekojs/server_packs/<bucket>/}, activated by the client once
- * multiplayer pack distribution passes signature verification and trust, and unloaded on
- * disconnect). {@code ScriptLocator} merges them in when it discovers scripts.
- *
- * <p>Instances can be constructed (tests inject a temporary directory); the static default instance
- * follows {@link NekoJSPaths}. GLOBAL packs are scanned lazily once on the first access in the
- * process and updated afterwards only by {@link #refreshGlobalPacks()} (the reload command calls it
- * before script discovery, so an enabled-state change takes effect immediately).
- */
+/// Tracks global, mod-provided, world and server-cache packs. The default registry scans the
+/// global directory from {@link NekoJSPaths} on first use and on {@link #refreshGlobalPacks()}.
+/// World packs follow the server session. Verified server-cache packs are mounted for
+/// the client connection and unloaded on disconnect.
 public final class ScriptPackRegistry {
 
     public static final String GLOBAL_PACKS_DIR = "packs";
@@ -177,16 +169,9 @@ public final class ScriptPackRegistry {
         globalPacks = scan(packsRoot, ScriptPackScope.GLOBAL);
     }
 
-    /**
-     * Activates world packs: scans {@code worldDir/nekojs_packs/} and replaces the current world pack
-     * set. Returns all WORLD packs activated by this call, disabled ones included, for list commands.
-     *
-     * <p>worldDir is normalized to an absolute path first. Platform entry points may pass a relative
-     * form (a Windows dedicated server was observed passing {@code .\world\.}) while the nekojs root
-     * is always absolute. Keeping pack script paths relative then makes the later
-     * {@code root.relativize(script.path)} mix absolute and relative inputs, throw IAE, and fail every
-     * WORLD pack script.
-     */
+    /// Replaces the world pack set with the contents of `worldDir/nekojs_packs/`, including
+    /// disabled packs. The world path is made absolute so scripts can be relativized
+    /// against the absolute NekoJS root.
     public synchronized List<ScriptPack> activateWorldPacks(Path worldDir) {
         worldSession++;
         worldRoot = worldDir == null ? null : worldDir.toAbsolutePath().normalize().resolve(WORLD_PACKS_DIR);
@@ -262,22 +247,15 @@ public final class ScriptPackRegistry {
         serverCachePacks = List.of();
     }
 
-    /**
-     * Scans every subdirectory that has a manifest.json as a pack. Corrupt manifests are skipped, and on
-     * a duplicate id in the same scope the later pack is skipped.
-     */
+    /// Scans local packs using their state files and manifest defaults.
     private static List<ScriptPack> scan(Path root, ScriptPackScope scope) {
         return scan(root, scope, false, null);
     }
 
-    /**
-     * Scans every subdirectory that has a manifest.json as a pack. Corrupt manifests are skipped, and
-     * on a duplicate id in the same scope the later pack is skipped.
-     *
-     * @param forceEnabled true ignores the manifest default and the state file and forces the
-     *                     pack enabled (SERVER_CACHE semantics: verification and trust decide whether
-     *                     it runs, so the in-pack enable switch does not apply)
-     */
+    /// Skips missing or invalid manifests. For duplicate IDs the later pack is skipped only
+    /// when both manifests are legacy.
+    ///
+    /// @param forceEnabled ignore local enablement settings for verified server-cache packs
     private static List<ScriptPack> scan(Path root, ScriptPackScope scope, boolean forceEnabled) {
         return scan(root, scope, forceEnabled, null);
     }

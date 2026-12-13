@@ -24,7 +24,7 @@ import java.util.Set;
 import static com.tkisor.nekojs.api.AdapterInputShape.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Formatting coverage complements, but never replaces, the native canonical-adapter test. */
+/// Checks the TypeScript and Python declaration shapes of typed recipe filter callbacks.
 class RecipeFilterInputShapeTest {
     public static class FilterTarget {}
     public static class MatchContext { public String getId() { return "fixture:id"; } }

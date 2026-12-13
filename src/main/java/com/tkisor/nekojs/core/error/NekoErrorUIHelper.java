@@ -7,11 +7,9 @@ import net.minecraft.network.chat.MutableComponent;
 
 public class NekoErrorUIHelper {
 
-    /**
-     * @param errorCount the current error total, passed in by the caller (the runtime root of
-     *                   each loader holds its own error tracker, so this class binds to no
-     *                   entry point)
-     */
+    /// Builds an error notice with a link to the full list.
+    ///
+    /// @param errorCount current error total supplied by the caller
     public static Component getErrorComponent(int errorCount) {
         MutableComponent main = Component.translatable("nekojs.error.tracker.warning", errorCount);
         MutableComponent link = Component.translatable("nekojs.error.tracker.open_list")

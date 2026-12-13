@@ -28,14 +28,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Fixtures for the data generation path: the plugin {@code generateData} hook and the script
- * {@code ServerEvents.generateData} event both run through
- * {@link PluginGenerationHooks#runGenerateData}. Plugins fire before scripts; both share the
- * same generator instance, both stage into the same candidate area, and one validation and
- * publish call closes the batch. The published artifacts show which contributor produced an
- * entry (plugin id or script phase) and show that a throwing plugin is isolated.
- */
+/// {@link PluginGenerationHooks#runGenerateData} collects plugin output before script output
+/// and publishes one batch. A failing plugin is isolated; script or validation failures
+/// leave the previous batch active.
 class DataGenerationAggregationTest {
 
     private static final Field ENTRIES_FIELD = field("ENTRIES");
@@ -94,13 +89,10 @@ class DataGenerationAggregationTest {
             generator.json("by_script/note.json", "{\"from\":\"script\"}");
         });
 
-        // Contribution order: plugins first, then the script phase (KubeJS-aligned sharing).
         assertEquals(List.of("plugin", "script"), OrderRecordingPlugin.sequence);
-        // Same generator instance reaches plugins and the script event: one path, one candidate.
         assertEquals(1, OrderRecordingPlugin.dataCalls.size());
         assertSame(OrderRecordingPlugin.dataCalls.get(0), scriptGenerators.get(0),
                 "plugin hook and script event must share the same generator instance");
-        // Both contributions publish in one batch after the script phase completed.
         assertEquals("{\"from\":\"plugin\"}", Files.readString(dataRoot.resolve("by_plugin/mark.json")));
         assertEquals("{\"from\":\"script\"}", Files.readString(dataRoot.resolve("by_script/note.json")));
     }
@@ -114,7 +106,6 @@ class DataGenerationAggregationTest {
         PluginGenerationHooks.runGenerateData(dataRoot, "after_mods", generator ->
                 generator.text("by_script/ok.txt", "ok"));
 
-        // The throwing plugin neither blocked the batch nor poisoned the script contribution.
         assertEquals("ok", Files.readString(dataRoot.resolve("by_script/ok.txt")));
         assertEquals("{\"from\":\"plugin\"}", Files.readString(dataRoot.resolve("by_plugin/mark.json")));
         assertEquals("plugin", OrderRecordingPlugin.sequence.get(0));
@@ -124,7 +115,6 @@ class DataGenerationAggregationTest {
     void scriptPhaseFailureRetainsPreviousActiveAndPublishesNothing() throws Exception {
         NekoJSBasePluginManager.registerClass(OrderRecordingPlugin.class);
         Path dataRoot = uniqueRoot("failure");
-        // Seed one successful batch so "previous active" exists.
         PluginGenerationHooks.runGenerateData(dataRoot, "after_mods",
                 generator -> generator.json("gen/old.json", "{\"v\":1}"));
 
@@ -150,9 +140,8 @@ class DataGenerationAggregationTest {
 
         assertThrows(IllegalStateException.class, () ->
                 PluginGenerationHooks.runGenerateData(dataRoot, "after_mods", generator -> {
-                    // Valid write through the generator...
                     generator.json("gen/new.json", "{\"v\":2}");
-                    // ...plus an external invalid file dropped into the candidate area.
+                    // Bypass generator validation to exercise the batch's final check.
                     try {
                         Path candidate = dataRoot.getParent()
                                 .resolve(DataGenerationBatch.STATE_DIR_NAME)

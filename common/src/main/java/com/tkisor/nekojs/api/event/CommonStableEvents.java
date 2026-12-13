@@ -51,10 +51,9 @@ public final class CommonStableEvents {
         }
     }
 
-    /// Complete immutable list of all 88 canonical `nekojs:event/stable` event specifications
-    /// across the 9 built-in event groups.
+    /// Immutable specifications for the built-in `nekojs:event/stable` groups.
     public static final List<Spec> ALL = List.of(
-            // ServerEvents (11 SERVER events)
+            // ServerEvents
             server("ServerEvents", "tickPre", StableServerTickEvent.class, null, false, false),
             server("ServerEvents", "tickPost", StableServerTickEvent.class, null, false, false),
             server("ServerEvents", "aboutToStart", StableServerLifecycleEvent.class, null, false, false),
@@ -67,8 +66,7 @@ public final class CommonStableEvents {
             server("ServerEvents", "lootTableLoad", StableLootTableLoadEvent.class, null, true, false),
             server("ServerEvents", "recipes", StableRecipeEvent.class, null, false, false),
 
-            // StageEvents (7 events: 5 SERVER + 2 CLIENT)
-
+            // StageEvents
             server("StageEvents", "customize", StageCustomizeEvent.class, null, false, false),
             server("StageEvents", "gates", StableStageGatesEvent.class, null, false, false),
             server("StageEvents", "added", StableStageChangeEvent.class, String.class, false, false),
@@ -77,7 +75,7 @@ public final class CommonStableEvents {
             client("StageEvents", "clientAdded", StableStageChangeEvent.class, String.class, false, false),
             client("StageEvents", "clientRemoved", StableStageChangeEvent.class, String.class, false, false),
 
-            // LevelEvents (7 SERVER events)
+            // LevelEvents
             server("LevelEvents", "loaded", StableLevelEvent.class, null, false, false),
             server("LevelEvents", "unloaded", StableLevelEvent.class, null, false, false),
             server("LevelEvents", "saved", StableLevelEvent.class, null, false, false),
@@ -86,11 +84,11 @@ public final class CommonStableEvents {
             server("LevelEvents", "explosionStart", StableExplosionEvent.class, null, true, false),
             server("LevelEvents", "explosionDetonate", StableExplosionEvent.class, null, false, false),
 
-            // CommandEvents (2 SERVER events)
+            // CommandEvents
             server("CommandEvents", "register", StableCommandRegistrationEvent.class, null, false, false),
             server("CommandEvents", "command", StableCommandExecuteEvent.class, null, true, false),
 
-            // PlayerEvents (15 SERVER events)
+            // PlayerEvents
             server("PlayerEvents", "loggedIn", StablePlayerEvent.class, null, false, false),
             server("PlayerEvents", "loggedOut", StablePlayerEvent.class, null, false, false),
             server("PlayerEvents", "tickPre", StablePlayerEvent.class, null, false, false),
@@ -107,7 +105,7 @@ public final class CommonStableEvents {
             server("PlayerEvents", "smelted", StablePlayerItemEvent.class, String.class, false, false),
             server("PlayerEvents", "destroyed", StablePlayerItemEvent.class, String.class, false, false),
 
-            // ItemEvents (7 events: 6 SERVER + 1 CLIENT)
+            // ItemEvents
             server("ItemEvents", "rightClicked", StableItemEvent.class, String.class, true, false),
             client("ItemEvents", "tooltip", StableItemEvent.class, String.class, false, false),
             server("ItemEvents", "canPickUp", StableItemEvent.class, String.class, true, false),
@@ -116,7 +114,7 @@ public final class CommonStableEvents {
             server("ItemEvents", "entityInteracted", StableItemEvent.class, String.class, true, false),
             server("ItemEvents", "foodEaten", StableItemEvent.class, String.class, false, false),
 
-            // BlockEvents (13 SERVER events)
+            // BlockEvents
             server("BlockEvents", "broken", StableBlockEvent.class, String.class, true, false),
             server("BlockEvents", "entityPlaced", StableBlockEvent.class, String.class, true, false),
             server("BlockEvents", "entityMultiPlaced", StableBlockEvent.class, String.class, true, false),
@@ -131,7 +129,7 @@ public final class CommonStableEvents {
             server("BlockEvents", "randomTick", StableBlockEvent.class, String.class, false, false),
             server("BlockEvents", "blockEntityTick", StableBlockEvent.class, String.class, false, false),
 
-            // EntityEvents (13 SERVER events)
+            // EntityEvents
             server("EntityEvents", "damagePre", StableEntityEvent.class, String.class, true, false),
             server("EntityEvents", "damagePost", StableEntityEvent.class, String.class, false, false),
             server("EntityEvents", "death", StableEntityEvent.class, String.class, true, false),
@@ -146,7 +144,7 @@ public final class CommonStableEvents {
             server("EntityEvents", "useItemFinished", StableEntityEvent.class, String.class, false, false),
             server("EntityEvents", "useItemTick", StableEntityEvent.class, String.class, true, false),
 
-            // ClientEvents (13 CLIENT events)
+            // ClientEvents
             client("ClientEvents", "tickPre", StableClientEvent.class, null, false, false),
             client("ClientEvents", "tickPost", StableClientEvent.class, null, false, false),
             client("ClientEvents", "registerKeyMappings", StableClientEvent.class, null, false, false),
@@ -205,11 +203,10 @@ public final class CommonStableEvents {
         return Collections.unmodifiableMap(immutable);
     }
 
-    /// Validates all `nekojs`-owned [BindingExposure.Category#STABLE] module event groups
-    /// against the canonical 9-group, 88-event contract.
+    /// Checks `nekojs`-owned [BindingExposure.Category#STABLE] event groups against [#ALL].
     ///
     /// @param moduleGroups published module event groups to inspect
-    /// @return immutable list of human-readable contract violation messages (empty when 100% compliant)
+    /// @return immutable list of violations, empty if the groups match
     public static List<String> validate(Collection<ModuleEventGroup> moduleGroups) {
         Objects.requireNonNull(moduleGroups, "moduleGroups");
         List<String> violations = new ArrayList<>();

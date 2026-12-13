@@ -60,10 +60,7 @@ class ProbeWildcardOptionalCaptureTest {
         Files.writeString(output.resolve("tsconfig.json"), """
                 {"compilerOptions":{"strict":true,"noEmit":true,"skipLibCheck":false,"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","types":[],"baseUrl":".","paths":{"java:*": ["@package/*"],"java:java/time": ["java-time-ambient.d.ts"]}},"include":["@package/**/*.d.ts","java-time-ambient.d.ts","exercise.ts"]}
                 """);
-        // The fixture closure reaches java.lang (Thread.sleep/$Duration, Date.from/$Instant); the
-        // java.time tree itself carries the unrelated pre-existing chrono family, so this focused
-        // group resolves those two imported names to opaque nominal classes instead of pulling the
-        // whole package. The real java.time diagnostics stay counted by the ten-entrypoint baseline.
+        // Stub the imported time types to isolate wildcard capture from unrelated java.time declarations.
         Files.writeString(output.resolve("java-time-ambient.d.ts"), """
                 declare class $Duration { static toString(): string; }
                 declare class $Instant { static toString(): string; }

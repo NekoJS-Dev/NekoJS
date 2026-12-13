@@ -38,8 +38,7 @@ public final class McFontAdapter implements FontAdapter {
         return font.lineHeight;
     }
 
-    // ponytail: ascent approximated as lineHeight - 2 (vanilla latin baseline is 7 of 9);
-    // derive from the font set when per-font baseline accuracy matters.
+    /// Estimates ascent from line height rather than measuring the font baseline.
     @Override
     public int ascent() {
         return font.lineHeight - 2;

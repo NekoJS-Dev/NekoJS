@@ -8,22 +8,14 @@ import com.tkisor.nekojs.network.PlayPacketDispatchers;
 import com.tkisor.nekojs.wrapper.clientdata.ClientDataStore;
 import net.minecraft.server.level.ServerPlayer;
 
-/**
- * The {@code ClientData} binding, for server scripts only: pushes key-value data to clients,
- * where client scripts read it through {@code clientData.get(key)}. HUD scripts use it as their
- * data channel.
- *
- * <p>Values are serialized to JSON with gson and travel as a JSON string, so all three platforms
- * share one wire format. Only JSON types are supported (string/number/bool/object/array/null);
- * any other value throws {@link IllegalArgumentException}. Pushing the same key again overwrites
- * the earlier value; a client clears its data on disconnect or world change.
- */
+/// Server scripts use `ClientData` to send JSON values that clients read with `clientData.get(key)`.
+/// Updates replace the previous value for a key. Disconnects and world changes clear client data.
+/// Unsupported or oversized values raise [IllegalArgumentException] in the sending script.
 @Doc("Server-side API to push key-value data to clients; client scripts read it via clientData.get(key).")
 @Doc("Values must be JSON types (string/number/bool/object/array/null); re-pushed keys overwrite on the client.")
 public final class ClientDataSyncJS {
 
-    /** Upper bound on the serialized JSON text of one value, the same limit as pdata, so a script
-     * cannot put a huge structure into a chat packet. */
+    /// Maximum character count for one serialized JSON value.
     private static final int MAX_JSON_CHARS = 32768;
 
     private ClientDataSyncJS() {}
@@ -51,8 +43,6 @@ public final class ClientDataSyncJS {
         JsonElement json = ClientDataStore.toJsonElement(value);
         String serialized = json.toString();
         if (serialized.length() > MAX_JSON_CHARS) {
-            // Throws to the script layer, where error reporting can show it, instead of skipping the push:
-            // a failed push should fail visibly
             throw new IllegalArgumentException(
                     "client data value for key '" + key + "' serializes to " + serialized.length()
                             + " chars, over the " + MAX_JSON_CHARS + " limit");

@@ -41,7 +41,6 @@ class DefaultNbtFacadeTest {
 
     @Test
     void parseRoundTripsThroughSnbtSerializer() {
-        // serialize -> parse -> serialize is stable: the parser reads back what the serializer writes
         LinkedHashMap<String, NbtValue> values = new LinkedHashMap<>();
         values.put("count", nbt.byteValue(2));
         values.put("short", nbt.shortValue(100));
@@ -54,7 +53,6 @@ class DefaultNbtFacadeTest {
         String snbt = nbt.toSnbt(original);
         NbtValue parsed = nbt.parse(snbt);
         assertInstanceOf(NbtValue.CompoundValue.class, parsed);
-        // serializing the parsed value again yields the original SNBT string
         assertEquals(snbt, nbt.toSnbt(parsed));
     }
 

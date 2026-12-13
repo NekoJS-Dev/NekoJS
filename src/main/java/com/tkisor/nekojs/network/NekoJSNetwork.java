@@ -1,7 +1,4 @@
 //? if neoforge {
-// All version differences go through the compat facade, so this file has no version guards: error
-// panel screen access goes through McClientCompat, and the dist check, OP permission and script
-// payload registration go through McPlatformCompat.
 package com.tkisor.nekojs.network;
 
 import com.tkisor.nekojs.NekoJS;
@@ -27,32 +24,20 @@ public class NekoJSNetwork {
     public static void register(final RegisterPayloadHandlersEvent event) {
         final PayloadRegistrar registrar = event.registrar("1");
 
-        // Neutral send channel for the play phase: business code only depends on PlayPacketDispatcher.
         PlayPacketDispatchers.install(new NeoForgePlayPacketDispatcher());
 
-        // Basic feature packets
         registrar.playToClient(ShowErrorListPacket.TYPE, ShowErrorListPacket.STREAM_CODEC, NekoJSNetwork::handleShowErrorListOnClient);
-
-        // PData sync packet
         registrar.playToClient(PDataSyncPacket.TYPE, PDataSyncPacket.STREAM_CODEC, NekoJSNetwork::handlePDataSyncOnClient);
-
-        // ClientData key/value sync packet (ClientData.sync / clientData.get, server to client only)
         registrar.playToClient(ClientDataSyncPacket.TYPE, ClientDataSyncPacket.STREAM_CODEC, ClientDataMessageHandler::handleOnClient);
 
-        // Script-defined network channel packets (Network.sendToServer / sendToPlayer / sendToAllPlayers).
-        // A payload type can only be registered once (NeoForge 26 deduplicates by type). The version
-        // difference in registration shape (4 args on 26.x, 3 args plus a flow discriminator on 1.21.1)
-        // lives in the McPlatformCompat implementations.
+        // Register each play payload type only once, even when scripts send in both directions.
         McPlatformCompat.get().registerScriptPayload(registrar);
 
-        // Multiplayer script pack distribution: configuration-phase payloads (S2C). The server pushes the
-        // hash list and the bundle from PackSyncConfigurationTask, which hooks the official
-        // RegisterConfigurationTasksEvent entry point and needs no mixin.
+        // The server sends pack hashes and bundles during configuration, before play begins.
         registrar.configurationToClient(PackHashListPayload.TYPE, PackHashListPayload.STREAM_CODEC, PackSyncMessageHandler::handleHashListOnClient);
         registrar.configurationToClient(PackBundlePayload.TYPE, PackBundlePayload.STREAM_CODEC, PackSyncMessageHandler::handleBundleOnClient);
 
-        // Client-side wiring: the hook that makes pack distribution trigger a CLIENT script reload, plus
-        // unloading remote packs on disconnect.
+        // Only clients install the pack reload and disconnect hooks.
         if (McPlatformCompat.get().isClientDist()) {
             PackSyncClientConnections.install();
         }

@@ -29,25 +29,18 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-/**
- * Event object for {@code ServerEvents.lootTables}, managing loot tables at the JSON level.
- *
- * <p>Posted during server data reload ({@code AddServerReloadListenersEvent}, before loot tables
- * are parsed). Scripts declare changes here, and when NeoForge later fires
- * {@link LootTableLoadEvent} for each non-empty table during the reload, pending edits are applied:
- * <ul>
- *   <li>{@code setJson} / {@code create}: parses the JSON and replaces the table (intended to allow new ids)</li>
- *   <li>{@code remove}: replaces the table with {@link LootTable#EMPTY} (the loader drops empty tables, effectively deleting them)</li>
- * </ul>
- * Pending edits persist across reloads (scripts re-declare them on each reload); {@code getJson}
- * and {@code getIds} read the tables from the most recent reload together with pending edits.
- */
+/// Scripts use `ServerEvents.lootTables` to declare JSON replacements, additions and
+/// removals for a reload batch. Clearing pending edits leaves the loaded tables intact.
+///
+/// `getJson` prefers pending JSON over the loaded table. `getIds` includes both loaded
+/// and pending replacement IDs. Scheduling a removal does not hide a loaded table from
+/// either lookup.
 public class LootTableEventJS {
     /** Pending table replacements by id. */
     private static final Map<Identifier, JsonObject> PENDING_SET = new ConcurrentHashMap<>();
     /** Table ids scheduled for removal. */
     private static final Set<Identifier> PENDING_REMOVE = ConcurrentHashMap.newKeySet();
-    /** Tables loaded during the most recent reload after modifications, used to serialize {@link #getJson}. */
+    /// Loaded tables used by [#getJson], preferring the original when a script replaces a table.
     private static final Map<Identifier, LootTable> LOADED_TABLES = new ConcurrentHashMap<>();
     /** Registry lookup from the most recent reload, used for codec serialization and parsing. */
     private static volatile HolderLookup.Provider REGISTRIES;
@@ -77,7 +70,7 @@ public class LootTableEventJS {
                 .getOrThrow();
     }
 
-    /** Replaces the loot table for {@code id} on the next reload. */
+    /// Queues JSON for `id` in the current batch of loot table edits.
     public void setJson(String id, Object json) {
         Identifier location = parseId(id);
         PENDING_SET.put(location, LootTableJS.toJsonObject(json));
@@ -199,7 +192,7 @@ public class LootTableEventJS {
         return ids;
     }
 
-    /** Schedules {@code id} for removal on the next reload, replacing it with an empty table. */
+    /// Queues an empty table in place of `id` when the loader applies this batch.
     public void remove(String id) {
         Identifier location = parseId(id);
         PENDING_REMOVE.add(location);

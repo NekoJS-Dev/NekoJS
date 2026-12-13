@@ -394,7 +394,6 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
     /// mob effect, and spatial region gates every 10 ticks.
     public void onServerTickPost(MinecraftServer server) {
         StageStore currentStore = activeStore();
-        // StageStore.tickServer() advances countdowns and dispatches StageDefinition.everyTick() callbacks.
         currentStore.tickServer();
 
         if (server.getTickCount() % 10 != 0 || server.getPlayerList() == null) {

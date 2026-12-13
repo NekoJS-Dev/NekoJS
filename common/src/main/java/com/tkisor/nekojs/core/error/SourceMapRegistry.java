@@ -33,8 +33,7 @@ public final class SourceMapRegistry implements NekoSourceMapView {
     private final boolean caseInsensitive;
     private static final Logger LOGGER =
             Logger.getLogger(SourceMapRegistry.class.getName());
-    // Backstop cap on cached source maps. Each entry holds decoded VLQ mappings + sourcesContent,
-    // so unbounded growth under script churn could exhaust memory. Reload clears the map (CONC-2).
+    // Limit memory held by decoded mappings and embedded sources between reloads.
     private static final int CACHE_HARD_CAP = 4096;
 
     public SourceMapRegistry(Path root) {
@@ -64,9 +63,6 @@ public final class SourceMapRegistry implements NekoSourceMapView {
         if (scriptPath == null) return;
         String generatedPath = normalizeLookupPath(scriptPath);
         NormalizedSourceMap sourceMap = parse(generatedPath, sourceMapJson, prependedLineCount, false);
-        // Hard cap to guard against unbounded growth in long-running sessions with heavy
-        // script churn. Reload clears the map (CONC-2), so this is a backstop for edge cases
-        // where many distinct scripts are compiled without a full reload.
         if (mappings.size() > CACHE_HARD_CAP) {
             LOGGER.warning("SourceMapRegistry exceeded " + CACHE_HARD_CAP + " entries; clearing to bound memory");
             mappings.clear();
@@ -92,8 +88,7 @@ public final class SourceMapRegistry implements NekoSourceMapView {
         OriginalPosition fallback = new OriginalPosition(jsLine, jsColumn, null);
         if (scriptPath == null || mappings.isEmpty()) return fallback;
 
-        // Exact normalized-path match only. The previous `endsWith` fallback let two scripts
-        // sharing a path suffix collide (RISK-C3); an unmatched query is now unmapped (null source).
+        // Match the full normalized path because different scripts can share a suffix.
         String query = normalizeLookupPath(scriptPath);
         NormalizedSourceMap mapping = mappings.get(query);
 
@@ -114,8 +109,7 @@ public final class SourceMapRegistry implements NekoSourceMapView {
 
     public void clearByPathPrefix(String pathPrefix) {
         if (pathPrefix == null) return;
-        // Prefix match only (DEFECT-D3): `contains` let clearing `foo/bar` also drop `baz/foo/bar`.
-        // normalizeLookupPath already converts `\` to `/`, so a single separator convention is in place.
+        // Match the start of the normalized path, not a nested occurrence of the same prefix.
         String prefix = normalizeLookupPath(pathPrefix);
         removeMappingsWithRevisions(
                 entry -> entry.getKey().startsWith(prefix) || entry.getValue().generatedPath.startsWith(prefix));
@@ -475,7 +469,6 @@ public final class SourceMapRegistry implements NekoSourceMapView {
             int adjustedLine = jsLine - Math.max(0, prependedLineCount);
             int lineIndex = adjustedLine - 1;
             if (lineIndex < 0 || lineIndex >= lineMappings.size()) {
-                // Miss: allocate the fallback only when we actually need it (not on every call).
                 return new OriginalPosition(adjustedLine > 0 ? adjustedLine : jsLine, jsColumn, null);
             }
 

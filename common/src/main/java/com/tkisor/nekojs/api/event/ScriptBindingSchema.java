@@ -9,12 +9,8 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
-/**
- * Public read-only binding-schema contract. The mutable active/candidate store lives in
- * {@code com.tkisor.nekojs.core.module.BindingSchemaStore} and is owned by
- * {@code NekoModulePipelineCache}; consumers only ever see immutable {@link View} /
- * {@link Snapshot} values.
- */
+/// Read-only binding schemas for a script generation. Consumers receive an immutable {@link View}
+/// or an active-state {@link Snapshot}.
 public final class ScriptBindingSchema {
     private ScriptBindingSchema() {}
 
@@ -95,13 +91,8 @@ public final class ScriptBindingSchema {
         return new View(Map.of(), Set.of());
     }
 
-    /**
-     * Generation-owned diagnostic route used by candidate {@link View}s. The supplied generation
-     * context (a Graal {@code Context} at runtime, typed as {@code Object} so preparation-layer
-     * signatures stay Context-free) routes preflight diagnostics to that generation's error
-     * tracker. This is the reporting path consumed by {@link View#report}; it neither exposes nor
-     * drives schema transactions.
-     */
+    /// Routes diagnostics from a candidate {@link View} to its generation's error tracker
+    /// via {@link View#report}.
     public static Consumer<Diagnostic> diagnosticReporter(Object diagnosticContext) {
         return diagnostic -> ScriptErrorReporter.recordCallbackError(
                 diagnosticContext, diagnostic.type(), diagnostic.callbackKind(), diagnostic.throwable());

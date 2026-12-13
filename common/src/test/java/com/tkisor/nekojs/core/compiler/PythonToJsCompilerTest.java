@@ -13,12 +13,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * End-to-end tests for {@link PythonToJsCompiler}: each case transpiles a Python snippet, asserts
- * a key JS fragment is present, then executes the emitted JS via GraalJS and asserts the result.
- * Lives in this package to access the package-private {@link CompilerExecutionAssertions} helper,
- * mirroring the other compiler tests.
- */
+/// Checks [PythonToJsCompiler] output and runs emitted scripts in GraalJS
+/// with [CompilerExecutionAssertions].
 class PythonToJsCompilerTest {
 
     private final PythonToJsCompiler compiler = new PythonToJsCompiler();
@@ -27,14 +23,8 @@ class PythonToJsCompilerTest {
         return compiler.compile(Path.of("test.py"), src);
     }
 
-    /**
-     * Strips the trailing {@code export { ... };} block the emitter adds so every .py file is
-     * importable. ESM {@code export} cannot appear in a script-mode {@code eval}; the completion
-     * value we assert comes from the preceding expression statements and is unaffected. Import-free
-     * modules (and bare expression scripts) have no export block, so this is a no-op there. This
-     * mirrors {@link CompilerExecutionAssertions#evalAutomatic}, which strips a JSX runtime import
-     * line for the same reason.
-     */
+    /// Removes the trailing module export for script-mode evaluation, where ESM syntax is invalid.
+    /// @see CompilerExecutionAssertions#evalAutomatic
     private static String asScript(String js) {
         return js.replaceFirst("\\nexport \\{[^}]*\\};\\s*$", "");
     }
@@ -117,7 +107,7 @@ class PythonToJsCompilerTest {
         String js = py(src);
         assertTrue(js.contains("for (var i of"), js);
         assertTrue(js.contains("Array.from"), js);
-        assertEquals(10, evalInt(src)); // 0+1+2+3+4
+        assertEquals(10, evalInt(src));
     }
 
     @Test
@@ -144,7 +134,6 @@ class PythonToJsCompilerTest {
 
     @Test
     void listComprehension() throws Exception {
-        // [x*x for x in range(4)] = [0,1,4,9]; index [2] = 4
         String src = "[x * x for x in range(4)][2]";
         String js = py(src);
         assertTrue(js.contains(".map("), js);
@@ -153,7 +142,6 @@ class PythonToJsCompilerTest {
 
     @Test
     void listComprehensionWithFilter() throws Exception {
-        // [x for x in range(10) if x > 5] = [6,7,8,9]; index [1] = 7
         String src = "[x for x in range(10) if x > 5][1]";
         String js = py(src);
         assertTrue(js.contains(".filter("), js);
@@ -250,10 +238,7 @@ class PythonToJsCompilerTest {
 
     @Test
     void classBodyAssignBecomesInstanceField() throws Exception {
-        // class C: x = 5 becomes an ES2022 instance class field; var and plain statements are invalid in a
-        // class body. Python reads and writes class attributes mainly through self (self.total += 1 is
-        // instance semantics), and a static field is invisible to this.x, so self access would yield
-        // undefined or NaN. The emitter therefore uses an instance field.
+        // The compiler emits an instance field so Python's self.x is readable as this.x.
         String js = py("class C:\n    x = 5");
         assertTrue(js.contains(" x = 5;"), "class-body assign → instance field: " + js);
         assertFalse(js.contains("static x"), "class attribute must not be static: " + js);
@@ -262,8 +247,7 @@ class PythonToJsCompilerTest {
 
     @Test
     void classDocstringIsDroppedToComment() throws Exception {
-        // A bare string statement (docstring) is illegal inside a JS class body; it is lowered to a
-        // comment (Python docstrings have no runtime effect either).
+        // The compiler emits a comment because JS class bodies cannot contain bare string statements.
         String js = py("class C:\n    'doc'\n    x = 1");
         assertTrue(js.contains("// docstring: doc"), "docstring → comment: " + js);
         assertFalse(js.contains("\"doc\";"), "docstring must not become an expression statement: " + js);
@@ -335,8 +319,6 @@ class PythonToJsCompilerTest {
 
     @Test
     void importsAreHoistedAboveStatements() throws Exception {
-        // ESM requires import declarations before other statements; an import after code still
-        // surfaces to the top of the emitted module.
         String js = py("x = 1\nimport utils\ny = 2");
         int importIdx = js.indexOf("import * as utils");
         int stmtIdx = js.indexOf("var x = 1");
@@ -481,7 +463,6 @@ class PythonToJsCompilerTest {
                     return 0
                 base()
                 """;
-        // add10(base) = ()=>0+10 = 10; add1(that) = ()=>10+1 = 11
         assertEquals(11, evalInt(src));
     }
 
@@ -573,8 +554,8 @@ class PythonToJsCompilerTest {
         String src = "sum(x * x for x in range(4))";
         String js = py(src);
         assertTrue(js.contains("function*"), "generator expression → function*: " + js);
-        assertEquals(14, evalInt(src));   // 0+1+4+9
-        assertEquals(3, evalInt("list(x for x in range(10) if x % 3 == 0)[1]"));   // 0,3,6,9 → [1]=3
+        assertEquals(14, evalInt(src));
+        assertEquals(3, evalInt("list(x for x in range(10) if x % 3 == 0)[1]"));
         assertTrue(evalBool("any(x > 2 for x in [1, 2, 3])"));
     }
 
@@ -614,12 +595,7 @@ class PythonToJsCompilerTest {
 
     @Test
     void isinstanceBuiltinTypes() throws Exception {
-        // isinstance(x, int/str/list/...) routes to the type probes in the prelude (__nekoPyInt/...) instead
-        // of emitting x instanceof str, which throws ReferenceError because JS has no such global.
-        // Semantic trade-offs, documented in the emitter's TYPE_PRELUDE comment: bool counts as int
-        // (Python makes bool an int subclass, so isinstance(True, int) is True); every number counts as
-        // float (int and float are both JS number, so 5 and 5.0 are indistinguishable); list and tuple
-        // are both arrays, and set and frozenset are both Set.
+        // Lists and tuples share JS arrays; sets and frozensets share JS Set.
         assertTrue(evalBool("isinstance(1, int)"));
         assertTrue(evalBool("isinstance(True, int)"));       // Python: bool is a subclass of int
         assertTrue(evalBool("isinstance(1.5, float)"));
@@ -692,7 +668,7 @@ class PythonToJsCompilerTest {
     @Test
     void roundAndDivmod() throws Exception {
         assertEquals(4, evalInt("round(3.6)"));
-        assertEquals(314, evalInt("round(3.1415, 2) * 100"));   // 3.14 * 100 = 314
+        assertEquals(314, evalInt("round(3.1415, 2) * 100"));
         assertEquals(3, evalInt("divmod(17, 5)[0]"));
         assertEquals(2, evalInt("divmod(17, 5)[1]"));
     }
@@ -700,10 +676,10 @@ class PythonToJsCompilerTest {
     @Test
     void mapFilterReversedZip() throws Exception {
         // map/filter take the function first (like Python); reversed/zip return arrays.
-        assertEquals(4, evalInt("list(map(lambda x: x * 2, [1, 2]))[1]"));         // [2,4][1]=4
-        assertEquals(2, evalInt("len(list(filter(lambda x: x > 1, [1, 2, 3])))")); // [2,3]
-        assertEquals(3, evalInt("list(reversed([1, 2, 3]))[0]"));                   // [3,2,1]
-        assertEquals(2, evalInt("len(list(zip([1, 2], [3, 4])))"));                 // [(1,3),(2,4)]
+        assertEquals(4, evalInt("list(map(lambda x: x * 2, [1, 2]))[1]"));
+        assertEquals(2, evalInt("len(list(filter(lambda x: x > 1, [1, 2, 3])))"));
+        assertEquals(3, evalInt("list(reversed([1, 2, 3]))[0]"));
+        assertEquals(2, evalInt("len(list(zip([1, 2], [3, 4])))"));
     }
 
     @Test
@@ -970,15 +946,15 @@ class PythonToJsCompilerTest {
                 base = {'x': 1, 'y': 2}
                 g(**base, z=3)['z'] + g(**base, z=3)['x']
                 """;
-        assertEquals(4, evalInt(src));   // 3 + 1
+        assertEquals(4, evalInt(src));
     }
 
     @Test
     void listAndDictLiteralSpread() throws Exception {
-        assertEquals(10, evalInt("sum([1, *[2, 3], 4])"));         // [1,2,3,4] → 10
+        assertEquals(10, evalInt("sum([1, *[2, 3], 4])"));
         // {**a, **b} merges; 'c' present in both → later spread (b) overrides
         String src = "d = {**{'a': 1, 'c': 9}, **{'b': 2, 'c': 5}}\nd['a'] + d['b'] + d['c']";
-        assertEquals(8, evalInt(src));   // 1 + 2 + 5
+        assertEquals(8, evalInt(src));
     }
 
     @Test
@@ -1148,17 +1124,17 @@ class PythonToJsCompilerTest {
 
     @Test
     void positiveStepEveryOther() throws Exception {
-        assertEquals(9, evalInt("sum([1, 2, 3, 4, 5][::2])"));          // [1,3,5]
+        assertEquals(9, evalInt("sum([1, 2, 3, 4, 5][::2])"));
         assertEquals("aceg", evalString("'abcdefgh'[::2]"));
-        assertEquals(2, evalInt("len([1, 2, 3, 4, 5][1::2])"));          // [2,4]
-        assertEquals("bd", evalString("'abcdef'[1:5:2]"));               // indices 1,3
+        assertEquals(2, evalInt("len([1, 2, 3, 4, 5][1::2])"));
+        assertEquals("bd", evalString("'abcdef'[1:5:2]"));
     }
 
     @Test
     void negativeStepReversesAndSkips() throws Exception {
-        assertEquals(5, evalInt("[1, 2, 3, 4, 5][::-2][0]"));            // [5,3,1]
-        assertEquals("dcb", evalString("'abcde'[3:0:-1]"));              // indices 3,2,1
-        assertEquals("cba", evalString("'abc'[::-1]"));                  // regression: still reverses
+        assertEquals(5, evalInt("[1, 2, 3, 4, 5][::-2][0]"));
+        assertEquals("dcb", evalString("'abcde'[3:0:-1]"));
+        assertEquals("cba", evalString("'abc'[::-1]"));
     }
 
     // ---- **kwargs / keyword call args ----
@@ -1356,7 +1332,7 @@ class PythonToJsCompilerTest {
         assertEquals(42, evalInt(src));
     }
 
-    // ---- audit-driven regression tests (crashes & wrong output on common code) ----
+    // ---- Python syntax and expressions ----
 
     @Test
     void blockMayStartWithBlankOrCommentLine() throws Exception {
@@ -1501,7 +1477,7 @@ class PythonToJsCompilerTest {
         assertTrue(evalBool("True and 1 < 2"));
     }
 
-    // ---- landed-fix regression tests (truthiness / mod / strict eq / repetition / sort / exceptions / dict ops) ----
+    // ---- truthiness, operators, exceptions and dictionaries ----
 
     @Test
     void emptyContainerIsFalsyInConditions() throws Exception {
@@ -1724,8 +1700,7 @@ class PythonToJsCompilerTest {
         assertTrue(js.contains("console.log("), "print() must map to console.log: " + js);
     }
 
-    // ---- defect-fix regression tests (bare class raise / filter truthiness / sort hijack /
-    //      zero division / elif source lines) ----
+    // ---- exceptions, filtering and method dispatch ----
 
     @Test
     void raiseBareUserClassIsInstantiated() throws Exception {
@@ -1838,10 +1813,7 @@ class PythonToJsCompilerTest {
 
     @Test
     void userClassListAndStrMethodsNotHijacked() throws Exception {
-        // pop is the next gap after sort: a user class keeps its own pop. With zero arguments the array fallback and
-        // the native call have the same shape (obj.pop()), so it passes through naturally. With an index, an
-        // unconditional splice raises a TypeError at runtime; a bare-name receiver is instead checked at runtime
-        // (Array.isArray and no own pop), so the native call passes through.
+        // Both pop() and pop(index) must call the user-defined method, not the list fallback.
         assertEquals("marker", evalString("""
                 class Box:
                     def pop(self):
@@ -1859,8 +1831,6 @@ class PythonToJsCompilerTest {
         String js = py(indexed);
         assertTrue(js.contains("Array.isArray(b)"), "bare-name receiver gets a runtime guard: " + js);
         assertEquals(20, evalInt(indexed));
-        // The sibling methods get the same guard: copy/insert/remove exist on JS arrays, so they go through
-        // rtArrayDispatch; index/count do not, so they go through the typeof check in rtDispatch.
         assertEquals("copied", evalString("class Box:\n    def copy(self):\n        return 'copied'\nb = Box()\nb.copy()"));
         assertEquals(5, evalInt("class Box:\n    def insert(self, i, v):\n        return v\nb = Box()\nb.insert(0, 5)"));
         assertEquals("gone", evalString("class Box:\n    def remove(self, v):\n        return 'gone'\nb = Box()\nb.remove(3)"));
@@ -1944,9 +1914,7 @@ class PythonToJsCompilerTest {
 
     @Test
     void elifConditionErrorReportsElifLine() {
-        // An emit-time error in an elif header (the condition) must report the elif line, not the line of the enclosing if.
-        // The parser records srcLines for the nested If it rewrites the sugar into, and the emitter's inline
-        // writeIf keeps curLine in sync.
+        // A condition error belongs to the elif header, not the enclosing if.
         String src = """
                 x = 1
                 if x == 2:
@@ -1957,7 +1925,7 @@ class PythonToJsCompilerTest {
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> py(src));
         assertTrue(ex.getMessage().contains("python source line 4"),
                 "elif condition error must report the elif line: " + ex.getMessage());
-        // Statements in an elif body record their own line numbers (parseSuite to parseStatements). This pins that behavior.
+        // Errors in the body keep their own line numbers.
         ex = assertThrows(IllegalArgumentException.class, () -> py("x = 1\nif x:\n    pass\nelif x:\n    del x\n"));
         assertTrue(ex.getMessage().contains("python source line 5"),
                 "elif body error must report the body line: " + ex.getMessage());
@@ -2058,7 +2026,7 @@ class PythonToJsCompilerTest {
         return vals.stream().mapToInt(Integer::intValue).toArray();
     }
 
-    // ---- B1 regression tests: Python str method semantics (literal replace/count/zfill/split maxsplit) ----
+    // ---- string methods ----
 
     @Test
     void strReplaceIsLiteralAndCountAware() throws Exception {
@@ -2343,7 +2311,7 @@ class PythonToJsCompilerTest {
         assertEquals(5, evalInt("def get_x(**new):\n    return new['x']\nget_x(x=5)"));
     }
 
-    // ---- Six Python semantics fixes ----
+    // ---- formatting, attribute access and nested calls ----
 
     @Test
     void percentFormattingOnStrings() throws Exception {

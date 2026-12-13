@@ -1,6 +1,3 @@
-// 1.21.1 implementation, paired with the 26.x file of the same name under the version tree's src/.
-// The content is that file as evaluated on this node. Keep this file in sync when the 26.x side
-// changes behavior.
 package com.tkisor.nekojs.wrapper.event.server;
 
 import com.tkisor.nekojs.wrapper.registry.BuilderTags;
@@ -21,17 +18,12 @@ public final class TagEventJS {
     private final Map<ResourceLocation, List<TagLoader.EntryWithSource>> sourceMap;
     private final Map<ResourceLocation, List<TagLoader.EntryWithSource>> additions = new HashMap<>();
     private final Map<ResourceLocation, List<TagLoader.EntryWithSource>> removals = new HashMap<>();
-    /** Delayed replacement for replaceAll/removeAll: apply() empties the tag source list first and
-     *  then writes the new entries. */
     private final Map<ResourceLocation, List<TagLoader.EntryWithSource>> replacements = new HashMap<>();
 
     public TagEventJS(ResourceLocation registryId, Map<ResourceLocation, List<TagLoader.EntryWithSource>> sourceMap) {
         this.registryId = registryId;
         this.sourceMap = sourceMap;
-        // Tags a registration builder queues (.tag(...), see BuilderTags) are injected into this event
-        // before the script listeners run, so a later add/remove from the script still wins and
-        // apply() writes everything back in one pass. These pending entries are not consumed here:
-        // every tag (re)load injects them again, which is why they survive a /reload.
+        // Reapply builder entries on every tag load before scripts make their changes.
         BuilderTags.flushInto(registryId, this::add);
     }
 
@@ -88,8 +80,7 @@ public final class TagEventJS {
     }
 
     public void apply() {
-        // Replacements (replaceAll/removeAll) come first: empty the tag's source list, then write the
-        // new entries.
+        // Apply replacements first, then additions, then removals.
         for (var entry : replacements.entrySet()) {
             if (entry.getValue().isEmpty()) {
                 sourceMap.remove(entry.getKey());
@@ -104,9 +95,7 @@ public final class TagEventJS {
         for (var entry : removals.entrySet()) {
             var list = sourceMap.get(entry.getKey());
             if (list == null) continue;
-            // TagEntry has no value equality (identity only), so removal matches on (id, isTag).
-            // Otherwise a TagEntry created by remove() would never match an entry with the same id in
-            // the source table, including the entries a builder still has pending.
+            // Match by ID and tag status rather than TagEntry identity.
             var toRemove = entry.getValue().stream()
                     .map(TagLoader.EntryWithSource::entry)
                     .map(e -> new RemovalKey(e.getId(), e.isTag()))
@@ -118,8 +107,7 @@ public final class TagEventJS {
         }
     }
 
-    /** Matching key for remove: the entry id plus whether it is a tag reference; the required flag is
-     *  ignored. */
+    /// The required flag does not affect removal.
     private record RemovalKey(ResourceLocation id, boolean tag) {
     }
 }

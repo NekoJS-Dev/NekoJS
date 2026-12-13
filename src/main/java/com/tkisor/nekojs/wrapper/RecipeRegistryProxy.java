@@ -14,13 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Top-level {@code event.recipes} proxy. Route namespace access ({@code event.recipes.minecraft})
- * to a {@link RecipeNamespaceProxy} that resolves individual recipe types.
- *
- * <p>Also provides introspection methods: {@code namespaces()}, {@code types(ns)},
- * {@code hasNamespace(ns)}, {@code hasType(ns, type)}, {@code describeType(ns, type)}.
- */
+/// Exposes recipe metadata through `event.recipes`. Namespace access such as
+/// `event.recipes.minecraft` returns a [RecipeNamespaceProxy] for individual recipe types.
 public class RecipeRegistryProxy implements ProxyObject {
     private final RecipeEventJS event;
     private final Map<String, Object> members = new HashMap<>();
