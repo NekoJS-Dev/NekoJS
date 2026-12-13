@@ -4,9 +4,12 @@ import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.regex.Pattern;
+
+import static com.tkisor.nekojs.core.compiler.NekoSourceLexerBase.STATE_AFTER_VALUE;
+import static com.tkisor.nekojs.core.compiler.NekoSourceLexerBase.STATE_REGEX_ALLOWED;
 
 /// Transpiler that compiles JSX/TSX element syntax into factory calls with source maps.
 public final class NekoJsxCompiler {
@@ -44,6 +47,9 @@ public final class NekoJsxCompiler {
         private final String source;
         private final int length;
         private final boolean automatic;
+        private final String jsx;
+        private final String jsxs;
+        private final String fragment;
         private boolean usedJsx;
         private boolean usedFragment;
         private boolean usedJsxs;
@@ -53,6 +59,9 @@ public final class NekoJsxCompiler {
             this.source = source;
             this.length = source.length();
             this.automatic = automatic;
+            this.jsx = helperBinding("jsx");
+            this.jsxs = helperBinding("jsxs");
+            this.fragment = helperBinding("Fragment");
         }
 
         private JsxTransformResult transpileDetailed() {
@@ -69,71 +78,130 @@ public final class NekoJsxCompiler {
             return new JsxTransformResult(code, output.sourceMap(prependedLines));
         }
 
-        private InnerTransformResult transpileInner() {
-            NekoSourceMapBuilder.Emitter output = emit();
-            return new InnerTransformResult(output.code(), output.mappings());
-        }
-
         private NekoSourceMapBuilder.Emitter emit() {
             NekoSourceMapBuilder.Emitter output = NekoSourceMapBuilder.emitter(file, source);
-            int index = 0;
-            int last = 0;
+            ParseResult script = parseScript(0, false);
+            output.appendMapped(script.text(), script.mappings());
+            return output;
+        }
+
+        /// Scans JavaScript in the original file. Only an expression's own closing brace
+        /// ends it; quoted text, nested elements and templates have separate lexical rules.
+        private ParseResult parseScript(int start, boolean braced) {
+            GeneratedAssembler output = new GeneratedAssembler("", -1);
+            int last = start;
+            int index = start;
+            int depth = 0;
+            int state = STATE_REGEX_ALLOWED;
             while (index < length) {
                 char c = source.charAt(index);
                 if (c == '\'' || c == '"') {
                     index = skipString(index, c);
+                    state = STATE_AFTER_VALUE;
                     continue;
                 }
                 if (c == '`') {
-                    index = skipTemplate(index);
-                    continue;
-                }
-                if (c == '/') {
-                    int skipped = skipSlash(index);
-                    if (skipped != index) {
-                        index = skipped;
-                        continue;
-                    }
-                }
-                if (c == '<' && looksLikeJsxStart(index)) {
-                    output.appendOriginalRange(last, index);
-                    ParseResult parsed = parseJsx(index);
-                    output.appendMapped(parsed.text(), parsed.mappings());
-                    index = parsed.nextIndex();
+                    output.appendOriginal(source, last, index);
+                    index = appendTemplate(output, index);
+                    state = STATE_AFTER_VALUE;
                     last = index;
                     continue;
                 }
-                index++;
+                if (c == '/') {
+                    int skipped = NekoSourceLexerBase.skipSlash(source, length, index, state);
+                    if (skipped == index && followsControlCondition(previousNonWhitespace(index - 1))) {
+                        skipped = skipRegex(index + 1);
+                    }
+                    state = NekoSourceLexerBase.stateAfterSlash(source, length, index, state, skipped);
+                    index = skipped == index ? index + 1 : skipped;
+                    continue;
+                }
+                if (c == '<' && state == STATE_REGEX_ALLOWED && looksLikeJsxStart(index)) {
+                    output.appendOriginal(source, last, index);
+                    ParseResult parsed = parseJsx(index);
+                    output.append(parsed.part());
+                    index = parsed.nextIndex();
+                    state = STATE_AFTER_VALUE;
+                    last = index;
+                    continue;
+                }
+                if (braced && c == '{') depth++;
+                if (braced && c == '}') {
+                    if (depth == 0) break;
+                    depth--;
+                }
+                if (isIdentifierPart(c)) {
+                    int end = NekoSourceLexerBase.readIdentifierEnd(source, length, index + 1);
+                    boolean defaultExport = state != NekoSourceLexerBase.STATE_AFTER_DOT
+                            && end - index == 7 && source.startsWith("default", index);
+                    state = defaultExport ? STATE_REGEX_ALLOWED
+                            : NekoSourceLexerBase.stateAfterIdentifier(source, index, end, state);
+                    index = end;
+                } else if (NekoSourceLexerBase.isUpdateOperator(source, length, index)) {
+                    state = STATE_AFTER_VALUE;
+                    index += 2;
+                } else if (NekoSourceLexerBase.isSpreadOperator(source, length, index)) {
+                    state = STATE_REGEX_ALLOWED;
+                    index += 3;
+                } else if (c == '<' && peek(index + 1) == '<') {
+                    state = STATE_REGEX_ALLOWED;
+                    index += 2;
+                } else {
+                    state = NekoSourceLexerBase.stateAfterChar(c, state);
+                    index++;
+                }
             }
-            output.appendOriginalRange(last, length);
-            return output;
+            if (braced && index >= length) {
+                throw jsxError("Unterminated JSX expression", start - 1);
+            }
+            output.appendOriginal(source, last, index);
+            return new ParseResult(output.text(), output.mappings(), index);
         }
 
-        /**
-         * Automatic runtime: Injects standard imports at the file header.
-         * Injects {@code jsx}, {@code jsxs}, or {@code Fragment} only if used.
-         */
+        private int appendTemplate(GeneratedAssembler output, int start) {
+            int last = start;
+            int index = start + 1;
+            while (index < length) {
+                char c = source.charAt(index);
+                if (c == '\\') {
+                    index += 2;
+                } else if (c == '`') {
+                    output.appendOriginal(source, last, index + 1);
+                    return index + 1;
+                } else if (c == '$' && peek(index + 1) == '{') {
+                    output.appendOriginal(source, last, index + 2);
+                    ParseResult expression = parseScript(index + 2, true);
+                    output.append(expression.part());
+                    last = expression.nextIndex();
+                    index = last + 1;
+                } else {
+                    index++;
+                }
+            }
+            throw jsxError("Unterminated template literal", start);
+        }
+
+        /// Reserve helper names across the whole file, including nested parameter lists.
+        private String helperBinding(String exported) {
+            if (!automatic) return exported;
+            String name = exported;
+            for (int suffix = 1; source.contains(name); suffix++) {
+                name = exported + "$" + suffix;
+            }
+            return name;
+        }
+
+        private String importBinding(String exported, String local) {
+            return exported.equals(local) ? exported : exported + " as " + local;
+        }
+
         private String jsxRuntimeImport() {
-            if (!usedJsx && !usedJsxs && !usedFragment) {
-                return "";
-            }
-            StringBuilder imp = new StringBuilder("import { ");
-            boolean needsComma = false;
-            if (usedJsx) {
-                imp.append("jsx");
-                needsComma = true;
-            }
-            if (usedJsxs) {
-                if (needsComma) imp.append(", ");
-                imp.append("jsxs");
-                needsComma = true;
-            }
-            if (usedFragment) {
-                if (needsComma) imp.append(", ");
-                imp.append("Fragment");
-            }
-            imp.append(" } from 'nekojs/jsx-runtime';\n");
-            return imp.toString();
+            List<String> bindings = new ArrayList<>(3);
+            if (usedJsx) bindings.add(importBinding("jsx", jsx));
+            if (usedJsxs) bindings.add(importBinding("jsxs", jsxs));
+            if (usedFragment) bindings.add(importBinding("Fragment", fragment));
+            if (bindings.isEmpty()) return "";
+            return "import { " + String.join(", ", bindings) + " } from 'nekojs/jsx-runtime';\n";
         }
 
         private ParseResult parseJsx(int start) {
@@ -152,6 +220,7 @@ public final class NekoJsxCompiler {
             // Consume the argument segment so tokens inside <...> are not mistaken for JSX attributes.
             int index = skipGenericArgsIfPresent(nameEnd);
             List<GeneratedPart> props = new ArrayList<>();
+            HashSet<String> names = new HashSet<>();
             boolean selfClosing = false;
             // Automatic runtime: key does not go into props, but is passed as the third argument to jsx()/jsxs() (React convention).
             GeneratedPart keyExpression = null;
@@ -171,7 +240,10 @@ public final class NekoJsxCompiler {
                     break;
                 }
                 AttributeResult attribute = parseAttribute(index);
-                if (automatic && "key".equals(attribute.name()) && attribute.valuePart() != null) {
+                if (attribute.name() != null && !names.add(attribute.name())) {
+                    throw jsxError("Duplicate JSX attribute '" + attribute.name() + "'", index);
+                }
+                if (automatic && "key".equals(attribute.name())) {
                     keyExpression = attribute.valuePart();
                 } else {
                     props.add(attribute.part());
@@ -180,14 +252,13 @@ public final class NekoJsxCompiler {
             }
 
             GeneratedPart typeExpression = new GeneratedPart(jsxTagExpression(tagName), List.of(new NekoSourceMapBuilder.MappingPoint(0, nameStart)));
-            GeneratedPart propsExpression = props.isEmpty() ? GeneratedPart.unmapped("null") : objectPart(props);
             if (selfClosing) {
-                return factoryCall(start, typeExpression, propsExpression, List.of(), keyExpression, index);
+                return factoryCall(start, typeExpression, props, List.of(), keyExpression, index);
             }
 
             List<GeneratedPart> children = new ArrayList<>();
             index = parseChildren(index, tagName, children);
-            return factoryCall(start, typeExpression, propsExpression, children, keyExpression, index);
+            return factoryCall(start, typeExpression, props, children, keyExpression, index);
         }
 
         private ParseResult parseFragment(int start) {
@@ -204,13 +275,11 @@ public final class NekoJsxCompiler {
                 char c = source.charAt(i);
                 if (c == '{') {
                     flushText(textStart, i, children);
-                    ExpressionResult expression = parseExpressionChild(i);
-                    if (expression != null) {
+                    ParseResult expression = parseExpression(i, true);
+                    if (!expression.text().isEmpty()) {
                         children.add(expression.part());
-                        i = expression.nextIndex();
-                    } else {
-                        i = findMatchingBrace(i) + 1;
                     }
+                    i = expression.nextIndex();
                     textStart = i;
                     continue;
                 }
@@ -219,14 +288,12 @@ public final class NekoJsxCompiler {
                         flushText(textStart, i, children);
                         return parseClosingTag(i, closingTagName);
                     }
-                    if (looksLikeJsxStart(i)) {
-                        flushText(textStart, i, children);
-                        ParseResult nested = parseJsx(i);
-                        children.add(new GeneratedPart(nested.text(), nested.mappings()));
-                        i = nested.nextIndex();
-                        textStart = i;
-                        continue;
-                    }
+                    flushText(textStart, i, children);
+                    ParseResult nested = parseJsx(i);
+                    children.add(nested.part());
+                    i = nested.nextIndex();
+                    textStart = i;
+                    continue;
                 }
                 i++;
             }
@@ -249,28 +316,33 @@ public final class NekoJsxCompiler {
             return index;
         }
 
-        private ExpressionResult parseExpressionChild(int start) {
-            int end = findMatchingBrace(start);
-            String inner = source.substring(start + 1, end);
-            if (isIgnorableExpression(inner)) {
-                return null;
+        private ParseResult parseExpression(int start, boolean child) {
+            int token = NekoSourceLexerBase.skipCommentOrWhitespace(source, length, start + 1);
+            if (peek(token) == '}') {
+                if (child) return new ParseResult("", List.of(), token + 1);
+                throw jsxError("Missing JSX attribute expression", start);
             }
-            InnerTransformResult lowered = transformDetailed(inner);
-            return new ExpressionResult(new GeneratedPart("(" + lowered.code() + ")", rebasedMappings(lowered, inner, 1, start + 1)), end + 1);
+            boolean spread = source.startsWith("...", token);
+            int value = spread ? token + 3 : start + 1;
+            if (spread && peek(NekoSourceLexerBase.skipCommentOrWhitespace(source, length, value)) == '}') {
+                throw jsxError("Missing spread expression", start);
+            }
+            ParseResult expression = parseScript(value, true);
+            GeneratedAssembler part = new GeneratedAssembler(spread ? "..." : "", start);
+            boolean wrap = child || !spread;
+            if (wrap) part.append("(");
+            part.append(expression.part());
+            if (wrap) part.append(")");
+            return new ParseResult(part.text(), part.mappings(), expression.nextIndex() + 1);
         }
 
         private AttributeResult parseAttribute(int start) {
             if (source.charAt(start) == '{') {
-                int end = findMatchingBrace(start);
-                String inner = source.substring(start + 1, end).trim();
-                if (!inner.startsWith("...")) {
+                ParseResult expression = parseExpression(start, false);
+                if (!expression.part().isSpread()) {
                     throw jsxError("Only spread attributes are allowed inside JSX attribute braces", start);
                 }
-                String spreadExpression = transform(inner.substring(3).trim());
-                if (spreadExpression.isBlank()) {
-                    throw jsxError("Missing spread expression in JSX attribute", start);
-                }
-                return new AttributeResult(new GeneratedPart("..." + spreadExpression, List.of(new NekoSourceMapBuilder.MappingPoint(3, start + 1))), end + 1);
+                return new AttributeResult(expression.part(), expression.nextIndex(), null, null);
             }
 
             int nameEnd = readAttributeNameEnd(start);
@@ -280,7 +352,7 @@ public final class NekoJsxCompiler {
             String name = source.substring(start, nameEnd);
             int index = skipWhitespace(nameEnd);
             if (index >= length || source.charAt(index) != '=') {
-                return new AttributeResult(new GeneratedPart(attributeKey(name) + ": true", List.of(new NekoSourceMapBuilder.MappingPoint(0, start))), nameEnd, name, null);
+                return attribute(name, start, nameEnd, GeneratedPart.unmapped("true"));
             }
 
             index = skipWhitespace(index + 1);
@@ -289,42 +361,29 @@ public final class NekoJsxCompiler {
             }
             char valueStart = source.charAt(index);
             if (valueStart == '\'' || valueStart == '"') {
-                int valueEnd = skipString(index, valueStart);
-                if (valueEnd - 1 <= index || source.charAt(valueEnd - 1) != valueStart || isEscapedQuote(index + 1, valueEnd - 1)) {
+                int valueEnd = source.indexOf(valueStart, index + 1) + 1;
+                if (valueEnd == 0) {
                     throw jsxError("Unterminated JSX attribute value", index);
                 }
                 // Escape decoded line breaks so multiline attributes produce valid JavaScript literals.
                 String decoded = decodeHtmlEntities(source.substring(index + 1, valueEnd - 1));
-                GeneratedPart valuePart = GeneratedPart.unmapped(stringLiteral(decoded));
-                String key = attributeKey(name);
-                String text = key + ": " + valuePart.text();
-                return new AttributeResult(new GeneratedPart(text, List.of(
-                        new NekoSourceMapBuilder.MappingPoint(0, start),
-                        new NekoSourceMapBuilder.MappingPoint(key.length() + 2, index)
-                )), valueEnd, name, valuePart);
+                return attribute(name, start, valueEnd, new GeneratedPart(stringLiteral(decoded),
+                        List.of(new NekoSourceMapBuilder.MappingPoint(0, index))));
             }
-            if (valueStart == '{') {
-                int valueEnd = findMatchingBrace(index);
-                String inner = source.substring(index + 1, valueEnd);
-                InnerTransformResult lowered = transformDetailed(inner);
-                String transformed = lowered.code();
-                if (transformed.isBlank()) {
-                    throw jsxError("Missing JSX attribute expression", start);
+            if (valueStart == '{' || valueStart == '<') {
+                ParseResult value = valueStart == '<' ? parseJsx(index) : parseExpression(index, false);
+                if (value.part().isSpread()) {
+                    throw jsxError("Unexpected spread in JSX attribute value", index);
                 }
-                if (automatic && "key".equals(name)) {
-                    GeneratedPart valuePart = new GeneratedPart("(" + transformed + ")",
-                            rebasedMappings(lowered, inner, 1, index + 1));
-                    return new AttributeResult(null, valueEnd + 1, name, valuePart);
-                }
-                String key = attributeKey(name);
-                String text = key + ": (" + transformed + ")";
-                List<NekoSourceMapBuilder.MappingPoint> mappings = new ArrayList<>();
-                mappings.add(new NekoSourceMapBuilder.MappingPoint(0, start));
-                // generatedStart relative to text: right after "<key>: (".
-                mappings.addAll(rebasedMappings(lowered, inner, key.length() + 3, index + 1));
-                return new AttributeResult(new GeneratedPart(text, mappings), valueEnd + 1, name, null);
+                return attribute(name, start, value.nextIndex(), value.part());
             }
-            throw jsxError("JSX attribute values must be string literals or expressions", index);
+            throw jsxError("JSX attribute values must be string literals, expressions or elements", index);
+        }
+
+        private AttributeResult attribute(String name, int start, int nextIndex, GeneratedPart value) {
+            GeneratedAssembler field = new GeneratedAssembler(attributeKey(name) + ": ", start);
+            field.append(value);
+            return new AttributeResult(new GeneratedPart(field.text(), field.mappings()), nextIndex, name, value);
         }
 
         private void flushText(int start, int end, List<GeneratedPart> children) {
@@ -335,63 +394,6 @@ public final class NekoJsxCompiler {
             if (normalized != null) {
                 children.add(new GeneratedPart(stringLiteral(normalized), List.of(new NekoSourceMapBuilder.MappingPoint(0, start))));
             }
-        }
-
-        private String transform(String innerSource) {
-            return transformDetailed(innerSource).code();
-        }
-
-        /// Recursively lowers sub-expressions, returning the transformed code and structured mappings
-        /// directly without JSON/VLQ roundtripping.
-        private InnerTransformResult transformDetailed(String innerSource) {
-            if (innerSource == null || innerSource.isBlank()) {
-                return new InnerTransformResult(innerSource == null ? "" : innerSource, List.of());
-            }
-            // Sub-expression recursive lowering reuses this Transpiler's automatic flag;
-            // runtime imports are emitted once by the outermost transpiler.
-            Transpiler inner = new Transpiler(file, innerSource, automatic);
-            inner.usedJsx = this.usedJsx;
-            inner.usedFragment = this.usedFragment;
-            inner.usedJsxs = this.usedJsxs;
-            InnerTransformResult result = inner.transpileInner();
-            if (inner.usedJsx) this.usedJsx = true;
-            if (inner.usedFragment) this.usedFragment = true;
-            if (inner.usedJsxs) this.usedJsxs = true;
-            return result;
-        }
-
-        /// Rebases structured mappings from an inner transpiler pass into outer generated/original offsets.
-        private List<NekoSourceMapBuilder.MappingPoint> rebasedMappings(
-                InnerTransformResult inner, String innerSource,
-                int generatedStart, int originalStart) {
-            List<NekoSourceMapBuilder.MappingPoint> mappings = new ArrayList<>();
-            mappings.add(new NekoSourceMapBuilder.MappingPoint(generatedStart, originalStart));
-            if (inner == null || inner.mappings().isEmpty()
-                    || inner.code() == null || inner.code().isEmpty()) {
-                return mappings;
-            }
-            String transformed = inner.code();
-            int[] generatedLineStarts = NekoSourceMapBuilder.lineStartOffsets(transformed);
-            int[] sourceLineStarts = NekoSourceMapBuilder.lineStartOffsets(innerSource);
-            for (NekoSourceMapBuilder.Mapping seg : inner.mappings()) {
-                int genOffset = offsetAt(generatedLineStarts, seg.generatedLine(), seg.generatedColumn());
-                int srcOffset = offsetAt(sourceLineStarts, seg.originalLine(), seg.originalColumn());
-                if (genOffset < 0 || srcOffset < 0) {
-                    continue;
-                }
-                mappings.add(new NekoSourceMapBuilder.MappingPoint(
-                        generatedStart + genOffset, originalStart + srcOffset));
-            }
-            // Maintain ascending generated offsets required by Emitter.appendMapped.
-            mappings.sort(Comparator.comparingInt(NekoSourceMapBuilder.MappingPoint::generatedOffset));
-            return mappings;
-        }
-
-        private static int offsetAt(int[] lineStarts, int line, int col) {
-            if (line < 0 || line >= lineStarts.length) {
-                return -1;
-            }
-            return lineStarts[line] + col;
         }
 
         /// Collapses JSX text whitespace following the React/Babel newline-driven rule:
@@ -506,7 +508,7 @@ public final class NekoJsxCompiler {
 
         private String jsxTagExpression(String tagName) {
             // Namespace tags are not valid JavaScript expressions and must be passed as a full string to the factory.
-            if (tagName.indexOf(':') >= 0) {
+            if (tagName.indexOf(':') >= 0 || tagName.indexOf('-') >= 0) {
                 return stringLiteral(tagName);
             }
             // Member expressions / indexing / calls are passed through as component expressions.
@@ -551,11 +553,7 @@ public final class NekoJsxCompiler {
             return i;
         }
 
-        /**
-         * If index starts a generic component's {@code <T, U>} argument segment (immediately following the tag name), returns its end position (after {@code >});
-         * otherwise returns index. Skips strings/nested angle brackets. Note: TSX generic arguments cannot contain {@code /} (that is for self-closing),
-         * and {@code />} is treated as no-generic (it is actually a {@code <} comparison expression).
-         */
+        /// A function type's arrow is not the closing angle bracket of a type argument.
         private int skipGenericArgsIfPresent(int index) {
             if (index >= length || source.charAt(index) != '<') return index;
             int depth = 0;
@@ -565,8 +563,10 @@ public final class NekoJsxCompiler {
                 if (c == '\'' || c == '"') { i = skipString(i, c); continue; }
                 if (c == '`') { i = skipTemplate(i); continue; }
                 if (c == '<') depth++;
-                else if (c == '>') { depth--; if (depth == 0) return i + 1; }
-                else if (depth == 1 && c == '/') return index; // The < in </Foo self-closing tag cannot be generic.
+                else if (c == '>' && peek(i - 1) != '=') { depth--; if (depth == 0) return i + 1; }
+                else if (c == '/' && peek(i + 1) == '*') { i = skipBlockComment(i + 2); continue; }
+                else if (c == '/' && peek(i + 1) == '/') { i = skipLineComment(i + 2); continue; }
+                else if (depth == 1 && c == '/') return index;
                 i++;
             }
             return index; // Not closed, treated as no-generic, let subsequent code throw the error.
@@ -596,37 +596,7 @@ public final class NekoJsxCompiler {
             if (!isIdentifierStart(first) && first != '.' && first != '(' && first != '_') {
                 return false;
             }
-            // TSX <T>(x: T) => x looks like JSX opening tags. First identify the full generic arrow,
-            // let subsequent TS erasure handle it; otherwise parseJsx will treat it as an unclosed element.
-            if (looksLikeTsxGenericArrow(index)) {
-                return false;
-            }
-
-            int previous = previousNonWhitespace(index - 1);
-            if (previous < 0) {
-                return true;
-            }
-            char previousChar = source.charAt(previous);
-            if ("=(:,[!&|?;{}<>+-*/%".indexOf(previousChar) >= 0) {
-                return true;
-            }
-            if (isIdentifierPart(previousChar)) {
-                int wordStart = previous;
-                while (wordStart >= 0 && isIdentifierPart(source.charAt(wordStart))) {
-                    wordStart--;
-                }
-                String word = source.substring(wordStart + 1, previous + 1);
-                return "return".equals(word)
-                        || "throw".equals(word)
-                        || "case".equals(word)
-                        || "default".equals(word)
-                        || "new".equals(word)
-                        || "typeof".equals(word)
-                        || "delete".equals(word)
-                        || "void".equals(word)
-                        || "await".equals(word);
-            }
-            return false;
+            return !looksLikeTsxGenericArrow(index);
         }
 
         /// Distinguishes generic arrow functions such as `<T,>(x: T) => x` from JSX opening tags.
@@ -664,68 +634,23 @@ public final class NekoJsxCompiler {
         }
 
         private int skipTsType(int index) {
-            int angleDepth = 0;
+            int depth = 0;
             int i = index;
             while (i < length) {
                 char c = source.charAt(i);
-                if (c == '<') angleDepth++;
-                else if (c == '>') angleDepth--;
-                else if (angleDepth == 0 && (c == '=' || c == ',' || c == ')' || c == ';' || c == '\n' || c == '\r')) break;
+                if (c == '\'' || c == '"') { i = skipString(i, c); continue; }
+                if (c == '`') { i = skipTemplate(i); continue; }
+                if (c == '/' && peek(i + 1) == '*') { i = skipBlockComment(i + 2); continue; }
+                if (c == '/' && peek(i + 1) == '/') { i = skipLineComment(i + 2); continue; }
+                if (depth == 0 && (c == '=' || c == ',' || c == ';' || c == '\n' || c == '\r')) break;
+                if ("<([{".indexOf(c) >= 0) depth++;
+                if (">)]}".indexOf(c) >= 0 && !(c == '>' && peek(i - 1) == '=')) {
+                    if (depth == 0) break;
+                    depth--;
+                }
                 i++;
             }
             return i;
-        }
-
-        private boolean isIgnorableExpression(String inner) {
-            int i = 0;
-            while (i < inner.length()) {
-                char c = inner.charAt(i);
-                if (Character.isWhitespace(c)) {
-                    i++;
-                    continue;
-                }
-                if (c == '/' && i + 1 < inner.length()) {
-                    char next = inner.charAt(i + 1);
-                    if (next == '/') {
-                        i = skipLineComment(inner, i + 2);
-                        continue;
-                    }
-                    if (next == '*') {
-                        i = skipBlockComment(inner, i + 2);
-                        continue;
-                    }
-                }
-                return false;
-            }
-            return true;
-        }
-
-        private int findMatchingBrace(int openBrace) {
-            int depth = 0;
-            int i = openBrace;
-            while (i < length) {
-                char c = source.charAt(i);
-                if (c == '\'' || c == '"') {
-                    i = skipString(i, c); continue;
-                }
-                if (c == '`') { i = skipTemplate(i); continue; }
-                if (c == '/') {
-                    if (i + 1 < length && source.charAt(i + 1) == '/') { i = skipLineComment(i + 2); continue; }
-                    if (i + 1 < length && source.charAt(i + 1) == '*') { i = skipBlockComment(i + 2); continue; }
-                    // Regular expressions can contain } (within character classes). Skip only where JS regex can start,
-                    // to avoid misinterpreting the / in JSX closing tag </ as regex.
-                    int previous = previousNonWhitespace(i - 1);
-                    if (previous >= 0 && source.charAt(previous) != '<'
-                            && (looksLikeRegexStart(i) || followsControlCondition(i, previous))) {
-                        i = skipRegex(i + 1);
-                        continue;
-                    }
-                }
-                if (c == '{') { depth++; }
-                else if (c == '}') { depth--; if (depth == 0) return i; }
-                i++;
-            }
-            throw jsxError("Unterminated JSX expression", openBrace);
         }
 
         /**
@@ -733,8 +658,8 @@ public final class NekoJsxCompiler {
          * e.g. {@code if (condition) /pattern/.test(value)}. A bare {@code )} is otherwise a
          * value boundary, so it must not classify {@code 10 / 2} as a regex.
          */
-        private boolean followsControlCondition(int slash, int closingParen) {
-            if (source.charAt(closingParen) != ')') {
+        private boolean followsControlCondition(int closingParen) {
+            if (peek(closingParen) != ')') {
                 return false;
             }
             int depth = 1;
@@ -778,20 +703,8 @@ public final class NekoJsxCompiler {
             return index >= 0 && index < length ? source.charAt(index) : '\0';
         }
 
-        private int skipSlash(int slash) {
-            return NekoSourceLexerBase.skipSlash(source, length, slash);
-        }
-
         private int skipString(int start, char quote) {
             return NekoSourceLexerBase.skipString(source, length, start, quote);
-        }
-
-        private boolean isEscapedQuote(int start, int quoteIndex) {
-            int backslashes = 0;
-            for (int i = quoteIndex - 1; i >= start && source.charAt(i) == '\\'; i--) {
-                backslashes++;
-            }
-            return (backslashes & 1) == 1;
         }
 
         private int skipTemplate(int start) {
@@ -802,24 +715,12 @@ public final class NekoJsxCompiler {
             return NekoSourceLexerBase.skipLineComment(source, length, start);
         }
 
-        private int skipLineComment(String text, int start) {
-            return NekoSourceLexerBase.skipLineComment(text, text.length(), start);
-        }
-
         private int skipBlockComment(int start) {
             return NekoSourceLexerBase.skipBlockComment(source, length, start);
         }
 
-        private int skipBlockComment(String text, int start) {
-            return NekoSourceLexerBase.skipBlockComment(text, text.length(), start);
-        }
-
         private int skipRegex(int start) {
             return NekoSourceLexerBase.skipRegex(source, length, start);
-        }
-
-        private boolean looksLikeRegexStart(int slash) {
-            return NekoSourceLexerBase.looksLikeRegexStart(source, length, slash);
         }
 
         private int previousNonWhitespace(int index) {
@@ -834,22 +735,22 @@ public final class NekoJsxCompiler {
             return NekoSourceLexerBase.isIdentifierPart(c);
         }
 
-        private ParseResult factoryCall(int originalStart, GeneratedPart typeExpression, GeneratedPart propsExpression, List<GeneratedPart> children, GeneratedPart keyExpression, int nextIndex) {
+        private ParseResult factoryCall(int originalStart, GeneratedPart typeExpression, List<GeneratedPart> props, List<GeneratedPart> children, GeneratedPart keyExpression, int nextIndex) {
             if (automatic) {
                 // Standard automatic runtime:
                 // - 0/1 child → jsx(type, props, key?)
                 // - 2+ children → jsxs(type, props, key?)
                 // - children always go into props.children (single value or array); key is the third argument, not in props.
-                boolean multi = children.size() > 1;
+                boolean multi = multipleChildren(children);
                 if (multi) {
                     usedJsxs = true;
                 } else {
                     usedJsx = true;
                 }
-                GeneratedAssembler call = new GeneratedAssembler(multi ? "jsxs(" : "jsx(", originalStart);
+                GeneratedAssembler call = new GeneratedAssembler((multi ? jsxs : jsx) + "(", originalStart);
                 call.append(typeExpression);
                 call.append(", ");
-                call.append(automaticProps(propsExpression, children));
+                call.append(objectPart(props, children));
                 if (keyExpression != null) {
                     call.append(", ");
                     call.append(keyExpression);
@@ -860,7 +761,7 @@ public final class NekoJsxCompiler {
             GeneratedAssembler call = new GeneratedAssembler("globalThis.__nekoJsxFactory(", originalStart);
             call.append(typeExpression);
             call.append(", ");
-            call.append(propsExpression);
+            call.append(objectPart(props, List.of()));
             for (GeneratedPart child : children) {
                 call.append(", ");
                 call.append(child);
@@ -873,16 +774,16 @@ public final class NekoJsxCompiler {
             if (automatic) {
                 // Fragment is a type value, not a callable function: jsx(Fragment, props) / jsxs(Fragment, props).
                 usedFragment = true;
-                boolean multi = children.size() > 1;
+                boolean multi = multipleChildren(children);
                 if (multi) {
                     usedJsxs = true;
                 } else {
                     usedJsx = true;
                 }
-                GeneratedAssembler call = new GeneratedAssembler(multi ? "jsxs(" : "jsx(", originalStart);
-                call.append("Fragment");
+                GeneratedAssembler call = new GeneratedAssembler((multi ? jsxs : jsx) + "(", originalStart);
+                call.append(fragment);
                 call.append(", ");
-                call.append(automaticProps(GeneratedPart.unmapped("null"), children));
+                call.append(objectPart(List.of(), children));
                 call.append(")");
                 return new ParseResult(call.text(), call.mappings(), nextIndex);
             }
@@ -897,56 +798,21 @@ public final class NekoJsxCompiler {
             return new ParseResult(call.text(), call.mappings(), nextIndex);
         }
 
-        /**
-         * Constructs the props object for automatic runtime.
-         * Retains original props if no children ({@code null} or object literal);
-         * merges into {@code { ...props, children: child | [..] }} if children exist.
-         */
-        private GeneratedPart automaticProps(GeneratedPart propsExpression, List<GeneratedPart> children) {
-            if (children.isEmpty()) {
-                return propsExpression;
-            }
-            GeneratedAssembler object = new GeneratedAssembler("{", -1);
-            boolean wroteField = false;
-            String propsText = propsExpression.text();
-            if (!"null".equals(propsText)) {
-                String inner = propsText;
-                if (inner.startsWith("{") && inner.endsWith("}")) {
-                    inner = inner.substring(1, inner.length() - 1).trim();
-                }
-                if (!inner.isEmpty()) {
-                    // Attribute fields are copied as-is; mapping is already imprecise at the props layer, prioritize text correctness.
-                    object.append(inner);
-                    wroteField = true;
-                }
-            }
-            if (wroteField) {
-                object.append(", ");
-            }
-            object.append("children: ");
-            if (children.size() == 1) {
-                object.append(children.get(0));
-            } else {
-                object.append("[");
-                for (int i = 0; i < children.size(); i++) {
-                    if (i > 0) {
-                        object.append(", ");
-                    }
-                    object.append(children.get(i));
-                }
-                object.append("]");
-            }
-            object.append("}");
-            return new GeneratedPart(object.text(), object.mappings());
+        private boolean multipleChildren(List<GeneratedPart> children) {
+            return children.size() > 1 || (!children.isEmpty() && children.getFirst().isSpread());
         }
 
-        private GeneratedPart objectPart(List<GeneratedPart> props) {
+        private GeneratedPart objectPart(List<GeneratedPart> props, List<GeneratedPart> children) {
+            if (props.isEmpty() && children.isEmpty()) return GeneratedPart.unmapped("null");
             GeneratedAssembler object = new GeneratedAssembler("{", -1);
-            for (int i = 0; i < props.size(); i++) {
-                if (i > 0) {
-                    object.append(", ");
-                }
-                object.append(props.get(i));
+            object.appendJoined(props);
+            if (!children.isEmpty()) {
+                if (!props.isEmpty()) object.append(", ");
+                object.append("children: ");
+                boolean multi = multipleChildren(children);
+                if (multi) object.append("[");
+                object.appendJoined(children);
+                if (multi) object.append("]");
             }
             object.append("}");
             return new GeneratedPart(object.text(), object.mappings());
@@ -990,6 +856,26 @@ public final class NekoJsxCompiler {
             text.append(value);
         }
 
+        private void appendOriginal(String source, int start, int end) {
+            if (start >= end) return;
+            int offset = text.length();
+            text.append(source, start, end);
+            mappings.add(new NekoSourceMapBuilder.MappingPoint(offset, start));
+            for (int i = start; i < end; ) {
+                int newline = source.indexOf('\n', i, end);
+                if (newline < 0 || newline + 1 == end) break;
+                i = newline + 1;
+                mappings.add(new NekoSourceMapBuilder.MappingPoint(offset + i - start, i));
+            }
+        }
+
+        private void appendJoined(List<GeneratedPart> parts) {
+            for (int i = 0; i < parts.size(); i++) {
+                if (i > 0) append(", ");
+                append(parts.get(i));
+            }
+        }
+
         private void append(GeneratedPart part) {
             int offset = text.length();
             text.append(part.text());
@@ -1008,18 +894,19 @@ public final class NekoJsxCompiler {
     }
 
     private record JsxTransformResult(String code, String sourceMap) {}
-    private record InnerTransformResult(String code, List<NekoSourceMapBuilder.Mapping> mappings) {}
     private record GeneratedPart(String text, List<NekoSourceMapBuilder.MappingPoint> mappings) {
+        private boolean isSpread() {
+            return text.startsWith("...");
+        }
+
         private static GeneratedPart unmapped(String text) {
             return new GeneratedPart(text, List.of());
         }
     }
-    private record ParseResult(String text, List<NekoSourceMapBuilder.MappingPoint> mappings, int nextIndex) {}
-    private record ExpressionResult(GeneratedPart part, int nextIndex) {}
-    /** name null indicates a spread attribute; valuePart is the attribute value expression (null for boolean shorthand attributes), used for key extraction. */
-    private record AttributeResult(GeneratedPart part, int nextIndex, String name, GeneratedPart valuePart) {
-        AttributeResult(GeneratedPart part, int nextIndex) {
-            this(part, nextIndex, null, null);
+    private record ParseResult(String text, List<NekoSourceMapBuilder.MappingPoint> mappings, int nextIndex) {
+        private GeneratedPart part() {
+            return new GeneratedPart(text, mappings);
         }
     }
+    private record AttributeResult(GeneratedPart part, int nextIndex, String name, GeneratedPart valuePart) {}
 }

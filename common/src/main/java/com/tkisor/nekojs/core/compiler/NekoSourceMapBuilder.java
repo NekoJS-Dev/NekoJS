@@ -127,6 +127,93 @@ public final class NekoSourceMapBuilder {
         }
     }
 
+    /// The TS input is either authored text or JSX output with a single-source map.
+    /// Materialized only for structural edits, TSX diagnostics or a changed TS map.
+    static final class TypeScriptOffsets {
+        private final String authored;
+        private int[] offsets;
+        private int size;
+
+        TypeScriptOffsets(String input, String jsxMap) {
+            size = input.length();
+            offsets = new int[size + 1];
+            if (jsxMap == null) {
+                authored = input;
+                Arrays.setAll(offsets, i -> i);
+                return;
+            }
+
+            JsonObject root = JsonParser.parseString(jsxMap).getAsJsonObject();
+            authored = root.getAsJsonArray("sourcesContent").get(0).getAsString();
+            int[] generatedLines = lineStartOffsets(input);
+            int[] authoredLines = lineStartOffsets(authored);
+            Arrays.fill(offsets, -1);
+            for (Segment point : decodeSegments(root.get("mappings").getAsString())) {
+                int generated = generatedLines[point.generatedLine()] + point.generatedColumn();
+                offsets[generated] = authoredLines[point.originalLine()] + point.originalColumn();
+            }
+
+            /// Follow exact copies after a JSX mapping. Synthetic text stays at its anchor;
+            /// the automatic import has no anchor.
+            int anchor = -1;
+            int cursor = -1;
+            for (int i = 0; i < size; i++) {
+                if (offsets[i] >= 0) anchor = cursor = offsets[i];
+                if (cursor >= 0 && cursor < authored.length() && input.charAt(i) == authored.charAt(cursor)) {
+                    offsets[i] = cursor++;
+                } else {
+                    offsets[i] = anchor;
+                    cursor = -1;
+                }
+            }
+            offsets[size] = authored.length();
+        }
+
+        void replace(int start, int end, int generatedLength) {
+            int anchor = offsets[start];
+            int nextSize = size + generatedLength - (end - start);
+            if (nextSize >= offsets.length) {
+                offsets = Arrays.copyOf(offsets, Math.max(nextSize + 1, offsets.length * 2));
+            }
+            System.arraycopy(offsets, end, offsets, start + generatedLength, size + 1 - end);
+            Arrays.fill(offsets, start, start + generatedLength, anchor);
+            size = nextSize;
+        }
+
+        int[] location(int index) {
+            if (index < 0 || index > size || offsets[index] < 0) return new int[]{-1, -1};
+            return NekoSourceLexerBase.lineColumn(authored, offsets[index]);
+        }
+
+        String sourceMap(Path file, String generated) {
+            NekoSourceMapBuilder builder = new NekoSourceMapBuilder(file, authored);
+            int[] lines = lineStartOffsets(authored);
+            int generatedLine = 0, generatedColumn = 0;
+            for (int i = 0; i < size; i++) {
+                int origin = offsets[i];
+                char c = generated.charAt(i);
+                if (origin >= 0 && (generatedColumn == 0 || startsSegment(generated, i))) {
+                    Position p = positionOf(lines, authored.length(), origin);
+                    builder.add(generatedLine, generatedColumn, p.line(), p.column());
+                }
+                if (c == '\n') {
+                    generatedLine++;
+                    generatedColumn = 0;
+                } else {
+                    generatedColumn++;
+                }
+            }
+            return builder.build();
+        }
+
+        private boolean startsSegment(String generated, int i) {
+            if (offsets[i] == offsets[i - 1]) return false;
+            if (offsets[i] != offsets[i - 1] + 1) return true;
+            return NekoSourceLexerBase.isIdentifierPart(generated.charAt(i))
+                    && !NekoSourceLexerBase.isIdentifierPart(generated.charAt(i - 1));
+        }
+    }
+
     static Emitter emitter(Path file, String source) {
         return new Emitter(new NekoSourceMapBuilder(file, source));
     }

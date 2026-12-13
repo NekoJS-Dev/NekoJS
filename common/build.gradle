@@ -94,7 +94,7 @@ dependencies {
 }
 
 test {
-    useJUnitPlatform()
+    useJUnitPlatform { excludeTags 'typescript7-oracle' }
     // 主仓根 build.gradle allprojects 的 Test 约定（golden 对比对 locale 敏感）
     systemProperty 'user.language', 'en'
     systemProperty 'user.country', 'US'
@@ -190,6 +190,17 @@ check.dependsOn checkCommonIsolation
 compileJava {
     // Runtime annotations need no processor. Suppress that warning without disabling Lombok.
     options.compilerArgs += '-Xlint:-processing'
+}
+
+tasks.register('typescript7Oracle', Test) {
+    group = 'verification'
+    description = 'Compares isolated TypeScript fixtures with a local TypeScript 7.0.2 native CLI.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform { includeTags 'typescript7-oracle' }
+    systemProperty 'nekojs.tsc7', providers.gradleProperty('tsc7').getOrElse('')
+    systemProperty 'nekojs.tsc7.sha256', providers.gradleProperty('tsc7Sha256').getOrElse('')
+    outputs.upToDateWhen { false }
 }
 
 tasks.register('nbtSmokeTest', Test) {

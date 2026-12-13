@@ -94,3 +94,13 @@ python3 tools/nekojs-ci-gates.py source-roots --node <node>
 | Script API, declarations, or Probe | `ApiManifestGoldenTest`, relevant surface tests, and `npm run test:probe-types` (after `:common:check`); add `npm run test:probe-recipe-filter` (after `:1.21.1:nativeRecipeProbeTest`) or `npm run test:probe-native-jsx` when touching those surfaces. For intentional golden updates, run `./gradlew :common:regenerateGoldens`, review the diff, and rerun `:common:check`. |
 | Runtime reload, state, persistence, or threading | Targeted lifecycle/state/reload tests under `:common:check`; add `:26.1.2:runGameTestServer` when crossing into Minecraft. |
 | Loader startup, Mixin, GUI/chat, or game behavior | Affected `:<node>:build`, Fabric `:<node>:runServer` smoke, and `./gradlew :26.1.2:runGameTestServer` (check `All <N> required tests passed` in `versions/26.1.2/run/logs/`). |
+
+### Optional TypeScript 7 comparison
+
+```bash
+./gradlew :common:typescript7Oracle -Ptsc7=/absolute/path/to/lib/tsc
+```
+
+Use the **native** executable, not a Node wrapper. The task checks its SHA-256 before launch and requires exactly 7.0.2. The default pin is for `@typescript/typescript-linux-x64@7.0.2`; on other platforms pass `-Ptsc7Sha256=<lowercase-hex>` for the executable from an independently verified 7.0.2 release, not the package archive.
+
+The oracle compares emitted bindings, calls and enum assignments in isolated ESNext modules, plus diagnostics for malformed numbers. It uses `noCheck` and never runs the JavaScript. Normal `:common:test` and `:common:check` do not run the oracle. The oracle never downloads TypeScript or searches `PATH` for it.
