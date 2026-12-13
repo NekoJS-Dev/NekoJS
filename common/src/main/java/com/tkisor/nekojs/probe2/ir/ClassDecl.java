@@ -26,6 +26,12 @@ import java.util.Objects;
 ///
 /// Each member reports the class that declared it through `MethodDecl#origin()`, so a backend
 /// decides for itself whether to emit an inherited entry or let the language's inheritance cover it.
+///
+/// A backend whose target language has no inheritance must expand the ancestry itself, by walking
+/// [#superType] and [#interfaces] to the declaration and reading [IrRoot]. The inherited types were
+/// expressed in the declaring type's variables, so the expansion needs
+/// [com.tkisor.nekojs.probe2.ir.transform.IrTransformContext#resolve] to restate them in this type's
+/// scope; the IR does not duplicate the ancestry to spare it that call.
 public class ClassDecl implements Code {
 
     public enum Kind { CLASS, INTERFACE, ENUM, RECORD }
@@ -47,6 +53,8 @@ public class ClassDecl implements Code {
     /// [com.tkisor.nekojs.probe2.ir.transform.TypeAdapter#fromJavaVariable] hands that same node out
     /// for the declaration. A backend therefore answers "which `T` is this" by identity instead of
     /// by name, and a plugin renaming [VariableType#symbol] renames every use with it.
+    /// [VariableType#equals] agrees with that identity, so two nodes for the same declared variable
+    /// compare equal even when a caller built one of them itself.
     ///
     /// [VariableType#bounds] holds the whole constraint, including the implicit `Object` bound of an
     /// unbounded parameter. Java has no "no bound" state — erasure of a bare `T` is `Object` — and an

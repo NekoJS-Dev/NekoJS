@@ -223,7 +223,7 @@ public class ClassDecl implements Code {
 }
 ```
 
-**类型参数就是类型节点本身，不是另一个类。** `typeParams` 装的是 `VariableType`：`TypeAdapter` 按反射的 `TypeVariable` 实例缓存节点，`fromJavaVariable` 把同一个节点交给声明列表，于是"这个 `T` 是哪一个 `T`"由**身份**回答而不是由名字回答——字段类型里的 `T` 与 `typeParams` 里的条目是同一个对象，插件改 `VariableType#symbol` 会连带改掉所有使用处。旧的 `ClassDecl.TypeParam`（`name` + 可空 `bound` + `additionalBounds` + `bounds()` 的"改了就丢附加界"语义）因此整个删除。
+**类型参数就是类型节点本身，不是另一个类。** `typeParams` 装的是 `VariableType`：`TypeAdapter` 按反射的 `TypeVariable` 实例缓存节点，`fromJavaVariable` 把同一个节点交给声明列表，于是"这个 `T` 是哪一个 `T`"由**身份**回答而不是由名字回答——字段类型里的 `T` 与 `typeParams` 里的条目是同一个对象，插件改 `VariableType#symbol` 会连带改掉所有使用处。同一个事实也记录在 `VariableType#raw` 上，所以"同一个 `T`"可以被比较：`equals/hashCode` 比 `raw`，`raw == null` 的合成节点退回比 `symbol`。旧的 `ClassDecl.TypeParam`（`name` + 可空 `bound` + `additionalBounds` + `bounds()` 的"改了就丢附加界"语义）因此整个删除。
 
 **无界参数带 `Object` 界。** Java 没有"没有界"这个状态，`class Box<T>` 的形式语义是 `T extends Object`，擦除（JLS 4.6）也就是 `Object`；`VariableType` 的空 `bounds` 只表示"适配器还没填"，不是一种声明。所以生成器不再丢掉 `Object` 界（旧实现丢它是为了给可空 `bound` 一个表示法），后端要省略渲染时按 `bounds == [Object]` 判断即可。
 
@@ -529,7 +529,7 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 
 1. **环内可见性**：`IrTransformContext` 对"进行中"的类返回 P1/P2 产物，意味着插件看不到环对端的 transform 结果。若将来需要，必须引入插件间声明的类依赖 + 拓扑排序 + 环检测，复杂度约为当前骨架的三倍。
 2. **`BeanDecl.field` 的分组成本**：读写两节点共享字段引用，backend 需按 `name` 分组。若认为不可接受，则改回"单一属性节点 + 读写两槽位"的形态，代价是失去方向性类型。
-3. **`VariableType` 的归属**：旧 IR 的 `declaredBy` 已删除——映射时填不上（`TypeAdapter` 先出节点，声明列表后收它），若参与 `equals` 会引入非确定性。体现"哪个 `T`"的是**节点身份**（声明列表与使用处是同一个对象），不是字段。方法级 `T` 遮蔽类级 `T` 的 1% 场景暂不支持：两者是不同节点但 `symbol` 相同，`equals` 会认成同一个。
+3. ~~**`VariableType` 的归属**~~ **已解决（加 `raw`）**：旧 IR 的 `declaredBy`（一个声明对象引用）已删除，换成反射的 `raw`（`TypeVariable`）。`declaredBy` 映射时填不上（先出节点、声明列表后收它），参与 `equals` 会引入顺序依赖；`raw` 在映射那一刻就是入参，没有这个问题。`equals/hashCode` 以 `raw` 为准，`raw == null` 的合成节点退回比 `symbol`，且**永不与**有 `raw` 的节点相等。于是方法级 `T` 遮蔽类级 `T`（原「1% 场景」）、`Outer<T>.Inner<T>` 的两个 `T` 都能区分；`symbol` 只剩渲染与消歧的职责，改名不再动身份。连带修掉 `IrGen.typeKey` 走 `bounds` 导致的 `StackOverflowError`（自引用界 + 两个以上成员），见 `IrGenTest#twoSelfBoundedGenericMethodsSortWithoutOverflowing`。
 4. **`RawType` 的表达力**：它只承载"原样文本"，没有任何类型结构。如果将来出现"按名字指代一个未加载类、但仍需要它是名义类型"的真实需求，再考虑 `NamedType`。
 5. ~~**`TypeAdapterOverride` 只能产出 `JavaType`**~~ **已解决**：`JavaType` 删除后 `map` 的返回类型就是 `Type`，override 可以直接映射成 `OrType` / `RawType` / `LiteralType`，子字段也已放宽到 `Type`。测试里用 `aContainerMayHoldATypeWithNoJavaClass` 固定这个能力。
 6. **`package-info` 已按本方案改写**（`erasedClass()` 的部分语义、`probe2` → `probe` 的改名计划、环内可见性）。改动后这个条目从待办中移出。
@@ -569,7 +569,7 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 
 6. **`name` / `renameTo` 合并成一个 `name`**（§4.4）。`name` 现在是脚本看到的名字，Java 名经 `javaName()` 从 `source` 取回；旧的三件套让排序、Bean 配对、渲染、诊断各自选一个名字，属于典型的漂移源。代价是重映射可能让两个成员同名，因此 `methodKey` 与字段排序键都以 `javaName()` 收尾，`IrGenTest#twoMembersThatRemapToOneNameStillGetDistinctKeys` 守这条不变式。
 
-7. **删除 `JavaType`、节点去 `Java` 前缀、`erasedClass()` 上移到 `Type`**（§2.1、§2.4）。`ParameterizedType` / `WildCardType` 与 JDK 同名类并存会迫使处处全限定，因此取 `ParamType` / `WildType`。容器子字段全部放宽到 `Type`，`ArrayType` 的按身份缓存随擦除可空一起删除——一对 `erasedFor`/`erased` 字段无法区分"没算过"与"算过是 null"。`VariableType.equals/hashCode` 改为只比 `symbol`：自引用边界让图有环，比较 bounds 不会终止（`TypeAdapterTest#comparingACyclicVariableTerminates` 是先失败后修的证据）。
+7. **删除 `JavaType`、节点去 `Java` 前缀、`erasedClass()` 上移到 `Type`**（§2.1、§2.4）。`ParameterizedType` / `WildCardType` 与 JDK 同名类并存会迫使处处全限定，因此取 `ParamType` / `WildType`。容器子字段全部放宽到 `Type`，`ArrayType` 的按身份缓存随擦除可空一起删除——一对 `erasedFor`/`erased` 字段无法区分"没算过"与"算过是 null"。`VariableType.equals/hashCode` 先按 `raw` 比、再看两边都无 `raw` 时比 `symbol`：自引用边界让图有环，所以谁也不碰 `bounds`（`TypeAdapterTest#comparingACyclicVariableTerminates` 是先失败后修的证据），而 `raw` 让「同名不同变量」不再被认成同一个。
 
 8. **遍历只保留 `visit` + `forEachChild`，没有 `parts()`；`visit` 后来改为 static 并引入 `TypeVisitor`**（§2.5）。`parts()` 对 `ParamType` 要把 owner/base/实参拼进一个新列表，而 `visit` 是唯一消费者，列表就是中间人。守卫集中在一个 walker 里：节点若自己递归调用 `Type.visit(child, sink)`，每次调用都会新建 visited 集合，环不再被切断。改成 static 是为了让节点**无法**替换遍历——default 方法可以被 override 掉守卫；顺带把"每节点一个捕获 lambda"降到"每次遍历一个 walker"。这次改动引入过一个真 bug：`visit` 起初写成 `new TypeVisitor(sink)` 直接交给 `forEachChild`，而它的契约是"不含自身"，于是静默丢掉根节点；四个断言根节点的用例当场变红，`visitReportsALeafItselfEvenThoughItHasNoChildren` 是后来补的最短钉子。`TypeVisitor` 保持普通类而非 record：自指节点会让自动生成的 `equals`/`hashCode`/`toString` 栈溢出。`TypeVisitTest` 的九个用例覆盖成员覆盖与"自身先于组件"（不断言序列，见 §2.5）、直接子节点、叶子仍被报告、自引用边界、`<U extends Number, T extends U>` 的传递性、`Map<T, T>` 去重、以及插件手搓环。
 

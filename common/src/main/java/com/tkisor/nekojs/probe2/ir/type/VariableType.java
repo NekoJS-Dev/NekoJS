@@ -9,61 +9,71 @@ import java.util.function.Consumer;
 
 /// A declared type variable, such as `T` in `class Box<T extends Number>`.
 ///
-/// The declaration that owns this variable is deliberately not recorded. The adapter maps a variable
-/// on its own — a declaration list simply collects the nodes the adapter hands out — so ownership is
-/// not knowable at mapping time; letting it take part in `equals` would make two structurally
-/// identical variables unequal depending on wiring order, which is a non-determinism source. What
-/// identifies "which `T`" is the node itself: `ClassDecl.typeParams` and `MethodDecl.typeParams` hold
-/// the same object every use of that variable maps to. A backend that needs the declaring type reads
-/// it from the declaration it is currently rendering.
+/// [#symbol] is the name a declaration renders for it. [#bounds] holds the whole constraint,
+/// including the implicit `Object` bound of a parameter written without `extends`: Java has no "no
+/// bound" state, and erasure of a bare `T` is `Object`.
 ///
-/// # Self-referential bounds
-/// A bound may name the variable it bounds, as in `T extends Comparable<T>`, so a resolved variable
-/// can contain itself. [com.tkisor.nekojs.probe2.ir.transform.TypeAdapter] turns that into a cycle
-/// in the graph instead of an infinite expansion, by publishing the node before it resolves the
-/// bounds. Three properties below are consequences of that shape:
+/// # Which variable is this
+/// [#raw] identifies the variable the node stands for, so equality answers "the same `T`" rather
+/// than "a `T` with the same name". `Outer<T>.Inner<T>` declares two variables called `T`, and a
+/// method-level `T` shadowing a class-level one declares a third; all three stay distinct. A node
+/// with no Java variable behind it has no such identity and is compared by [#symbol] only, which is
+/// also all a synthetic node can offer.
 ///
-/// - [#equals] and [#hashCode] compare [#symbol], never [#bounds]. Hashing a cyclic bound does not
-///   terminate — see `TypeAdapterTest#comparingACyclicVariableTerminates` — and bounds were never a
-///   sound identity anyway. The price is that two `T`s declared by different classes are equal;
-///   the owner is not recorded either, so nothing weaker is available.
-/// - [#toString] prints the symbol only, for the same reason.
-/// - [#bounds] is empty for a moment during mapping. Once generation is through it never is.
+/// A declaration uses one node for every occurrence of its variable, so a caller holding the
+/// declaration never needs equality to recover "which `T` is this"; equality is for the nodes a
+/// caller obtained twice or built itself.
+///
+/// @implNote A bound may name the variable it bounds (`T extends Comparable<T>`), so a node can
+/// contain itself. [#equals], [#hashCode] and [#toString] therefore never read [#bounds], and
+/// [#bounds] is empty until the type has been mapped — the one state in which [#erasedClass] throws
+/// instead of answering.
 ///
 /// @see TypeVariable
 public final class VariableType implements Type {
+    /// The name declarations render for this variable.
+    ///
+    /// A declaration may disambiguate it when two different variables would otherwise share a name,
+    /// so the symbol is a label and not identity: [#raw] is.
     public String symbol;
+
+    /// The declared variable this node stands for, `null` when it stands for none.
+    public final @Nullable TypeVariable<?> raw;
 
     /// Never empty once mapping has finished; see the class note about the transient state.
     public List<Type> bounds;
 
-    /// A node whose bounds [com.tkisor.nekojs.probe2.ir.transform.TypeAdapter] fills in afterwards.
+    /// A node for `source`, with [#raw] set and the bounds filled in afterwards.
     ///
-    /// The bounds are empty until then; this constructor exists for that publish-then-fill order.
+    /// @implNote The node is published before its bounds are resolved, so a self-referential bound
+    /// becomes a cycle in the graph instead of an infinite expansion.
     public VariableType(TypeVariable<?> source) {
-        this(source.getName(), List.of(), true);
+        Objects.requireNonNull(source, "source == null");
+        this.raw = source;
+        this.symbol = source.getName();
+        this.bounds = List.of();
     }
 
+    /// A node with no Java variable behind it, for a plugin that declares its own parameter.
+    ///
+    /// Two such nodes are equal when their symbols match.
+    ///
     /// @throws IllegalArgumentException if `bounds` is empty
     public VariableType(String symbol, List<Type> bounds) {
-        this(symbol, bounds, false);
-    }
-
-    /// @param pendingBounds allows the empty list that a cache-filled node starts with
-    private VariableType(String symbol, List<Type> bounds, boolean pendingBounds) {
         Objects.requireNonNull(symbol, "symbol == null");
         Objects.requireNonNull(bounds, "bounds == null");
-        if (!pendingBounds && bounds.isEmpty()) {
+        if (bounds.isEmpty()) {
             throw new IllegalArgumentException("type variable requires at least one bound: " + symbol);
         }
+        this.raw = null;
         this.symbol = symbol;
         this.bounds = List.copyOf(bounds);
     }
 
     /// The erasure of the leftmost bound, as defined by JLS 4.6, or `null` when that bound has none.
     ///
-    /// @throws IllegalStateException if the adapter has not filled [#bounds] yet, which only a
-    ///     caller using this node before mapping finished can see
+    /// @throws IllegalStateException if this node's bounds are still empty, which only a caller
+    ///     using the node before mapping finished can see
     @Override
     public @Nullable Class<?> erasedClass() {
         if (bounds.isEmpty()) {
@@ -78,14 +88,22 @@ public final class VariableType implements Type {
         bounds.forEach(sink);
     }
 
+    /// Equal when both sides stand for the same declared variable. Two nodes without one are equal
+    /// when their symbols match, and neither of those is equal to a node that has one.
     @Override
     public boolean equals(Object obj) {
-        return obj instanceof VariableType other && symbol.equals(other.symbol);
+        if (!(obj instanceof VariableType other)) {
+            return false;
+        }
+        if (raw != null && other.raw != null) {
+            return raw.equals(other.raw);
+        }
+        return raw == null && other.raw == null && symbol.equals(other.symbol);
     }
 
     @Override
     public int hashCode() {
-        return symbol.hashCode();
+        return raw != null ? raw.hashCode() : symbol.hashCode();
     }
 
     /// The symbol only: printing the bounds would not terminate on a self-referential variable.

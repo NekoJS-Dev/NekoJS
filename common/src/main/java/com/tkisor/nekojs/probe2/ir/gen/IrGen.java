@@ -31,6 +31,7 @@ import org.jetbrains.annotations.Nullable;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
+import java.lang.reflect.GenericDeclaration;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
@@ -706,14 +707,39 @@ public final class IrGen {
                 + parameterized.params.stream().map(IrGen::typeKey).collect(Collectors.joining(",")) + '>';
         }
         if (type instanceof VariableType variable) {
-            return variable.symbol + '<'
-                + variable.bounds.stream().map(IrGen::typeKey).collect(Collectors.joining(",")) + '>';
+            return variableKey(variable);
         }
         if (type instanceof WildType wildcard) {
             return "?<" + wildcard.upperBounds.stream().map(IrGen::typeKey).collect(Collectors.joining(","))
                 + "|" + wildcard.lowerBounds.stream().map(IrGen::typeKey).collect(Collectors.joining(",")) + '>';
         }
         return type.getClass().getName() + ':' + type;
+    }
+
+    /// A stable key for a variable: the declared variable when the node has one, the symbol otherwise.
+    ///
+    /// The bounds are deliberately not part of the key. They were, to tell apart two variables that
+    /// share a name, and that made the key walk a bound which may name the variable it bounds — a
+    /// `T extends Comparable<T>` parameter overflowed the stack as soon as two members had to be
+    /// compared. The declared variable separates the same cases and cannot recurse.
+    ///
+    /// The key is built from names rather than from reflection `toString()`, because it orders
+    /// output and a JDK-formatted string would let two JVMs disagree.
+    private static String variableKey(VariableType variable) {
+        TypeVariable<?> raw = variable.raw;
+        if (raw == null) {
+            return variable.symbol;
+        }
+        GenericDeclaration declaration = raw.getGenericDeclaration();
+        String owner;
+        if (declaration instanceof Class<?> cls) {
+            owner = cls.getName();
+        } else if (declaration instanceof Executable executable) {
+            owner = executable.getDeclaringClass().getName() + '.' + executable.getName();
+        } else {
+            owner = declaration.toString();
+        }
+        return owner + '#' + raw.getName();
     }
 
     // ------------------------------------------------------------------ diagnostics
