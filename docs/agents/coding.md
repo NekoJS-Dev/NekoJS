@@ -62,6 +62,15 @@ For Java documentation comments, use `///` Markdown syntax (JEP 467) instead of 
 - Use standard Markdown (`` `code` ``, fenced ` ``` ` blocks, lists, and `[Type#member]` / `[param]` references) instead of HTML tags (`<p>`, `<ul>`) or `{@code}` / `{@link}`.
 - `@param`, `@return`, and `@throws` tags still work inside `///` when needed; leave untouched `/** ... */` comments as-is unless already editing them.
 
+### What an API doc may promise
+
+Javadoc on a public API type or member is user-facing: treat every sentence in it as something a caller may rely on and a future implementation must keep. Write it accordingly.
+
+- **Promise less, not more.** If a detail is incidental—the walk happens to descend in a fixed order, a cache happens to fill on first use, a collection happens to come back sorted—either leave it out or say explicitly that there's no promise on it. A published guarantee costs every later implementation and is hard to withdraw; omitting it costs the reader nothing as long as the observable behaviour is stated.
+- **Do not name internals.** Never link or mention a class, field, or method that exists only to implement the API (package-private helpers, walkers, caches, sentinels). A doc reference reads as an invitation to use it, and it freezes the implementation shape into the contract. Package-private types document their own mechanism instead—that is what they are for.
+- **Describe what a caller observes, not how it is achieved.** "The same instance is visited only once" is behaviour—keep it. "The visited set is shared across the walk" is implementation—drop it.
+- **Keep implementation notes out of the contract.** Ordering, threading, laziness, and allocation belong in a code comment on the implementing class, or—when the note has to sit next to the contract—in an `@implNote` paragraph, which Javadoc marks as non-contract. Neither belongs in the description a caller reads as a promise.
+
 ## Logging, i18n, and diagnostic codes
 
 Prefer i18n whenever the target surface supports localization (`Component.translatable` / `TextValue.translatable` backed by `assets/nekojs/lang/{en_us,zh_cn}.json` for player chat, command feedback, and in-game UI); otherwise write messages in **English** (developer logs, Java exceptions, CLI output, and standalone compile-time/annotation-processor diagnostics)—never hardcode Chinese text in Java code.
