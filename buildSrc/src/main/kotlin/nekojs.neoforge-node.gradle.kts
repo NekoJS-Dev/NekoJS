@@ -82,6 +82,17 @@ sourceSets.main {
     resources.srcDir(rootProject.file(if (modern) "src/main/resources-modern" else "src/main/resources-legacy"))
 }
 
+// NeoForge 26.3 moved notification to the three-argument overload and honors cancellation itself.
+val needsNeighborNotifyMixin = !modern || mcVersion.startsWith("26.1.") || mcVersion.startsWith("26.2.")
+if (!needsNeighborNotifyMixin) {
+    sourceSets.main { java.exclude("**/NeoForgeNeighborNotifyMixin.java") }
+    tasks.processResources {
+        filesMatching("nekojs.mixins.json") {
+            filter { line: String -> line.takeUnless { it.trim() == "\"NeoForgeNeighborNotifyMixin\"," } }
+        }
+    }
+}
+
 // ---- 测试源集（共享 src/test/java + 节点本地），26.x-only 测试为整文件守卫 -------------
 //   （26.x-only 测试不能挂给 1.21.1——被测类不在其 main 源集里；loader 同理走守卫）
 

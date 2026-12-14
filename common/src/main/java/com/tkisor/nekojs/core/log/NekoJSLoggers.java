@@ -46,18 +46,12 @@ public final class NekoJSLoggers {
     private static final List<CollapsingAppender> APPENDERS = new CopyOnWriteArrayList<>();
 
     static {
-        FLUSHER.scheduleAtFixedRate(() -> {
-            for (CollapsingAppender appender : APPENDERS) {
-                appender.flush();
-            }
-        }, 1000, 1000, TimeUnit.MILLISECONDS);
+        FLUSHER.scheduleAtFixedRate(NekoJSLoggers::flush, 1, 1, TimeUnit.SECONDS);
+    }
 
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            for (CollapsingAppender appender : APPENDERS) {
-                appender.flush();
-            }
-            FLUSHER.shutdown();
-        }));
+    /// Publish pending messages before the game detaches its console.
+    public static void flush() {
+        for (CollapsingAppender appender : APPENDERS) appender.flush();
     }
 
     public static Logger get(String name) {
@@ -124,7 +118,14 @@ public final class NekoJSLoggers {
         cfg.addAppender(collapsingAppender);
         APPENDERS.add(collapsingAppender);
 
-        LoggerConfig loggerConfig = new LoggerConfig(loggerName, INFO, false);
+        LoggerConfig loggerConfig = new LoggerConfig(loggerName, INFO, false) {
+            /// Log4j stops logger configs before async appenders. Drain the last group in that order.
+            @Override
+            public boolean stop(long timeout, TimeUnit unit) {
+                collapsingAppender.stop(timeout, unit);
+                return super.stop(timeout, unit);
+            }
+        };
 
         loggerConfig.addAppender(collapsingAppender, null, null);
 
@@ -152,7 +153,15 @@ public final class NekoJSLoggers {
         }
 
         @Override
+        public synchronized boolean stop(long timeout, TimeUnit unit) {
+            APPENDERS.remove(this);
+            flush();
+            return super.stop(timeout, unit);
+        }
+
+        @Override
         public synchronized void append(LogEvent event) {
+            if (isStopped()) return;
             String currentMsg = event.getMessage().getFormattedMessage();
             Throwable t = event.getThrown();
 

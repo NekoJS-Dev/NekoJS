@@ -68,7 +68,7 @@ public final class GlobalBindingMemberValidator {
         Set<String> known = collectKnownIdentifiers(facts, schema, view);
 
         Set<String> reported = new HashSet<>();
-        checkBlock(ast, schema, remap, localTypes, known, file, source, reported, view);
+        checkBlock(ast, false, schema, remap, localTypes, known, file, source, reported, view);
     }
 
     // ==================== Known identifier set ====================
@@ -170,7 +170,7 @@ public final class GlobalBindingMemberValidator {
 
     // ==================== Check body ====================
 
-    private static void checkBlock(ValNode node,
+    private static void checkBlock(ValNode node, boolean callTarget,
                                    Map<String, ScriptBindingSchema.BindingMembers> schema,
                                    Map<String, String> remap,
                                    Map<String, Set<Class<?>>> localTypes,
@@ -179,12 +179,14 @@ public final class GlobalBindingMemberValidator {
                                    ScriptBindingSchema.View view) {
         if (node == null) return;
         if (node instanceof ValNode.MemberAccess access) {
-            checkMemberAccess(access, schema, remap, localTypes, known, file, source, reported, view);
+            checkMemberAccess(access, callTarget, schema, remap, localTypes, known, file, source, reported, view);
         }
-        if (node instanceof ValNode.CallExpr call && call.callee() instanceof ValNode.Identifier id) {
+        ValNode callee = node instanceof ValNode.CallExpr call ? call.callee() : null;
+        if (callee instanceof ValNode.Identifier id) {
             checkUnknownIdentifier(id, schema, remap, known, file, source, reported, view);
         }
-        node.forEachChild(child -> checkBlock(child, schema, remap, localTypes, known, file, source, reported, view));
+        node.forEachChild(child -> checkBlock(child, child == callee, schema, remap, localTypes, known,
+                file, source, reported, view));
     }
 
     /**
@@ -192,7 +194,7 @@ public final class GlobalBindingMemberValidator {
      * member is looked up reflectively (second chain level and deeper); otherwise this falls back to the
      * existing binding-name + member-table check. An unknown identifier is reported when globals are registered.
      */
-    private static void checkMemberAccess(ValNode.MemberAccess access,
+    private static void checkMemberAccess(ValNode.MemberAccess access, boolean callTarget,
                                           Map<String, ScriptBindingSchema.BindingMembers> schema,
                                           Map<String, String> remap,
                                           Map<String, Set<Class<?>>> localTypes,
@@ -204,25 +206,20 @@ public final class GlobalBindingMemberValidator {
 
         Set<Class<?>> objectClasses = resolveType(access.object(), schema, remap, localTypes);
         if (objectClasses != null && !objectClasses.isEmpty()) {
-            boolean anyKnown = false;
+            for (Class<?> cls : objectClasses) {
+                if (!callTarget && Map.class.isAssignableFrom(cls)) return;
+                if (JavaMemberIndex.exposedMembersOf(cls).hasMember(member)) return;
+            }
+            Set<String> knownMembers = new LinkedHashSet<>();
             for (Class<?> cls : objectClasses) {
                 JavaMemberIndex.ExposedMembers exposed = JavaMemberIndex.exposedMembersOf(cls);
-                if (exposed.hasMember(member)) {
-                    anyKnown = true;
-                }
+                knownMembers.addAll(exposed.methods().keySet());
+                knownMembers.addAll(exposed.propertyGetters().keySet());
+                knownMembers.addAll(exposed.fields().keySet());
             }
-            if (!anyKnown) {
-                Set<String> knownMembers = new LinkedHashSet<>();
-                for (Class<?> cls : objectClasses) {
-                    JavaMemberIndex.ExposedMembers exposed = JavaMemberIndex.exposedMembersOf(cls);
-                    knownMembers.addAll(exposed.methods().keySet());
-                    knownMembers.addAll(exposed.propertyGetters().keySet());
-                    knownMembers.addAll(exposed.fields().keySet());
-                }
-                report(file, source, reported, access.start(), member.length(),
-                        "Type chain: no member '" + member + "' on " + classNames(objectClasses)
-                                + suggestion(knownMembers, member), "chain-member " + member, view);
-            }
+            report(file, source, reported, access.start(), member.length(),
+                    "Type chain: no member '" + member + "' on " + classNames(objectClasses)
+                            + suggestion(knownMembers, member), "chain-member " + member, view);
             return;
         }
 

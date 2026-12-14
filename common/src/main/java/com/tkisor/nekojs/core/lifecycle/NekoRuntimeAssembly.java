@@ -123,8 +123,9 @@ public final class NekoRuntimeAssembly {
 
         try {
             ScriptPackRegistry.get().discoverLoadedModPacks();
-            for (ScriptType type : ScriptType.autoLoadTypes()) {
-                root.createScriptManager(type).discoverScripts();
+            for (ScriptType type : ScriptType.all()) {
+                var manager = root.createScriptManager(type);
+                if (ScriptType.autoLoadTypes().contains(type)) manager.discoverScripts();
             }
 
             root.load(ScriptType.STARTUP);

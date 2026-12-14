@@ -64,6 +64,13 @@ class MixinConfigIntegrityTest {
             }
         }
         assertFalse(seen.isEmpty(), "mixin config lists no mixin classes at all");
+//? if >=26.3 {
+        /*assertFalse(seen.contains("mixins:NeoForgeNeighborNotifyMixin"),
+                "NeoForge handles neighbor cancellation natively since 26.3");
+*///?} else {
+        assertTrue(seen.contains("mixins:NeoForgeNeighborNotifyMixin"),
+                "Older NeoForge versions discard the neighbor cancellation result");
+//?}
     }
 }
 //?}

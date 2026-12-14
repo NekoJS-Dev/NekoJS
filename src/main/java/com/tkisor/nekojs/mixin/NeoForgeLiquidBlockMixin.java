@@ -17,7 +17,11 @@ public abstract class NeoForgeLiquidBlockMixin {
             at = @At(value = "INVOKE",
                     target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate"
                             + "(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"),
+//? if >=26.4 {
+            /*require = 3, allow = 3)
+*///?} else {
             require = 2, allow = 2)
+//?}
     private boolean nekojs$onFluidHardening(Level level, BlockPos pos, BlockState state,
                                            Operation<Boolean> original) {
         return original.call(level, pos, NeoForgeSupplementalFluidPlacement.stateForPlacement(level, pos, state));

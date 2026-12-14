@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.pack;
 
 import com.tkisor.nekojs.NekoJS;
+import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.pack.tool.PackTools;
 
@@ -45,6 +46,10 @@ public final class LoadedModPackSource {
         }
     }
     public static List<ScriptPack> discover(Map<String, Path> roots, Path cache) {
+        return discover(roots, cache, ScriptFilePolicy.legacyRuntime());
+    }
+
+    public static List<ScriptPack> discover(Map<String, Path> roots, Path cache, ScriptFilePolicy policy) {
         List<ScriptPack> packs = new ArrayList<>();
         for (var mod : roots.entrySet().stream().sorted(Map.Entry.comparingByKey()).toList()) {
             if (!mod.getKey().matches("[a-z0-9_-]+")) continue;
@@ -52,7 +57,7 @@ public final class LoadedModPackSource {
                 for (Path source : children.filter(Files::isDirectory).sorted().toList()) {
                     try {
                         if (!NekoJSPaths.isInside(source, mod.getValue())) throw new IOException("[NEKO-1018] Embedded package escapes its mod root");
-                        var content = PackTools.validate(source);
+                        var content = PackTools.validate(source, policy);
                         Path directory = cache.resolve(mod.getKey()).resolve(content.hash()).resolve(content.manifest().id());
                         if (!NekoJSPaths.isInside(directory, cache)) throw new IOException("[NEKO-1018] Embedded package cache escapes its root");
                         Files.createDirectories(directory.getParent());
@@ -63,7 +68,7 @@ public final class LoadedModPackSource {
                                 for (var file : content.files()) {
                                     Path target = stage.resolve(file.relativePath()); Files.createDirectories(target.getParent()); Files.write(target, file.bytes());
                                 }
-                                if (!PackTools.validate(stage).hash().equals(content.hash())) throw new IOException("[NEKO-1018] Embedded package content hash changed while materializing");
+                                if (!PackTools.validate(stage, policy).hash().equals(content.hash())) throw new IOException("[NEKO-1018] Embedded package content hash changed while materializing");
                                 Files.move(stage, directory, StandardCopyOption.ATOMIC_MOVE);
                             } finally {
                                 if (Files.exists(stage)) try (var paths = Files.walk(stage)) {
@@ -71,7 +76,7 @@ public final class LoadedModPackSource {
                                 }
                             }
                         }
-                        if (!PackTools.validate(directory).hash().equals(content.hash())) throw new IOException("[NEKO-1018] Embedded package cache was modified");
+                        if (!PackTools.validate(directory, policy).hash().equals(content.hash())) throw new IOException("[NEKO-1018] Embedded package cache was modified");
                         var manifest = content.manifest();
                         packs.add(new ScriptPack(manifest.id(), manifest.name(), manifest.version(), ScriptPackScope.MOD,
                                 directory.toAbsolutePath().normalize(), manifest.enabledByDefault(), manifest));

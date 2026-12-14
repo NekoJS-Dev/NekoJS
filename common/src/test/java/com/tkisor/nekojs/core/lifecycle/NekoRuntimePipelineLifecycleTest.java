@@ -10,6 +10,8 @@ import com.tkisor.nekojs.api.plugin.OwnedPlugin;
 import com.tkisor.nekojs.api.plugin.PluginIdentity;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight;
 import com.tkisor.nekojs.api.preflight.ScriptPreflightRegistry;
+import com.tkisor.nekojs.api.testing.TestRunReport;
+import com.tkisor.nekojs.bindings.static_access.TestJS;
 import com.tkisor.nekojs.core.ScriptEventBridge;
 import com.tkisor.nekojs.core.config.EngineConfigException;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
@@ -60,6 +62,11 @@ class NekoRuntimePipelineLifecycleTest {
     @Test
     void missingProbeBackendStopsAssemblyBeforeStartup() throws Exception {
         runIsolated("invalid-probe", Files.createDirectory(directory.resolve("invalid-probe")));
+    }
+
+    @Test
+    void assembledRuntimeRunsFlatAndPackTestsOnlyOnRequest() throws Exception {
+        runIsolated("explicit-tests", Files.createDirectory(directory.resolve("explicit-tests")));
     }
 
     @Test
@@ -116,6 +123,7 @@ class NekoRuntimePipelineLifecycleTest {
             var plugin = new PipelineFixture();
             switch (args[0]) {
                 case "malformed", "invalid" -> assertStartupRejected(paths, plugin, args[0]);
+                case "explicit-tests" -> assertExplicitTests(paths, plugin);
                 case "failed-startup" -> assertFailedStartupClosesWorker(paths, plugin);
                 case "invalid-probe" -> assertMissingProbeStopsStartup(paths, plugin);
                 case "reload" -> assertFrozenReloadAndRollback(paths, plugin);
@@ -163,6 +171,44 @@ class NekoRuntimePipelineLifecycleTest {
             assertEquals(List.of(), plugin.executed);
             assertEquals(0, plugin.initCalls);
             assertFalse(Files.exists(paths.probeConfig()));
+        }
+
+        private static void assertExplicitTests(NekoJSPaths paths, PipelineFixture plugin) throws Exception {
+            Path flat = paths.testScripts().resolve("flat.js");
+            String source = "recordPipeline('flat'); Test.pass('flat');";
+            Files.writeString(flat, source);
+            try (var root = assemble(plugin)) {
+                root.load(ScriptType.SERVER);
+                root.reload(ScriptType.SERVER);
+                assertEquals(List.of(), plugin.executed);
+
+                Files.delete(flat);
+                assertFalse(root.runTests().isConfigured());
+                Files.writeString(flat, source);
+                assertEquals(new TestRunReport(true, true, 1, 0), root.runTests().testRunReport());
+                assertEquals(List.of("flat"), plugin.executed);
+                Files.delete(flat);
+                assertFalse(root.runTests().isConfigured());
+                assertFalse(root.scriptManagerOf(ScriptType.TEST).hasScripts());
+
+                Files.writeString(flat, source);
+                Path pack = paths.packsRoot().resolve("checks");
+                Files.createDirectories(pack.resolve("test_scripts"));
+                Files.writeString(pack.resolve("manifest.json"), """
+                        {"formatVersion":1,"id":"checks","version":"1.0.0","entries":{"test":["main.js"]}}
+                        """);
+                Path entry = pack.resolve("test_scripts/main.js");
+                Files.writeString(entry, "Test.pass('pack');");
+                assertEquals(new TestRunReport(true, true, 2, 0), root.runTests().testRunReport());
+                Files.delete(flat);
+                assertEquals(new TestRunReport(true, true, 1, 0), root.runTests().testRunReport());
+                Files.writeString(entry, "try { Test.fail('expected'); } catch (ignored) {}");
+                assertEquals(new TestRunReport(true, true, 0, 1), root.runTests().testRunReport());
+                Files.move(pack, paths.root().resolve("retired-checks"));
+                assertFalse(root.runTests().isConfigured());
+                assertTrue(root.packActivations(ScriptType.TEST).isEmpty());
+                assertEquals(new TestRunReport(true, true, 0, 1), root.latestTestRunReport());
+            }
         }
 
         private static void assertFailedStartupClosesWorker(NekoJSPaths paths, PipelineFixture plugin) throws Exception {
@@ -280,6 +326,7 @@ class NekoRuntimePipelineLifecycleTest {
 
         @Override
         public void registerBinding(BindingRegistry registry) {
+            registry.register(ScriptType.TEST, "Test", new TestJS());
             registry.register("recordPipeline", (ProxyExecutable) args -> {
                 executed.add(args[0].asString());
                 return null;

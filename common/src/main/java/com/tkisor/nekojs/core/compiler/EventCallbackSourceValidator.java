@@ -373,6 +373,7 @@ public final class EventCallbackSourceValidator {
                 }
             }
             if (!anyKnown) {
+                if (classes.stream().anyMatch(Map.class::isAssignableFrom)) return new ResolvedValue.Unknown();
                 if (context.reported.add(member)) {
                     Set<String> known = new LinkedHashSet<>();
                     for (Class<?> c : classes) {

@@ -61,6 +61,32 @@ class NekoJSLoggersConcurrencyTest {
     }
 
     @Test
+    void loggerShutdownDrainsPendingDuplicatesBeforeTheAsyncAppenderStops() throws Exception {
+        String name = newLoggerName("shutdown");
+        Object logger = NekoJSLoggers.class.getMethod("get", String.class).invoke(null, name);
+        Object config = log4jConfiguration();
+        Object collapse = cfgAppender(config, "NekoJS-Collapse-" + name);
+        Object async = cfgAppender(config, "NekoJS-Async-" + name);
+        Object loggerConfig = config.getClass().getMethod("getLoggerConfig", String.class)
+                .invoke(config, "nekojs." + name);
+        Method log = Class.forName("org.slf4j.Logger").getMethod("info", String.class);
+        Method stop = Class.forName("org.apache.logging.log4j.core.LifeCycle2")
+                .getMethod("stop", long.class, TimeUnit.class);
+
+        synchronized (collapse) {
+            log.invoke(logger, "last event");
+            log.invoke(logger, "last event");
+            stop.invoke(loggerConfig, 5L, TimeUnit.SECONDS);
+            stop.invoke(async, 5L, TimeUnit.SECONDS);
+            invokeNoArgs(collapse, "flush");
+        }
+
+        Path file = NekoJSPaths.get().gameDir().resolve("logs/nekojs/" + name + ".log");
+        assertEquals(1, Files.readAllLines(file).stream().filter(line -> line.endsWith("last event (x2)")).count());
+        assertEquals(0, appenderListCount("NekoJS-Collapse-" + name));
+    }
+
+    @Test
     void concurrentGetReturnsSameLoggerAndRegistersSingleAppenderSet() throws Exception {
         String name = newLoggerName("get");
         int threads = 8;

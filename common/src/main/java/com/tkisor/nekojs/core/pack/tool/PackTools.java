@@ -7,6 +7,8 @@ import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
+import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.pack.PackDescriptor;
 import com.tkisor.nekojs.core.pack.ScriptPackManifest;
@@ -40,7 +42,6 @@ import java.util.Set;
 /** Author tooling shares the manifest parser, content hash, limits and transactional installer. */
 public final class PackTools {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
-    private static final ScriptFilePolicy FILES = new ScriptFilePolicy(ScriptCompilerRegistry.createRuntimeRegistry());
     private static final String INVENTORY = "nekojs-pack.json";
     private PackTools() {}
 
@@ -50,6 +51,10 @@ public final class PackTools {
     }
 
     public static Path create(Path root, String id, List<ScriptType> types) throws IOException {
+        return create(root, id, types, Bundled.FILES);
+    }
+
+    public static Path create(Path root, String id, List<ScriptType> types, ScriptFilePolicy policy) throws IOException {
         if (!id.matches(PackDescriptor.ID_PATTERN) || types.isEmpty() || types.size() != types.stream().distinct().count()) {
             throw new IOException("[NEKO-1018] Package creation requires a valid id and unique script types");
         }
@@ -72,11 +77,28 @@ public final class PackTools {
             }
             manifest.add("entries", entries);
             Files.writeString(stage.resolve(ScriptPackManifest.FILE_NAME), JSON.toJson(manifest) + "\n", StandardCharsets.UTF_8);
-            validate(stage); Files.move(stage, target, StandardCopyOption.ATOMIC_MOVE); return target;
+            validate(stage, policy); Files.move(stage, target, StandardCopyOption.ATOMIC_MOVE); return target;
         } finally { if (Files.exists(stage)) deleteStage(stage); }
     }
 
+    /// Offline tooling uses only bundled compiler contributions, never a running host's plugins.
+    private static final class Bundled {
+        static final ScriptFilePolicy FILES = files();
+
+        private static ScriptFilePolicy files() {
+            var compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+            new NekoCommonBuiltinPlugin().registerScriptCompilers(compilers);
+            new PythonTranspilerPlugin().registerScriptCompilers(compilers);
+            compilers.freeze();
+            return new ScriptFilePolicy(compilers);
+        }
+    }
+
     public static Content validate(Path root) throws IOException {
+        return validate(root, Bundled.FILES);
+    }
+
+    public static Content validate(Path root, ScriptFilePolicy policy) throws IOException {
         Path manifestPath = root.resolve(ScriptPackManifest.FILE_NAME);
         rejectLink(root, root); rejectLink(manifestPath, root);
         byte[] manifestBytes = boundedRead(manifestPath, PackSyncClient.MAX_MANIFEST_BYTES);
@@ -84,7 +106,7 @@ public final class PackTools {
         try {
             manifest = ScriptPackManifest.parse(JsonParser.parseString(new String(manifestBytes, StandardCharsets.UTF_8)).getAsJsonObject(), root.getFileName().toString());
             if (manifest.descriptor() == null) throw new IllegalArgumentException("[NEKO-1018] Versioned author tooling requires formatVersion=1");
-            manifest.descriptor().validateFiles(root, FILES);
+            manifest.descriptor().validateFiles(root, policy);
         } catch (RuntimeException failure) { throw new IOException("[NEKO-1018] Package validation failed: " + root + ": " + failure.getMessage(), failure); }
         List<PackContentFile> files = new ArrayList<>(); long total = manifestBytes.length;
         Set<String> portablePaths = new HashSet<>();
@@ -114,7 +136,11 @@ public final class PackTools {
     }
 
     public static Path archive(Path root, Path output) throws IOException {
-        Content content = validate(root);
+        return archive(root, output, Bundled.FILES);
+    }
+
+    public static Path archive(Path root, Path output, ScriptFilePolicy policy) throws IOException {
+        Content content = validate(root, policy);
         Map<String, byte[]> entries = contentEntries(content, "");
         JsonObject inventory = new JsonObject(); inventory.addProperty("formatVersion", 1);
         inventory.addProperty("id", content.manifest().id()); inventory.addProperty("hash", content.hash());
@@ -154,13 +180,18 @@ public final class PackTools {
         });
     }
 
-    /** One content mod for one supported node; NekoJS owns evaluation after loader discovery. */
+    /// One content mod for one supported node; NekoJS owns evaluation after loader discovery.
     public static Path modJar(Path root, Path output, String loader, String minecraft) throws IOException {
+        return modJar(root, output, loader, minecraft, Bundled.FILES);
+    }
+
+    public static Path modJar(Path root, Path output, String loader, String minecraft,
+                              ScriptFilePolicy policy) throws IOException {
         if (!(loader.equals("neoforge") && List.of("1.21.1", "26.1.2", "26.2", "26.3", "26.4").contains(minecraft)
                 || loader.equals("fabric") && List.of("26.1.2", "26.2", "26.3", "26.4").contains(minecraft))) {
             throw new IOException("[NEKO-1018] Unsupported content mod target: " + loader + "/" + minecraft);
         }
-        Content content = validate(root); String id = content.manifest().id();
+        Content content = validate(root, policy); String id = content.manifest().id();
         if (!id.matches("[a-z][a-z0-9_]{1,47}")) throw new IOException("[NEKO-1018] Mod id requires 2-48 lowercase letters, digits or underscores and a leading letter");
         if (List.of("nekojs", "minecraft", "neoforge", "fabricloader", "java").contains(id)) {
             throw new IOException("[NEKO-1018] Content mod id conflicts with a required runtime: " + id);

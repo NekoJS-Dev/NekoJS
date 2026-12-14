@@ -426,8 +426,9 @@ public final class NekoRuntimeRoot implements AutoCloseable {
             if (action == null) return new PackToolResult(false, selector, null, "Unknown author operation: null");
             if (selector == null) return new PackToolResult(false, null, null, "source selector is missing or ambiguous");
             var registry = ScriptPackRegistry.get(); registry.refreshLocalPacks();
+            var files = preparationCache.filePolicy();
             if (action.equals("create")) {
-                Path created = PackTools.create(NekoJSPaths.get().packsRoot(), selector, List.of(type));
+                Path created = PackTools.create(NekoJSPaths.get().packsRoot(), selector, List.of(type), files);
                 registry.refreshLocalPacks();
                 return new PackToolResult(true, "GLOBAL:" + selector, created, "created");
             }
@@ -435,14 +436,16 @@ public final class NekoRuntimeRoot implements AutoCloseable {
                     || !selector.contains(":") && pack.id().equals(selector)).toList();
             if (matches.size() != 1) return new PackToolResult(false, selector, null, "source selector is missing or ambiguous");
             var pack = matches.getFirst();
-            var content = PackTools.validate(pack.root());
-            if (action.equals("validate")) return new PackToolResult(true, pack.selector(), null, content.hash());
+            if (action.equals("validate")) {
+                var content = PackTools.validate(pack.root(), files);
+                return new PackToolResult(true, pack.selector(), null, content.hash());
+            }
             Path exports = NekoJSPaths.get().verifyInsideNekoRootForCreate(NekoJSPaths.get().root().resolve("exports"));
             String name = pack.id() + "-" + pack.version();
             Path output = switch (action) {
-                case "archive" -> PackTools.archive(pack.root(), exports.resolve(name + ".nekopack"));
+                case "archive" -> PackTools.archive(pack.root(), exports.resolve(name + ".nekopack"), files);
                 case "jar" -> PackTools.modJar(pack.root(),
-                        exports.resolve(name + "-" + loader + "-" + minecraft + ".jar"), loader, minecraft);
+                        exports.resolve(name + "-" + loader + "-" + minecraft + ".jar"), loader, minecraft, files);
                 default -> throw new IllegalArgumentException("[NEKO-1018] Unknown author operation: " + action);
             };
             return new PackToolResult(true, pack.selector(), output, "written");
@@ -537,9 +540,13 @@ public final class NekoRuntimeRoot implements AutoCloseable {
 
     /** Executes configured {@link ScriptType#TEST} scripts and captures assertion counts. */
     public synchronized TestRunResult runTests() {
-        boolean packageRun = packs.handles(ScriptType.TEST);
         ScriptManager testManager = scriptManagers.get(ScriptType.TEST);
-        if (!packageRun && testManager == null) return TestRunResult.notConfigured();
+        if (testManager == null) return TestRunResult.notConfigured();
+        boolean packageRun = packs.handles(ScriptType.TEST);
+        if (ScriptLocator.discover(ScriptType.TEST, scriptProperties, preparationCache.filePolicy()).isEmpty()) {
+            if (packageRun || testManager.hasScripts()) reload(ScriptType.TEST);
+            return TestRunResult.notConfigured();
+        }
         // The plugin binding is a host object shared across generations. Hold it before
         // execution so failed candidate cleanup cannot invalidate counter observation.
         TestJS assertions = testAssertions();
@@ -548,7 +555,6 @@ public final class NekoRuntimeRoot implements AutoCloseable {
         boolean executionSucceeded = false;
         try {
             if (packageRun) {
-                scriptManagerOf(ScriptType.TEST);
                 reload(ScriptType.TEST);
                 flushReadyNodeTimers(ScriptType.TEST);
             } else {

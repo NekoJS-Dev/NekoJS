@@ -61,6 +61,7 @@ import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.recipe.IRecipeManagerExtension;
 import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
+import com.tkisor.nekojs.core.log.NekoJSLoggers;
 import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
 import com.tkisor.nekojs.fabric.FabricClientReloadExecutor;
 import com.tkisor.nekojs.platform.Platform;
@@ -425,6 +426,7 @@ public final class FabricServerEventBindings {
                 });
             }
         }
+        NekoJSLoggers.flush();
     }
 
     private static final class StableServerTransition extends ServerLifecycleEventJS {

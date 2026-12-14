@@ -33,6 +33,10 @@ class EventCallbackSourceValidatorTest {
 
     /** Event class for the reflection path: it has getServer() (property server) and no message. */
     public static class TestStartedEvent {
+        public Map<String, Object> getDetails() {
+            return Map.of("exists", true);
+        }
+
         public Object getServer() {
             return new Object();
         }
@@ -163,6 +167,22 @@ class EventCallbackSourceValidatorTest {
                 "TestEvents.started((e) => { e.getServer(); e.server })");
 
         assertTrue(reported.isEmpty(), "known members must not be reported: " + reported);
+    }
+
+    @Test
+    void mapPropertiesAreDynamicButCallbackMethodsRemainChecked() {
+        registerBindingGroup("TestEvents");
+        validate(serverScript("map-keys"), """
+                TestEvents.started(e => {
+                  const details = e.getDetails()
+                  details.exists
+                  e.details["type"]
+                  e.details.containsKeey("exists")
+                })
+                """);
+
+        assertEquals(1, reported.size(), reported.toString());
+        assertTrue(reported.getFirst().contains("containsKeey"), reported.toString());
     }
 
     @Test

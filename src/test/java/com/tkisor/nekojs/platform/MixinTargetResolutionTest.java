@@ -10,6 +10,10 @@ import org.junit.jupiter.api.Test;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
+//? if >=26 {
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.instruction.InvokeInstruction;
+//?}
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -19,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -56,6 +61,31 @@ class MixinTargetResolutionTest {
     void everyConfiguredMixinTargetResolves() throws Exception {
         verifyConfig(CONFIG_RESOURCE);
     }
+
+//? if >=26 {
+    @Test
+    void liquidHardeningWrapsEveryPlacementInThisVersion() throws Exception {
+        var mixin = readClass("com/tkisor/nekojs/mixin/NeoForgeLiquidBlockMixin");
+        var hook = mixin.methods().stream()
+                .filter(method -> method.name().equals("nekojs$onFluidHardening"))
+                .flatMap(method -> method.annotations().stream())
+                .filter(annotation -> annotation.type().endsWith("/WrapOperation;"))
+                .findFirst().orElseThrow();
+        var method = MemberRef.parse(hook.memberStrings("method").getFirst());
+        var target = MemberRef.parse(hook.memberAnnotations("at").getFirst().memberString("target"));
+        try (var in = getClass().getResourceAsStream("/net/minecraft/world/level/block/LiquidBlock.class")) {
+            var body = ClassFile.of().parse(in.readAllBytes()).methods().stream()
+                    .filter(m -> m.methodName().equalsString(method.name()) && m.methodType().equalsString(method.descriptor()))
+                    .findFirst().orElseThrow().code().orElseThrow();
+            long sites = body.elementStream().filter(e -> e instanceof InvokeInstruction call
+                    && call.owner().asInternalName().equals(target.owner())
+                    && call.name().equalsString(target.name()) && call.type().equalsString(target.descriptor())).count();
+            assertTrue(sites > 0, "LiquidBlock has no matching placement sites");
+            assertEquals(sites, hook.memberInt("require", -1), "All hardening sites must be required");
+            assertEquals(sites, hook.memberInt("allow", -1), "Hardening site count changed");
+        }
+    }
+//?}
 
     private void verifyConfig(String resource) throws Exception {
         JsonObject root = readConfig(resource);
