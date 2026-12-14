@@ -614,8 +614,10 @@ public final class NekoJSCommandSupport {
     private static int reportReloadFailure(CommandSourceStack source, NekoRuntimeRoot root,
                                            ScriptType type, String logMessage, NekoReloadException e) {
         NekoJS.LOGGER.error(logMessage, e);
-        source.sendFailure(Component.literal(RuntimeCommandResultFormatter.reloadFailure(
-                e.report(), root.isActiveFailed(type))));
+        boolean isolated = root.isActiveFailed(type);
+        source.sendFailure(source.getEntity() instanceof ServerPlayer
+                ? ReloadChatFeedback.failure(e.report(), isolated)
+                : Component.literal(RuntimeCommandResultFormatter.reloadFailure(e.report(), isolated)));
         return 0;
     }
 
