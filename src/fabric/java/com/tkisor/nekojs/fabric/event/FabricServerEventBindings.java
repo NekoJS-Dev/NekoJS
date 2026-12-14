@@ -13,6 +13,7 @@ import com.tkisor.nekojs.api.event.StableTagsUpdatedEvent;
 import com.tkisor.nekojs.bindings.event.MinecraftStableEventProjections;
 import com.tkisor.nekojs.bindings.event.ServerEvents;
 import com.tkisor.nekojs.bindings.event.ServerLevelEventThread;
+import com.tkisor.nekojs.bindings.event.ServerLifecyclePhase;
 import com.tkisor.nekojs.bindings.event.ServerLootReloadExecutor;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.plugin.PluginGenerationHooks;
@@ -78,45 +79,25 @@ public final class FabricServerEventBindings {
     public static final EventGroup SERVER_EVENTS = EventGroup.of("ServerEvents");
 
     public static final EventBusJS<ServerLifecycleEventJS, Void> ABOUT_TO_START =
-            SERVER_EVENTS.server("aboutToStart", ServerLifecycleEventJS.class, api -> {
-                api.versioned().when(event -> !(event instanceof StableServerTransition));
-                api.stable().when(event -> event instanceof StableServerTransition && event.getServer().isSameThread())
-                        .view(StableServerLifecycleEvent.class,
-                        e -> new StableServerLifecycleEvent("about_to_start", e.getServer().getTickCount()))
-                        .scriptTypes(ScriptType.SERVER);
-            });
+            lifecycle(ServerLifecyclePhase.ABOUT_TO_START);
     public static final EventBusJS<ServerLifecycleEventJS, Void> STARTING =
-            SERVER_EVENTS.server("starting", ServerLifecycleEventJS.class, api -> {
-                api.versioned().when(event -> !(event instanceof StableServerTransition));
-                api.stable().when(event -> event instanceof StableServerTransition && event.getServer().isSameThread())
-                        .view(StableServerLifecycleEvent.class,
-                        e -> new StableServerLifecycleEvent("starting", e.getServer().getTickCount()))
-                        .scriptTypes(ScriptType.SERVER);
-            });
+            lifecycle(ServerLifecyclePhase.STARTING);
     public static final EventBusJS<ServerLifecycleEventJS, Void> STARTED =
-            SERVER_EVENTS.server("started", ServerLifecycleEventJS.class, api -> {
-                api.versioned().when(event -> !(event instanceof StableServerTransition));
-                api.stable().when(event -> event instanceof StableServerTransition && event.getServer().isSameThread())
-                        .view(StableServerLifecycleEvent.class,
-                        e -> new StableServerLifecycleEvent("started", e.getServer().getTickCount()))
-                        .scriptTypes(ScriptType.SERVER);
-            });
+            lifecycle(ServerLifecyclePhase.STARTED);
     public static final EventBusJS<ServerLifecycleEventJS, Void> STOPPING =
-            SERVER_EVENTS.server("stopping", ServerLifecycleEventJS.class, api -> {
-                api.versioned().when(event -> !(event instanceof StableServerTransition));
-                api.stable().when(event -> event instanceof StableServerTransition && event.getServer().isSameThread())
-                        .view(StableServerLifecycleEvent.class,
-                        e -> new StableServerLifecycleEvent("stopping", e.getServer().getTickCount()))
-                        .scriptTypes(ScriptType.SERVER);
-            });
+            lifecycle(ServerLifecyclePhase.STOPPING);
     public static final EventBusJS<ServerLifecycleEventJS, Void> STOPPED =
-            SERVER_EVENTS.server("stopped", ServerLifecycleEventJS.class, api -> {
-                api.versioned().when(event -> !(event instanceof StableServerTransition));
-                api.stable().when(event -> event instanceof StableServerTransition && event.getServer().isSameThread())
-                        .view(StableServerLifecycleEvent.class,
-                        e -> new StableServerLifecycleEvent("stopped", e.getServer().getTickCount()))
-                        .scriptTypes(ScriptType.SERVER);
-            });
+            lifecycle(ServerLifecyclePhase.STOPPED);
+
+    /// Fabric's regular callbacks and stable transition notifications share a bus but fire separately.
+    private static EventBusJS<ServerLifecycleEventJS, Void> lifecycle(ServerLifecyclePhase phase) {
+        return SERVER_EVENTS.server(phase.eventName, ServerLifecycleEventJS.class, api -> {
+            api.versioned().when(event -> !(event instanceof StableServerTransition));
+            phase.publishStable(api, event -> event instanceof StableServerTransition && event.getServer().isSameThread(),
+                    (stage, event) -> new StableServerLifecycleEvent(stage, event.getServer().getTickCount()));
+        });
+    }
+
     public static final EventBusJS<ServerTickEventJS, Void> TICK_PRE =
             SERVER_EVENTS.server("tickPre", ServerTickEventJS.class, api -> {
                 api.versioned().when(event -> !(event instanceof StableServerTickPre));
@@ -336,16 +317,18 @@ public final class FabricServerEventBindings {
 
     private FabricServerEventBindings() {}
 
-    public static void postStableAboutToStart(MinecraftServer server) {
-        if (ABOUT_TO_START.hasStableModuleListeners(ScriptType.SERVER)) {
-            ABOUT_TO_START.postStableModuleNotification(new StableServerTransition(server), ScriptType.SERVER);
+    private static void postStableTransition(EventBusJS<ServerLifecycleEventJS, Void> bus, MinecraftServer server) {
+        if (bus.hasStableModuleListeners(ScriptType.SERVER)) {
+            bus.postStableModuleNotification(new StableServerTransition(server), ScriptType.SERVER);
         }
     }
 
+    public static void postStableAboutToStart(MinecraftServer server) {
+        postStableTransition(ABOUT_TO_START, server);
+    }
+
     public static void postStableStarting(MinecraftServer server) {
-        if (STARTING.hasStableModuleListeners(ScriptType.SERVER)) {
-            STARTING.postStableModuleNotification(new StableServerTransition(server), ScriptType.SERVER);
-        }
+        postStableTransition(STARTING, server);
     }
 
     public static void postStableStarted(MinecraftServer server) {
@@ -361,15 +344,11 @@ public final class FabricServerEventBindings {
                         ScriptType.SERVER, "world_pack_recipes", failure);
             }
         }
-        if (STARTED.hasStableModuleListeners(ScriptType.SERVER)) {
-            STARTED.postStableModuleNotification(new StableServerTransition(server), ScriptType.SERVER);
-        }
+        postStableTransition(STARTED, server);
     }
 
     public static void postStableStopping(MinecraftServer server) {
-        if (STOPPING.hasStableModuleListeners(ScriptType.SERVER)) {
-            STOPPING.postStableModuleNotification(new StableServerTransition(server), ScriptType.SERVER);
-        }
+        postStableTransition(STOPPING, server);
     }
 
     private static final ThreadLocal<MinecraftServer> DEFERRED_SERVER_STOP = new ThreadLocal<>();
@@ -392,9 +371,7 @@ public final class FabricServerEventBindings {
     public static void postStableStopped(MinecraftServer server) {
         var rootSupplier = runtimeRoot;
         try {
-            if (STOPPED.hasStableModuleListeners(ScriptType.SERVER)) {
-                STOPPED.postStableModuleNotification(new StableServerTransition(server), ScriptType.SERVER);
-            }
+            postStableTransition(STOPPED, server);
         } finally {
             FabricPlayNetwork.releaseServer(server);
             FabricPDataSync.releaseServer(server);
