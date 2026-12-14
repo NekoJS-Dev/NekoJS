@@ -86,7 +86,24 @@ Every developer-facing runtime problem log or exception needs a stable `[NEKO-nn
 
 ## Verification
 
-Full CI commands and the active node matrix live in [ci-build.yml](../../.github/workflows/ci-build.yml) and [package.json](../../package.json). On Windows, use `gradlew.bat` (or `./gradlew.bat` in PowerShell). CI gate CLI:
+[NekoJS CI Build](../../.github/workflows/ci-build.yml) runs when you open a PR against `main` or `master` and whenever you push new commits to that PR. No local verification command or Git hook is required.
+
+Open the PR's **Checks** tab for the latest commit:
+
+- **Behavior change:** Check `Common checks and Probe` for engine failures or the affected `Build node` job, such as `Build node (26.4.0-fabric)`.
+- **New stable event:** The common job checks the [portable contract](../../common/src/main/java/com/tkisor/nekojs/api/event/CommonStableEvents.java). Node builds run registration, dispatch and [declaration tests](../../src/test/java/com/tkisor/nekojs/platform/DeclaredEventSurfaceGoldenTest.java) on both loaders.
+- **New named builder:** Node builds run named creation tests and compare [builder snapshots](../../src/test/java/com/tkisor/nekojs/wrapper/registry/gen/RegistryBuilderSurfaceGoldenTest.java) from the [production registrations](../../src/main/java/com/tkisor/nekojs/wrapper/registry/gen/NekoRegistryPointsPlugin.java).
+
+Wait for the full run, including `Package artifacts and CI gates`, before merging.
+
+<details>
+<summary>Optional: reproduce a failure locally or update a snapshot</summary>
+
+For an intentional node snapshot change, follow the linked test's update instructions and review the diff. `:common:regenerateGoldens` updates only common snapshots.
+
+### Checks by change area
+
+For exact tasks and node names, see the workflow above and [package.json](../../package.json). On Windows, use `gradlew.bat` (or `./gradlew.bat` in PowerShell). CI gate CLI:
 
 ```bash
 python3 tools/nekojs-ci-gates.py <all|subsets|processor|declaration|nodes|selftest>
@@ -113,3 +130,5 @@ python3 tools/nekojs-ci-gates.py source-roots --node <node>
 Use the **native** executable, not a Node wrapper. The task checks its SHA-256 before launch and requires exactly 7.0.2. The default pin is for `@typescript/typescript-linux-x64@7.0.2`; on other platforms pass `-Ptsc7Sha256=<lowercase-hex>` for the executable from an independently verified 7.0.2 release, not the package archive.
 
 The oracle compares emitted bindings, calls and enum assignments in isolated ESNext modules, plus diagnostics for malformed numbers. It uses `noCheck` and never runs the JavaScript. Normal `:common:test` and `:common:check` do not run the oracle. The oracle never downloads TypeScript or searches `PATH` for it.
+
+</details>
