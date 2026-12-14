@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.wrapper.registry.gen;
 //~ mc_legacy_api
 
+import com.tkisor.nekojs.wrapper.registry.gen.StartupRegistryScriptFixture.ArtVillagers;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -59,16 +60,9 @@ class StartupRegistryRuntimeEndToEndTest {
         }
     }
 
-    private static final class TestTypes implements RegistryTypesPoint.Contributor {
-        @Override
-        public void registerRegistryTypes(RegistryTypesPoint.RegistryTypesCollector collector) {
-            collector.registerType(Registries.VILLAGER_TYPE, "art", VillagerTypeBuilder.class, VillagerTypeBuilder::new);
-        }
-    }
-
     private static StartupRegistryRuntime collect(String source, ErrorLog errors) {
         StartupRegistryRuntime runtime = new StartupRegistryRuntime(NODE);
-        try (var script = new StartupRegistryScriptFixture(new NekoRegistryPointsPlugin(), new TestTypes())) {
+        try (var script = new StartupRegistryScriptFixture(new ArtVillagers())) {
             script.context.getBindings("js").putMember("errors", errors);
             script.context.eval("js", source);
             runtime.collectOnce();
@@ -171,7 +165,7 @@ class StartupRegistryRuntimeEndToEndTest {
     void bareSupplierReturnValueAndActualTypeAreValidatedAtDrain() {
         StartupRegistryRuntime runtime = new StartupRegistryRuntime(NODE);
         StartupRegistryRuntime.DrainResult drained;
-        try (var script = new StartupRegistryScriptFixture(new NekoRegistryPointsPlugin())) {
+        try (var script = new StartupRegistryScriptFixture()) {
             script.context.eval("js", """
                     const supplied = [];
                     StartupEvents.registry('item', event => {
@@ -337,7 +331,7 @@ class StartupRegistryRuntimeEndToEndTest {
     @Test
     void collectionHappensExactlyOnceBeforeTheFirstPass() {
         StartupRegistryRuntime runtime = new StartupRegistryRuntime(NODE);
-        try (var script = new StartupRegistryScriptFixture(new NekoRegistryPointsPlugin())) {
+        try (var script = new StartupRegistryScriptFixture()) {
             script.context.eval("js", """
                     let deliveries = 0;
                     StartupEvents.registry('sound_event', event => {

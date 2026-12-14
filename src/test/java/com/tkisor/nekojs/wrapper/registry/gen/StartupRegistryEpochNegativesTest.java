@@ -42,7 +42,7 @@ class StartupRegistryEpochNegativesTest {
     @Test
     void throwingConfigCallbackLeavesNoDrainableHalfFinishedEntry() {
         StartupRegistryRuntime runtime = new StartupRegistryRuntime(NODE);
-        try (var script = new StartupRegistryScriptFixture(new NekoRegistryPointsPlugin())) {
+        try (var script = new StartupRegistryScriptFixture()) {
             script.context.eval("js", """
                     StartupEvents.registry('sound_event', event => {
                         event.create('mymod:complete', build => { build.fixedRange = 16 });
@@ -73,7 +73,7 @@ class StartupRegistryEpochNegativesTest {
     @Test
     void postDrainCollectionChangesDoNotAlterThePublishedSnapshot() {
         StartupRegistryRuntime runtime = new StartupRegistryRuntime(NODE);
-        try (var script = new StartupRegistryScriptFixture(new NekoRegistryPointsPlugin())) {
+        try (var script = new StartupRegistryScriptFixture()) {
             script.context.eval("js", "StartupEvents.registry('sound_event', event => event.create('mymod:first', build => {}));");
             runtime.collectOnce();
         }
