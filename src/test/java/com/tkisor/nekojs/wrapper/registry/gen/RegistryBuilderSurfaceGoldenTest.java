@@ -15,7 +15,6 @@ import graal.graalvm.polyglot.Context;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Collectors;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Assertions;
 
@@ -45,40 +44,16 @@ class RegistryBuilderSurfaceGoldenTest {
          *///?}
     }
 
-    /** The same registry list and order as production NekoRegistryPointsPlugin.registerRegistryTypes. */
-    private static RegistryTypesPoint.RegistryTypes productionShapeTypes() {
-        RegistryTypesPoint.RegistryTypesCollector collector = new RegistryTypesPoint.RegistryTypesCollector();
-        collector.registerType(Registries.SOUND_EVENT, "basic", SoundEventBuilder.class, SoundEventBuilder::new);
-        collector.setDefault(Registries.SOUND_EVENT, "basic");
-        collector.registerType(Registries.MOB_EFFECT, "basic", MobEffectBuilder.class, MobEffectBuilder::new);
-        collector.setDefault(Registries.MOB_EFFECT, "basic");
-        collector.registerType(Registries.POTION, "basic", PotionBuilder.class, PotionBuilder::new);
-        collector.setDefault(Registries.POTION, "basic");
-        collector.registerType(Registries.VILLAGER_TYPE, "basic", VillagerTypeBuilder.class, VillagerTypeBuilder::new);
-        collector.setDefault(Registries.VILLAGER_TYPE, "basic");
-        collector.registerType(Registries.ITEM, "basic", ItemBuilder.class, ItemBuilder::new);
-        collector.setDefault(Registries.ITEM, "basic");
-        collector.registerType(Registries.BLOCK, "basic", BlockBuilder.class, BlockBuilder::new);
-        collector.setDefault(Registries.BLOCK, "basic");
-//? if neoforge {
-        collector.registerType(net.minecraft.core.registries.Registries.FLUID, "basic", FluidBuilder.class, FluidBuilder::new);
-        collector.setDefault(net.minecraft.core.registries.Registries.FLUID, "basic");
-//?}
-        collector.registerType(Registries.ENTITY_TYPE, "basic", EntityTypeBuilder.class, EntityTypeBuilder::new);
-        collector.setDefault(Registries.ENTITY_TYPE, "basic");
-        collector.registerType(Registries.ENCHANTMENT, "basic", EnchantmentBuilder.class, EnchantmentBuilder::new);
-        collector.setDefault(Registries.ENCHANTMENT, "basic");
-        collector.registerType(Registries.PARTICLE_TYPE, "basic", ParticleTypeBuilder.class, ParticleTypeBuilder::new);
-        collector.setDefault(Registries.PARTICLE_TYPE, "basic");
-        collector.registerType(Registries.CREATIVE_MODE_TAB, "basic", CreativeTabBuilder.class, CreativeTabBuilder::new);
-        collector.setDefault(Registries.CREATIVE_MODE_TAB, "basic");
+    private static RegistryTypesPoint.RegistryTypes productionTypes() {
+        var collector = new RegistryTypesPoint.RegistryTypesCollector();
+        new NekoRegistryPointsPlugin().registerRegistryTypes(collector);
         return new RegistryTypesPoint.RegistryTypes(collector.byRegistry, collector.defaults, collector.builderClasses);
     }
 
     /** The loader-independent entries, which the golden freezes. */
     private static List<RegistryBuilderSurfaceEntry> loaderIndependentEntries() {
         List<RegistryBuilderSurfaceEntry> entries = new ArrayList<>();
-        for (RegistryBuilderSurfaceEntry entry : RegistryBuilderSurfaces.derive(productionShapeTypes())) {
+        for (RegistryBuilderSurfaceEntry entry : RegistryBuilderSurfaces.derive(productionTypes())) {
             if (!FLUID_KEY.equals(entry.registryKey())) {
                 entries.add(entry);
             }
@@ -179,20 +154,22 @@ class RegistryBuilderSurfaceGoldenTest {
                 "BlockBuilder", "CreativeTabBuilder", "EnchantmentBuilder", "EntityTypeBuilder",
                 "ItemBuilder", "MobEffectBuilder", "ParticleTypeBuilder",
                 "PotionBuilder", "SoundEventBuilder", "VillagerTypeBuilder"), names,
-                "派生顺序＝注册表键字典序（minecraft:block 最前）；面＝内置 11 loader 无关类型（fluid 另计）");
+                "Shared builders must appear in registry key order");
     }
 
-//? if neoforge {
     @Test
     void fluidSurfaceIsDerivedOnNeoforgeOnlyAndNotFrozenInGolden() {
-        List<RegistryBuilderSurfaceEntry> fluid = RegistryBuilderSurfaces.derive(productionShapeTypes())
+        List<RegistryBuilderSurfaceEntry> fluid = RegistryBuilderSurfaces.derive(productionTypes())
                 .stream().filter(entry -> FLUID_KEY.equals(entry.registryKey())).toList();
-        assertEquals(1, fluid.size(), "流体体系是 NeoForge 面：neoforge 节点派生 FluidBuilder 条目");
+//? if neoforge {
+        assertEquals(1, fluid.size(), "NeoForge must publish one fluid builder");
         assertEquals("FluidBuilder", fluid.get(0).builderName());
         assertTrue(fluid.get(0).members().stream().anyMatch(member -> "noBucket".equals(member.name())),
-                "已裁定的连带抑制面（noBucket）进入契约成员");
+                "The fluid builder must expose noBucket");
+//?} else {
+        /*assertTrue(fluid.isEmpty(), "Fabric must not expose a NeoForge fluid builder");
+        *///?}
     }
-//?}
 
     private static String normalize(String value) {
         return value.lines().map(String::trim)
