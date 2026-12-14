@@ -11,14 +11,20 @@ import com.tkisor.nekojs.probe2.ir.IrDump;
 import com.tkisor.nekojs.probe2.ir.MethodDecl;
 import com.tkisor.nekojs.probe2.ir.transform.IrTransformContext;
 import com.tkisor.nekojs.probe2.ir.transform.IrTransformer;
+import com.tkisor.nekojs.probe2.ir.transform.TypeAdapterOverride;
 import com.tkisor.nekojs.probe2.ir.type.ArrayType;
 import com.tkisor.nekojs.probe2.ir.type.ClassType;
 import com.tkisor.nekojs.probe2.ir.type.ParamType;
 import com.tkisor.nekojs.probe2.ir.type.VariableType;
 import com.tkisor.nekojs.probe2.ir.type.OrType;
+import com.tkisor.nekojs.probe2.ir.type.Type;
+import com.tkisor.nekojs.core.reflect.FunctionalInterfaceResolver;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -46,6 +52,14 @@ class IrGenTest {
             .filter(candidate -> candidate.name.equals(name))
             .findFirst()
             .orElseThrow(() -> new AssertionError("no method " + name + " in " + IrDump.print(decl)));
+    }
+
+    private static MethodDecl overloadWithParam(ClassDecl decl, String name, Type parameter) {
+        return decl.methods.stream()
+            .filter(candidate -> candidate.name.equals(name) && candidate.params.size() == 1
+                && candidate.params.getFirst().type.equals(parameter))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("no " + name + "(" + parameter + ") in " + IrDump.print(decl)));
     }
 
     // ------------------------------------------------------------------ naming and hiding
@@ -325,6 +339,135 @@ class IrGenTest {
             .orElseThrow(() -> new AssertionError("the parent overload must remain part of the type: "
                 + IrDump.print(decl)));
         assertEquals(Parent.class, inherited.origin(), "an inherited member remembers its declaring class");
+    }
+
+    // ------------------------------------------------------------------ variable identity and keys
+
+    public static class SelfBoundedMethods {
+        public <T extends Comparable<T>> void first(T value) {
+        }
+
+        public <T extends Comparable<T>> void second(T value) {
+        }
+    }
+
+    /// The sort key must not walk a bound that names the variable it bounds. With one member the
+    /// comparator never runs, which is why a single-method fixture could not catch this: the key used
+    /// to recurse `T -> Comparable<T> -> T` until the stack ran out.
+    @Test
+    void twoSelfBoundedGenericMethodsSortWithoutOverflowing() {
+        IrGenerationResult result = IrGen.generate(List.of(SelfBoundedMethods.class));
+        assertTrue(result.isClean(), () -> result.diagnostics().toString());
+
+        ClassDecl decl = only(result, SelfBoundedMethods.class);
+        assertEquals(2, decl.methods.size());
+        assertEquals(2, decl.methods.stream().map(IrGen::paramsKey).distinct().count(),
+            "each method keeps its own key: " + IrDump.print(decl));
+    }
+
+    public static class TakesFirst<T> {
+        public void take(T value) {
+        }
+    }
+
+    public static class TakesSecond<T> {
+        public void take(T value) {
+        }
+    }
+
+    @Test
+    void keysSeparateVariablesThatShareAName() {
+        ClassDecl first = only(IrGen.generate(List.of(TakesFirst.class)), TakesFirst.class);
+        ClassDecl second = only(IrGen.generate(List.of(TakesSecond.class)), TakesSecond.class);
+
+        assertNotEquals(IrGen.paramsKey(method(first, "take")), IrGen.paramsKey(method(second, "take")),
+            "a name is not an identity, so two T's from different declarations cannot share a key");
+    }
+
+    // ------------------------------------------------------------------ the host scope a plugin can read
+
+    public interface ListLike extends Iterable<String> {
+    }
+
+    private static Map<VariableType, Type> hostScopeOf(Class<?> cls) {
+        List<Map<VariableType, Type>> held = new ArrayList<>();
+        IrTransformer reader = new IrTransformer() {
+            @Override
+            public void transformClass(IrTransformContext context, ClassDecl decl) {
+                if (decl.source == cls) {
+                    held.add(context.substitutions(cls));
+                }
+            }
+        };
+        new IrGen(List.of(), List.of(reader)).run(List.of(cls));
+        return held.getFirst();
+    }
+
+    /// An ordinary inherited member stays on the declaration that owns it, so the host scope is how a
+    /// backend without inheritance restates it: `Iterable#iterator` returns `Iterator<String>` here.
+    @Test
+    void theHostScopeMapsAnAncestorVariableOntoTheHostsArgument() {
+        Map<VariableType, Type> scope = hostScopeOf(ListLike.class);
+
+        assertEquals(1, scope.size(), () -> "exactly one ancestor variable is in scope: " + scope);
+        VariableType variable = scope.keySet().iterator().next();
+        assertEquals("T", variable.symbol);
+        assertEquals(Iterable.class, variable.raw.getGenericDeclaration(),
+            "the key stands for the ancestor's variable");
+        assertEquals(new ClassType(String.class), scope.get(variable));
+    }
+
+    /// The key is the declared variable, not a node instance: a caller that reads the variable off the
+    /// declaration it is expanding — or builds its own node around it — still finds the entry.
+    @Test
+    void aNodeTheCallerBuildsFindsTheSameEntry() {
+        Map<VariableType, Type> scope = hostScopeOf(ListLike.class);
+        VariableType byHand = new VariableType(Iterable.class.getTypeParameters()[0]);
+
+        assertEquals(new ClassType(String.class), scope.get(byHand));
+    }
+
+    /// An adapter override may replace the node a variable maps to; the table still keys on the node
+    /// the declarations use, otherwise a lookup from a declaration would miss.
+    public static class VariableOverride implements TypeAdapterOverride {
+        @Override
+        public boolean test(java.lang.reflect.Type type) {
+            return type instanceof java.lang.reflect.TypeVariable<?> variable
+                && variable.getGenericDeclaration() == Iterable.class;
+        }
+
+        @Override
+        public TargetType target() {
+            return TargetType.VARIABLE;
+        }
+
+        @Override
+        public Type map(java.lang.reflect.Type type) {
+            return new VariableType("$T", List.of(new ClassType(Object.class)));
+        }
+    }
+
+    @Test
+    void anOverrideOnVariablesDoesNotMoveTheKeys() {
+        List<String> overrideResult = new ArrayList<>();
+        List<Map<VariableType, Type>> held = new ArrayList<>();
+        IrTransformer reader = new IrTransformer() {
+            @Override
+            public void transformClass(IrTransformContext context, ClassDecl decl) {
+                if (decl.source != ListLike.class) {
+                    return;
+                }
+                held.add(context.substitutions(ListLike.class));
+                overrideResult.add(context.types()
+                    .fromJavaVariable(Iterable.class.getTypeParameters()[0]).symbol);
+            }
+        };
+        new IrGen(List.of(new VariableOverride()), List.of(reader)).run(List.of(ListLike.class));
+
+        assertEquals(List.of("$T"), overrideResult, "the override does apply to a declaration position");
+        assertEquals(new ClassType(String.class),
+            held.getFirst().get(new VariableType(Iterable.class.getTypeParameters()[0])),
+            "the table keys on the canonical node, which the override cannot replace: " + held.getFirst());
     }
 
     // ------------------------------------------------------------------ nullable returns

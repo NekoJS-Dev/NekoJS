@@ -29,9 +29,9 @@ import java.util.Objects;
 ///
 /// A backend whose target language has no inheritance must expand the ancestry itself, by walking
 /// [#superType] and [#interfaces] to the declaration and reading [IrRoot]. The inherited types were
-/// expressed in the declaring type's variables, so the expansion needs
-/// [com.tkisor.nekojs.probe2.ir.transform.IrTransformContext#resolve] to restate them in this type's
-/// scope; the IR does not duplicate the ancestry to spare it that call.
+/// expressed in the declaring type's variables, so the expansion restates them in this type's terms
+/// through [com.tkisor.nekojs.probe2.ir.transform.IrTransformContext#substitutions]; the IR does not
+/// duplicate the ancestry to spare it that lookup.
 public class ClassDecl implements Code {
 
     public enum Kind { CLASS, INTERFACE, ENUM, RECORD }

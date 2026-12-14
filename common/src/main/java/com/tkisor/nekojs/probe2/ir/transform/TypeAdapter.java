@@ -6,6 +6,7 @@ import com.tkisor.nekojs.probe2.ir.type.ParamType;
 import com.tkisor.nekojs.probe2.ir.type.Type;
 import com.tkisor.nekojs.probe2.ir.type.VariableType;
 import com.tkisor.nekojs.probe2.ir.type.WildType;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.GenericArrayType;
@@ -137,7 +138,13 @@ public final class TypeAdapter {
         return computeVariableType(variable);
     }
 
-    private VariableType computeVariableType(TypeVariable<?> variable) {
+    /// The canonical node for `variable`, ignoring every [TypeAdapterOverride].
+    ///
+    /// Declarations are built from this node, so a table or a caller that needs to recognise a
+    /// declared variable has to ask for the same one: an override may map a variable to a node of its
+    /// own, and comparing against that node would not find the declaration's.
+    @ApiStatus.Internal
+    public VariableType computeVariableType(TypeVariable<?> variable) {
         VariableType cached = variableCache.get(variable);
         if (cached != null) {
             return cached;

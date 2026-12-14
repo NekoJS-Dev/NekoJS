@@ -80,7 +80,8 @@ public final class IrGen {
 
     private final TypeAdapter types;
     private final List<IrTransformer> transformers;
-    private final JavaContracts contracts = new JavaContracts();
+    private final TypeSubstitutions substitutions;
+    private final JavaContracts contracts;
 
     private final IrRoot root = new IrRoot();
     private final List<IrDiagnostic> diagnostics = new ArrayList<>();
@@ -90,6 +91,9 @@ public final class IrGen {
 
     public IrGen(List<TypeAdapterOverride> overrides, List<IrTransformer> transformers) {
         this.types = new TypeAdapter(overrides);
+        // The table needs the adapter because the context hands it out as IR nodes.
+        this.substitutions = new TypeSubstitutions(this.types);
+        this.contracts = new JavaContracts(this.substitutions);
         // The script annotations run first so plugins see their result instead of reproducing it.
         List<IrTransformer> chain = new ArrayList<>();
         chain.add(new ScriptAnnotations());
@@ -389,7 +393,8 @@ public final class IrGen {
     /// Declares the class's type parameters, including those inherited from a generic outer class.
     ///
     /// Symbol name will be deduplicated by modifying [VariableType#symbol], see
-    /// [JavaGenericTypes#parameterName] for naming logic.
+    /// [JavaGenericTypes#parameterName] for naming logic. The symbol is a label only: the node's
+    /// identity is [VariableType#raw], so a rename cannot make two variables into one.
     private List<VariableType> typeParams(Class<?> cls) {
         List<VariableType> parameters = new ArrayList<>();
         for (TypeVariable<?> variable : JavaGenericTypes.parameters(cls)) {
@@ -452,7 +457,9 @@ public final class IrGen {
             // multiple parents with different contracts each need their own member.
             Set<String> names = methods.stream()
                 .filter(method -> Modifier.isPublic(method.getModifiers()) && !Modifier.isStatic(method.getModifiers()))
-                .map(this::jsName).filter(java.util.Objects::nonNull).collect(Collectors.toSet());
+                .map(this::jsName)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
             Set<String> inheritedNames = new HashSet<>();
             for (Class<?> parent : cls.getInterfaces()) {
                 Set<String> parentNames = Arrays.stream(parent.getMethods())
@@ -469,7 +476,7 @@ public final class IrGen {
                     && !method.isSynthetic() && !method.isBridge()
                     && names.contains(jsName(method)))
                 .sorted(JavaContracts::compareCandidates).toList();
-            methods.addAll(JavaContracts.covariantInterfaceMethods(cls, inherited));
+            methods.addAll(contracts.covariantInterfaceMethods(cls, inherited));
             return methods;
         }
         if (cls.isEnum()) {
@@ -771,21 +778,23 @@ public final class IrGen {
         }
 
         @Override
+        public Map<VariableType, Type> substitutions(Class<?> cls) {
+            return substitutions.projected(cls);
+        }
+
+        @Override
         public void error(@Nullable Code target, String code, String message) {
-            String description;
-            if (target == null) {
-                description = "";
-            } else if (target instanceof ClassDecl decl) {
-                description = decl.path.joinBy(".");
-            } else if (target instanceof MethodDecl member) {
-                description = member.name + (member.parent == null ? "" : " in " + member.parent.path.joinBy("."));
-            } else if (target instanceof FieldDecl member) {
-                description = member.name + (member.parent == null ? "" : " in " + member.parent.path.joinBy("."));
-            } else if (target instanceof BeanDecl member) {
-                description = member.name + (member.parent == null ? "" : " in " + member.parent.path.joinBy("."));
-            } else {
-                description = target.toString();
-            }
+            String description = switch (target) {
+                case null -> "";
+                case ClassDecl decl -> decl.path.joinBy(".");
+                case MethodDecl member ->
+                    member.name + (member.parent == null ? "" : " in " + member.parent.path.joinBy("."));
+                case FieldDecl member ->
+                    member.name + (member.parent == null ? "" : " in " + member.parent.path.joinBy("."));
+                case BeanDecl member ->
+                    member.name + (member.parent == null ? "" : " in " + member.parent.path.joinBy("."));
+                default -> target.toString();
+            };
             record(code, description, message);
         }
     }

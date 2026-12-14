@@ -4,7 +4,11 @@ import com.tkisor.nekojs.probe2.ir.ClassDecl;
 import com.tkisor.nekojs.probe2.ir.Code;
 import com.tkisor.nekojs.probe2.ir.CodePath;
 import com.tkisor.nekojs.probe2.ir.IrRoot;
+import com.tkisor.nekojs.probe2.ir.type.Type;
+import com.tkisor.nekojs.probe2.ir.type.VariableType;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.Map;
 
 /// Everything a transformer may reach beyond the declaration it is editing.
 ///
@@ -46,6 +50,20 @@ public interface IrTransformContext {
     /// @return the declaration for `cls`, `null` when generation failed
     /// @see IrTransformContext for what the result contains while a cycle is in progress
     @Nullable ClassDecl type(Class<?> cls);
+
+    /// The substitution table for `cls`: every type variable its ancestry mentions, mapped onto the
+    /// type `cls` itself sees, so one lookup removes a whole chain.
+    ///
+    /// A key is a variable, matched by the variable it stands for rather than by the node instance,
+    /// so a node read from any declaration finds the same entry. A value is a host-scope type:
+    /// a concrete node, or one of `cls`'s own parameters. Method-level parameters are not keys — a
+    /// member declares those itself, and they keep the meaning they have on that member.
+    ///
+    /// The map is immutable, and the types in it belong to this run: a caller reads them rather than
+    /// editing them, since the same nodes may come back for another declaration.
+    ///
+    /// @return an immutable map, empty when the ancestry of `cls` mentions no type variable
+    Map<VariableType, Type> substitutions(Class<?> cls);
 
     /// Records a diagnostic for `target`.
     ///

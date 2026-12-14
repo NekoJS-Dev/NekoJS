@@ -35,12 +35,22 @@ import java.util.function.Predicate;
 /// Results are cached per generation run. The cache is an instance field rather than a static one
 /// because a run happens once per lifecycle and keeping reflections alive past it only costs
 /// memory.
+///
+/// Substitution is not done here: [TypeSubstitutions] keeps one consolidated table per host class,
+/// so an inherited signature is expressed in the host's variables with a single pass instead of a
+/// hierarchy walk per member.
 final class JavaContracts {
 
     private record InterfaceMethodKey(String name, List<Type> parameters) {
     }
 
     private final Map<Class<?>, List<Method>> interfaceMethodCache = new HashMap<>();
+
+    private final TypeSubstitutions table;
+
+    JavaContracts(TypeSubstitutions table) {
+        this.table = table;
+    }
 
     /// Every method declared by an interface reachable from `cls`, breadth-first and deduplicated.
     List<Method> interfaceMethods(Class<?> cls) {
@@ -71,8 +81,8 @@ final class JavaContracts {
     /// Resolves an inherited method in the host's type variables.
     ///
     /// @throws IllegalStateException when the hierarchy does not reach the declaring type
-    static FunctionalInterfaceResolver.Signature inheritedSignature(Class<?> cls, Method method) {
-        FunctionalInterfaceResolver.Signature signature = FunctionalInterfaceResolver.resolve(cls, method);
+    FunctionalInterfaceResolver.Signature inheritedSignature(Class<?> cls, Method method) {
+        FunctionalInterfaceResolver.Signature signature = table.resolve(cls, method);
         if (signature == null) {
             throw new IllegalStateException("[NEKO-4121] Inherited method signature is unreachable: "
                 + cls.getName() + " -> " + method.toGenericString());
@@ -103,7 +113,7 @@ final class JavaContracts {
                 || candidate.getReturnType() != method.getReturnType()) {
                 continue;
             }
-            FunctionalInterfaceResolver.Signature signature = FunctionalInterfaceResolver.resolve(cls, candidate);
+            FunctionalInterfaceResolver.Signature signature = table.resolve(cls, candidate);
             if (signature == null || signature.typeParameters().isEmpty() || !jsVisible.test(candidate)) {
                 return null;
             }
@@ -142,7 +152,7 @@ final class JavaContracts {
                 || candidate.getReturnType() != raw) {
                 continue;
             }
-            FunctionalInterfaceResolver.Signature signature = FunctionalInterfaceResolver.resolve(cls, candidate);
+            FunctionalInterfaceResolver.Signature signature = table.resolve(cls, candidate);
             if (signature == null || !signature.typeParameters().isEmpty()
                 || !(signature.returnType() instanceof ParameterizedType result)
                 || result.getRawType() != raw || !contractInScope(result, cls)) {
@@ -157,19 +167,22 @@ final class JavaContracts {
     }
 
     /// Keeps the real overloads while selecting the most specific inherited covariant result.
-    static List<Method> covariantInterfaceMethods(Class<?> cls, List<Method> candidates) {
-        Map<InterfaceMethodKey, List<Method>> groups = new LinkedHashMap<>();
+    ///
+    /// Each candidate is resolved once: the selected entry carries the signature the comparison
+    /// already produced, instead of asking for it again on every pairwise check.
+    List<Method> covariantInterfaceMethods(Class<?> cls, List<Method> candidates) {
+        Map<InterfaceMethodKey, List<Resolved>> groups = new LinkedHashMap<>();
         for (Method candidate : candidates) {
-            FunctionalInterfaceResolver.Signature signature = inheritedSignature(cls, candidate);
-            InterfaceMethodKey key = new InterfaceMethodKey(candidate.getName(), signature.parameterTypes());
-            List<Method> group = groups.computeIfAbsent(key, ignored -> new ArrayList<>());
-            Class<?> result = FunctionalInterfaceResolver.rawClass(signature.returnType());
+            Resolved current = new Resolved(candidate, inheritedSignature(cls, candidate));
+            InterfaceMethodKey key = new InterfaceMethodKey(candidate.getName(), current.signature().parameterTypes());
+            List<Resolved> group = groups.computeIfAbsent(key, ignored -> new ArrayList<>());
+            Class<?> result = FunctionalInterfaceResolver.rawClass(current.signature().returnType());
             boolean covered = false;
             for (var iterator = group.iterator(); iterator.hasNext(); ) {
-                Method previous = iterator.next();
-                Type previousType = inheritedSignature(cls, previous).returnType();
+                Resolved previous = iterator.next();
+                Type previousType = previous.signature().returnType();
                 Class<?> previousResult = FunctionalInterfaceResolver.rawClass(previousType);
-                if (previousType.equals(signature.returnType())
+                if (previousType.equals(current.signature().returnType())
                     || result != null && previousResult != null && result != previousResult
                     && result.isAssignableFrom(previousResult)) {
                     covered = true;
@@ -181,12 +194,16 @@ final class JavaContracts {
                 }
             }
             if (!covered) {
-                group.add(candidate);
+                group.add(current);
             }
         }
         List<Method> selected = new ArrayList<>();
-        groups.values().forEach(selected::addAll);
+        groups.values().forEach(group -> group.forEach(entry -> selected.add(entry.method())));
         return selected;
+    }
+
+    /// One candidate paired with the resolution its comparison used.
+    private record Resolved(Method method, FunctionalInterfaceResolver.Signature signature) {
     }
 
     /// Deterministic order for overload candidates: real declarations before synthetic bridges,

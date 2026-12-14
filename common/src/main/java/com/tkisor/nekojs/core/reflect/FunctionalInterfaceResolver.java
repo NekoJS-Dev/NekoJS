@@ -57,9 +57,27 @@ public final class FunctionalInterfaceResolver {
         Map<TypeVariable<?>, Type> arguments = interfaceArguments(declared, method.getDeclaringClass(), Map.of(),
                 new HashSet<>());
         if (arguments == null) return null;
+        return resolveIn(arguments, rawClass(declared), method, variableNames);
+    }
+
+    /// Resolves `method` against a substitution map that is already expressed in `host`'s terms.
+    ///
+    /// [#resolve(Type, Method, Map)] is this plus the hierarchy walk that builds the map. Callers
+    /// that keep one consolidated map per host class — every ancestor variable already mapped into
+    /// the host scope, so a single pass eliminates the whole chain — use this entry point instead of
+    /// re-deriving the map for every inherited member. The map is copied, so a shared or cached map
+    /// is never mutated.
+    ///
+    /// Method-level type variables are not part of `scope`: each one is wrapped so its name cannot
+    /// collide with a host parameter, and its bounds are substituted through the same map.
+    ///
+    /// `host` may be `null` when the declared shape has no raw class; the method variables are then
+    /// wrapped without name deduplication.
+    public static Signature resolveIn(Map<TypeVariable<?>, Type> scope, Class<?> host, Method method,
+                                      Map<TypeVariable<?>, String> variableNames) {
+        Map<TypeVariable<?>, Type> arguments = new HashMap<>(scope);
 
         Set<String> classNames = new HashSet<>();
-        Class<?> host = rawClass(declared);
         if (host != null) {
             for (TypeVariable<?> variable : JavaGenericTypes.parameters(host)) {
                 classNames.add(JavaGenericTypes.parameterName(variable));
