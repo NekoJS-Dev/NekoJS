@@ -121,6 +121,7 @@ class StableServerEventsTest {
                         });
                         stable.tickPost(e => seen.push(e.tick));
                         versioned.tickPre(e => recordRaw(e));
+                        versioned.tickPost(e => recordRaw(e));
                         """);
                 pre.post(prePayload);
 //? if fabric {
@@ -128,8 +129,9 @@ class StableServerEventsTest {
 *///?}
                 post.post(postPayload);
                 assertEquals("[37,\"undefined\",\"undefined\",37,37]", context.eval("js", "JSON.stringify(seen)").asString());
-                assertEquals(List.of(prePayload), raw);
+                assertEquals(2, raw.size());
                 assertSame(prePayload, raw.getFirst());
+                assertSame(postPayload, raw.getLast());
                 setNativeTick(server, 91);
                 post.post(postPayload);
                 assertEquals("[37,\"undefined\",\"undefined\",37,37,91]", context.eval("js", "JSON.stringify(seen)").asString());

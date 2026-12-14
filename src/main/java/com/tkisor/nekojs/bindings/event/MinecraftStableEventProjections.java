@@ -1,14 +1,20 @@
 //~ mc_legacy_api
 package com.tkisor.nekojs.bindings.event;
 
+import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.event.EventBusJS;
+import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.StableEntityEvent;
 import com.tkisor.nekojs.api.event.StableItemEvent;
 import com.tkisor.nekojs.api.event.StablePlayerEvent;
 import com.tkisor.nekojs.api.event.StablePlayerItemEvent;
+import com.tkisor.nekojs.api.event.StableServerTickEvent;
 import com.tkisor.nekojs.wrapper.entity.StableEntities;
+import java.util.function.Function;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -25,6 +31,18 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public final class MinecraftStableEventProjections {
     private MinecraftStableEventProjections() {}
+
+    /// Each loader posts its own event. Only the stable view snapshots the server tick.
+    public static <E> EventBusJS<E, Void> serverTickPost(
+            EventGroup group, Class<E> eventType, Function<E, MinecraftServer> server) {
+        return group.server("tickPost", eventType, api -> {
+            api.versioned();
+            api.stable().when(event -> server.apply(event).isSameThread())
+                    .view(StableServerTickEvent.class,
+                            event -> new StableServerTickEvent(server.apply(event).getTickCount()))
+                    .scriptTypes(ScriptType.SERVER);
+        });
+    }
 
     public static Identifier parseSelectorId(String raw) {
         if (raw == null || raw.isBlank()) {

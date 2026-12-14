@@ -10,6 +10,7 @@ import com.tkisor.nekojs.api.event.StablePlayerEvent;
 import com.tkisor.nekojs.api.event.StableServerLifecycleEvent;
 import com.tkisor.nekojs.api.event.StableServerTickEvent;
 import com.tkisor.nekojs.api.event.StableTagsUpdatedEvent;
+import com.tkisor.nekojs.bindings.event.MinecraftStableEventProjections;
 import com.tkisor.nekojs.bindings.event.ServerEvents;
 import com.tkisor.nekojs.bindings.event.ServerLevelEventThread;
 import com.tkisor.nekojs.bindings.event.ServerLootReloadExecutor;
@@ -125,13 +126,8 @@ public final class FabricServerEventBindings {
                         .scriptTypes(ScriptType.SERVER);
             });
     public static final EventBusJS<ServerTickEventJS, Void> TICK_POST =
-            SERVER_EVENTS.server("tickPost", ServerTickEventJS.class, api -> {
-                api.versioned();
-                api.stable().when(event -> event.getServer().isSameThread())
-                        .view(StableServerTickEvent.class,
-                        event -> new StableServerTickEvent(event.getServer().getTickCount()))
-                        .scriptTypes(ScriptType.SERVER);
-            });
+            MinecraftStableEventProjections.serverTickPost(
+                    SERVER_EVENTS, ServerTickEventJS.class, ServerTickEventJS::getServer);
 
     // ---- Resource/Lifecycle ----
 

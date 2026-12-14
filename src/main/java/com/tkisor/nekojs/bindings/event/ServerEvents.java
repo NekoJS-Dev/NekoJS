@@ -70,13 +70,8 @@ public interface ServerEvents {
     /** Fired at the end of each server tick. */
     @Doc("Fired at the end of each server tick.")
     EventBusJS<ServerTickEvent.Post, Void> TICK_POST =
-            GROUP.server("tickPost", ServerTickEvent.Post.class, api -> {
-                api.versioned();
-                api.stable().when(event -> event.getServer().isSameThread())
-                        .view(StableServerTickEvent.class,
-                        event -> new StableServerTickEvent(event.getServer().getTickCount()))
-                        .scriptTypes(ScriptType.SERVER);
-            });
+            MinecraftStableEventProjections.serverTickPost(
+                    GROUP, ServerTickEvent.Post.class, ServerTickEvent.Post::getServer);
 
     /** Fired during datapack reload to add, remove, or modify recipes. */
     @Doc("Fired during datapack reload to add, remove, or modify recipes.")
