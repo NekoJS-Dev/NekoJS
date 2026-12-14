@@ -1,15 +1,26 @@
 package com.tkisor.nekojs.fabric.resource;
 
 import com.tkisor.nekojs.NekoJS;
+import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.core.NekoJSBasePluginManager;
+import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
 import com.tkisor.nekojs.core.pack.ScriptPack;
 import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
 import com.tkisor.nekojs.core.pack.ScriptPackScope;
+import com.tkisor.nekojs.fabric.FabricRegistryAdapter;
+import com.tkisor.nekojs.fabric.event.FabricClientEventBindings;
+import com.tkisor.nekojs.wrapper.DataGeneratorJS;
+import com.tkisor.nekojs.wrapper.LangGeneratorJS;
+import com.tkisor.nekojs.wrapper.registry.gen.BlockBuilder;
+import com.tkisor.nekojs.wrapper.registry.gen.EntityTypeBuilder;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.server.packs.PackType;
 
+import java.nio.file.Files;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -62,9 +73,10 @@ public final class FabricClientPackResources {
                     requested.set(true);
                 }
                 if (reloading || !requested.getAndSet(false)) return;
-                reloading = true;
                 // Completion may run on a worker. Publish all adapter state on the client thread.
                 try {
+                    if (canKeepEmptyPack(client)) return;
+                    reloading = true;
                     wrapper.accept(() -> client.reloadResourcePacks().whenComplete((ignored, failure) -> client.execute(() -> {
                         reloading = false;
                         if (failure != null) reportReloadFailure(failure);
@@ -76,6 +88,38 @@ public final class FabricClientPackResources {
             }
         });
         return () -> requested.set(true);
+    }
+
+    private static boolean canKeepEmptyPack(Minecraft client) {
+        if (!client.isGameLoadFinished()
+                || !FabricDirectoryPackResources.stillEmpty(client.getResourceManager(), NekoJSPaths.get().root())) {
+            return false;
+        }
+        ScriptPackRegistry.get().refreshLocalPacks();
+        return noClientResources(packs(), NekoJSBasePluginManager.getPlugins());
+    }
+
+    static boolean noClientResources(List<ScriptPack> packs, List<NekoJSPlugin> plugins) {
+        String assets = PackType.CLIENT_RESOURCES.getDirectory();
+        return packs.stream().allMatch(pack -> pack.scope() == ScriptPackScope.MOD
+                        || Files.notExists(pack.root().resolve(assets)))
+                && !FabricClientEventBindings.GENERATE_ASSETS.hasListeners()
+                && !FabricClientEventBindings.LANG.hasListeners()
+                && FabricRegistryAdapter.runtime().itemAssetDefinitions().isEmpty()
+                && BlockBuilder.RENDER_TYPES.isEmpty() && EntityTypeBuilder.registeredSpawnEggs().isEmpty()
+                && plugins.stream().allMatch(FabricClientPackResources::defaultHooks);
+    }
+
+    /// Even a script-only pack can change a plugin's output. Only the API defaults are known no-ops.
+    private static boolean defaultHooks(NekoJSPlugin plugin) {
+        Class<?> type = plugin.getClass();
+        try {
+            return type.getMethod("generateAssets", DataGeneratorJS.class).getDeclaringClass() == NekoJSPlugin.class
+                    && type.getMethod("generateLang", LangGeneratorJS.class).getDeclaringClass() == NekoJSPlugin.class
+                    && type.getMethod("generatedLangs").getDeclaringClass() == NekoJSPlugin.class;
+        } catch (NoSuchMethodException | SecurityException | LinkageError unknown) {
+            return false;
+        }
     }
 
     private static boolean isLocalConnection(Minecraft client) {

@@ -2,12 +2,16 @@
 /*package com.tkisor.nekojs.fabric.resource;
 
 import com.tkisor.nekojs.TestGameDirs;
+import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.event.DispatchEventBus;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
 import com.tkisor.nekojs.api.event.EventListenerToken;
 import com.tkisor.nekojs.bindings.event.ServerEvents;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.pack.ScriptPack;
+import com.tkisor.nekojs.core.pack.ScriptPackManifest;
+import com.tkisor.nekojs.core.pack.ScriptPackScope;
 import com.tkisor.nekojs.fabric.FabricCorePlugin;
 import com.tkisor.nekojs.fabric.client.FabricClientResourceReload;
 import com.tkisor.nekojs.fabric.event.FabricClientEventBindings;
@@ -27,6 +31,7 @@ import net.minecraft.server.packs.repository.Pack;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -303,6 +308,47 @@ class FabricResourceGenerationLifecycleTest {
         assertTrue(commandSupport.contains("if (!dataPacksReloaded)")
                         && commandSupport.contains("postServerReload.accept(server);"),
                 "Shared command support must run postServerReload only when ScriptPackDataManager did not reload");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void scriptOnlyRefreshRequiresNoLayersOrGenerators(@TempDir Path root) throws Exception {
+        Files.writeString(root.resolve("manifest.json"), "{\"id\":\"plain\"}");
+        var packs = List.of(new ScriptPack("plain", "plain", "1", ScriptPackScope.SERVER_CACHE, root,
+                true, ScriptPackManifest.load(root, "plain")));
+        var plugins = List.<NekoJSPlugin>of(new NekoJSPlugin() {});
+        assertTrue(FabricClientPackResources.noClientResources(packs, plugins));
+        var assets = (DispatchEventBus<DataGeneratorJS, String>) FabricClientEventBindings.GENERATE_ASSETS.bus();
+        var languages = (DispatchEventBus<LangGeneratorJS, String>) FabricClientEventBindings.LANG.bus();
+        var asset = assets.listen("after_mods", gen -> {});
+        try {
+            assertFalse(FabricClientPackResources.noClientResources(packs, plugins));
+        } finally {
+            assets.unregister(asset);
+        }
+        var lang = languages.listen("en_us", gen -> {});
+        try {
+            assertFalse(FabricClientPackResources.noClientResources(packs, plugins));
+        } finally {
+            languages.unregister(lang);
+        }
+        assertTrue(FabricClientPackResources.noClientResources(packs, plugins));
+        Files.createDirectories(root.resolve("assets"));
+        assertFalse(FabricClientPackResources.noClientResources(packs, plugins));
+    }
+
+    @Test
+    void pluginGenerationCannotBeInferredFromThePackContents() {
+        class Producer implements NekoJSPlugin {
+            @Override public void generateAssets(DataGeneratorJS gen) {}
+        }
+        assertFalse(FabricClientPackResources.noClientResources(List.of(), List.of(new Producer() {})));
+        assertFalse(FabricClientPackResources.noClientResources(List.of(), List.of(new NekoJSPlugin() {
+            @Override public void generateLang(LangGeneratorJS gen) {}
+        })));
+        assertFalse(FabricClientPackResources.noClientResources(List.of(), List.of(new NekoJSPlugin() {
+            @Override public java.util.Set<String> generatedLangs() { return java.util.Set.of(); }
+        })));
     }
 
     @Test

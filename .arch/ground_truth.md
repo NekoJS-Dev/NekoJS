@@ -99,6 +99,11 @@
 - [GT-30] NeoForge loads CLIENT scripts early for key registration. Repeating execution in the initial resource pass ran top-level code twice on 26.4 even though only one key was registered. -> 架构约束：Reuse a successful early load for initial resource generation. Preserve asset and language generation and keep later resource and explicit client reloads effective.
   - 来源：docs/verification/ci-210-follow-up.md#client-startup · 日期：2026-12-14
 
+## 作用域 · script_network_pack_sync, datagen_and_packs
+
+- [GT-31] Across four Fabric 26.4 script-only loopback sessions per build, skipping eight empty resource reloads reduced median voluntary logout to an enabled Back button from 6,882 ms to 110 ms. A separate offline client retained the last good translations after a language listener failed. -> 架构约束：Skip a connection reload only when both previous and current client assets are provably empty. Reload nonempty or uncertain layers normally. Preserve both language outputs on listener failure; retire keys only after successful collection.
+  - 来源：docs/verification/fabric-empty-resource-refresh.md · 日期：2026-12-14
+
 ## 已被取代（focus / export-task 默认不展示）
 
 - [GT-05] Stonecutter 0.9.7 builds 5 nodes (NeoForge 1.21.1/26.1.2/26.2.0 and Fabric 26.1.2/26.2.0) from one tree, with src/fabric raw and versions/<node> taking override precedence. -> 架构约束：Use IPlatform and ServiceLoader compat facades (McPlatformCompat/McClientCompat/McVersionCompat) or node overrides instead of inline version guards; never load McClientCompat on a dedicated server.

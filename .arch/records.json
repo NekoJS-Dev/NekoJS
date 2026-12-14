@@ -382,6 +382,19 @@
       "date": "2026-12-14",
       "supersedes": [],
       "detail": ""
+    },
+    {
+      "id": "GT-31",
+      "scope": [
+        "script_network_pack_sync",
+        "datagen_and_packs"
+      ],
+      "text": "Across four Fabric 26.4 script-only loopback sessions per build, skipping eight empty resource reloads reduced median voluntary logout to an enabled Back button from 6,882 ms to 110 ms. A separate offline client retained the last good translations after a language listener failed.",
+      "constraint": "Skip a connection reload only when both previous and current client assets are provably empty. Reload nonempty or uncertain layers normally. Preserve both language outputs on listener failure; retire keys only after successful collection.",
+      "source": "docs/verification/fabric-empty-resource-refresh.md",
+      "date": "2026-12-14",
+      "supersedes": [],
+      "detail": ""
     }
   ],
   "graveyard": [

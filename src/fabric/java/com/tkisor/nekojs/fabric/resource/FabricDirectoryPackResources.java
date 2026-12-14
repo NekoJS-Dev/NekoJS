@@ -5,8 +5,12 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.resources.IoSupplier;
+import net.minecraft.server.packs.resources.ResourceManager;
 
+import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.ArrayList;
@@ -38,6 +42,21 @@ public final class FabricDirectoryPackResources extends NekoJSPathPackResources 
             else expanded.add(pack);
         }
         return List.copyOf(expanded);
+    }
+
+    /// An empty directory today does not prove that the last load was empty: files may have been removed.
+    static boolean stillEmpty(ResourceManager manager, Path root) {
+        var layers = manager.listPacks().filter(DirectoryLayer.class::isInstance)
+                .map(DirectoryLayer.class::cast).toList();
+        return layers.size() == 1 && root.equals(layers.getFirst().emptyClientRoot) && emptyAssets(root);
+    }
+
+    private static boolean emptyAssets(Path root) {
+        try (var entries = Files.newDirectoryStream(root.resolve(PackType.CLIENT_RESOURCES.getDirectory()))) {
+            return !entries.iterator().hasNext();
+        } catch (IOException | DirectoryIteratorException | SecurityException unknown) {
+            return false;
+        }
     }
 
     @Override
@@ -79,10 +98,12 @@ public final class FabricDirectoryPackResources extends NekoJSPathPackResources 
 
     private static final class DirectoryLayer extends NekoJSPathPackResources {
         private final PackType type;
+        private volatile Path emptyClientRoot;
 
         private DirectoryLayer(String name, Path root, PackType type) {
             super(name, root, type);
             this.type = type;
+            this.emptyClientRoot = type == PackType.CLIENT_RESOURCES && emptyAssets(root) ? root : null;
         }
 
         @Override public IoSupplier<InputStream> getRootResource(String... path) {
@@ -98,7 +119,10 @@ public final class FabricDirectoryPackResources extends NekoJSPathPackResources 
         }
 
         @Override public Set<String> getNamespaces(PackType requested) {
-            return requested == type ? super.getNamespaces(requested) : Set.of();
+            if (requested != type) return Set.of();
+            var namespaces = super.getNamespaces(requested);
+            if (!namespaces.isEmpty()) emptyClientRoot = null;
+            return namespaces;
         }
     }
 }

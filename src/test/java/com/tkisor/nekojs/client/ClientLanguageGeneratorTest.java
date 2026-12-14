@@ -91,6 +91,44 @@ class ClientLanguageGeneratorTest {
     }
 
     @Test
+    void failingListenerDoesNotRetireThePreviousLanguage() throws IOException {
+        var first = listeners.listen(CODE, lang -> lang.add("demo", "Stable"));
+        var stable = reload();
+        listeners.unregister(first);
+        var failed = listeners.listen(CODE, lang -> {
+            throw new IllegalStateException("Language callback failed");
+        });
+        assertEquals(stable, reload());
+
+        listeners.unregister(failed);
+        listeners.listen(CODE, lang -> lang.add("demo", "Recovered"));
+        assertEquals("Recovered", reload().get("demo").getAsString());
+    }
+
+    @Test
+    void partialFailurePreservesBothOutputsForEveryLocale() throws IOException {
+        var english = listeners.listen("en_us", lang -> lang.add("demo", "First"));
+        var french = listeners.listen(CODE, lang -> lang.add("demo", "Premier"));
+        reload();
+        listeners.unregister(english);
+        listeners.unregister(french);
+        listeners.listen("en_us", lang -> lang.add("demo", "Second"));
+        listeners.listen(CODE, lang -> {
+            lang.add("demo", "Partial");
+            throw new IllegalStateException("Language callback failed");
+        });
+
+        assertEquals("Premier", reload().get("demo").getAsString());
+        assertEquals("First", translation(output.resolveSibling("en_us.json")));
+        assertEquals("First", translation(assets.resolve("lang/en_us.json")));
+        assertEquals("Premier", translation(assets.resolve("lang/fr_fr.json")));
+    }
+
+    private static String translation(Path path) throws IOException {
+        return JsonParser.parseString(Files.readString(path)).getAsJsonObject().get("demo").getAsString();
+    }
+
+    @Test
     void preservesUnownedTranslationFilesOnGenerationAndRemoval() throws IOException {
         Files.createDirectories(output.getParent());
         String user = "{\"user.only\":\"Handwritten\"}";

@@ -9,6 +9,7 @@ import com.tkisor.nekojs.resource.NekoJSPackSource;
 import net.minecraft.SharedConstants;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.server.packs.PackLocationInfo;
 import net.minecraft.server.packs.PackSelectionConfig;
 import net.minecraft.server.packs.PackType;
@@ -34,7 +35,39 @@ class FabricDirectoryPackResourcesTest {
     private static final PackDependencyPlan.Environment ENVIRONMENT =
             new PackDependencyPlan.Environment("fabric", "26.1.2", java.util.Map.of());
 
-    @BeforeAll static void version() { SharedConstants.tryDetectVersion(); }
+    @BeforeAll static void version() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
+    @Test void onlyAnEmptySingleLayerCanStayMounted() throws Exception {
+        Path assets = Files.createDirectories(temporary.resolve("assets"));
+        var type = PackType.CLIENT_RESOURCES;
+        try (var unknown = new MultiPackResourceManager(type, List.of());
+             var overlay = mounted(temporary, temporary.resolve("remote"));
+             var empty = mounted(temporary)) {
+            assertFalse(FabricDirectoryPackResources.stillEmpty(unknown, temporary));
+            assertFalse(FabricDirectoryPackResources.stillEmpty(overlay, temporary));
+            assertTrue(FabricDirectoryPackResources.stillEmpty(empty, temporary));
+            write(temporary, "assets/demo/lang/en_us.json", "{\"visible\":\"value\"}");
+            assertFalse(FabricDirectoryPackResources.stillEmpty(empty, temporary));
+            try (var populated = mounted(temporary)) {
+                Files.delete(assets.resolve("demo/lang/en_us.json"));
+                Files.delete(assets.resolve("demo/lang"));
+                Files.delete(assets.resolve("demo"));
+                assertFalse(FabricDirectoryPackResources.stillEmpty(populated, temporary),
+                        "A removed resource must invalidate the previous load");
+            }
+            Files.delete(assets);
+            assertFalse(FabricDirectoryPackResources.stillEmpty(empty, temporary));
+        }
+    }
+
+    private static MultiPackResourceManager mounted(Path... roots) {
+        var type = PackType.CLIENT_RESOURCES;
+        var group = new FabricDirectoryPackResources(FabricDirectoryPackSource.PACK_ID, type, List.of(roots));
+        return new MultiPackResourceManager(type, FabricDirectoryPackResources.expand(List.of(group)));
+    }
 
     @Test void metadataSkipsPreparationAndEveryFullOpenRunsItOnce() {
         var opens = new AtomicInteger();
