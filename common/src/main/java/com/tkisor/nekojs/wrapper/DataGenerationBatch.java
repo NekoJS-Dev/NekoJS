@@ -4,7 +4,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
@@ -150,11 +149,12 @@ public class DataGenerationBatch {
         return files.stream().map(f -> candidateDir.relativize(f).toString().replace('\\', '/')).toList();
     }
 
-    /// Uses lenient JSON syntax but rejects duplicate keys that {@link JsonParser} would overwrite.
+    /// Use the lenient mode available in 1.21.1’s Gson, but reject duplicate object keys.
+    @SuppressWarnings("deprecation")
     private static List<String> strictJsonViolations(String relative, String content) {
         try {
             JsonReader reader = new JsonReader(new StringReader(content));
-            reader.setStrictness(Strictness.LENIENT);
+            reader.setLenient(true);
             readStrictValue(reader);
             return List.of();
         } catch (RuntimeException | IOException e) {

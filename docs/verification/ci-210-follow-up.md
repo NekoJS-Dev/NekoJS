@@ -50,3 +50,15 @@ With [connection-scoped cleanup](../../src/main/java/com/tkisor/nekojs/wrapper/e
 Across nine local variants, all seven changed production sources matched the build manifest. Each JAR differed from its #210 counterpart by four compiled classes. The same 21 focused checks passed on all nine classpaths: four new Fabric runs and five reused NeoForge results with identical sources and JARs. `guardLint` checked 640 guards across 911 files with no exemptions or warnings. These are not nine further in-game runs.
 
 `NekoJS-Fabric-26.4-disconnect-evidence.zip` SHA-256: `e3397029b8c69d9d9a1d1591c4550f6ffeb34d8c4d34e95e53c6524418169c84`.
+
+## Generated client translations (OI-15)
+
+On local builds matching the production sources at `acf30e4`, Fabric and NeoForge 26.4 wrote the merged `assets/lang/en_us.json` export but did not display its translations. Copying the same bytes under a pack namespace made them visible. NeoForge also read directly generated translations one resource load late.
+
+The Fabric `5b113d88de31` and NeoForge `b0093d8a3783` candidates displayed the first translation on startup, the replacement without its retired key after one resource reload, and no generated keys after removing the listener. The compatibility export still merges entries. Minecraft reads only the current generation from `assets/nekojs_generated/lang/<code>.json`; publication leaves pre-existing and edited files there untouched. The model check read resource JSON, not rendered items. Unrelated assets were not cleared.
+
+After switching to the equivalent Gson API available on 1.21.1, the final NeoForge 1.21.1 candidate (`b511cea01a2d`) displayed the expected translation on startup and after F3+T. In both NeoForge lifecycle runs, startup, F3+T and manual script reload executed scripts once each and retained one working key binding. Manual script reload did not regenerate resources. The 26.4 graphical runs preceded the Gson compatibility change.
+
+Each of nine final local classpaths passed three translation and 14 publication checks. Five NeoForge classpaths also checked repeated opens and server-side isolation. These are focused checks, not new CI builds. OI-15 remains open: no resource reload was skipped.
+
+`NekoJS-26.4-Language-generation.zip` SHA-256: `b3eb73bdb22f487a34f6b316234848bc681139e6e09fee994682feec9ab644e6`.

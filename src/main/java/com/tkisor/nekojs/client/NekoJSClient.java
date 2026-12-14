@@ -20,11 +20,9 @@ import com.tkisor.nekojs.wrapper.registry.gen.EntityTypeBuilder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.Commands;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.fml.event.lifecycle.FMLConstructModEvent;
-import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent;
 import com.tkisor.nekojs.wrapper.pdata.PDataSyncService;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
@@ -43,7 +41,6 @@ import com.tkisor.nekojs.client.posteffect.PostEffectDomainOwner;
 import com.tkisor.nekojs.platform.compat.McClientCompat;
 import com.tkisor.nekojs.resource.NekoJSPackLoader;
 import com.tkisor.nekojs.script.ScriptTypeEnv;
-import net.minecraft.server.packs.PackType;
 
 /** Client-side mod setup registering renderers, resource reload listeners, and client event handlers. */
 public class NekoJSClient {
@@ -57,7 +54,9 @@ public class NekoJSClient {
                 event.getDispatcher().register(Commands.literal("nekojs")
                         .then(Commands.literal("browse").executes(context -> BrowseCommand.open()))));
         modEventBus.addListener((FMLConstructModEvent event) -> onClientSetup(event, root));
-        modEventBus.addListener((AddClientReloadListenersEvent event) -> onClientResourceReload(event, root));
+        NekoJSPackLoader.setClientOpenFullHook(() ->
+                NeoForgeClientResourceReload.apply(root, Minecraft.getInstance().isGameLoadFinished(),
+                        () -> postClientGeneration(root)));
         modEventBus.addListener(NekoJSClient::onRegisterEntityRenderers);
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> onClientTickPost(event, root));
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingIn event) -> onClientLoggingIn(event, root));
@@ -145,22 +144,12 @@ public class NekoJSClient {
         }
     }
 
-    private static void onClientResourceReload(AddClientReloadListenersEvent event, NekoRuntimeRoot root) {
-        Identifier listenerId = Identifier.fromNamespaceAndPath(NekoJS.MODID, "client_scripts_reload");
-
-        event.addListener(listenerId, (ResourceManagerReloadListener) resourceManager -> {
-            NeoForgeClientResourceReload.apply(root, Minecraft.getInstance().isGameLoadFinished(),
-                    () -> postClientGeneration(root));
-        });
-    }
-
     /// Generates client assets and default models in `<gameDir>/nekojs/assets` before
     /// validating language codes and writing language files.
     private static void postClientGeneration(NekoRuntimeRoot root) {
         try {
             Path assets = NekoJSPaths.get().assets();
             DataGeneratorJS generator = new DataGeneratorJS(assets, "after_mods");
-            NekoJSPackLoader.prepareItemAssets(PackType.CLIENT_RESOURCES);
             PluginGenerationHooks.fireGenerateAssets(generator);
             ClientEvents.GENERATE_ASSETS.post(generator, "after_mods");
             // Generate default models only after scripts have had a chance to provide their own.
