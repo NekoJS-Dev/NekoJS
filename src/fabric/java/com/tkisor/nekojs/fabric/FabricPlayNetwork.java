@@ -11,6 +11,7 @@ import com.tkisor.nekojs.network.PlayPacketDispatcher;
 import com.tkisor.nekojs.network.PlayPacketDispatchers;
 import com.tkisor.nekojs.network.ShowErrorListPacket;
 import com.tkisor.nekojs.wrapper.clientdata.ClientDataStore;
+import com.tkisor.nekojs.wrapper.event.server.ModificationSyncWire;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -100,9 +101,10 @@ public final class FabricPlayNetwork {
                     context.client().execute(() ->
                             ErrorDashboardScreens.showOrUpdate(
                                     payload.errors(), payload.openIfMissing())));
-            ClientPlayNetworking.registerGlobalReceiver(NekoScriptPayload.TYPE,
-                    (payload, context) -> context.client().execute(() ->
-                            NetworkMessageHandler.postClientEvent(payload)));
+            ClientPlayNetworking.registerGlobalReceiver(NekoScriptPayload.TYPE, (payload, context) -> {
+                var connection = context.player().connection.getConnection();
+                context.client().execute(() -> NetworkMessageHandler.postClientEvent(payload, connection));
+            });
             ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
                 if (stageClientSession != null && stageClientSession.connection() != handler) clearClientStages();
                 stageClientSession = new StageClientSession(handler, sender);
@@ -112,13 +114,13 @@ public final class FabricPlayNetwork {
             });
             ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
                 ClientDataStore.SHARED.clear();
-                client.execute(() -> {
-                    if (stageClientSession == null || stageClientSession.connection() != handler) return;
-                    stageClientSession = null;
-                    clearClientStages();
-                });
+                client.execute(() -> closeClientSession(handler));
             });
             ClientTickEvents.END_CLIENT_TICK.register(client -> {
+                /// Leaving a world can discard queued disconnect work before the next tick.
+                if (stageClientSession != null && !stageClientSession.connection().getConnection().isConnected()) {
+                    closeClientSession(stageClientSession.connection());
+                }
                 if (LEVEL_WATCH.leftPreviousLevel(client.level)) {
                     ClientDataStore.SHARED.clear();
                 }
@@ -128,6 +130,13 @@ public final class FabricPlayNetwork {
                     if (client.level != null) ClientStageMirror.SHARED.tickClient();
                 }
             });
+        }
+
+        private static void closeClientSession(ClientPacketListener handler) {
+            ModificationSyncWire.disconnectClient(handler.getConnection());
+            if (stageClientSession == null || stageClientSession.connection() != handler) return;
+            stageClientSession = null;
+            clearClientStages();
         }
 
         private static void syncLocalPlayer(String uuid, String name) {

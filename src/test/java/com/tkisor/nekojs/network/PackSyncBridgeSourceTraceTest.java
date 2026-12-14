@@ -143,9 +143,9 @@ class PackSyncBridgeSourceTraceTest {
             String code = source.substring(start, end);
             int rejected = code.indexOf("if (outcome.shouldDisconnect()) {");
             int refresh = code.indexOf("refreshPackResources.run();", rejected);
-            int disconnect = code.indexOf("connection.disconnect(", rejected);
-            assertTrue(rejected >= 0 && refresh > rejected && disconnect > refresh,
-                    handler + " must request native cleanup before disconnect, even with an empty registry");
+            int close = code.indexOf("context.client().schedule(() -> connection.disconnect(", rejected);
+            assertTrue(rejected >= 0 && refresh > rejected && close > refresh,
+                    handler + " must refresh resources and queue the close outside the current sync task");
             assertFalse(code.contains("serverCachePacks()"),
                     handler + " must not infer mounted native resources from the cleared registry");
         }

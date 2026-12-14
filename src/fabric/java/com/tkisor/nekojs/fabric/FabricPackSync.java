@@ -31,7 +31,8 @@ import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
 /// Pushes remote script packs during Fabric configuration after channel negotiation.
 /// Before registry validation, the network receiver waits for main-thread pack checks,
 /// subject to the [PackSyncClient] timeout. Trust or integrity rejection disconnects
-/// the client with a reason.
+/// the client with a reason. Queue the close after the current client task so the
+/// network thread can resume before the client waits for it.
 public final class FabricPackSync {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("NekoJS-Fabric");
@@ -124,7 +125,8 @@ public final class FabricPackSync {
                 if (outcome.shouldDisconnect()) {
                     // Fatal rollback can already have cleared the registry before disconnect cleanup.
                     refreshPackResources.run();
-                    connection.disconnect(new DisconnectionDetails(Component.literal(outcome.disconnect())));
+                    var reason = new DisconnectionDetails(Component.literal(outcome.disconnect()));
+                    context.client().schedule(() -> connection.disconnect(reason));
                 }
             } finally {
                 PackSyncClient.completeMainThreadWork();
@@ -146,7 +148,8 @@ public final class FabricPackSync {
                 if (outcome.shouldDisconnect()) {
                     // The registry can be empty even while old remote resources remain mounted.
                     refreshPackResources.run();
-                    connection.disconnect(new DisconnectionDetails(Component.literal(outcome.disconnect())));
+                    var reason = new DisconnectionDetails(Component.literal(outcome.disconnect()));
+                    context.client().schedule(() -> connection.disconnect(reason));
                 }
             } finally {
                 PackSyncClient.completeMainThreadWork();

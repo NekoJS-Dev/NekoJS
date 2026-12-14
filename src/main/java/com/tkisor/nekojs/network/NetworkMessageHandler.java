@@ -3,6 +3,7 @@ package com.tkisor.nekojs.network;
 import com.tkisor.nekojs.bindings.event.NetworkEvents;
 import com.tkisor.nekojs.wrapper.event.server.ModificationSyncWire;
 import com.tkisor.nekojs.wrapper.network.NetworkDataEventJS;
+import net.minecraft.network.Connection;
 import net.minecraft.server.level.ServerPlayer;
 //? if neoforge {
 import net.neoforged.neoforge.network.handling.IPayloadContext;
@@ -23,8 +24,13 @@ public final class NetworkMessageHandler {
 
     /// Handles modification sync internally and posts other packets on the client main thread.
     public static void postClientEvent(NekoScriptPayload payload) {
+        postClientEvent(payload, null);
+    }
+
+    public static void postClientEvent(NekoScriptPayload payload, Connection connection) {
         if (ModificationSyncWire.CHANNEL.equals(payload.channel())) {
-            ModificationSyncWire.handleClient(payload.data());
+            if (connection == null) ModificationSyncWire.handleClient(payload.data());
+            else ModificationSyncWire.handleClient(payload.data(), connection);
             return;
         }
         NetworkDataEventJS event = new NetworkDataEventJS(payload.channel(), payload.data(), null);
@@ -40,7 +46,8 @@ public final class NetworkMessageHandler {
     }
 
     public static void handleScriptPayloadOnClient(NekoScriptPayload payload, IPayloadContext context) {
-        context.enqueueWork(() -> postClientEvent(payload));
+        Connection connection = context.connection();
+        context.enqueueWork(() -> postClientEvent(payload, connection));
     }
 //?}
 }

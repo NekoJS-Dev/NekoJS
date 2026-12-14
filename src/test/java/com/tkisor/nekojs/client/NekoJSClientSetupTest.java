@@ -15,6 +15,7 @@ import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.lifecycle.NekoReloadException;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
 import com.tkisor.nekojs.script.ScriptTypeEnv;
 import com.tkisor.nekojs.script.prop.ScriptProperty;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -165,6 +167,63 @@ class NekoJSClientSetupTest {
         assertTrue(owner.hasActiveDefinition(Identifier.parse("nekojs:setup_gray")),
                 "initial post-effect declaration must be active after onClientSetup");
         assertTrue(PostEffectManager.installedDefinitions().containsKey(Identifier.parse("nekojs:setup_gray")));
+    }
+
+    @Test
+    void firstResourcePassReusesEarlyScriptsAndLaterPassReloadsBeforeGeneration() throws Exception {
+        Path entry = ScriptTypeEnv.scriptsDir(ScriptType.CLIENT).resolve("client.js");
+        Files.writeString(entry, "const ready = true;");
+        var manager = root.scriptManagerOf(ScriptType.CLIENT);
+        manager.discoverScripts();
+        root.load(ScriptType.CLIENT);
+        long early = manager.generationId();
+        var generated = new ArrayList<Long>();
+        Runnable assets = () -> generated.add(manager.generationId());
+
+        NeoForgeClientResourceReload.apply(root, false, assets);
+        NeoForgeClientResourceReload.apply(root, true, assets);
+        root.reload(ScriptType.CLIENT);
+
+        assertEquals(List.of(early, early + 1), generated);
+        assertEquals(early + 2, manager.generationId());
+    }
+
+    @Test
+    void firstResourcePassLoadsScriptsIfEarlySetupHadNoWorkingEntry() throws Exception {
+        Path entry = ScriptTypeEnv.scriptsDir(ScriptType.CLIENT).resolve("client.js");
+        Files.writeString(entry, "throw new Error('not ready');");
+        var manager = root.scriptManagerOf(ScriptType.CLIENT);
+        manager.discoverScripts();
+        root.load(ScriptType.CLIENT);
+        long failed = manager.generationId();
+        Files.writeString(entry, "const ready = true;");
+
+        NeoForgeClientResourceReload.apply(root, false, () -> assertEquals(failed + 1, manager.generationId()));
+
+        assertEquals(failed + 1, manager.generationId());
+    }
+
+    @Test
+    void failedReloadRegeneratesAssetsFromTheLastWorkingScripts() throws Exception {
+        Path dir = ScriptTypeEnv.scriptsDir(ScriptType.CLIENT);
+        Files.writeString(dir.resolve("working.js"), "const ready = true;");
+        Files.writeString(dir.resolve("broken.js"), "throw new Error('broken');");
+        var manager = root.scriptManagerOf(ScriptType.CLIENT);
+        manager.discoverScripts();
+        root.load(ScriptType.CLIENT);
+        long early = manager.generationId();
+        var generated = new ArrayList<Long>();
+        Runnable assets = () -> generated.add(manager.generationId());
+
+        NeoForgeClientResourceReload.apply(root, false, assets);
+        assertTrue(root.errorTracker().getAllErrors().stream()
+                .noneMatch(error -> error.getRawException() instanceof NekoReloadException));
+
+        NeoForgeClientResourceReload.apply(root, true, assets);
+        assertTrue(root.errorTracker().getAllErrors().stream()
+                .anyMatch(error -> error.getRawException() instanceof NekoReloadException));
+        assertEquals(List.of(early, early), generated);
+        assertEquals(early, manager.generationId());
     }
 
     private static void clearClientScripts() throws Exception {

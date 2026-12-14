@@ -15,6 +15,7 @@ import com.tkisor.nekojs.core.stage.ClientStageMirror;
 import com.tkisor.nekojs.core.stage.gate.StageWireProtocol;
 import com.tkisor.nekojs.wrapper.DataGeneratorJS;
 import com.tkisor.nekojs.wrapper.clientdata.ClientDataStore;
+import com.tkisor.nekojs.wrapper.event.server.ModificationSyncWire;
 import com.tkisor.nekojs.wrapper.registry.gen.EntityTypeBuilder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.Commands;
@@ -62,6 +63,7 @@ public class NekoJSClient {
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingIn event) -> onClientLoggingIn(event, root));
         NeoForge.EVENT_BUS.addListener(NekoJSClient::onLevelUnload);
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
+            ModificationSyncWire.disconnectClient(event.getConnection());
             ClientStageMirror.SHARED.clear();
             StageWireProtocol.clearCachedSummary(ClientStageMirror.SHARED);
         });
@@ -147,14 +149,8 @@ public class NekoJSClient {
         Identifier listenerId = Identifier.fromNamespaceAndPath(NekoJS.MODID, "client_scripts_reload");
 
         event.addListener(listenerId, (ResourceManagerReloadListener) resourceManager -> {
-            NekoJS.LOGGER.debug("Detected client resource reload (F3 + T), reloading CLIENT scripts...");
-            try {
-                root.reload(ScriptType.CLIENT);
-            } catch (Exception e) {
-                NekoJS.LOGGER.error("CLIENT script reload (F3+T) failed", e);
-                root.errorTracker().recordCallbackError(ScriptType.CLIENT, "client_reload", e);
-            }
-            postClientGeneration(root);
+            NeoForgeClientResourceReload.apply(root, Minecraft.getInstance().isGameLoadFinished(),
+                    () -> postClientGeneration(root));
         });
     }
 

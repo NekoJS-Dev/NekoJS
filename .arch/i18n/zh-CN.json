@@ -69,11 +69,11 @@
     },
     "neoforge_nodes": {
       "label": "NeoForge 节点 (1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0)",
-      "spec": "覆盖 5 个 NeoForge 节点（1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0，基于 Gradle 9.8.2）的 NeoForge 主入口（NekoJSMod），负责挂载原生注册表监听器、准备 Mixin 工作区、FML 插件扫描以及 versions/<node>/src 节点专属覆写。"
+      "spec": "NekoJSMod 启动五个 NeoForge 节点，负责注册表监听、Mixin 准备、插件发现和版本覆写。首次资源加载时，NeoForgeClientResourceReload 复用已成功执行的早期客户端脚本，后续重载照常执行。"
     },
     "fabric_nodes": {
       "label": "Fabric 节点 (26.1.2 / 26.2.0 / 26.3.0 / 26.4.0)",
-      "spec": "覆盖 4 个 Fabric 节点（26.1.2-fabric / 26.2.0-fabric / 26.3.0-fabric / 26.4.0-fabric，基于 Gradle 9.8.2 + Fabric Loom 1.19.7）的 Fabric 入口（NekoJSFabricMod），采用未经 Stonecutter 预处理的 src/fabric 源码树与 versions/<node> 覆写，按依赖顺序排空注册批处理，并读取 fabric.mod.json 插件入口。"
+      "spec": "NekoJSFabricMod 启动 26.1.2 至 26.4 的四个 Fabric 节点，使用未经 Stonecutter 预处理的 src/fabric 源码和各版本覆写，并按依赖顺序处理注册项。FabricPluginLoader 从内置代码及依赖 NekoJS 的模组中发现带注解的插件，同时保留 Fabric 显式入口。"
     },
     "stonecutter_source_layering": {
       "label": "Stonecutter 源码分层机制",
@@ -117,11 +117,11 @@
     },
     "client_ui_rendering": {
       "label": "客户端 JSX UI、渲染与检视器",
-      "spec": "事务化 JSX 客户端 UI 运行时（nekojs/jsx-runtime + NeoForge 26+ JsxHostAdapter）、受限纹理资源解析加载、只读 UI 检视器快照，以及分层 HUD 与世界渲染管线。"
+      "spec": "NeoForge 与 Fabric 共享 JSX 宿主，支持独立界面、嵌入区域和事务化重载。检视器提供只读快照和按需像素截图，版本适配器处理纹理、HUD 与世界渲染。"
     },
     "jsx_ui_runtime": {
       "label": "JSX UI 运行时与宿主适配器",
-      "spec": "jsx-runtime.ts 驱动响应式信号、布局与候选树协调；JsxHostAdapter 与 UiRootLifecycle（NeoForge 26+）强制 CLIENT 主线程执行，在代数提交前隐藏候选界面并原子提交 JsxHostTree。"
+      "spec": "两种加载器均由 jsx-runtime.ts 驱动响应式布局和树协调。JsxHostAdapter 在客户端线程托管独立界面和 ClientUI.region 嵌入区域，UiRootLifecycle 在提交前隐藏候选根节点，JsxHostTree 原子发布校验后的树。"
     },
     "ui_resource_resolver": {
       "label": "受限 UI 资源解析器",
@@ -129,11 +129,11 @@
     },
     "ui_inspector_diagnostics": {
       "label": "UI 检视器与诊断 (NEKO-6/7/8xxx)",
-      "spec": "输出不可变的只读 InspectorSnapshots（保留树、布局、资源与视口元数据；像素截图尚未接入）及结构化的 NEKO-6xxx/7xxx/8xxx 诊断编码。"
+      "spec": "UiInspector 提供树、布局、资源及视口的只读快照。JsxHostAdapter.captureScreenshot 通过 UiPlatform 读取帧缓冲像素，inspectWithScreenshot 可将截图附在快照上。诊断使用 NEKO-6xxx/7xxx/8xxx 编码。"
     },
     "client_world_rendering": {
       "label": "HUD 与世界渲染管线",
-      "spec": "ClientRenderRegistry 按脚本代暂存基于 ID 的 HUD 与世界渲染回调；NeoForge ClientRenderEvents 按层级与优先级通过节点专属 WorldRenderPlatform 适配器调度绘制。"
+      "spec": "ClientRenderRegistry 按脚本代暂存 HUD 和世界渲染回调。NeoForge 的 ClientRenderEvents 与 Fabric 的 FabricClientRenderEvents 在各图层内按优先级升序分发回调，渲染由各版本适配器完成。"
     },
     "sync_persistence_mixin": {
       "label": "网络同步、持久化与 MixinJS",
@@ -141,7 +141,7 @@
     },
     "script_network_pack_sync": {
       "label": "脚本网络与脚本包同步",
-      "spec": "NekoScriptPayload（单包上限 64 条消息）切回游戏主线程投递；PackSyncServer/PackSyncClient 执行哈希、签名信任、数量与总字节校验，并通过 ServerPackCache 在暂存激活失败时回滚。"
+      "spec": "NekoScriptPayload 的频道名不能为空或全为空白，最多 64 个字符。接收端在游戏主线程分发消息。远端脚本包同步在激活前校验哈希、信任、数量和大小，通过 ServerPackCache 回滚。内存连接不传输远端脚本包。"
     },
     "pdata_and_file_persistence": {
       "label": "实体 PData 同步与原子 NBT 存储",
@@ -188,12 +188,12 @@
       "spec": "JSTypeAdapter/AbstractJSTypeAdapter 在 NeoForge 与 Fabric 上耦合 JS 识别、转换与 Probe 输入形态；DefaultNbtFacade 与 NeoForgeNbtBinaryCodec 在 NbtBinaryLimits 限制下桥接 NbtValue 与原生 Tag（Fabric 无二进制 NBT I/O）。"
     },
     "legacy_1211_overrides": {
-      "label": "1.21.1 节点专属覆写 (86 个文件)",
+      "label": "1.21.1 节点专属覆写",
       "spec": "versions/1.21.1/src/main/java 下的节点本地兼容实现，桥接与 26.x 共享基线之间的 API 代差：ResourceLocation 与 Identifier、GuiGraphics 与 GuiGraphicsExtractor、旧版 PostChain JSON、反射修改 Item#components 与 1.21.1 data() 数据生成。"
     },
     "modification_and_tags": {
       "label": "物品/方块修改与标签加载",
-      "spec": "ModificationDomainOwner 在 DOMAIN_PLAN 阶段收集惰性 ModificationDeclaration，预检后于提交点从基线恢复并按序应用（26.x 支持物品+方块+同步；1.21.1 仅反射支持物品）；TagEventJS 在 TagLoaderMixin 内缓冲替换/增删操作（NeoForge 专属）。"
+      "spec": "包括 1.21.1 在内，ModificationDomainOwner 在 DOMAIN_PLAN 暂存物品和方块声明，预检后从基线应用。集成服负责共享状态，ModificationSyncWire 将远端基线绑定到对应连接。两种加载器均通过 TagLoaderMixin 应用 TagEventJS 的修改。"
     },
     "entity_goals_selectors": {
       "label": "实体 AI 目标、选择器与稳定视图",
@@ -209,7 +209,7 @@
     },
     "error_gui_painter_renderers": {
       "label": "错误面板 GUI、PainterJS 与实体渲染器",
-      "spec": "视图逻辑解耦的游戏内错误面板（DashboardLayout/DashboardView/AbstractErrorDashboardScreen）、按 GUI 缩放绘制并保留 32 位 ARGB 位模式的 PainterJS + McFontAdapter，以及经校验的自定义实体渲染器注册。"
+      "spec": "ErrorDashboardScreens 优先打开内置 JSX 错误面板 BuiltinErrorDashboard，失败后回退到原生界面。PainterJS 和 McFontAdapter 按 GUI 缩放绘制，保留 32 位 ARGB 色值，NekoEntityRenderers 校验自定义实体渲染器。"
     },
     "clientdata_sync": {
       "label": "ClientData 服务端到客户端同步",
@@ -328,6 +328,18 @@
     "GT-24": {
       "fact": "在 Gradle 9.8.2 + Fabric Loom 1.19.7 上新增 MC 26.4 节点（NeoForge 26.4.0.16-beta、Fabric API 0.169.3+26.4、JEI 32.2.0.2），将矩阵扩展至 9 节点：AddressArgument 适配为 SerializableArgument；通过 FabricArgumentTypes/FabricClientHooks/FabricEntityRendererRegistration 隔离未预处理 src/fabric；接入 RenderPassLayouts、ExternalTextureProvider 与 Permissions.COMMANDS_*；26.4 统一流体去除 FluidType；VillagerTradeDomainOwner 适配 ReferenceSets。",
       "constraint": "保持未预处理 src/fabric 通过 FabricArgumentTypes、FabricClientHooks 与 FabricEntityRendererRegistration 隔离 26.4 API 差异；在 26.4 上对 AddressArgument 使用 SerializableArgument，采用 RenderPassLayouts/ExternalTextureProvider/Permissions.COMMANDS_*、无 FluidType 统一流体，并在 VillagerTradeDomainOwner 中使用 ReferenceSets。"
+    },
+    "GT-28": {
+      "fact": "CI #210 的九种版本与加载器组合均用各自同一份原始 JAR 跑通专用服和 Linux 离屏客户端。两种加载器在客户端脚本重载前后都通过了 ClientUI.region 输入和帧缓冲像素读回测试。",
+      "constraint": "共享的 JSX 宿主只能在客户端加载。区域挂载后应能处理输入并通过版本适配器读取像素，释放后必须拒绝输入。"
+    },
+    "GT-29": {
+      "fact": "集成服与本地客户端共享注册表对象。客户端重放已提交的方块修改，会把第一次改动后的值误记为还原基线。",
+      "constraint": "由集成服持有共享基线。内存连接只跳过重复的内部修改同步，普通脚本消息和发往远端客户端的更新不受影响。"
+    },
+    "GT-30": {
+      "fact": "NeoForge 为注册按键会提前加载 CLIENT 脚本。26.4 原包在首次资源加载时又执行了一次顶层代码，但按键仍只注册了一次。",
+      "constraint": "首次生成资源时复用已成功加载的脚本，保留资源和语言生成，并保证后续资源重载和显式客户端重载仍然生效。"
     }
   },
   "graveyard": {
@@ -364,6 +376,18 @@
     },
     "OI-08": {
       "question": "受管 Surface 与能力解析器边界待确认：JsApiSurfaceResolver 尚未读取 ApiContribution.scriptTypes 且向 FrozenApiRegistry 传入空 moduleExports；CapabilityResolver 忽略提供方 priority 并拒绝 MULTIPLE 多个合格提供方。"
+    },
+    "OI-09": {
+      "question": "在 NeoForge 1.21.1、Fabric 26.1.2 和 26.2 的实际游戏客户端验收统一 JSX 错误面板、ClientUI.region，以及标签与方块属性修改的重载行为。"
+    },
+    "OI-13": {
+      "question": "Fabric 26.4：实测脚本包调度改动后的客户端恢复时间。正常连接和单独的队列测试不能代替这项验证。"
+    },
+    "OI-14": {
+      "question": "Fabric 26.4：断开远端连接后，在同一进程进入单人世界，确认客户端和集成服的方块属性都已恢复。"
+    },
+    "OI-15": {
+      "question": "Fabric 26.4：脚本包的哪些变化会实际影响客户端资源？先对比进入、退出和回滚时挂载及生成的资源，包含旧资源移除，再判断能否减少重载。"
     }
   }
 }

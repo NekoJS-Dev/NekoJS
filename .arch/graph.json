@@ -1,5 +1,5 @@
 {
-  "step": 223,
+  "step": 265,
   "topology": "star",
   "nodes": [
     {
@@ -58,9 +58,13 @@
           "role": "exit",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
-          }
+            "level": "api",
+            "date": "2026-12-14"
+          },
+          "refs": [
+            "docs/verification/ci-210.md#dedicated-server",
+            "docs/verification/ci-210-follow-up.md#client-startup"
+          ]
         },
         {
           "id": "state_stores",
@@ -96,9 +100,12 @@
           "last_tag": "",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
-          }
+            "level": "api",
+            "date": "2026-12-14"
+          },
+          "refs": [
+            "docs/verification/ci-210.md#dedicated-server"
+          ]
         }
       ],
       "inner_edges": [
@@ -480,19 +487,26 @@
           "status": "solid",
           "type": "adapter",
           "stage": "",
-          "spec": "Primary NeoForge entrypoint (NekoJSMod) across 5 NeoForge nodes (1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0 on Gradle 9.8.2), wiring native registry listeners, Mixin workspace preparation, FML plugin scanning, and per-node overrides under versions/<node>/src.",
+          "spec": "NekoJSMod starts the five NeoForge nodes and wires registry listeners, Mixin preparation, plugin discovery and version overrides. NeoForgeClientResourceReload reuses successful early CLIENT scripts on the initial resource pass while preserving later reloads.",
           "file_path": [
             "src/main/java/com/tkisor/nekojs/NekoJSMod.java",
             "buildSrc/src/main/kotlin/nekojs.neoforge-node.gradle.kts",
-            "versions/26.1.2/gradle.properties"
+            "versions/26.1.2/gradle.properties",
+            "src/main/java/com/tkisor/nekojs/client/NekoJSClient.java",
+            "src/main/java/com/tkisor/nekojs/client/NeoForgeClientResourceReload.java",
+            "src/test/java/com/tkisor/nekojs/client/NekoJSClientSetupTest.java"
           ],
-          "last_tag": "node-neoforge_nodes-s183",
+          "last_tag": "node-neoforge_nodes-s263",
           "role": "spoke",
           "impl": "built",
           "verify": {
-            "level": "unit",
-            "date": "2026-12-09"
-          }
+            "level": "api",
+            "date": "2026-12-14"
+          },
+          "refs": [
+            "docs/verification/ci-210.md#matrix",
+            "docs/verification/ci-210-follow-up.md#client-startup"
+          ]
         },
         {
           "id": "fabric_nodes",
@@ -500,19 +514,23 @@
           "status": "solid",
           "type": "adapter",
           "stage": "",
-          "spec": "Fabric entrypoint (NekoJSFabricMod) across 4 Fabric nodes (26.1.2-fabric / 26.2.0-fabric / 26.3.0-fabric / 26.4.0-fabric on Gradle 9.8.2 + Fabric Loom 1.19.7), using raw non-Stonecutter src/fabric sources plus versions/<node> overrides, ordered registry draining, and fabric.mod.json plugin entrypoints.",
+          "spec": "NekoJSFabricMod starts the four Fabric nodes (26.1.2 through 26.4) with raw src/fabric sources, per-node overrides and ordered registry draining. FabricPluginLoader scans NekoJS and dependent mods for annotated plugins and still accepts explicit Fabric entrypoints.",
           "file_path": [
             "src/fabric/java/com/tkisor/nekojs/fabric/NekoJSFabricMod.java",
             "buildSrc/src/main/kotlin/nekojs.fabric-node.gradle.kts",
-            "versions/26.2.0-fabric/gradle.properties"
+            "versions/26.2.0-fabric/gradle.properties",
+            "src/fabric/java/com/tkisor/nekojs/fabric/FabricPluginLoader.java"
           ],
           "last_tag": "node-fabric_nodes-s191",
           "role": "spoke",
           "impl": "built",
           "verify": {
             "level": "api",
-            "date": "2026-12-10"
-          }
+            "date": "2026-12-14"
+          },
+          "refs": [
+            "docs/verification/ci-210.md#matrix"
+          ]
         },
         {
           "id": "stonecutter_source_layering",
@@ -536,7 +554,7 @@
         },
         {
           "id": "legacy_1211_overrides",
-          "label": "1.21.1 Node Overrides (86 Files)",
+          "label": "1.21.1 Node Overrides",
           "status": "solid",
           "type": "adapter",
           "stage": "",
@@ -548,13 +566,16 @@
             "versions/1.21.1/src/main/java/com/tkisor/nekojs/platform/nbt/MinecraftNbtBinaryCodec.java",
             "versions/1.21.1/src/main/java/com/tkisor/nekojs/client/ui/UiPlatform.java"
           ],
-          "last_tag": "node-legacy_1211_overrides-s187",
+          "last_tag": "node-legacy_1211_overrides-s264",
           "role": "spoke",
           "impl": "built",
           "verify": {
-            "level": "unit",
-            "date": "2026-12-03"
-          }
+            "level": "api",
+            "date": "2026-12-14"
+          },
+          "refs": [
+            "docs/verification/ci-210-follow-up.md#client-startup"
+          ]
         }
       ],
       "inner_edges": [
@@ -691,20 +712,29 @@
           "status": "solid",
           "type": "service",
           "stage": "",
-          "spec": "ModificationDomainOwner collects inert ModificationDeclarations during DOMAIN_PLAN, preflights against baselines, and restores/applies on commit (26.x covers items+blocks+sync; 1.21.1 covers items only via reflection). TagEventJS buffers replace/add/remove edits inside TagLoaderMixin (NeoForge-guarded).",
+          "spec": "ModificationDomainOwner stages item and block declarations in DOMAIN_PLAN and applies preflighted changes from owned baselines, including on 1.21.1. The integrated server owns shared state. ModificationSyncWire ties a remote baseline to its connection. Both loaders apply TagEventJS changes through TagLoaderMixin.",
           "file_path": [
             "common/src/main/java/com/tkisor/nekojs/core/modification/ModificationCandidatePlan.java",
             "src/main/java/com/tkisor/nekojs/wrapper/event/server/ModificationDomainOwner.java",
             "src/main/java/com/tkisor/nekojs/wrapper/event/server/ItemModificationEventJS.java",
             "src/main/java/com/tkisor/nekojs/wrapper/event/server/TagEventJS.java",
-            "src/main/java/com/tkisor/nekojs/mixin/TagLoaderMixin.java"
+            "src/main/java/com/tkisor/nekojs/mixin/TagLoaderMixin.java",
+            "src/main/java/com/tkisor/nekojs/wrapper/event/server/ModificationSyncWire.java",
+            "src/main/java/com/tkisor/nekojs/network/NetworkMessageHandler.java",
+            "versions/1.21.1/src/main/java/com/tkisor/nekojs/wrapper/event/server/ModificationDomainOwner.java",
+            "versions/1.21.1/src/main/java/com/tkisor/nekojs/mixin/TagLoaderMixin.java",
+            "src/test/java/com/tkisor/nekojs/wrapper/event/server/ModificationSyncWireTest.java"
           ],
-          "last_tag": "",
+          "last_tag": "node-modification_and_tags-s262",
           "impl": "built",
           "verify": {
-            "level": "unit",
-            "date": "2026-12-02"
-          }
+            "level": "api",
+            "date": "2026-12-14"
+          },
+          "refs": [
+            "docs/verification/ci-210-follow-up.md#tags-and-block-properties",
+            "docs/verification/ci-210-follow-up.md#combined-local-checks"
+          ]
         },
         {
           "id": "entity_goals_selectors",
@@ -893,7 +923,7 @@
           "status": "solid",
           "type": "core",
           "stage": "",
-          "spec": "jsx-runtime.ts drives reactive signals, layout, and candidate reconciliation; JsxHostAdapter and UiRootLifecycle (NeoForge 26+) enforce CLIENT owner-thread execution, keep candidate screens hidden until commit, and atomically commit JsxHostTree.",
+          "spec": "On NeoForge and Fabric, jsx-runtime.ts drives reactive layout and reconciliation. JsxHostAdapter hosts screens and embedded ClientUI.region roots on the client thread. UiRootLifecycle keeps candidate roots hidden until commit; JsxHostTree publishes validated trees atomically.",
           "file_path": [
             "common/src/main/resources/nekojs/node/modules/jsx-runtime.ts",
             "src/main/java/com/tkisor/nekojs/client/ui/JsxHostAdapter.java",
@@ -905,9 +935,13 @@
           "role": "entry",
           "impl": "built",
           "verify": {
-            "level": "unit",
-            "date": "2026-12-02"
-          }
+            "level": "api",
+            "date": "2026-12-14"
+          },
+          "refs": [
+            "docs/verification/ci-210.md#graphical-client",
+            "docs/verification/ci-210-follow-up.md#dashboard-and-regions"
+          ]
         },
         {
           "id": "ui_resource_resolver",
@@ -934,18 +968,24 @@
           "status": "solid",
           "type": "probe",
           "stage": "",
-          "spec": "Produces immutable read-only InspectorSnapshots (retained tree, layout, resources, viewport metadata; pixel capture not wired) and structured NEKO-6xxx/7xxx/8xxx diagnostics.",
+          "spec": "UiInspector exposes read-only tree, layout, resource and viewport snapshots. JsxHostAdapter.captureScreenshot reads framebuffer pixels through UiPlatform; inspectWithScreenshot attaches them to a snapshot. Diagnostics use NEKO-6xxx/7xxx/8xxx codes.",
           "file_path": [
             "common/src/main/java/com/tkisor/nekojs/api/ui/UiInspector.java",
             "common/src/main/java/com/tkisor/nekojs/api/ui/InspectorSnapshots.java",
-            "common/src/main/java/com/tkisor/nekojs/api/ui/UiErrorCodes.java"
+            "common/src/main/java/com/tkisor/nekojs/api/ui/UiErrorCodes.java",
+            "src/main/java/com/tkisor/nekojs/client/ui/JsxHostAdapter.java",
+            "src/main/java/com/tkisor/nekojs/client/ui/UiPlatform.java"
           ],
           "last_tag": "",
           "impl": "built",
           "verify": {
-            "level": "unit",
-            "date": "2026-12-02"
-          }
+            "level": "api",
+            "date": "2026-12-14"
+          },
+          "refs": [
+            "docs/verification/ci-210.md#graphical-client",
+            "docs/verification/ci-210-follow-up.md#dashboard-and-regions"
+          ]
         },
         {
           "id": "client_world_rendering",
@@ -953,19 +993,27 @@
           "status": "solid",
           "type": "output",
           "stage": "",
-          "spec": "ClientRenderRegistry stages id-based HUD and world render callbacks per generation; NeoForge ClientRenderEvents dispatches by layer/priority over node-specific WorldRenderPlatform GPU adapters.",
+          "spec": "ClientRenderRegistry stages HUD and world callbacks per generation. ClientRenderEvents on NeoForge and FabricClientRenderEvents on Fabric dispatch each layer in ascending priority order through version-specific rendering adapters.",
           "file_path": [
             "src/main/java/com/tkisor/nekojs/client/render/ClientRenderRegistry.java",
             "src/main/java/com/tkisor/nekojs/client/render/ClientRenderEvents.java",
-            "src/main/java/com/tkisor/nekojs/client/render/WorldRenderPlatform.java"
+            "src/fabric/java/com/tkisor/nekojs/fabric/client/FabricClientRenderEvents.java",
+            "src/mc/26.1.2/java/com/tkisor/nekojs/client/render/WorldRenderPlatform.java",
+            "src/mc/26.2.0/java/com/tkisor/nekojs/client/render/WorldRenderPlatform.java",
+            "src/mc/26.3.0/java/com/tkisor/nekojs/client/render/WorldRenderPlatform.java",
+            "src/mc/26.4.0/java/com/tkisor/nekojs/client/render/WorldRenderPlatform.java",
+            "versions/1.21.1/src/main/java/com/tkisor/nekojs/client/render/WorldRenderPlatform.java"
           ],
           "last_tag": "",
           "role": "exit",
           "impl": "built",
           "verify": {
-            "level": "unit",
-            "date": "2026-12-02"
-          }
+            "level": "api",
+            "date": "2026-12-14"
+          },
+          "refs": [
+            "docs/verification/ci-210.md#graphical-client"
+          ]
         },
         {
           "id": "posteffect_shaders",
@@ -994,20 +1042,26 @@
           "status": "solid",
           "type": "output",
           "stage": "",
-          "spec": "Decoupled in-game error dashboard (DashboardLayout/DashboardView/AbstractErrorDashboardScreen), GUI-scaled PainterJS + McFontAdapter (preserving 32-bit ARGB bits), and validated custom script entity renderers (NekoEntityRenderers).",
+          "spec": "ErrorDashboardScreens opens the bundled JSX BuiltinErrorDashboard with a native fallback. PainterJS and McFontAdapter draw GUI-scaled content with 32-bit ARGB colors; NekoEntityRenderers validates custom entity renderers.",
           "file_path": [
             "src/main/java/com/tkisor/nekojs/client/gui/AbstractErrorDashboardScreen.java",
             "src/main/java/com/tkisor/nekojs/client/gui/dashboard/DashboardView.java",
             "src/main/java/com/tkisor/nekojs/client/renderer/NekoEntityRenderers.java",
             "src/main/java/com/tkisor/nekojs/wrapper/client/PainterJS.java",
-            "src/main/java/com/tkisor/nekojs/wrapper/client/McFontAdapter.java"
+            "src/main/java/com/tkisor/nekojs/wrapper/client/McFontAdapter.java",
+            "src/main/java/com/tkisor/nekojs/client/gui/ErrorDashboardScreens.java",
+            "src/main/java/com/tkisor/nekojs/client/ui/AbstractBuiltinErrorDashboard.java"
           ],
           "last_tag": "",
           "impl": "built",
           "verify": {
-            "level": "unit",
-            "date": "2026-12-02"
-          }
+            "level": "api",
+            "date": "2026-12-14"
+          },
+          "refs": [
+            "docs/verification/ci-210.md#graphical-client",
+            "docs/verification/ci-210-follow-up.md#dashboard-and-regions"
+          ]
         }
       ],
       "inner_edges": [
@@ -1061,21 +1115,30 @@
           "status": "solid",
           "type": "service",
           "stage": "",
-          "spec": "NekoScriptPayload (capped at 64 messages) hops onto the game main thread; PackSyncServer/PackSyncClient enforce hash, signature/trust, count, and size checks before staging and activating synced packs with ServerPackCache rollback.",
+          "spec": "NekoScriptPayload requires a nonblank channel of at most 64 characters. Receivers dispatch on the game thread. Remote pack sync checks hashes, trust, count and size before activation and uses ServerPackCache for rollback. Integrated memory connections skip remote pack transfer.",
           "file_path": [
             "src/main/java/com/tkisor/nekojs/network/NekoJSNetwork.java",
             "src/fabric/java/com/tkisor/nekojs/fabric/FabricPlayNetwork.java",
             "common/src/main/java/com/tkisor/nekojs/core/pack/sync/PackSyncServer.java",
             "common/src/main/java/com/tkisor/nekojs/core/pack/sync/PackSyncClient.java",
-            "common/src/main/java/com/tkisor/nekojs/core/pack/sync/ServerPackCache.java"
+            "common/src/main/java/com/tkisor/nekojs/core/pack/sync/ServerPackCache.java",
+            "src/main/java/com/tkisor/nekojs/network/NekoScriptPayload.java",
+            "src/main/java/com/tkisor/nekojs/network/NetworkMessageHandler.java",
+            "src/main/java/com/tkisor/nekojs/network/PackSyncConfigurationTask.java",
+            "src/fabric/java/com/tkisor/nekojs/fabric/FabricPackSync.java",
+            "src/test/java/com/tkisor/nekojs/network/PackSyncBridgeSourceTraceTest.java"
           ],
-          "last_tag": "",
+          "last_tag": "node-script_network_pack_sync-s265",
           "role": "entry",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
-          }
+            "level": "api",
+            "date": "2026-12-14"
+          },
+          "refs": [
+            "docs/verification/ci-210-follow-up.md#loopback-networking",
+            "docs/verification/ci-210-follow-up.md#combined-local-checks"
+          ]
         },
         {
           "id": "pdata_and_file_persistence",
@@ -1136,9 +1199,12 @@
           "last_tag": "",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
-          }
+            "level": "api",
+            "date": "2026-12-14"
+          },
+          "refs": [
+            "docs/verification/ci-210-follow-up.md#loopback-networking"
+          ]
         }
       ],
       "inner_edges": [

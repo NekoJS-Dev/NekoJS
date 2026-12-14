@@ -84,6 +84,21 @@
 - [GT-19] MC 26.3 changed several Mixin targets on Fabric/shared nodes: removed Player#drop(ItemStack,boolean) in favor of ServerPlayer/LivingEntity#drop(ItemStack,boolean,Prediction) (death drops bypass drop via Inventory#dropAll->createItemStackToDrop), replaced FarmlandBlock.turnToDirt with instance method turnToBaseBlock, changed LavaFluid#spreadTo from LevelAccessor#setBlock to setBlockAndUpdate, split ServerGamePacketListenerImpl#handleMovePlayer position checks into handlePlayerPositionChange(DDDFFZZ)V, and changed NaturalSpawner#spawnMobsForChunkGeneration param 2 from Holder to BlockPos. Fixed in commit c1166c51 and verified green on GitHub Actions run #48559643466 (all 3 Fabric runtime smokes passed). -> 架构约束：Keep 26.3.0-fabric overrides for MixinServerPlayerItemDrop, MixinLivingEntityItemToss, MixinFarmlandBlock, and MixinLavaFluid (and omit MixinPlayerItemToss from versions/26.3.0-fabric nekojs-fabric.mixins.json); guard MixinRegionMovementStageGate with //? if >=26.3 for handlePlayerPositionChange; target NaturalSpawner#spawnMobsForChunkGeneration by name without descriptor.
   - 来源：commit c1166c51 + CI run #48559643466 · 日期：2026-12-10
 
+## 作用域 · platform_version_tree, client_ui_rendering
+
+- [GT-28] On all nine CI #210 loader/version pairs, the same unmodified JAR ran a dedicated server and a Linux offscreen client. ClientUI.region handled input and returned framebuffer pixels before and after a client script reload on both loaders. -> 架构约束：Keep the shared JSX host client-only. A mounted region must support input and pixel capture through the version adapter and reject input after disposal.
+  - 来源：docs/verification/ci-210.md#graphical-client · 日期：2026-12-14
+
+## 作用域 · modification_and_tags, script_network_pack_sync
+
+- [GT-29] An integrated server and its client share registry objects. Replaying a committed block change on the local client captured an already modified value as the restoration baseline. -> 架构约束：The integrated server owns the shared baseline. Suppress only the duplicate internal modification replay on memory connections; retain normal script messages and updates to remote clients.
+  - 来源：docs/verification/ci-210-follow-up.md#tags-and-block-properties · 日期：2026-12-14
+
+## 作用域 · neoforge_nodes, core_hub_out
+
+- [GT-30] NeoForge loads CLIENT scripts early for key registration. Repeating execution in the initial resource pass ran top-level code twice on 26.4 even though only one key was registered. -> 架构约束：Reuse a successful early load for initial resource generation. Preserve asset and language generation and keep later resource and explicit client reloads effective.
+  - 来源：docs/verification/ci-210-follow-up.md#client-startup · 日期：2026-12-14
+
 ## 已被取代（focus / export-task 默认不展示）
 
 - [GT-05] Stonecutter 0.9.7 builds 5 nodes (NeoForge 1.21.1/26.1.2/26.2.0 and Fabric 26.1.2/26.2.0) from one tree, with src/fabric raw and versions/<node> taking override precedence. -> 架构约束：Use IPlatform and ServiceLoader compat facades (McPlatformCompat/McClientCompat/McVersionCompat) or node overrides instead of inline version guards; never load McClientCompat on a dedicated server.
