@@ -6,6 +6,8 @@ import com.tkisor.nekojs.api.annotation.ScriptNullable;
 import com.tkisor.nekojs.probe2.ir.BeanDecl;
 import com.tkisor.nekojs.probe2.ir.ClassDecl;
 import com.tkisor.nekojs.probe2.ir.CodePath;
+import com.tkisor.nekojs.probe2.ir.ConstructorDecl;
+import com.tkisor.nekojs.probe2.ir.ExecutableDecl;
 import com.tkisor.nekojs.probe2.ir.FieldDecl;
 import com.tkisor.nekojs.probe2.ir.IrDump;
 import com.tkisor.nekojs.probe2.ir.MethodDecl;
@@ -21,6 +23,7 @@ import com.tkisor.nekojs.probe2.ir.type.Type;
 import com.tkisor.nekojs.core.reflect.FunctionalInterfaceResolver;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
@@ -703,7 +706,7 @@ class IrGenTest {
             public void transformMethod(IrTransformContext context, MethodDecl decl) {
                 if (decl.name.equals("take")) {
                     decl.params.clear();
-                    decl.params.add(new MethodDecl.Param("value", new ClassType(String.class)));
+                    decl.params.add(new ExecutableDecl.Param("value", new ClassType(String.class)));
                 }
                 if (decl.name.equals("empty")) {
                     decl.params.clear();
@@ -719,5 +722,43 @@ class IrGenTest {
         assertFalse(method(only(result, EditedVarargs.class), "take").varargs,
             "a backend must never render `...` on something that cannot be spread");
         assertFalse(method(only(result, EditedVarargs.class), "empty").varargs);
+    }
+
+    // ------------------------------------------------------------------ constructors
+
+    public static class Built {
+        public Built(int value) {
+        }
+
+        public Built(String value, String... rest) {
+        }
+    }
+
+    @Test
+    void constructorsAreTheirOwnNodeAndBorrowTheirNameFromTheOwner() {
+        IrGenerationResult result = IrGen.generate(List.of(Built.class));
+        ClassDecl decl = only(result, Built.class);
+
+        assertEquals(2, decl.constructors.size(), () -> IrDump.print(decl));
+        assertTrue(decl.constructors.stream().allMatch(member -> member.origin() == Built.class));
+        assertTrue(decl.constructors.stream().allMatch(member -> member.parent == decl),
+            "adoption writes the owning declaration exactly as `addMethod` does");
+        assertEquals(List.of("<init>", "<init>"),
+            decl.constructors.stream().map(ExecutableDecl::targetName).toList(),
+            "a diagnostic prints `<init>` instead of repeating the owning class's name");
+        assertTrue(decl.methods.isEmpty(), "a constructor never leaks into the method list");
+
+        // The owner's last path segment, `$` and all: nested naming stays a rendering decision and the
+        // dump does not interpret it either.
+        String ownerName = Built.class.getName().substring(Built.class.getName().lastIndexOf('.') + 1);
+        String dump = IrDump.print(decl);
+        assertTrue(dump.contains("constructor " + ownerName + "("),
+            "the name comes from the owner, which is the only place a constructor's name exists: " + dump);
+        assertTrue(dump.lines().anyMatch(line -> line.contains("constructor " + ownerName + "(")
+                && line.contains("...")),
+            "the varargs flag survives on the constructor's own declaration: " + dump);
+        assertFalse(dump.contains("constructor " + Built.class.getName() + "("),
+            "the fully qualified name is not a constructor's name — a backend emitting `new ${name}` would "
+                + "print it: " + dump);
     }
 }

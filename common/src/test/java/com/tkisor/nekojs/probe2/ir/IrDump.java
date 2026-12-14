@@ -80,8 +80,8 @@ public final class IrDump {
         for (String omission : decl.memberOmissions) {
             lines.add(body + "omission: " + omission);
         }
-        for (MethodDecl constructor : decl.constructors) {
-            printMethod(constructor, body, lines);
+        for (ConstructorDecl constructor : decl.constructors) {
+            printConstructor(constructor, body, lines);
         }
         for (MethodDecl method : decl.methods) {
             printMethod(method, body, lines);
@@ -94,17 +94,23 @@ public final class IrDump {
         }
     }
 
-    private static void printMethod(MethodDecl decl, String indent, List<String> lines) {
-        StringJoiner params = new StringJoiner(", ", "(", ")");
-        MethodDecl.Param variadic = decl.variadicParam();
-        for (MethodDecl.Param param : decl.params) {
-            String rendered = param.name + (param.optional ? "?" : "") + ": " + printType(param.type);
-            params.add(param == variadic ? "..." + rendered : rendered);
-        }
+    /// A constructor has no name of its own, so the dump takes the owner's last path segment — which
+    /// is what a backend would render as the type's name too.
+    private static void printConstructor(ConstructorDecl decl, String indent, List<String> lines) {
         StringBuilder line = new StringBuilder(indent)
-            .append(decl.isConstructor ? "constructor " : "method ")
+            .append("constructor ")
+            .append(decl.parent == null ? "<detached>" : decl.parent.path.parts().getLast())
+            .append(renderParams(decl));
+        appendFlags(line, decl.hidden ? "hidden" : null);
+        lines.add(line.toString());
+        printCallableDetails(decl, indent + "  ", lines);
+    }
+
+    private static void printMethod(MethodDecl decl, String indent, List<String> lines) {
+        StringBuilder line = new StringBuilder(indent)
+            .append("method ")
             .append(decl.name)
-            .append(params);
+            .append(renderParams(decl));
         if (decl.returnType != null) {
             line.append(": ").append(printType(decl.returnType));
         }
@@ -113,12 +119,24 @@ public final class IrDump {
         }
         appendFlags(line, decl.isStatic ? "static" : null, decl.hidden ? "hidden" : null);
         lines.add(line.toString());
+        printCallableDetails(decl, indent + "  ", lines);
+    }
 
-        String body = indent + "  ";
+    private static String renderParams(ExecutableDecl<?> decl) {
+        StringJoiner params = new StringJoiner(", ", "(", ")");
+        ExecutableDecl.Param variadic = decl.variadicParam();
+        for (ExecutableDecl.Param param : decl.params) {
+            String rendered = param.name + (param.optional ? "?" : "") + ": " + printType(param.type);
+            params.add(param == variadic ? "..." + rendered : rendered);
+        }
+        return params.toString();
+    }
+
+    private static void printCallableDetails(ExecutableDecl<?> decl, String body, List<String> lines) {
         for (Comment doc : decl.docs) {
             lines.add(body + "doc: " + renderComment(doc));
         }
-        for (MethodDecl.Overload overload : decl.overloads) {
+        for (ExecutableDecl.Overload overload : decl.overloads) {
             lines.add(body + "overload " + overload.params()
                 + (overload.returns().isEmpty() ? "" : ": " + overload.returns()));
         }

@@ -28,8 +28,8 @@ class IrDumpTest {
         decl.superType = new RawType("$Base");
         decl.interfaces.add(new ClassType(Runnable.class));
 
-        MethodDecl constructor = decl.addConstructor(new MethodDecl(null, "Item"));
-        constructor.params.add(new MethodDecl.Param("id", new ClassType(String.class)));
+        ConstructorDecl constructor = decl.addConstructor(new ConstructorDecl(null));
+        constructor.params.add(new ExecutableDecl.Param("id", new ClassType(String.class)));
 
         MethodDecl getter = decl.addMethod(new MethodDecl(null, "getCount"));
         getter.returnType = new ClassType(int.class);

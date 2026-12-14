@@ -33,8 +33,8 @@ class SyntheticIrTest {
 
         MethodDecl method = decl.addMethod(new MethodDecl(null, "values"));
         method.returnType = new OrType(List.of(new RawType("$A"), new RawType("$B")));
-        method.params.add(new MethodDecl.Param("count", new LiteralType(3)));
-        method.params.add(new MethodDecl.Param("label", new RawType("$Label")));
+        method.params.add(new ExecutableDecl.Param("count", new LiteralType(3)));
+        method.params.add(new ExecutableDecl.Param("label", new RawType("$Label")));
 
         assertNull(decl.source, "a synthetic declaration has no Java class");
         assertNull(method.source);

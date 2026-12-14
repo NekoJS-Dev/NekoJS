@@ -6,7 +6,7 @@ import com.tkisor.nekojs.api.annotation.Overload;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.probe2.ir.Comment;
-import com.tkisor.nekojs.probe2.ir.MethodDecl;
+import com.tkisor.nekojs.probe2.ir.ExecutableDecl;
 
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Executable;
@@ -15,7 +15,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /// Reads the documentation annotations into structured [Comment] entries and `@Overload` into
-/// [MethodDecl.Overload] nodes.
+/// [ExecutableDecl.Overload] nodes.
 ///
 /// Entries keep declaration order: paragraphs first, then parameters, then the return description,
 /// then a deprecation note. An unannotated member yields an empty list, which backends skip
@@ -53,13 +53,13 @@ final class Docs {
     }
 
     /// `@Overload` annotations in declaration order.
-    static List<MethodDecl.Overload> overloads(Executable exec) {
-        List<MethodDecl.Overload> overloads = new ArrayList<>();
+    static List<ExecutableDecl.Overload> overloads(Executable exec) {
+        List<ExecutableDecl.Overload> overloads = new ArrayList<>();
         for (Overload overload : exec.getAnnotationsByType(Overload.class)) {
             List<Comment> docs = overload.doc().isEmpty()
                 ? List.of()
                 : List.of(new Comment.Text(overload.doc()));
-            overloads.add(new MethodDecl.Overload(Arrays.asList(overload.value()), overload.returns(), docs));
+            overloads.add(new ExecutableDecl.Overload(Arrays.asList(overload.value()), overload.returns(), docs));
         }
         return overloads;
     }

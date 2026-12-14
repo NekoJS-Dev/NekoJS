@@ -11,6 +11,8 @@ import com.tkisor.nekojs.probe2.ir.BeanNaming;
 import com.tkisor.nekojs.probe2.ir.ClassDecl;
 import com.tkisor.nekojs.probe2.ir.Code;
 import com.tkisor.nekojs.probe2.ir.CodePath;
+import com.tkisor.nekojs.probe2.ir.ConstructorDecl;
+import com.tkisor.nekojs.probe2.ir.ExecutableDecl;
 import com.tkisor.nekojs.probe2.ir.FieldDecl;
 import com.tkisor.nekojs.probe2.ir.IrRoot;
 import com.tkisor.nekojs.probe2.ir.MethodDecl;
@@ -70,7 +72,7 @@ import java.util.stream.Collectors;
 ///
 /// Re-emitting those is a Java fact rather than a TypeScript one: a sub-interface really does have
 /// both its own overload and its parent's. Whether a backend emits an inherited entry or lets the
-/// language's inheritance cover it is a rendering decision, and `MethodDecl#origin()` gives it the
+/// language's inheritance cover it is a rendering decision, and `ExecutableDecl#origin()` gives it the
 /// information to make that call.
 ///
 /// # Ordering
@@ -151,15 +153,15 @@ public final class IrGen {
     private void transform(ClassDecl decl) {
         for (IrTransformer transformer : transformers) {
             invoke(transformer, decl, () -> transformer.transformClass(context, decl));
-            for (MethodDecl member : List.copyOf(decl.constructors)) {
+            for (ConstructorDecl member : List.copyOf(decl.constructors)) {
                 invoke(transformer, decl, () -> transformer.transformConstructor(context, member));
-                for (MethodDecl.Param param : List.copyOf(member.params)) {
+                for (ExecutableDecl.Param param : List.copyOf(member.params)) {
                     invoke(transformer, decl, () -> transformer.transformParameter(context, member, param));
                 }
             }
             for (MethodDecl member : List.copyOf(decl.methods)) {
                 invoke(transformer, decl, () -> transformer.transformMethod(context, member));
-                for (MethodDecl.Param param : List.copyOf(member.params)) {
+                for (ExecutableDecl.Param param : List.copyOf(member.params)) {
                     invoke(transformer, decl, () -> transformer.transformParameter(context, member, param));
                 }
             }
@@ -189,7 +191,7 @@ public final class IrGen {
             for (MethodDecl member : decl.methods) {
                 repairVarargs(decl, member);
             }
-            for (MethodDecl member : decl.constructors) {
+            for (ConstructorDecl member : decl.constructors) {
                 repairVarargs(decl, member);
             }
         }
@@ -202,18 +204,18 @@ public final class IrGen {
     /// appends one after it, breaks the correspondence; without this check a backend would render
     /// `...` on something that cannot be spread. The flag is cleared rather than guessed at, and
     /// the edit is reported.
-    private void repairVarargs(ClassDecl decl, MethodDecl member) {
+    private void repairVarargs(ClassDecl decl, ExecutableDecl<?> member) {
         if (!member.varargs) {
             return;
         }
         if (member.variadicParam() == null) {
-            record("NEKO-4131", decl.path.joinBy(".") + "#" + member.name,
+            record("NEKO-4131", decl.path.joinBy(".") + "#" + member.targetName(),
                 "varargs is set but there is no parameter to be variadic");
             member.varargs = false;
             return;
         }
         if (!(member.variadicParam().type instanceof ArrayType)) {
-            record("NEKO-4131", decl.path.joinBy(".") + "#" + member.name,
+            record("NEKO-4131", decl.path.joinBy(".") + "#" + member.targetName(),
                 "varargs is set but the last parameter is not an array type: "
                     + member.variadicParam().type);
             member.varargs = false;
@@ -290,7 +292,7 @@ public final class IrGen {
             if (constructor.isSynthetic() || constructor.isAnnotationPresent(ScriptInternalConstructor.class)) {
                 continue;
             }
-            MethodDecl member = new MethodDecl(constructor, constructor.getName());
+            ConstructorDecl member = new ConstructorDecl(constructor);
             member.docs.addAll(Docs.executable(constructor));
             member.overloads.addAll(Docs.overloads(constructor));
             addParameters(member, constructor);
@@ -378,13 +380,13 @@ public final class IrGen {
         member.returnType = returnType(signature.method(), signature.returnType());
         for (int index = 0; index < member.params.size(); index++) {
             // No special case for varargs: a restored signature carries the same `T[]` the reflected
-            // one does, and [MethodDecl#varargs] keeps the `...` on its own. Stripping the array
+            // one does, and [ExecutableDecl#varargs] keeps the `...` on its own. Stripping the array
             // here would make the parameter type depend on whether a contract was restored.
             member.params.get(index).type = types.fromJava(signature.parameterTypes().get(index));
         }
     }
 
-    private void addTypeParameters(MethodDecl member, List<TypeVariable<?>> variables) {
+    private void addTypeParameters(ExecutableDecl<?> member, List<TypeVariable<?>> variables) {
         for (TypeVariable<?> variable : variables) {
             member.typeParams.add(types.fromJavaVariable(variable));
         }
@@ -408,12 +410,12 @@ public final class IrGen {
         return parameters;
     }
 
-    private void addParameters(MethodDecl member, Executable executable) {
+    private void addParameters(ExecutableDecl<?> member, Executable executable) {
         Parameter[] parameters = executable.getParameters();
         member.varargs = executable.isVarArgs();
         for (int index = 0; index < parameters.length; index++) {
             Parameter parameter = parameters[index];
-            member.params.add(new MethodDecl.Param(
+            member.params.add(new ExecutableDecl.Param(
                 parameter,
                 parameter.isNamePresent() ? parameter.getName() : "arg" + index,
                 types.fromJava(parameter.getParameterizedType())));
@@ -609,7 +611,7 @@ public final class IrGen {
         Map<String, MethodDecl> getters = new LinkedHashMap<>();
         Map<String, MethodDecl> setters = new LinkedHashMap<>();
         for (MethodDecl member : decl.methods) {
-            if (member.isStatic || member.hidden || member.isConstructor) {
+            if (member.isStatic || member.hidden) {
                 continue;
             }
             String name = member.name;
@@ -685,9 +687,9 @@ public final class IrGen {
     /// Package-private so [IrGenTest] can assert the underlying invariant directly — two distinct
     /// Java signatures never share a key — instead of relying on the JVM's reflection order to make
     /// a collision observable.
-    static String paramsKey(MethodDecl member) {
+    static String paramsKey(ExecutableDecl<?> member) {
         StringBuilder key = new StringBuilder();
-        for (MethodDecl.Param param : member.params) {
+        for (ExecutableDecl.Param param : member.params) {
             key.append('|').append(typeKey(param.type));
             if (param.optional) {
                 key.append('?');
@@ -787,8 +789,8 @@ public final class IrGen {
             String description = switch (target) {
                 case null -> "";
                 case ClassDecl decl -> decl.path.joinBy(".");
-                case MethodDecl member ->
-                    member.name + (member.parent == null ? "" : " in " + member.parent.path.joinBy("."));
+                case ExecutableDecl<?> member ->
+                    member.targetName() + (member.parent == null ? "" : " in " + member.parent.path.joinBy("."));
                 case FieldDecl member ->
                     member.name + (member.parent == null ? "" : " in " + member.parent.path.joinBy("."));
                 case BeanDecl member ->

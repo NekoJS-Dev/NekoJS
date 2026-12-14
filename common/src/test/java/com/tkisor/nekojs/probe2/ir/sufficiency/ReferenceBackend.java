@@ -3,6 +3,8 @@ package com.tkisor.nekojs.probe2.ir.sufficiency;
 import com.tkisor.nekojs.probe2.ir.BeanDecl;
 import com.tkisor.nekojs.probe2.ir.ClassDecl;
 import com.tkisor.nekojs.probe2.ir.Comment;
+import com.tkisor.nekojs.probe2.ir.ConstructorDecl;
+import com.tkisor.nekojs.probe2.ir.ExecutableDecl;
 import com.tkisor.nekojs.probe2.ir.FieldDecl;
 import com.tkisor.nekojs.probe2.ir.IrRoot;
 import com.tkisor.nekojs.probe2.ir.MethodDecl;
@@ -84,11 +86,11 @@ public final class ReferenceBackend {
         for (String omission : decl.memberOmissions) {
             lines.add(body + "incomplete " + omission);
         }
-        for (MethodDecl constructor : decl.constructors) {
-            renderCallable(constructor, decl, body, lines);
+        for (ConstructorDecl constructor : decl.constructors) {
+            renderConstructor(constructor, decl, body, lines);
         }
         for (MethodDecl method : decl.methods) {
-            renderCallable(method, decl, body, lines);
+            renderMethod(method, decl, body, lines);
         }
         for (FieldDecl field : decl.fields) {
             StringBuilder line = new StringBuilder(body)
@@ -128,10 +130,45 @@ public final class ReferenceBackend {
         }
     }
 
-    private static void renderCallable(MethodDecl decl, ClassDecl owner, String indent, List<String> lines) {
+    /// A constructor prints `new` and the owner's last path segment: Java gives the member no name of
+    /// its own, and that segment is what this backend renders as the type's name too.
+    private static void renderConstructor(ConstructorDecl decl, ClassDecl owner, String indent,
+                                          List<String> lines) {
+        StringBuilder line = new StringBuilder(indent)
+            .append("new ").append(owner.path.parts().getLast())
+            .append(renderParams(decl));
+        if (decl.hidden) {
+            line.append(" hidden");
+        }
+        lines.add(line.toString());
+        renderCallableDetails(decl, indent, lines);
+    }
+
+    private static void renderMethod(MethodDecl decl, ClassDecl owner, String indent, List<String> lines) {
+        StringBuilder line = new StringBuilder(indent)
+            .append("fn ").append(decl.name).append(renderParams(decl));
+        if (decl.returnType != null) {
+            line.append(" : ").append(type(decl.returnType));
+        }
+        if (decl.isStatic) {
+            line.append(" static");
+        }
+        if (decl.hidden) {
+            line.append(" hidden");
+        }
+        decl.returnTypeOverrides.forEach((backend, replacement) ->
+            line.append(" when ").append(backend).append(" -> ").append(type(replacement)));
+        if (decl.origin() != null && owner.source != null && decl.origin() != owner.source) {
+            line.append(" inherited from ").append(decl.origin().getName());
+        }
+        lines.add(line.toString());
+        renderCallableDetails(decl, indent, lines);
+    }
+
+    private static String renderParams(ExecutableDecl<?> decl) {
         StringJoiner params = new StringJoiner(", ", "(", ")");
-        MethodDecl.Param variadic = decl.variadicParam();
-        for (MethodDecl.Param param : decl.params) {
+        ExecutableDecl.Param variadic = decl.variadicParam();
+        for (ExecutableDecl.Param param : decl.params) {
             StringBuilder rendered = new StringBuilder(param.name);
             if (param.optional) {
                 rendered.append('?');
@@ -148,29 +185,14 @@ public final class ReferenceBackend {
             }
             params.add(rendered);
         }
-        StringBuilder line = new StringBuilder(indent)
-            .append(decl.isConstructor ? "new" : "fn")
-            .append(' ').append(decl.name).append(params);
-        if (decl.returnType != null) {
-            line.append(" : ").append(type(decl.returnType));
-        }
-        if (decl.isStatic) {
-            line.append(" static");
-        }
-        if (decl.hidden) {
-            line.append(" hidden");
-        }
-        decl.returnTypeOverrides.forEach((backend, replacement) ->
-            line.append(" when ").append(backend).append(" -> ").append(type(replacement)));
-        if (decl.origin() != null && owner.source != null && decl.origin() != owner.source) {
-            line.append(" inherited from ").append(decl.origin().getName());
-        }
-        lines.add(line.toString());
+        return params.toString();
+    }
 
+    private static void renderCallableDetails(ExecutableDecl<?> decl, String indent, List<String> lines) {
         for (Comment doc : decl.docs) {
             lines.add(indent + "  doc " + doc(doc));
         }
-        for (MethodDecl.Overload overload : decl.overloads) {
+        for (ExecutableDecl.Overload overload : decl.overloads) {
             lines.add(indent + "  also " + overload.params()
                 + (overload.returns().isEmpty() ? "" : " : " + overload.returns()));
         }
@@ -182,7 +204,7 @@ public final class ReferenceBackend {
     }
 
     /// @return the element type for the variadic parameter, the declared type otherwise
-    private static Type elementType(MethodDecl.Param param) {
+    private static Type elementType(ExecutableDecl.Param param) {
         if (param.type instanceof ArrayType array) {
             return array.component;
         }

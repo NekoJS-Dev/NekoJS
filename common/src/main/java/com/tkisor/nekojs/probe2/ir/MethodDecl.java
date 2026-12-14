@@ -1,33 +1,22 @@
 package com.tkisor.nekojs.probe2.ir;
 
-import com.tkisor.nekojs.api.AdapterInputShape;
 import com.tkisor.nekojs.probe2.ir.type.Type;
-import com.tkisor.nekojs.probe2.ir.type.VariableType;
+import java.lang.reflect.Method;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Executable;
-import java.lang.reflect.Parameter;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/// A method or constructor declaration, including Bean accessors.
+/// A method declaration, including Bean accessors.
 ///
-/// [#source] keeps the Java identity of the member. It is what makes an inherited copy
-/// distinguishable from a declared one — see [#origin] — and it is the only thing that survives a
-/// transformer rewriting the signature. It is final for the same reason [#ClassDecl#path] is.
-///
-/// The reflected type is [Executable] rather than [java.lang.reflect.Method] because a constructor
-/// carries the same provenance and the same declaring class. [#isConstructor] tells the two apart.
+/// See [ExecutableDecl] for what seems to be missing on a method. What is left here is what only
+/// a method has: name, return type and a receiver.
 ///
 /// Accessor flags live on [BeanDecl], not here: a method is a method, and the property it exposes
 /// is a separate view over it.
-public class MethodDecl implements Code {
-
-    /// The reflected Java method or constructor, `null` for a plugin-created declaration.
-    public final @Nullable Executable source;
+public class MethodDecl extends ExecutableDecl<Method> {
 
     /// The name the script surface sees: the Java name, or the one `@Remap` / `@RemapByPrefix`
     /// declared, already resolved during generation.
@@ -40,41 +29,13 @@ public class MethodDecl implements Code {
     /// [#javaName]; a synthetic member has no other name to preserve.
     public String name;
 
-    public final List<Param> params = new ArrayList<>();
-
-    /// Return type, `null` for a constructor.
+    /// Return type, `null` when a plugin has not decided it yet.
+    ///
+    /// Every Java method has one; the field is nullable because a synthetic method may be built
+    /// before its type is known. A constructor has no such field at all — see [ConstructorDecl].
     public @Nullable Type returnType;
 
-    /// Declared type parameters, in declaration order, each carrying its own bounds.
-    ///
-    /// The entry is the node [com.tkisor.nekojs.probe2.ir.transform.TypeAdapter] caches for that
-    /// reflected variable, so a [Param#type] or [#returnType] that names `T` points at this very
-    /// object. Bounds live on the node ([VariableType#bounds]) instead of in a map keyed by name: a
-    /// name-keyed map restated the variable's identity and handed out a second, unshared node.
-    public final List<VariableType> typeParams = new ArrayList<>();
-
     public boolean isStatic;
-
-    public boolean isConstructor;
-
-    /// `true` when the declaration was written with a variable-arity last parameter.
-    ///
-    /// Java permits at most one such parameter and only in the last position, so the flag belongs
-    /// to the declaration: a per-parameter flag would also allow stating two, and every reader
-    /// would have to search the parameter list for the marked one. [#variadicParam] is the single
-    /// definition of which parameter that is.
-    ///
-    /// The flag is not derivable from the types: `f(int[])` and `f(int...)` are different
-    /// signatures with identical parameter types, and `...` is what a backend must render.
-    public boolean varargs;
-
-    /// `true` for a member excluded from the script surface, such as `@HideFromJS`.
-    public boolean hidden;
-
-    public final List<Comment> docs = new ArrayList<>();
-
-    /// Hand-written overloads from `@Overload`, emitted in addition to the reflected signature.
-    public final List<Overload> overloads = new ArrayList<>();
 
     /// Return type replacements for specific backends, keyed by a backend identifier.
     ///
@@ -84,16 +45,19 @@ public class MethodDecl implements Code {
     /// itself keeps [#returnType], so a hint meant for one language never leaks into another.
     public final Map<String, Type> returnTypeOverrides = new LinkedHashMap<>();
 
-    public @Nullable ClassDecl parent;
-
     /// @throws IllegalArgumentException if `name` is blank
-    public MethodDecl(@Nullable Executable source, String name) {
+    public MethodDecl(@Nullable Method source, String name) {
+        super(source);
         Objects.requireNonNull(name, "name == null");
         if (name.isBlank()) {
             throw new IllegalArgumentException("method name is blank");
         }
-        this.source = source;
         this.name = name;
+    }
+
+    @Override
+    public String targetName() {
+        return name;
     }
 
     /// The name Java gave this member, `null` for a plugin-created one.
@@ -103,81 +67,5 @@ public class MethodDecl implements Code {
     /// also the tie-breaker that keeps ordering deterministic when two members remap to one name.
     public @Nullable String javaName() {
         return source == null ? null : source.getName();
-    }
-
-    /// The class that declared the underlying Java method, `null` for a plugin-created member.
-    ///
-    /// Derived from [source] rather than stored: a second copy would drift. A backend compares it
-    /// with `parent.source` to tell a declared member from an inherited one.
-    public @Nullable Class<?> origin() {
-        return source == null ? null : source.getDeclaringClass();
-    }
-
-    /// @return the variable-arity parameter — the last one — or `null` when [#varargs] is unset or
-    ///     there are no parameters at all
-    public @Nullable Param variadicParam() {
-        return varargs && !params.isEmpty() ? params.getLast() : null;
-    }
-
-    @Nullable
-    @Override
-    public ClassDecl parent() {
-        return parent;
-    }
-
-    /// A method parameter.
-    public static final class Param {
-        /// The reflected parameter, `null` for a plugin-created or hand-built parameter.
-        ///
-        /// Kept because a parameter carries metadata of its own — an annotation that replaces its
-        /// declared shape lives on the [java.lang.reflect.Parameter], not on the executing method.
-        public final @Nullable Parameter source;
-
-        public String name;
-        /// The declared type, as reflection reports it — for a varargs parameter that is the array
-        /// type `T[]`, not its component.
-        ///
-        /// [#MethodDecl#varargs] records the `...` separately instead of the type system collapsing
-        /// the two. A declared type is the more faithful thing to store: it is what
-        /// `Method#getGenericParameterTypes()` answers, so a restored contract and a reflected
-        /// signature agree without a translation step, and two overloads never collide on a key.
-        /// A backend that needs the element type unwraps one level, which is a structural test
-        /// (`ArrayType#component`), not string surgery.
-        public @Nullable Type type;
-        public boolean optional;
-
-        /// The input shape a script may pass instead of the declared type.
-        ///
-        /// A shape describes accepted values — a string, a host object, an object with slots — not
-        /// syntax, so it stays outside the [Type] model and no backend has to understand it unless
-        /// it renders input declarations.
-        public @Nullable AdapterInputShape inputShape;
-
-        public Param(@Nullable Parameter source, String name, @Nullable Type type) {
-            this.source = source;
-            this.name = Objects.requireNonNull(name, "name == null");
-            this.type = type;
-        }
-
-        public Param(String name, @Nullable Type type) {
-            this(null, name, type);
-        }
-    }
-
-    /// One hand-written overload from `@Overload`.
-    ///
-    /// Parameter entries and the return expression are emitted verbatim: these signatures describe
-    /// positions that reflection cannot express, so they never pass through the [Type] model. Empty
-    /// [returns] keeps the reflected return type.
-    public record Overload(List<String> params, String returns, List<Comment> docs) {
-        public Overload {
-            params = List.copyOf(Objects.requireNonNull(params, "params == null"));
-            returns = returns == null ? "" : returns;
-            docs = List.copyOf(Objects.requireNonNull(docs, "docs == null"));
-        }
-
-        public Overload(List<String> params) {
-            this(params, "", List.of());
-        }
     }
 }

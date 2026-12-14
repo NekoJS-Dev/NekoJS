@@ -24,7 +24,7 @@ import java.util.Objects;
 /// a default method behind an `implements` clause. It is not a full expansion of the ancestry: an
 /// ordinary inherited method stays where it was declared, reachable through [#superType].
 ///
-/// Each member reports the class that declared it through `MethodDecl#origin()`, so a backend
+/// Each member reports the class that declared it through `ExecutableDecl#origin()`, so a backend
 /// decides for itself whether to emit an inherited entry or let the language's inheritance cover it.
 ///
 /// A backend whose target language has no inheritance must expand the ancestry itself, by walking
@@ -67,7 +67,7 @@ public class ClassDecl implements Code {
     /// Directly implemented or extended interfaces, in declaration order.
     public final List<Type> interfaces = new ArrayList<>();
 
-    public final List<MethodDecl> constructors = new ArrayList<>();
+    public final List<ConstructorDecl> constructors = new ArrayList<>();
 
     /// Methods and accessors visible on this type; see the class comment about inherited entries.
     public final List<MethodDecl> methods = new ArrayList<>();
@@ -111,11 +111,10 @@ public class ClassDecl implements Code {
         return decl;
     }
 
-    /// Appends a constructor and adopts it, marking it as a constructor so backends can rely on
-    /// the flag instead of on which list the entry came from.
-    public MethodDecl addConstructor(MethodDecl decl) {
+    /// Appends a constructor and adopts it, so [#constructors] and `ConstructorDecl.parent` never
+    /// disagree. Being in this list is the only statement that a member is a constructor.
+    public ConstructorDecl addConstructor(ConstructorDecl decl) {
         Objects.requireNonNull(decl, "decl == null");
-        decl.isConstructor = true;
         decl.parent = this;
         constructors.add(decl);
         return decl;

@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.AdapterInputShape;
 import com.tkisor.nekojs.api.ScriptInputShapeProvider;
 import com.tkisor.nekojs.api.annotation.ScriptInput;
 import com.tkisor.nekojs.api.annotation.ScriptOutput;
+import com.tkisor.nekojs.probe2.ir.ExecutableDecl;
 import com.tkisor.nekojs.probe2.ir.MethodDecl;
 import com.tkisor.nekojs.probe2.ir.transform.IrTransformContext;
 import com.tkisor.nekojs.probe2.ir.transform.IrTransformer;
@@ -21,7 +22,7 @@ import java.util.Objects;
 /// instead of while the declaration is built:
 ///
 /// - `@ScriptInput` replaces what a parameter accepts, so the result lands on
-///   [MethodDecl.Param#inputShape] as pure data;
+///   [ExecutableDecl.Param#inputShape] as pure data;
 /// - `@ScriptOutput` replaces the rendered return type of one specific backend, so the result lands
 ///   in [MethodDecl#returnTypeOverrides] under that backend's identifier and no other backend sees
 ///   it.
@@ -55,7 +56,7 @@ public final class ScriptAnnotations implements IrTransformer {
     }
 
     @Override
-    public void transformParameter(IrTransformContext context, MethodDecl method, MethodDecl.Param param) {
+    public void transformParameter(IrTransformContext context, ExecutableDecl<?> member, ExecutableDecl.Param param) {
         Parameter source = param.source;
         if (source == null) {
             return;
@@ -67,7 +68,7 @@ public final class ScriptAnnotations implements IrTransformer {
         try {
             param.inputShape = shapes.computeIfAbsent(input.value(), ScriptAnnotations::instantiate);
         } catch (RuntimeException failure) {
-            context.error(method, "NEKO-4063",
+            context.error(member, "NEKO-4063",
                 "cannot resolve input shape for " + source + ": " + failure);
         }
     }

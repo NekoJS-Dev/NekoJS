@@ -46,6 +46,11 @@
 /// is also what keeps ordering deterministic when two members remap onto one name. A synthetic
 /// member has no Java name, and `null` is the correct answer rather than a missing field.
 ///
+/// A constructor has no name to state: [com.tkisor.nekojs.probe2.ir.ConstructorDecl] carries none,
+/// because the name it is called by is its owner's and is already [com.tkisor.nekojs.probe2.ir.ClassDecl#path].
+/// A backend derives it from the owner, applying the same nested-type convention it applies to the
+/// type itself.
+///
 /// ## Collections
 /// Declarations are collected into a [java.util.TreeMap] keyed by `CodePath` inside
 /// [com.tkisor.nekojs.probe2.ir.IrRoot], so iteration order is defined once. Packages are a derived

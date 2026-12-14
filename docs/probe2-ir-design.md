@@ -11,7 +11,7 @@
 
 | 在范围内 | 不在范围内 |
 |---|---|
-| `ir` 的节点模型与容器（`IrRoot` / `ClassDecl` / `MethodDecl` / `FieldDecl` / `BeanDecl`） | `ProbeCoordinator` 的完整流水线（配置、类收集 BFS、输出提交、陈旧清理） |
+| `ir` 的节点模型与容器（`IrRoot` / `ClassDecl` / `ExecutableDecl` / `MethodDecl` / `ConstructorDecl` / `FieldDecl` / `BeanDecl`） | `ProbeCoordinator` 的完整流水线（配置、类收集 BFS、输出提交、陈旧清理） |
 | 类型系统（`Type` / 5 种反射形状 / `AndType` `OrType` `LiteralType` `RawType`） | 任何 backend（`backend/typescript`、`backend/python`） |
 | `TypeAdapter` + `TypeAdapterOverride` | 编辑器配置、Agent 模板、snippets、`probe.toml` |
 | `IrGen`：Java 反射 → IR，含全部 Java 语义解析 | `probe.assign_type` / `probe.modify_type` 脚本事件 |
@@ -212,7 +212,7 @@ public class ClassDecl implements Code {
     public @Nullable Type superType;
     public final List<Type> interfaces = new ArrayList<>();
 
-    public final List<MethodDecl> constructors = new ArrayList<>();
+    public final List<ConstructorDecl> constructors = new ArrayList<>();
     public final List<MethodDecl> methods = new ArrayList<>();
     public final List<FieldDecl> fields = new ArrayList<>();
     public final List<BeanDecl> beans = new ArrayList<>();
@@ -235,31 +235,41 @@ public class ClassDecl implements Code {
 - **Java 名不丢**：反射成员仍持有 `source`，`javaName()` 取回（`source.getName()`）；人工成员本来就没有 Java 名，`javaName()` 为 `null` 是正确回答，而不是"少存了一个字段"。
 - **确定性靠排序键收尾**：`name` 现在是脚本名，`@RemapByPrefix("neko$")` 会把 `neko$getId` 与同名同签名的 `getId` 变成两个 `getId`，键相同就退回 JVM 顺序。因此 `methodKey` / 字段排序键都以 `javaName()` 收尾（人工成员为空串，排最前）。
 
-### 4.4 `MethodDecl` / `FieldDecl`
+### 4.4 `ExecutableDecl` / `MethodDecl` / `ConstructorDecl` / `FieldDecl`
 
 ```java
-public class MethodDecl implements Code {
-    public final @Nullable Executable source;
-    public String name;                            // the script-facing name, remap already applied
+public abstract class ExecutableDecl implements Code {
+    public final @Nullable Executable source;      // Method 或 Constructor，都只是溯源
     public final List<Param> params = new ArrayList<>();
-    public @Nullable Type returnType;              // null for constructors
     public final List<VariableType> typeParams = new ArrayList<>();
-    public boolean isStatic;
-    public boolean isConstructor;
     public boolean varargs;                        // the last parameter was declared `...`
     public boolean hidden;
     public final List<Comment> docs = new ArrayList<>();
     public final List<Overload> overloads = new ArrayList<>();
     public @Nullable ClassDecl parent;
 
-    /// The Java name of the source member; null for synthetic members.
-    public @Nullable String javaName();
+    /// 诊断打印的名字：方法答 name，构造器答 `<init>`
+    public abstract String targetName();
 
-    /// Declaring class of the underlying Java method; null for synthetic members.
+    /// Declaring class of the underlying Java member; null for synthetic members.
     public @Nullable Class<?> origin();
 
     /// The variadic parameter — the last one — or null when there is none.
     public @Nullable Param variadicParam();
+}
+
+public class MethodDecl extends ExecutableDecl {
+    public String name;                            // the script-facing name, remap already applied
+    public @Nullable Type returnType;
+    public boolean isStatic;
+    public final Map<String, Type> returnTypeOverrides = new LinkedHashMap<>();
+
+    /// The Java name of the source member; null for synthetic members.
+    public @Nullable String javaName();
+}
+
+public class ConstructorDecl extends ExecutableDecl {
+    // 没有 name、returnType、isStatic、returnTypeOverrides
 }
 
 public class FieldDecl implements Code {
@@ -274,7 +284,13 @@ public class FieldDecl implements Code {
 }
 ```
 
-**变更点**：`isGetter` / `isSetter` / `property` / `setterParamType` 四个字段从 `MethodDecl` 上移除，下沉到 `BeanDecl`（§4.5）。`MethodDecl` 回到纯"方法声明"。
+**构造器是独立节点，不是共享节点上的一个 `isConstructor`。** 早先的写法用 `MethodDecl` 同时表示两者，那个布尔与"成员在哪张列表里"互为镜像：`addConstructor` 的全部职责就是把标志置真，而置真的目的又是让 backend 不必看列表——把结构事实复制成可写字段，两份状态必然有一份会漂。切分之后：
+
+- **构造器没有名字。** Java 里它的名字就是声明它的类名，而那已经由 `ClassDecl#path` 表达；旧实现存的那份来自 `Constructor#getName()`，是二进制全限定名 `a.b.Item`，与 `MethodDecl#name`"脚本看到的名字"的承诺冲突——backend 照 `new ${name}` 渲染，写出的是 `new a.b.Item(...)`。现在后端从 `parent` 取末段，套用它渲染类型名时的同一套嵌套规则（`$` 不解释）。
+- **构造器没有返回类型、静态性、按后端覆盖。** 这些不是"约定上不许写"，而是类型上不存在。
+- **`Param` / `Overload` 上移到基类。** Java 继承静态嵌套类型，所以 `MethodDecl.Param` 这一历史拼写仍解析到同一个类，调用点无需跟着改。
+
+**变更点**：`isGetter` / `isSetter` / `property` / `setterParamType` 四个字段从 `MethodDecl` 上移除，下沉到 `BeanDecl`（§4.5）；`isConstructor` 与构造器专属的"无名、无返回类型"约束由节点类型表达（见上）。`MethodDecl` 回到纯"方法声明"。
 
 **`typeParameterBounds` 也移除了。** 方法级类型参数和类级用同一种表示（`List<VariableType>`，界在 `VariableType#bounds` 上）。旧版的 `List<String>` + `Map<String, List<Type>>` 把同一个变量拆成"名字"和"界"两份，而且和类级用两套形状；名字作键还把变量身份重复了一遍——`@Overload` 或签名恢复重排之后，键与列表下标就可能对不上。节点自带 `symbol` 之后，一处失败不可能再只影响两处中的一处。
 
@@ -376,11 +392,11 @@ P4 单独存在的原因：插件可以增删成员，所以排序必须在全�
 | 走 `getParameterizedType()` | `Parameter#getType()` 对变参给的是**擦除后的数组类**（`MemoryModuleType[]`），组件上的类型实参全丢；只有 `GenericArrayType.getGenericComponentType()` 保得住 `MemoryModuleType<?>` | **成立**，且仍然必须照做 |
 | 剥成组件类型 | 旧 IR 的 `ApiTypeRef`/渲染管线以**文本**为单位：TS 侧 `type + "[]"`、Python 侧 `*args: <T>` 的注解就是元素类型，两边都在"元素类型 + 一个后缀"上收敛，存组件省一次字符串拆解 | **不成立**。probe2 的类型是结构化节点，"取元素类型"是一次 `instanceof ArrayType` 解包，不存在字符串拆解；而剥掉的代价是实的：`Param#type` 不再等于反射给出的声明类型，反射路径与契约恢复路径必须各自记得剥，一旦漏一处，同一个方法的参数类型就取决于签名有没有被契约恢复过（实现期真的撞上了，`applySignature` 剥、`addParameters` 没剥）；并且 `of(int)` 与 `of(int...)` 在 IR 里同型，排序键必须额外打标记才不撞键 |
 
-所以 probe2 的约定是：**`Param#type` 就是声明类型 `T[]`，`...` 由 `MethodDecl#varargs` 记录**。后端要元素类型时解包一层，`ReferenceBackend` 正是这样做的——它同时证明了后端不需要为此回退到反射。
+所以 probe2 的约定是：**`Param#type` 就是声明类型 `T[]`，`...` 由 `ExecutableDecl#varargs` 记录**。后端要元素类型时解包一层，`ReferenceBackend` 正是这样做的——它同时证明了后端不需要为此回退到反射。
 
 #### 5.2.2 `...` 为什么挂在声明上而不是参数上
 
-Java 只允许**一个**变参且**必须在最后**（JLS 8.4.1），所以"哪个参数是变参"不需要每个参数各带一个位：`MethodDecl#varargs` 加 `variadicParam()`（就是 `params.getLast()`）表达同一件事，而且**类型系统层面就说不出"两个变参"这种非法状态**。反过来，参数级标志允许 `p1.varargs && p2.varargs`，而每个读者还得在参数列表里找那个带标记的——这是把不变式下放给了每个调用方。
+Java 只允许**一个**变参且**必须在最后**（JLS 8.4.1），所以"哪个参数是变参"不需要每个参数各带一个位：`ExecutableDecl#varargs` 加 `variadicParam()`（就是 `params.getLast()`）表达同一件事，而且**类型系统层面就说不出"两个变参"这种非法状态**。反过来，参数级标志允许 `p1.varargs && p2.varargs`，而每个读者还得在参数列表里找那个带标记的——这是把不变式下放给了每个调用方。
 
 `...` 也不能从类型推出来：`f(int[])` 与 `f(int...)` 参数类型完全相同（前者是 `VarargsOverloads.fixed`，后者是 `apply`，测试里两个都断言了），所以这个标志必须存在，只是位置在声明上更省事。
 
@@ -398,7 +414,7 @@ public final class TypeAdapter {
 }
 ```
 
-`fromJavaVariable` 是 `fromJava` 的窄化版本：只接受 `TypeVariable`、只产出 `VariableType`，供声明位（类级/方法级类型参数）取到**缓存里的那个节点**。它的 override 语义也要窄一格——命中的 override 若不是产出 `VariableType` 就忽略，因为声明位不能拿一个 `OrType` 来声明参数。有了它，`ClassDecl.typeParams` / `MethodDecl.typeParams` 与所有使用处共享同一批节点，名字与界的唯一真相就是那个节点。
+`fromJavaVariable` 是 `fromJava` 的窄化版本：只接受 `TypeVariable`、只产出 `VariableType`，供声明位（类级/方法级类型参数）取到**缓存里的那个节点**。它的 override 语义也要窄一格——命中的 override 若不是产出 `VariableType` 就忽略，因为声明位不能拿一个 `OrType` 来声明参数。有了它，`ClassDecl.typeParams` / `ExecutableDecl.typeParams` 与所有使用处共享同一批节点，名字与界的唯一真相就是那个节点。
 
 **不用 `Position` 枚举。** 唯一的"位置相关类型变换"是 `ScriptTypeViews.outputClass`（`@ScriptTypeView` 把实现类换成只读视图接口，非法组合抛 `[NEKO-4065]`），它只作用于返回位。一个四值枚举只有一值被读，是伪一般化参数；三个方法名表达得更准，也忘不了。
 
@@ -457,7 +473,7 @@ public interface IrTransformContext {
 为此 `IrTransformer` 增加一个钩子：
 
 ```java
-default void transformParameter(IrTransformContext context, MethodDecl method, MethodDecl.Param param) {}
+default void transformParameter(IrTransformContext context, ExecutableDecl member, ExecutableDecl.Param param) {}
 ```
 
 参数必须有自己的钩子：`@ScriptInput` 挂在 `java.lang.reflect.Parameter` 上，而成员钩子拿不到它。`Param#source` 就是为此保留的。
@@ -502,6 +518,8 @@ default void transformParameter(IrTransformContext context, MethodDecl method, M
 
 ## 8. 测试策略
 
+注意：`common:check`与全套测试会大量消耗时间，避免运行这两种测试，通常验证步骤只运行处于`probe2`包下的测试。完整测试只在显式要求或者`probe2`整体验收时运行。
+
 IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 
 1. **结构断言（主力）**。旧 `probe/ir` 下有 27 个测试 / 4659 行，但其中 **20 个 `TypeScript*Test` ≈ 3.96k 行**是 TS 渲染器测试寄生在 `ir/` 下；真正面向反射→IR 的只有 5 个文件 / 677 行，且 4/5 同时断言 TS 文本（`assertTrue(output.contains("decode(value: U): U;"))`）。**可继承的是用例集，不是断言方式。** 重点搬迁：
@@ -518,7 +536,7 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 
 1. `CodePath`（`Comparable` + 校验）— 纯单元测试
 2. `Type` 层级 + `erasedClass()` — 擦除表逐条断言
-3. `IrRoot` + `ClassDecl` / `MethodDecl` / `FieldDecl` / `BeanDecl` — 只用合成节点构造，验证"无需反射即可建 IR"
+3. `IrRoot` + `ClassDecl` / `ExecutableDecl` / `MethodDecl` / `ConstructorDecl` / `FieldDecl` / `BeanDecl` — 只用合成节点构造，验证"无需反射即可建 IR"
 4. `TypeAdapter` + `TypeAdapterOverride` — 5 种 `reflect.Type` + 未知实现
 5. `IrGen` P1 — 迁 §5.2 的 17 条，重点 5/7/10/11
 6. `IrGen` P2 — 三个位置入口
@@ -536,20 +554,20 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 5. ~~**`TypeAdapterOverride` 只能产出 `JavaType`**~~ **已解决**：`JavaType` 删除后 `map` 的返回类型就是 `Type`，override 可以直接映射成 `OrType` / `RawType` / `LiteralType`，子字段也已放宽到 `Type`。测试里用 `aContainerMayHoldATypeWithNoJavaClass` 固定这个能力。
 6. **`package-info` 已按本方案改写**（`erasedClass()` 的部分语义、`probe2` → `probe` 的改名计划、环内可见性）。改动后这个条目从待办中移出。
 7. **`@ScriptInput` / `@ScriptOutput`：已定方案**。两者都描述"位置"而不是"类型"，所以不进 P2，而是交给内置的 `ir.gen.ScriptAnnotations`（`IrTransformer`），并且 `IrTransformer` 为此新增 `transformParameter(...)` 钩子。
-   - `@ScriptInput` → `MethodDecl.Param#inputShape`，类型是 `AdapterInputShape`。它描述"脚本可以传什么"（字符串、宿主对象、带槽位的对象），是纯数据而不是语法，所以放中立 IR 不会污染其它后端。
+   - `@ScriptInput` → `ExecutableDecl.Param#inputShape`，类型是 `AdapterInputShape`。它描述"脚本可以传什么"（字符串、宿主对象、带槽位的对象），是纯数据而不是语法，所以放中立 IR 不会污染其它后端。
    - `@ScriptOutput` → `MethodDecl#returnTypeOverrides`，键是后端标识，值是 `RawType`。中文档写明该注解是 TypeScript 专属且"不影响其它后端"，所以用**按后端分槽**而不是原地替换 `returnType`：找不到自己键的后端保留中立类型。后端标识只出现在 `ScriptAnnotations.TYPESCRIPT` 一个常量上，IR 不认识任何后端名。
    - 顺带解决了旧实现的"`outputTypeScript` 在签名替换后要手工保留"的问题：现在它在全部签名解析之后才写入，不存在被后续步骤覆盖的窗口。
 
 
 ## 11. 实现记录
 
-已完成（`common/src/main/java/com/tkisor/nekojs/probe2/`，84 个用例全绿，`:common:check` 通过）：
+已完成（`common/src/main/java/com/tkisor/nekojs/probe2/`，`probe2` 相关用例 90 个全绿；本次节点切分只跑了 `probe2` 范围的测试，未跑 `:common:check`）：
 
 | 步骤 | 产物 |
 |---|---|
 | 1 | `CodePath`：`Comparable`、构造期校验、`isPackage` / `asPackage`；`resolve` 与错误版 `asPackage` 删除 |
 | 2 | `type.Type` 根 + `Type#erasedClass()`；`AndType` / `OrType` / `LiteralType` / `RawType`；通配符改取上界 |
-| 3 | `IrRoot`（`TreeMap` + `packages()` 派生视图）、`ClassDecl`（`typeParams` 是 `List<VariableType>`）、`MethodDecl`（含 `Param` / `Overload`）、`FieldDecl`、`BeanDecl`（`Getter` / `Setter`）、`Comment`、`BeanNaming`、`Code` |
+| 3 | `IrRoot`（`TreeMap` + `packages()` 派生视图）、`ClassDecl`（`typeParams` 是 `List<VariableType>`）、`ExecutableDecl`（含 `Param` / `Overload`）、`MethodDecl`、`ConstructorDecl`、`FieldDecl`、`BeanDecl`（`Getter` / `Setter`）、`Comment`、`BeanNaming`、`Code` |
 | 4 | `TypeAdapter`（`fromJava` / `fromJavaOrNull` / `fromJavaVariable` / `shapeOf`）、`TypeAdapterOverride`（形状优先于通配） |
 | 5 | `ir.gen.IrGen` 的 P1：17 条全部落地，含继承重载补录、名字不动点、协变去重、契约恢复、降级与 omission |
 | 6 | `ir.gen.IrGen` 的 P2：`returnType` / `parameterType` / `fieldType` 三个具名入口 |
@@ -561,13 +579,13 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 | 12 | 充分性后端 `ReferenceBackend`（`src/test`）：只依赖公共 API，逐类/逐成员/逐类型形状渲染，`<unsupported>` 兜底即失败 |
 | — | `ir.gen.JavaContracts`（契约解析 + per-run 缓存）、`Docs`（注解 → `Comment`）、`IrDiagnostic` / `IrGenerationResult` |
 
-实现期发现并修正的九处：
+实现期发现并修正的十处：
 
 1. `PackageDecl` 删除后，`ClassDecl.parent` 的类型改为 `IrRoot`；`IrRoot.add` 负责接线。
 2. `BeanNaming` 被抽成独立类：P1 的配对逻辑与 `BeanDecl.resyncName` 必须用同一套命名规则，否则两处会漂移。
-3. **`MethodDecl.source` 的类型从 `Method` 改成 `Executable`**。构造器同样需要溯源，而 `Constructor` 不是 `Method`；`isConstructor` 负责区分。
+3. **`MethodDecl.source` 的类型从 `Method` 改成 `Executable`**。构造器同样需要溯源，而 `Constructor` 不是 `Method`。这一步起初只加了一个 `isConstructor` 标志，后来发现它与"在哪张列表里"重复，于是把共有部分上提成 `ExecutableDecl`、构造器独立成 `ConstructorDecl`（§4.4 与 §11 第 10 条）。
 4. **Bean 配对比旧实现简单**：因为 `Setter` 节点自带 accessor，不再需要旧 `findSetterParamSlot` 去猜"这一对的写类型"——配对退化成"排好序后按属性名分组"，一次性完成。
-5. **varargs 参数不再在 IR 里扁平化成组件类型**（旧 `probe` 是那样做的，理由见 §5.2.1）。`Param#type` 记录反射给出的声明类型 `T[]`，`...` 由 `MethodDecl#varargs` 记录——**挂在声明上而不是参数上**（§5.2.2）：Java 只允许一个变参且在最后，`variadicParam()` 就是 `params.getLast()`。旧做法带来两个真实的坑：反射路径与"契约恢复路径"必须各自记得剥一层，否则同一个方法会因为签名是否被恢复而得到不同的参数类型（实现期真的撞上了）；并且 `of(int)` 与 `of(int...)` 在 IR 里同型，排序键必须额外打标记才不撞键。后端要元素类型时做一次结构化解包（`instanceof ArrayType`）即可，`ReferenceBackend` 就是这么做的，正好证明这一点不需要反射兜底。
+5. **varargs 参数不再在 IR 里扁平化成组件类型**（旧 `probe` 是那样做的，理由见 §5.2.1）。`Param#type` 记录反射给出的声明类型 `T[]`，`...` 由 `ExecutableDecl#varargs` 记录——**挂在声明上而不是参数上**（§5.2.2）：Java 只允许一个变参且在最后，`variadicParam()` 就是 `params.getLast()`。旧做法带来两个真实的坑：反射路径与"契约恢复路径"必须各自记得剥一层，否则同一个方法会因为签名是否被恢复而得到不同的参数类型（实现期真的撞上了）；并且 `of(int)` 与 `of(int...)` 在 IR 里同型，排序键必须额外打标记才不撞键。后端要元素类型时做一次结构化解包（`instanceof ArrayType`）即可，`ReferenceBackend` 就是这么做的，正好证明这一点不需要反射兜底。
 
 6. **`name` / `renameTo` 合并成一个 `name`**（§4.4）。`name` 现在是脚本看到的名字，Java 名经 `javaName()` 从 `source` 取回；旧的三件套让排序、Bean 配对、渲染、诊断各自选一个名字，属于典型的漂移源。代价是重映射可能让两个成员同名，因此 `methodKey` 与字段排序键都以 `javaName()` 收尾，`IrGenTest#twoMembersThatRemapToOneNameStillGetDistinctKeys` 守这条不变式。
 
@@ -577,7 +595,9 @@ IR 不产文本，所以没有 "parity 比对" 这个概念。三层 oracle：
 
 9. **类型参数改成 `VariableType` 节点，`ClassDecl.TypeParam` 与 `MethodDecl.typeParameterBounds` 双双删除**（§4.3、§4.4）。生成期由 `TypeAdapter#fromJavaVariable` 把适配器缓存里那个节点直接放进声明列表，于是 `typeParams` 与使用处是同一批对象：`IrGenTest` 用 `assertSame` 钉住"字段里的 `T` 就是声明里的 `T`"，`SyntheticIrTest` 钉住手搓 IR 也能让一个节点既当声明又当用法。随之而来两个连带修正：(a) 不再跳过 `Object` 界——`VariableType` 的空 `bounds` 是"还没填"的中间态，把无界参数表示成空列表会和它撞车，而 `erasedClass()` 对空 bounds 直接抛；(b) 类级参数的名字仍按 `JavaGenericTypes#parameterName` 消歧（`Outer<T>.Inner<T>` 会声明两个都叫 `T` 的变量），但现在是写回共享节点的 `symbol`，所以使用处跟着一起改名——这一步在旧结构里做不到，旧代码给声明列表消歧、给字段类型不消歧，两者本来就不同名。
 
-新增的便利方法（非契约）：`ClassDecl.addMethod` / `addConstructor` / `addField` / `addBean` 会顺手写完 `parent`（以及 constructor 的 `isConstructor`），避免公共可变列表与子节点反向指针不一致——这是 `IrDump` 的 golden 第一次跑就抓到的真问题。
+10. **`MethodDecl` 拆成 `ExecutableDecl` / `MethodDecl` / `ConstructorDecl`**（§4.4）。`isConstructor` 与"成员在哪张列表里"是同一件事的两种写法，构造器又平白带着无意义的 `name`（值是 `Constructor#getName()` 的二进制全限定名）、`returnType`、`isStatic`、`returnTypeOverrides`。共有的 `source` / `params` / `typeParams` / `varargs` / `hidden` / `docs` / `overloads` / `parent` 上提到 `ExecutableDecl`，`Param` / `Overload` 一起搬过去——Java 继承静态嵌套类型，所以 `MethodDecl.Param` 仍是同一个类，约二十处调用点不必跟改。构造器**不存名字**：那份名字由 `ClassDecl#path` 表达，后端从 `parent` 取末段，套用渲染类型名时同一套嵌套规则；诊断打印 `<init>`。唯一破坏面是 `transformParameter` 的成员参数放宽为 `ExecutableDecl`：参数长在两种成员上，钩子只有一份，而旧实现若没写 `@Override` 会静默退化成重载、从此不再被调用。`IrGenTest#constructorsAreTheirOwnNodeAndBorrowTheirNameFromTheOwner` 钉住"构造器是自己的节点、诊断名是 `<init>`、转储里不出现全限定名"。
+
+新增的便利方法（非契约）：`ClassDecl.addMethod` / `addConstructor` / `addField` / `addBean` 会顺手写完 `parent`，避免公共可变列表与子节点反向指针不一致——这是 `IrDump` 的 golden 第一次跑就抓到的真问题。
 
 待实现：
 
