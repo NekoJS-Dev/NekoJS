@@ -204,7 +204,7 @@ public Map<String, Object> measure() { ... }
 <a id="wiki-section-15"></a>
 ## @RegisterNekoJSPlugin
 
-Marks a plugin class on NeoForge. Fabric also needs a `nekojs` entrypoint. Parameters: `priority` (default `1000`, higher runs first), `clientOnly` (default `false`) and `requiredMods` (default `{}`, all must be present). See [Plugin development](plugin-development_us).
+Marks a plugin class on NeoForge and Fabric. See [Plugin development](plugin-development_us) for the Fabric discovery scope and compatibility entrypoint. Parameters: `priority` (default `1000`, higher first), `clientOnly` (default `false`) and `requiredMods` (default `{}`, all must be present for registration).
 
 <a id="wiki-section-16"></a>
 ## Spec interfaces and @PlatformAvailability

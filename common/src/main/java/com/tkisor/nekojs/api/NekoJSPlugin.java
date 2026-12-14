@@ -21,10 +21,11 @@ import com.tkisor.nekojs.wrapper.LangGeneratorJS;
 
 import java.util.Set;
 
-/// Plugin entry point. NeoForge scans for `@RegisterNekoJSPlugin`; Fabric loads built-ins and
-/// the `nekojs` entrypoints in `fabric.mod.json`. Higher priorities run first (default `1000`,
-/// core [#CORE_PRIORITY]). Ties sort by fully qualified class name, then owner ID. Use explicit
-/// replacement APIs such as [ScriptCompilerRegistrar#replaceLanguage] to override a registration.
+/// Both loaders discover `@RegisterNekoJSPlugin`. Fabric scans NekoJS and mods that declare
+/// it in `depends`, `recommends`, or `suggests`. Explicit `nekojs` entrypoints still work.
+/// Higher priorities run first (default `1000`, core [#CORE_PRIORITY]). Ties sort by fully
+/// qualified class name, then owner ID. Use explicit replacement APIs such as
+/// [ScriptCompilerRegistrar#replaceLanguage] to override a registration.
 ///
 /// Each [com.tkisor.nekojs.api.plugin.NekoExtensionPoint] collects contributions during bootstrap.
 /// Implement [com.tkisor.nekojs.api.plugin.NekoExtensionProvider] to define new points.

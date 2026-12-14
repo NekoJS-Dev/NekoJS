@@ -7,6 +7,7 @@ import net.minecraft.core.SectionPos;
 import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
+import com.tkisor.nekojs.fabric.FabricPluginInventory;
 import net.minecraft.world.entity.Entity;
 import org.junit.jupiter.api.Test;
 
@@ -29,10 +30,7 @@ class MinecraftTypeDocsPluginTest {
     void contributesOnlyApprovedEntityAndCoordinateRulesThroughNodeDiscovery() throws Exception {
         assertNotNull(MinecraftTypeDocsPlugin.class.getAnnotation(RegisterNekoJSPlugin.class));
         if (!hasNeoForgeDiscovery()) {
-            Class<?> loader = Class.forName("com.tkisor.nekojs.fabric.FabricPluginLoader");
-            var field = loader.getDeclaredField("BUILTIN_PLUGINS");
-            field.setAccessible(true);
-            assertTrue(((List<?>) field.get(null)).contains(MinecraftTypeDocsPlugin.class),
+            assertTrue(FabricPluginInventory.builtins().contains(MinecraftTypeDocsPlugin.class),
                     "Fabric discovery must include the shared Minecraft TypeDocs contributor");
         }
         List<BeanAliasExclusionCatalogEntry> rules = new ArrayList<>();

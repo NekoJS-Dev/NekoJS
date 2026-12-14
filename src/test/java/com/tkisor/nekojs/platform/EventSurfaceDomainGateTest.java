@@ -49,7 +49,7 @@ class EventSurfaceDomainGateTest {
 
         List<String> contributors = EventRegistrationSurfaces.pluginContributors(loader);
         assertTrue(!contributors.isEmpty(),
-                "节点必须能发现事件注册入口（neoforge 注解扫描 / fabric 内置清单）（node=" + loader + "）");
+                "No annotated event contributors discovered for " + node);
 
         // Each plugin gets its own registry: this matches bootstrap's collection semantics (a duplicate
         // group name is settled by the merge policy) and avoids the duplicate bus a test would create

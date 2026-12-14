@@ -131,12 +131,8 @@ class FabricClientRenderingAndPostEffectTest {
 
     @Test
     void fabricPluginLoaderRegistersClientOnlyPostEffectPlugin() throws Exception {
-        Field field = FabricPluginLoader.class.getDeclaredField("BUILTIN_PLUGINS");
-        field.setAccessible(true);
-        @SuppressWarnings("unchecked")
-        List<Class<?>> plugins = (List<Class<?>>) field.get(null);
-        assertTrue(plugins.contains(NekoPostEffectPlugin.class),
-                "FabricPluginLoader.BUILTIN_PLUGINS must include NekoPostEffectPlugin");
+        assertTrue(FabricPluginInventory.builtins().contains(NekoPostEffectPlugin.class),
+                "Fabric must discover NekoPostEffectPlugin");
 
         RegisterNekoJSPlugin annotation = NekoPostEffectPlugin.class.getAnnotation(RegisterNekoJSPlugin.class);
         assertNotNull(annotation);

@@ -104,8 +104,8 @@ class Ticket23RecipeDataPhaseTraceTest {
     @Test
     void viewerSurfaceIsRegisteredOnlyThroughTheJeiGatedPlugin() {
         String gated = code("src/main/java/com/tkisor/nekojs/integration/jei/RecipeViewerEventsPlugin.java");
-        assertTrue(gated.contains("@RegisterNekoJSPlugin(clientOnly = true, requiredMods = \"jei\")"),
-                "the viewer event group is registered only on client nodes with JEI loaded");
+        assertTrue(gated.contains("@RegisterNekoJSPlugin(clientOnly = true, requiredMods = {\"jei\", \"neoforge\"})"),
+                "the viewer event group is registered only on NeoForge clients with JEI loaded");
         assertEquals(1, count(gated, "registry.register(RecipeViewerEvents.GROUP)"),
                 "exactly one registration of the viewer group");
     }

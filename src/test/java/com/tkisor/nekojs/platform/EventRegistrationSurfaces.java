@@ -3,6 +3,7 @@ package com.tkisor.nekojs.platform;
 import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
+import com.tkisor.nekojs.fabric.FabricPluginInventory;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -18,9 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.TreeSet;
 import java.util.jar.JarFile;
 
-/// Collects declared events in a fresh {@link EventGroupRegistry}. Both loaders scan
-/// `com.tkisor.nekojs` for {@link RegisterNekoJSPlugin} classes; Fabric also includes its
-/// built-in plugins. Runtime `clientOnly` and `requiredMods` filters do not apply.
+/// Collects declared events before the `clientOnly` and `requiredMods` runtime filters.
 final class EventRegistrationSurfaces {
 
     private EventRegistrationSurfaces() {}
@@ -36,30 +35,17 @@ final class EventRegistrationSurfaces {
         return "unknown";
     }
 
-    /**
-     * Event-registration entry points: the union of the node's real plugin-discovery inputs.
-     */
-    @SuppressWarnings("unchecked")
+    /// Use the production Fabric scan, and emulate NeoForge's annotation index on a bare JVM.
     static List<String> pluginContributors(String loader) throws IOException {
+        if ("fabric".equals(loader)) {
+            return FabricPluginInventory.builtins().stream().map(Class::getName).sorted().toList();
+        }
         TreeSet<String> names = new TreeSet<>();
         for (String className : classNamesInPackage("com.tkisor.nekojs")) {
             Class<?> type = loadQuiet(className);
             if (type == null) continue;
             if (type.getAnnotation(RegisterNekoJSPlugin.class) != null) {
                 names.add(className);
-            }
-        }
-        if ("fabric".equals(loader)) {
-            Class<?> fabricLoader = loadQuiet("com.tkisor.nekojs.fabric.FabricPluginLoader");
-            if (fabricLoader != null) {
-                try {
-                    var field = fabricLoader.getDeclaredField("BUILTIN_PLUGINS");
-                    field.setAccessible(true);
-                    for (Class<?> type : (List<Class<?>>) field.get(null)) names.add(type.getName());
-                } catch (ReflectiveOperationException | RuntimeException error) {
-                    throw new IllegalStateException("无法读取 FabricPluginLoader.BUILTIN_PLUGINS："
-                            + describe(error));
-                }
             }
         }
         return new ArrayList<>(names);

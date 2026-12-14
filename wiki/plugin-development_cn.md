@@ -59,14 +59,14 @@ console.info(MyHelper.add(1, 2)) // 3
 <a id="wiki-section-3"></a>
 ## 让 NekoJS 发现插件
 
-插件类必须实现 `NekoJSPlugin`，是具体类（不是接口或抽象类），并且有公开的无参构造器。不同加载器的发现方式不同：
+在具体的 `NekoJSPlugin` 实现类上标注 `@RegisterNekoJSPlugin`，并提供公开的无参构造器。两端使用同一注解，发现范围不同：
 
 | 加载器 | 怎么注册 |
 |---|---|
-| NeoForge | 在类上标注 `@RegisterNekoJSPlugin`，NekoJS 扫描所有模组找到它 |
-| Fabric | 在 `fabric.mod.json` 里声明 `nekojs` entrypoint。只有注解不会被发现 |
+| NeoForge | NekoJS 从 FML 的模组扫描数据中读取插件注解 |
+| Fabric | 在 `fabric.mod.json` 的 `depends`、`recommends` 或 `suggests` 中直接声明 `nekojs`。NekoJS 会在该模组自己的根目录中查找带注解的插件类 |
 
-Fabric 的 entrypoint 片段（合并进你的 `fabric.mod.json`）：
+Fabric 按模组元数据确定扫描范围，注解的 `requiredMods` 只负责注册时的条件过滤。已有的 `nekojs` entrypoint 仍然有效，无需额外声明依赖或注解。要兼容旧版 NekoJS，可保留下面的入口：
 
 ```json
 {
@@ -76,7 +76,7 @@ Fabric 的 entrypoint 片段（合并进你的 `fabric.mod.json`）：
 }
 ```
 
-两个平台都支持时，注解和 entrypoint 都写上。Fabric 上如果类也有注解，会读取注解里的 `priority`、`requiredMods`、`clientOnly`；没有注解时优先级是 1000。
+同一模组的同一个类同时通过两个入口被发现时，优先使用 Fabric 提供的实例，不重复注册。无注解的入口默认优先级为 1000。Fabric 可能已在 NekoJS 过滤前创建入口实例，请勿在构造器中执行只适用于客户端或可选依赖的操作。
 
 包名、类名和一个模组里有几个插件类都没有限制。
 
@@ -97,7 +97,7 @@ Fabric 的 entrypoint 片段（合并进你的 `fabric.mod.json`）：
 | `clientOnly` | `false` | 只在客户端加载，专用服务器上跳过 |
 | `requiredMods` | `{}` | 列出的模组全部存在时才加载，适合写联动插件 |
 
-priority 相同时，按插件类的完整类名排序。这个顺序是稳定的，但改类名就会变，不要依赖它。
+优先级相同时，先按插件类全名、再按所属模组 ID 升序排列。这是插件列表的顺序，不是构造器调用顺序。
 
 插件被跳过（缺少前置模组或 `clientOnly`）时只记 debug 日志。插件类无法实例化时会记 error 日志 `Failed to instantiate plugin ...`。
 

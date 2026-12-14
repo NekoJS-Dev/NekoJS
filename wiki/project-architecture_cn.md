@@ -27,7 +27,7 @@ ServerEvents.recipes(add_recipes)
 
 从游戏启动到配方生效，依次经过：
 
-1. **插件发现**：加载器入口找到所有 `@RegisterNekoJSPlugin` 插件，包括内置的 `PythonTranspilerPlugin`。
+1. **插件发现**：加载器入口发现符合条件的插件，包括标有 `@RegisterNekoJSPlugin` 的内置 `PythonTranspilerPlugin`。
 2. **插件运行时**：`NekoPluginBootstrap` 逐个扩展点收集插件贡献，得到不可变的 `NekoPluginRuntime`。`PythonTranspilerPlugin` 在这一步通过 `ScriptCompilersPoint` 把 `.py` 注册给 `PythonToJsCompiler`；`ServerEvents` 事件组和各种绑定也在这一步收集。
 3. **运行时根**：`NekoRuntimeRoot` 为每个 Script Type 建一个 `ScriptManager`，并持有共享的 Graal `Engine`、沙盒工厂和模块缓存。
 4. **编译**：`ScriptManager` 发现 `recipes.py`，按扩展名交给 `PythonToJsCompiler`，得到 JavaScript 和源码映射。
@@ -109,11 +109,11 @@ public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompile
 | 加载器 | 发现方式 |
 |---|---|
 | NeoForge | `NeoForgePluginLoader` 扫描 FML 注解数据，找出所有 `@RegisterNekoJSPlugin` 类 |
-| Fabric | `FabricPluginLoader` 先登记一份内置插件清单，再读取 `fabric.mod.json` 里声明的 `nekojs` entrypoint |
+| Fabric | `FabricPluginLoader` 检查 NekoJS 自身和直接声明 `nekojs` 依赖、推荐或建议的已加载模组中的插件注解，同时保留 `nekojs` entrypoint |
 
-Fabric 没有全类路径注解扫描。新增一个没有平台守卫的内置插件时，要同时把它加进 `FabricPluginLoader` 的内置清单，否则 Fabric 上不会加载。
+内置 Python 插件在两端使用同一个注解，不需要维护 Fabric 专用的插件类列表。第三方模组的声明方式见[插件开发](plugin-development_cn)。
 
-找到的类交给 `NekoJSBasePluginManager`：按 `clientOnly` 和 `requiredMods` 过滤，实例化，再按 `priority` 从高到低排序（默认 1000）。
+两端都使用 `NekoJSBasePluginManager`。注解类在通过 `clientOnly` 和 `requiredMods` 过滤后实例化；Fabric 入口则提供现成实例。插件按 `priority` 降序排列，默认 1000。
 
 <a id="wiki-section-7"></a>
 ### 引导过程

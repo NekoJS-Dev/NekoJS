@@ -1,6 +1,6 @@
 # 工单 33 event/surface 跨节点覆盖只读基线（九节点全景）。
 # 生成方式：各节点跑 :<node>:platformGateTest，驱动节点真实插件发现输入
-#   （neoforge = classpath 上 @RegisterNekoJSPlugin 注解扫描；fabric = 注解类 ∪ FabricPluginLoader.BUILTIN_PLUGINS）
+#   (NeoForge: classpath annotation lookup; Fabric: production built-in annotation scan)
 #   的 registerEvents/registerClientEvents 钩子，注册进测试新建的 EventGroupRegistry，读回 domain 与 bus 成员。
 # owner: Managed Surface/Probe owner（coverage ledger + contract fixture）；build convention owner（接线）。
 # state 词汇只有两种：

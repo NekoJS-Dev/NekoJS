@@ -3,11 +3,11 @@ package com.tkisor.nekojs.bindings.query;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.capability.CapabilityStatus;
 import com.tkisor.nekojs.api.data.BindingRegistry;
+import com.tkisor.nekojs.fabric.FabricPluginInventory;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -149,31 +149,18 @@ class QueryToolCapabilityMatrixTest {
         }
     }
 
-    /**
-     * EntitySelectors binding availability: the shared-tree facade (no loader guard) is available
-     * through the registration path. neoforge registers EntitySelectorsPlugin, discovered by
-     * annotation scanning; fabric registers it from FabricPluginLoader's built-in list (a
-     * reflection probe verifies the list member). It is not registered outside SERVER/TEST.
-     */
-    private static void probeEntitySelectorsBinding(Map<String, String> rows, boolean neoforge) throws Exception {
+    /// Verify the real binding for each script type, including Fabric's annotation discovery.
+    private static void probeEntitySelectorsBinding(Map<String, String> rows, boolean neoforge) {
         Class<?> pluginClass = loadClassQuiet("com.tkisor.nekojs.util.selector.EntitySelectorsPlugin");
         assertNotNull(pluginClass, "EntitySelectorsPlugin must be loadable");
-        String registrationEvidence;
-        if (neoforge) {
-            registrationEvidence = "registerBinding(EntitySelectorsPlugin) valueType=%s";
-        } else {
-            Class<?> loaderClass = loadClassQuiet("com.tkisor.nekojs.fabric.FabricPluginLoader");
-            assertNotNull(loaderClass, "FabricPluginLoader must be loadable on fabric");
-            Field builtinField = loaderClass.getDeclaredField("BUILTIN_PLUGINS");
-            builtinField.setAccessible(true);
-            @SuppressWarnings("unchecked")
-            List<Class<?>> builtinPlugins = (List<Class<?>>) builtinField.get(null);
-            assertTrue(builtinPlugins.contains(pluginClass),
-                    "EntitySelectorsPlugin must be in the fabric builtin plugin list");
-            registrationEvidence =
-                    "registered via FabricPluginLoader builtin list valueType=%s"
-                            + "; runtime query smoke not exercised on fabric (REPORT §7)";
+        if (!neoforge) {
+            assertTrue(FabricPluginInventory.builtins().contains(pluginClass),
+                    "Fabric must discover EntitySelectorsPlugin");
         }
+        String registrationEvidence = neoforge
+                ? "registerBinding(EntitySelectorsPlugin) valueType=%s"
+                : "discovered via Fabric annotation scan valueType=%s"
+                        + "; runtime query smoke not exercised on fabric (REPORT §7)";
 
         Class<?> facadeClass = loadClassQuiet("com.tkisor.nekojs.util.selector.EntitySelectorsJS");
         assertEquals("com.tkisor.nekojs.util.selector.EntitySelectorsJS", facadeClass.getName(),
