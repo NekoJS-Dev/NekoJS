@@ -53,7 +53,7 @@ class FabricStableEntityRoleProjectionsTest {
     void selectorsDefaultToMinecraftAndPreserveDiagnosticsAndEmptyStackValues() {
         var apple = FabricStableEventProjections.resolveItemSelector(" apple ");
         assertSame(apple, FabricStableEventProjections.resolveItemSelector("minecraft:apple"));
-        var stack = FabricStableEventProjections.playerItem(null, new ItemStack(apple, 3));
+        var stack = FabricStableEventProjections.playerItem(null, new ItemStack(Holder.direct(apple), 3));
         assertEquals("minecraft:apple", stack.getItemId());
         assertEquals(3, stack.getCount());
         assertNull(stack.getPlayer());
