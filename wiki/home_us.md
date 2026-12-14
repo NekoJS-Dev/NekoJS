@@ -51,7 +51,7 @@ For the full walkthrough — changing a recipe, adding an item, and turning on c
 | Use pure-JavaScript libraries from npm | `import` / `require` | [Module system](module-system_us) |
 
 <a id="wiki-section-5"></a>
-## Supported versions
+## Build targets and downloads
 
 | Loader | Minecraft | Java |
 |---|---|---|
@@ -59,7 +59,7 @@ For the full walkthrough — changing a recipe, adding an item, and turning on c
 | NeoForge | 26.1.2, 26.2.0, 26.3.0, 26.4.0 | 25 |
 | Fabric | 26.1.2, 26.2, 26.3, 26.4 | 25 |
 
-The Fabric builds run scripts, change recipes and support most common events, but some NeoForge-only features are missing. Read [Platforms and compatibility](platform-compatibility_us) before using Fabric. Downloadable versions are listed on [Releases](https://github.com/NekoJS-Dev/NekoJS/releases).
+The table lists build targets. Check [Releases](https://github.com/NekoJS-Dev/NekoJS/releases) for published NeoForge builds. Fabric is available only as a [CI build](quick-start_us#wiki-section-2) and lacks some features. See [Platforms and compatibility](platform-compatibility_us).
 
 <!-- wiki-nav -->
 

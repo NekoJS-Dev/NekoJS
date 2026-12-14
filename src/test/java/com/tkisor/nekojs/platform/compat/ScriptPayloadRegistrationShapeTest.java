@@ -7,6 +7,7 @@ import com.tkisor.nekojs.network.NekoScriptPayload;
 import com.tkisor.nekojs.network.NetworkMessageHandler;
 import com.tkisor.nekojs.wrapper.network.NetworkDataEventJS;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.PacketFlow;
@@ -62,7 +63,17 @@ class ScriptPayloadRegistrationShapeTest {
 
     /// Counts runnable submissions and executes them inline without a player.
     static final class ImmediateContext implements IPayloadContext {
+        private final Connection connection;
         int enqueueWorkCalls;
+
+        ImmediateContext(PacketFlow flow) {
+            connection = new Connection(flow);
+        }
+
+        @Override
+        public Connection connection() {
+            return connection;
+        }
 
         @Override
         public ICommonPacketListener listener() {
@@ -88,7 +99,7 @@ class ScriptPayloadRegistrationShapeTest {
 
         @Override
         public PacketFlow flow() {
-            return PacketFlow.SERVERBOUND;
+            return connection.getReceiving();
         }
 
         @Override
@@ -142,18 +153,19 @@ class ScriptPayloadRegistrationShapeTest {
         listenOnServerBus("probe", serverHits::incrementAndGet);
 
         NekoScriptPayload payload = new NekoScriptPayload("probe", new CompoundTag());
-        ImmediateContext context = new ImmediateContext();
+        ImmediateContext server = new ImmediateContext(PacketFlow.SERVERBOUND);
         assertDoesNotThrow(() ->
-                ((IPayloadHandler<NekoScriptPayload>) registration.serverHandler()).handle(payload, context));
-        assertEquals(1, context.enqueueWorkCalls,
+                ((IPayloadHandler<NekoScriptPayload>) registration.serverHandler()).handle(payload, server));
+        assertEquals(1, server.enqueueWorkCalls,
                 "serverbound delivery must go through enqueueWork, not post on the network thread");
         assertEquals(1, serverHits.get(),
                 "serverbound packet must reach the SERVER bus after the enqueueWork hop");
 
         // With no client listeners, clientbound delivery must still enqueue without hitting the server bus.
+        ImmediateContext client = new ImmediateContext(PacketFlow.CLIENTBOUND);
         assertDoesNotThrow(() ->
-                ((IPayloadHandler<NekoScriptPayload>) registration.clientHandler()).handle(payload, context));
-        assertEquals(2, context.enqueueWorkCalls,
+                ((IPayloadHandler<NekoScriptPayload>) registration.clientHandler()).handle(payload, client));
+        assertEquals(1, client.enqueueWorkCalls,
                 "clientbound delivery must also go through enqueueWork");
         assertEquals(1, serverHits.get(), "clientbound handler must not touch the SERVER bus");
     }

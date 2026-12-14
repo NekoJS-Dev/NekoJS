@@ -12,7 +12,7 @@ This page walks you through installing NekoJS, writing your first script, changi
 
 You need two mods:
 
-- **NekoJS**: download it from [CurseForge](https://www.curseforge.com/minecraft/search?search=NekoJS) or [GitHub Releases](https://github.com/NekoJS-Dev/NekoJS/releases).
+- **NekoJS**: for NeoForge, choose a published JAR for your Minecraft version on [CurseForge](https://www.curseforge.com/minecraft/search?search=NekoJS) or [GitHub Releases](https://github.com/NekoJS-Dev/NekoJS/releases). Fabric is available only as a CI build. Open a successful `main` development build on [GitHub Actions](https://github.com/NekoJS-Dev/NekoJS/actions/workflows/ci-build.yml?query=branch%3Amain+event%3Apush), download `NekoJS-Dev-Jars` and extract the matching Fabric JAR.
 - **[Graal](https://www.curseforge.com/minecraft/mc-mods/graal)**: the dependency that actually runs JavaScript. Use **GraalMC 25.5.0 or newer on both loaders**. The pinned downloads are [NeoForge on Modrinth](https://modrinth.com/mod/bjcrgPcA/version/O8qtoV6d) and [Fabric on CurseForge (file 9555615)](https://www.curseforge.com/minecraft/mc-mods/graal/files/9555615).
 
 Pick the files that match your Minecraft version and loader (NeoForge or Fabric). Put both in the `mods/` folder and start the game.

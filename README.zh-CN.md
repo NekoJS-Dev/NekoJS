@@ -12,7 +12,7 @@
 [![Graal](https://img.shields.io/badge/Graal-required-orange.svg)](https://www.curseforge.com/minecraft/mc-mods/graal)
 [![QQ 群](https://img.shields.io/badge/QQ%E7%BE%A4-1158525822-brightgreen.svg)](https://qm.qq.com/q/rbryak0K6k)
 
-[文档](wiki/home_cn.md) · [快速开始](wiki/quick-start_cn.md) · [下载](https://github.com/NekoJS-Dev/NekoJS/releases) · [问题反馈](https://github.com/NekoJS-Dev/NekoJS/issues) · [English docs](wiki/home_us.md)
+[文档](wiki/home_cn.md) · [快速开始](wiki/quick-start_cn.md) · [公开发布版](https://github.com/NekoJS-Dev/NekoJS/releases) · [问题反馈](https://github.com/NekoJS-Dev/NekoJS/issues) · [English docs](wiki/home_us.md)
 
 [English](README.md) | 简体中文
 
@@ -42,19 +42,19 @@
 | 保存数据、同步给客户端 | 任意 | [数据与状态](wiki/data-and-state_cn.md) |
 | 调用 Java 类和其他模组的 API | 任意 | [模块系统](wiki/module-system_cn.md) |
 
-## 支持的版本
+## 开发目标与下载
 
 | 加载器 | Minecraft | Java | 状态 |
 |---|---|---|---|
 | NeoForge | 1.21.1 | 21 | 支持 |
 | NeoForge | 26.1.2、26.2.0、26.3.0、26.4.0 | 25 | 支持，功能最全 |
-| Fabric | 26.1.2、26.2、26.3、26.4 | 25 | 支持，部分功能还没移植 |
+| Fabric | 26.1.2、26.2、26.3、26.4 | 25 | 仅提供 CI 测试包，部分功能尚未移植 |
 
 所有版本都需要前置模组 [Graal](https://www.curseforge.com/minecraft/mc-mods/graal)：**Fabric 和 NeoForge 均要求 GraalMC 25.5.0 或更高**，请使用[对应加载器的下载](wiki/quick-start_cn.md#wiki-section-2)。各平台的具体差异见 [平台与兼容性](wiki/platform-compatibility_cn.md)。
 
 ## 快速开始
 
-**1. 安装。** 从 [Releases](https://github.com/NekoJS-Dev/NekoJS/releases) 下载和你的 Minecraft 版本、加载器对应的 NekoJS，连同 Graal 一起放进 `mods/`，启动游戏。
+**1. 安装。** 使用 NeoForge 时，请在 [Releases](https://github.com/NekoJS-Dev/NekoJS/releases) 中选择与 Minecraft 版本匹配的 JAR。每次发布不一定覆盖上表所有版本。Fabric 请选用[对应的 CI 测试包](wiki/quick-start_cn.md#wiki-section-2)。将所选 JAR 和 Graal 一起放进 `mods/`，启动游戏。
 
 > 同一 Minecraft 版本和加载器的客户端、服务端使用同一个 NekoJS jar，不再区分 `-server` 产物。NekoJS 不内置 ICU4J；两个加载器的 GraalMC 25.5.0 均包含其使用的重定位 ICU。
 
