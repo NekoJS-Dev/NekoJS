@@ -73,7 +73,7 @@ public interface EntityExtension extends EntitySpec {
                 () -> EntityPDataStore.getPDataTag(self(), NEKO_PDATA_KEY),
                 tag -> EntityPDataStore.setPDataTag(self(), NEKO_PDATA_KEY, tag),
                 () -> PDataSyncService.markDirty(self()),
-                () -> PDataSyncService.syncNow(self())
+                () -> PDataSyncService.syncNow(self()), self()
         );
     }
 

@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.inject.EntityPDataStore;
 import com.tkisor.nekojs.api.inject.NekoEntityPData;
 import com.tkisor.nekojs.fabric.event.FabricServerEventBindings;
 import com.tkisor.nekojs.network.PDataSyncPacket;
+import com.tkisor.nekojs.network.PDataDeltaPacket;
 import com.tkisor.nekojs.wrapper.pdata.PDataSyncService;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -48,14 +49,15 @@ public final class FabricPDataSync {
     public static void registerServer() {
         PayloadTypeRegistry.clientboundPlay().register(
                 PDataSyncPacket.TYPE, PDataSyncPacket.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(PDataDeltaPacket.TYPE, PDataDeltaPacket.STREAM_CODEC);
         EntityPDataStore.install(fullAccess());
         EntityTrackingEvents.START_TRACKING.register((entity, player) -> PDataSyncService.syncTo(entity, player));
         EntityTrackingEvents.STOP_TRACKING.register((entity, player) -> PDataSyncService.clearFor(entity, player));
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> PDataSyncService.markDirty(handler.player));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> PDataSyncService.refresh(handler.player));
         ServerPlayerEvents.COPY_FROM.register((original, replacement, alive) ->
                 PDataSyncService.copyPlayerData(original, replacement));
         ServerPlayerEvents.AFTER_RESPAWN.register((original, replacement, alive) ->
-                PDataSyncService.markDirty(replacement));
+                PDataSyncService.refresh(replacement));
         ServerLifecycleEvents.SERVER_STARTING.register(FabricPDataSync::bindServer);
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             if (!FabricServerEventBindings.isStopDeferred(server)) releaseServer(server);
@@ -66,7 +68,7 @@ public final class FabricPDataSync {
         // entities, leaving revision and mirror data behind so that a reused entity id reads stale data
         ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
             if (entity instanceof ServerPlayer) {
-                PDataSyncService.markDirty(entity);
+                PDataSyncService.refresh(entity);
             }
         });
         ServerEntityEvents.ENTITY_UNLOAD.register(
@@ -147,6 +149,11 @@ public final class FabricPDataSync {
     public static void registerClient() {
         ClientPlayNetworking.registerGlobalReceiver(PDataSyncPacket.TYPE, (payload, context) ->
                 context.client().execute(() -> acceptClientSync(payload, context.client().level)));
+        ClientPlayNetworking.registerGlobalReceiver(PDataDeltaPacket.TYPE, (payload, context) ->
+                context.client().execute(() -> {
+                    observeClientLevel(context.client().level);
+                    PDataSyncService.acceptClientDelta(payload);
+                }));
         ClientPlayConnectionEvents.DISCONNECT.register(
                 (handler, client) -> PDataSyncService.clearClientMirrors());
         // A dimension change also clears (NeoForge hooks client level unload). Clear only when leaving an

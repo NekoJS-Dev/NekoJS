@@ -1,16 +1,18 @@
 package com.tkisor.nekojs.wrapper.pdata;
 
+import com.tkisor.nekojs.network.PDataDeltaPacket;
 import com.tkisor.nekojs.network.PDataSyncPacket;
+import io.netty.buffer.Unpooled;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Method;
+import java.util.List;
+import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.*;
 
 class PDataSnapshotBehaviorTest {
     @AfterEach
@@ -20,57 +22,95 @@ class PDataSnapshotBehaviorTest {
     }
 
     @Test
-    void snapshotsCopyStoredDataAndRemovalReusesTheSameMonotonicSequence() throws Exception {
-        CompoundTag stored = new CompoundTag();
-        stored.putInt("mana", 7);
-        PDataSyncPacket initial = snapshot(3, stored);
-        assertEquals(1, initial.revision());
-        stored.putInt("mana", 99);
-        assertEquals(7, new PersistentDataJS(initial::data, tag -> {}).getInt("mana"));
-        PDataSyncService.acceptClientSync(initial);
-        PDataSyncPacket stoppedTracking = clear(3);
-        assertEquals(2, stoppedTracking.revision());
-        PDataSyncService.acceptClientSync(stoppedTracking);
-        PDataSyncService.acceptClientSync(initial);
-        assertFalse(PDataSyncService.hasPendingClientData(3), "a delayed packet cannot resurrect data after stop tracking");
-        PDataSyncPacket removed = clear(3);
-        assertEquals(3, removed.revision());
-        PDataSyncPacket reused = snapshot(3, stored);
-        assertEquals(4, reused.revision());
-        PDataSyncService.acceptClientSync(reused);
-        assertEquals(99, new PersistentDataJS(() -> PDataSyncService.clientMirrorById(3), tag -> {}).getInt("mana"));
+    void exactBinaryLimitPassesAndOverflowClearsUntilRecovery() {
+        CompoundTag tag = new CompoundTag();
+        tag.putByteArray("bytes", new byte[0]);
+        int overhead = PDataUpdate.encodedSize(new PDataSyncPacket(8, 1, tag));
+        tag.putByteArray("bytes", new byte[32768 - overhead]);
+        var initial = PDataUpdate.prepare(8, 1, null, tag);
+        assertEquals(32768, PDataUpdate.encodedSize(initial.payload()));
+        PDataSyncService.acceptClientSync(initial.full());
+        CompoundTag oversized = new CompoundTag();
+        oversized.putByteArray("bytes", new byte[32769 - overhead]);
+        var clear = PDataUpdate.prepare(8, 2, tag, oversized);
+        assertTrue(clear.full().data().isEmpty());
+        assertFalse(oversized.isEmpty());
+        PDataSyncService.acceptClientSync(clear.full());
+        assertFalse(PDataSyncService.hasPendingClientData(8));
+        var recovery = PDataUpdate.prepare(8, 3, clear.full().data(), tag);
+        assertSame(recovery.full(), recovery.payload());
+        PDataSyncService.acceptClientSync(recovery.full());
+        assertEquals(tag, PDataSyncService.clientMirrorById(8));
+        CompoundTag unicode = new CompoundTag();
+        unicode.putString("x", "猫".repeat(12000));
+        assertTrue(PDataUpdate.prepare(8, 4, null, unicode).full().data().isEmpty());
     }
 
     @Test
-    void exactSizeLimitPassesButOversizedSnapshotsDoNotConsumeARevision() throws Exception {
-        CompoundTag boundary = new CompoundTag();
-        boundary.putString("value", "x");
-        int overhead = boundary.toString().length() - 1;
-        boundary.putString("value", "x".repeat(32768 - overhead));
-        assertEquals(32768, boundary.toString().length());
-        assertNotNull(snapshot(8, boundary));
-        boundary.putString("value", "x".repeat(32769 - overhead));
-        assertNull(snapshot(8, boundary));
-        assertEquals(2, clear(8).revision());
+    void deltaReplacesNestedValuesAndRemovesKeysAcrossTheWire() {
+        CompoundTag previous = new CompoundTag();
+        previous.putString("unchanged", "a".repeat(8192));
+        previous.putString("removed", "gone");
+        var before = new PersistentDataJS(() -> previous, ignored -> {});
+        before.putList("items", List.of(Map.of("id", "a", "count", 2), Map.of("id", "b")));
+        before.put("nested", Map.of("old", 1));
+        CompoundTag next = previous.copy();
+        new PersistentDataJS(() -> next, ignored -> {}).remove("removed")
+                .put("nested", Map.of("new", 2)).putList("items", List.of(Map.of("id", "c")));
+        var update = PDataUpdate.prepare(3, 2, previous, next);
+        var delta = assertInstanceOf(PDataDeltaPacket.class, update.payload());
+        assertFalse(delta.changed().contains("unchanged"));
+        assertTrue(delta.removed().contains("removed"));
+        assertTrue(PDataUpdate.encodedSize(delta) < 128);
+        PDataSyncService.acceptClientSync(new PDataSyncPacket(3, 1, previous));
+        var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+        try {
+            PDataDeltaPacket.STREAM_CODEC.encode(buf, delta);
+            PDataSyncService.acceptClientDelta(PDataDeltaPacket.STREAM_CODEC.decode(buf));
+        } finally {
+            buf.release();
+        }
+        assertEquals(next, PDataSyncService.clientMirrorById(3));
+        PDataSyncService.acceptClientSync(new PDataSyncPacket(3, 3, new CompoundTag()));
+        PDataSyncService.acceptClientDelta(delta);
+        assertFalse(PDataSyncService.hasPendingClientData(3));
     }
 
     @Test
-    void serverStopResetsTheSequenceForTheNextServerInstance() throws Exception {
-        snapshot(9, new CompoundTag());
-        clear(9);
+    void hiddenFieldsAreFilteredBeforeSizingAndDiffing() {
+        var policy = new PDataSyncPolicy(new CompoundTag());
+        policy.visibility("secret", "server");
+        policy.visibility("quest", "owner");
+        CompoundTag raw = new CompoundTag();
+        raw.putByteArray("secret", new byte[60000]);
+        raw.putInt("quest", 1);
+        raw.putInt("level", 5);
+        var watchers = policy.visible(raw, false);
+        var self = policy.visible(raw, true);
+        assertEquals(1, watchers.size());
+        assertTrue(watchers.contains("level"));
+        assertEquals(2, self.size());
+        assertTrue(self.contains("quest"));
+        assertFalse(self.contains("secret"));
+        assertFalse(PDataUpdate.prepare(8, 1, null, self).full().data().isEmpty());
+        raw.putInt("quest", 2);
+        assertNull(PDataUpdate.prepare(8, 2, watchers, policy.visible(raw, false)));
+        policy.visibility("quest", "public");
+        assertTrue(policy.visible(raw, false).contains("quest"));
+        assertThrows(IllegalArgumentException.class, () -> policy.visibility("secret", "typo"));
+        assertEquals(1, policy.interval());
+        assertThrows(IllegalArgumentException.class, () -> policy.interval(0));
+        policy.interval(10);
+        assertEquals(10, policy.interval());
+        assertThrows(UnsupportedOperationException.class, () -> PersistentDataJS.readOnly(CompoundTag::new).setSyncInterval(2));
+        assertThrows(UnsupportedOperationException.class, () -> PersistentDataJS.readOnly(CompoundTag::new).setVisibility("x", "server"));
+    }
+
+    @Test
+    void clearMaintainsMonotonicSequenceUntilServerStop() {
+        assertEquals(1, PDataSyncService.clearSnapshot(9).revision());
+        assertEquals(2, PDataSyncService.clearSnapshot(9).revision());
         PDataSyncService.resetServerState();
-        assertEquals(1, snapshot(9, new CompoundTag()).revision());
-    }
-
-    private static PDataSyncPacket snapshot(int id, CompoundTag data) throws Exception {
-        Method snapshot = PDataSyncService.class.getDeclaredMethod("snapshot", int.class, CompoundTag.class);
-        snapshot.setAccessible(true);
-        return (PDataSyncPacket) snapshot.invoke(null, id, data);
-    }
-
-    private static PDataSyncPacket clear(int id) throws Exception {
-        Method snapshot = PDataSyncService.class.getDeclaredMethod("clearSnapshot", int.class);
-        snapshot.setAccessible(true);
-        return (PDataSyncPacket) snapshot.invoke(null, id);
+        assertEquals(1, PDataSyncService.clearSnapshot(9).revision());
     }
 }

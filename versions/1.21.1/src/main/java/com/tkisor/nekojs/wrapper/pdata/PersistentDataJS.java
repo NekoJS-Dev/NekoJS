@@ -3,6 +3,7 @@
 package com.tkisor.nekojs.wrapper.pdata;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.nbt.ByteTag;
 import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.FloatTag;
@@ -26,6 +27,7 @@ public class PersistentDataJS {
     private final Runnable dirtyMarker;
     private final Runnable syncer;
     private final boolean readOnly;
+    private final Entity syncEntity;
 
     public PersistentDataJS(Supplier<CompoundTag> getter, Consumer<CompoundTag> saver) {
         this(getter, saver, () -> {}, () -> {}, false);
@@ -40,6 +42,17 @@ public class PersistentDataJS {
     }
 
     private PersistentDataJS(Supplier<CompoundTag> getter, Consumer<CompoundTag> saver, Runnable dirtyMarker, Runnable syncer, boolean readOnly) {
+        this(getter, saver, dirtyMarker, syncer, readOnly, null);
+    }
+
+    public PersistentDataJS(Supplier<CompoundTag> getter, Consumer<CompoundTag> saver,
+                            Runnable dirtyMarker, Runnable syncer, Entity entity) {
+        this(getter, saver, dirtyMarker, syncer, false, entity);
+    }
+
+    private PersistentDataJS(Supplier<CompoundTag> getter, Consumer<CompoundTag> saver,
+                             Runnable dirtyMarker, Runnable syncer, boolean readOnly, Entity entity) {
+        this.syncEntity = entity;
         this.getter = Objects.requireNonNull(getter);
         this.saver = Objects.requireNonNull(saver);
         this.dirtyMarker = dirtyMarker == null ? () -> {} : dirtyMarker;
@@ -108,6 +121,24 @@ public class PersistentDataJS {
 
     public PersistentDataJS clear() {
         saveTag(new CompoundTag());
+        return this;
+    }
+
+    private Entity requireSyncEntity() {
+        ensureWritable();
+        if (syncEntity == null) {
+            throw new UnsupportedOperationException("[NEKO-5369] Sync policies require server-side entity PData");
+        }
+        return syncEntity;
+    }
+
+    public PersistentDataJS setVisibility(String key, String visibility) {
+        PDataSyncService.setVisibility(requireSyncEntity(), key, visibility);
+        return this;
+    }
+
+    public PersistentDataJS setSyncInterval(int ticks) {
+        PDataSyncService.setSyncInterval(requireSyncEntity(), ticks);
         return this;
     }
 

@@ -127,6 +127,7 @@ class NetworkRegistrationSourceTraceTest {
         List<String> expectedDirections = List.of(
                 "registrar.playToClient(ShowErrorListPacket.TYPE",
                 "registrar.playToClient(PDataSyncPacket.TYPE",
+                "registrar.playToClient(PDataDeltaPacket.TYPE",
                 "registrar.playToClient(ClientDataSyncPacket.TYPE",
                 "registrar.configurationToClient(PackHashListPayload.TYPE",
                 "registrar.configurationToClient(PackBundlePayload.TYPE");
@@ -150,6 +151,8 @@ class NetworkRegistrationSourceTraceTest {
         String pdata = read(root.resolve("src/fabric/java/com/tkisor/nekojs/fabric/FabricPDataSync.java"));
         assertTrue(pdata.contains("PayloadTypeRegistry.clientboundPlay().register("),
                 "pdata sync must stay clientbound on fabric");
+        assertEquals(1, countOccurrences(pdata, "PayloadTypeRegistry.clientboundPlay().register(PDataDeltaPacket.TYPE"));
+        assertFalse(pdata.contains("serverboundPlay()"));
         String pack = read(root.resolve("src/fabric/java/com/tkisor/nekojs/fabric/FabricPackSync.java"));
         assertEquals(2, countOccurrences(pack, "PayloadTypeRegistry.clientboundConfiguration().register("),
                 "pack sync payloads must stay configuration-phase clientbound on fabric");
@@ -200,8 +203,8 @@ class NetworkRegistrationSourceTraceTest {
     @Test
     void fabricRegistersExactlyTheExplicitPayloadSubset() {
         assertTrue(Registrations.CURRENT.fabricFiles() > 0);
-        assertEquals(7, Registrations.CURRENT.fabricCalls(),
-                "fabric payload type registrations must stay the explicit seven calls / six types");
+        assertEquals(8, Registrations.CURRENT.fabricCalls(),
+                "fabric payload type registrations must stay the explicit eight calls / seven types");
     }
 
     @Test

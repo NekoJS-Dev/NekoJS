@@ -12,6 +12,12 @@ public interface PlayPacketDispatcher {
     /** Sends to a single player. */
     void sendToPlayer(ServerPlayer player, CustomPacketPayload payload);
 
+    /// Send the tracking audience its own projection. A player receives a separate owner packet.
+    default void sendPData(Entity entity, boolean self, CustomPacketPayload payload, PDataSyncPacket fallback) {
+        if (self) sendToPlayer((ServerPlayer) entity, payload);
+        else sendToPlayersTrackingEntityAndSelf(entity, payload);
+    }
+
     /** Sends to every online player. */
     void sendToAllPlayers(CustomPacketPayload payload);
 

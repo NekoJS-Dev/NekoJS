@@ -1,179 +1,233 @@
 package com.tkisor.nekojs.wrapper.pdata;
 
-import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.inject.EntityExtension;
 import com.tkisor.nekojs.api.inject.EntityPDataStore;
-import net.minecraft.server.level.ServerPlayer;
+import com.tkisor.nekojs.network.PDataDeltaPacket;
 import com.tkisor.nekojs.network.PDataSyncPacket;
 import com.tkisor.nekojs.network.PlayPacketDispatchers;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 
 import java.util.Collections;
-import java.util.IdentityHashMap;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Server-to-client sync service for entity {@code pdata}: a dirty flag plus a rate-limited flush every tick
- * ({@value #MAX_SYNCS_PER_TICK} entities).
- * <p>Entity ids are not reset within one server lifetime: removal sends an empty snapshot and
- * keeps a tombstone revision, so a delayed packet from the removed entity cannot resurrect its
- * mirror. The server revision ledger is cleared only when the server stops.
- */
+/// Server-thread baselines are shared by an entity's trackers. Its owner has a separate view.
+/// Tracking starts with a full packet. Changes replace whole top-level values, never merge lists.
 public final class PDataSyncService {
     private static final int MAX_SYNCS_PER_TICK = 256;
-    private static final int MAX_SYNC_TAG_CHARS = 32768;
-    // IdentityHashMap-backed for entity-identity semantics; synchronized because
-    // markDirty (JS/timer thread) and flush (server tick thread) can overlap.
-    private static final Set<Entity> DIRTY_ENTITIES = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
-    private static final Map<Integer, Integer> SERVER_REVISIONS = new ConcurrentHashMap<>();
+    private static final Map<Integer, Entity> DIRTY_ENTITIES = Collections.synchronizedMap(new LinkedHashMap<>());
+    private static final Map<Integer, State> STATES = new HashMap<>();
+    private static final Map<Integer, Integer> SERVER_REVISIONS = new HashMap<>();
     private static final Map<Integer, CompoundTag> CLIENT_ENTITY_MIRROR = new ConcurrentHashMap<>();
     private static final Map<Integer, Integer> CLIENT_REVISIONS = new ConcurrentHashMap<>();
+    private static long tick;
+
+    private static final class State {
+        CompoundTag trackers;
+        CompoundTag owner;
+        long nextTick;
+    }
 
     private PDataSyncService() {}
 
-    /** Marks an entity's pdata as changed (server side; synced on the next server tick flush). */
     public static void markDirty(Entity entity) {
-        if (!entity.level().isClientSide()) DIRTY_ENTITIES.add(entity);
+        if (!entity.level().isClientSide()) DIRTY_ENTITIES.put(entity.getId(), entity);
     }
 
-    /** Syncs this entity's pdata immediately (bypassing the dirty queue; server side only). */
+    // Entity equality compares numeric IDs. An old instance must not dequeue its replacement.
+    private static boolean dequeue(Entity entity) {
+        synchronized (DIRTY_ENTITIES) {
+            if (DIRTY_ENTITIES.get(entity.getId()) != entity) return false;
+            DIRTY_ENTITIES.remove(entity.getId());
+            return true;
+        }
+    }
+
+    /// Joining, changing dimensions or changing visibility must bypass ordinary throttling.
+    public static void refresh(Entity entity) {
+        runOnServer(entity, () -> {
+            STATES.remove(entity.getId());
+            markDirty(entity);
+        });
+    }
+
+    static void setVisibility(Entity entity, String key, String mode) {
+        if ("owner".equals(mode) && !(entity instanceof ServerPlayer)) {
+            throw new IllegalArgumentException("[NEKO-5369] Owner visibility requires player PData");
+        }
+        var policy = PDataSyncPolicy.load(entity);
+        var before = policy.rules().copy();
+        policy.visibility(key, mode);
+        if (!before.equals(policy.rules())) {
+            policy.save(entity);
+            refresh(entity);
+        }
+    }
+
+    static void setSyncInterval(Entity entity, int ticks) {
+        var policy = PDataSyncPolicy.load(entity);
+        if (ticks == policy.interval()) return;
+        policy.interval(ticks);
+        policy.save(entity);
+        runOnServer(entity, () -> {
+            State state = STATES.get(entity.getId());
+            if (state != null) state.nextTick = tick;
+        });
+    }
+
     public static void syncNow(Entity entity) {
         runOnServer(entity, () -> {
-            DIRTY_ENTITIES.remove(entity);
+            dequeue(entity);
+            STATES.remove(entity.getId());
             send(entity);
         });
     }
 
     public static void syncTo(Entity entity, ServerPlayer player) {
         runOnServer(entity, () -> {
-            PDataSyncPacket packet = snapshot(entity);
-            if (packet != null) PlayPacketDispatchers.get().sendToPlayer(player, packet);
+            int id = entity.getId();
+            boolean self = entity == player;
+            var visible = PDataSyncPolicy.load(entity).visible(data(entity), self);
+            var full = PDataUpdate.prepare(id, revision(id), null, visible).full();
+            PlayPacketDispatchers.get().sendToPlayer(player, full);
+            // A watcher can join partway through a throttled batch. The next flush must cover
+            // even changes reverted between this snapshot and that flush.
+            State state = STATES.get(id);
+            if (state != null && !full.data().equals(self ? state.owner : state.trackers)) {
+                if (self) state.owner = null;
+                else state.trackers = null;
+            }
         });
     }
 
     public static void clearFor(Entity entity, ServerPlayer player) {
-        runOnServer(entity, () -> {
-            PlayPacketDispatchers.get().sendToPlayer(player, clearSnapshot(entity.getId()));
-        });
+        runOnServer(entity, () -> PlayPacketDispatchers.get().sendToPlayer(player, clearSnapshot(entity.getId())));
+    }
+
+    private static CompoundTag data(Entity entity) {
+        return EntityPDataStore.getPDataTag(entity, EntityExtension.NEKO_PDATA_KEY);
     }
 
     public static void copyPlayerData(Entity original, Entity replacement) {
         runOnServer(replacement, () -> {
-            CompoundTag tag = EntityPDataStore.getPDataTag(original, EntityExtension.NEKO_PDATA_KEY);
-            EntityPDataStore.setPDataTag(replacement, EntityExtension.NEKO_PDATA_KEY, tag.copy());
-            markDirty(replacement);
+            PDataSyncPolicy.load(original).save(replacement);
+            EntityPDataStore.setPDataTag(replacement, EntityExtension.NEKO_PDATA_KEY, data(original));
+            refresh(replacement);
         });
     }
 
     private static void runOnServer(Entity entity, Runnable action) {
         if (entity.level().isClientSide()) return;
         MinecraftServer server = entity.level().getServer();
-        if (server != null && !server.isSameThread()) {
-            server.execute(action);
-        } else {
-            action.run();
-        }
+        if (server != null && !server.isSameThread()) server.execute(action);
+        else action.run();
     }
 
-    /** Called every server tick: drops invalid dirty entities and sends at most {@value #MAX_SYNCS_PER_TICK}. */
     public static void flush(MinecraftServer server) {
         if (server != null && !server.isSameThread()) {
             server.execute(() -> flush(server));
             return;
         }
+        tick++;
         if (DIRTY_ENTITIES.isEmpty()) return;
-
-        DIRTY_ENTITIES.removeIf(entity -> entity == null || entity.isRemoved() || entity.level().isClientSide());
         int sent = 0;
-        for (Entity entity : DIRTY_ENTITIES.toArray(Entity[]::new)) {
+        for (Entity entity : DIRTY_ENTITIES.values().toArray(Entity[]::new)) {
             if (sent >= MAX_SYNCS_PER_TICK) break;
-            DIRTY_ENTITIES.remove(entity);
+            if (entity.isRemoved() || entity.level().isClientSide()) {
+                dequeue(entity);
+                continue;
+            }
+            State state = STATES.get(entity.getId());
+            if (state != null && tick < state.nextTick) continue;
+            if (!dequeue(entity)) continue;
             send(entity);
             sent++;
         }
     }
 
-    /**
-     * Called by the platform listener when an entity leaves the level (unload/removal): bumps the revision and sends
-     * an empty data packet, so tracking clients clear their mirror through {@link #acceptClientSync} (a reused entity
-     * id must not read stale data); the entity's dirty state is cleared as well. The revision tombstone stays until
-     * the server stops.
-     */
+    private static void send(Entity entity) {
+        int id = entity.getId();
+        State state = STATES.computeIfAbsent(id, ignored -> new State());
+        var policy = PDataSyncPolicy.load(entity);
+        CompoundTag data = data(entity);
+        state.trackers = publish(entity, false, state.trackers, policy.visible(data, false));
+        if (entity instanceof ServerPlayer) {
+            state.owner = publish(entity, true, state.owner, policy.visible(data, true));
+        }
+        state.nextTick = tick + policy.interval();
+    }
+
+    private static CompoundTag publish(Entity entity, boolean self, CompoundTag previous, CompoundTag visible) {
+        int id = entity.getId();
+        var update = PDataUpdate.prepare(id, SERVER_REVISIONS.getOrDefault(id, 0) + 1, previous, visible);
+        if (update == null) return previous;
+        SERVER_REVISIONS.put(id, update.full().revision());
+        PlayPacketDispatchers.get().sendPData(entity, self, update.payload(), update.full());
+        return update.full().data();
+    }
+
+    private static int revision(int id) {
+        return SERVER_REVISIONS.merge(id, 1, Integer::sum);
+    }
+
+    static PDataSyncPacket clearSnapshot(int id) {
+        return new PDataSyncPacket(id, revision(id), new CompoundTag());
+    }
+
     public static void onEntityRemoved(Entity entity) {
         runOnServer(entity, () -> {
-            DIRTY_ENTITIES.remove(entity);
-            PlayPacketDispatchers.get().sendToPlayersTrackingEntityAndSelf(entity,
-                    clearSnapshot(entity.getId()));
+            dequeue(entity);
+            STATES.remove(entity.getId());
+            PlayPacketDispatchers.get().sendToPlayersTrackingEntityAndSelf(entity, clearSnapshot(entity.getId()));
         });
     }
 
-    /// Returns an independent snapshot of the latest synced data for this entity.
     public static CompoundTag clientMirror(Entity entity) {
         return clientMirrorById(entity.getId());
     }
 
-    /// Returns a copy of the mirror or a fresh empty tag if no data is available.
     public static CompoundTag clientMirrorById(int entityId) {
         CompoundTag data = CLIENT_ENTITY_MIRROR.get(entityId);
         return data == null ? new CompoundTag() : data.copy();
     }
 
-    /** Whether this entity id currently has mirror data (for tests/diagnostics). */
     public static boolean hasPendingClientData(int entityId) {
         return CLIENT_ENTITY_MIRROR.containsKey(entityId);
     }
 
-    /** Client receives a sync packet: dedupes by revision, then updates or clears the mirror (empty data = clear). */
     public static void acceptClientSync(PDataSyncPacket packet) {
-        int currentRevision = CLIENT_REVISIONS.getOrDefault(packet.entityId(), -1);
-        if (packet.revision() < currentRevision) return;
-
+        if (packet.revision() < CLIENT_REVISIONS.getOrDefault(packet.entityId(), -1)) return;
         CLIENT_REVISIONS.put(packet.entityId(), packet.revision());
-        if (packet.data().isEmpty()) {
-            CLIENT_ENTITY_MIRROR.remove(packet.entityId());
-            // Keep the tombstone revision. A later entity reusing this ID continues
-            // the server-side monotonic sequence, so delayed packets cannot resurrect old data.
-        } else {
-            CLIENT_ENTITY_MIRROR.put(packet.entityId(), packet.data().copy());
-        }
+        if (packet.data().isEmpty()) CLIENT_ENTITY_MIRROR.remove(packet.entityId());
+        else CLIENT_ENTITY_MIRROR.put(packet.entityId(), packet.data().copy());
     }
 
-    /** Clears server-side dirty and revision state when a server instance stops. */
+    public static void acceptClientDelta(PDataDeltaPacket packet) {
+        int id = packet.entityId();
+        if (packet.revision() <= CLIENT_REVISIONS.getOrDefault(id, -1)) return;
+        CompoundTag base = CLIENT_ENTITY_MIRROR.get(id);
+        if (base == null) return;
+        CompoundTag next = base.copy();
+        for (String key : PersistentDataJS.keys(packet.removed())) next.remove(key);
+        for (String key : PersistentDataJS.keys(packet.changed())) next.put(key, packet.changed().get(key).copy());
+        CLIENT_REVISIONS.put(id, packet.revision());
+        CLIENT_ENTITY_MIRROR.put(id, next);
+    }
+
     public static void resetServerState() {
         DIRTY_ENTITIES.clear();
+        STATES.clear();
         SERVER_REVISIONS.clear();
+        tick = 0;
     }
 
-    /** Clears every mirror and revision state when the client disconnects or reconnects. */
     public static void clearClientMirrors() {
         CLIENT_ENTITY_MIRROR.clear();
         CLIENT_REVISIONS.clear();
-    }
-
-    private static PDataSyncPacket snapshot(Entity entity) {
-        return snapshot(entity.getId(), EntityPDataStore.getPDataTag(entity, EntityExtension.NEKO_PDATA_KEY));
-    }
-
-    private static PDataSyncPacket snapshot(int entityId, CompoundTag data) {
-        if (data.toString().length() > MAX_SYNC_TAG_CHARS) {
-            NekoJS.LOGGER.warn("[NEKO-3010] Pdata sync skipped: entity={}, limit={}",
-                    entityId, MAX_SYNC_TAG_CHARS);
-            return null;
-        }
-        int revision = SERVER_REVISIONS.merge(entityId, 1, Integer::sum);
-        return new PDataSyncPacket(entityId, revision, data.copy());
-    }
-
-    private static PDataSyncPacket clearSnapshot(int entityId) {
-        return snapshot(entityId, new CompoundTag());
-    }
-
-    private static void send(Entity entity) {
-        PDataSyncPacket packet = snapshot(entity);
-        if (packet != null) PlayPacketDispatchers.get().sendToPlayersTrackingEntityAndSelf(entity, packet);
     }
 }

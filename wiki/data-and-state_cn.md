@@ -107,11 +107,25 @@ data.put('example:bag', {name: 'tools', items})
 
 同一个列表里的元素必须具有相同的 NBT 类型。布尔值按字节保存，读回为 0 或 1。混合类型列表、空值、循环引用或超出限制的结构会报 `NEKO-5368`，原值保持不变。
 
-- **自动存盘与同步机制**：
-  - 在服务端写入后，NekoJS 会**自动同步给周围能看到该实体的客户端**（一般无需手动调 `markDirty()` 或 `sync()`；仅当你不想等下一个 tick、要求当前帧立刻发包时才调 `sync()`）。
-  - 玩家死亡重生或从末地传送门返回主世界时，身上的 PData 会**自动继承**到新玩家实体上。
-  - **客户端只读**：客户端脚本里只能 `get*` 读取同步过来的副本（可能有轻微网络延迟），在客户端调用写入会直接报 `NEKO-4013`。
-  - **同步体积上限**：单个实体的 PData 序列化后若超过 **32,768 个字符**，游戏存档依然能存下，但网络同步会被跳过并报 `NEKO-3010`（客户端保持旧值）。PData 只适合存轻量状态，海量数据请换 `JsonIO`。
+**实体同步与可见性**
+
+在服务端先设置规则，再写入数据。玩家和实体默认使用 `public`，向追踪该实体的客户端和玩家本人同步。`owner` 只允许玩家本人接收，且只能用于玩家。`server` 只保存在服务端。规则按顶层键生效，覆盖整个嵌套对象或列表。
+
+```javascript
+const data = player.pdata()
+data.setVisibility('example:quest', 'owner')
+    .setVisibility('example:roll', 'server')
+    .setSyncInterval(5)
+data.putInt('example:level', 10)
+data.putList('example:quest', [{id: 'mine', count: 2}])
+data.putInt('example:roll', 42)
+```
+
+- 规则和同步间隔随实体存档及玩家重生保留。`remove` 和 `clear` 只清数据。用 `setVisibility(key, 'public')` 恢复公开。修改可见性不能收回过去已发出的内容。
+- `setSyncInterval(ticks)` 设置该实体两次常规同步之间的最少 tick 数，默认 1。连续写入会合并。每 tick 最多处理 256 个待同步实体。首次追踪、重生和可见性变化会刷新快照。`sync()` 可立即请求完整同步。
+- 常规同步只发送变化和删除的顶层键，列表修改会替换整个列表。没有可见变化时不发包，若增量包更大则发送完整快照。
+- 按每个接收范围分别计算完整快照的二进制大小。超过 **32,768 字节** 时记录 `NEKO-3010` 并清除该范围的客户端副本。服务端保留原数据，数据缩小后下次同步会恢复。
+- 实体客户端副本只读，写入会报 `NEKO-4013`。物品栈走原版组件同步，不能设置上述规则。联机时请同时更新客户端和服务端。
 
 > **旧版 Fabric 存档兼容提示**：极早期 Fabric 版本曾把实体 PData 多包了一层存进 `NekoJSPersistentData` 同名子复合标签下。新版不会强行改写旧档结构；若升级后发现读不到老存档数据，可先检查 `data.getCompound('NekoJSPersistentData')`，备份存档后再做迁移。
 

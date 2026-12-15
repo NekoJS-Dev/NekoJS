@@ -143,8 +143,8 @@
       "us": "Data, state and persistence",
       "translationStatus": "draft",
       "humanReview": "pending",
-      "sourceDigest": "10d6494c6fa5abf454ebc016646266fff2c2bb854f6283c811b0a34b7676e2c1",
-      "translationDigest": "87f9bc6c076c841b4cc87209d29ae0d8e33168079185da377fd8451ff1bd1598"
+      "sourceDigest": "f5aa28c028375fef3b3a3a5126d25d60b88c7829f25f14563b78bcd072e520aa",
+      "translationDigest": "5160ce48c31754ee71dd499b59932513a68507efc0552cfab573a066bf8246fd"
     },
     {
       "id": "python-scripts",

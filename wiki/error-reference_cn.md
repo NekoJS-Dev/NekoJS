@@ -83,7 +83,7 @@ NekoJS 不会因为脚本运行太久而中断它。死循环或永远不会完�
 
 | 错误码 | 英文摘要 | 说明 |
 |---|---|---|
-| `NEKO-3010` | persistent data sync skipped because the payload exceeds the limit | 玩家持久化数据超过大小上限，跳过同步 |
+| `NEKO-3010` | PData snapshot exceeds the byte limit, clearing the client view | 同步快照超限，清空对应客户端副本并保留服务端数据 |
 | `NEKO-3011` | server Item/Block modification sync rejected | 客户端拒绝了服务端的物品/方块修改同步 |
 | `NEKO-3012` | dynamic registry message delivery failed | 动态注册表消息发送失败 |
 | `NEKO-3013` | dynamic registry configuration failed; connection disconnected | 动态注册表配置同步失败，连接已断开 |
@@ -291,6 +291,7 @@ NekoJS 不会因为脚本运行太久而中断它。死循环或永远不会完�
 | `NEKO-5366` | wrapped list size is outside bounds | 转换后的列表长度越界 |
 | `NEKO-5367` | structured conversion requires the caller active Graal context | 结构化转换需要调用方已进入的 Graal 上下文 |
 | `NEKO-5368` | invalid PData value or list | 检查列表元素类型、空值、循环引用及嵌套深度和节点数量 |
+| `NEKO-5369` | invalid entity PData sync policy | 请检查字段权限、玩家类型和同步间隔 |
 
 NekuJS 还会用到 `NEKO-4190`–`NEKO-4287` 和 `NEKO-5280`–`NEKO-5305`，这些消息都是自带说明的英文。
 

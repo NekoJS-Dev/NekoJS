@@ -8,6 +8,7 @@ import com.tkisor.nekojs.core.stage.gate.StageWireProtocol;
 import com.tkisor.nekojs.fabric.event.FabricServerEventBindings;
 import com.tkisor.nekojs.network.ClientDataSyncPacket;
 import com.tkisor.nekojs.network.PlayPacketDispatcher;
+import com.tkisor.nekojs.network.PDataSyncPacket;
 import com.tkisor.nekojs.network.PlayPacketDispatchers;
 import com.tkisor.nekojs.network.ShowErrorListPacket;
 import com.tkisor.nekojs.wrapper.clientdata.ClientDataStore;
@@ -186,6 +187,22 @@ public final class FabricPlayNetwork {
             if (ServerPlayNetworking.canSend(player, payload.type())) {
                 ServerPlayNetworking.send(player, payload);
             }
+        }
+
+        @Override
+        public void sendPData(Entity entity, boolean self, CustomPacketPayload payload, PDataSyncPacket fallback) {
+            if (!(entity.level() instanceof ServerLevel)) return;
+            if (self) {
+                sendPDataTo((ServerPlayer) entity, payload, fallback);
+            } else {
+                for (ServerPlayer player : PlayerLookup.tracking(entity)) {
+                    if (player != entity) sendPDataTo(player, payload, fallback);
+                }
+            }
+        }
+
+        private void sendPDataTo(ServerPlayer player, CustomPacketPayload payload, PDataSyncPacket fallback) {
+            sendToPlayer(player, ServerPlayNetworking.canSend(player, payload.type()) ? payload : fallback);
         }
 
         @Override

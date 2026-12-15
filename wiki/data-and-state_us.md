@@ -123,12 +123,25 @@ data.put('example:bag', {name: 'tools', items})
 
 Each list must contain a single NBT element type. Booleans are stored as bytes and read back as 0 or 1. Mixed lists, nulls, cycles and structures over the limits raise `NEKO-5368` without replacing the previous value.
 
-How the data is saved and synced:
+**Entity sync and visibility**
 
-- After a write on the server, NekoJS syncs the data to players who can see the entity. You do not need to do anything else.
-- The data is stored with the entity and written to disk by the game's normal world saving.
-- When a player respawns after death or returns from the End, the data moves to the new player entity automatically.
-- **Clients can read but not write.** Writing from a client script throws `NEKO-4013`. The client reads a copy synced from the server, which can lag slightly.
+Set rules on the server before writing data. The default `public` sends a field to tracking players and the player themself. Use `owner` on players to send only to that player, or `server` to keep a field on the server. Each rule covers one top-level key and all its nested values.
+
+```javascript
+const data = player.pdata()
+data.setVisibility('example:quest', 'owner')
+    .setVisibility('example:roll', 'server')
+    .setSyncInterval(5)
+data.putInt('example:level', 10)
+data.putList('example:quest', [{id: 'mine', count: 2}])
+data.putInt('example:roll', 42)
+```
+
+- Rules and intervals persist across saves and player respawns. `remove` and `clear` only remove data. Restore sharing with `setVisibility(key, 'public')`. Changing visibility cannot undo past disclosure.
+- `setSyncInterval(ticks)` sets the minimum number of ticks between ordinary updates for this entity. The default is 1. Writes coalesce, with up to 256 dirty entities processed per tick. Tracking start, respawn and visibility changes refresh snapshots. Call `sync()` for an immediate full update.
+- Ordinary updates send changed and removed top-level keys. Editing a list replaces that whole list. Unchanged views send nothing. A full snapshot is used when a delta would be larger.
+- Each audience has a separate **32,768-byte** limit on its encoded full snapshot. Overflow logs `NEKO-3010` and clears that client view. Server data remains intact. The next sync restores the view once it fits.
+- Client entity mirrors are read-only. Writes raise `NEKO-4013`. Item stacks use vanilla component sync and cannot set entity policies. Update both client and server for multiplayer.
 
 Prefix your keys, for example `example:visits`, to avoid clashing with other scripts.
 
@@ -207,7 +220,6 @@ Messages the server receives come from a player's client and can be forged. Befo
 <a id="wiki-section-11"></a>
 ## Notes
 
-- **Large PData is not synced.** When an entity's PData exceeds 32,768 characters as text, it is not synced to clients, the log shows `NEKO-3010`, and clients keep the last value they received. Saving is not affected. PData is meant for small amounts of data; use `JsonIO` for large data.
 - **You rarely need `markDirty()` or `sync()`.** Writes sync automatically. `sync()` sends immediately instead of waiting for the next tick; neither one saves to disk.
 - **Startup registrations cannot be reloaded.** Registering new content needs a game restart. See [Script basics](script-basics_us).
 - **Old Fabric worlds.** Early Fabric versions could save entity PData one level too deep, as a same-named entry under `NekoJSPersistentData`. Current versions do not change such data automatically. If old data seems missing after an upgrade, try `data.getCompound('NekoJSPersistentData')` and migrate once you have confirmed it. Back up the world first.

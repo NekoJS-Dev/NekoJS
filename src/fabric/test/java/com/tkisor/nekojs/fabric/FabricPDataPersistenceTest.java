@@ -42,6 +42,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class FabricPDataPersistenceTest {
     private EntityPDataStore.Access previousStore;
     private PlayPacketDispatcher previousDispatcher;
+    private final List<CustomPacketPayload> tracking = new ArrayList<>();
+    private final List<CustomPacketPayload> owners = new ArrayList<>();
     private final List<PDataSyncPacket> sent = new ArrayList<>();
 
     @BeforeEach
@@ -58,6 +60,10 @@ class FabricPDataPersistenceTest {
             @Override public void sendToPlayer(ServerPlayer player, CustomPacketPayload payload) { capture(payload); }
             @Override public void sendToAllPlayers(CustomPacketPayload payload) { capture(payload); }
             @Override public void sendToPlayersTrackingEntityAndSelf(Entity entity, CustomPacketPayload payload) { capture(payload); }
+            @Override public void sendPData(Entity entity, boolean self, CustomPacketPayload payload, PDataSyncPacket fallback) {
+                (self ? owners : tracking).add(payload);
+                sent.add(fallback);
+            }
             private void capture(CustomPacketPayload payload) { sent.add((PDataSyncPacket) payload); }
         });
     }
@@ -194,6 +200,90 @@ class FabricPDataPersistenceTest {
         load(entity, new CompoundTag());
         assertTrue(entity.neko$pdata().copyTag().isEmpty(), "loading an absent container must reset old entity data");
         assertFalse(save(entity).contains("NeoForgeData"));
+    }
+
+    @Test
+    void ownerAndTrackingViewsRemainSeparateAfterPolicyChangeAndClone() throws Exception {
+        var player = player(51);
+        var data = player.neko$pdata();
+        data.setVisibility("private", "server").setVisibility("quest", "owner")
+                .putInt("private", 3).putInt("quest", 7).putInt("level", 1);
+        PDataSyncService.flush(null);
+        assertEquals(1, tracking.size());
+        assertEquals(1, owners.size());
+        assertEquals(1, ((PDataSyncPacket) tracking.getFirst()).data().size());
+        assertEquals(2, ((PDataSyncPacket) owners.getFirst()).data().size());
+        data.putInt("private", 8);
+        PDataSyncService.flush(null);
+        assertEquals(1, tracking.size());
+        assertEquals(1, owners.size());
+        data.putInt("quest", 9);
+        PDataSyncService.flush(null);
+        assertEquals(1, tracking.size());
+        assertEquals(2, owners.size());
+        PDataSyncService.syncTo(player, player(52));
+        assertFalse(sent.getLast().data().contains("quest"));
+        PDataSyncService.syncTo(player, player);
+        assertTrue(sent.getLast().data().contains("quest"));
+        var replacement = player(53);
+        PDataSyncService.copyPlayerData(player, replacement);
+        PDataSyncService.flush(null);
+        assertEquals(8, replacement.neko$pdata().getInt("private"));
+        assertEquals(1, ((PDataSyncPacket) tracking.getLast()).data().size());
+        assertEquals(2, ((PDataSyncPacket) owners.getLast()).data().size());
+        replacement.neko$pdata().setVisibility("level", "server");
+        PDataSyncService.flush(null);
+        assertTrue(((PDataSyncPacket) tracking.getLast()).data().isEmpty());
+    }
+
+    @Test
+    void persistedIntervalCoalescesWritesAndLateTrackingCannotLeaveStaleFields() throws Exception {
+        FixtureEntity original = entity(64);
+        original.neko$pdata().setSyncInterval(3).setVisibility("private", "server")
+                .putString("large", "z".repeat(1024)).putInt("private", 13);
+        FixtureEntity entity = entity(65);
+        load(entity, save(original));
+        PDataSyncService.resetServerState();
+        var data = entity.neko$pdata();
+        data.putInt("x", 1);
+        PDataSyncService.flush(null);
+        assertFalse(sent.getFirst().data().contains("private"));
+        data.putInt("x", 2);
+        PDataSyncService.flush(null);
+        data.putInt("x", 3);
+        PDataSyncService.flush(null);
+        assertEquals(1, tracking.size());
+        PDataSyncService.flush(null);
+        assertTrue(tracking.getLast() instanceof com.tkisor.nekojs.network.PDataDeltaPacket);
+        assertEquals(3, sent.getLast().data().getIntOr("x", -1));
+        data.putInt("temporary", 5);
+        PDataSyncService.syncTo(entity, null);
+        assertTrue(sent.getLast().data().contains("temporary"));
+        data.remove("temporary");
+        for (int i = 0; i < 3; i++) PDataSyncService.flush(null);
+        assertEquals(3, tracking.size());
+        assertFalse(((PDataSyncPacket) tracking.getLast()).data().contains("temporary"));
+        data.putInt("x", 4).sync();
+        assertEquals(4, tracking.size());
+        assertEquals(4, ((PDataSyncPacket) tracking.getLast()).data().getIntOr("x", -1));
+    }
+
+    private static FixturePlayer player(int id) throws Exception {
+        var player = allocate(FixturePlayer.class);
+        player.fixtureId = id;
+        player.fixtureLevel = allocate(ServerLevel.class);
+        player.root = new CompoundTag();
+        return player;
+    }
+
+    private static final class FixturePlayer extends ServerPlayer implements EntityExtension, NekoEntityPData {
+        private int fixtureId;
+        private ServerLevel fixtureLevel;
+        private CompoundTag root;
+        private FixturePlayer() { super(null, null, null, null); }
+        @Override public int getId() { return fixtureId; }
+        @Override public ServerLevel level() { return fixtureLevel; }
+        @Override public CompoundTag neko$getPDataRoot() { return root; }
     }
 
     private static CompoundTag saved(CompoundTag payload) {

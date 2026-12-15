@@ -59,17 +59,17 @@ public final class PDataSyncListener {
 
     @SubscribeEvent
     public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-        PDataSyncService.markDirty(event.getEntity());
+        PDataSyncService.refresh(event.getEntity());
     }
 
     @SubscribeEvent
     public static void onPlayerRespawned(PlayerEvent.PlayerRespawnEvent event) {
-        PDataSyncService.markDirty(event.getEntity());
+        PDataSyncService.refresh(event.getEntity());
     }
 
     @SubscribeEvent
     public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-        PDataSyncService.markDirty(event.getEntity());
+        PDataSyncService.refresh(event.getEntity());
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)

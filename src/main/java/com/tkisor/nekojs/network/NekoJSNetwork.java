@@ -28,6 +28,8 @@ public class NekoJSNetwork {
 
         registrar.playToClient(ShowErrorListPacket.TYPE, ShowErrorListPacket.STREAM_CODEC, NekoJSNetwork::handleShowErrorListOnClient);
         registrar.playToClient(PDataSyncPacket.TYPE, PDataSyncPacket.STREAM_CODEC, NekoJSNetwork::handlePDataSyncOnClient);
+        registrar.playToClient(PDataDeltaPacket.TYPE, PDataDeltaPacket.STREAM_CODEC,
+                (data, context) -> context.enqueueWork(() -> PDataSyncService.acceptClientDelta(data)));
         registrar.playToClient(ClientDataSyncPacket.TYPE, ClientDataSyncPacket.STREAM_CODEC, ClientDataMessageHandler::handleOnClient);
 
         // Register each play payload type only once, even when scripts send in both directions.

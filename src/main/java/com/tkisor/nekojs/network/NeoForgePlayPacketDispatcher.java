@@ -15,6 +15,12 @@ final class NeoForgePlayPacketDispatcher implements PlayPacketDispatcher {
     }
 
     @Override
+    public void sendPData(Entity entity, boolean self, CustomPacketPayload payload, PDataSyncPacket fallback) {
+        if (self) sendToPlayer((ServerPlayer) entity, payload);
+        else PacketDistributor.sendToPlayersTrackingEntity(entity, payload);
+    }
+
+    @Override
     public void sendToAllPlayers(CustomPacketPayload payload) {
         PacketDistributor.sendToAllPlayers(payload);
     }

@@ -83,7 +83,7 @@ NekoJS does not stop a script for running too long. An infinite loop or an `awai
 
 | Code | English summary | Details |
 |---|---|---|
-| `NEKO-3010` | persistent data sync skipped because the payload exceeds the limit | — |
+| `NEKO-3010` | PData snapshot exceeds the byte limit, clearing the client view | Reduce visible data or mark fields server-only |
 | `NEKO-3011` | server Item/Block modification sync rejected | — |
 | `NEKO-3012` | dynamic registry message delivery failed | — |
 | `NEKO-3013` | dynamic registry configuration failed; connection disconnected | — |
@@ -291,6 +291,7 @@ The codes below come from the NekuJS addon. They appear only when it is installe
 | `NEKO-5366` | wrapped list size is outside bounds | — |
 | `NEKO-5367` | structured conversion requires the caller active Graal context | — |
 | `NEKO-5368` | invalid PData value or list | Check list element types, nulls, cycles, depth and node count |
+| `NEKO-5369` | invalid entity PData sync policy | Check the audience, entity type and tick interval |
 
 NekuJS also uses `NEKO-4190`–`NEKO-4287` and `NEKO-5280`–`NEKO-5305`; those messages are self-explanatory English.
 
