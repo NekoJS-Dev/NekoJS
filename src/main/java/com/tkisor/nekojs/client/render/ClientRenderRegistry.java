@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
-import java.util.Set;
 
 /// Stores `ClientEvents.hudRender` and `worldRender` callbacks by ID.
 /// [ClientRenderEvents] dispatches each layer in ascending priority order with
@@ -50,8 +49,8 @@ public final class ClientRenderRegistry {
     /// or [CandidateStatePlan#discard()].
     private static final Map<Context, Candidate> CANDIDATE_BATCHES = new ConcurrentHashMap<>();
 
-    /// Contexts contributing to the active tables, including all participants in a joint commit.
-    private static final Set<Context> activeContexts = ConcurrentHashMap.newKeySet();
+    /// Keep each owner's original entries, even when a later pack shadows a renderer ID.
+    private static final Map<Context, Candidate> activeBatches = new ConcurrentHashMap<>();
 
     /** Domain id of the candidate batch, shared by the collector and the candidate plan and used for
      * domain attribution in candidate failures. */
@@ -74,6 +73,7 @@ public final class ClientRenderRegistry {
     /** Removes the HUD renderer with this id; returns {@code true} when it existed and was removed. */
     public static boolean unregisterHud(String id) {
         if (HUD_RENDERERS.remove(id) != null) {
+            activeBatches.values().forEach(batch -> batch.hud.remove(id));
             invalidateCache(Kind.HUD);
             return true;
         }
@@ -83,6 +83,7 @@ public final class ClientRenderRegistry {
     /** Removes the world renderer with this id; returns {@code true} when it existed and was removed. */
     public static boolean unregisterWorld(String id) {
         if (WORLD_RENDERERS.remove(id) != null) {
+            activeBatches.values().forEach(batch -> batch.world.remove(id));
             invalidateCache(Kind.WORLD);
             return true;
         }
@@ -106,7 +107,7 @@ public final class ClientRenderRegistry {
         HUD_RENDERERS.clear();
         WORLD_RENDERERS.clear();
         CANDIDATE_BATCHES.clear();
-        activeContexts.clear();
+        activeBatches.clear();
         invalidateAllCaches();
     }
 
@@ -153,6 +154,7 @@ public final class ClientRenderRegistry {
         Entry entry = new Entry(id, scriptId, context, layer, priority, callback);
         if (!collectIntoCandidate(kind, id, entry, context)) {
             beginActiveGeneration(context);
+            if (context != null) activeBatches.get(context).add(kind, id, entry);
             live(kind).put(id, entry);
             invalidateCache(kind);
         }
@@ -194,44 +196,55 @@ public final class ClientRenderRegistry {
         CANDIDATE_BATCHES.put(context, batch);
     }
 
-    /** Whole-table domains publish once for all contexts, including empty participants. */
+    /// Rebuild in dependency order, retaining live declarations without evaluating scripts.
+    /// Individual candidates own cleanup so retiring one cannot discard another's entries.
     static void registerCandidateBatches(CandidateDomainCollector.Handle handle) {
-        List<Context> contexts = handle.candidateContexts();
-        if (contexts.size() == 1) {
+        List<Context> contexts = handle.participantContexts();
+        if (contexts.size() == 1 && handle.candidateContexts().size() == 1) {
             registerCandidateBatch(contexts.getFirst(), handle);
             return;
         }
         List<Candidate> batches = new ArrayList<>();
         for (Context context : contexts) {
-            Candidate batch = CANDIDATE_BATCHES.computeIfAbsent(context, Candidate::new);
-            batch.delegated = true;
+            Candidate batch = activeBatches.get(context);
+            if (batch == null) {
+                batch = CANDIDATE_BATCHES.get(context);
+                if (batch == null) {
+                    batch = new Candidate(context);
+                    if (!ScriptManager.registerCandidatePlan(context, batch)) continue;
+                    batch.registered = true;
+                    CANDIDATE_BATCHES.put(context, batch);
+                }
+                batch.delegated = true;
+            }
             batches.add(batch);
         }
         handle.registerPlan(new CandidateStatePlan() {
             public String domain() { return CANDIDATE_DOMAIN; }
             public void preflight() {}
             public void publish() {
-                HUD_RENDERERS.clear(); WORLD_RENDERERS.clear(); activeContexts.clear();
+                HUD_RENDERERS.clear(); WORLD_RENDERERS.clear(); activeBatches.clear();
                 for (Candidate batch : batches) {
                     HUD_RENDERERS.putAll(batch.hud); WORLD_RENDERERS.putAll(batch.world);
-                    activeContexts.add(batch.context); batch.published = true;
+                    activeBatches.put(batch.context, batch); batch.published = true;
                     CANDIDATE_BATCHES.remove(batch.context, batch);
                 }
+                batches.clear();
                 invalidateAllCaches();
             }
-            public void discard() { batches.forEach(Candidate::discard); }
+            public void discard() { batches.clear(); }
         });
     }
 
     /// The first direct registration from a new context clears both tables.
     /// A single-file reload reuses an active context and replaces only matching IDs.
     private static void beginActiveGeneration(Context context) {
-        if (context == null || activeContexts.contains(context)) {
+        if (context == null || activeBatches.containsKey(context)) {
             return;
         }
         HUD_RENDERERS.clear();
         WORLD_RENDERERS.clear();
-        activeContexts.clear(); activeContexts.add(context);
+        activeBatches.clear(); activeBatches.put(context, new Candidate(context));
         invalidateAllCaches();
     }
 
@@ -390,7 +403,7 @@ public final class ClientRenderRegistry {
             HUD_RENDERERS.putAll(hud);
             WORLD_RENDERERS.clear();
             WORLD_RENDERERS.putAll(world);
-            activeContexts.clear(); activeContexts.add(context);
+            activeBatches.clear(); activeBatches.put(context, this);
             published = true;
             CANDIDATE_BATCHES.remove(context, this);
             invalidateAllCaches();
@@ -402,10 +415,9 @@ public final class ClientRenderRegistry {
         @Override
         public void discard() {
             CANDIDATE_BATCHES.remove(context, this);
-            if (published) {
-                HUD_RENDERERS.values().removeIf(entry -> entry.context() == context);
-                WORLD_RENDERERS.values().removeIf(entry -> entry.context() == context);
-                activeContexts.remove(context);
+            if (published && activeBatches.remove(context, this)) {
+                HUD_RENDERERS.values().removeIf(entry -> context.equals(entry.context()));
+                WORLD_RENDERERS.values().removeIf(entry -> context.equals(entry.context()));
                 invalidateAllCaches();
             }
         }

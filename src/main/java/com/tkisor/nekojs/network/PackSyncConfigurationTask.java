@@ -4,17 +4,17 @@ package com.tkisor.nekojs.network;
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.core.pack.sync.PackSyncServer;
 import com.tkisor.nekojs.core.pack.sync.SyncedPack;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.configuration.ServerConfigurationPacketListener;
 import net.minecraft.server.network.ConfigurationTask;
 import net.neoforged.neoforge.network.event.RegisterConfigurationTasksEvent;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
-/// Sends pack hashes during NeoForge connection configuration. Unless the mode is
-/// `hashOnly`, a nonempty bundle follows immediately so the client has the packs
-/// before registry checks.
+
+/// Sends hashes before the optional cache negotiation and waits for the missing-pack
+/// request before completing configuration. Legacy peers receive the full bundle.
 public class PackSyncConfigurationTask implements ConfigurationTask {
 
     public static final ConfigurationTask.Type TYPE = new ConfigurationTask.Type(PackSyncServer.TASK_ID);
@@ -40,13 +40,21 @@ public class PackSyncConfigurationTask implements ConfigurationTask {
             PackHashListPayload hashes = PackHashListPayload.of(packs);
             listener.send(hashes);
             if (PackSyncServer.shouldSendBundle(packs.size())) {
+                if (packs.size() <= Long.SIZE && listener.hasChannel(PackCacheExchange.Query.TYPE)
+                        && listener.hasChannel(PackCacheExchange.Reply.TYPE)) {
+                    var connection = listener.getConnection();
+                    PackCacheExchange.begin(connection, packs, listener::send);
+                    connection.channel().closeFuture().addListener(ignored -> PackCacheExchange.cancel(connection));
+                    return;
+                }
                 listener.send(PackBundlePayload.of(packs));
             }
         } catch (Exception e) {
-            NekoJS.LOGGER.error("Failed to push script pack sync during configuration", e);
-        } finally {
-            listener.finishCurrentTask(type());
+            NekoJS.LOGGER.error("[NEKO-3017] Script pack synchronization failed during configuration", e);
+            listener.disconnect(Component.literal("[NEKO-3017] NekoJS script pack synchronization failed"));
+            return;
         }
+        listener.finishCurrentTask(type());
     }
 
     @Override

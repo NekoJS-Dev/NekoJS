@@ -27,7 +27,7 @@ import java.util.stream.Stream;
  */
 public final class PackHasher {
 
-    /** Pack content directories (hash and bundle distribution scope). */
+    /// Local archive and on-disk content scope. Distribution uses the narrower client projection.
     public static final List<String> CONTENT_DIRS = List.of(
         "startup_scripts", "server_scripts", "client_scripts", "test_scripts", "assets", "data");
 
@@ -64,7 +64,7 @@ public final class PackHasher {
             if (!Files.isDirectory(contentDir)) continue;
             try (Stream<Path> stream = Files.walk(contentDir)) {
                 stream.filter(Files::isRegularFile)
-                    .filter(p -> !p.toString().contains("node_modules"))
+                    .filter(p -> !containsNodeModules(packDir.relativize(p)))
                     .forEach(p -> {
                         try {
                             String relative = packDir.relativize(p).toString().replace('\\', '/');
@@ -79,6 +79,13 @@ public final class PackHasher {
         }
         files.sort(Comparator.comparing(PackContentFile::relativePath));
         return files;
+    }
+
+    private static boolean containsNodeModules(Path relativePath) {
+        for (Path segment : relativePath) {
+            if (segment.toString().equals("node_modules")) return true;
+        }
+        return false;
     }
 
     /** Hash: the manifest bytes then the files in path order, with 0x00 between elements. */

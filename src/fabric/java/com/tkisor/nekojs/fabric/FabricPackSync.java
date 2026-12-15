@@ -7,6 +7,7 @@ import com.tkisor.nekojs.core.pack.sync.PackSyncServer;
 import com.tkisor.nekojs.core.pack.sync.SyncedPack;
 import com.tkisor.nekojs.fabric.mixin.ServerCommonPacketListenerAccessor;
 import com.tkisor.nekojs.network.PackBundlePayload;
+import com.tkisor.nekojs.network.PackCacheExchange;
 import com.tkisor.nekojs.network.PackHashListPayload;
 import net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationNetworking;
@@ -46,6 +47,21 @@ public final class FabricPackSync {
                 PackHashListPayload.TYPE, PackHashListPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundConfiguration().register(
                 PackBundlePayload.TYPE, PackBundlePayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundConfiguration().register(
+                PackCacheExchange.Query.TYPE, PackCacheExchange.Query.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundConfiguration().register(
+                PackCacheExchange.Reply.TYPE, PackCacheExchange.Reply.STREAM_CODEC);
+        ServerConfigurationNetworking.registerGlobalReceiver(PackCacheExchange.Reply.TYPE, (reply, context) ->
+                context.server().execute(() -> {
+                    var handler = context.packetListener();
+                    var connection = ((ServerCommonPacketListenerAccessor) handler).nekojs$connection();
+                    var bundle = PackCacheExchange.respond(connection, reply);
+                    if (bundle == null) return;
+                    ServerConfigurationNetworking.send(handler, bundle);
+                    handler.completeTask(PushTask.TYPE);
+                }));
+        ServerConfigurationConnectionEvents.DISCONNECT.register((handler, server) ->
+                PackCacheExchange.cancel(((ServerCommonPacketListenerAccessor) handler).nekojs$connection()));
         ServerConfigurationConnectionEvents.CONFIGURE.register((handler, server) -> {
             if (!PackSyncServer.enabled()) return;
             // Skip local in-memory connections, including the client hosting a LAN world.
@@ -67,14 +83,20 @@ public final class FabricPackSync {
                 PackHashListPayload hashes = PackHashListPayload.of(packs);
                 ServerConfigurationNetworking.send(handler, hashes);
                 if (PackSyncServer.shouldSendBundle(packs.size())) {
+                    if (packs.size() <= Long.SIZE && ServerConfigurationNetworking.canSend(handler, PackCacheExchange.Query.TYPE)) {
+                        var connection = ((ServerCommonPacketListenerAccessor) handler).nekojs$connection();
+                        PackCacheExchange.begin(connection, packs, query -> ServerConfigurationNetworking.send(handler, query));
+                        return;
+                    }
                     ServerConfigurationNetworking.send(handler, PackBundlePayload.of(packs));
                 }
                 LOGGER.info("Pushed {} script pack(s) to a configuring client", hashes.entries().size());
             } catch (Exception e) {
-                LOGGER.error("Failed to push script pack sync during configuration", e);
-            } finally {
-                handler.completeTask(TYPE);
+                LOGGER.error("[NEKO-3017] Script pack synchronization failed during configuration", e);
+                handler.disconnect(Component.literal("[NEKO-3017] NekoJS script pack synchronization failed"));
+                return;
             }
+            handler.completeTask(TYPE);
         }
 
         @Override
@@ -90,6 +112,8 @@ public final class FabricPackSync {
                 (payload, context) -> handleHashList(payload, context, refreshPackResources));
         ClientConfigurationNetworking.registerGlobalReceiver(PackBundlePayload.TYPE,
                 (payload, context) -> handleBundle(payload, context, refreshPackResources));
+        ClientConfigurationNetworking.registerGlobalReceiver(PackCacheExchange.Query.TYPE, (query, context) ->
+                context.client().execute(() -> context.responseSender().sendPacket(query.answer())));
         PackSyncClient.installClientReloadHook(() -> {
             boolean accepted = reloadClientScripts();
             if (accepted) refreshPackResources.run();

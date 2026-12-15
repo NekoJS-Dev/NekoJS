@@ -136,7 +136,8 @@
 | `/nekojs packs enable <包>` / `disable <包>` | 启用或停用一个包，之后需要 reload 才生效 |
 | `/nekojs packs status server` | 查看每个包当前的运行结果 |
 | `/nekojs packs plan server` | 预览加载顺序和哪些文件会被跳过，不会真正执行 |
-| `/nekojs trust <服务器地址>` | 信任一个服务器，允许它把脚本包发给你的客户端 |
+| `/nekojs trust <服务器地址>` | 在单人世界里信任指定地址和端口。省略端口时使用 25565 |
+| `/nekojs untrust <服务器地址>` | 移除这个地址和端口的信任记录及签名公钥 |
 
 `<包>` 一般写成 `GLOBAL:包名`，世界里的包写 `WORLD:包名`。名字不会重复时也可以只写包名。
 

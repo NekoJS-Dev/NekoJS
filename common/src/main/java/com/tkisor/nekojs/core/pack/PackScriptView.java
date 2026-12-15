@@ -23,8 +23,8 @@ public record PackScriptView(String scriptId, String selector, Path source, Stri
         } else {
             status = executed ? Status.EXECUTED : Status.READY;
         }
-        return new PackScriptView(script.id.toString(), script.packId == null ? "workspace"
-                : script.packScope.name() + ":" + script.packId, script.path,
-                script.packVersion, status, reason);
+        String selector = script.pack != null ? script.pack.selector()
+                : script.packId == null ? "workspace" : script.packScope.name() + ":" + script.packId;
+        return new PackScriptView(script.id.toString(), selector, script.path, script.packVersion, status, reason);
     }
 }

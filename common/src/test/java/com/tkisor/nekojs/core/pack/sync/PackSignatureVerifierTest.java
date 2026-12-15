@@ -28,7 +28,7 @@ class PackSignatureVerifierTest {
     void validSignatureRoundTrip() {
         KeyPair keyPair = PackSigner.generateKeyPair();
         String manifest = signedManifest("packs:demo", "GLOBAL", "author-key", keyPair);
-        PackSyncTrustStore trustStore = new PackSyncTrustStore(trustDir.resolve("trust.json"));
+        var trustStore = new PackSyncTrustStore(trustDir.resolve("trust.json")).forServer("srv");
 
         PackSignatureVerifier.Result result = PackSignatureVerifier.verify(
             "packs:demo", "GLOBAL", manifest, FILES, false, trustStore);
@@ -48,7 +48,7 @@ class PackSignatureVerifierTest {
         String tampered = root.toString();
 
         PackSignatureVerifier.Result result = PackSignatureVerifier.verify(
-            "packs:demo", "GLOBAL", tampered, FILES, false, new PackSyncTrustStore(trustDir.resolve("t1.json")));
+            "packs:demo", "GLOBAL", tampered, FILES, false, new PackSyncTrustStore(trustDir.resolve("t1.json")).forServer("srv"));
 
         assertFalse(result.valid());
     }
@@ -62,7 +62,7 @@ class PackSignatureVerifierTest {
             new PackContentFile("server_scripts/tick.js", "tick()".getBytes()));
 
         PackSignatureVerifier.Result result = PackSignatureVerifier.verify(
-            "packs:demo", "GLOBAL", manifest, tamperedFiles, false, new PackSyncTrustStore(trustDir.resolve("t2.json")));
+            "packs:demo", "GLOBAL", manifest, tamperedFiles, false, new PackSyncTrustStore(trustDir.resolve("t2.json")).forServer("srv"));
 
         assertFalse(result.valid());
     }
@@ -73,8 +73,8 @@ class PackSignatureVerifierTest {
         KeyPair attackerKey = PackSigner.generateKeyPair();
         String manifest = signedManifest("packs:demo", "GLOBAL", "author-key", authorKey);
 
-        PackSyncTrustStore trustStore = new PackSyncTrustStore(trustDir.resolve("t3.json"));
-        trustStore.trustPublicKey("author-key", PackSigner.encodePublicKey(attackerKey.getPublic()), "fp", "srv");
+        var trustStore = new PackSyncTrustStore(trustDir.resolve("t3.json")).forServer("srv");
+        trustStore.pin("author-key", PackSigner.encodePublicKey(attackerKey.getPublic()), "fp");
 
         PackSignatureVerifier.Result result = PackSignatureVerifier.verify(
             "packs:demo", "GLOBAL", manifest, FILES, false, trustStore);
@@ -88,9 +88,9 @@ class PackSignatureVerifierTest {
         KeyPair authorKey = PackSigner.generateKeyPair();
         String manifest = signedManifest("packs:demo", "GLOBAL", "author-key", authorKey);
 
-        PackSyncTrustStore trustStore = new PackSyncTrustStore(trustDir.resolve("t4.json"));
-        trustStore.trustPublicKey(
-            "author-key", PackSigner.encodePublicKey(authorKey.getPublic()), "fp", "srv");
+        var trustStore = new PackSyncTrustStore(trustDir.resolve("t4.json")).forServer("srv");
+        trustStore.pin(
+            "author-key", PackSigner.encodePublicKey(authorKey.getPublic()), "fp");
 
         PackSignatureVerifier.Result result = PackSignatureVerifier.verify(
             "packs:demo", "GLOBAL", manifest, FILES, false, trustStore);
@@ -101,7 +101,7 @@ class PackSignatureVerifierTest {
     @Test
     void unsignedPackControlledByAllowUnsigned() {
         String unsigned = "{\"id\": \"demo\", \"version\": \"1.0.0\"}";
-        PackSyncTrustStore trustStore = new PackSyncTrustStore(trustDir.resolve("t5.json"));
+        var trustStore = new PackSyncTrustStore(trustDir.resolve("t5.json")).forServer("srv");
 
         PackSignatureVerifier.Result rejected = PackSignatureVerifier.verify(
             "packs:demo", "GLOBAL", unsigned, FILES, false, trustStore);
@@ -115,6 +115,16 @@ class PackSignatureVerifierTest {
     }
 
     @Test
+    void malformedSignatureCannotBeTreatedAsUnsigned() {
+        for (String value : List.of("false", "[]", "null")) {
+            var result = PackSignatureVerifier.verify("packs:demo", "GLOBAL",
+                    "{\"id\":\"demo\",\"signature\":" + value + "}", FILES, true, null);
+            assertFalse(result.valid(), result.reason());
+            assertTrue(result.reason().contains("Malformed signature"));
+        }
+    }
+
+    @Test
     void unsupportedAlgorithmFails() {
         KeyPair keyPair = PackSigner.generateKeyPair();
         String manifest = signedManifest("packs:demo", "GLOBAL", "author-key", keyPair);
@@ -123,7 +133,7 @@ class PackSignatureVerifierTest {
         String wrongAlgo = root.toString();
 
         PackSignatureVerifier.Result result = PackSignatureVerifier.verify(
-            "packs:demo", "GLOBAL", wrongAlgo, FILES, false, new PackSyncTrustStore(trustDir.resolve("t6.json")));
+            "packs:demo", "GLOBAL", wrongAlgo, FILES, false, new PackSyncTrustStore(trustDir.resolve("t6.json")).forServer("srv"));
 
         assertFalse(result.valid());
         assertTrue(result.reason().contains("unsupported signature algorithm"));

@@ -10,7 +10,9 @@ import static com.mojang.brigadier.arguments.StringArgumentType.getString;
 import static com.mojang.brigadier.arguments.StringArgumentType.greedyString;
 import static com.mojang.brigadier.arguments.StringArgumentType.word;
 //?}
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
@@ -46,9 +48,9 @@ import com.tkisor.nekojs.probe.ProbeCoordinator;
 import com.tkisor.nekojs.resource.ScriptPackDataManager;
 import com.tkisor.nekojs.stage.StageCommandsHelper;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
 //? if >=26.4 {
-/*import net.minecraft.commands.suggestions.SuggestionProviders;
+/*import net.minecraft.commands.Commands;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.server.permissions.PermissionProviderCheck;
 import net.minecraft.server.permissions.Permissions;
@@ -130,7 +132,7 @@ public final class NekoJSCommandSupport {
         Objects.requireNonNull(postServerReload, "postServerReload");
         activePostServerReload = postServerReload;
         dispatcher.register(InformationCommands.addTo(
-                Commands.literal("nekojs")
+                scriptCommands(dispatcher, rootProvider, clientExecutor, postServerReload)
 //? if >=26.4 {
 /*                        .requires(permissionCheck instanceof PermissionProviderCheck<CommandSourceStack> check
                                 ? check
@@ -138,23 +140,43 @@ public final class NekoJSCommandSupport {
 *///?} else {
                         .requires(permissionCheck)
 //?}
-                        .executes(context -> sendRootUsage(context.getSource(), dispatcher))
-                        .then(reloadCommand(rootProvider, clientExecutor, postServerReload))
-                        .then(Commands.literal("test")
-                                .executes(context -> runTests(context.getSource(), rootProvider.get())))
-                        .then(Commands.literal("error")
-                                .executes(context -> showErrorStatus(context.getSource(), rootProvider.get())))
-                        .then(Commands.literal("view_all_errors")
-                                .executes(context -> viewAllErrors(context.getSource(), rootProvider.get())))
-                        .then(packsCommand(rootProvider, clientExecutor))
-                        .then(Commands.literal("trust")
-                                .then(Commands.argument("address", AddressArgument.address())
-                                        .executes(context -> trustServer(context.getSource(),
-                                                AddressArgument.getAddress(context, "address")))))
-                        .then(StageCommandsHelper.buildStagesLiteral())
-                        .then(probeCommand(rootProvider)),
+                        .then(StageCommandsHelper.buildStagesLiteral()),
                 containedFluid
         ));
+    }
+
+    /// Build the script subtree using Brigadier alone. Platform permissions and stage
+    /// arguments depend on game registries and are attached at registration.
+    static LiteralArgumentBuilder<CommandSourceStack> scriptCommands(
+            CommandDispatcher<CommandSourceStack> dispatcher, Supplier<NekoRuntimeRoot> rootProvider,
+            Consumer<Runnable> clientExecutor, Predicate<MinecraftServer> postServerReload) {
+        return literal("nekojs")
+                .executes(context -> sendRootUsage(context.getSource(), dispatcher))
+                .then(reloadCommand(rootProvider, clientExecutor, postServerReload))
+                .then(literal("test")
+                        .executes(context -> runTests(context.getSource(), rootProvider.get())))
+                .then(literal("error")
+                        .executes(context -> showErrorStatus(context.getSource(), rootProvider.get())))
+                .then(literal("view_all_errors")
+                        .executes(context -> viewAllErrors(context.getSource(), rootProvider.get())))
+                .then(packsCommand(rootProvider, clientExecutor))
+                .then(literal("trust")
+                        .then(argument("address", AddressArgument.address())
+                                .executes(context -> setServerTrust(context.getSource(),
+                                        AddressArgument.getAddress(context, "address"), true))))
+                .then(literal("untrust")
+                        .then(argument("address", AddressArgument.address())
+                                .executes(context -> setServerTrust(context.getSource(),
+                                        AddressArgument.getAddress(context, "address"), false))))
+                .then(probeCommand(rootProvider));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> literal(String name) {
+        return LiteralArgumentBuilder.literal(name);
+    }
+
+    private static <T> RequiredArgumentBuilder<CommandSourceStack, T> argument(String name, ArgumentType<T> type) {
+        return RequiredArgumentBuilder.argument(name, type);
     }
 
     /// Bare `/nekojs`: list the registered subtree instead of Brigadier's "Unknown or incomplete command".
@@ -212,17 +234,26 @@ public final class NekoJSCommandSupport {
     //  trust / packs
     // ------------------------------------------------------------------
 
-    /// Handles `/nekojs trust <address>`: adds a server script pack source to this process's trust store.
-    /// Only available in a client process (including singleplayer).
-    private static int trustServer(CommandSourceStack source, String address) {
+    /// Only the client process owns the receiving player's trust store.
+    private static int setServerTrust(CommandSourceStack source, String address, boolean trusted) {
         if (!Platform.isClient()) {
-            source.sendFailure(Component.literal("Run /nekojs trust on a client process (e.g. in a singleplayer world)."));
+            source.sendFailure(Component.translatable("nekojs.command.trust.client_only"));
             return 0;
         }
-        PackSyncTrustStore.get().trustServer(address);
-        source.sendSuccess(() -> Component.literal(
-                "Trusted " + address + " (bucket " + PackSyncTrustStore.bucketFor(address)
-                        + "). Reconnect to receive its script packs."), false);
+        String endpoint;
+        try {
+            endpoint = PackSyncTrustStore.normalizeAddress(address);
+        } catch (IllegalArgumentException invalid) {
+            source.sendFailure(Component.translatable("nekojs.command.trust.invalid", address));
+            return 0;
+        }
+        var store = PackSyncTrustStore.get();
+        if (!(trusted ? store.trustServer(endpoint) : store.untrustServer(endpoint))) {
+            source.sendFailure(Component.translatable("nekojs.command.trust.save_failed", endpoint));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable(
+                trusted ? "nekojs.command.trust.saved" : "nekojs.command.trust.removed", endpoint), false);
         return 1;
     }
 
@@ -230,52 +261,52 @@ public final class NekoJSCommandSupport {
     /// Runtime changes require a type reload; STARTUP changes require a restart.
     private static LiteralArgumentBuilder<CommandSourceStack> packsCommand(
             Supplier<NekoRuntimeRoot> rootProvider, Consumer<Runnable> clientExecutor) {
-        var packs = Commands.literal("packs")
+        var packs = literal("packs")
                 .executes(context -> {
                     listPacks(context.getSource());
                     return 1;
                 })
-                .then(Commands.literal("enable")
-                        .then(Commands.argument("id", greedyString())
+                .then(literal("enable")
+                        .then(argument("id", greedyString())
                                 .executes(context -> togglePack(context.getSource(), getString(context, "id"), true))))
-                .then(Commands.literal("disable")
-                        .then(Commands.argument("id", greedyString())
+                .then(literal("disable")
+                        .then(argument("id", greedyString())
                                 .executes(context -> togglePack(context.getSource(), getString(context, "id"), false))));
-        var status = Commands.literal("status");
-        var plan = Commands.literal("plan");
+        var status = literal("status");
+        var plan = literal("plan");
         for (ScriptType type : ScriptType.all()) {
-            status.then(Commands.literal(type.name)
+            status.then(literal(type.name)
                     .executes(context -> showPackExecution(context.getSource(), rootProvider.get(), type, false)));
-            plan.then(Commands.literal(type.name)
+            plan.then(literal(type.name)
                     .executes(context -> showPackExecution(context.getSource(), rootProvider.get(), type, true)));
         }
-        var reload = Commands.literal("reload");
-        var create = Commands.literal("create");
+        var reload = literal("reload");
+        var create = literal("create");
         for (ScriptType type : ScriptType.all()) {
-            create.then(Commands.literal(type.name).then(Commands.argument("id", greedyString())
+            create.then(literal(type.name).then(argument("id", greedyString())
                     .executes(context -> reportPackTool(context.getSource(), rootProvider.get(), "create",
                             getString(context, "id"), type, null, null))));
             if (type == ScriptType.STARTUP) {
                 continue;
             }
-            reload.then(Commands.literal(type.name).then(Commands.argument("id", greedyString())
+            reload.then(literal(type.name).then(argument("id", greedyString())
                     .executes(context -> reloadPackCommand(context.getSource(), rootProvider.get(), type,
                             getString(context, "id"), clientExecutor))));
         }
         packs.then(reload).then(create);
         for (String action : List.of("validate", "archive")) {
-            packs.then(Commands.literal(action).then(Commands.argument("id", greedyString())
+            packs.then(literal(action).then(argument("id", greedyString())
                     .executes(context -> reportPackTool(context.getSource(), rootProvider.get(), action,
                             getString(context, "id"), null, null, null))));
         }
-        var jar = Commands.literal("jar");
+        var jar = literal("jar");
         for (String loader : List.of("neoforge", "fabric")) {
-            var target = Commands.literal(loader);
+            var target = literal(loader);
             List<String> versions = loader.equals("neoforge")
                     ? List.of("1.21.1", "26.1.2", "26.2", "26.3", "26.4")
                     : List.of("26.1.2", "26.2", "26.3", "26.4");
             for (String minecraft : versions) {
-                target.then(Commands.literal(minecraft).then(Commands.argument("id", greedyString())
+                target.then(literal(minecraft).then(argument("id", greedyString())
                         .executes(context -> reportPackTool(context.getSource(), rootProvider.get(), "jar",
                                 getString(context, "id"), null, loader, minecraft))));
             }
@@ -310,12 +341,11 @@ public final class NekoJSCommandSupport {
             source.sendFailure(Component.translatable("nekojs.command.packs.type_unavailable", type.name));
             return 0;
         }
+        // Retiring a pack closes its command scopes. A type-wide reset would also
+        // deactivate surviving packs and slots already rebound to the new activation.
         if (type == ScriptType.CLIENT) {
             clientExecutor.accept(() -> {
                 var result = root.reloadPack(type, selector);
-                if (result.success()) {
-                    StableCommandBridge.deactivateClient();
-                }
                 source.getServer().execute(() -> reportPackReload(source, result));
             });
             return 1;
@@ -323,9 +353,6 @@ public final class NekoJSCommandSupport {
         IRecipeManagerExtension.ReplayObservation replay = type == ScriptType.SERVER
                 ? observeRecipeReplay(source) : () -> false;
         var result = root.reloadPack(type, selector);
-        if (result.success() && type == ScriptType.SERVER) {
-            StableCommandBridge.deactivateServer();
-        }
         int outcome = reportPackReload(source, result);
         if (result.success() && type == ScriptType.SERVER && !result.affected().isEmpty() && !replay.succeeded()) {
             source.sendFailure(Component.translatable("nekojs.command.packs.post_reload_failed", "Recipe replay did not complete."));
@@ -445,7 +472,7 @@ public final class NekoJSCommandSupport {
             Supplier<NekoRuntimeRoot> rootProvider,
             Consumer<Runnable> clientExecutor,
             Predicate<MinecraftServer> postServerReload) {
-        LiteralArgumentBuilder<CommandSourceStack> reload = Commands.literal("reload")
+        LiteralArgumentBuilder<CommandSourceStack> reload = literal("reload")
                 .executes(context -> reloadType(context.getSource(), ScriptType.SERVER, rootProvider.get(),
                         clientExecutor, postServerReload));
         for (ScriptType type : ScriptType.all()) {
@@ -457,10 +484,10 @@ public final class NekoJSCommandSupport {
     private static void addReloadType(LiteralArgumentBuilder<CommandSourceStack> reload, ScriptType type,
                                       Supplier<NekoRuntimeRoot> rootProvider, Consumer<Runnable> clientExecutor,
                                       Predicate<MinecraftServer> postServerReload) {
-        reload.then(Commands.literal(type.name)
+        reload.then(literal(type.name)
                 .executes(context -> reloadType(context.getSource(), type, rootProvider.get(),
                         clientExecutor, postServerReload))
-                .then(Commands.argument("file", greedyString())
+                .then(argument("file", greedyString())
                         .suggests(serverSuggestions((context, builder) -> suggestReloadFiles(type, builder)))
                         .executes(context -> reloadFile(context.getSource(), type,
                                 getString(context, "file"), rootProvider.get(), clientExecutor))));
@@ -521,15 +548,16 @@ public final class NekoJSCommandSupport {
                     recipeBroadcast = replay.succeeded();
                     // SERVER domain plans are committed with the generation before platform follow-up.
                     MinecraftServer server = source.getServer();
-                    var packs = ScriptPackRegistry.get().enabledPacks();
-                    boolean dataPacksReloaded = false;
-                    // Always refresh pack activation so disabling the last mounted data pack still reloads.
-                    if (ScriptPackDataManager.activateForServer(server, packs)) {
-                        ScriptPackDataManager.reloadServerResources(server);
-                        dataPacksReloaded = true;
+                    var packs = ScriptPackRegistry.get().allPacks();
+                    var selection = ScriptPackDataManager.activateForServerChecked(server, packs);
+                    if (!selection.success()) {
+                        return reportPostReloadFailure(source, root, reloadResult, "pack data selection", null);
                     }
+                    boolean dataPacksReloaded = selection.reloadRequired();
                     if (!dataPacksReloaded) {
                         postReloadSucceeded = postServerReload.test(server);
+                    } else {
+                        postReloadSucceeded = ScriptPackDataManager.reloadServerResources(server);
                     }
                 } catch (Exception postReloadFailure) {
                     return reportPostReloadFailure(source, root, reloadResult,
@@ -752,32 +780,32 @@ public final class NekoJSCommandSupport {
     // ------------------------------------------------------------------
 
     private static LiteralArgumentBuilder<CommandSourceStack> probeCommand(Supplier<NekoRuntimeRoot> rootProvider) {
-        LiteralArgumentBuilder<CommandSourceStack> probe = Commands.literal("probe")
+        LiteralArgumentBuilder<CommandSourceStack> probe = literal("probe")
                 .executes(context -> runSelectedProbe(context.getSource(), rootProvider,
                         backends -> ProbeCoordinator.select(backends, null, null)));
-        probe.then(Commands.literal("all")
+        probe.then(literal("all")
                 .executes(context -> runSelectedProbe(context.getSource(), rootProvider, ProbeCoordinator::selectAll)));
-        probe.then(Commands.literal("list")
+        probe.then(literal("list")
                 .executes(context -> listProbeBackends(context.getSource())));
-        probe.then(Commands.literal("reload")
+        probe.then(literal("reload")
                 .executes(context -> reloadProbeConfig(context.getSource())));
         // reset_config: deletes backend-managed editor configs (jsconfig/pyrightconfig/snippets) while keeping
         // shared .vscode/settings.json and user content, rebuilds factory defaults, and immediately runs probe.
-        probe.then(Commands.literal("reset_config")
+        probe.then(literal("reset_config")
                 .executes(context -> runSelectedProbe(context.getSource(), rootProvider,
                         backends -> ProbeCoordinator.select(backends, null, null), true)));
-        probe.then(Commands.literal("enable")
+        probe.then(literal("enable")
                 .executes(context -> enableProbe(context.getSource())));
-        probe.then(Commands.literal("disable")
+        probe.then(literal("disable")
                 .executes(context -> disableProbe(context.getSource())));
-        probe.then(Commands.argument("language", word())
+        probe.then(argument("language", word())
                 .suggests(serverSuggestions((context, builder) -> suggestProbeLanguages(builder)))
                 .executes(context -> {
                     String language = getString(context, "language");
                     return runSelectedProbe(context.getSource(), rootProvider,
                             backends -> ProbeCoordinator.select(backends, language, null));
                 })
-                .then(Commands.argument("name", word())
+                .then(argument("name", word())
                         .suggests(serverSuggestions((context, builder) -> suggestProbeBackendNames(
                                 getString(context, "language"), builder)))
                         .executes(context -> {

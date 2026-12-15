@@ -54,6 +54,32 @@ class ScriptPackRegistryTest {
     }
 
     @Test
+    void authorDiagnosticsTrackRejectedSourcesWithoutRegisteringThem() throws Exception {
+        Path global = pack(packsRoot, "folder", """
+                {"formatVersion":1,"id":"demo","version":"1.0.0","entries":{"server":["main.js"]}}
+                """);
+        Path world = worldRoot.resolve(ScriptPackRegistry.WORLD_PACKS_DIR);
+        pack(world, "bad_json", "{ invalid");
+        pack(world, "other_folder", """
+                {"formatVersion":1,"id":"other","version":"bad","entries":{}}
+                """);
+        ScriptPackRegistry registry = new ScriptPackRegistry();
+        registry.refreshGlobalPacks(packsRoot);
+        registry.activateWorldPacks(worldRoot);
+        assertTrue(registry.allPacks().isEmpty());
+        assertTrue(registry.validationFailure("global:demo").orElseThrow().contains("entries.server.main.js"));
+        assertTrue(registry.validationFailure("WORLD:demo").isEmpty());
+        assertTrue(registry.validationFailure("WORLD:bad_json").orElseThrow().contains("manifest.json"));
+        assertTrue(registry.validationFailure("other").orElseThrow().contains("version"));
+        registry.deactivateWorldPacks();
+        assertTrue(registry.validationFailure("bad_json").isEmpty());
+        Files.writeString(Files.createDirectory(global.resolve("server_scripts")).resolve("main.js"), "");
+        registry.refreshLocalPacks();
+        assertTrue(registry.validationFailure("demo").isEmpty());
+        assertEquals("GLOBAL:demo", registry.allPacks().getFirst().selector());
+    }
+
+    @Test
     void stateFileOverridesManifestDefault() throws Exception {
         pack(packsRoot, "off_by_manifest", "{\"enabled\": false}");
         pack(packsRoot, "off_by_state", "{\"enabled\": true}");

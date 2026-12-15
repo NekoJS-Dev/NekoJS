@@ -3,21 +3,18 @@ package com.tkisor.nekojs.core.pack.sync;
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.config.SandboxConfig;
+import com.tkisor.nekojs.core.pack.PackDependencyPlan;
 import com.tkisor.nekojs.core.pack.ScriptPack;
 import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
-
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
 import com.tkisor.nekojs.core.pack.ScriptPackScope;
 
-/**
- * Server side of pack distribution, independent of the platform. {@link #collectSyncPacks()}
- * takes the enabled GLOBAL and WORLD packs whose {@code clientSync != false} and turns them into
- * snapshots (syncId, hash, raw manifest, content files). The platform entry point decides from
- * {@link #enabled()} whether anything is distributed. In {@code hashOnly} mode only hashes are
- * sent, no bundle.
- */
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/// Server-side pack selection shared by both loaders. Only public client content enters the wire snapshot.
 public final class PackSyncServer {
 
     /**
@@ -45,28 +42,42 @@ public final class PackSyncServer {
         return gatheredPackCount > 0 && !hashOnly();
     }
 
-    /** Gathers the packs to distribute: the enabled GLOBAL and WORLD packs whose clientSync flag is
-     * set. */
+    /// Keep disabled or private providers visible during resolution so a same-name package
+    /// cannot silently replace them in the client cache. Each dependency must ship successfully.
     public static List<SyncedPack> collectSyncPacks() {
-        List<SyncedPack> out = new ArrayList<>();
-        for (ScriptPack pack : ScriptPackRegistry.get().enabledPacks()) {
-            if (pack.scope() != ScriptPackScope.GLOBAL
-                    && pack.scope() != ScriptPackScope.WORLD) continue;
+        var sources = ScriptPackRegistry.get().allPacks().stream()
+                .filter(pack -> pack.scope() == ScriptPackScope.GLOBAL || pack.scope() == ScriptPackScope.WORLD)
+                .toList();
+        var plan = PackDependencyPlan.forDistribution(sources);
+        boolean allowUnsigned = ClassFilter.INSTANCE.config().packSyncAllowUnsigned();
+        Map<String, SyncedPack> snapshots = new HashMap<>();
+        for (ScriptPack pack : plan.ordered()) {
             if (!pack.manifest().clientSync()) continue;
+            if (!snapshots.keySet().containsAll(plan.dependencies().get(pack.selector()))) continue;
             try {
-                byte[] manifestBytes = PackHasher.readManifestBytes(pack.root());
-                List<PackContentFile> files = PackHasher.readContentFiles(pack.root());
-                out.add(new SyncedPack(
-                    syncId(pack),
-                    pack.scope().name(),
-                    PackHasher.hash(manifestBytes, files),
-                    new String(manifestBytes, StandardCharsets.UTF_8),
-                    files));
-            } catch (Exception e) {
-                NekoJS.LOGGER.warn("Failed to snapshot script pack {} for sync: {}", pack, e.toString());
+                var manifest = ClientPackProjection.readManifest(pack.root());
+                if (!manifest.equals(pack.manifest().raw())) {
+                    NekoJS.LOGGER.warn("[NEKO-3016] Skipped sync of {}: manifest changed since discovery, reload packs first", pack.selector());
+                    continue;
+                }
+                var client = ClientPackProjection.read(pack.root(), manifest, pack.id());
+                if (client.files().isEmpty()) continue;
+                String json = client.manifest().toString();
+                var signature = PackSignatureVerifier.verify(syncId(pack), pack.scope().name(),
+                        json, client.files(), allowUnsigned, null);
+                if (!signature.valid()) {
+                    NekoJS.LOGGER.warn("[NEKO-3016] Skipped sync of {}: {}. Sign the client projection with sign-client",
+                            pack.selector(), signature.reason());
+                    continue;
+                }
+                String hash = PackHasher.hash(json.getBytes(StandardCharsets.UTF_8), client.files());
+                snapshots.put(pack.selector(), new SyncedPack(syncId(pack), pack.scope().name(), hash, json, client.files()));
+            } catch (Exception failure) {
+                NekoJS.LOGGER.warn("[NEKO-3016] Skipped sync of {}: {}", pack.selector(), failure.toString());
             }
         }
-        return out;
+        // Preserve registry order for resource overrides, independent of dependency order.
+        return sources.stream().map(pack -> snapshots.get(pack.selector())).filter(Objects::nonNull).toList();
     }
 
     /** Builds the syncId as {@code <scope idSegment>:<packId>}, for example {@code packs:demo} or

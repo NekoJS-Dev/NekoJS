@@ -75,8 +75,8 @@
       "us": "Configuration",
       "translationStatus": "draft",
       "humanReview": "pending",
-      "sourceDigest": "9a2153394cd0a11d80868b58137874503a069c67d5cc08601bcf956f724ea0d6",
-      "translationDigest": "19c074b9770d6cdec55351c1d5ae9e01e3e4508d6eb67cdedf2a2a0e0e0e9c5f"
+      "sourceDigest": "a3d0821e702ae16544606b13ac3de1ce613e4193e8a86907efea1152c95fe473",
+      "translationDigest": "4fe2f43ca938999977146e6033c46e9c89d35ae0ff71cafc57faf52a20c551f1"
     },
     {
       "id": "faq",
@@ -199,8 +199,8 @@
       "us": "Commands",
       "legacy": "命令.md",
       "legacyDigest": "2a161db73102c1ce5604bea6c4aa9ff14bb77c7c25df701cc0eef9bf4084a72a",
-      "sourceDigest": "bd54f9077762e9fe261b5ad03d79c42dbc23d26392ae426d3108184ea8fa098d",
-      "translationDigest": "76e1845ce13bbed8e7f40faccf54e21054a52d1559e42d995f9dc4201d414f58",
+      "sourceDigest": "85b413bc1289bd6557cae0f6395464b4936afa8c779b2716ba0aa4b5d1c12404",
+      "translationDigest": "5b733b690a0b9f7f3ca48bd3b8d87bc82fa811a21358510d17584dd5d25560a2",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -212,8 +212,8 @@
       "legacy": "en_us/Error-Reference.md",
       "sourceLocale": "us",
       "legacyDigest": "d655593a3910daa974f0cc8410ad608cb0fb8c8850922ee4fc61314b1ee57e3c",
-      "sourceDigest": "89ebe22c0f3aaa4a9dfdd5b9840dae89acae97b345b5c061b7efee39d2cdd9ee",
-      "translationDigest": "cf54bff5f3bc39c61f19d8a717888d2b284dd23d4ae361f1c06af0cba6c78a76",
+      "sourceDigest": "e37c1db43a43aa9291adead4633052fa50de81b7b4d7ff685b2bb2f878d49a9a",
+      "translationDigest": "0a94f7be1133ec8410dcdd8473cd461cbb3aedcd0122dd0c6efcd3fc45621bb5",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -225,8 +225,8 @@
       "legacy": "script-packs.md",
       "translationStatus": "draft",
       "humanReview": "pending",
-      "sourceDigest": "14fc1966551732dbcff275838db25df7580591260e93c8c57ee37c50acfb8d00",
-      "translationDigest": "bde3a197dfeb69f08da0e9e4e18cb6f548f47e7ae2292ed15c4989a3d3287a02"
+      "sourceDigest": "3708b3657d5d235a1a5604455cd25339574c6264c79d0ae5eba6a14d240c6e87",
+      "translationDigest": "534c52162de4871f77724408aafdb995163bbee6b8a7efec4948468313835874"
     },
     {
       "id": "recipe-system",

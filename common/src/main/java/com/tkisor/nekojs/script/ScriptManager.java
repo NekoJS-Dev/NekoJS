@@ -24,6 +24,7 @@ import com.tkisor.nekojs.core.log.LoggerStream;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.node.NekoNodeRuntime;
 import com.tkisor.nekojs.core.pack.PackExecutionPlan;
+import com.tkisor.nekojs.core.pack.PackScriptBatches;
 import com.tkisor.nekojs.core.pack.PackRuntimeView;
 import com.tkisor.nekojs.core.pack.PackScriptView;
 import com.tkisor.nekojs.core.pack.ScriptPack;
@@ -160,13 +161,17 @@ public final class ScriptManager implements AutoCloseable {
     /// Preload diagnostics here must not replace active errors or outcomes.
     public synchronized PackExecutionPlan packExecutionPlan() {
         ScriptPackRegistry.get().refreshLocalPacks();
-        List<ScriptContainer> planned = ScriptLocator.discover(scriptType, scriptProperties, preparationCache.filePolicy());
-        for (ScriptContainer script : planned) script.preload();
-        var order = ScriptLoadOrderSorter.applyAfterOrder(planned, ScriptContainer::shouldRun);
-        return new PackExecutionPlan(scriptType,
-                planned.stream().map(script -> PackScriptView.of(script, false)).toList(),
-                order.hasProblems() ? order.describe() : "",
-                ScriptPackRegistry.get().dependencyPlan().blocked());
+        var batches = new PackScriptBatches(ScriptLocator.discover(scriptType, scriptProperties, preparationCache.filePolicy()));
+        List<PackScriptView> entries = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+        for (var batch : batches.ordered()) {
+            for (var script : batch) script.preload();
+            var order = ScriptLoadOrderSorter.applyAfterOrder(batch, ScriptContainer::shouldRun);
+            if (order.hasProblems()) warnings.add(order.describe());
+            for (var script : batch) entries.add(PackScriptView.of(script, false));
+        }
+        return new PackExecutionPlan(scriptType, entries, String.join("; ", warnings),
+                ScriptPackRegistry.get().dependencyPlan(scriptType).blocked());
     }
 
     RuntimeEnvironment runtimeSnapshot() { return runtime; }
@@ -191,6 +196,7 @@ public final class ScriptManager implements AutoCloseable {
     private volatile Context candidateContext;
     private volatile RuntimeEnvironment candidateEnvironment;
     private volatile boolean candidateKilled;
+    private boolean replayingDeclarations;
     private ScriptContainer candidateKillScript;
 
     private final List<EventBusJS.PendingListener> pendingListeners = new ArrayList<>();
@@ -289,6 +295,7 @@ public final class ScriptManager implements AutoCloseable {
         }
 
         public Context context() { return candidate.context(); }
+        public ScriptManager owner() { return ScriptManager.this; }
         public Context previousContext() { return previous.context(); }
         public GenerationGlobals globals() { return candidate.globals(); }
         public List<EventBusJS.PendingListener> listeners() { return candidateListeners(); }
@@ -356,14 +363,36 @@ public final class ScriptManager implements AutoCloseable {
         }
     }
 
-    /// A true result defers activation to the candidate commit. Otherwise the caller activates the listener.
+    /// Retained declarations rebuild shared tables only. Their nested subscriptions were
+    /// installed during the original activation and must not be duplicated on the live bus.
+    public static void collectDomainDeclaration(EventBusJS.PendingListener listener, Object event) {
+        Context context = listener.listenerValue().getContext();
+        var owner = from(context);
+        boolean retained = context.equals(owner.runtime.context());
+        synchronized (context) {
+            if (isContextDead(context)) throw new IllegalStateException("[NEKO-1017] Domain participant activation is unavailable");
+            boolean previous = owner.replayingDeclarations;
+            owner.replayingDeclarations = retained;
+            try {
+                listener.executeForCollection(event);
+            } finally {
+                owner.replayingDeclarations = previous;
+            }
+        }
+    }
+
+    /// A true result handles the registration during preparation or replay.
+    /// Otherwise the caller activates the listener.
     public static boolean collectPendingListener(Context context, EventBusJS.PendingListener pending) {
         if (context == null || pending == null) return false;
         ScriptManager manager = CONTEXT_TO_MANAGER.get(context);
         if (manager == null) return false;
         Context candidate = manager.candidateContext;
         if (candidate == null || !candidate.equals(context)) {
-            if (context.equals(manager.runtime.context())) manager.activePackListeners.add(pending);
+            if (context.equals(manager.runtime.context())) {
+                if (manager.replayingDeclarations) return true;
+                manager.activePackListeners.add(pending);
+            }
             return false;
         }
         manager.pendingListeners.add(pending);
@@ -604,8 +633,16 @@ public final class ScriptManager implements AutoCloseable {
 
     /// Unmount world packs without retiring the context or disturbing other packs.
     public synchronized void clearWorldPackListeners(List<ScriptPack> packs) {
-        for (ScriptPack pack : packs) {
-            if (pack.scope() != ScriptPackScope.WORLD) continue;
+        clearPackListeners(packs, ScriptPackScope.WORLD);
+    }
+
+    /// Legacy packs share the base context. Retire their callbacks even if local reload fails.
+    public synchronized void clearRemotePackListeners(List<ScriptPack> packs) {
+        clearPackListeners(packs, ScriptPackScope.SERVER_CACHE);
+    }
+
+    private void clearPackListeners(List<ScriptPack> packs, ScriptPackScope scope) {
+        releaseAll(packs.stream().filter(pack -> pack.scope() == scope).<Runnable>map(pack -> () -> {
             String prefix = pack.scriptIdPrefix(scriptType);
             RuntimeEnvironment active = runtime;
             releaseAll(() -> ScriptContextRegistry.closeScopesByPrefix(active.context(), prefix),
@@ -613,7 +650,7 @@ public final class ScriptManager implements AutoCloseable {
                     () -> { if (active.nodeRuntime() != null) active.nodeRuntime().timers().cancelScriptByPrefix(prefix); },
                     () -> activePackListeners.removeIf(listener -> listener.scriptId() != null && listener.scriptId().startsWith(prefix)),
                     () -> executionEntries.values().removeIf(entry -> entry.scriptId().startsWith(prefix)));
-        }
+        }).toArray(Runnable[]::new));
     }
 
     public synchronized void loadScripts() {

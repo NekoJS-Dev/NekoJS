@@ -53,10 +53,11 @@ class ScriptPackOperationsTest {
         Path pack = pack(root.resolve("global"), "demo");
         Path state = Files.createDirectory(pack.resolve(ScriptPackState.FILE_NAME));
         ScriptPackRegistry registry = registry();
-        var result = registry.setEnabled("demo", false);
+        assertFalse(registry.globalPacks().getFirst().enabled());
+        var result = registry.setEnabled("demo", true);
         assertEquals(PackOperationResult.Status.SAVE_FAILED, result.status());
         assertFalse(result.succeeded());
-        assertTrue(registry.globalPacks().getFirst().enabled());
+        assertFalse(registry.globalPacks().getFirst().enabled());
         assertTrue(Files.isDirectory(state));
         try (var paths = Files.list(pack)) {
             assertEquals(2, paths.count());
@@ -67,9 +68,18 @@ class ScriptPackOperationsTest {
     void malformedStateIsRetainedInsteadOfOverwrittenWithDefaults() throws Exception {
         Path pack = pack(root.resolve("global"), "demo");
         Path state = pack.resolve(ScriptPackState.FILE_NAME);
-        Files.writeString(state, "{ broken");
-        assertEquals(PackOperationResult.Status.SAVE_FAILED, registry().setEnabled("demo", false).status());
-        assertEquals("{ broken", Files.readString(state));
+        ScriptPackRegistry registry = registry();
+        for (String invalid : List.of("{ broken", "{}", "{\"enabled\":\"true\"}", "{\"enabled\":false,\"enabled\":true}")) {
+            Files.writeString(state, invalid);
+            assertEquals(PackOperationResult.Status.SAVE_FAILED, registry.setEnabled("demo", true).status());
+            assertEquals(invalid, Files.readString(state));
+            assertTrue(registry.enabledPacks().isEmpty());
+            assertTrue(registry.validationFailure("GLOBAL:demo").orElseThrow().contains("NEKO-1014"));
+        }
+        Files.writeString(state, "{\"enabled\":true}");
+        registry.refreshLocalPacks();
+        assertTrue(registry.validationFailure("demo").isEmpty());
+        assertTrue(registry.globalPacks().getFirst().enabled());
     }
 
     @Test

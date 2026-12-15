@@ -44,7 +44,7 @@ public final class PackSignatureVerifier {
         String manifestJson,
         List<PackContentFile> files,
         boolean allowUnsigned,
-        PackSyncTrustStore trustStore
+        PackSyncTrustStore.ServerKeys trustStore
     ) {
         try {
             return verifyInternal(syncId, scopeName, manifestJson, files, allowUnsigned, trustStore);
@@ -59,7 +59,7 @@ public final class PackSignatureVerifier {
         String manifestJson,
         List<PackContentFile> files,
         boolean allowUnsigned,
-        PackSyncTrustStore trustStore
+        PackSyncTrustStore.ServerKeys trustStore
     ) {
         JsonObject signature = parseSignatureBlock(manifestJson);
         if (signature == null) {
@@ -126,19 +126,13 @@ public final class PackSignatureVerifier {
             : new Result(false, true, "signature mismatch for " + keyId, keyId, fingerprint);
     }
 
-    /**
-     * Parses the top-level signature object of the manifest. Returns null when it is missing or is not an
-     * object, which means the pack is unsigned.
-     */
+    /// Only an absent signature denotes an unsigned pack. Reject malformed evidence even
+    /// when the endpoint allows unsigned content.
     static JsonObject parseSignatureBlock(String manifestJson) {
-        try {
-            JsonElement root = JsonParser.parseString(manifestJson);
-            if (!root.isJsonObject()) return null;
-            JsonElement signature = root.getAsJsonObject().get("signature");
-            return signature != null && signature.isJsonObject() ? signature.getAsJsonObject() : null;
-        } catch (Exception e) {
-            return null;
-        }
+        JsonElement signature = JsonParser.parseString(manifestJson).getAsJsonObject().get("signature");
+        if (signature == null) return null;
+        if (!signature.isJsonObject()) throw new IllegalArgumentException("Malformed signature field");
+        return signature.getAsJsonObject();
     }
 
     static String string(JsonObject root, String key) {

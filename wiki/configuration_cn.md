@@ -54,8 +54,8 @@ enabled = false
 | `conciseScriptErrorLogs` | `true` | 错误日志只显示和脚本源码有关的简短信息。改成 `false` 会输出完整堆栈，适合排查疑难问题。 |
 | `jsxAutomaticRuntime` | `false` | JSX 改用 automatic 方式编译，从内置模块 `nekojs/jsx-runtime` 导入。默认是 classic 方式。见 [TypeScript 与 JSX](typescript-and-jsx_cn)。 |
 | `scriptMemberValidation` | `true` | 执行预检查，但不是完整的类型检查。关闭不会绕过流水线配置校验、编译、授权或沙箱检查。 |
-| `packSync.mode` | `"off"` | 多人游戏中服务器是否把脚本包发给客户端。`off`：不发；`hashOnly`：只发哈希，客户端不运行服务器的包；`all`：发送并在客户端运行。见 [脚本包](script-packs_cn)。 |
-| `packSync.allowUnsigned` | `false` | 是否接受没有签名的服务器脚本包。默认拒绝，并断开连接提示玩家。 |
+| `packSync.mode` | `"off"` | 默认关闭。两端均设为 `all` 才会加载[服务器脚本包](script-packs_cn)。服务端设为 `hashOnly` 时只发哈希，客户端设为该值时不运行远端脚本 |
+| `packSync.allowUnsigned` | `false` | 默认由服务端跳过未签名包，客户端也会拒收。双方都允许时才可使用未签名包。签名无效的包始终被拒绝 |
 | `dynamicRegistry.enabled` | `false` | 实验功能：允许服务器启动之后再注册新内容。不是所有平台和注册表都支持。见 [注册新内容](registering-new-content_cn)。 |
 | `mixinjs.enabled` | `false` | 启用 MixinJS。见 [MixinJS](mixinjs_cn)。 |
 

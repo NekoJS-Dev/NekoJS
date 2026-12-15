@@ -243,10 +243,10 @@ public final class SandboxConfigLoader {
         changed |= removeConfigEntry(config, "scriptRunawayTimeoutSeconds");
 
         changed |= setupConfigEntry(config, "packSync.mode", SandboxConfig.PACK_SYNC_OFF,
-                " Multiplayer script pack distribution (server -> client). off (default) = disabled; hashOnly = server sends pack hashes only, clients never execute remote packs; all = server pushes packs (manifest + files) during the configuration phase, verified and executed on the client BEFORE vanilla registry validation. Only packs with clientSync != false in their manifest are synced.");
+                " Multiplayer script packs. off (default) disables sync. hashOnly sends hashes without activating remote scripts. Set all on both ends to sync client_scripts and assets for eligible packs with clientSync enabled. Clients verify the files and trust this server address and port before activation.");
 
         changed |= setupConfigEntry(config, "packSync.allowUnsigned", false,
-                " Accept server script packs without an Ed25519 signature. false (default) rejects unsigned packs and disconnects with a prompt.");
+                " Allow unsigned client packs. By default servers skip unsigned packs and clients reject them. Invalid signatures are always rejected.");
 
         changed |= removeConfigEntry(config, "dynamicRegistry.enabled");
         changed |= removeConfigEntry(config, "dynamicRegistry");

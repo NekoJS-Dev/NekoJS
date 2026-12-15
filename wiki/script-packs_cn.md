@@ -88,6 +88,8 @@ nekojs/packs/economy/
 
 不支持 `^`、`~` 和“或”。依赖不会自动下载。
 
+`environment.mods` 也支持四段数字版本。例如，JEI `32.2.0.2` 满足 `">=32"`。脚本包本身的版本仍使用三段数字。
+
 <a id="wiki-section-6"></a>
 ### 依赖
 
@@ -96,6 +98,8 @@ nekojs/packs/economy/
 依赖缺失、版本不符、被停用或者形成循环时，只有依赖它的包不运行，其他包照常运行。原因可以用 `/nekojs packs plan <类型>` 查看。
 
 依赖 ID 可以加来源前缀，例如 `GLOBAL:economy`。不加前缀时优先找同一来源的包。世界包可以依赖全局包和模组包，全局包和模组包不能依赖世界包。
+
+普通脚本和简单目录包先在共用环境中运行，版本化包随后按依赖顺序运行。缺少依赖的目录包不会挂载对应的资源或数据。模组 JAR 根目录的资源和数据仍由加载器管理。
 
 <a id="wiki-section-7"></a>
 ## 包之间互相调用：能力
@@ -121,6 +125,20 @@ console.info(wallet({ player: 'example' }).balance)
 - 数据最多嵌套 32 层、10000 个节点，所有字符串加起来不超过约 100 万个字符。
 - `Pack.selector` 是本包的选择器（如 `GLOBAL:economy`），`Pack.activation` 是本次运行的编号。两者只读。
 - 提供方被重载或停止后，之前拿到的函数就失效了。下次运行时重新 `Pack.require` 即可。
+
+一个包同时有服务端和客户端入口时，可以让 `wallet` 仅在服务端提供。这样 `hud.js` 无需注册它。
+
+```json
+{
+  "formatVersion": 1,
+  "id": "economy",
+  "version": "1.0.0",
+  "entries": { "server": ["main.js"], "client": ["hud.js"] },
+  "capabilities": { "server": { "provides": ["wallet"] } }
+}
+```
+
+使用方可写 `"capabilities": { "server": { "requires": { "economy": ["wallet"] } } }`。能力只能在同一脚本类型内调用。`startup`、`server`、`client` 和 `test` 下的声明需要对应的入口，并会与顶层 `provides`、`requires` 合并。顶层声明仍对所有入口生效。
 
 <a id="wiki-section-8"></a>
 ## 每个包独立运行
@@ -171,6 +189,8 @@ console.info(wallet({ player: 'example' }).balance)
 - 重载失败时，这次改动全部不生效，继续使用上一次成功的版本。
 - 提供方运行出错后，依赖它的包也会停止。修好后需要手动 reload，它们不会自动恢复。被你停用的包也不会因为依赖恢复而自己启用。
 
+定向重载只重新执行目标包和受影响的依赖方的入口。重建配方等共享数据时，其他包已注册的声明回调仍可能再次调用。入口文件被移动或删除时，可用 `/nekojs packs validate GLOBAL:economy` 查看原因。本地启停状态损坏时，包保持停用，修复状态文件后再重载。
+
 <a id="wiki-section-11"></a>
 ## 打包和发布
 
@@ -199,6 +219,8 @@ console.info(wallet({ player: 'example' }).balance)
 - 模组 ID 就是包 ID，要求更严：2–48 个字符，只能用小写字母、数字和下划线，以字母开头。
 - 玩家仍然需要安装 NekoJS。
 - 模组 JAR 里的包不会通过多人同步发给玩家。客户端也需要的话，玩家要自己安装这个 JAR。
+
+模组内的脚本包是只读的。若清单中明确写了 `"enabled": false`，请先改为 `true` 再打包成 JAR。这个限制不影响 `.nekopack` 归档。
 
 <a id="wiki-section-14"></a>
 ### 用仓库工具批量处理
@@ -255,36 +277,47 @@ nekojs/packs/my_pack/
 服务器可以把脚本包自动发给加入的玩家，玩家不用手动安装。这个功能默认关闭。
 
 <a id="wiki-section-18"></a>
-### 服务器设置
+### 设置与签名
 
-在服务器的 `nekojs/config/engine.toml` 里开启：
+要加载远端脚本，服务端和客户端都需要在 `nekojs/config/engine.toml` 中开启同步。两端默认都关闭。服务端选择 `hashOnly` 时只发哈希，客户端选择它时不会加载远端脚本或缓存。
 
 ```toml
 [packSync]
-mode = "all"            # off（默认，不发送）| hashOnly（只比对，不执行）| all（发送并执行）
-allowUnsigned = false   # 是否允许发送没有签名的包，建议保持 false
+mode = "all"
+allowUnsigned = false
 ```
 
-不想发给玩家的包，在它的 `manifest.json` 里写 `"clientSync": false`。
+- 全局包和世界包默认允许同步。在清单中写 `"clientSync": false` 可关闭某个包的分发。
+- 分发内容仅包含客户端清单、`client_scripts/` 和 `assets/`。服务端、启动和测试脚本、`data/` 及清单中的 `config` 留在服务器。客户端目录中的库文件也会发送。
+- 客户端所需的依赖包也要能分发。缺少依赖、签名不符或没有客户端文件的包会被跳过。客户端按自己的加载器和模组版本检查运行条件。
+- 默认只分发已签名的包。双方都允许未签名包时才可省略签名。无效签名始终被拒绝。
 
-包需要签名才能被玩家接受（除非开启 `allowUnsigned`）。在 `manifest.json` 里写入签名信息：
+在 NekoJS 仓库中运行以下命令。准备好 Ed25519 私钥（PKCS#8 DER）和公钥（X.509 DER），将它们保存在包目录以外。
 
-```json
-"signature": { "algorithm": "Ed25519", "keyId": "...", "publicKey": "<X.509 base64>", "signature": "<base64>" }
+```powershell
+./tools/nekojs-pack.ps1 -Action sign-client -InputPath ./build/author/packs/economy -Scope GLOBAL -KeyId author -PrivateKey ./keys/private.pk8 -PublicKey ./keys/public.der
 ```
 
-签名覆盖的是去掉 `signature` 字段后的清单，以及包里所有文件的内容。
+Linux 和 macOS 也可以直接用 Gradle。
+
+```bash
+./gradlew :common:packTool '-PpackArgs=["sign-client","./build/author/packs/economy","GLOBAL","author","./keys/private.pk8","./keys/public.der"]'
+```
+
+命令将签名写回 `manifest.json`。签名覆盖来源、包 ID、公开的客户端清单和分发文件。世界包用 `-Scope WORLD`。更改这些内容或从原来的整包签名迁移到客户端签名时，请重新签名并重载。单独修改服务端脚本无需重签。
 
 <a id="wiki-section-19"></a>
 ### 玩家第一次加入
 
-1. 玩家第一次连接这个服务器时会被断开，并看到服务器的地址。
-2. 玩家进入任意单人世界，执行 `/nekojs trust <服务器地址>`。
-3. 重新连接，就会收到并运行服务器的脚本包。
+1. 启用同步后，第一次收到需要信任的包时，客户端会断开并显示服务器地址。
+2. 确认服务器可信后，在允许命令的单人世界执行 `/nekojs trust example.org:25566`，把示例地址换成提示中的实际地址。省略端口时使用 25565，IPv6 可写成 `[::1]:25566`。
+3. 重新连接。客户端校验签名，按服务器地址、端口和密钥 ID 记录公钥。退出服务器后即使本地脚本重载失败，也会撤销远端包的运行授权。
 
-信任服务器时会同时记住它当前的签名公钥。如果服务器以后悄悄换了密钥，玩家会被拒绝连接，需要重新信任。
+仅按主机名保存的旧信任记录适用于默认端口。使用其他端口时请单独确认。
 
-收到的包缓存在玩家的 `nekojs/server_packs/` 里。包没有变化时，下次连接直接使用缓存。
+同一密钥 ID 的公钥变化时，先向服主确认。确认换钥后，在单人世界执行 `/nekojs untrust example.org:25566` 清除该服务器的信任和公钥，再重新执行 `trust`。
+
+缓存保存在 `nekojs/server_packs/`。双方都支持增量同步时，重连只下载新增、有变化或损坏的包，缓存命中仍会校验哈希、信任和签名。无法协商增量同步时会发送完整的客户端包。
 
 > 只信任你了解的服务器。脚本包里的脚本会在你的客户端上运行。
 

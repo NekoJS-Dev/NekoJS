@@ -127,8 +127,8 @@ class FabricWorldPackStatusTest {
     void sharedGatherReadsActivatedSourcesWithoutScanningSaves() {
         String gather = codeLinesOnly(
                 read(repoRoot().resolve("common/src/main/java/com/tkisor/nekojs/core/pack/sync/PackSyncServer.java")));
-        assertTrue(gather.contains("ScriptPackRegistry.get().enabledPacks()"),
-                "the shared gather must read the pack registry (GLOBAL → WORLD → SERVER_CACHE order)");
+        assertTrue(gather.contains("ScriptPackRegistry.get().allPacks()"),
+                "the shared gather needs disabled providers to resolve source identity");
         assertFalse(gather.contains("WORLD_PACKS_DIR"),
                 "the gather must not scan the world directory itself; WORLD packs enter only via activation");
     }

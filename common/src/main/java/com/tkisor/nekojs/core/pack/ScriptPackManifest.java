@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import com.tkisor.nekojs.NekoJS;
 import java.util.Locale;
+import java.util.function.BiConsumer;
 
 /** Legacy manifests are permissive; formatVersion 1 opts into a strict pack descriptor. */
 public record ScriptPackManifest(
@@ -49,8 +50,19 @@ public record ScriptPackManifest(
      * decides to skip that pack.
      */
     public static ScriptPackManifest load(Path packDir, String fallbackId) {
+        return load(packDir, fallbackId, (id, reason) -> {});
+    }
+
+    /// Reports rejected manifests for author diagnostics without admitting them to the runtime.
+    static ScriptPackManifest load(Path packDir, String fallbackId, BiConsumer<String, String> rejected) {
         Path file = packDir.resolve(FILE_NAME);
-        if (!Files.isRegularFile(file)) return null;
+        if (Files.notExists(file)) return null;
+        if (!Files.isRegularFile(file)) {
+            String reason = "[NEKO-1016] Expected a regular manifest.json file";
+            rejected.accept(fallbackId, reason);
+            NekoJS.LOGGER.warn("{} in {}", reason, packDir);
+            return null;
+        }
         JsonObject root;
         try {
             try (var reader = Files.newBufferedReader(file)) {
@@ -58,16 +70,22 @@ public record ScriptPackManifest(
                 root = el != null && el.isJsonObject() ? el.getAsJsonObject() : null;
             }
         } catch (Exception e) {
-            NekoJS.LOGGER.warn("Script pack manifest is unreadable, skipping pack {}: {}", packDir, e.toString());
+            String reason = "[NEKO-1016] Unreadable manifest.json: " + e.getMessage();
+            rejected.accept(fallbackId, reason);
+            NekoJS.LOGGER.warn("{} in {}", reason, packDir);
             return null;
         }
         if (root == null) {
-            NekoJS.LOGGER.warn("Script pack manifest is not a JSON object, skipping pack {}", packDir);
+            String reason = "[NEKO-1016] Expected a JSON object in manifest.json";
+            rejected.accept(fallbackId, reason);
+            NekoJS.LOGGER.warn("{} in {}", reason, packDir);
             return null;
         }
         try {
             return parse(root, fallbackId);
         } catch (IllegalArgumentException invalid) {
+            String id = string(root, "id", fallbackId);
+            rejected.accept(id != null && id.matches(PackDescriptor.ID_PATTERN) ? id : fallbackId, invalid.getMessage());
             NekoJS.LOGGER.warn("[NEKO-1016] Pack manifest rejected; pack skipped: {}", packDir, invalid);
             return null;
         }

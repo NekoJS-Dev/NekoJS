@@ -15,6 +15,20 @@ public final class PackSyncMessageHandler {
 
     private PackSyncMessageHandler() {}
 
+    public static void handleCacheQuery(PackCacheExchange.Query query, IPayloadContext context) {
+        if (context.connection().isMemoryConnection()) return;
+        context.enqueueWork(() -> context.reply(query.answer()));
+    }
+
+    public static void handleCacheReply(PackCacheExchange.Reply reply, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            var bundle = PackCacheExchange.respond(context.connection(), reply);
+            if (bundle == null) return;
+            context.reply(bundle);
+            context.finishCurrentTask(PackSyncConfigurationTask.TYPE);
+        });
+    }
+
     /**
      * S2C configuration-phase hash list. Local/singleplayer memory connections are skipped, because the
      * sync semantics only apply to real remote connections.
@@ -26,6 +40,7 @@ public final class PackSyncMessageHandler {
         PackSyncClient.prepareMainThreadWork();
         context.enqueueWork(() -> {
             try {
+                PackSyncClientConnections.track(context.connection());
                 PackSyncClient.Outcome outcome = PackSyncClient.handleHashList(
                         PackSyncClientConnections.runtimeRootOrNull(), address, entries);
                 if (outcome.shouldDisconnect()) {

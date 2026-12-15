@@ -248,7 +248,7 @@ public final class MinecraftAuthoringControlHost implements AuthoringControlHost
             requireCurrent(server, expectedEpoch);
             // Always refresh the selection: the last previously mounted pack may have been removed.
             var activation = ScriptPackDataManager.activateForServerChecked(
-                    server, ScriptPackRegistry.get().enabledPacks());
+                    server, ScriptPackRegistry.get().allPacks());
             if (!activation.success()) {
                 output.accept("[NEKO-1022] SERVER committed, but script pack activation failed.");
                 return CompletableFuture.completedFuture(new ReloadResult(true, false));

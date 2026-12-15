@@ -48,7 +48,7 @@ Codes such as `CONTROL_DISABLED` and `INDEX_UNAVAILABLE` returned by the AI quer
 | `NEKO-1006` | startup reload is not transactional | STARTUP registers items, blocks and entities that cannot be safely rolled back. Chinese log text: 脚本重载为非事务式语义 |
 | `NEKO-1008` | transactional script reload failed | The failed reload is discarded; the previous scripts stay in use. Chinese log text: 脚本事务重载失败，候选 generation 已关闭，active 环境保持不变 |
 | `NEKO-1013` | script pack state update or temporary cleanup failed | — |
-| `NEKO-1014` | script pack state unreadable; discovery uses manifest default | — |
+| `NEKO-1014` | script pack state unreadable, pack disabled until repaired | Repair the original state file and rescan. A missing file uses the manifest default. |
 | `NEKO-1016` | versioned pack descriptor or entry validation rejected | — |
 | `NEKO-1017` | package activation, capability, operation or resource release rejected/failed | — |
 | `NEKO-1018` | package author tool or embedded content admission failed | — |
@@ -89,6 +89,8 @@ NekoJS does not stop a script for running too long. An infinite loop or an `awai
 | `NEKO-3013` | dynamic registry configuration failed; connection disconnected | — |
 | `NEKO-3014` | malformed dynamic registry message or reply dropped | — |
 | `NEKO-3015` | dynamic registry sync reply could not be sent | — |
+| `NEKO-3016` | client script pack distribution rejected | Check client file paths and dependencies, then sign the client content again with sign-client |
+| `NEKO-3017` | script pack cache negotiation failed | The exchange timed out or the cache changed during sync. Reconnect and check both logs if the issue persists. |
 
 <a id="wiki-section-7"></a>
 ## Registration and bindings

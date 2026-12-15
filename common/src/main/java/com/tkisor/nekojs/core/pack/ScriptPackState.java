@@ -1,8 +1,8 @@
 package com.tkisor.nekojs.core.pack;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 
@@ -17,30 +17,41 @@ public record ScriptPackState(boolean enabled) {
 
     public static final String FILE_NAME = ".neko_pack.state.json";
 
-    /** Legacy discovery falls back to the manifest for missing or unreadable state. */
+    /// Returns null for absent or invalid state. Discovery distinguishes these cases with loadChecked.
     public static ScriptPackState load(Path packDir) {
-        Path file = packDir.resolve(FILE_NAME);
-        if (!Files.isRegularFile(file)) return null;
         try {
-            return read(file);
+            return loadChecked(packDir);
         } catch (IOException | RuntimeException e) {
-            NekoJS.LOGGER.warn(
-                    "[NEKO-1014] Script pack state is unreadable; discovery uses the manifest default: {}",
-                    file, e);
+            NekoJS.LOGGER.warn("[NEKO-1014] Script pack state is unreadable: {}", packDir.resolve(FILE_NAME), e);
             return null;
         }
     }
 
-    private static ScriptPackState read(Path file) throws IOException {
-        try (var reader = Files.newBufferedReader(file)) {
-            JsonElement element = JsonParser.parseReader(reader);
-            if (element != null && element.isJsonObject()) {
-                JsonElement enabled = element.getAsJsonObject().get("enabled");
-                if (enabled != null && enabled.isJsonPrimitive() && enabled.getAsJsonPrimitive().isBoolean()) {
-                    return new ScriptPackState(enabled.getAsBoolean());
+    /// Only a missing file permits discovery to apply the manifest default.
+    static ScriptPackState loadChecked(Path packDir) throws IOException {
+        Path file = packDir.resolve(FILE_NAME);
+        if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) return null;
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 65536) {
+            throw new IOException("[NEKO-1014] Invalid or oversized script pack state file: " + file);
+        }
+        try (var reader = new JsonReader(Files.newBufferedReader(file))) {
+            reader.beginObject();
+            Boolean enabled = null;
+            while (reader.hasNext()) {
+                if (!reader.nextName().equals("enabled")) {
+                    reader.skipValue();
+                    continue;
                 }
+                if (enabled != null || reader.peek() != JsonToken.BOOLEAN) {
+                    throw new IOException("[NEKO-1014] Expected a single boolean enabled field: " + file);
+                }
+                enabled = reader.nextBoolean();
             }
-            throw new IOException("[NEKO-1014] Script pack state must contain a boolean enabled field: " + file);
+            reader.endObject();
+            if (enabled == null || reader.peek() != JsonToken.END_DOCUMENT) {
+                throw new IOException("[NEKO-1014] Expected one script pack state object with an enabled field: " + file);
+            }
+            return new ScriptPackState(enabled);
         }
     }
 
@@ -53,12 +64,7 @@ public record ScriptPackState(boolean enabled) {
             if (!NekoJSPaths.isInside(file, packDir)) {
                 throw new IOException("[NEKO-1013] Script pack state path escapes its pack: " + file);
             }
-            if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
-                if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
-                    throw new IOException("[NEKO-1013] Script pack state is not a regular file: " + file);
-                }
-                read(file);
-            }
+            loadChecked(packDir);
             JsonObject root = new JsonObject();
             root.addProperty("enabled", enabled);
             temporary = Files.createTempFile(packDir, ".neko_pack.state-", ".tmp");

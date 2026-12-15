@@ -20,9 +20,12 @@ import com.tkisor.nekojs.core.pack.sync.ServerPackCache;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.FileVisitResult;
+import java.nio.file.SimpleFileVisitor;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,6 +46,8 @@ import java.util.Set;
 public final class PackTools {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static final String INVENTORY = "nekojs-pack.json";
+    // ZIP stores local time. Stay clear of the DOS epoch sentinel, which adds a UTC extra field.
+    private static final LocalDateTime ZIP_TIME = LocalDateTime.of(1980, 1, 2, 0, 0);
     private PackTools() {}
 
     public record Content(ScriptPackManifest manifest, byte[] manifestBytes, List<PackContentFile> files, String hash) {
@@ -108,31 +113,70 @@ public final class PackTools {
             if (manifest.descriptor() == null) throw new IllegalArgumentException("[NEKO-1018] Versioned author tooling requires formatVersion=1");
             manifest.descriptor().validateFiles(root, policy);
         } catch (RuntimeException failure) { throw new IOException("[NEKO-1018] Package validation failed: " + root + ": " + failure.getMessage(), failure); }
-        List<PackContentFile> files = new ArrayList<>(); long total = manifestBytes.length;
-        Set<String> portablePaths = new HashSet<>();
-        for (String directory : PackHasher.CONTENT_DIRS) {
-            Path content = root.resolve(directory);
-            if (!Files.exists(content, LinkOption.NOFOLLOW_LINKS)) continue;
-            try (var walk = Files.walk(content)) {
-                for (Path path : walk.sorted().toList()) {
-                    rejectLink(path, root);
-                    String relative = root.relativize(path).toString().replace('\\', '/');
-                    validatePath(relative, false);
-                    if (!portablePaths.add(relative.toLowerCase(Locale.ROOT))) {
-                        throw new IOException("[NEKO-1018] Package has paths that collide on portable filesystems: " + relative);
-                    }
-                    if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) continue;
-                    byte[] bytes = boundedRead(path, PackSyncClient.MAX_FILE_BYTES);
-                    total += bytes.length;
-                    if (total > PackSyncClient.MAX_TOTAL_BUNDLE_BYTES || files.size() >= PackSyncClient.MAX_FILES_PER_PACK) {
-                        throw new IOException("[NEKO-1018] Package exceeds its file count or total size limit");
-                    }
-                    files.add(new PackContentFile(relative, bytes));
+        var files = readFiles(root, PackHasher.CONTENT_DIRS, manifestBytes.length, false);
+        return new Content(manifest, manifestBytes, files, PackHasher.hash(manifestBytes, files));
+    }
+
+    /// Reads selected distribution directories under the same file and path limits as full archives.
+    /// Development dependencies are excluded from distribution and rejected by full archive validation.
+    public static List<PackContentFile> readFiles(Path root, List<String> directories, long initialBytes) throws IOException {
+        return readFiles(root, directories, initialBytes, true);
+    }
+
+    private static List<PackContentFile> readFiles(Path root, List<String> directories, long initialBytes,
+                                                    boolean skipNodeModules) throws IOException {
+        rejectLink(root, root);
+        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS) || initialBytes < 0
+                || initialBytes > PackSyncClient.MAX_TOTAL_BUNDLE_BYTES) {
+            throw new IOException("[NEKO-1018] Invalid package root or initial size: " + root);
+        }
+        var files = new ArrayList<PackContentFile>();
+        var visitor = new SimpleFileVisitor<Path>() {
+            private final Set<String> portablePaths = new HashSet<>();
+            private long total = initialBytes;
+
+            private String checkPath(Path path) throws IOException {
+                rejectLink(path, root);
+                String relative = root.relativize(path).toString().replace(root.getFileSystem().getSeparator(), "/");
+                validatePath(relative, false);
+                if (!portablePaths.add(relative.toLowerCase(Locale.ROOT))) {
+                    throw new IOException("[NEKO-1018] Package has paths that collide on portable filesystems: " + relative);
                 }
+                return relative;
             }
+
+            @Override public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attributes) throws IOException {
+                if (skipNodeModules && dir.getFileName().toString().equals("node_modules")) {
+                    return FileVisitResult.SKIP_SUBTREE;
+                }
+                checkPath(dir);
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override public FileVisitResult visitFile(Path path, BasicFileAttributes attributes) throws IOException {
+                String relative = checkPath(path);
+                if (files.size() >= PackSyncClient.MAX_FILES_PER_PACK) {
+                    throw new IOException("[NEKO-1018] Package exceeds its file count limit");
+                }
+                byte[] bytes = boundedRead(path, PackSyncClient.MAX_FILE_BYTES);
+                total = addContentBytes(total, relative, bytes.length);
+                files.add(new PackContentFile(relative, bytes));
+                return FileVisitResult.CONTINUE;
+            }
+        };
+        for (String directory : directories) {
+            if (!PackHasher.CONTENT_DIRS.contains(directory)) {
+                throw new IOException("[NEKO-1018] Invalid package content directory: " + directory);
+            }
+            Path content = root.resolve(directory);
+            if (Files.notExists(content, LinkOption.NOFOLLOW_LINKS)) continue;
+            if (!Files.isDirectory(content, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("[NEKO-1018] Expected a package content directory: " + content);
+            }
+            Files.walkFileTree(content, visitor);
         }
         files.sort(Comparator.comparing(PackContentFile::relativePath));
-        return new Content(manifest, manifestBytes, files, PackHasher.hash(manifestBytes, files));
+        return List.copyOf(files);
     }
 
     public static Path archive(Path root, Path output) throws IOException {
@@ -153,6 +197,11 @@ public final class PackTools {
     }
 
     public static Path install(Path archive, Path root, boolean replace) throws IOException {
+        return install(archive, root, replace, Bundled.FILES);
+    }
+
+    /// Uses the host's compiler policy for both staged and installed entry validation.
+    public static Path install(Path archive, Path root, boolean replace, ScriptFilePolicy policy) throws IOException {
         Map<String, byte[]> entries = readArchive(archive);
         byte[] inventoryBytes = entries.remove(INVENTORY), manifest = entries.remove(ScriptPackManifest.FILE_NAME);
         if (inventoryBytes == null || manifest == null) throw new IOException("[NEKO-1018] Package archive lacks its manifest or inventory");
@@ -175,7 +224,7 @@ public final class PackTools {
         catch (RuntimeException failure) { throw new IOException("[NEKO-1018] Package archive id is invalid", failure); }
         if (!inventory.has("id") || !id.equals(inventory.get("id").getAsString())) throw new IOException("[NEKO-1018] Package inventory id differs from its manifest");
         return ServerPackCache.installLocal(root, id, new String(manifest, StandardCharsets.UTF_8), files, replace, directory -> {
-            try { if (!validate(directory).hash().equals(hash)) throw new IOException("[NEKO-1018] Content hash changed during installation"); }
+            try { if (!validate(directory, policy).hash().equals(hash)) throw new IOException("[NEKO-1018] Content hash changed during installation"); }
             catch (IOException failure) { throw new IllegalStateException("[NEKO-1018] Installed package validation failed", failure); }
         });
     }
@@ -192,6 +241,9 @@ public final class PackTools {
             throw new IOException("[NEKO-1018] Unsupported content mod target: " + loader + "/" + minecraft);
         }
         Content content = validate(root, policy); String id = content.manifest().id();
+        if (!content.manifest().enabledByDefault()) {
+            throw new IOException("[NEKO-1018] Content mods are read-only. Set enabled to true in manifest.json before building a JAR");
+        }
         if (!id.matches("[a-z][a-z0-9_]{1,47}")) throw new IOException("[NEKO-1018] Mod id requires 2-48 lowercase letters, digits or underscores and a leading letter");
         if (List.of("nekojs", "minecraft", "neoforge", "fabricloader", "java").contains(id)) {
             throw new IOException("[NEKO-1018] Content mod id conflicts with a required runtime: " + id);
@@ -254,7 +306,7 @@ public final class PackTools {
         try {
             try (var zip = new ZipOutputStream(Files.newOutputStream(stage), StandardCharsets.UTF_8)) {
                 for (var file : entries.entrySet().stream().sorted(Map.Entry.comparingByKey()).toList()) {
-                    ZipEntry entry = new ZipEntry(file.getKey()); entry.setTime(315532800000L);
+                    ZipEntry entry = new ZipEntry(file.getKey()); entry.setTimeLocal(ZIP_TIME);
                     entry.setMethod(ZipEntry.STORED); entry.setSize(file.getValue().length);
                     CRC32 crc = new CRC32(); crc.update(file.getValue()); entry.setCrc(crc.getValue());
                     zip.putNextEntry(entry); zip.write(file.getValue()); zip.closeEntry();
@@ -262,6 +314,15 @@ public final class PackTools {
             }
             Files.move(stage, output, StandardCopyOption.ATOMIC_MOVE); return output;
         } finally { Files.deleteIfExists(stage); }
+    }
+
+    /// The inventory has its own metadata limit and is never installed as content.
+    static long addContentBytes(long total, String name, int length) throws IOException {
+        if (name.equals(INVENTORY)) return total;
+        if (total + length > PackSyncClient.MAX_TOTAL_BUNDLE_BYTES) {
+            throw new IOException("[NEKO-1018] Package exceeds its total size limit");
+        }
+        return total + length;
     }
 
     private static Map<String, byte[]> readArchive(Path archive) throws IOException {
@@ -279,8 +340,8 @@ public final class PackTools {
                         ? PackSyncClient.MAX_MANIFEST_BYTES : PackSyncClient.MAX_FILE_BYTES;
                 byte[] bytes;
                 try (var input = zip.getInputStream(entry)) { bytes = input.readNBytes(limit + 1); }
-                total += bytes.length;
-                if (bytes.length > limit || total > PackSyncClient.MAX_TOTAL_BUNDLE_BYTES) throw new IOException("[NEKO-1018] Package archive exceeds its size limit");
+                if (bytes.length > limit) throw new IOException("[NEKO-1018] Package archive exceeds its size limit");
+                total = addContentBytes(total, name, bytes.length);
                 result.put(name, bytes);
             }
         }

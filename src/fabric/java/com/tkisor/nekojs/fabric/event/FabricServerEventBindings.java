@@ -63,6 +63,7 @@ import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
 import com.tkisor.nekojs.core.log.NekoJSLoggers;
 import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
+import com.tkisor.nekojs.resource.ScriptPackDataManager;
 import com.tkisor.nekojs.fabric.FabricClientReloadExecutor;
 import com.tkisor.nekojs.platform.Platform;
 import com.tkisor.nekojs.wrapper.event.server.ModificationDomainOwner;
@@ -414,6 +415,7 @@ public final class FabricServerEventBindings {
             stageOwner.onServerStopped();
         }
         if (root != null) root.mixins().clearCallbacks();
+        ScriptPackDataManager.reset();
         var removed = ScriptPackRegistry.get().deactivateWorldPacks();
         if (root != null) {
             root.clearWorldPackListeners(ScriptType.SERVER, removed);
@@ -548,6 +550,7 @@ public final class FabricServerEventBindings {
             STARTING.post(new ServerLifecycleEventJS(server));
         });
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            ScriptPackDataManager.recordInitialSelection(server, ScriptPackRegistry.get().allPacks());
             // Refresh generated data with installed registries before announcing startup.
             try {
                 refreshGeneratedData(server);

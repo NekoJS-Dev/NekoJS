@@ -9,6 +9,7 @@ import com.tkisor.nekojs.core.pack.PackDependencyPlan;
 import com.tkisor.nekojs.fabric.FabricRegistryAdapter;
 import com.tkisor.nekojs.resource.NekoJSPackSource;
 import com.tkisor.nekojs.resource.NekoJSPathPackResources;
+import com.tkisor.nekojs.resource.ScriptPackResources;
 import com.tkisor.nekojs.wrapper.RegisteredItemAssets;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.packs.PackLocationInfo;
@@ -113,12 +114,7 @@ public final class FabricDirectoryPackSource implements RepositorySource {
                                    PackDependencyPlan.Environment environment) {
         var roots = new ArrayList<Path>();
         roots.add(root);
-        var blocked = PackDependencyPlan.resolve(packs, environment).blocked();
-        for (var pack : packs) {
-            if (blocked.containsKey(pack.selector()) || pack.scope() == ScriptPackScope.MOD) continue;
-            if (type == PackType.SERVER_DATA && pack.scope() == ScriptPackScope.SERVER_CACHE) continue;
-            if (Files.isDirectory(pack.root().resolve(type.getDirectory()))) roots.add(pack.root());
-        }
+        for (var pack : ScriptPackResources.select(packs, type, environment)) roots.add(pack.root());
         return List.copyOf(roots);
     }
 

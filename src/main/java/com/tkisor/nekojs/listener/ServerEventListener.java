@@ -13,6 +13,7 @@ import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
 import com.tkisor.nekojs.core.plugin.PluginGenerationHooks;
 import com.tkisor.nekojs.resource.RecipeTypeDefinitionResources;
 import com.tkisor.nekojs.resource.ScriptPackDataManager;
+import com.tkisor.nekojs.resource.ScriptPackResources;
 import com.tkisor.nekojs.stage.StageDomainOwner;
 import com.tkisor.nekojs.wrapper.event.server.LootTableEdits;
 import com.tkisor.nekojs.wrapper.event.server.LootTableEventJS;
@@ -90,6 +91,10 @@ public class ServerEventListener {
      */
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
+        // NeoForge synchronizes datapacks against the overworld during a reload.
+        if (ScriptPackDataManager.hasDataPacks(ScriptPackRegistry.get().worldPacks())) {
+            mountScriptPackData(event.getServer());
+        }
         var root = runtimeRoot;
         if (root != null) ProbeCoordinator.runStartupProbeIfConfigured(root.probeBackends());
     }
@@ -109,9 +114,10 @@ public class ServerEventListener {
         var server = event.getServer();
         StageDomainOwner stageDomainOwner = stageDomain();
         if (stageDomainOwner != null) stageDomainOwner.bindServer(server);
+        // Global layers already participated in the initial repository pass.
+        ScriptPackDataManager.recordInitialSelection(server, ScriptPackRegistry.get().allPacks());
         activateWorldPacks(server);
         NeoForgeCommandRegistration.postInstalled(server);
-        mountScriptPackData(server);
         // Startup collects item and block changes from active listeners and applies them after preflight.
         // Transactional reloads collect from candidate listeners and apply the plan at commit.
         ModificationDomainOwner modificationDomain = modificationDomain();
@@ -168,27 +174,26 @@ public class ServerEventListener {
     /// when no pack contributes data or the mounted content is unchanged.
     private static void mountScriptPackData(MinecraftServer server) {
         try {
-            var packs = ScriptPackRegistry.get().enabledPacks();
-            if (!ScriptPackDataManager.hasDataPacks(packs)) return;
-            boolean changed = ScriptPackDataManager.activateForServer(server, packs);
-            if (changed) {
-                ScriptPackDataManager.reloadServerResources(server);
+            var packs = ScriptPackRegistry.get().allPacks();
+            var selection = ScriptPackDataManager.activateForServerChecked(server, packs);
+            if (!selection.success() || selection.reloadRequired() && !ScriptPackDataManager.reloadServerResources(server)) {
+                ScriptTypeEnv.logger(ScriptType.SERVER).error("Failed to apply script pack data");
             }
         } catch (Exception e) {
             ScriptTypeEnv.logger(ScriptType.SERVER).error("Failed to mount script pack data packs: ", e);
         }
     }
 
-    /// World packs activate after the initial resource load. Reload `SERVER` scripts
-    /// only when packs were found and a runtime root is available.
+    /// Only eligible world scripts need an initial pass before commands and domain plans are installed.
     private static void activateWorldPacks(MinecraftServer server) {
-        var worldPacks = ScriptPackRegistry.get()
-                .activateWorldPacks(server.getWorldPath(LevelResource.ROOT));
-        if (worldPacks.isEmpty()) return;
+        var registry = ScriptPackRegistry.get();
+        var worldPacks = registry.activateWorldPacks(server.getWorldPath(LevelResource.ROOT));
         var root = runtimeRoot;
-        if (root == null) return;
+        if (worldPacks.isEmpty() || root == null) return;
         try {
-            root.reload(ScriptType.SERVER);
+            if (ScriptPackResources.hasWorldServerScripts(registry.dependencyPlan(ScriptType.SERVER))) {
+                root.reload(ScriptType.SERVER);
+            }
         } catch (Exception e) {
             ScriptTypeEnv.logger(ScriptType.SERVER).error("SERVER reload after world pack activation failed: ", e);
         }

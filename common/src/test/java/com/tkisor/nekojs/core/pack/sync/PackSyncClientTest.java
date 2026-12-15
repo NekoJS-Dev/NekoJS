@@ -21,8 +21,10 @@ import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.pack.ScriptPack;
 import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
+import com.tkisor.nekojs.core.pack.ScriptPackScope;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
+import com.tkisor.nekojs.script.ScriptOwner;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -96,6 +98,20 @@ class PackSyncClientTest {
         PackSyncClient.installClientReloadHook(null);
         runtimeRoot.closeSilently();
         runtimeEngine.close();
+    }
+
+    @Test
+    void nonClientContentIsRejectedBeforeStaging() {
+        config("all", true);
+        for (String path : List.of("server_scripts/server.js", "test_scripts/test.js", "startup_scripts/init.js",
+                "data/demo/recipe/x.json", "client_scripts/../server_scripts/server.js")) {
+            var pack = pack("packs:demo", "GLOBAL", "{\"id\":\"demo\"}", path, "void 0;");
+            PackSyncClient.handleHashList(runtimeRoot, "srv-projection.test", hashes(pack));
+            var outcome = PackSyncClient.handleBundle(runtimeRoot, List.of(pack));
+            assertTrue(outcome.shouldDisconnect());
+            assertTrue(outcome.disconnect().contains("non-client or invalid path"), outcome.disconnect());
+        }
+        assertTrue(ScriptPackRegistry.get().serverCachePacks().isEmpty());
     }
 
     @Test
@@ -214,7 +230,7 @@ class PackSyncClientTest {
         // Accepting a signed pack from a trusted server pins its signing key.
         JsonObject signature = JsonParser.parseString(manifest).getAsJsonObject().getAsJsonObject("signature");
         String keyId = signature.get("keyId").getAsString();
-        assertTrue(PackSyncTrustStore.get().trustedPublicKey(keyId) != null);
+        assertNotNull(PackSyncTrustStore.get().forServer("srv-trusted.test").trustedPublicKey(keyId));
 
         PackSyncClient.handleDisconnect(runtimeRoot);
         assertTrue(ScriptPackRegistry.get().serverCachePacks().isEmpty());
@@ -244,7 +260,7 @@ class PackSyncClientTest {
     }
 
     @Test
-    void disconnectWithActiveClientManagerRequiresReloadAndRestoresConnectionState() {
+    void failedDisconnectReloadCannotRestoreServerPacksOrCredentials() {
         config("all", false);
         runtimeRoot.createScriptManager(ScriptType.CLIENT);
         String address = "srv-disconnect-reload-hook.test";
@@ -253,21 +269,57 @@ class PackSyncClientTest {
                 "client_scripts/hud.js", "module.exports = 'disconnect';\n");
         SyncedPack pack = pack(syncId, "GLOBAL", manifest,
                 "client_scripts/hud.js", "module.exports = 'disconnect';\n");
-        PackSyncClient.installClientReloadHook(() -> true);
+        PackSyncClient.installClientReloadHook(() -> runtimeRoot.reload(ScriptType.CLIENT).success());
         PackSyncClient.handleHashList(runtimeRoot, address, hashes(pack));
         PackSyncTrustStore.get().trustServer(address);
-        assertFalse(PackSyncClient.handleBundle(runtimeRoot, List.of(pack)).shouldDisconnect());
+        assertNull(PackSyncClient.handleBundle(runtimeRoot, List.of(pack)).disconnect());
+        var loaded = ScriptPackRegistry.get().serverCachePacks().getFirst();
+        assertTrue(runtimeRoot.packRuntimeView(ScriptType.CLIENT).entries().stream()
+                .anyMatch(entry -> entry.selector().equals("SERVER_CACHE:" + syncId)));
+        var context = runtimeRoot.scriptManagerOf(ScriptType.CLIENT).activeContextForPackOwner();
+        assertNotNull(context);
+        var remote = new ScriptOwner(ScriptType.CLIENT, context, loaded.scriptIdPrefix(ScriptType.CLIENT) + "hud.js");
+        var local = new ScriptOwner(ScriptType.CLIENT, context, "nekojs:client/local.js");
 
         PackSyncClient.installClientReloadHook(null);
         PackSyncClient.Outcome outcome = PackSyncClient.handleDisconnect(runtimeRoot);
 
         assertTrue(outcome.shouldDisconnect(), "disconnect must report a missing active-runtime reload hook");
         assertTrue(outcome.disconnect().contains("CLIENT script reload failed"));
-        assertEquals(1, ScriptPackRegistry.get().serverCachePacks().size(),
-                "failed disconnect cleanup must restore the active registry");
-        assertNotNull(runtimeTrust.approvalFor(ServerPackCache.bucketDir(PackSyncTrustStore.bucketFor(address))
+        assertFalse(remote.isActive(), "legacy remote callbacks must be retired even when local reload fails");
+        assertTrue(local.isActive(), "the local generation must stay available");
+        assertTrue(ScriptPackRegistry.get().serverCachePacks().isEmpty(),
+                "leaving a server must clear the active registry even if local scripts fail");
+        assertNull(runtimeTrust.approvalFor(ServerPackCache.bucketDir(PackSyncTrustStore.bucketFor(address))
                 .resolve(SyncedPack.encodeSyncId(syncId)).resolve("client_scripts/hud.js")),
-                "failed disconnect cleanup must restore runtime trust");
+                "leaving a server must revoke runtime trust");
+        PackSyncClient.installClientReloadHook(() -> true);
+        assertTrue(PackSyncClient.handleBundle(runtimeRoot, List.of(pack)).shouldDisconnect(),
+                "a late bundle cannot use the old connection identity or hash list");
+        assertNull(PackSyncClient.handleDisconnect(runtimeRoot).disconnect());
+    }
+
+    @Test
+    void failedServerSwitchCannotReuseThePreviousConnection() {
+        config("all", true);
+        var first = "switch-failure.test:25565";
+        var second = "switch-failure.test:25566";
+        var pack = pack("packs:remote", "GLOBAL", "{\"id\":\"remote\"}", "client_scripts/hud.js", "hud()");
+        installCountingReloadHook();
+        PackSyncTrustStore.get().trustServer(first);
+        assertNull(PackSyncClient.handleHashList(runtimeRoot, first, hashes(pack)).disconnect());
+        assertNull(PackSyncClient.handleBundle(runtimeRoot, List.of(pack)).disconnect());
+        var script = ScriptPackRegistry.get().serverCachePacks().getFirst().root().resolve("client_scripts/hud.js");
+        assertNotNull(runtimeTrust.approvalFor(script));
+
+        PackSyncClient.installClientReloadHook(() -> false);
+        assertTrue(PackSyncClient.handleHashList(runtimeRoot, second, hashes(pack)).shouldDisconnect());
+        assertNull(runtimeTrust.approvalFor(script));
+        assertTrue(ScriptPackRegistry.get().serverCachePacks().isEmpty());
+        installCountingReloadHook();
+        assertTrue(PackSyncClient.handleBundle(runtimeRoot, List.of(pack)).shouldDisconnect());
+        assertNull(PackSyncClient.handleHashList(runtimeRoot, second, hashes(pack)).disconnect());
+        assertTrue(PackSyncClient.handleBundle(runtimeRoot, List.of(pack)).disconnect().contains(second));
     }
 
     @Test
@@ -340,7 +392,8 @@ class PackSyncClientTest {
         SyncedPack pack = pack(syncId, "GLOBAL", manifest,
                 "client_scripts/hud.js", "module.exports = 'rollback';\n");
         PackSignatureVerifier.Result signatureResult = PackSignatureVerifier.verify(
-                pack.syncId(), pack.scopeName(), pack.manifestJson(), pack.files(), true, PackSyncTrustStore.get());
+                pack.syncId(), pack.scopeName(), pack.manifestJson(), pack.files(), true,
+                PackSyncTrustStore.get().forServer("srv-reload-rollback.test"));
         assertTrue(signatureResult.valid(), signatureResult.reason());
         PackSyncClient.installClientReloadHook(() -> true);
         PackSyncClient.handleHashList(runtimeRoot, "srv-reload-rollback.test", hashes(pack));
@@ -530,11 +583,11 @@ class PackSyncClientTest {
     void switchingServerBucketsRevokesPreviousRuntimeSourcesBeforeActivatingNext() throws Exception {
         config("all", false);
         installCountingReloadHook();
-        String firstAddress = "srv-switch-alpha.test";
-        String secondAddress = "srv-switch-beta.test";
+        String firstAddress = "srv-switch.test:25565";
+        String secondAddress = "srv-switch.test:25566";
         assertNotEquals(PackSyncTrustStore.bucketFor(firstAddress), PackSyncTrustStore.bucketFor(secondAddress));
 
-        String firstManifest = signed("packs:switch-first", "GLOBAL", "key-switch-first",
+        String firstManifest = signed("packs:switch-first", "GLOBAL", "shared-key-id",
                 "client_scripts/first.js", "module.exports = 'first';\n");
         SyncedPack first = pack("packs:switch-first", "GLOBAL", firstManifest,
                 "client_scripts/first.js", "module.exports = 'first';\n");
@@ -542,13 +595,16 @@ class PackSyncClientTest {
         PackSyncTrustStore.get().trustServer(firstAddress);
         assertNull(PackSyncClient.handleBundle(runtimeRoot, List.of(first)).disconnect());
 
-        String secondManifest = signed("packs:switch-second", "GLOBAL", "key-switch-second",
+        String secondManifest = signed("packs:switch-second", "GLOBAL", "shared-key-id",
                 "client_scripts/second.js", "module.exports = 'second';\n");
         SyncedPack second = pack("packs:switch-second", "GLOBAL", secondManifest,
                 "client_scripts/second.js", "module.exports = 'second';\n");
         PackSyncClient.handleHashList(runtimeRoot, secondAddress, hashes(second));
         assertTrue(ScriptPackRegistry.get().serverCachePacks().isEmpty(),
                 "changing server buckets must deactivate the previous active set first");
+        assertTrue(PackSyncClient.handleBundle(runtimeRoot, List.of(second)).disconnect()
+                        .contains("/nekojs trust " + secondAddress),
+                "another port must request its own trust and must not inherit the first server's signing key");
         PackSyncTrustStore.get().trustServer(secondAddress);
         assertNull(PackSyncClient.handleBundle(runtimeRoot, List.of(second)).disconnect());
 
@@ -747,19 +803,19 @@ class PackSyncClientTest {
 
     @Test
     void remoteAddressNormalizationIsSharedAndStable() {
-        assertEquals("play.example.com",
-                PackSyncClient.normalizeRemoteAddress(new InetSocketAddress("PLAY.Example.COM", 25565)));
-        assertEquals("unknown", PackSyncClient.normalizeRemoteAddress(null));
+        assertEquals("play.example.com:25566",
+                PackSyncClient.normalizeRemoteAddress(InetSocketAddress.createUnresolved("PLAY.Example.COM", 25566)));
+        assertNull(PackSyncClient.normalizeRemoteAddress(null));
         SocketAddress opaque = new SocketAddress() {
             @Override public String toString() {
                 return "channel-local";
             }
         };
-        assertEquals("channel-local", PackSyncClient.normalizeRemoteAddress(opaque));
+        assertNull(PackSyncClient.normalizeRemoteAddress(opaque));
         // Normalization agrees with bucket computation (both casings of one address share a bucket)
         assertEquals(PackSyncTrustStore.bucketFor("play.example.com"),
                 PackSyncTrustStore.bucketFor(
-                        PackSyncClient.normalizeRemoteAddress(new InetSocketAddress("PLAY.Example.COM", 25565))));
+                        PackSyncClient.normalizeRemoteAddress(InetSocketAddress.createUnresolved("PLAY.Example.COM", 25565))));
     }
 
     /* ================= Helpers ================= */
@@ -805,6 +861,118 @@ class PackSyncClientTest {
         }
     }
 
+    @Test
+    void signedMixedPackRunsClientEntryOnFirstJoinAndCacheHit(@TempDir Path server) throws Exception {
+        config("all", false);
+        Path root = server.resolve("wallet");
+        Files.createDirectories(root.resolve("client_scripts"));
+        Files.createDirectories(root.resolve("server_scripts"));
+        Files.writeString(root.resolve("manifest.json"), """
+                {"formatVersion":1,"id":"wallet","version":"1.0.0",
+                 "entries":{"server":["main.js"],"client":["hud.js"]},
+                 "capabilities":{"server":{"provides":["wallet"]}}}
+                """);
+        Files.writeString(root.resolve("client_scripts/hud.js"), "global.ready = true;");
+        Files.writeString(root.resolve("server_scripts/main.js"), "Pack.provide('wallet', () => 42);");
+        PackSigner.signClient("sample", PackSigner.generateKeyPair(), ScriptPackScope.GLOBAL, root);
+        var registry = ScriptPackRegistry.get();
+        registry.refreshGlobalPacks(server);
+        List<SyncedPack> offered;
+        try {
+            offered = PackSyncServer.collectSyncPacks();
+        } finally {
+            registry.refreshGlobalPacks();
+        }
+        assertEquals(1, offered.size());
+        var pack = offered.getFirst();
+        assertEquals(List.of("client_scripts/hud.js"), pack.files().stream().map(PackContentFile::relativePath).toList());
+
+        var type = ScriptType.CLIENT;
+        runtimeRoot.createScriptManager(type);
+        PackSyncClient.installClientReloadHook(() -> runtimeRoot.reload(type).success());
+        String address = "signed-mixed.test:25566";
+        assertTrue(PackSyncTrustStore.get().trustServer(address));
+        for (int join = 0; join < 2; join++) {
+            assertNull(PackSyncClient.handleHashList(runtimeRoot, address, hashes(pack)).disconnect());
+            assertEquals(join == 0 ? 1L : 0L, PackSyncClient.cacheMissMask());
+            assertNull(PackSyncClient.handleBundle(runtimeRoot, join == 0 ? offered : List.of()).disconnect());
+            assertTrue(runtimeRoot.packActivations(type).stream().anyMatch(entry ->
+                    entry.selector().equals("SERVER_CACHE:packs:wallet") && entry.status().equals("ACTIVE")));
+            Path file = registry.serverCachePacks().getFirst().root().resolve("client_scripts/hud.js");
+            assertEquals("sample", runtimeTrust.approvalFor(file).keyId());
+            assertNull(PackSyncClient.handleDisconnect(runtimeRoot).disconnect());
+            assertNull(runtimeTrust.approvalFor(file));
+            assertTrue(registry.serverCachePacks().isEmpty());
+        }
+    }
+
+    @Test
+    void cacheNegotiationReusesOnlyMatchingPacksAndPreservesTheirFiles() throws Exception {
+        config("all", false);
+        installCountingReloadHook();
+        String address = "cache-verified.test";
+        String path = "client_scripts/hud.js";
+        var stable = pack("packs:hud", "GLOBAL", signed("packs:hud", "GLOBAL", "hud-key"), path, "hud()");
+        var pair = PackSigner.generateKeyPair();
+        var world = pack("worldpacks:map", "WORLD",
+                signed(pair, "worldpacks:map", "WORLD", "map-key", path, "map()"), path, "map()");
+        var hashes = List.of(hashes(stable).getFirst(), hashes(world).getFirst());
+        PackSyncTrustStore.get().trustServer(address);
+        assertNull(PackSyncClient.handleHashList(runtimeRoot, address, hashes).disconnect());
+        assertEquals(3L, PackSyncClient.cacheMissMask());
+        assertNull(PackSyncClient.handleBundle(runtimeRoot, List.of(stable, world)).disconnect());
+        assertNull(PackSyncClient.handleDisconnect(runtimeRoot).disconnect());
+        Path file = ServerPackCache.bucketDir(PackSyncTrustStore.bucketFor(address))
+                .resolve(SyncedPack.encodeSyncId(stable.syncId())).resolve(path);
+        var stamp = Files.getLastModifiedTime(Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(10000)));
+        assertNull(PackSyncClient.handleHashList(runtimeRoot, address, hashes).disconnect());
+        assertEquals(0L, PackSyncClient.cacheMissMask());
+        assertNull(PackSyncClient.handleBundle(runtimeRoot, List.of()).disconnect());
+        assertEquals(2, ScriptPackRegistry.get().serverCachePacks().size());
+        assertNotNull(runtimeTrust.approvalFor(file));
+        assertEquals(stamp, Files.getLastModifiedTime(file));
+        assertNull(PackSyncClient.handleDisconnect(runtimeRoot).disconnect());
+
+        var changed = pack("worldpacks:map", "WORLD",
+                signed(pair, "worldpacks:map", "WORLD", "map-key", path, "map(2)"), path, "map(2)");
+        var updated = List.of(hashes(stable).getFirst(), hashes(changed).getFirst());
+        assertNull(PackSyncClient.handleHashList(runtimeRoot, address, updated).disconnect());
+        assertEquals(2L, PackSyncClient.cacheMissMask());
+        assertNull(PackSyncClient.handleBundle(runtimeRoot, List.of(changed)).disconnect());
+        assertEquals(2, ScriptPackRegistry.get().serverCachePacks().size());
+        assertEquals(stamp, Files.getLastModifiedTime(file));
+        assertNull(PackSyncClient.handleDisconnect(runtimeRoot).disconnect());
+
+        assertNull(PackSyncClient.handleHashList(runtimeRoot, address, updated).disconnect());
+        assertEquals(0L, PackSyncClient.cacheMissMask());
+        Files.writeString(file, "changed()");
+        assertTrue(PackSyncClient.handleBundle(runtimeRoot, List.of()).shouldDisconnect());
+        assertNull(runtimeTrust.approvalFor(file));
+        assertNull(PackSyncClient.handleHashList(runtimeRoot, address, updated).disconnect());
+        assertEquals(1L, PackSyncClient.cacheMissMask(), "changed local content must be requested again");
+        assertNull(PackSyncClient.handleBundle(runtimeRoot, List.of(stable)).disconnect());
+    }
+
+    @Test
+    void cacheHitMustPassTheCurrentSignaturePolicyAndRequiresANewQuery() {
+        config("all", true);
+        installCountingReloadHook();
+        String address = "cache-policy.test";
+        PackSyncTrustStore.get().trustServer(address);
+        var pack = pack("packs:unsigned", "GLOBAL", "{\"id\":\"unsigned\"}", "client_scripts/main.js", "hud()");
+        PackSyncClient.handleHashList(runtimeRoot, address, hashes(pack));
+        assertNull(PackSyncClient.handleBundle(runtimeRoot, List.of(pack)).disconnect());
+        assertNull(PackSyncClient.handleDisconnect(runtimeRoot).disconnect());
+        config("all", false);
+        PackSyncClient.handleHashList(runtimeRoot, address, hashes(pack));
+        assertEquals(0L, PackSyncClient.cacheMissMask());
+        assertTrue(PackSyncClient.handleBundle(runtimeRoot, List.of()).disconnect().contains("unsigned"));
+        config("all", true);
+        PackSyncClient.handleHashList(runtimeRoot, address, hashes(pack));
+        assertTrue(PackSyncClient.handleBundle(runtimeRoot, List.of()).shouldDisconnect(),
+                "an incomplete legacy bundle must not reuse the cache");
+    }
+
     private void config(String packSyncMode, boolean allowUnsigned) {
         ClassFilter.INSTANCE.updateConfig(new SandboxConfig(
             false, false, false, false, true, true, false, true,
@@ -842,7 +1010,8 @@ class PackSyncClientTest {
 
     private static String signed(KeyPair keyPair, String syncId, String scope, String keyId,
                                  String path, String content) {
-        String unsigned = "{\"id\": \"demo\", \"version\": \"1.0.0\"}";
+        String id = syncId.substring(syncId.indexOf(':') + 1);
+        String unsigned = "{\"id\": \"" + id + "\", \"version\": \"1.0.0\"}";
         List<PackContentFile> files = List.of(new PackContentFile(path, content.getBytes()));
         JsonObject signature = PackSigner.sign(keyId, keyPair, syncId, scope, unsigned, files);
         JsonObject root = JsonParser.parseString(unsigned).getAsJsonObject();

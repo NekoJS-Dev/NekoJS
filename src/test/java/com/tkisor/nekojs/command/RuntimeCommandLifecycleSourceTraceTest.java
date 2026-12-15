@@ -129,8 +129,8 @@ class RuntimeCommandLifecycleSourceTraceTest {
                 supportFile + " must tell the operator why STARTUP reload was rejected");
         int reloadCommit = source.indexOf("root.reload(type)");
         assertTrue(reloadCommit >= 0, supportFile + " must reload through the runtime root");
-        int packActivation = source.indexOf("ScriptPackDataManager.activateForServer(server, packs)", reloadCommit);
-        int packReload = source.indexOf("ScriptPackDataManager.reloadServerResources(server)", packActivation);
+        int packActivation = source.indexOf("ScriptPackDataManager.activateForServerChecked(server, packs)", reloadCommit);
+        int packReload = source.indexOf("postReloadSucceeded = ScriptPackDataManager.reloadServerResources(server)", packActivation);
         assertTrue(packActivation > reloadCommit && packReload > packActivation,
                 supportFile + " must reload server script pack data after a committed SERVER reload on every loader");
         int postFailureCatch = source.indexOf("catch (Exception postReloadFailure)", reloadCommit);
@@ -206,6 +206,15 @@ class RuntimeCommandLifecycleSourceTraceTest {
             int nextMethod = source.indexOf("onServerStopping(", aboutToStart);
             String body = source.substring(aboutToStart, nextMethod);
             int activatePacks = body.indexOf("activateWorldPacks(server)");
+            int initial = body.indexOf("ScriptPackDataManager.recordInitialSelection(");
+            assertTrue(initial >= 0 && initial < activatePacks,
+                    relative + " must acknowledge global data before discovering world packs");
+            assertFalse(body.contains("mountScriptPackData("),
+                    relative + " must not sync data until the overworld exists");
+            int started = source.indexOf("onServerStarted(ServerStartedEvent");
+            int mount = source.indexOf("mountScriptPackData(event.getServer())", started);
+            assertTrue(started >= 0 && mount > started && mount < source.indexOf("\n    }", started),
+                    relative + " must apply deferred world data after server startup");
             int postInstalled = body.indexOf("NeoForgeCommandRegistration.postInstalled(server)");
             assertTrue(activatePacks >= 0 && postInstalled > activatePacks,
                     relative + " must invoke NeoForgeCommandRegistration.postInstalled(server) during onServerAboutToStart");

@@ -1,12 +1,16 @@
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('create', 'validate', 'archive', 'install', 'jar', 'schema')][string]$Action,
+    [Parameter(Mandatory = $true)][ValidateSet('create', 'validate', 'archive', 'install', 'jar', 'schema', 'sign-client')][string]$Action,
     [Parameter(Mandatory = $true)][string]$InputPath,
     [string]$OutputPath,
     [string]$Id,
     [string]$Types = 'server',
     [string]$Loader,
     [string]$Minecraft,
-    [switch]$Replace
+    [switch]$Replace,
+    [ValidateSet('GLOBAL', 'WORLD')][string]$Scope,
+    [string]$KeyId,
+    [string]$PrivateKey,
+    [string]$PublicKey
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,6 +20,12 @@ switch ($Action) {
     'create' {
         if (!$Id) { throw 'Package creation requires -Id.' }
         $packArguments += @($Id, $Types)
+    }
+    'sign-client' {
+        if (!$Scope -or !$KeyId -or !$PrivateKey -or !$PublicKey) {
+            throw 'Client signing requires -Scope, -KeyId, -PrivateKey and -PublicKey.'
+        }
+        $packArguments += @($Scope, $KeyId, $PrivateKey, $PublicKey)
     }
     'archive' {
         if (!$OutputPath) { throw 'Package archive requires -OutputPath.' }

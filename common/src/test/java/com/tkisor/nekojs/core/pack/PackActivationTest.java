@@ -425,22 +425,79 @@ class PackActivationTest {
         }
     }
 
+    private static AtomicReference<List<String>> collectContributions(Fixture fixture) {
+        var committed = new AtomicReference<List<String>>(List.of());
+        fixture.root.registerDomainCollector(new CandidateDomainCollector() {
+            public String domain() { return "fixture-contributions"; }
+            public ScriptType scriptType() { return ScriptType.SERVER; }
+            public void collect(Handle handle) {
+                var contributions = new ArrayList<String>();
+                handle.dispatch(fixture.pulse, contributions);
+                handle.registerPlan(new CandidateStatePlan() {
+                    public String domain() { return "fixture-contributions"; }
+                    public void preflight() {
+                        if (contributions.contains("reject")) throw new IllegalStateException("invalid contribution");
+                    }
+                    public void publish() { committed.set(List.copyOf(contributions)); }
+                });
+            }
+        });
+        return committed;
+    }
+
+    @Test void sharedDomainRetainsUnrelatedPacksAndLegacyScriptsDuringTargetedReload() throws Exception {
+        try (Fixture fixture = new Fixture(temporary)) {
+            var committed = collectContributions(fixture);
+            Files.createDirectories(fixture.paths.serverScripts());
+            Files.writeString(fixture.paths.serverScripts().resolve("flat.js"),
+                    EVENT_IMPORT + "Recorder.record('flat'); FixtureEvents.pulse(e => e.add('flat'));");
+            fixture.pack("economy", "", "", EVENT_IMPORT + "FixtureEvents.pulse(e => e.add('old'));");
+            fixture.pack("news", "", "", "// priority: 10\n" + EVENT_IMPORT
+                    + "Recorder.record('news'); FixtureEvents.pulse(e => { e.add('news'); "
+                    + "FixtureEvents.notifyNews(() => Recorder.record('nested')); });");
+            fixture.pack("shop", "\"economy\":\"*\"", "", EVENT_IMPORT
+                    + "Recorder.record('shop'); FixtureEvents.pulse(e => e.add('shop'));");
+            var preview = fixture.root.packExecutionPlan(ScriptType.SERVER);
+            assertEquals(List.of("workspace", "GLOBAL:economy", "GLOBAL:news", "GLOBAL:shop"),
+                    preview.entries().stream().map(PackScriptView::selector).toList());
+            assertEquals(0, fixture.recorder.calls("flat"));
+            fixture.root.reload(ScriptType.SERVER);
+            assertEquals(List.of("flat", "old", "news", "shop"), committed.get());
+            assertEquals(preview.entries().stream().map(PackScriptView::scriptId).toList(),
+                    fixture.root.packRuntimeView(ScriptType.SERVER).entries().stream().map(PackScriptView::scriptId).toList());
+            var before = fixture.activations();
+            fixture.script("news", "throw Error('unrelated script must not run');");
+            fixture.script("economy", EVENT_IMPORT + "FixtureEvents.pulse(e => e.add('new'));");
+            var reload = fixture.root.reloadPack(ScriptType.SERVER, "economy");
+            assertTrue(reload.success(), reload.toString());
+            assertEquals(Set.of("GLOBAL:economy", "GLOBAL:shop"), reload.affected().keySet());
+            assertEquals(before.get("GLOBAL:news"), fixture.activations().get("GLOBAL:news"));
+            assertEquals(2, fixture.recorder.calls("shop"));
+            assertEquals(List.of("flat", "new", "news", "shop"), committed.get());
+            var healthy = fixture.activations();
+            fixture.script("economy", EVENT_IMPORT + "FixtureEvents.pulse(e => e.add('reject'));");
+            assertFalse(fixture.root.reloadPack(ScriptType.SERVER, "economy").success());
+            assertEquals(healthy, fixture.activations());
+            fixture.notifyNews.post(new Object());
+            assertEquals(1, fixture.recorder.calls("nested"));
+            var live = new ArrayList<String>();
+            fixture.pulse.post(live);
+            assertEquals(4, live.size());
+            assertEquals(Set.copyOf(committed.get()), Set.copyOf(live));
+            assertTrue(ScriptPackRegistry.get().setEnabled("economy", false).succeeded());
+            assertTrue(fixture.root.reloadPack(ScriptType.SERVER, "economy").success());
+            assertEquals(List.of("flat", "news"), committed.get());
+            live.clear();
+            fixture.pulse.post(live);
+            assertEquals(committed.get(), live);
+            assertEquals(1, fixture.recorder.calls("news"));
+            assertEquals(1, fixture.recorder.calls("flat"));
+        }
+    }
+
     @Test void worldRemovalReconcilesWholeDomainTablesWithoutReinitializingSurvivors() throws Exception {
         try (Fixture fixture = new Fixture(temporary)) {
-            var committed = new AtomicReference<List<String>>(List.of());
-            fixture.root.registerDomainCollector(new CandidateDomainCollector() {
-                public String domain() { return "fixture-contributions"; }
-                public ScriptType scriptType() { return ScriptType.SERVER; }
-                public void collect(Handle handle) {
-                    var contributions = new ArrayList<String>();
-                    handle.dispatch(fixture.pulse, contributions);
-                    handle.registerPlan(new CandidateStatePlan() {
-                        public String domain() { return "fixture-contributions"; }
-                        public void preflight() {}
-                        public void publish() { committed.set(List.copyOf(contributions)); }
-                    });
-                }
-            });
+            var committed = collectContributions(fixture);
             fixture.pack("chat", "", "", EVENT_IMPORT + "Recorder.record('chat'); FixtureEvents.pulse(event=>event.add('chat'));");
             Path world = temporary.resolve("contribution-world");
             fixture.packAt(world.resolve("nekojs_packs"), "economy", "", "",
@@ -513,6 +570,7 @@ class PackActivationTest {
         final Recorder recorder = new Recorder();
         final EventGroup group = EventGroup.of("FixtureEvents");
         final EventBusJS<Object, Void> pulse = group.server("pulse", Object.class, api -> api.versioned());
+        final EventBusJS<Object, Void> notifyNews = group.server("notifyNews", Object.class, api -> api.versioned());
         final NekoRuntimeRoot root;
         Fixture(Path directory) throws Exception {
             this(directory, SandboxConfig.defaultConfig());

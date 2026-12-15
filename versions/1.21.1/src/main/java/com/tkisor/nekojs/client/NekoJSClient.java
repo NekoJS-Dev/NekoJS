@@ -49,6 +49,7 @@ public class NekoJSClient {
                 event.getDispatcher().register(Commands.literal("nekojs")
                         .then(Commands.literal("browse").executes(context -> BrowseCommand.open()))));
         modEventBus.addListener((FMLConstructModEvent event) -> onClientSetup(event, root));
+        NeoForgeClientResourceReload.install();
         NekoJSPackLoader.setClientOpenFullHook(() ->
                 NeoForgeClientResourceReload.apply(root, Minecraft.getInstance().isGameLoadFinished(),
                         () -> postClientGeneration(root)));
@@ -119,6 +120,7 @@ public class NekoJSClient {
             ClientStageMirror.SHARED.setLocalPlayer(player.getStringUUID(), player.getScoreboardName());
         }
         ClientStageMirror.SHARED.tickClient();
+        NeoForgeClientResourceReload.tick();
         root.flushReadyNodeTimers(ScriptType.CLIENT);
     }
 

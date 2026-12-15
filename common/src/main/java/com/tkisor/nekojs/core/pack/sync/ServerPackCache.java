@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -42,8 +43,8 @@ public final class ServerPackCache {
             stagePack(stage, id, manifest, files);
             Path staged = stage.resolve(id);
             Path state = target.resolve(ScriptPackState.FILE_NAME);
-            if (Files.exists(state)) {
-                if (!Files.isRegularFile(state) || !NekoJSPaths.isInside(state, target) || Files.size(state) > 65536
+            if (!Files.notExists(state, LinkOption.NOFOLLOW_LINKS)) {
+                if (!Files.isRegularFile(state, LinkOption.NOFOLLOW_LINKS) || !NekoJSPaths.isInside(state, target)
                         || ScriptPackState.load(target) == null) {
                     throw new IOException("[NEKO-1018] Existing package intent is unreadable; installation rejected");
                 }
@@ -174,6 +175,42 @@ public final class ServerPackCache {
             return new CachedPack(manifestJson, files, PackHasher.hash(manifestBytes, files));
         } catch (IOException | IllegalArgumentException | IllegalStateException e) {
             NekoJS.LOGGER.warn("Failed to load cached server pack {}: {}", packDir != null ? packDir : syncId, e.toString());
+            return null;
+        }
+    }
+
+    /// An unchanged directory can stay in place only if every regular file is accounted for.
+    /// A missing, oversized, unrecognized or unreadable entry is a cache miss.
+    static CachedPack loadForReuse(Path bucketDir, String syncId, String expectedHash, long remainingBytes) {
+        if (!syncId.matches("(packs|worldpacks):[a-z0-9_-]+") || Files.isSymbolicLink(bucketDir)) return null;
+        try {
+            Path root = resolvePackDir(bucketDir, syncId);
+            if (!Files.isDirectory(root) || Files.isSymbolicLink(root)) return null;
+            Path manifest = root.resolve(ScriptPackManifest.FILE_NAME);
+            if (!Files.isRegularFile(manifest) || Files.isSymbolicLink(manifest)
+                    || Files.size(manifest) > PackSyncClient.MAX_MANIFEST_BYTES) return null;
+            byte[] bytes = Files.readAllBytes(manifest);
+            List<PackContentFile> files = new ArrayList<>();
+            try (Stream<Path> paths = Files.walk(root)) {
+                var entries = paths.iterator();
+                while (entries.hasNext()) {
+                    Path path = entries.next();
+                    if (Files.isSymbolicLink(path)) return null;
+                    if (Files.isDirectory(path) || path.equals(manifest)) continue;
+                    String relative = root.relativize(path).toString().replace('\\', '/');
+                    if (!Files.isRegularFile(path) || !ClientPackProjection.isClientPath(relative)
+                            || files.size() >= PackSyncClient.MAX_FILES_PER_PACK
+                            || Files.size(path) > Math.min(PackSyncClient.MAX_FILE_BYTES, remainingBytes)) return null;
+                    byte[] content = Files.readAllBytes(path);
+                    remainingBytes -= content.length;
+                    if (remainingBytes < 0 || content.length > PackSyncClient.MAX_FILE_BYTES) return null;
+                    files.add(new PackContentFile(relative, content));
+                }
+            }
+            String hash = PackHasher.hash(bytes, files);
+            if (!hash.equals(expectedHash)) return null;
+            return new CachedPack(new String(bytes, StandardCharsets.UTF_8), files, hash);
+        } catch (IOException | UncheckedIOException | IllegalArgumentException failure) {
             return null;
         }
     }

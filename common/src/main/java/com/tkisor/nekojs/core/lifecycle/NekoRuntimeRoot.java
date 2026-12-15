@@ -245,10 +245,13 @@ public final class NekoRuntimeRoot implements AutoCloseable {
     /** Connection teardown revokes credentials while retaining protection for the cache root. */
     public void revokeRemoteSources(Path remoteRoot) {
         try {
-            packs.sourcesRevoked(ScriptPackScope.SERVER_CACHE);
-            globalState.releasePackScope("SERVER_CACHE");
             if (trustContext instanceof NekoRuntimeTrustContext runtimeTrust) {
                 runtimeTrust.revokeRemoteSources(remoteRoot);
+            }
+            try {
+                packs.sourcesRevoked(ScriptPackScope.SERVER_CACHE);
+            } finally {
+                globalState.releasePackScope("SERVER_CACHE");
             }
         } finally { if (packClosePending && !packs.isOwnerOperation()) closeSilently(); }
     }
@@ -432,6 +435,10 @@ public final class NekoRuntimeRoot implements AutoCloseable {
                 Path created = PackTools.create(NekoJSPaths.get().packsRoot(), selector, List.of(type), files);
                 registry.refreshLocalPacks();
                 return new PackToolResult(true, "GLOBAL:" + selector, created, "created");
+            }
+            if (action.equals("validate")) {
+                var failure = registry.validationFailure(selector);
+                if (failure.isPresent()) return new PackToolResult(false, selector, null, failure.get());
             }
             var matches = registry.allPacks().stream().filter(pack -> pack.selector().equalsIgnoreCase(selector)
                     || !selector.contains(":") && pack.id().equals(selector)).toList();

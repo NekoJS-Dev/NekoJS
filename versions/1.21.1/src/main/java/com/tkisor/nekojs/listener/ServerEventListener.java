@@ -14,6 +14,7 @@ import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
 import com.tkisor.nekojs.core.plugin.PluginGenerationHooks;
 import com.tkisor.nekojs.resource.RecipeTypeDefinitionResources;
 import com.tkisor.nekojs.resource.ScriptPackDataManager;
+import com.tkisor.nekojs.resource.ScriptPackResources;
 import com.tkisor.nekojs.stage.StageDomainOwner;
 import com.tkisor.nekojs.wrapper.event.server.LootTableEdits;
 import com.tkisor.nekojs.wrapper.event.server.LootTableEventJS;
@@ -94,6 +95,10 @@ public class ServerEventListener {
      */
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
+        // NeoForge synchronizes datapacks against the overworld during a reload.
+        if (ScriptPackDataManager.hasDataPacks(ScriptPackRegistry.get().worldPacks())) {
+            mountScriptPackData(event.getServer());
+        }
         var root = runtimeRoot;
         if (root != null) ProbeCoordinator.runStartupProbeIfConfigured(root.probeBackends());
     }
@@ -108,15 +113,16 @@ public class ServerEventListener {
         }
     }
 
-    /// Activates world packs, mounts script data, and applies initial modification, trade, and stage plans before server start.
+    /// Activates world packs and applies initial modification, trade, and stage plans before server start.
     @SubscribeEvent
     public static void onServerAboutToStart(ServerAboutToStartEvent event) {
         var server = event.getServer();
         StageDomainOwner stageDomainOwner = stageDomain();
         if (stageDomainOwner != null) stageDomainOwner.bindServer(server);
+        // Global layers already participated in the initial repository pass.
+        ScriptPackDataManager.recordInitialSelection(server, ScriptPackRegistry.get().allPacks());
         activateWorldPacks(server);
         NeoForgeCommandRegistration.postInstalled(server);
-        mountScriptPackData(server);
         // Active item and block listeners collect the initial generation plan; the domain owner
         // preflights the full batch before restoring baselines and applying changes. Transactional
         // SERVER reload replays this plan in DOMAIN_PLAN. Dynamic registration remains absent on
@@ -174,26 +180,26 @@ public class ServerEventListener {
     /// Skip the resource reload if this repository already applied the selected pack signature.
     private static void mountScriptPackData(MinecraftServer server) {
         try {
-            var packs = ScriptPackRegistry.get().enabledPacks();
-            if (!ScriptPackDataManager.hasDataPacks(packs)) return;
-            boolean changed = ScriptPackDataManager.activateForServer(server, packs);
-            if (changed) {
-                ScriptPackDataManager.reloadServerResources(server);
+            var packs = ScriptPackRegistry.get().allPacks();
+            var selection = ScriptPackDataManager.activateForServerChecked(server, packs);
+            if (!selection.success() || selection.reloadRequired() && !ScriptPackDataManager.reloadServerResources(server)) {
+                ScriptTypeEnv.logger(ScriptType.SERVER).error("Failed to apply script pack data");
             }
         } catch (Exception e) {
             ScriptTypeEnv.logger(ScriptType.SERVER).error("Failed to mount script pack data packs: ", e);
         }
     }
 
-    /// World packs become available after [#onServerResourceReload]. An extra server script
-    /// reload is needed only if this activation added world packs.
+    /// Only eligible world scripts need an initial pass before commands and domain plans are installed.
     private static void activateWorldPacks(MinecraftServer server) {
-        var worldPacks = ScriptPackRegistry.get()
-                .activateWorldPacks(server.getWorldPath(LevelResource.ROOT));
-        if (worldPacks.isEmpty()) return;
+        var registry = ScriptPackRegistry.get();
+        var worldPacks = registry.activateWorldPacks(server.getWorldPath(LevelResource.ROOT));
+        var root = runtimeRoot;
+        if (worldPacks.isEmpty() || root == null) return;
         try {
-
-            runtimeRoot.reload(ScriptType.SERVER);
+            if (ScriptPackResources.hasWorldServerScripts(registry.dependencyPlan(ScriptType.SERVER))) {
+                root.reload(ScriptType.SERVER);
+            }
         } catch (Exception e) {
             ScriptTypeEnv.logger(ScriptType.SERVER).error("SERVER reload after world pack activation failed: ", e);
         }

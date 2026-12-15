@@ -64,6 +64,8 @@ public final class PackSyncClient {
     private static String activeBucket;
     private static String activeAddress;
     private static Map<String, String> expectedHashes = Map.of();
+    // Valid only for the next negotiated bundle on this connection. Keep no file bytes between packets.
+    private static Set<String> pendingCacheHits = Set.of();
     /** Previous active state retained while a same-bucket replacement bundle is pending. */
     private static ActiveState pendingRollbackState;
 
@@ -107,76 +109,80 @@ public final class PackSyncClient {
     /// remote packs and reloads client scripts if any packs were removed.
     public static synchronized Outcome handleHashList(NekoRuntimeRoot runtimeRoot,
                                                       String serverAddress, List<HashEntry> entries) {
-        ActiveState previousState = pendingRollbackState != null ? pendingRollbackState : activeState();
-        if (clientModeOff()) {
-            if (!ScriptPackRegistry.get().serverCachePacks().isEmpty() || !expectedHashes.isEmpty()) {
-                Outcome outcome = deactivateAndReload("client packSync mode is off", previousState, runtimeRoot, true);
-                if (outcome.shouldDisconnect()) {
-                    restoreConnectionState(previousState);
-                    return outcome;
-                }
-            }
-            activeAddress = null;
-            activeBucket = null;
-            expectedHashes = Map.of();
-            pendingRollbackState = null;
-            return Outcome.accepted();
+        pendingCacheHits = Set.of();
+        if (clientModeOff() || clientModeHashOnly()) return handleDisconnect(runtimeRoot);
+        String nextAddress;
+        try {
+            nextAddress = PackSyncTrustStore.normalizeAddress(serverAddress);
+        } catch (IllegalArgumentException invalid) {
+            handleDisconnect(runtimeRoot);
+            return Outcome.disconnect("NekoJS remote script pack rejected: invalid server address");
         }
-        String nextAddress = normalizeAddress(serverAddress);
         String nextBucket = PackSyncTrustStore.bucketFor(nextAddress);
         Map<String, String> hashes = new LinkedHashMap<>();
         for (HashEntry entry : entries) {
             hashes.put(entry.syncId(), entry.hash());
         }
         boolean connectionChanged = !nextAddress.equals(activeAddress) || !nextBucket.equals(activeBucket);
+        if (connectionChanged && activeBucket != null) {
+            Outcome closed = handleDisconnect(runtimeRoot);
+            if (closed.shouldDisconnect()) return closed;
+        }
+        ActiveState previousState = pendingRollbackState != null ? pendingRollbackState : activeState();
         Map<String, String> priorExpected = pendingRollbackState != null
                 ? pendingRollbackState.expectedHashes() : expectedHashes;
         boolean activeSetChanged = !priorExpected.equals(hashes);
         activeAddress = nextAddress;
         activeBucket = nextBucket;
         expectedHashes = hashes;
-        boolean revoked = false;
         // Keep the running packs available for rollback only when the server and pack directories match.
         boolean sameBucketReplacement = !connectionChanged && activeSetChanged
                 && !ScriptPackRegistry.get().serverCachePacks().isEmpty()
                 && activePackDirectories().equals(hashes.keySet().stream()
                         .map(SyncedPack::encodeSyncId).collect(Collectors.toSet()));
         pendingRollbackState = sameBucketReplacement ? previousState : null;
-        if (connectionChanged || (!ScriptPackRegistry.get().serverCachePacks().isEmpty()
-                && activeSetChanged && !sameBucketReplacement)) {
+        if (!ScriptPackRegistry.get().serverCachePacks().isEmpty()
+                && (hashes.isEmpty() || activeSetChanged && !sameBucketReplacement)) {
             // Revoke the previous packs and credentials before waiting for a different set.
             Outcome outcome = deactivateAndReload("server pack hash list changed", previousState, runtimeRoot, true);
             if (outcome.shouldDisconnect()) {
                 restoreConnectionState(previousState);
                 return outcome;
             }
-            revoked = true;
-            pendingRollbackState = null;
-        }
-
-        if (hashes.isEmpty()) {
-            // Deactivation leaves the cache files on disk.
-            if (!revoked) {
-                Outcome outcome = deactivateAndReload("server sent an empty pack hash list", previousState, runtimeRoot, true);
-                if (outcome.shouldDisconnect()) {
-                    restoreConnectionState(previousState);
-                    return outcome;
-                }
-            }
-            pendingRollbackState = null;
-            return Outcome.accepted();
-        }
-        if (clientModeHashOnly()) {
-            if (!revoked) {
-                Outcome outcome = deactivateAndReload("client packSync mode is hashOnly", previousState, runtimeRoot, true);
-                if (outcome.shouldDisconnect()) {
-                    restoreConnectionState(previousState);
-                    return outcome;
-                }
-            }
             pendingRollbackState = null;
         }
         return Outcome.accepted();
+    }
+
+    /// Bit i requests the i-th pack from the current hash list. Only the optional cache query
+    /// enables partial delivery. A legacy bundle must still supply every advertised pack.
+    public static synchronized long cacheMissMask() {
+        pendingCacheHits = Set.of();
+        if (clientModeOff() || clientModeHashOnly() || activeBucket == null || expectedHashes.isEmpty()) return 0;
+        if (expectedHashes.size() > Long.SIZE || !PackSyncTrustStore.get().isServerTrusted(activeBucket)) return -1L;
+        Map<String, ServerPackCache.CachedPack> cached = readCacheHits(expectedHashes.keySet());
+        pendingCacheHits = Set.copyOf(cached.keySet());
+        long missing = 0;
+        int position = 0;
+        for (String id : expectedHashes.keySet()) {
+            if (!pendingCacheHits.contains(id)) missing |= 1L << position;
+            position++;
+        }
+        return missing;
+    }
+
+    private static Map<String, ServerPackCache.CachedPack> readCacheHits(Set<String> candidates) {
+        if (candidates.isEmpty()) return Map.of();
+        Path bucket = ServerPackCache.bucketDir(activeBucket);
+        Map<String, ServerPackCache.CachedPack> hits = new LinkedHashMap<>();
+        long remaining = MAX_TOTAL_BUNDLE_BYTES;
+        for (String id : candidates) {
+            var pack = ServerPackCache.loadForReuse(bucket, id, expectedHashes.get(id), remaining);
+            if (pack == null) continue;
+            for (PackContentFile file : pack.files()) remaining -= file.bytes().length;
+            hits.put(id, pack);
+        }
+        return hits;
     }
 
     /* ================= bundle ================= */
@@ -184,40 +190,33 @@ public final class PackSyncClient {
     /// Checks and activates an expected bundle on the main thread. The replacement commits only
     /// after authorization and client script reload succeed.
     public static synchronized Outcome handleBundle(NekoRuntimeRoot runtimeRoot, List<SyncedPack> packs) {
-        if (clientModeOff()) {
-            Outcome outcome = deactivateAndReload("client packSync mode is off", activeState(), runtimeRoot, true);
-            if (!outcome.shouldDisconnect()) {
-                activeAddress = null;
-                activeBucket = null;
-                expectedHashes = Map.of();
-            }
-            return outcome;
-        }
-        if (clientModeHashOnly()) {
-            Outcome outcome = deactivateAndReload("client packSync mode is hashOnly", activeState(), runtimeRoot, true);
-            NekoJS.LOGGER.info("Ignoring server pack bundle (client packSync mode is hashOnly)");
-            return outcome;
-        }
-        if (activeBucket == null) {
-            // No hash list seen (unexpected order): fall back to hashes computed in memory as the baseline
-            // for the on-disk check
-            activeAddress = "unknown";
-            activeBucket = PackSyncTrustStore.bucketFor(activeAddress);
-            Map<String, String> hashes = new LinkedHashMap<>();
-            for (SyncedPack pack : packs) {
-                hashes.put(pack.syncId(), PackHasher.hash(
-                    pack.manifestJson().getBytes(StandardCharsets.UTF_8), pack.files()));
-            }
-            expectedHashes = hashes;
+        Set<String> hits = pendingCacheHits;
+        pendingCacheHits = Set.of();
+        if (clientModeOff() || clientModeHashOnly()) return handleDisconnect(runtimeRoot);
+        if (activeBucket == null || activeAddress == null) {
+            return Outcome.disconnect("NekoJS remote script pack rejected: missing server hash list");
         }
 
         ActiveState previousState = pendingRollbackState != null ? pendingRollbackState : activeState();
+        // Rescan after the round trip. A changed cache cannot substitute for a missing download.
+        var cachedPacks = readCacheHits(hits);
+        if (!hits.isEmpty()) {
+            if (cachedPacks.size() != hits.size() || packs.stream().anyMatch(pack -> hits.contains(pack.syncId()))) {
+                restoreConnectionState(previousState);
+                return Outcome.disconnect("[NEKO-3017] NekoJS remote script pack cache changed during synchronization");
+            }
+            var merged = new ArrayList<>(packs);
+            cachedPacks.forEach((id, cached) -> merged.add(SyncedPack.of(id,
+                    id.startsWith("worldpacks:") ? "WORLD" : "GLOBAL", cached.hash(), cached.manifestJson(), cached.files())));
+            packs = merged;
+        }
         String reject = validateBounds(packs);
         if (reject != null) {
             restoreConnectionState(previousState);
             return Outcome.disconnect(reject);
         }
         PackSyncTrustStore trustStore = PackSyncTrustStore.get();
+        var serverKeys = trustStore.forServer(activeAddress);
         byte[] trustStoreSnapshot;
         try {
             trustStoreSnapshot = trustStore.snapshotBytes();
@@ -247,7 +246,7 @@ public final class PackSyncClient {
                 }
                 PackSignatureVerifier.Result result = PackSignatureVerifier.verify(
                     pack.syncId(), pack.scopeName(), pack.manifestJson(), pack.files(),
-                    allowUnsigned(), trustStore);
+                    allowUnsigned(), serverKeys);
                 if (!result.valid()) {
                     restoreConnectionState(previousState);
                     return Outcome.disconnect("NekoJS remote script pack rejected (" + pack.syncId()
@@ -258,14 +257,16 @@ public final class PackSyncClient {
             // Stage within the bucket so write and hash failures leave the active directory intact.
             stagingRoot = ServerPackCache.createStagingRoot(bucketDir);
             for (SyncedPack pack : packs) {
-                if (!expectedHashes.containsKey(pack.syncId())) continue;
+                if (!expectedHashes.containsKey(pack.syncId()) || hits.contains(pack.syncId())) continue;
                 ServerPackCache.stagePack(stagingRoot, pack.syncId(), pack.manifestJson(), pack.files());
             }
 
             // Every expected pack must exist on disk and match its expected hash.
             Map<String, ServerPackCache.CachedPack> resolved = new LinkedHashMap<>();
             for (Map.Entry<String, String> expected : expectedHashes.entrySet()) {
-                ServerPackCache.CachedPack cached = ServerPackCache.loadPack(stagingRoot, expected.getKey());
+                boolean reused = hits.contains(expected.getKey());
+                ServerPackCache.CachedPack cached = reused ? cachedPacks.get(expected.getKey())
+                        : ServerPackCache.loadPack(stagingRoot, expected.getKey());
                 if (cached == null) {
                     restoreConnectionState(previousState);
                     return Outcome.disconnect("NekoJS remote script pack integrity check failed: "
@@ -284,7 +285,7 @@ public final class PackSyncClient {
                     if (!expected.getKey().equals("packs:" + id) && !expected.getKey().equals("worldpacks:" + id)) {
                         throw new IllegalArgumentException("[NEKO-1016] Versioned remote package identity differs from its sync identity: " + expected.getKey());
                     }
-                    descriptor.validateFiles(stagingRoot.resolve(SyncedPack.encodeSyncId(expected.getKey())),
+                    descriptor.validateFiles((reused ? bucketDir : stagingRoot).resolve(SyncedPack.encodeSyncId(expected.getKey())),
                             ScriptFilePolicy.legacyRuntime());
                 }
                 resolved.put(expected.getKey(), cached);
@@ -314,7 +315,8 @@ public final class PackSyncClient {
             Path previousActiveRoot = previousState.activeRoot();
 
             // Retain the old files until the replacement commits after a successful reload.
-            replacement = ServerPackCache.replaceStaged(stagingRoot, bucketDir, resolved.keySet());
+            replacement = ServerPackCache.replaceStaged(stagingRoot, bucketDir,
+                    resolved.keySet().stream().filter(id -> !hits.contains(id)).toList());
             List<NekoTrustContext.RemoteSource> currentSources = remoteSources(bucketDir, resolved);
             if (currentSources == null) {
                 RollbackOutcome rollback = rollbackBundle(runtimeRoot, remoteRoot, replacement, trustStore, trustStoreSnapshot,
@@ -338,7 +340,7 @@ public final class PackSyncClient {
             Map<String, String> scopeNames = new LinkedHashMap<>();
             for (SyncedPack pack : packs) scopeNames.put(pack.syncId(), pack.scopeName());
             for (Map.Entry<String, ServerPackCache.CachedPack> entry : resolved.entrySet()) {
-                pinSigningKey(trustStore, entry.getKey(), scopeNames.get(entry.getKey()), entry.getValue());
+                pinSigningKey(serverKeys, entry.getKey(), scopeNames.get(entry.getKey()), entry.getValue());
             }
             try {
                 runtimeRoot.authorizeRemoteSources(currentSources, remoteRoot);
@@ -387,41 +389,45 @@ public final class PackSyncClient {
 
     /* ================= Disconnect ================= */
 
-    /** Disconnect or leaving the world: unloads the SERVER_CACHE packs (the cache files stay).
-     * Reloads when a CLIENT runtime is active. */
+    /// Ending a session is irreversible. A broken local script may prevent a clean reload,
+    /// but it must never reactivate the previous server's packs or credentials.
     public static synchronized Outcome handleDisconnect(NekoRuntimeRoot runtimeRoot) {
+        pendingCacheHits = Set.of();
         ActiveState previousState = activeState();
         pendingRollbackState = null;
         expectedHashes = Map.of();
         activeAddress = null;
         activeBucket = null;
-        boolean reloadRequired = hasActiveClientRuntime(runtimeRoot);
-        Outcome outcome = deactivateAndReload("disconnected from server", previousState, runtimeRoot, reloadRequired);
-        if (outcome.shouldDisconnect()) {
-            restoreConnectionState(previousState);
-        }
-        return outcome;
+        return deactivateAndReload("disconnected from server", previousState, runtimeRoot, false);
     }
 
     /* ================= Internals ================= */
 
     private static Outcome deactivateAndReload(String reason, ActiveState previousState,
-                                               NekoRuntimeRoot runtimeRoot, boolean reloadRequired) {
+                                               NekoRuntimeRoot runtimeRoot, boolean allowRollback) {
         var removed = ScriptPackRegistry.get().deactivateServerCachePacks();
         Path remoteRoot = previousState.remoteRoot();
         if (runtimeRoot != null) {
             try {
-                runtimeRoot.revokeRemoteSources(remoteRoot);
+                try {
+                    runtimeRoot.revokeRemoteSources(remoteRoot);
+                } finally {
+                    if (!allowRollback && !removed.isEmpty()) {
+                        var manager = runtimeRoot.scriptManagerOrNull(ScriptType.CLIENT);
+                        if (manager != null) manager.clearRemotePackListeners(removed);
+                    }
+                }
             } catch (Throwable failure) {
-                restorePreviousActivation(runtimeRoot, remoteRoot, previousState);
+                if (allowRollback) restorePreviousActivation(runtimeRoot, remoteRoot, previousState);
+                NekoJS.LOGGER.error("Server pack cleanup failed ({})", reason, failure);
                 return Outcome.disconnect("NekoJS remote script pack deactivation failed: " + failure.getMessage());
             }
         }
         if (!removed.isEmpty()) {
             NekoJS.LOGGER.info("Deactivated {} server cache pack(s): {}", removed.size(), reason);
-            if (!reloadClientScripts(reason, reloadRequired)) {
+            if (!reloadClientScripts(reason, allowRollback || hasActiveClientRuntime(runtimeRoot))) {
                 NekoJS.LOGGER.error("CLIENT runtime did not accept server pack deactivation ({})", reason);
-                restorePreviousActivation(runtimeRoot, remoteRoot, previousState);
+                if (allowRollback) restorePreviousActivation(runtimeRoot, remoteRoot, previousState);
                 return Outcome.disconnect("NekoJS remote script pack deactivation rejected: CLIENT script reload failed");
             }
         }
@@ -629,7 +635,7 @@ public final class PackSyncClient {
     }
 
     private static void pinSigningKey(
-        PackSyncTrustStore trustStore, String syncId, String scopeName, ServerPackCache.CachedPack cached
+        PackSyncTrustStore.ServerKeys serverKeys, String syncId, String scopeName, ServerPackCache.CachedPack cached
     ) {
         JsonObject signature = PackSignatureVerifier.parseSignatureBlock(cached.manifestJson());
         if (signature == null) return;
@@ -637,13 +643,12 @@ public final class PackSyncClient {
         String publicKey = PackSignatureVerifier.string(signature, "publicKey");
         if (keyId == null || publicKey == null || scopeName == null) return;
         PackSignatureVerifier.Result verified = PackSignatureVerifier.verify(
-            syncId, scopeName, cached.manifestJson(), cached.files(), true, trustStore);
+            syncId, scopeName, cached.manifestJson(), cached.files(), true, serverKeys);
         if (!verified.valid() || verified.fingerprint() == null) {
             throw new IllegalStateException("[NEKO-1017] Signing key admission failed after cache validation; pack="
                     + syncId + "; reason=" + verified.reason());
         }
-        trustStore.trustPublicKey(keyId, publicKey, verified.fingerprint(), activeAddress == null ? "unknown" : activeAddress);
-        if (!publicKey.equals(trustStore.trustedPublicKey(keyId))) {
+        if (!serverKeys.pin(keyId, publicKey, verified.fingerprint())) {
             throw new IllegalStateException("[NEKO-1017] Signing key persistence failed; pack=" + syncId + "; key=" + keyId);
         }
     }
@@ -682,6 +687,9 @@ public final class PackSyncClient {
                 return "NekoJS remote script bundle rejected: too many files (" + pack.syncId() + ")";
             }
             for (PackContentFile file : pack.files()) {
+                if (!ClientPackProjection.isClientPath(file.relativePath())) {
+                    return "[NEKO-3016] Remote package contains a non-client or invalid path (" + pack.syncId() + ")";
+                }
                 if (file.bytes().length > MAX_FILE_BYTES) {
                     return "NekoJS remote script bundle rejected: file too large ("
                         + pack.syncId() + "/" + file.relativePath() + ")";
@@ -696,32 +704,25 @@ public final class PackSyncClient {
     }
 
     private static String untrustedMessage(String address) {
-        return "NekoJS: this server distributes signed script packs (" + address + ").\n"
-            + "Run /nekojs trust " + address + " (in a singleplayer world or any server chat) and reconnect to allow them.";
+        return "NekoJS: this server distributes script packs (" + address + ").\n"
+            + "If you trust this server, run /nekojs trust " + address + " in a singleplayer world and reconnect.";
     }
 
-    private static String normalizeAddress(String address) {
-        return address == null ? "unknown" : address.trim().toLowerCase();
-    }
-
-    /**
-     * Remote socket address → the server address text used for bucket computation (shared by
-     * both loader receive bridges). {@code Minecraft#getCurrentServer()} is not ready during
-     * the configuration phase, so the hostname comes from the connection's remote address; the
-     * normalized text is both the bucket input and the address players are told to re-type in
-     * the untrusted disconnect hint.
-     */
+    /// Both loader bridges use the connected endpoint during configuration, before
+    /// Minecraft has a current server. A missing endpoint cannot share a trust identity.
     public static String normalizeRemoteAddress(SocketAddress remote) {
         if (remote instanceof InetSocketAddress isa) {
             String host = isa.getHostString();
             if (host != null && !host.isBlank()) {
-                // Default-locale lowercasing must match PackSyncTrustStore.bucketFor exactly;
-                // Locale.ROOT here would compute different buckets on locale-sensitive JVMs
-                // and silently orphan trust entries persisted by the previous resolver.
-                return host.trim().toLowerCase();
+                if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
+                try {
+                    return PackSyncTrustStore.endpoint(host, isa.getPort());
+                } catch (IllegalArgumentException invalid) {
+                    return null;
+                }
             }
         }
-        return remote != null ? remote.toString() : "unknown";
+        return null;
     }
 
     /** Manifest validity: parses as a JSON object (the same floor as local packs in {@code ScriptPackManifest.load}). */

@@ -3,7 +3,6 @@ package com.tkisor.nekojs.core.pack;
 import com.tkisor.nekojs.api.ScriptType;
 
 import java.nio.file.Path;
-import java.util.List;
 
 /**
  * A scanned script pack: manifest metadata, scope and enabled state (the state file wins over the
@@ -20,15 +19,21 @@ public record ScriptPack(
     ScriptPackManifest manifest
 ) {
 
-    /** Source-qualified selector for management; not a runtime activation identity. */
-    public String selector() {
-        if (scope == ScriptPackScope.SERVER_CACHE && manifest.descriptor() != null) {
+    /// A transport directory names the original scope even for a legacy manifest.
+    /// Unqualified cache directories retain their original selector and script IDs.
+    ScriptPackScope origin() {
+        if (scope == ScriptPackScope.SERVER_CACHE) {
             String directory = root.getFileName().toString();
-            for (String origin : List.of("packs", "worldpacks")) {
-                if (directory.equals(origin + "_" + id)) return scope.name() + ":" + origin + ":" + id;
-            }
+            if (directory.equals(ScriptPackScope.WORLD.idSegment() + "_" + id)) return ScriptPackScope.WORLD;
+            if (directory.equals(ScriptPackScope.GLOBAL.idSegment() + "_" + id)) return ScriptPackScope.GLOBAL;
         }
-        return scope.name() + ":" + id;
+        return scope;
+    }
+
+    /// Source-qualified selector for management, independent of runtime activation.
+    public String selector() {
+        ScriptPackScope origin = origin();
+        return scope.name() + ":" + (origin == scope ? "" : origin.idSegment() + ":") + id;
     }
 
     /** Script directory of this pack for one script type. It may not exist, so callers check first. */
@@ -38,7 +43,7 @@ public record ScriptPack(
 
     /// Relative script path prefix, for example `worldpacks/demo/`.
     public String idPathPrefix() {
-        if (scope == ScriptPackScope.SERVER_CACHE && manifest.descriptor() != null) {
+        if (scope == ScriptPackScope.SERVER_CACHE && (manifest.descriptor() != null || origin() != scope)) {
             return scope.idSegment() + "/" + root.getFileName() + "/";
         }
         return scope.idSegment() + "/" + id + "/";

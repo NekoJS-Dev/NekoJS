@@ -29,10 +29,8 @@ public interface CandidateDomainCollector {
      */
     ScriptType scriptType();
 
-    /**
-     * Collects a candidate: dispatches the collect events to the candidate's pending listeners and
-     * registers the domain plan. A throw fails the candidate.
-     */
+    /// Collects declarations from the proposed participants and registers a domain plan.
+    /// An exception rejects the replacement.
     void collect(Handle handle);
 
     /**
@@ -43,55 +41,46 @@ public interface CandidateDomainCollector {
      */
     default void reconcileAfterRemoval(Handle handle) { collect(handle); }
 
-    /**
-     * Handle for one collect call: the candidate Context, the dispatch primitives that
-     * target the candidate's pending listeners, and plan registration. It is valid only for the
-     * duration of the enclosing {@link #collect(Handle)} call.
-     */
+    /// Declaration dispatch and plan registration are valid only during the enclosing
+    /// [#collect(Handle)] or [#reconcileAfterRemoval(Handle)] call.
     interface Handle {
 
-        /**
-         * The Context of the candidate being built, used to decide where a joint plan is
-         * registered from.
-         */
+        /// The first new context, or `null` during a removal without a replacement.
         Context candidateContext();
 
-        /** All participants in a joint replacement, in deterministic initialization order. */
+        /// Newly prepared contexts in initialization order. A removal can have none.
         default List<Context> candidateContexts() {
-            return List.of(candidateContext());
+            Context candidate = candidateContext();
+            return candidate == null ? List.of() : List.of(candidate);
+        }
+
+        /// Every context contributing to the new tables, including surviving activations.
+        /// Use this for declarations made during script initialization, such as renderers.
+        default List<Context> participantContexts() {
+            return candidateContexts();
         }
 
         ScriptType scriptType();
 
-        /// Returns pending listeners in descending priority, then registration order.
-        /// They remain off the live bus until commit. Use {@link #execute} to handle each
-        /// listener's errors separately.
+        /// Returns candidate and retained declaration listeners in descending priority,
+        /// then participant and registration order. Only new listeners join the bus at commit.
+        /// Use [#execute] to handle each listener's errors separately.
         ///
         /// @throws UnsupportedOperationException for keyed buses, since collection has no dispatch key
         List<EventBusJS.PendingListener> listenersOf(EventBusJS<?, ?> bus);
 
-        /**
-         * Runs one candidate listener in the candidate Context on the same owner thread.
-         * It applies the same scriptId switch and callback depth marker as production dispatch.
-         * Exceptions <b>propagate up</b>; the collector decides whether to catch them.
-         */
+        /// Invokes one declaration on the owner thread with its original script ID and
+        /// callback scope. Exceptions propagate to the collector.
         void execute(EventBusJS.PendingListener listener, Object event);
 
-        /**
-         * Convenience collect dispatch: sends the event in dispatch order to every pending
-         * listener this candidate collected on the bus. An exception thrown by a listener callback
-         * propagates up (it fails the candidate, or the caller handles it).
-         */
+        /// Dispatches to all participating declarations in priority order.
         default void dispatch(EventBusJS<?, ?> bus, Object event) {
             for (EventBusJS.PendingListener listener : listenersOf(bus)) {
                 execute(listener, event);
             }
         }
 
-        /**
-         * Attaches a domain plan to the candidate's joint batch. Same as
-         * {@code ScriptManager.registerCandidatePlan}.
-         */
+        /// Attaches the plan to the joint batch, including removal-only batches.
         void registerPlan(CandidateStatePlan plan);
     }
 }

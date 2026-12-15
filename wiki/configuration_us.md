@@ -54,8 +54,8 @@ enabled = false
 | `conciseScriptErrorLogs` | `true` | Error logs show only the short, source-focused message. Set `false` to log full stack traces when chasing a hard problem. |
 | `jsxAutomaticRuntime` | `false` | Compiles JSX with the automatic runtime, importing from the built-in `nekojs/jsx-runtime` module. The default is the classic runtime. See [TypeScript and JSX](typescript-and-jsx_us). |
 | `scriptMemberValidation` | `true` | Runs preflight checks. It is not full type checking. Turning it off does not bypass pipeline configuration validation, compilation, authorization or sandbox checks. |
-| `packSync.mode` | `"off"` | Whether a multiplayer server sends script packs to clients. `off`: never; `hashOnly`: send hashes only, clients never run server packs; `all`: send packs and run them on the client. See [Script packs](script-packs_us). |
-| `packSync.allowUnsigned` | `false` | Whether to accept server script packs without a signature. By default they are rejected and the player is disconnected with a message. |
+| `packSync.mode` | `"off"` | Set both sides to `all` to load [server packs](script-packs_us). In `hashOnly` mode a server sends only hashes and a client never runs remote scripts. |
+| `packSync.allowUnsigned` | `false` | Servers skip unsigned packs and clients reject them unless both opt in. Invalid signatures always fail. |
 | `dynamicRegistry.enabled` | `false` | Experimental: lets scripts register new content after the server has started. Not every platform or registry supports it. See [Registering new content](registering-new-content_us). |
 | `mixinjs.enabled` | `false` | Enables MixinJS. See [MixinJS](mixinjs_us). |
 

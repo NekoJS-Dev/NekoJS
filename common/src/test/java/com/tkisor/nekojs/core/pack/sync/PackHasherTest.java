@@ -85,6 +85,16 @@ class PackHasherTest {
     }
 
     @Test
+    void onlyWholeNodeModulesSegmentsAreExcluded() throws Exception {
+        Path root = packRoot.resolve("my_node_modules_cache");
+        Path scripts = Files.createDirectories(root.resolve("client_scripts/node_modules")).getParent();
+        Files.writeString(scripts.resolve("node_modules/dependency.js"), "void 0;");
+        Files.writeString(scripts.resolve("node_modules_helper.js"), "void 0;");
+        assertEquals(List.of("client_scripts/node_modules_helper.js"),
+                PackHasher.readContentFiles(root).stream().map(PackContentFile::relativePath).toList());
+    }
+
+    @Test
     void missingManifestIsRejected() throws Exception {
         Path noManifest = Files.createDirectories(packRoot.resolve("not_a_pack"));
         try {

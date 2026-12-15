@@ -136,7 +136,8 @@ These commands manage the script packs in `nekojs/packs/`.
 | `/nekojs packs enable <pack>` / `disable <pack>` | Enables or disables a pack; reload afterwards to apply it |
 | `/nekojs packs status server` | Shows the current result for each pack |
 | `/nekojs packs plan server` | Previews load order and which files are skipped, without running anything |
-| `/nekojs trust <server address>` | Trusts a server so it can send script packs to your client |
+| `/nekojs trust <server address>` | Trust this host and port from a single-player world. The default port is 25565 |
+| `/nekojs untrust <server address>` | Remove trust and saved signing keys for this host and port |
 
 `<pack>` is usually written as `GLOBAL:name`, or `WORLD:name` for a pack inside a world. When the name is unique, the name alone also works.
 

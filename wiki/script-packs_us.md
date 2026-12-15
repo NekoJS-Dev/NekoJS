@@ -88,6 +88,8 @@ Version ranges in `dependencies`, `environment.minecraft` and `environment.mods`
 
 `^`, `~` and "or" are not supported. Dependencies are never downloaded automatically.
 
+`environment.mods` also accepts four numeric components. For example, JEI `32.2.0.2` satisfies `">=32"`. Script pack versions still use three numeric components.
+
 <a id="wiki-section-6"></a>
 ### Dependencies
 
@@ -96,6 +98,8 @@ A pack always runs after the packs it depends on. `// priority:` and `// after:`
 If a dependency is missing, the wrong version, disabled or part of a cycle, only the packs that depend on it stop; everything else runs normally. `/nekojs packs plan <type>` shows why.
 
 A dependency ID can have a source prefix, such as `GLOBAL:economy`. Without a prefix, a pack from the same source is preferred. World packs can depend on global and mod packs; global and mod packs cannot depend on world packs.
+
+Ordinary scripts and simple directory packs run in their shared context first. Versioned packs follow in dependency order. Directory packs with missing dependencies do not mount their corresponding resources or data. The loader manages resources and data at the root of a mod JAR.
 
 <a id="wiki-section-7"></a>
 ## Calling between packs: capabilities
@@ -121,6 +125,20 @@ console.info(wallet({ player: 'example' }).balance)
 - Data can nest at most 32 levels and 10000 nodes, with about one million characters across all strings.
 - `Pack.selector` is this pack's selector (such as `GLOBAL:economy`), and `Pack.activation` numbers the current run. Both are read-only.
 - Once the provider reloads or stops, a function you got earlier stops working. Call `Pack.require` again on the next run.
+
+A pack with both server and client entries can provide `wallet` on the server alone. The HUD does not need to register it.
+
+```json
+{
+  "formatVersion": 1,
+  "id": "economy",
+  "version": "1.0.0",
+  "entries": { "server": ["main.js"], "client": ["hud.js"] },
+  "capabilities": { "server": { "provides": ["wallet"] } }
+}
+```
+
+A consumer can declare `"capabilities": { "server": { "requires": { "economy": ["wallet"] } } }`. Calls stay within the same script type. Declarations under `startup`, `server`, `client` and `test` require matching entries. They extend the top-level `provides` and `requires`, which still apply to every entry.
 
 <a id="wiki-section-8"></a>
 ## Each pack runs on its own
@@ -171,6 +189,8 @@ If only one pack has that ID, the ID alone is enough. Packs from `MOD` and `SERV
 - If a reload fails, none of its changes apply and the last working version stays in use.
 - When a provider fails, the packs that depend on it stop too. After fixing it, reload them yourself; they do not recover on their own. A pack you disabled also stays disabled when its dependency comes back.
 
+A targeted reload reruns entry scripts for the selected pack and affected dependents. Rebuilding shared data such as recipes may invoke existing declaration callbacks in other packs. If you moved or deleted an entry, run `/nekojs packs validate GLOBAL:economy` to see the cause. An unreadable local state file keeps the pack disabled until you repair it and reload.
+
 <a id="wiki-section-11"></a>
 ## Packaging and publishing
 
@@ -199,6 +219,8 @@ The output goes to `nekojs/exports/`. The JAR is an ordinary content mod that de
 - The mod ID is the pack ID, with stricter rules: 2–48 characters, only lowercase letters, digits and underscores, starting with a letter.
 - Players still need NekoJS installed.
 - Packs inside a mod JAR are not sent to players by multiplayer sync. If the client needs it too, players must install the JAR themselves.
+
+Packs in mods are read-only. If the manifest specifies `"enabled": false`, change it to `true` before building a JAR. You can still export a disabled pack as a `.nekopack` archive.
 
 <a id="wiki-section-14"></a>
 ### Batch work with the repository tool
@@ -255,36 +277,47 @@ Any pack whose `manifest.json` has no `formatVersion` is a simple directory pack
 A server can send script packs to players automatically when they join, so they do not have to install anything. This is off by default.
 
 <a id="wiki-section-18"></a>
-### Server setup
+### Setup and signing
 
-Turn it on in the server's `nekojs/config/engine.toml`:
+To run remote scripts, enable sync in `nekojs/config/engine.toml` on both the server and client. Both default to off. A server in `hashOnly` mode sends only hashes. A client in that mode never activates remote or cached scripts.
 
 ```toml
 [packSync]
-mode = "all"            # off (default, send nothing) | hashOnly (compare only, never run) | all (send and run)
-allowUnsigned = false   # Whether unsigned packs may be sent; keeping this false is recommended
+mode = "all"
+allowUnsigned = false
 ```
 
-To keep a pack from being sent, write `"clientSync": false` in its `manifest.json`.
+- Global and world packs allow sync by default. Set `"clientSync": false` in a manifest to keep a pack private.
+- Clients receive a client manifest, `client_scripts/` and `assets/`, including library files there. Server, startup and test scripts, `data/` and manifest `config` stay on the server.
+- Client dependencies must also be available for distribution. The server skips packs with missing dependencies, invalid signatures or no client files. Clients check loader and mod requirements against their own environment.
+- By default, servers distribute only signed packs. Both sides must opt in to allow unsigned packs. Invalid signatures always fail.
 
-Players only accept signed packs (unless `allowUnsigned` is on). Add the signature to `manifest.json`:
+Run this command from the NekoJS repository. Store the Ed25519 private key (PKCS#8 DER) and public key (X.509 DER) outside the pack directory.
 
-```json
-"signature": { "algorithm": "Ed25519", "keyId": "...", "publicKey": "<X.509 base64>", "signature": "<base64>" }
+```powershell
+./tools/nekojs-pack.ps1 -Action sign-client -InputPath ./build/author/packs/economy -Scope GLOBAL -KeyId author -PrivateKey ./keys/private.pk8 -PublicKey ./keys/public.der
 ```
 
-The signature covers the manifest without its `signature` field, plus the contents of every file in the pack.
+On Linux and macOS, you can also run Gradle directly.
+
+```bash
+./gradlew :common:packTool '-PpackArgs=["sign-client","./build/author/packs/economy","GLOBAL","author","./keys/private.pk8","./keys/public.der"]'
+```
+
+The command writes the signature into `manifest.json`. It covers the scope, pack ID, public client manifest and distributed files. Use `-Scope WORLD` for a world pack. Sign again and reload after changing those inputs or migrating a mixed pack from a full-pack signature. Editing only server scripts does not require a new signature.
 
 <a id="wiki-section-19"></a>
 ### A player's first join
 
-1. The first time a player connects to the server, they are disconnected and shown the server address.
-2. The player enters any single-player world and runs `/nekojs trust <server address>`.
-3. On reconnecting, they receive and run the server's script packs.
+1. With sync enabled, the client disconnects and shows the server address the first time it receives a pack that requires trust.
+2. Once you trust the server, run `/nekojs trust example.org:25566` in a single-player world with commands enabled. Use the address from the prompt. The default port is 25565. An IPv6 address can look like `[::1]:25566`.
+3. Reconnect. The client verifies signatures and remembers public keys by host, port and key ID. Disconnecting revokes remote execution permissions even if local scripts fail to reload.
 
-Trusting a server also remembers its current signing public key. If the server later changes its key without notice, the player is refused and must trust it again.
+Older trust entries that only specify a host apply to the default port. Confirm other ports separately.
 
-Received packs are cached in the player's `nekojs/server_packs/`. If a pack has not changed, the next connection uses the cache.
+If the public key for a key ID changes, check with the server owner. After confirming the change, run `/nekojs untrust example.org:25566` in single-player to clear trust and saved keys for that server, then run `trust` again.
+
+The cache lives in `nekojs/server_packs/`. When both sides support incremental sync, reconnecting downloads only new, changed or damaged packs. Cache hits still require hash, trust and signature checks. Peers without incremental sync use full client bundles.
 
 > Only trust servers you know. Scripts in these packs run on your client.
 

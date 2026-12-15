@@ -1,16 +1,23 @@
 //? if >=26 {
 package com.tkisor.nekojs.client.render;
 
+import com.mojang.brigadier.CommandDispatcher;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.event.EventBusJS;
+import com.tkisor.nekojs.bindings.event.StableCommandBridge;
+import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
 import com.tkisor.nekojs.core.lifecycle.NekoReloadException;
+import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
 import com.tkisor.nekojs.core.state.CandidateStatePlan;
+import com.tkisor.nekojs.script.ScriptContextRegistry;
+import graal.graalvm.polyglot.Context;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import com.tkisor.nekojs.platform.Platform;
@@ -140,6 +147,78 @@ class Ticket27ClientGuiRenderLifecycleTest {
             }
         });
         return seen;
+    }
+
+    private static StableCommandBridge.Slot registerCommand(Context owner, CommandDispatcher<?> dispatcher,
+                                                             String name, int result) {
+        owner.enter();
+        try {
+            var previous = ScriptContextRegistry.switchCurrentScriptId(owner, "main.js");
+            try {
+                return StableCommandBridge.acquireClientSlot(dispatcher, name, 0, ignored -> result);
+            } finally {
+                ScriptContextRegistry.restoreCurrentScriptId(owner, previous);
+            }
+        } finally {
+            owner.leave();
+        }
+    }
+
+    @Test
+    void targetedReloadPreservesLiveCommandsAndRestoresShadowedRenderers() throws Exception {
+        var world = Files.createTempDirectory(NekoJSPaths.get().gameDir(), "render-pack-world");
+        var pack = world.resolve("nekojs_packs/overlay");
+        var scripts = Files.createDirectories(pack.resolve("client_scripts"));
+        var entry = scripts.resolve("main.js");
+        Files.writeString(pack.resolve("manifest.json"), """
+                {"formatVersion":1,"id":"overlay","version":"1.0.0","entries":{"client":["main.js"]}}
+                """);
+        Files.writeString(entry, hudScript("base").replace("ctx.add('base')", "ctx.add('overlay')"));
+        harness.writeClientScript("hud.js", hudScript("base"));
+        var registry = ScriptPackRegistry.get();
+        var dispatcher = new CommandDispatcher<>();
+        var participants = new ArrayList<Context>();
+        harness.root.registerDomainCollector(new CandidateDomainCollector() {
+            @Override public String domain() { return "pack-command-owners"; }
+            @Override public ScriptType scriptType() { return ScriptType.CLIENT; }
+            @Override public void collect(Handle handle) {
+                participants.clear();
+                participants.addAll(handle.participantContexts());
+            }
+        });
+        registry.activateWorldPacks(world);
+        try {
+            harness.reloadClientScripts();
+            assertEquals(List.of("overlay"), Ticket26ClientInputHudHarness.dispatchHud("normal"));
+            var retained = registerCommand(participants.getFirst(), dispatcher, "base", 1);
+            var replaced = registerCommand(participants.getLast(), dispatcher, "overlay", 2);
+            harness.writeClientScript("hud.js", "throw Error('unrelated script must not run');");
+            Files.writeString(entry, worldScript("replacement"));
+            rejectNextCandidateOnce();
+            assertFalse(harness.root.reloadPack(ScriptType.CLIENT, "WORLD:overlay").success());
+            assertEquals(List.of("overlay"), Ticket26ClientInputHudHarness.dispatchHud("normal"));
+            assertEquals(2, replaced.execute(null));
+            assertEquals(0, ClientRenderRegistry.pendingCandidateRegistrations());
+            var result = harness.root.reloadPack(ScriptType.CLIENT, "WORLD:overlay");
+            assertTrue(result.success(), result.toString());
+            assertEquals(1, retained.execute(null));
+            assertFalse(replaced.isActive());
+            registerCommand(participants.getLast(), dispatcher, "overlay", 3);
+            assertEquals(3, replaced.execute(null));
+            assertEquals(List.of("base"), Ticket26ClientInputHudHarness.dispatchHud("normal"));
+            assertEquals(List.of("replacement"), dispatchWorldProbe());
+            harness.root.clearWorldPackListeners(ScriptType.CLIENT, registry.deactivateWorldPacks());
+            assertEquals(1, retained.execute(null));
+            assertFalse(replaced.isActive());
+            assertEquals(List.of("base"), Ticket26ClientInputHudHarness.dispatchHud("normal"));
+            assertEquals(List.of(), dispatchWorldProbe());
+            assertEquals(0, ClientRenderRegistry.pendingCandidateRegistrations());
+        } finally {
+            registry.deactivateWorldPacks();
+            try (var paths = Files.walk(world)) {
+                for (var path : paths.toList().reversed()) Files.deleteIfExists(path);
+            }
+        }
     }
 
     @Test

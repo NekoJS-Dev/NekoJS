@@ -38,6 +38,10 @@ public class NekoJSNetwork {
         // The server sends pack hashes and bundles during configuration, before play begins.
         registrar.configurationToClient(PackHashListPayload.TYPE, PackHashListPayload.STREAM_CODEC, PackSyncMessageHandler::handleHashListOnClient);
         registrar.configurationToClient(PackBundlePayload.TYPE, PackBundlePayload.STREAM_CODEC, PackSyncMessageHandler::handleBundleOnClient);
+        registrar.optional().configurationToClient(PackCacheExchange.Query.TYPE, PackCacheExchange.Query.STREAM_CODEC,
+                PackSyncMessageHandler::handleCacheQuery);
+        registrar.optional().configurationToServer(PackCacheExchange.Reply.TYPE, PackCacheExchange.Reply.STREAM_CODEC,
+                PackSyncMessageHandler::handleCacheReply);
 
         // Only clients install the pack reload and disconnect hooks.
         if (McPlatformCompat.get().isClientDist()) {

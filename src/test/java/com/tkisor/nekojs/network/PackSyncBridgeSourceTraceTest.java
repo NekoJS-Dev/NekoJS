@@ -95,6 +95,9 @@ class PackSyncBridgeSourceTraceTest {
         int gate = bridgeCode.indexOf("PackSyncServer.shouldSendBundle(");
         assertTrue(gate > hashListSend && gate < bundleSend,
                 bridgeName + " must gate the bundle behind the shared PackSyncServer.shouldSendBundle decision");
+        int query = bridgeCode.indexOf("PackCacheExchange.begin(");
+        assertTrue(query > gate && query < bundleSend && bridgeCode.substring(query, bundleSend).contains("return;"),
+                bridgeName + " must wait for the optional query reply instead of sending another bundle");
         assertFalse(bridgeCode.contains("PackSyncServer.hashOnly()"),
                 bridgeName + " must not keep a local hashOnly copy of the bundle decision");
     }
@@ -105,6 +108,8 @@ class PackSyncBridgeSourceTraceTest {
                 bridgeName + " must route hash lists through the shared client pipeline");
         assertTrue(bridgeCode.contains("PackSyncClient.handleBundle("),
                 bridgeName + " must route bundles through the shared client pipeline");
+        assertTrue(bridgeCode.contains("PackCacheExchange.respond(") && bridgeCode.contains("query.answer()"),
+                bridgeName + " must route negotiated transfers through the shared cache exchange");
         assertTrue(bridgeCode.contains("outcome.shouldDisconnect()"),
                 bridgeName + " must surface pipeline rejections as disconnects");
         assertTrue(bridgeCode.contains("PackSyncClient.normalizeRemoteAddress("),

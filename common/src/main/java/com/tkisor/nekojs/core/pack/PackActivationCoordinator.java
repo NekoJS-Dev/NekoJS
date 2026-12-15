@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.core.error.ScriptError;
@@ -142,17 +143,10 @@ public final class PackActivationCoordinator implements AutoCloseable {
         registry.refreshLocalPacks();
         long epoch = sourceEpoch.get();
         List<ScriptPack> sources = registry.allPacks();
-        PackDependencyPlan plan = registry.dependencyPlan();
+        PackDependencyPlan plan = registry.dependencyPlan(type);
         Map<String, ScriptPack> managed = new LinkedHashMap<>();
         sources.stream().filter(pack -> pack.manifest().descriptor() != null && pack.manifest().descriptor().entries().containsKey(type))
                 .forEach(pack -> managed.putIfAbsent(pack.selector(), pack));
-        for (Unit previous : state.active.values()) {
-            if (sources.stream().noneMatch(source -> source.root().equals(previous.source().root())) && Files.isRegularFile(
-                    previous.source().root().resolve(ScriptPackManifest.FILE_NAME))) {
-                return rejected(new Result(type, false, Map.of(previous.source().selector(), "invalid discovered replacement"),
-                        state.waiting, "existing package content or descriptor is invalid; healthy activation retained: " + previous.source().selector()));
-            }
-        }
         Map<String, String> affected = new LinkedHashMap<>();
         if (selector == null) {
             managed.keySet().forEach(key -> affected.put(key, "full type reload"));
@@ -166,14 +160,14 @@ public final class PackActivationCoordinator implements AutoCloseable {
                     "selector is missing or ambiguous: " + selector));
             affected.put(matches.getFirst(), "requested package");
         }
+        Map<String, List<String>> edges = new LinkedHashMap<>(state.dependencies);
+        plan.dependencies().forEach((key, values) -> {
+            var joined = new LinkedHashSet<>(edges.getOrDefault(key, List.of()));
+            joined.addAll(values); edges.put(key, List.copyOf(joined));
+        });
         boolean expanded;
         do {
             expanded = false;
-            Map<String, List<String>> edges = new LinkedHashMap<>(state.dependencies);
-            plan.dependencies().forEach((key, values) -> {
-                var joined = new LinkedHashSet<>(edges.getOrDefault(key, List.of()));
-                joined.addAll(values); edges.put(key, List.copyOf(joined));
-            });
             for (var edge : edges.entrySet()) {
                 if (!managed.containsKey(edge.getKey()) && !state.active.containsKey(edge.getKey())) continue;
                 if (!affected.containsKey(edge.getKey()) && edge.getValue().stream().anyMatch(affected::containsKey)) {
@@ -181,20 +175,24 @@ public final class PackActivationCoordinator implements AutoCloseable {
                 }
             }
         } while (expanded);
-        List<CandidateDomainCollector> domains = collectors.stream().filter(collector -> collector.scriptType() == type).toList();
-        // Domain tables are replaced for a whole script type. Include every contribution
-        // of that type to preserve entries from sibling packs.
-        boolean includeLegacy = selector == null || !domains.isEmpty();
-        if (!domains.isEmpty()) {
-            managed.keySet().forEach(key -> affected.putIfAbsent(key, "expanded for shared domain contribution tables"));
-            state.active.keySet().forEach(key -> affected.putIfAbsent(key, "expanded for shared domain contribution tables"));
+        for (Unit previous : state.active.values()) {
+            if (!affected.containsKey(previous.source().selector())) continue;
+            if (sources.stream().noneMatch(source -> source.root().equals(previous.source().root())) && Files.isRegularFile(
+                    previous.source().root().resolve(ScriptPackManifest.FILE_NAME))) {
+                return rejected(new Result(type, false, Map.of(previous.source().selector(), "invalid discovered replacement"),
+                        state.waiting, "existing package content or descriptor is invalid; healthy activation retained: " + previous.source().selector()));
+            }
         }
+        List<CandidateDomainCollector> domains = collectors.stream().filter(collector -> collector.scriptType() == type).toList();
         if (type == ScriptType.STARTUP && (state.initialized || startupEvaluated)) {
             return rejected(new Result(type, false, affected, state.waiting, "STARTUP package changes require a loader restart"));
         }
-        List<ScriptContainer> scripts = discover.apply(type);
+        var scripts = new PackScriptBatches(discover.apply(type));
         Map<String, String> waiting = new LinkedHashMap<>();
-        plan.blocked().forEach((key, reason) -> { if (managed.containsKey(key)) waiting.put(key, reason); });
+        if (selector != null) {
+            state.waiting.forEach((key, reason) -> { if (!affected.containsKey(key)) waiting.put(key, reason); });
+        }
+        plan.blocked().forEach((key, reason) -> { if (managed.containsKey(key) && affected.containsKey(key)) waiting.put(key, reason); });
         Map<String, Unit> next = new LinkedHashMap<>(state.active);
         affected.keySet().forEach(next::remove);
         List<ScriptManager.PreparedPack> candidates = new ArrayList<>();
@@ -205,12 +203,11 @@ public final class PackActivationCoordinator implements AutoCloseable {
         try {
             plugins.fireBeforeScriptsLoaded(type);
             try {
-                if (includeLegacy) {
+                if (selector == null) {
                     ScriptManager manager = legacy.apply(type);
                     managers.add(manager);
                     inFlight.addIfAbsent(manager);
-                    candidates.add(manager.preparePackCandidate(scripts.stream()
-                            .filter(script -> script.pack == null || script.pack.manifest().descriptor() == null).toList(), context -> {}));
+                    candidates.add(manager.preparePackCandidate(scripts.legacy(), context -> {}));
                 }
                 for (ScriptPack source : plan.ordered()) {
                     if (!managed.containsKey(source.selector()) || !affected.containsKey(source.selector())) continue;
@@ -221,7 +218,7 @@ public final class PackActivationCoordinator implements AutoCloseable {
                         waiting.put(source.selector(), "waiting for provider activation " + missingEntryProvider);
                         continue;
                     }
-                    String missing = missingCapability(source, sources, next);
+                    String missing = missingCapability(type, source, sources, next);
                     if (missing != null) { waiting.put(source.selector(), missing); continue; }
                     Unit previous = state.active.get(source.selector());
                     String instance = registry.instanceKey(source);
@@ -232,31 +229,38 @@ public final class PackActivationCoordinator implements AutoCloseable {
                     if (!reuse) newManagers.add(manager);
                     long activation = ++nextActivation;
                     PackCapabilityBridge[] binding = new PackCapabilityBridge[1];
-                    candidates.add(manager.preparePackCandidate(scripts.stream()
-                            .filter(script -> script.pack != null && script.pack.selector().equals(source.selector())).toList(), context -> {
-                        binding[0] = new PackCapabilityBridge(source, activation, context, provider -> {
+                    // A surviving activation must not keep unrelated, retired contexts alive.
+                    Map<String, PackCapabilityBridge> providers = new LinkedHashMap<>();
+                    for (String key : plan.dependencies().getOrDefault(source.selector(), List.of())) {
+                        if (managed.containsKey(key)) providers.put(key, next.get(key).capabilities());
+                    }
+                    candidates.add(manager.preparePackCandidate(scripts.entries(source), context -> {
+                        binding[0] = new PackCapabilityBridge(source, type, activation, context, provider -> {
                             ScriptPack resolved = PackDependencyPlan.providerFor(source, provider, sources);
-                            Unit unit = resolved == null ? null : next.get(resolved.selector());
-                            return unit == null ? null : unit.capabilities();
+                            return resolved == null ? null : providers.get(resolved.selector());
                         });
                         preparedBindings.add(binding[0]);
                         context.getBindings("js").putMember("Pack", binding[0]);
                     }));
-                    for (String name : source.manifest().descriptor().provides()) {
+                    for (String name : source.manifest().descriptor().capabilities(type).provides()) {
                         if (!binding[0].available(name)) throw new IllegalStateException("[NEKO-1017] Declared capability was not provided: " + source.selector() + "/" + name);
                     }
                     binding[0].seal();
                     Unit candidate = new Unit(source, manager, binding[0], activation, instance);
-                    candidates.getLast().activationGuard(() -> !closing && plan.dependencies().getOrDefault(source.selector(), List.of()).stream()
-                            .allMatch(provider -> !managed.containsKey(provider)
-                                    || next.containsKey(provider) && next.get(provider).capabilities().live()));
+                    candidates.getLast().activationGuard(() -> !closing && providers.values().stream().allMatch(PackCapabilityBridge::live));
                     next.put(source.selector(), candidate);
                 }
             } finally {
                 plugins.fireAfterScriptsLoaded(type);
             }
+            // Replacing an existing pack must not move it behind its siblings in a shared table.
+            Map<String, Unit> ordered = new LinkedHashMap<>();
+            for (var source : plan.ordered()) {
+                if (next.containsKey(source.selector())) ordered.put(source.selector(), next.get(source.selector()));
+            }
+            next.forEach(ordered::putIfAbsent);
             return new PreparedReload(new ReloadBatch(type, state, epoch, plan, domains, affected, waiting,
-                    next, candidates, preparedBindings, newManagers, managers, cleanupFailures), null);
+                    ordered, candidates, preparedBindings, newManagers, managers, cleanupFailures), null);
         } catch (Throwable failure) {
             abortPreparation(candidates, preparedBindings, newManagers, managers, cleanupFailures);
             return rejected(failed(type, state, affected, cleanupFailures,
@@ -360,19 +364,28 @@ public final class PackActivationCoordinator implements AutoCloseable {
         var candidates = batch.candidates();
         var cleanupFailures = batch.cleanupFailures();
         List<Unit> previous = List.copyOf(state.active.values());
+        // A disable or removal can have no replacement context to host the domain plans.
+        List<CandidateStatePlan> detached = new ArrayList<>();
         ScriptEventBridge.ListenerBatch listenerBatch = null;
         boolean published = false;
         var phase = ReloadPhase.DOMAIN_PLAN;
         try {
             assertEpoch(epoch, candidates);
-            if (!candidates.isEmpty()) {
-                phase = ReloadPhase.DOMAIN_PLAN;
-                CandidateDomainCollector.Handle merged = mergedHandle(type, candidates);
-                for (var domain : domains) domain.collect(merged);
+            if (!domains.isEmpty()) {
+                List<ScriptManager> participants = new ArrayList<>();
+                participants.add(legacy.apply(type));
+                next.values().forEach(unit -> participants.add(unit.manager()));
+                var merged = mergedHandle(type, participants, candidates,
+                        candidates.isEmpty() ? detached::add : candidates.getFirst().globals()::addPlan);
+                for (var domain : domains) {
+                    if (candidates.isEmpty()) domain.reconcileAfterRemoval(merged);
+                    else domain.collect(merged);
+                }
             }
             List<GenerationGlobals> globals = candidates.stream().map(ScriptManager.PreparedPack::globals).toList();
             phase = ReloadPhase.STATE_PLAN;
             GenerationGlobals.preflightBatch(globals);
+            for (var domain : detached) domain.preflight();
             assertEpoch(epoch, candidates);
             Set<Context> old = new LinkedHashSet<>();
             for (var candidate : candidates) if (candidate.previousContext() != null) old.add(candidate.previousContext());
@@ -391,6 +404,7 @@ public final class PackActivationCoordinator implements AutoCloseable {
             synchronized (commitLock) {
                 assertEpoch(epoch, candidates);
                 GenerationGlobals.publishBatch(globals);
+                for (var domain : detached) domain.publish();
                 // The write sets are irreversible. Only retire old owners from here on.
                 published = true;
                 for (var candidate : candidates) candidate.commitRoute();
@@ -398,11 +412,20 @@ public final class PackActivationCoordinator implements AutoCloseable {
                     if (affected.containsKey(unit.source().selector())) unit.capabilities().invalidate();
                 }
                 state.active.clear(); state.active.putAll(next);
-                state.dependencies = plan.dependencies(); state.waiting = Map.copyOf(waiting);
+                // The on-disk descriptors of surviving activations may have changed since
+                // they were loaded. Keep their actual edges for subsequent invalidation.
+                Map<String, List<String>> dependencies = new LinkedHashMap<>(plan.dependencies());
+                for (var unit : previous) {
+                    String key = unit.source().selector();
+                    if (!affected.containsKey(key)) dependencies.put(key, state.dependencies.getOrDefault(key, List.of()));
+                }
+                state.dependencies = dependencies;
+                state.waiting = Map.copyOf(waiting);
                 state.initialized = true;
                 listenerBatch.finish();
             }
             globals.forEach(GenerationGlobals::finishPublishedPlans);
+            GenerationGlobals.finishPlans(detached);
         } catch (Throwable failure) {
             if (published) {
                 NekoJS.LOGGER.error("[NEKO-1022] Package post-commit processing failed after publication, type={}", type, failure);
@@ -414,6 +437,7 @@ public final class PackActivationCoordinator implements AutoCloseable {
             abortPreparation(candidates, batch.preparedBindings(), batch.newManagers(), batch.managers(), cleanupFailures);
             return failed(type, state, affected, cleanupFailures, phase, failure);
         } finally {
+            for (var domain : detached.reversed()) closeResource(domain::discard, cleanupFailures);
             if (published) {
                 releaseCandidates(candidates, batch.managers(), cleanupFailures);
                 for (Unit unit : previous.reversed()) {
@@ -471,8 +495,8 @@ public final class PackActivationCoordinator implements AutoCloseable {
         }
     }
 
-    private static String missingCapability(ScriptPack source, List<ScriptPack> sources, Map<String, Unit> active) {
-        for (var requirement : source.manifest().descriptor().requires().entrySet()) {
+    private static String missingCapability(ScriptType type, ScriptPack source, List<ScriptPack> sources, Map<String, Unit> active) {
+        for (var requirement : source.manifest().descriptor().capabilities(type).requires().entrySet()) {
             ScriptPack provider = PackDependencyPlan.providerFor(source, requirement.getKey(), sources);
             Unit unit = provider == null ? null : active.get(provider.selector());
             for (String name : requirement.getValue()) {
@@ -487,19 +511,40 @@ public final class PackActivationCoordinator implements AutoCloseable {
         candidates.forEach(ScriptManager.PreparedPack::assertCanCommit);
     }
 
-    private static CandidateDomainCollector.Handle mergedHandle(ScriptType type, List<ScriptManager.PreparedPack> candidates) {
+    private static CandidateDomainCollector.Handle mergedHandle(ScriptType type, List<ScriptManager> participants,
+            List<ScriptManager.PreparedPack> candidates, Consumer<CandidateStatePlan> plans) {
+        var replacements = new LinkedHashMap<ScriptManager, ScriptManager.PreparedPack>();
+        candidates.forEach(candidate -> replacements.put(candidate.owner(), candidate));
+        var contexts = participants.stream().map(manager -> replacements.containsKey(manager)
+                ? replacements.get(manager).context() : manager.activeContextForPackOwner())
+                .filter(Objects::nonNull).toList();
         return new CandidateDomainCollector.Handle() {
-            public Context candidateContext() { return candidates.getFirst().context(); }
+            public Context candidateContext() { return candidates.isEmpty() ? null : candidates.getFirst().context(); }
             public List<Context> candidateContexts() { return candidates.stream().map(ScriptManager.PreparedPack::context).toList(); }
+            public List<Context> participantContexts() { return contexts; }
             public ScriptType scriptType() { return type; }
             public List<EventBusJS.PendingListener> listenersOf(EventBusJS<?, ?> bus) {
+                if (bus.canDispatch()) throw new UnsupportedOperationException("[NEKO-1017] Domain collection requires a non-dispatch bus");
                 List<EventBusJS.PendingListener> listeners = new ArrayList<>();
-                candidates.forEach(candidate -> listeners.addAll(candidate.collectionHandle().listenersOf(bus)));
+                for (var manager : participants) {
+                    var candidate = replacements.get(manager);
+                    if (candidate != null) {
+                        listeners.addAll(candidate.collectionHandle().listenersOf(bus));
+                    } else {
+                        // Retained declarations participate in collection only. Their active
+                        // tokens must never be re-registered or included in the route switch.
+                        for (var listener : manager.activeListenersForPackOwner()) {
+                            if (listener.owner() == bus && listener.isActive()) listeners.add(listener);
+                        }
+                    }
+                }
                 listeners.sort((left, right) -> -Byte.compare(left.priority(), right.priority()));
                 return List.copyOf(listeners);
             }
-            public void execute(EventBusJS.PendingListener listener, Object event) { listener.executeForCollection(event); }
-            public void registerPlan(CandidateStatePlan plan) { candidates.getFirst().globals().addPlan(plan); }
+            public void execute(EventBusJS.PendingListener listener, Object event) {
+                ScriptManager.collectDomainDeclaration(listener, event);
+            }
+            public void registerPlan(CandidateStatePlan plan) { plans.accept(plan); }
         };
     }
 
@@ -631,26 +676,7 @@ public final class PackActivationCoordinator implements AutoCloseable {
     private void publishReconciledDomain(ScriptType type, CandidateDomainCollector collector, List<ScriptManager> managers) {
         long epoch = sourceEpoch.get();
         List<CandidateStatePlan> plans = new ArrayList<>();
-        List<Context> contexts = managers.stream().map(ScriptManager::activeContextForPackOwner).filter(Objects::nonNull).toList();
-        CandidateDomainCollector.Handle handle = new CandidateDomainCollector.Handle() {
-            public Context candidateContext() { return contexts.isEmpty() ? null : contexts.getFirst(); }
-            public List<Context> candidateContexts() { return contexts; }
-            public ScriptType scriptType() { return type; }
-            public List<EventBusJS.PendingListener> listenersOf(EventBusJS<?, ?> bus) {
-                if (bus.canDispatch()) throw new UnsupportedOperationException("[NEKO-1017] Domain reconciliation requires a non-dispatch bus");
-                return managers.stream().flatMap(manager -> manager.activeListenersForPackOwner().stream())
-                        .filter(listener -> listener.owner() == bus)
-                        .sorted((left, right) -> -Byte.compare(left.priority(), right.priority())).toList();
-            }
-            public void execute(EventBusJS.PendingListener listener, Object event) {
-                Context context = listener.listenerValue().getContext();
-                synchronized (context) {
-                    if (ScriptManager.isContextDead(context)) throw new IllegalStateException("[NEKO-1017] Domain participant activation is unavailable");
-                    listener.executeForCollection(event);
-                }
-            }
-            public void registerPlan(CandidateStatePlan plan) { plans.add(plan); }
-        };
+        var handle = mergedHandle(type, managers, List.of(), plans::add);
         try {
             collector.reconcileAfterRemoval(handle);
             for (var plan : plans) plan.preflight();

@@ -48,7 +48,7 @@ AI 查询服务返回的 `CONTROL_DISABLED`、`INDEX_UNAVAILABLE` 等返回码�
 | `NEKO-1006` | startup reload is not transactional | 脚本重载为非事务式语义 |
 | `NEKO-1008` | transactional script reload failed | 脚本事务重载失败，候选 generation 已关闭，active 环境保持不变 |
 | `NEKO-1013` | script pack state update or temporary cleanup failed | 脚本包状态保存或暂存文件清理失败 |
-| `NEKO-1014` | script pack state unreadable; discovery uses manifest default | 脚本包状态不可读取，发现时使用清单默认值 |
+| `NEKO-1014` | script pack state unreadable, pack disabled until repaired | 脚本包状态损坏或不可读，已停用。修复原文件后重新扫描。没有状态文件时沿用清单默认值 |
 | `NEKO-1016` | versioned pack descriptor or entry validation rejected | 新版脚本包描述或入口校验被拒绝 |
 | `NEKO-1017` | package activation, capability, operation or resource release rejected/failed | 包激活、能力调用、操作或资源释放被拒绝或失败 |
 | `NEKO-1018` | package author tool or embedded content admission failed | 脚本包的创建、校验、打包、安装、导出 JAR，或从模组 JAR 载入内容失败 |
@@ -89,6 +89,8 @@ NekoJS 不会因为脚本运行太久而中断它。死循环或永远不会完�
 | `NEKO-3013` | dynamic registry configuration failed; connection disconnected | 动态注册表配置同步失败，连接已断开 |
 | `NEKO-3014` | malformed dynamic registry message or reply dropped | 无效动态注册表消息或回执已丢弃 |
 | `NEKO-3015` | dynamic registry sync reply could not be sent | 动态注册表同步回执发送失败 |
+| `NEKO-3016` | client script pack distribution rejected | 检查客户端文件路径与依赖，使用 sign-client 重签客户端内容 |
+| `NEKO-3017` | script pack cache negotiation failed | 同步超时或缓存内容在同步期间发生变化。请重新连接，若问题持续请检查服务器和客户端日志 |
 
 <a id="wiki-section-7"></a>
 ## 注册与绑定

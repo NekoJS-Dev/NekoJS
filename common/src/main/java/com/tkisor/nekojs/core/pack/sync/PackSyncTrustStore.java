@@ -6,13 +6,16 @@ import com.google.gson.JsonParser;
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
-import java.io.IOException;
-import java.nio.file.AtomicMoveNotSupportedException;
+import java.util.Locale;
 
 /// Records trusted servers and signing keys for client pack sync. For a trusted
 /// server, the client pins the first verified key for each key ID. [PackSignatureVerifier]
@@ -23,6 +26,7 @@ import java.nio.file.AtomicMoveNotSupportedException;
 public final class PackSyncTrustStore {
 
     public static final String FILE_NAME = "trusted-servers.json";
+    private static final int DEFAULT_PORT = 25565;
 
     private static volatile PackSyncTrustStore instance;
 
@@ -52,60 +56,143 @@ public final class PackSyncTrustStore {
         instance = null;
     }
 
-    /** Maps a server address to its bucket (sha256 hex). The address is trimmed and lowercased before
-     * hashing. */
+    /// Returns a canonical socket identity without resolving host names. A bare IPv6 literal uses
+    /// the default port. A literal with an explicit port must use brackets.
+    public static String normalizeAddress(String serverAddress) {
+        String input = serverAddress == null ? "" : serverAddress.trim();
+        String host = input;
+        int port = DEFAULT_PORT;
+        int separator = input.indexOf(':');
+        if (input.startsWith("[")) {
+            int end = input.indexOf(']');
+            if (end < 0 || !input.substring(1, end).contains(":")
+                    || end + 1 < input.length() && input.charAt(end + 1) != ':') {
+                throw new IllegalArgumentException("Invalid bracketed IPv6 address");
+            }
+            host = input.substring(1, end);
+            if (end + 1 < input.length()) port = parsePort(input.substring(end + 2));
+        } else if (separator >= 0 && separator == input.lastIndexOf(':')) {
+            host = input.substring(0, separator);
+            port = parsePort(input.substring(separator + 1));
+        }
+        return endpoint(host, port);
+    }
+
+    private static int parsePort(String value) {
+        if (!value.matches("[0-9]{1,5}")) throw new IllegalArgumentException("Invalid server port");
+        return Integer.parseInt(value);
+    }
+
+    static String endpoint(String host, int port) {
+        if (host.isBlank() || host.chars().anyMatch(Character::isWhitespace)
+                || host.matches(".*[\\[\\]/@?#].*") || port < 1 || port > 65535) {
+            throw new IllegalArgumentException("Invalid server address or port");
+        }
+        if (host.contains(":")) {
+            try {
+                // Only numeric IPv6 literals enter this branch. Never resolve DNS aliases.
+                host = InetAddress.getByName(host).getHostAddress();
+                if (host.contains(":")) host = "[" + host + "]";
+            } catch (UnknownHostException invalid) {
+                throw new IllegalArgumentException("Invalid IPv6 address", invalid);
+            }
+        } else {
+            host = host.toLowerCase(Locale.ROOT);
+        }
+        return host + ":" + port;
+    }
+
+    /// Preserve the old host-only cache and trust bucket for the default port alone.
     public static String bucketFor(String serverAddress) {
-        String normalized = serverAddress == null ? "" : serverAddress.trim().toLowerCase();
+        String normalized = normalizeAddress(serverAddress);
+        if (normalized.endsWith(":" + DEFAULT_PORT)) {
+            normalized = normalized.substring(0, normalized.lastIndexOf(':'));
+        }
+        return hash(normalized);
+    }
+
+    private static String hash(String normalized) {
         return PackHasher.toHex(PackHasher.sha256().digest(normalized.getBytes(StandardCharsets.UTF_8)));
     }
 
     public synchronized boolean isServerTrusted(String bucket) {
-        return readServers().has(bucket);
+        return object(readRoot(), "trustedServers").has(bucket);
     }
 
     /// Marks a server address as trusted without pinning a signing key.
-    public synchronized void trustServer(String serverAddress) {
-        String address = serverAddress.trim();
+    public synchronized boolean trustServer(String serverAddress) {
+        String address = normalizeAddress(serverAddress);
         JsonObject root = readRoot();
-        JsonObject servers = root.getAsJsonObject("trustedServers");
-        if (servers == null) {
-            servers = new JsonObject();
-            root.add("trustedServers", servers);
-        }
+        JsonObject servers = object(root, "trustedServers");
         JsonObject entry = new JsonObject();
         entry.addProperty("serverAddress", address);
         entry.addProperty("trustedAt", Instant.now().toString());
         servers.add(bucketFor(address), entry);
-        writeRoot(root);
+        root.add("trustedServers", servers);
+        return writeRoot(root);
     }
 
-    /** Returns the pinned signing public key (base64 text) for a keyId, or null when the key is not
-     * pinned. */
-    public synchronized String trustedPublicKey(String keyId) {
-        JsonObject keys = readKeys();
-        JsonElement entry = keys.get(keyId);
-        if (entry == null || !entry.isJsonObject()) return null;
-        JsonElement publicKey = entry.getAsJsonObject().get("publicKey");
-        return publicKey != null && publicKey.isJsonPrimitive() && publicKey.getAsJsonPrimitive().isString()
-            ? publicKey.getAsString()
-            : null;
-    }
-
-    /// Stores the verified public key for a signing key ID.
-    public synchronized void trustPublicKey(String keyId, String publicKey, String fingerprint, String serverAddress) {
+    /// Forget one endpoint and its pins, including pins recorded by the old global key store.
+    public synchronized boolean untrustServer(String serverAddress) {
+        String address = normalizeAddress(serverAddress);
+        String bucket = bucketFor(address);
         JsonObject root = readRoot();
-        JsonObject keys = root.getAsJsonObject("trustedKeys");
-        if (keys == null) {
-            keys = new JsonObject();
-            root.add("trustedKeys", keys);
+        JsonObject servers = object(root, "trustedServers");
+        servers.remove(bucket);
+        servers.remove(hash(address));
+        object(root, "trustedServerKeys").remove(bucket);
+        object(root, "trustedKeys").entrySet().removeIf(entry -> belongsTo(entry.getValue(), address));
+        return writeRoot(root);
+    }
+
+    /// A key ID is meaningful only within a particular server's namespace.
+    public ServerKeys forServer(String address) {
+        return new ServerKeys(normalizeAddress(address));
+    }
+
+    public final class ServerKeys {
+        private final String address;
+        private final String bucket;
+
+        private ServerKeys(String address) {
+            this.address = address;
+            this.bucket = bucketFor(address);
         }
-        JsonObject entry = new JsonObject();
-        entry.addProperty("publicKey", publicKey);
-        entry.addProperty("fingerprint", fingerprint);
-        entry.addProperty("serverAddress", serverAddress);
-        entry.addProperty("trustedAt", Instant.now().toString());
-        keys.add(keyId, entry);
-        writeRoot(root);
+
+        public String trustedPublicKey(String keyId) {
+            synchronized (PackSyncTrustStore.this) {
+                return lookup(readRoot(), keyId);
+            }
+        }
+
+        private String lookup(JsonObject root, String keyId) {
+            JsonObject keys = object(object(root, "trustedServerKeys"), bucket);
+            JsonElement entry = keys.get(keyId);
+            if (entry == null) {
+                entry = object(root, "trustedKeys").get(keyId);
+                if (!belongsTo(entry, address)) return null;
+            }
+            return entry.isJsonObject() ? string(entry.getAsJsonObject(), "publicKey") : null;
+        }
+
+        /// Pin after verification. Existing pins require explicit removal before rotation.
+        public boolean pin(String keyId, String publicKey, String fingerprint) {
+            synchronized (PackSyncTrustStore.this) {
+                JsonObject root = readRoot();
+                String existing = lookup(root, keyId);
+                if (existing != null) return existing.equals(publicKey);
+                JsonObject endpoints = object(root, "trustedServerKeys");
+                JsonObject keys = object(endpoints, bucket);
+                JsonObject entry = new JsonObject();
+                entry.addProperty("publicKey", publicKey);
+                entry.addProperty("fingerprint", fingerprint);
+                entry.addProperty("trustedAt", Instant.now().toString());
+                keys.add(keyId, entry);
+                endpoints.add(bucket, keys);
+                root.add("trustedServerKeys", endpoints);
+                return writeRoot(root);
+            }
+        }
     }
 
     /** Capture the persisted trust file before a bundle transaction mutates key pinning. */
@@ -133,14 +220,24 @@ public final class PackSyncTrustStore {
         }
     }
 
-    private JsonObject readServers() {
-        JsonObject servers = readRoot().getAsJsonObject("trustedServers");
-        return servers != null ? servers : new JsonObject();
+    private static boolean belongsTo(JsonElement entry, String address) {
+        if (entry == null || !entry.isJsonObject()) return false;
+        try {
+            return address.equals(normalizeAddress(string(entry.getAsJsonObject(), "serverAddress")));
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
     }
 
-    private JsonObject readKeys() {
-        JsonObject keys = readRoot().getAsJsonObject("trustedKeys");
-        return keys != null ? keys : new JsonObject();
+    private static String string(JsonObject root, String key) {
+        JsonElement value = root.get(key);
+        return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()
+                ? value.getAsString() : null;
+    }
+
+    private static JsonObject object(JsonObject root, String key) {
+        JsonElement value = root.get(key);
+        return value != null && value.isJsonObject() ? value.getAsJsonObject() : new JsonObject();
     }
 
     private JsonObject readRoot() {
@@ -154,7 +251,7 @@ public final class PackSyncTrustStore {
         }
     }
 
-    private void writeRoot(JsonObject root) {
+    private boolean writeRoot(JsonObject root) {
         try {
             Files.createDirectories(file.getParent());
             Path temp = file.resolveSibling(file.getFileName() + ".tmp");
@@ -164,8 +261,10 @@ public final class PackSyncTrustStore {
             } catch (AtomicMoveNotSupportedException ignored) {
                 Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
             }
+            return true;
         } catch (Exception e) {
             NekoJS.LOGGER.warn("Failed to write pack sync trust store {}: {}", file, e.toString());
+            return false;
         }
     }
 }

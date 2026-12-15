@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.script.ScriptContextRegistry;
 import com.tkisor.nekojs.api.pack.PackAccess;
 import com.tkisor.nekojs.script.ScriptManager;
@@ -22,6 +23,7 @@ import java.util.Set;
 /** Activation-owned callbacks never cross contexts; only bounded JSON data crosses the bridge. */
 final class PackCapabilityBridge implements PackAccess, ProxyObject {
     private final ScriptPack source;
+    private final PackDescriptor.Capabilities capabilities;
     private final long activation;
     private final Context context;
     private final Function<String, PackCapabilityBridge> providers;
@@ -31,9 +33,10 @@ final class PackCapabilityBridge implements PackAccess, ProxyObject {
     private volatile boolean valid = true;
     private boolean sealed;
 
-    PackCapabilityBridge(ScriptPack source, long activation, Context context,
+    PackCapabilityBridge(ScriptPack source, ScriptType type, long activation, Context context,
                          Function<String, PackCapabilityBridge> providers) {
         this.source = source;
+        this.capabilities = source.manifest().descriptor().capabilities(type);
         this.activation = activation;
         this.context = context;
         this.providers = providers;
@@ -53,7 +56,7 @@ final class PackCapabilityBridge implements PackAccess, ProxyObject {
 
     public void provide(String name, Value callback) {
         assertLive();
-        if (sealed || !source.manifest().descriptor().provides().contains(name) || !callback.canExecute()) {
+        if (sealed || !capabilities.provides().contains(name) || !callback.canExecute()) {
             throw new IllegalStateException("[NEKO-1017] Capability publication rejected: undeclared, non-callable or outside initialization; " + name);
         }
         if (services.putIfAbsent(name, new Service(callback, ScriptContextRegistry.currentScriptIdOf(context))) != null) {
@@ -63,7 +66,7 @@ final class PackCapabilityBridge implements PackAccess, ProxyObject {
 
     public Value require(String provider, String name) {
         assertLive();
-        var declared = source.manifest().descriptor().requires().get(provider);
+        var declared = capabilities.requires().get(provider);
         if (declared == null || !declared.contains(name)) {
             throw new IllegalStateException("[NEKO-1017] Capability access was not declared: " + provider + "/" + name);
         }

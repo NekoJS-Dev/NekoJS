@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.pack;
 
 import com.tkisor.nekojs.NekoJS;
+import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.pack.sync.SyncedPack;
 
@@ -10,9 +11,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.platform.Platform;
@@ -39,6 +44,8 @@ public final class ScriptPackRegistry {
     private volatile List<ScriptPack> worldPacks = List.of();
     private volatile List<ScriptPack> serverCachePacks = List.of();
     private volatile List<ScriptPack> modPacks = List.of();
+    private final Map<ScriptPackScope, List<ScanIssue>> scanIssues = new EnumMap<>(ScriptPackScope.class);
+    private record ScanIssue(String selector, String id, String detail) {}
     private volatile boolean globalScanned;
     private Path globalRoot;
     private Path worldRoot;
@@ -68,12 +75,25 @@ public final class ScriptPackRegistry {
         return PackDependencyPlan.resolve(allPacks(), PackDependencyPlan.Environment.current());
     }
 
+    /// Resolves only the capability requirements visible to the requested script type.
+    public synchronized PackDependencyPlan dependencyPlan(ScriptType type) {
+        return PackDependencyPlan.resolve(allPacks(), PackDependencyPlan.Environment.current(), type);
+    }
+
     /** Refreshes local sources without remounting a closed world or rescanning remote content. */
     public synchronized void refreshLocalPacks() {
         refreshGlobalPacks(globalRoot == null ? NekoJSPaths.get().packsRoot() : globalRoot);
         if (worldRoot != null) {
             worldPacks = scan(worldRoot, ScriptPackScope.WORLD);
         }
+    }
+
+    /// Includes local packs rejected before registration so validate can report the original problem.
+    public synchronized Optional<String> validationFailure(String selector) {
+        return scanIssues.values().stream().flatMap(List::stream)
+                .filter(issue -> issue.selector().equalsIgnoreCase(selector) || issue.id().equals(selector))
+                .map(issue -> issue.selector() + " " + issue.detail())
+                .reduce((first, next) -> first + "\n" + next);
     }
 
     /** Selects, persists, then publishes local intent. Ambiguity and write failure never succeed. */
@@ -174,6 +194,7 @@ public final class ScriptPackRegistry {
     /// against the absolute NekoJS root.
     public synchronized List<ScriptPack> activateWorldPacks(Path worldDir) {
         worldSession++;
+        scanIssues.remove(ScriptPackScope.WORLD);
         worldRoot = worldDir == null ? null : worldDir.toAbsolutePath().normalize().resolve(WORLD_PACKS_DIR);
         worldPacks = worldRoot == null
                 ? List.of()
@@ -184,6 +205,7 @@ public final class ScriptPackRegistry {
     /** Unloads world packs (serverStopped or leaving single player) and returns the removed packs. */
     public synchronized List<ScriptPack> deactivateWorldPacks() {
         worldSession++;
+        scanIssues.remove(ScriptPackScope.WORLD);
         List<ScriptPack> removed = worldPacks;
         worldPacks = List.of();
         worldRoot = null;
@@ -237,6 +259,7 @@ public final class ScriptPackRegistry {
 
     /** Resets the scan flags; for tests, so the next get() scans lazily again. */
     synchronized void resetForTest() {
+        scanIssues.clear();
         modPacks = List.of();
         worldSession++; cacheSession++; cacheRoot = null;
         globalRoot = null;
@@ -248,20 +271,20 @@ public final class ScriptPackRegistry {
     }
 
     /// Scans local packs using their state files and manifest defaults.
-    private static List<ScriptPack> scan(Path root, ScriptPackScope scope) {
-        return scan(root, scope, false, null);
+    private List<ScriptPack> scan(Path root, ScriptPackScope scope) {
+        var issues = new ArrayList<ScanIssue>();
+        var packs = scan(root, scope, false, null,
+                (id, detail) -> issues.add(new ScanIssue(scope + ":" + id, id, detail)));
+        scanIssues.put(scope, List.copyOf(issues));
+        return packs;
     }
 
-    /// Skips missing or invalid manifests. For duplicate IDs the later pack is skipped only
+    /// Skips missing or invalid manifests. For duplicate selectors the later pack is skipped only
     /// when both manifests are legacy.
     ///
     /// @param forceEnabled ignore local enablement settings for verified server-cache packs
-    private static List<ScriptPack> scan(Path root, ScriptPackScope scope, boolean forceEnabled) {
-        return scan(root, scope, forceEnabled, null);
-    }
-
     private static List<ScriptPack> scan(Path root, ScriptPackScope scope, boolean forceEnabled,
-                                         Set<String> selectedDirs) {
+                                         Set<String> selectedDirs, BiConsumer<String, String> rejected) {
         if (root == null || !Files.isDirectory(root)) return List.of();
         List<Path> dirs;
         try (Stream<Path> stream = Files.list(root)) {
@@ -273,14 +296,16 @@ public final class ScriptPackRegistry {
             return List.of();
         }
         List<ScriptPack> packs = new ArrayList<>();
+        Map<String, ScriptPack> bySelector = new HashMap<>();
         for (Path dir : dirs) {
             String fallbackId = ScriptPackManifest.sanitizeId(dir.getFileName().toString());
-            ScriptPackManifest manifest = ScriptPackManifest.load(dir, fallbackId);
+            ScriptPackManifest manifest = ScriptPackManifest.load(dir, fallbackId, rejected);
             if (manifest == null) continue; // No manifest (not a pack) or a corrupt one (already warned about)
             if (manifest.descriptor() != null) {
                 try {
                     manifest.descriptor().validateFiles(dir, ScriptFilePolicy.legacyRuntime());
                 } catch (IllegalArgumentException invalid) {
+                    rejected.accept(manifest.id(), invalid.getMessage());
                     NekoJS.LOGGER.warn("[NEKO-1016] Pack entries rejected; pack skipped: {}", dir, invalid);
                     continue;
                 }
@@ -289,21 +314,30 @@ public final class ScriptPackRegistry {
             if (!id.equals(manifest.id())) {
                 NekoJS.LOGGER.warn("Script pack id '{}' is invalid, sanitized to '{}' ({})", manifest.id(), id, dir);
             }
-            boolean duplicate = false;
-            for (ScriptPack existing : packs) {
-                if (existing.id().equals(id)) {
-                    duplicate = manifest.descriptor() == null && existing.manifest().descriptor() == null;
-                    NekoJS.LOGGER.warn("[NEKO-1016] Duplicate package identity detected; pack={}, previous={}, legacyDuplicateSkipped={}",
-                            dir, existing.root(), duplicate);
-                    break;
+            boolean enabled = forceEnabled || manifest.enabledByDefault();
+            if (!forceEnabled) {
+                try {
+                    ScriptPackState state = ScriptPackState.loadChecked(dir);
+                    if (state != null) enabled = state.enabled();
+                } catch (IOException | RuntimeException invalid) {
+                    enabled = false;
+                    String reason = "[NEKO-1014] Pack disabled until " + ScriptPackState.FILE_NAME + " is repaired";
+                    rejected.accept(id, reason);
+                    NekoJS.LOGGER.warn("{} in {}", reason, dir, invalid);
                 }
             }
-            if (duplicate) continue;
-            ScriptPackState state = forceEnabled ? null : ScriptPackState.load(dir);
-            boolean enabled = forceEnabled || (state != null ? state.enabled() : manifest.enabledByDefault());
-            packs.add(new ScriptPack(id, manifest.name(), manifest.version(), scope, dir, enabled, manifest));
+            ScriptPack pack = new ScriptPack(id, manifest.name(), manifest.version(), scope, dir, enabled, manifest);
+            ScriptPack existing = bySelector.putIfAbsent(pack.selector(), pack);
+            if (existing != null) {
+                boolean duplicate = manifest.descriptor() == null && existing.manifest().descriptor() == null;
+                NekoJS.LOGGER.warn("[NEKO-1016] Duplicate package identity detected; pack={}, previous={}, legacyDuplicateSkipped={}",
+                        dir, existing.root(), duplicate);
+                if (duplicate) continue;
+            }
+            packs.add(pack);
         }
-        packs.sort(Comparator.comparing(ScriptPack::id));
+        // Retain global-before-world resource precedence after both origins share a cache.
+        packs.sort(Comparator.comparing(ScriptPack::origin).thenComparing(ScriptPack::id));
         if (!packs.isEmpty()) {
             NekoJS.LOGGER.info("Discovered {} {} script pack(s) at {}", packs.size(), scope, root);
         }
@@ -311,7 +345,7 @@ public final class ScriptPackRegistry {
     }
 
     private static List<ScriptPack> scanForceEnabled(Path root, ScriptPackScope scope) {
-        return scan(root, scope, true);
+        return scan(root, scope, true, null, (id, reason) -> {});
     }
 
     private static List<ScriptPack> scanForceEnabled(Path root, ScriptPackScope scope,
@@ -324,6 +358,6 @@ public final class ScriptPackRegistry {
                 }
             }
         }
-        return scan(root, scope, true, selectedDirs);
+        return scan(root, scope, true, selectedDirs, (id, reason) -> {});
     }
 }

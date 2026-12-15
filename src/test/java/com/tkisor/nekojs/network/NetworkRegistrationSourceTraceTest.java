@@ -130,7 +130,9 @@ class NetworkRegistrationSourceTraceTest {
                 "registrar.playToClient(PDataDeltaPacket.TYPE",
                 "registrar.playToClient(ClientDataSyncPacket.TYPE",
                 "registrar.configurationToClient(PackHashListPayload.TYPE",
-                "registrar.configurationToClient(PackBundlePayload.TYPE");
+                "registrar.configurationToClient(PackBundlePayload.TYPE",
+                "registrar.optional().configurationToClient(PackCacheExchange.Query.TYPE",
+                "registrar.optional().configurationToServer(PackCacheExchange.Reply.TYPE");
         for (String line : expectedDirections) {
             assertTrue(source.contains(line), "NeoForge registration line missing: " + line);
         }
@@ -154,8 +156,10 @@ class NetworkRegistrationSourceTraceTest {
         assertEquals(1, countOccurrences(pdata, "PayloadTypeRegistry.clientboundPlay().register(PDataDeltaPacket.TYPE"));
         assertFalse(pdata.contains("serverboundPlay()"));
         String pack = read(root.resolve("src/fabric/java/com/tkisor/nekojs/fabric/FabricPackSync.java"));
-        assertEquals(2, countOccurrences(pack, "PayloadTypeRegistry.clientboundConfiguration().register("),
-                "pack sync payloads must stay configuration-phase clientbound on fabric");
+        assertEquals(3, countOccurrences(pack, "PayloadTypeRegistry.clientboundConfiguration().register("),
+                "hashes, cache query and bundle must be configuration-phase clientbound on Fabric");
+        assertEquals(1, countOccurrences(pack, "PayloadTypeRegistry.serverboundConfiguration().register("));
+        assertTrue(pack.contains("ServerConfigurationNetworking.registerGlobalReceiver(PackCacheExchange.Reply.TYPE"));
     }
 
     @Test
@@ -203,8 +207,8 @@ class NetworkRegistrationSourceTraceTest {
     @Test
     void fabricRegistersExactlyTheExplicitPayloadSubset() {
         assertTrue(Registrations.CURRENT.fabricFiles() > 0);
-        assertEquals(8, Registrations.CURRENT.fabricCalls(),
-                "fabric payload type registrations must stay the explicit eight calls / seven types");
+        assertEquals(10, Registrations.CURRENT.fabricCalls(),
+                "Fabric payload type registrations must stay the explicit ten calls / nine types");
     }
 
     @Test

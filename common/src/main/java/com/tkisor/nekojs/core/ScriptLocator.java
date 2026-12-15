@@ -51,7 +51,7 @@ public final class ScriptLocator {
         ScriptPackRegistry packs
     ) {
         List<ScriptContainer> containers = new ArrayList<>();
-        var dependencyPlan = packs.dependencyPlan();
+        var dependencyPlan = packs.dependencyPlan(type);
         for (ScriptPack pack : dependencyPlan.ordered()) {
             List<Path> files = pack.manifest().descriptor() == null
                     ? discoverScriptFiles(pack.scriptsDirFor(type), filePolicy, ScriptTypeEnv.logger(type))

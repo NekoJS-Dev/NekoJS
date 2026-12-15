@@ -1,32 +1,60 @@
 package com.tkisor.nekojs.core.pack;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import com.google.gson.JsonArray;
-import java.math.BigDecimal;
-import java.util.Collections;
 
-/** Opt-in versioned author contract; legacy manifests have no descriptor. */
+/// Opt-in versioned author contract. Legacy manifests have no descriptor.
 public record PackDescriptor(Map<ScriptType, List<String>> entries, Map<String, String> dependencies,
                              Map<String, String> mods, List<String> loaders, String minecraft,
-                             List<String> provides, Map<String, List<String>> requires) {
+                             Capabilities capabilities, Map<ScriptType, Capabilities> typedCapabilities) {
     private static final Set<String> FIELDS = Set.of("formatVersion", "id", "name", "version", "description",
             "authors", "enabled", "clientSync", "signature", "config", "entries", "dependencies", "environment", "capabilities");
     public static final String ID_PATTERN = "[a-z0-9][a-z0-9_-]*";
     private static final String SELECTOR_PATTERN = "(?:(?:GLOBAL|WORLD|MOD):|SERVER_CACHE:(?:(?:packs|worldpacks):)?)?" + ID_PATTERN;
+
+    /// Shared declarations apply to every script type. Type-specific declarations add to the shared names.
+    public record Capabilities(List<String> provides, Map<String, List<String>> requires) {
+        public Capabilities {
+            provides = List.copyOf(provides);
+            Map<String, List<String>> copied = new LinkedHashMap<>();
+            requires.forEach((key, names) -> copied.put(key, List.copyOf(names)));
+            requires = Collections.unmodifiableMap(copied);
+        }
+
+        private Capabilities plus(Capabilities other) {
+            Map<String, List<String>> combined = new LinkedHashMap<>(requires);
+            other.requires.forEach((key, names) -> combined.merge(key, names, Capabilities::union));
+            return new Capabilities(union(provides, other.provides), combined);
+        }
+
+        private static List<String> union(List<String> shared, List<String> extra) {
+            var names = new LinkedHashSet<>(shared);
+            names.addAll(extra);
+            return List.copyOf(names);
+        }
+    }
+
+    public PackDescriptor(Map<ScriptType, List<String>> entries, Map<String, String> dependencies,
+                          Map<String, String> mods, List<String> loaders, String minecraft,
+                          List<String> provides, Map<String, List<String>> requires) {
+        this(entries, dependencies, mods, loaders, minecraft, new Capabilities(provides, requires), Map.of());
+    }
 
     public PackDescriptor {
         EnumMap<ScriptType, List<String>> copied = new EnumMap<>(ScriptType.class);
@@ -35,10 +63,16 @@ public record PackDescriptor(Map<ScriptType, List<String>> entries, Map<String, 
         dependencies = Collections.unmodifiableMap(new LinkedHashMap<>(dependencies));
         mods = Collections.unmodifiableMap(new LinkedHashMap<>(mods));
         loaders = List.copyOf(loaders);
-        provides = List.copyOf(provides);
-        Map<String, List<String>> requirements = new LinkedHashMap<>();
-        requires.forEach((key, names) -> requirements.put(key, List.copyOf(names)));
-        requires = Collections.unmodifiableMap(requirements);
+        Map<ScriptType, Capabilities> effective = new EnumMap<>(ScriptType.class);
+        typedCapabilities.forEach((type, extra) -> effective.put(type, capabilities.plus(extra)));
+        typedCapabilities = Collections.unmodifiableMap(effective);
+    }
+
+    public List<String> provides() { return capabilities.provides(); }
+    public Map<String, List<String>> requires() { return capabilities.requires(); }
+
+    public Capabilities capabilities(ScriptType type) {
+        return typedCapabilities.getOrDefault(type, capabilities);
     }
 
     public static PackDescriptor parse(JsonObject root) {
@@ -83,22 +117,34 @@ public record PackDescriptor(Map<ScriptType, List<String>> entries, Map<String, 
                 PackVersion.validateRange(minecraft);
             }
         }
-        List<String> provides = List.of();
+        JsonObject declarations = root.has("capabilities") ? object(root.get("capabilities"), "capabilities") : new JsonObject();
+        Map<ScriptType, Capabilities> byType = new EnumMap<>(ScriptType.class);
+        for (ScriptType type : ScriptType.all()) {
+            if (!declarations.has(type.name)) continue;
+            String field = "capabilities." + type.name;
+            require(entries.containsKey(type), field, "missing corresponding entries." + type.name);
+            byType.put(type, readCapabilities(object(declarations.get(type.name), field), field, false));
+        }
+        return new PackDescriptor(entries, dependencies, mods, loaders, minecraft,
+                readCapabilities(declarations, "capabilities", true), byType);
+    }
+
+    private static Capabilities readCapabilities(JsonObject declarations, String field, boolean allowTypes) {
+        for (String key : declarations.keySet()) {
+            require(key.equals("provides") || key.equals("requires") || (allowTypes && ScriptType.isExecutableTypeName(key)),
+                    field + "." + key, "unknown field");
+        }
+        List<String> provides = declarations.has("provides")
+                ? capabilityNames(declarations.get("provides"), field + ".provides") : List.of();
         Map<String, List<String>> requires = new LinkedHashMap<>();
-        if (root.has("capabilities")) {
-            JsonObject capabilities = object(root.get("capabilities"), "capabilities");
-            for (String key : capabilities.keySet()) require(Set.of("provides", "requires").contains(key),
-                    "capabilities." + key, "unknown field");
-            if (capabilities.has("provides")) provides = capabilityNames(capabilities.get("provides"), "capabilities.provides");
-            if (capabilities.has("requires")) {
-                for (var item : object(capabilities.get("requires"), "capabilities.requires").entrySet()) {
-                    require(item.getKey().matches(SELECTOR_PATTERN),
-                            "capabilities.requires." + item.getKey(), "invalid provider selector");
-                    requires.put(item.getKey(), capabilityNames(item.getValue(), "capabilities.requires." + item.getKey()));
-                }
+        if (declarations.has("requires")) {
+            for (var item : object(declarations.get("requires"), field + ".requires").entrySet()) {
+                String path = field + ".requires." + item.getKey();
+                require(item.getKey().matches(SELECTOR_PATTERN), path, "invalid provider selector");
+                requires.put(item.getKey(), capabilityNames(item.getValue(), path));
             }
         }
-        return new PackDescriptor(entries, dependencies, mods, loaders, minecraft, provides, requires);
+        return new Capabilities(provides, requires);
     }
 
     /** All declared entries are validated before any type is activated. Libraries remain import-only. */
@@ -149,7 +195,7 @@ public record PackDescriptor(Map<ScriptType, List<String>> entries, Map<String, 
         properties.add("dependencies", rangeMap(true));
         JsonObject environment = typed("object"), conditions = new JsonObject();
         environment.addProperty("additionalProperties", false);
-        conditions.add("mods", rangeMap(false)); conditions.add("loaders", stringArray()); conditions.add("minecraft", rangeSchema());
+        conditions.add("mods", rangeMap(false)); conditions.add("loaders", stringArray()); conditions.add("minecraft", rangeSchema(false));
         environment.add("properties", conditions); properties.add("environment", environment);
         JsonObject capabilities = typed("object"), capabilityFields = new JsonObject();
         capabilities.addProperty("additionalProperties", false);
@@ -162,9 +208,31 @@ public record PackDescriptor(Map<ScriptType, List<String>> entries, Map<String, 
         selectors.addProperty("pattern", "^" + SELECTOR_PATTERN + "$");
         requirements.add("propertyNames", selectors); requirements.add("additionalProperties", names);
         capabilityFields.add("requires", requirements); capabilities.add("properties", capabilityFields);
+        JsonObject perType = capabilities.deepCopy();
+        JsonArray entryChecks = new JsonArray();
+        for (ScriptType type : ScriptType.all()) {
+            capabilityFields.add(type.name, perType);
+            JsonObject check = new JsonObject();
+            check.add("if", requiresField("capabilities", type.name));
+            check.add("then", requiresField("entries", type.name));
+            entryChecks.add(check);
+        }
         properties.add("capabilities", capabilities);
+        schema.add("allOf", entryChecks);
         schema.add("properties", properties);
         return schema;
+    }
+
+    private static JsonObject requiresField(String parent, String child) {
+        JsonObject result = new JsonObject(), properties = new JsonObject(), nested = new JsonObject();
+        JsonArray parents = new JsonArray(), children = new JsonArray();
+        parents.add(parent);
+        children.add(child);
+        nested.add("required", children);
+        properties.add(parent, nested);
+        result.add("required", parents);
+        result.add("properties", properties);
+        return result;
     }
 
     private static JsonObject typed(String type) {
@@ -175,9 +243,9 @@ public record PackDescriptor(Map<ScriptType, List<String>> entries, Map<String, 
         JsonObject result = typed("array"); result.add("items", typed("string")); return result;
     }
 
-    private static JsonObject rangeSchema() {
+    private static JsonObject rangeSchema(boolean mod) {
         JsonObject result = typed("string");
-        String version = PackVersion.pattern(false);
+        String version = PackVersion.pattern(false, mod);
         String term = "(?:>=|<=|>|<|=)?" + version;
         result.addProperty("pattern", "^(?:\\*|" + term + "(?: +" + term + ")*)$");
         return result;
@@ -186,7 +254,7 @@ public record PackDescriptor(Map<ScriptType, List<String>> entries, Map<String, 
     private static JsonObject rangeMap(boolean selectors) {
         JsonObject result = typed("object"), keys = typed("string");
         keys.addProperty("pattern", "^" + (selectors ? SELECTOR_PATTERN : ID_PATTERN) + "$");
-        result.add("propertyNames", keys); result.add("additionalProperties", rangeSchema()); return result;
+        result.add("propertyNames", keys); result.add("additionalProperties", rangeSchema(!selectors)); return result;
     }
 
     private static void validatePath(String path, String field) {
@@ -203,7 +271,7 @@ public record PackDescriptor(Map<ScriptType, List<String>> entries, Map<String, 
             require(id.matches(selectors ? SELECTOR_PATTERN : ID_PATTERN), field + "." + id,
                     "invalid dependency identifier");
             String range = string(item.getValue(), field + "." + id);
-            try { PackVersion.validateRange(range); } catch (IllegalArgumentException invalid) {
+            try { PackVersion.validateRange(range, !selectors); } catch (IllegalArgumentException invalid) {
                 throw error(field + "." + id, invalid.getMessage());
             }
             result.put(id, range);
