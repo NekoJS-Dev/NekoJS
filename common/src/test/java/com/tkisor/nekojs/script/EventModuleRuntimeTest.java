@@ -39,16 +39,20 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import com.tkisor.nekojs.core.lifecycle.NekoReloadException;
 import com.tkisor.nekojs.core.lifecycle.ReloadPhase;
 import java.util.Comparator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -159,6 +163,74 @@ class EventModuleRuntimeTest {
         }
     }
 
+    @Test
+    void fileReloadReleasesOnlyResourcesDerivedFromTheReplacedEntry() throws Exception {
+        try (Harness harness = new Harness("js")) {
+            Path sibling = harness.scriptDir.resolve("sibling.js");
+            harness.entries.add(sibling);
+            harness.write("");
+            Files.writeString(sibling, "");
+            harness.load();
+
+            // Activate through a candidate commit, after the registering entry has returned.
+            harness.write("""
+                    const { ModuleEvents: events } = require('nekojs:event/versioned/runtime-test');
+                    events.ping(event => {
+                        if (event !== 'start') return;
+                        events.ping(() => Counter.hit('from-event'));
+                        setInterval(() => Counter.hit('event-interval'), 5);
+                    });
+                    setTimeout(() => {
+                        events.ping(() => Counter.hit('from-timeout'));
+                        setInterval(() => Counter.hit('timeout-interval'), 5);
+                    }, 0);
+                    """);
+            Files.writeString(sibling, """
+                    const { ModuleEvents: events } = require('nekojs:event/versioned/runtime-test');
+                    events.ping(() => Counter.hit('sibling-event'));
+                    setImmediate(() => setInterval(() => Counter.hit('sibling-interval'), 5));
+                    """);
+            assertTrue(harness.root.reload(ScriptType.SERVER).success());
+            var context = harness.manager.activeContextForPackOwner();
+            Counter counter = harness.counter;
+            harness.ping.post("start");
+            flushUntil(harness.manager, () -> counter.hits("timeout-interval") >= 2
+                    && counter.hits("event-interval") >= 2 && counter.hits("sibling-interval") >= 2);
+            harness.ping.post("before");
+            assertTrue(counter.hits("from-event") > 0);
+            assertTrue(counter.hits("from-timeout") > 0);
+            int eventHits = counter.hits("from-event");
+            int timeoutHits = counter.hits("from-timeout");
+            int eventTicks = counter.hits("event-interval");
+            int timeoutTicks = counter.hits("timeout-interval");
+            int siblingHits = counter.hits("sibling-event");
+
+            harness.write("Counter.hit('replacement');");
+            Path relative = ScriptTypeEnv.scriptsDir(ScriptType.SERVER).relativize(harness.entry);
+            assertTrue(harness.root.reloadFile(ScriptType.SERVER, relative).success());
+            assertSame(context, harness.manager.activeContextForPackOwner());
+            assertEquals(1, counter.hits("replacement"));
+            int siblingTicks = counter.hits("sibling-interval");
+            harness.ping.post("after");
+            flushUntil(harness.manager, () -> counter.hits("sibling-interval") >= siblingTicks + 3);
+            assertEquals(siblingHits + 1, counter.hits("sibling-event"));
+            assertEquals(eventHits, counter.hits("from-event"));
+            assertEquals(timeoutHits, counter.hits("from-timeout"));
+            assertEquals(eventTicks, counter.hits("event-interval"));
+            assertEquals(timeoutTicks, counter.hits("timeout-interval"));
+            assertEquals(0, harness.root.errors().count());
+        }
+    }
+
+    private static void flushUntil(ScriptManager manager, BooleanSupplier ready) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!ready.getAsBoolean() && System.nanoTime() < deadline) {
+            manager.flushReadyNodeTimers();
+            if (!ready.getAsBoolean()) Thread.sleep(1);
+        }
+        assertTrue(ready.getAsBoolean(), "Timed out waiting for the expected timer callbacks");
+    }
+
     private static String commonJsListener(String tag) {
         return "const { ModuleEvents: events } = require('nekojs:event/versioned/runtime-test');\n"
                 + "if (typeof ModuleEvents !== 'undefined') throw new Error('Plugin event global leaked');\n"
@@ -179,6 +251,7 @@ class EventModuleRuntimeTest {
         final ScriptManager manager;
         final Path scriptDir;
         final Path entry;
+        final List<Path> entries = new ArrayList<>();
 
         Harness() throws Exception { this("mjs"); }
 
@@ -208,8 +281,9 @@ class EventModuleRuntimeTest {
             properties.freeze();
             root = new NekoRuntimeRoot(core, runtime, bridge, properties, sandbox, cache);
             manager = root.createScriptManager(ScriptType.SERVER);
-            manager.configurePackPartition(null, () -> List.of(new ScriptContainer(
-                    ScriptTypeEnv.makeId(ScriptType.SERVER, entry), ScriptType.SERVER, entry, properties)));
+            entries.add(entry);
+            manager.configurePackPartition(null, () -> entries.stream().map(path -> new ScriptContainer(
+                    ScriptTypeEnv.makeId(ScriptType.SERVER, path), ScriptType.SERVER, path, properties)).toList());
         }
 
         void write(String source) throws Exception { Files.writeString(entry, source); }

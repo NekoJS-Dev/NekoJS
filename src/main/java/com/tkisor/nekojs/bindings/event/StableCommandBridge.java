@@ -11,13 +11,19 @@ import static com.mojang.brigadier.arguments.StringArgumentType.greedyString;
 //?}
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
+import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.event.StableCommandContext;
 import com.tkisor.nekojs.api.event.StableCommandRegistrar;
+import com.tkisor.nekojs.script.ScriptContextRegistry;
+import com.tkisor.nekojs.script.ScriptManager;
+import com.tkisor.nekojs.script.ScriptOwner;
+import com.tkisor.nekojs.script.ScriptScope;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
 
+import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -28,35 +34,61 @@ import java.util.function.ToIntFunction;
 
 /// Bridges portable [StableCommandRegistrationEvent] registrations onto Brigadier dispatchers.
 public final class StableCommandBridge {
-    private static final Map<CommandDispatcher<?>, Map<String, Slot>> SLOTS = new WeakHashMap<>();
+    // Brigadier owns the slots. A handler can refer back to the dispatcher through its guest Context.
+    private static final Map<CommandDispatcher<?>, Map<SlotKey, WeakReference<Slot>>> SLOTS = new WeakHashMap<>();
     private static final Set<Slot> SERVER_SLOTS = Collections.newSetFromMap(new WeakHashMap<>());
     private static final Set<Slot> CLIENT_SLOTS = Collections.newSetFromMap(new WeakHashMap<>());
 
     private StableCommandBridge() {}
 
+    private record SlotKey(ScriptType type, String name) {}
+
+    private record Binding(ScriptOwner owner, ToIntFunction<StableCommandContext> handler) {
+        boolean isActive() {
+            return owner == null || (owner.isActive() && !ScriptManager.isContextDead(owner.context()));
+        }
+    }
+
     /// Dynamic command slot read by Brigadier `requires` and `executes` lambdas so permission
     /// changes and script reloads take effect immediately without relying on Brigadier node merging.
     public static final class Slot {
         private volatile int permissionLevel;
-        private volatile ToIntFunction<StableCommandContext> handler;
-        private volatile boolean active;
+        private volatile Binding binding;
+        private ScriptScope.Registration cleanup;
+        private long revision;
 
         private Slot() {}
 
-        void update(int permissionLevel, ToIntFunction<StableCommandContext> handler) {
+        // All mutations run under SLOTS. A close action may already be queued when we detach it.
+        private void update(int permissionLevel, Binding next, WeakReference<Slot> reference) {
+            deactivate();
             this.permissionLevel = permissionLevel;
-            this.handler = Objects.requireNonNull(handler, "handler");
-            this.active = true;
+            binding = next;
+            long expected = ++revision;
+            if (next.owner != null) {
+                cleanup = next.owner.scope().onClose(() -> expire(reference, expected));
+            }
         }
 
-        void deactivate() {
-            this.active = false;
-            this.handler = null;
+        private static void expire(WeakReference<Slot> reference, long expected) {
+            synchronized (SLOTS) {
+                Slot slot = reference.get();
+                if (slot != null && slot.revision == expected) slot.deactivate();
+            }
+        }
+
+        private void deactivate() {
+            binding = null;
+            if (cleanup != null) {
+                cleanup.detach();
+                cleanup = null;
+            }
         }
 
         /// Returns whether this slot is active for the current script generation.
         public boolean isActive() {
-            return active;
+            Binding current = binding;
+            return current != null && current.isActive();
         }
 
         /// Returns the current required Minecraft permission level.
@@ -66,11 +98,10 @@ public final class StableCommandBridge {
 
         /// Executes the active command handler, returning `0` if this slot has been deactivated.
         public int execute(StableCommandContext context) {
-            ToIntFunction<StableCommandContext> current = handler;
-            if (!active || current == null) {
-                return 0;
-            }
-            return current.applyAsInt(context);
+            Binding current = binding;
+            if (current == null) return 0;
+            if (current.owner == null) return current.handler.applyAsInt(context);
+            return current.owner.invokeInt(() -> current.handler.applyAsInt(context));
         }
     }
 
@@ -87,8 +118,7 @@ public final class StableCommandBridge {
     private static StableCommandRegistrar registrar(CommandDispatcher<CommandSourceStack> dispatcher, boolean client) {
         Objects.requireNonNull(dispatcher, "dispatcher");
         return (name, permissionLevel, handler) -> {
-            Slot slot = client
-                    ? acquireClientSlot(dispatcher, name, permissionLevel, handler)
+            Slot slot = client ? acquireClientSlot(dispatcher, name, permissionLevel, handler)
                     : acquireServerSlot(dispatcher, name, permissionLevel, handler);
             if (slot == null) {
                 return;
@@ -120,24 +150,24 @@ public final class StableCommandBridge {
 
     /// Acquires or updates the dynamic server [Slot] for `(dispatcher, name)`.
     /// Returns the newly created [Slot] when the caller must register a Brigadier node, or `null`
-    /// when an existing node's slot was updated in place.
+    /// when the slot was updated in place or the calling script is inactive or in the wrong domain.
     public static Slot acquireServerSlot(
             CommandDispatcher<?> dispatcher,
             String name,
             int permissionLevel,
             ToIntFunction<StableCommandContext> handler) {
-        return acquireSlot(dispatcher, name, permissionLevel, handler, SERVER_SLOTS);
+        return acquireSlot(dispatcher, name, permissionLevel, handler, ScriptType.SERVER);
     }
 
     /// Acquires or updates the dynamic client [Slot] for `(dispatcher, name)`.
     /// Returns the newly created [Slot] when the caller must register a Brigadier node, or `null`
-    /// when an existing node's slot was updated in place.
+    /// when the slot was updated in place or the calling script is inactive or in the wrong domain.
     public static Slot acquireClientSlot(
             CommandDispatcher<?> dispatcher,
             String name,
             int permissionLevel,
             ToIntFunction<StableCommandContext> handler) {
-        return acquireSlot(dispatcher, name, permissionLevel, handler, CLIENT_SLOTS);
+        return acquireSlot(dispatcher, name, permissionLevel, handler, ScriptType.CLIENT);
     }
 
     private static Slot acquireSlot(
@@ -145,23 +175,28 @@ public final class StableCommandBridge {
             String name,
             int permissionLevel,
             ToIntFunction<StableCommandContext> handler,
-            Set<Slot> scopeSlots) {
+            ScriptType scriptType) {
         Objects.requireNonNull(dispatcher, "dispatcher");
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(handler, "handler");
+        var context = ScriptContextRegistry.currentContext();
+        if (context != null && ScriptContextRegistry.scriptTypeOf(context) != scriptType) return null;
+        var next = new Binding(context == null ? null : ScriptOwner.capture(scriptType, context), handler);
+        if (!next.isActive()) return null;
         synchronized (SLOTS) {
-            Map<String, Slot> byName = SLOTS.computeIfAbsent(dispatcher, ignored -> new HashMap<>());
-            Slot existing = byName.get(name);
-            if (existing != null) {
-                existing.update(permissionLevel, handler);
-                scopeSlots.add(existing);
-                return null;
+            var byName = SLOTS.computeIfAbsent(dispatcher, ignored -> new HashMap<>());
+            SlotKey key = new SlotKey(scriptType, name);
+            var reference = byName.get(key);
+            Slot slot = reference == null ? null : reference.get();
+            boolean created = slot == null;
+            if (created) {
+                slot = new Slot();
+                reference = new WeakReference<>(slot);
+                byName.put(key, reference);
+                (scriptType == ScriptType.CLIENT ? CLIENT_SLOTS : SERVER_SLOTS).add(slot);
             }
-            Slot created = new Slot();
-            created.update(permissionLevel, handler);
-            byName.put(name, created);
-            scopeSlots.add(created);
-            return created;
+            slot.update(permissionLevel, next, reference);
+            return created ? slot : null;
         }
     }
 
@@ -171,9 +206,12 @@ public final class StableCommandBridge {
             return;
         }
         synchronized (SLOTS) {
-            Map<String, Slot> byName = SLOTS.get(dispatcher);
+            var byName = SLOTS.get(dispatcher);
             if (byName != null) {
-                byName.values().forEach(Slot::deactivate);
+                byName.values().forEach(reference -> {
+                    Slot slot = reference.get();
+                    if (slot != null) slot.deactivate();
+                });
             }
         }
     }
@@ -189,6 +227,23 @@ public final class StableCommandBridge {
     public static void deactivateClient() {
         synchronized (SLOTS) {
             CLIENT_SLOTS.forEach(Slot::deactivate);
+        }
+    }
+
+    /// Deactivates stable commands owned by one script entry without affecting other entries or domains.
+    public static void deactivateScript(ScriptType scriptType, String scriptId) {
+        if (scriptType == null || scriptId == null) {
+            return;
+        }
+        Set<Slot> slots = scriptType == ScriptType.CLIENT ? CLIENT_SLOTS
+                : scriptType == ScriptType.SERVER ? SERVER_SLOTS : Set.of();
+        synchronized (SLOTS) {
+            slots.forEach(slot -> {
+                Binding current = slot.binding;
+                if (current != null && current.owner != null && scriptId.equals(current.owner.scriptId())) {
+                    slot.deactivate();
+                }
+            });
         }
     }
 

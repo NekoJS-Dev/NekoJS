@@ -16,8 +16,8 @@
       "spec": "加载器持有唯一的生命周期管理者 NekoRuntimeRoot，不提供全局访问入口。普通重载在各代之间复用插件运行时、共享引擎、模块缓存和状态存储。根对象防止操作重入和关闭冲突，按脚本类型或包分派加载，并将服务器资源准备与提交分开。"
     },
     "core_hub_out": {
-      "label": "脚本管理器与事务化重载",
-      "spec": "SERVER、CLIENT、TEST 全量重载先预检候选代，再在所属线程发布。独立重载依次执行 PREPARATION → BINDING → EXECUTION → EVENT_PLAN → DOMAIN_PLAN → STATE_PLAN → COMMIT。批量激活包时先规划领域变更并预检状态，再准备监听器、提交路由。发布前失败会丢弃候选代并保留原路由，任意外部副作用及提交后清理不在回滚范围内。传统 STARTUP 非事务重置，已封存的 STARTUP 包要求重启。普通单文件重载复用当前环境，STARTUP 需全量重载，版本化包需整包重载。"
+      "label": "脚本生命周期与重载",
+      "spec": "ScriptManager 持有运行环境，负责同步和代际发布；ScriptLifecycleController 统一门禁，关闭优先。ScriptReloadCoordinator 在所属线程编排 SERVER、CLIENT、TEST 全量重载：PREPARATION → BINDING → EXECUTION → EVENT_PLAN → DOMAIN_PLAN → STATE_PLAN → COMMIT。包批次先规划领域变更并预检状态，再准备监听器和提交路由。发布前失败丢弃候选代；外部副作用与提交后清理不回滚。候选释放后完成延迟退役。普通单文件重载复用当前环境，只关闭受影响入口的作用域，FileReloadResult 按本次执行区分成功、部分失败和失败。传统 STARTUP 非事务重置，单文件回退到全量；已封存的启动包需重启，版本化包需整包重载。ScriptOwner 记录 Context 和入口身份，ScriptScope 按入口、世界包前缀或整代释放资源，使旧回调失效。"
     },
     "state_stores": {
       "label": "全局与跨类型状态存储",
@@ -85,7 +85,7 @@
     },
     "event_bus_engine": {
       "label": "EventBus 与稳定/版本化发布",
-      "spec": "核心 EventGroup、EventBus、CancellableEventBus、DispatchEventBus 与 EventBusJS 调用层。在同一底层总线上同时发布 9 组共 88 个稳定事件视图与版本化原生视图，且不污染全局作用域。"
+      "spec": "EventGroup、EventBus、CancellableEventBus、DispatchEventBus 与 EventBusJS 在同一底层总线上发布 9 组共 88 个稳定事件视图及版本化原生视图，不引入全局变量。候选监听器激活时保留注册者 ScriptOwner。事件、定时器和稳定命令退出时恢复调用方身份。关闭入口会使旧回调失效，不影响替换后的绑定或其他入口的命令。"
     },
     "loader_event_bridges": {
       "label": "NeoForge 与 Fabric 事件桥接",

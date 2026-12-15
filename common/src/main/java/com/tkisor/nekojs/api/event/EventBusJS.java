@@ -3,13 +3,15 @@ package com.tkisor.nekojs.api.event;
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.catalog.EventCallSignature;
+import com.tkisor.nekojs.script.ScriptContextRegistry;
+import com.tkisor.nekojs.script.ScriptManager;
+import com.tkisor.nekojs.script.ScriptOwner;
+import com.tkisor.nekojs.script.ScriptScope;
 import com.tkisor.nekojs.eventbus.CancellableEventBusImpl;
 import com.tkisor.nekojs.eventbus.EventBusBase;
 import com.tkisor.nekojs.eventbus.EventBusImpl;
 import com.tkisor.nekojs.eventbus.dispatch.DispatchCancellableEventBusImpl;
 import com.tkisor.nekojs.eventbus.dispatch.DispatchEventBusImpl;
-import com.tkisor.nekojs.script.ScriptContextRegistry;
-import com.tkisor.nekojs.script.ScriptManager;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.PolyglotException;
 import graal.graalvm.polyglot.Value;
@@ -26,7 +28,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /// Scripts register listeners by calling the bus, for example `ServerEvents.tickPre(listener)`.
@@ -287,7 +288,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         List<ScriptEventListenerToken<EVENT>> tokens = tokensByType.remove(type);
         if (tokens == null) return;
         for (var token : tokens) {
-            bus.unregister(token.token());
+            unregister(token);
         }
     }
 
@@ -322,7 +323,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         });
         // Unregister outside the map lock because callbacks can reenter the bus.
         for (ScriptEventListenerToken<EVENT> token : removed) {
-            bus.unregister(token.token());
+            unregister(token);
         }
     }
 
@@ -437,15 +438,19 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         var subscription = EventSubscriptionArguments.parse(args, canDispatch());
         Value listener = subscription.listener();
         Context context = listener.getContext();
-        ScriptType type = ScriptContextRegistry.scriptTypeOf(context);
-        String scriptId = ScriptContextRegistry.currentScriptIdOf(context);
-        PendingListener pending = new PendingListener(this, subscription.priority(), listener, subscription.key(), type, scriptId,
-                filter, stableModule);
+        ScriptOwner scriptOwner = ScriptOwner.capture(ScriptContextRegistry.scriptTypeOf(context), context);
+        PendingListener pending = new PendingListener(this, subscription.priority(), listener, subscription.key(),
+                scriptOwner, filter, stableModule);
         if (ScriptManager.collectPendingListener(context, pending)) {
+            // Candidate generation: suspend registration, activate on commit (see class comment)
             return true;
         }
-        pending.activate();
-        return true;
+        try {
+            pending.activate();
+            return true;
+        } finally {
+            if (!pending.isActive()) ScriptManager.forgetActiveListener(context, pending);
+        }
     }
 
     /// A dispatch priority must be followed by both a key and a listener.
@@ -460,31 +465,34 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         private final byte priority;
         private final Value listener;
         private final Value key;
-        private final ScriptType type;
-        private final String scriptId;
+        private final ScriptOwner scriptOwner;
         private final @Nullable Predicate<Object> filter;
         private final boolean stableModule;
 
         /// Resolved dispatch key, or `null` for an unkeyed listener or before preparation.
         private Object resolvedKey;
         private boolean prepared;
-        /** The token is retained so a failed commit can remove a partially activated listener. */
-        private EventListenerToken<?> activatedToken;
+        // A new candidate can run during collection before activation; a detached listener cannot.
+        private volatile ScriptEventListenerToken<?> activation;
+        private volatile boolean detached;
+
+        public boolean isActive() {
+            return activation != null && scriptOwner.isActive();
+        }
 
         PendingListener(EventBusJS<?, ?> owner, byte priority, Value listener, Value key,
                         ScriptType type, String scriptId) {
-            this(owner, priority, listener, key, type, scriptId, null, false);
+            this(owner, priority, listener, key, new ScriptOwner(type, listener.getContext(), scriptId), null, false);
         }
 
         private PendingListener(EventBusJS<?, ?> owner, byte priority, Value listener, Value key,
-                                ScriptType type, String scriptId, @Nullable Predicate<Object> filter,
+                                ScriptOwner scriptOwner, @Nullable Predicate<Object> filter,
                                 boolean stableModule) {
             this.owner = owner;
             this.priority = priority;
             this.listener = listener;
             this.key = key;
-            this.type = type;
-            this.scriptId = scriptId;
+            this.scriptOwner = scriptOwner;
             this.filter = filter;
             this.stableModule = stableModule;
         }
@@ -511,26 +519,18 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         /// Invokes the listener directly on the owner thread with its script ID and callback
         /// scope. Unlike normal dispatch, collection propagates failures to the collector.
         public void executeForCollection(Object event) {
-            if (!accepts(event)) return;
-            Context context = listener.getContext();
-            String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
-            ScriptManager.noteCallbackEnter();
-            try {
-                listener.executeVoid(event);
-            } finally {
-                try { ScriptContextRegistry.restoreCurrentScriptId(context, previousScriptId); }
-                finally { ScriptManager.noteCallbackExit(); }
-            }
+            if (detached || !scriptOwner.isActive() || !accepts(event)) return;
+            scriptOwner.invoke(listener, false, event);
         }
 
         /** {@link ScriptType} of the registration source (dispatch mirror bucketing key). */
         public ScriptType type() {
-            return type;
+            return scriptOwner.type();
         }
 
         /** Registration source script id (used for mirror bookkeeping and script-based cleanup; also the source attribution key for candidate failure results). */
         public String scriptId() {
-            return scriptId;
+            return scriptOwner.scriptId();
         }
 
         /** The bus this listener registers on. Pending listeners are filtered per bus when they are collected. */
@@ -549,16 +549,15 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
             owner.preparePending(this);
         }
 
-        /// Call once to register the listener; repeated calls create duplicates. Prepared
-        /// keys need no further conversion. If a later step fails, call [#deactivate()]
-        /// to remove the registration.
+        /// Mount this registration once. A legacy bridge can deactivate and then remount it.
         public void activate() {
             owner.activatePending(this);
         }
 
         /** Roll back this listener if commit activated it before a later step failed. */
         public void deactivate() {
-            owner.deactivatePending(this);
+            var current = activation;
+            if (current != null) owner.deactivatePending(current);
         }
     }
 
@@ -652,14 +651,14 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
             return tokens.isEmpty() ? null : tokens;
         });
         for (ScriptEventListenerToken<EVENT> token : old) {
-            bus.unregister(token.token());
+            unregister(token);
         }
     }
 
     /// Resolves the key without changing the bus or token buckets.
     @SuppressWarnings({"unchecked", "rawtypes"})
     private void preparePending(PendingListener pending) {
-        if (pending.prepared) return;
+        if (pending.prepared || !pending.scriptOwner.isActive()) return;
         Object resolved = null;
         if (canDispatch() && pending.key != null) {
             var dispatchBus = (DispatchEventBus<EVENT, KEY>) this.bus;
@@ -671,55 +670,55 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
 
     @SuppressWarnings("unchecked")
     private void activatePending(PendingListener pending) {
-        boolean cancellable = canCancel();
-        boolean dispatch = canDispatch();
-        EventListenerToken<EVENT> token = null;
-        try {
+        synchronized (pending) {
+            if (pending.activation != null || !pending.scriptOwner.isActive()) return;
+            Objects.requireNonNull(pending.type(), "[NEKO-1017] Listener registration requires a bound script Context");
             KEY key = null;
-            if (dispatch) {
-                var dispatchBus = (DispatchEventBus<EVENT, KEY>) bus;
-                // Only unprepared registrations convert the key here.
-                key = pending.prepared
-                        ? (KEY) pending.resolvedKey
-                        : (pending.key == null ? null : pending.key.as(dispatchBus.dispatchKey().keyType()));
+            if (canDispatch() && pending.key != null) {
+                var dispatchBus = (DispatchEventBus<EVENT, KEY>) this.bus;
+                key = pending.prepared ? (KEY) pending.resolvedKey : pending.key.as(dispatchBus.dispatchKey().keyType());
             }
-            token = register(pending, key, cancellable);
-            EventListenerToken<EVENT> activated = token;
-            // Publish the token atomically with respect to bucket cleanup.
-            this.tokensByType.compute(pending.type, (ignored, tokens) -> {
-                List<ScriptEventListenerToken<EVENT>> list =
-                        tokens == null ? new CopyOnWriteArrayList<>() : tokens;
-                list.add(new ScriptEventListenerToken<>(activated, pending.scriptId, pending.listener.getContext(),
-                        pending.stableModule));
-                return list;
-            });
-            pending.activatedToken = token;
-        } catch (Throwable failure) {
-            if (token != null) {
+            var entry = new ScriptEventListenerToken<EVENT>(pending);
+            entry.token = register(entry, key);
+            pending.detached = false;
+            pending.activation = entry;
+            try {
+                tokensByType.compute(pending.type(), (ignored, tokens) -> {
+                    List<ScriptEventListenerToken<EVENT>> list =
+                            tokens == null ? new CopyOnWriteArrayList<>() : tokens;
+                    list.add(entry);
+                    return list;
+                });
+                entry.cleanup = pending.scriptOwner.scope().onClose(() -> deactivatePending(entry));
+            } catch (RuntimeException | Error failure) {
                 try {
-                    bus.unregister(token);
+                    deactivatePending(entry);
                 } catch (Throwable cleanup) {
                     failure.addSuppressed(cleanup);
                 }
+                throw failure;
             }
-            if (failure instanceof RuntimeException runtimeFailure) throw runtimeFailure;
-            if (failure instanceof Error errorFailure) throw errorFailure;
-            throw new IllegalStateException("Failed to activate pending listener", failure);
         }
     }
 
     @SuppressWarnings("unchecked")
-    private void deactivatePending(PendingListener pending) {
-        EventListenerToken<?> token = pending.activatedToken;
-        if (token == null) return;
-        try {
-            bus.unregister((EventListenerToken<EVENT>) token);
-        } finally {
-            tokensByType.computeIfPresent(pending.type, (ignored, tokens) -> {
-                tokens.removeIf(entry -> entry.token() == token);
-                return tokens.isEmpty() ? null : tokens;
-            });
-            pending.activatedToken = null;
+    private void deactivatePending(ScriptEventListenerToken<?> entry) {
+        tokensByType.computeIfPresent(entry.pending.type(), (ignored, tokens) -> {
+            tokens.remove(entry);
+            return tokens.isEmpty() ? null : tokens;
+        });
+        unregister((ScriptEventListenerToken<EVENT>) entry);
+    }
+
+    // Bulk sweeps already removed their mirror entries. Keep cleanup outside the map's bin lock.
+    private void unregister(ScriptEventListenerToken<EVENT> entry) {
+        synchronized (entry.pending) {
+            if (entry.pending.activation != entry) return;
+            entry.pending.detached = true;
+            entry.pending.activation = null;
+            if (entry.cleanup != null) entry.cleanup.detach();
+            ScriptManager.forgetActiveListener(entry.context(), entry.pending);
+            bus.unregister(entry.token);
         }
     }
 
@@ -745,52 +744,34 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
     }
 
     @SuppressWarnings("unchecked")
-    private EventListenerToken<EVENT> register(PendingListener pending, @Nullable KEY key, boolean cancellable) {
-        Context context = pending.listener.getContext();
-        ScriptType type = ScriptContextRegistry.scriptTypeOf(context);
-        String scriptId = ScriptContextRegistry.currentScriptIdOf(context);
-        if (cancellable) {
-            Predicate<EVENT> callback = event -> invokeListener(event, pending, context, type, scriptId, key, true);
+    private EventListenerToken<EVENT> register(ScriptEventListenerToken<EVENT> entry, KEY key) {
+        PendingListener pending = entry.pending;
+        if (canCancel()) {
+            Predicate<EVENT> listener = event -> invokeListener(entry, event, key, true);
             return key == null
-                    ? ((CancellableEventBus<EVENT>) bus).listen(pending.priority, callback)
-                    : ((DispatchCancellableEventBus<EVENT, KEY>) bus).listen(key, pending.priority, callback);
+                    ? ((CancellableEventBus<EVENT>) bus).listen(pending.priority, listener)
+                    : ((DispatchCancellableEventBus<EVENT, KEY>) bus).listen(key, pending.priority, listener);
         }
-        Consumer<EVENT> callback = event -> invokeListener(event, pending, context, type, scriptId, key, false);
         return key == null
-                ? bus.listen(pending.priority, callback)
-                : ((DispatchEventBus<EVENT, KEY>) bus).listen(key, pending.priority, callback);
+                ? bus.listen(pending.priority, event -> invokeListener(entry, event, null, false))
+                : ((DispatchEventBus<EVENT, KEY>) bus).listen(key, pending.priority,
+                        event -> invokeListener(entry, event, key, false));
     }
 
-    private boolean invokeListener(EVENT event, PendingListener pending, Context context, ScriptType type,
-                                   String scriptId, @Nullable KEY key, boolean cancellable) {
-        if (skipDeadContext(context)) return false;
+    private boolean invokeListener(ScriptEventListenerToken<EVENT> entry, EVENT event, KEY key, boolean cancellable) {
+        PendingListener pending = entry.pending;
+        ScriptOwner owner = pending.scriptOwner;
+        if (pending.activation != entry || !owner.isActive() || skipDeadContext(owner.context())) return false;
         try {
-            if (!pending.accepts(event)) return false;
-            String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
-            ScriptManager.noteCallbackEnter();
-            try {
-                Value listener = pending.listener;
-                if (key != null && !listener.canExecute()) return false;
-                if (!cancellable) {
-                    listener.executeVoid(event);
-                    return false;
-                }
-                Value result = listener.execute(event);
-                return result.isBoolean() && result.asBoolean();
-            } finally {
-                try { ScriptContextRegistry.restoreCurrentScriptId(context, previousScriptId); }
-                finally { ScriptManager.noteCallbackExit(); }
-            }
+            if (!pending.accepts(event) || pending.activation != entry) return false;
+            if (key != null && !pending.listener.canExecute()) return false;
+            return owner.invoke(pending.listener, cancellable, event);
         } catch (Throwable failure) {
-            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
-            if (failure instanceof Error error) throw error;
-            // A callback can terminate its Context after the entry script has returned.
-            ScriptManager.reportContextKilled(context, failure);
+            ScriptManager.reportContextKilled(owner.context(), failure);
             propagateCollectionFailure(failure);
-            String mode = key == null
-                    ? (cancellable ? "cancellable" : "normal")
+            String mode = key == null ? (cancellable ? "cancellable" : "normal")
                     : (cancellable ? "dispatchCancellable" : "dispatch");
-            recordListenerError(context, type, scriptId, mode, key, event, failure);
+            recordListenerError(owner.context(), owner.type(), owner.scriptId(), mode, key, event, failure);
             return false;
         }
     }
@@ -809,6 +790,20 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         ScriptErrorReporter.recordCallbackError(context, type, kind, throwable);
     }
 
-    private record ScriptEventListenerToken<EVENT>(EventListenerToken<EVENT> token, String scriptId, Context context,
-                                                   boolean stableModule) {}
+    // Dispatch snapshots capture this particular activation. A remount of the same pending listener
+    // gets a fresh token and cannot revive an old snapshot.
+    private static final class ScriptEventListenerToken<EVENT> {
+        private final PendingListener pending;
+        private EventListenerToken<EVENT> token;
+        private ScriptScope.Registration cleanup;
+
+        ScriptEventListenerToken(PendingListener pending) {
+            this.pending = pending;
+        }
+
+        EventListenerToken<EVENT> token() { return token; }
+        boolean stableModule() { return pending.stableModule && pending.isActive(); }
+        Context context() { return pending.scriptOwner.context(); }
+        String scriptId() { return pending.scriptId(); }
+    }
 }

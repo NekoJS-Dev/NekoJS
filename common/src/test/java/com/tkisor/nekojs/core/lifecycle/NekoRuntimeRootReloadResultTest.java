@@ -26,6 +26,8 @@ import com.tkisor.nekojs.core.module.NekoModulePipeline;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.module.NekoTrustContext;
 import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
+import com.tkisor.nekojs.core.pack.PackScriptView;
+import com.tkisor.nekojs.script.FileReloadResult;
 import com.tkisor.nekojs.script.ScriptTypeEnv;
 import com.tkisor.nekojs.script.prop.ScriptProperty;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
@@ -460,6 +462,93 @@ class NekoRuntimeRootReloadResultTest {
             assertTrue(!fileResult.requiresLoaderRestart(), "FILE reload does not require a loader restart");
         } finally {
             root.closeSilently();
+        }
+    }
+
+    @Test
+    void fileErrorReportsItsOriginalCauseAndDoesNotPoisonOtherReloads() throws Exception {
+        var type = ScriptType.SERVER;
+        Path file = Path.of("marker.js");
+        writeScript(type, "marker.js", "console.info('healthy');");
+        writeScript(type, "other.js", "console.info('unrelated');");
+        try (var root = newRoot(ScriptEventBridge.EMPTY)) {
+            var manager = root.createScriptManager(type);
+            manager.discoverScripts();
+            manager.loadScripts();
+            assertEquals(0, root.errors().count());
+            long generation = manager.generationId();
+            var removed = new ArrayList<String>();
+            assertFalse(root.reloadFile(type, Path.of("missing.js"), removed::add).success());
+            assertTrue(removed.isEmpty(), "Rejected files must not revoke existing commands");
+
+            writeScript(type, "marker.js", "throw new Error('ordinary-file-error');");
+            var failed = root.reloadFile(type, file, removed::add);
+            assertFalse(failed.success());
+            assertEquals(ReloadPhase.FILE, failed.phase());
+            assertEquals(file.toString(), failed.sourceLocation());
+            assertEquals(FileReloadResult.Outcome.FAILURE, failed.fileResult().outcome());
+            Assertions.assertSame(failed.fileResult().error(), failed.error());
+            assertTrue(failed.error().getMessage().contains("ordinary-file-error"));
+            assertEquals(List.of("nekojs:server/marker.js"), removed);
+            assertEquals(1, root.errors().count());
+            assertFalse(root.isActiveFailed(type));
+            assertEquals(generation, failed.generation());
+            String text = RuntimeCommandResultFormatter.reloadResult(failed, false);
+            assertTrue(text.contains("reload failed") && text.contains("ordinary-file-error"), text);
+            assertFalse(text.contains("completed"), text);
+
+            var unrelated = root.reloadFile(type, Path.of("other.js"));
+            assertTrue(unrelated.success(), "A previous error in another script must not fail this reload");
+            assertEquals(1, root.errors().count());
+            writeScript(type, "marker.js", "console.info('recovered');");
+            var repaired = root.reloadFile(type, file);
+            assertTrue(repaired.success());
+            assertEquals(FileReloadResult.Outcome.SUCCESS, repaired.fileResult().outcome());
+            assertEquals(0, root.errors().count());
+            assertEquals(generation, repaired.generation());
+            assertEquals(FileReloadResult.Outcome.FAILURE, failed.fileResult().outcome());
+        }
+    }
+
+    @Test
+    void sharedModuleReloadReportsPartialFailureAndCleansOnlyAffectedEntries() throws Exception {
+        var type = ScriptType.SERVER;
+        Path file = Path.of("shared.mjs");
+        writeScript(type, "shared.mjs", "export const broken = false;");
+        writeScript(type, "a-fails.mjs", """
+                import { broken } from './shared.mjs';
+                if (broken) throw new Error('dependent-failed');
+                """);
+        writeScript(type, "b-works.mjs", "import { broken } from './shared.mjs'; console.info(String(broken));");
+        writeScript(type, "unrelated.js", "console.info('unrelated');");
+        try (var root = newRoot(ScriptEventBridge.EMPTY)) {
+            var manager = root.createScriptManager(type);
+            manager.discoverScripts();
+            manager.loadScripts();
+            assertEquals(0, root.errors().count());
+            var removed = new ArrayList<String>();
+            writeScript(type, "shared.mjs", "export const broken = true;");
+            var partial = root.reloadFile(type, file, removed::add);
+            assertFalse(partial.success());
+            assertEquals(ReloadPhase.FILE, partial.phase());
+            assertEquals(file.toString(), partial.sourceLocation());
+            assertEquals(FileReloadResult.Outcome.PARTIAL, partial.fileResult().outcome());
+            assertTrue(partial.error().getMessage().contains("dependent-failed"));
+            assertEquals(List.of("nekojs:server/a-fails.mjs", "nekojs:server/b-works.mjs", "nekojs:server/shared.mjs"), removed);
+            var entries = partial.fileResult().entries();
+            assertEquals(removed, entries.stream().map(PackScriptView::scriptId).toList());
+            assertEquals(List.of(PackScriptView.Status.FAILED, PackScriptView.Status.EXECUTED, PackScriptView.Status.EXECUTED),
+                    entries.stream().map(PackScriptView::status).toList());
+            String message = RuntimeCommandResultFormatter.reloadResult(partial, false);
+            assertTrue(message.contains("partial reload") && message.contains("a-fails.mjs"), message);
+            assertFalse(root.isActiveFailed(type));
+            assertEquals(1, root.errors().count());
+
+            writeScript(type, "shared.mjs", "export const broken = false;");
+            var repaired = root.reloadFile(type, file);
+            assertTrue(repaired.success());
+            assertEquals(0, root.errors().count());
+            assertEquals(partial.generation(), repaired.generation());
         }
     }
 

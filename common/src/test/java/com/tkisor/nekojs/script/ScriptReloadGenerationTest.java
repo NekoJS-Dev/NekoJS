@@ -34,6 +34,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestReporter;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -678,6 +679,95 @@ class ScriptReloadGenerationTest {
             assertEquals("2", contextV3.eval("js", "String(1 + 1)").asString(),
                     "the committed generation context stays usable");
         }
+    }
+
+    @Test
+    void repeatedSingleFileReloadsKeepListenersTimersAndContextsBounded(TestReporter testReporter) throws Exception {
+        try (ManagerHarness harness = new ManagerHarness(testConfig())) {
+            harness.writeScript("entry.js", "Counter.hit('entry-0'); TestEvents.ping(event => Counter.hit('listener-0')); setInterval(() => Counter.hit('timer-0'), 60_000);\n");
+            harness.loadAndRun();
+            Context firstContext = currentContext(harness.manager);
+            assertEquals(1, contextCountFor(harness.manager), "initial load owns one Context");
+            assertEquals(1, scheduledTimerCount(harness.manager), "initial entry owns one interval");
+
+            long startedAt = System.nanoTime();
+            for (int generation = 1; generation <= 100; generation++) {
+                harness.writeScript("entry.js", "Counter.hit('entry-" + generation
+                        + "'); TestEvents.ping(event => Counter.hit('listener-" + generation
+                        + "')); setInterval(() => Counter.hit('timer-" + generation + "'), 60_000);\n");
+                harness.manager.reloadScriptFile("entry.js");
+                assertEquals(1, contextCountFor(harness.manager),
+                        "single-file reload " + generation + " must reuse the active Context");
+                assertEquals(1, scheduledTimerCount(harness.manager),
+                        "single-file reload " + generation + " must replace, not accumulate, intervals");
+            }
+            long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+            testReporter.publishEntry("100 single-file reloads", elapsedMillis + " ms");
+
+            for (int generation = 0; generation <= 100; generation++) {
+                assertEquals(1, harness.counter.hitsOf("entry-" + generation),
+                        "each source revision executes once: " + generation);
+            }
+            harness.bridge.postTestEvent();
+            assertEquals(0, harness.counter.hitsOf("listener-99"),
+                    "the prior listener is removed when its script is replaced");
+            assertEquals(1, harness.counter.hitsOf("listener-100"),
+                    "only the last listener receives the event");
+            assertEquals(0, harness.counter.hitsOf("listener-0"),
+                    "the initial listener does not survive repeated replacement");
+            assertSame(firstContext, currentContext(harness.manager),
+                    "single-file reloads preserve the active Context");
+
+            harness.writeScript("entry.js", "Counter.hit('full-generation'); TestEvents.ping(event => Counter.hit('full-listener')); setInterval(() => Counter.hit('full-timer'), 60_000);\n");
+            harness.reload();
+            Context healthyContext = currentContext(harness.manager);
+            assertTrue(healthyContext != firstContext, "full reload publishes a fresh Context");
+            assertEquals(1, contextCountFor(harness.manager), "full reload releases the previous Context");
+            assertEquals(1, scheduledTimerCount(harness.manager), "full reload retains only the current interval");
+
+            harness.writeScript("entry.js", "this is ! invalid JavaScript;\n");
+            assertThrows(NekoReloadException.class, harness::reload,
+                    "a failed candidate must not replace the healthy generation");
+            assertSame(healthyContext, currentContext(harness.manager), "failure keeps the active Context");
+            assertEquals(1, contextCountFor(harness.manager), "failed candidate cleanup leaves one active Context");
+            assertEquals(1, scheduledTimerCount(harness.manager), "failed candidate timers do not accumulate");
+            harness.bridge.postTestEvent();
+            assertEquals(1, harness.counter.hitsOf("full-listener"),
+                    "the active listener remains usable after candidate failure");
+
+            harness.writeScript("entry.js", "Counter.hit('recovered'); TestEvents.ping(event => Counter.hit('recovered-listener')); setInterval(() => Counter.hit('recovered-timer'), 60_000);\n");
+            harness.reload();
+            assertEquals(1, harness.counter.hitsOf("recovered"), "a healthy full reload recovers after failure");
+            assertEquals(1, contextCountFor(harness.manager), "recovery leaves one active Context");
+            assertEquals(1, scheduledTimerCount(harness.manager), "recovery leaves one active interval");
+
+            harness.manager.close();
+            assertEquals(0, contextCountFor(harness.manager), "closing the manager unregisters its Context");
+            assertEquals(0, scheduledTimerCount(harness.manager), "closing the manager releases all intervals");
+            assertTrue(!harness.bridge.busHasListeners(), "closing the manager clears its event listeners");
+        }
+    }
+
+    private static int contextCountFor(ScriptManager manager) throws Exception {
+        Field field = ScriptManager.class.getDeclaredField("CONTEXT_TO_MANAGER");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Map<Context, ScriptManager> contexts = (Map<Context, ScriptManager>) field.get(null);
+        return (int) contexts.values().stream().filter(owner -> owner == manager).count();
+    }
+
+    private static int scheduledTimerCount(ScriptManager manager) throws Exception {
+        Object environment = runtimeOf(manager);
+        Method runtimeAccessor = environment.getClass().getDeclaredMethod("nodeRuntime");
+        runtimeAccessor.setAccessible(true);
+        Object nodeRuntime = runtimeAccessor.invoke(environment);
+        if (nodeRuntime == null) return 0;
+        Method timersAccessor = nodeRuntime.getClass().getDeclaredMethod("timers");
+        timersAccessor.setAccessible(true);
+        Object timers = timersAccessor.invoke(nodeRuntime);
+        Field tasksField = timers.getClass().getDeclaredField("tasks");
+        tasksField.setAccessible(true);
+        return ((Map<?, ?>) tasksField.get(timers)).size();
     }
 
     /**

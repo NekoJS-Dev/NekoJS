@@ -20,6 +20,8 @@ import graal.graalvm.polyglot.Engine;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
@@ -211,6 +213,125 @@ class PackActivationTest {
             assertTrue(fixture.root.reloadPack(ScriptType.SERVER, "economy").success());
             assertEquals(2, fixture.recorder.calls("shop"));
         }
+    }
+
+    @ParameterizedTest(name = "retire terminated owner after deferred reload (commit={0})")
+    @ValueSource(booleans = {false, true})
+    void terminatedOwnerRetiresOnceAfterCancellationOrRejectedCommit(boolean commit) throws Exception {
+        SandboxConfig config = new SandboxConfig(false, false, false, false, true, true, false, true);
+        try (Fixture fixture = new Fixture(temporary, config)) {
+            fixture.pack("economy", "", "\"provides\":[\"wallet\"]", """
+                    Recorder.keep('provider', () => 1);
+                    Pack.provide('wallet', data => Recorder.cancelContext());
+                    """);
+            fixture.pack("shop", "\"economy\":\"*\"", "\"requires\":{\"economy\":[\"wallet\"]}",
+                    "Recorder.keep('shop', () => 1); Recorder.keep('wallet', Pack.require('economy','wallet'));");
+            fixture.pack("chat", "", "", EVENT_IMPORT + "FixtureEvents.pulse(e => Recorder.record('chat'));");
+            var oldPlan = new ReleasePlan();
+            try (var initial = fixture.root.prepareServerResourceScripts()) {
+                assertTrue(initial.prepared());
+                assertTrue(ScriptManager.registerCandidatePlan(fixture.recorder.handles.get("provider").getContext(), oldPlan));
+                assertTrue(initial.commit().success());
+            }
+            var oldContext = fixture.recorder.handles.get("provider").getContext();
+            var owner = ScriptManager.from(oldContext);
+            var wallet = fixture.recorder.handles.get("wallet");
+            var shop = ScriptManager.from(fixture.recorder.handles.get("shop").getContext());
+            var chat = fixture.activations().get("GLOBAL:chat");
+            fixture.script("economy", "Recorder.keep('provider', () => 2); Pack.provide('wallet', data => 2);");
+            var candidatePlan = new ReleasePlan();
+            Context candidate;
+            try (var pending = fixture.root.prepareServerResourceScripts()) {
+                assertTrue(pending.prepared());
+                candidate = fixture.recorder.handles.get("provider").getContext();
+                assertNotEquals(oldContext, candidate);
+                assertSame(owner, ScriptManager.from(candidate));
+                assertTrue(ScriptManager.registerCandidatePlan(candidate, candidatePlan));
+                assertThrows(RuntimeException.class, () -> wallet.execute("go"));
+                assertTrue(owner.isActiveFailed());
+                fixture.root.flushReadyNodeTimers(ScriptType.SERVER);
+                assertEquals(Map.of("GLOBAL:chat", chat), fixture.activations());
+                assertTrue(owner.isCloseRequested());
+                assertFalse(owner.isClosed());
+                assertEquals(0, oldPlan.releases);
+                if (commit) {
+                    var result = fixture.root.commitServerResourceScripts(pending);
+                    assertFalse(result.success());
+                    assertTrue(result.failure().contains("preempted before commit"), result.failure());
+                }
+            }
+            assertTrue(owner.isClosed());
+            assertTrue(shop.isClosed());
+            assertThrows(IllegalStateException.class, () -> ScriptManager.from(oldContext));
+            assertThrows(IllegalStateException.class, () -> ScriptManager.from(candidate));
+            assertEquals(1, oldPlan.releases);
+            assertEquals(1, candidatePlan.releases);
+            fixture.pulse.post(new Object());
+            assertEquals(1, fixture.recorder.calls("chat"));
+            assertTrue(fixture.root.reloadPack(ScriptType.SERVER, null).success());
+            assertEquals(2, fixture.recorder.handles.get("wallet").execute("go").asInt());
+            fixture.root.close();
+            assertEquals(1, oldPlan.releases);
+            assertEquals(1, candidatePlan.releases);
+        }
+    }
+
+    @Test void afterCommitErrorPropagatesAfterRetirementAndKeepsPublishedRoutes() throws Exception {
+        try (Fixture fixture = new Fixture(temporary)) {
+            fixture.pack("economy", "", "\"provides\":[\"wallet\"]", EVENT_IMPORT + """
+                    Recorder.keep('old', () => 1);
+                    FixtureEvents.pulse(e => Recorder.record('old'));
+                    Pack.provide('wallet', data => 1);
+                    """);
+            fixture.pack("removed", "", "", "Recorder.keep('removed', () => 1);");
+            fixture.root.reload(ScriptType.SERVER);
+            var old = fixture.recorder.handles.get("old").getContext();
+            var removed = ScriptManager.from(fixture.recorder.handles.get("removed").getContext());
+            var activation = fixture.activations().get("GLOBAL:economy");
+            assertTrue(ScriptPackRegistry.get().setEnabled("removed", false).succeeded());
+            fixture.script("economy", EVENT_IMPORT + """
+                    global.balance = 42;
+                    shared.published = 'yes';
+                    Recorder.keep('provider', () => global.balance);
+                    FixtureEvents.pulse(e => Recorder.record('new'));
+                    Pack.provide('wallet', data => global.balance);
+                    """);
+            fixture.pack("shop", "\"economy\":\"*\"", "\"requires\":{\"economy\":[\"wallet\"]}",
+                    "Recorder.keep('wallet', Pack.require('economy','wallet'));");
+            var fault = new AssertionError("injected afterCommit failure");
+            var plan = new ReleasePlan() {
+                @Override public void afterCommit() { throw fault; }
+            };
+            try (var pending = fixture.root.prepareServerResourceScripts()) {
+                assertTrue(pending.prepared());
+                var provider = fixture.recorder.handles.get("provider").getContext();
+                assertSame(ScriptManager.from(old), ScriptManager.from(provider));
+                assertTrue(ScriptManager.registerCandidatePlan(provider, plan));
+                assertSame(fault, assertThrows(AssertionError.class, () -> fixture.root.commitServerResourceScripts(pending)));
+            }
+            assertEquals(0, plan.releases);
+            assertTrue(removed.isClosed());
+            assertThrows(IllegalStateException.class, () -> ScriptManager.from(old));
+            assertEquals(Set.of("GLOBAL:economy", "GLOBAL:shop"), fixture.activations().keySet());
+            assertNotEquals(activation, fixture.activations().get("GLOBAL:economy"));
+            assertEquals("yes", fixture.root.globalState().sharedStore().get("published"));
+            assertEquals(42, fixture.recorder.handles.get("provider").execute().asInt());
+            assertEquals(42, fixture.recorder.handles.get("wallet").execute("go").asInt());
+            fixture.root.flushReadyNodeTimers(ScriptType.SERVER);
+            fixture.pulse.post(new Object());
+            assertEquals(0, fixture.recorder.calls("old"));
+            assertEquals(1, fixture.recorder.calls("new"));
+            assertTrue(fixture.root.reloadPack(ScriptType.SERVER, null).success());
+            assertEquals(1, plan.releases);
+        }
+    }
+
+    private static class ReleasePlan implements CandidateStatePlan {
+        int releases;
+        public String domain() { return "pack-retirement-fixture"; }
+        public void preflight() {}
+        public void publish() {}
+        public void discard() { releases++; }
     }
 
     @Test void listenersTimersAndPartialInitializationKeepTheirActivationOwner() throws Exception {

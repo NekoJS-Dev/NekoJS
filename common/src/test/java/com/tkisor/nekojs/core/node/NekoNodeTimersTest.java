@@ -4,29 +4,30 @@ import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.lifecycle.ScriptLifecycleGate;
+import com.tkisor.nekojs.script.ScriptContextRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
+import graal.graalvm.polyglot.Context;
+import graal.graalvm.polyglot.proxy.ProxyExecutable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
-/**
- * Verifies the pending-timer capacity independently of script execution budgets.
- * Each registration retains a callback and scheduling handle, so overflow must fail
- * with {@link IllegalStateException} and clearing timers must release the capacity.
- *
- * <p>No Graal Context is needed: capacity is checked before a null callback is used,
- * and the delayed timers cannot fire during this test. The fixture discovers the cap
- * from registration failure rather than hard-coding its value.
- */
+/// Verifies timer capacity and callback ownership. Capacity tests use delayed null callbacks
+/// to discover the registration limit independently of guest execution budgets.
 class NekoNodeTimersTest {
 
     /** A safety bound far above any real limit, so a broken limit fails instead of looping forever. */
@@ -78,6 +79,41 @@ class NekoNodeTimersTest {
         assertTrue(registered > 0 && registered < SAFETY_BOUND, "注册必须先到达上限");
         timers.clearTimeout(lastId);
         assertDoesNotThrow(() -> timers.setTimeout(null, 60_000L), "clear 之后名额释放，应可继续注册");
+    }
+
+    @Test
+    void completedCallbackDoesNotOwnLaterHostRegistrations() throws Exception {
+        try (Context context = Context.newBuilder("js").build()) {
+            ScriptContextRegistry.bind(context, ScriptType.SERVER);
+            try {
+                List<String> scripts = new ArrayList<>();
+                context.getBindings("js").putMember("observe", (ProxyExecutable) args -> {
+                    scripts.add(ScriptContextRegistry.currentScriptId());
+                    return null;
+                });
+                var callback = context.eval("js", "() => observe()");
+                ScriptContextRegistry.switchCurrentScriptId(context, "packs/a/first.js");
+                timers.setInterval(callback, 5);
+                ScriptContextRegistry.restoreCurrentScriptId(context, null);
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                while (scripts.isEmpty() && System.nanoTime() < deadline) {
+                    timers.flushReadyCallbacks();
+                    if (scripts.isEmpty()) Thread.sleep(1);
+                }
+                assertFalse(scripts.isEmpty());
+                assertEquals("packs/a/first.js", scripts.getFirst());
+                assertFalse(ScriptLifecycleGate.isInCallback());
+                assertNull(ScriptContextRegistry.currentScriptIdOf(context));
+
+                int unowned = timers.setTimeout(callback, 60_000);
+                timers.cancelScriptByPrefix("packs/a/");
+                assertTrue(timers.hasPendingCallbacks(), "A host timer must not inherit the last interval owner");
+                timers.clearTimeout(unowned);
+                assertFalse(timers.hasPendingCallbacks(), "Prefix cancellation must remove queued interval ticks");
+            } finally {
+                ScriptContextRegistry.unbind(context);
+            }
+        }
     }
 
     @Test

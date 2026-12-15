@@ -5,26 +5,21 @@ import com.tkisor.nekojs.core.JavaClassLoadTelemetry;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Value;
 
+import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
 import java.util.WeakHashMap;
 
-/// Tracks the script type and current script ID for each [Context].
-/// [ScriptManager] must call [#unbind(Context)] on close or reset to release cached bindings.
+/// Narrow callback registry. The runtime owns the Context and its scopes. No value in these
+/// weak-key indexes may retain a Context through a guest Value, listener or cleanup action.
 public final class ScriptContextRegistry {
     private static final Map<Context, ScriptType> contextToScriptType = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Context, String> contextToScriptId = Collections.synchronizedMap(new WeakHashMap<>());
 
-    /**
-     * Caches the js global bindings per Context, so setCurrentScriptId does not resolve
-     * {@code context.getBindings("js")} again every time.
-     *
-     * <p>A {@link Value} holds a strong reference to its {@link Context}, so each entry here refers
-     * from the value back to its key. {@link #unbind(Context)} must remove the entry on the close
-     * and reset paths, otherwise the Context never becomes eligible for GC.
-     */
-    private static final Map<Context, Value> contextToBindings = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Context, WeakReference<Context>> boundContexts = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Context, WeakReference<ScriptScope.Group>> scopeGroups = new WeakHashMap<>();
+    private static final Map<Context, WeakReference<Value>> contextToBindings = Collections.synchronizedMap(new WeakHashMap<>());
 
     /**
      * Last id actually written to the JS global {@code __nekoCurrentScriptId}. Skips a repeated
@@ -38,20 +33,92 @@ public final class ScriptContextRegistry {
 
     public static void bind(Context context, ScriptType scriptType) {
         if (context != null && scriptType != null) {
+            boundContexts.put(context, new WeakReference<>(context));
             contextToScriptType.put(context, scriptType);
         }
     }
 
     public static void unbind(Context context) {
         if (context == null) return;
-        contextToScriptType.remove(context);
-        contextToScriptId.remove(context);
-        contextToBindings.remove(context);
-        lastWrittenScriptId.remove(context);
+        try {
+            closeScopes(context);
+        } finally {
+            synchronized (scopeGroups) {
+                scopeGroups.remove(context);
+            }
+            boundContexts.remove(context);
+            contextToScriptType.remove(context);
+            contextToScriptId.remove(context);
+            contextToBindings.remove(context);
+            lastWrittenScriptId.remove(context);
+        }
+    }
+
+    /// Graal returns a restricted view from getCurrent(). Only the originally bound Context can
+    /// be entered explicitly from a later host callback.
+    public static Context currentContext() {
+        try {
+            return boundContext(Context.getCurrent());
+        } catch (IllegalStateException noEnteredContext) {
+            return null;
+        }
+    }
+
+    private static Context boundContext(Context context) {
+        var reference = boundContexts.get(context);
+        return reference == null ? null : reference.get();
+    }
+
+    static ScriptScope.Group scopesOf(Context context) {
+        if (context == null) return null;
+        synchronized (scopeGroups) {
+            ScriptScope.Group group = existingScopes(context);
+            if (group == null) {
+                group = new ScriptScope.Group();
+                Context bound = boundContext(context);
+                scopeGroups.put(bound == null ? context : bound, new WeakReference<>(group));
+            }
+            return group;
+        }
+    }
+
+    private static ScriptScope.Group existingScopes(Context context) {
+        synchronized (scopeGroups) {
+            var reference = scopeGroups.get(context);
+            return reference == null ? null : reference.get();
+        }
+    }
+
+    public static void closeScope(Context context, String scriptId) {
+        if (scriptId == null || scriptId.isBlank()) return;
+        var group = existingScopes(context);
+        if (group != null) group.closeEntry(scriptId);
+    }
+
+    public static void closeScopesByPrefix(Context context, String prefix) {
+        if (prefix == null || prefix.isBlank()) return;
+        var group = existingScopes(context);
+        if (group != null) group.closeMatching(id -> id != null && id.startsWith(prefix));
+    }
+
+    public static void closeScopes(Context context) {
+        var group = existingScopes(context);
+        if (group != null) group.close();
     }
 
     public static ScriptType scriptTypeOf(Context context) {
         return contextToScriptType.get(context);
+    }
+
+    /// Returns the entry running in the calling thread's guest context, or null outside a script.
+    public static String currentScriptId() {
+        Context context;
+        try {
+            context = Context.getCurrent();
+        } catch (IllegalStateException noEnteredContext) {
+            return null;
+        }
+        return currentScriptIdOf(context);
     }
 
     public static String currentScriptIdOf(Context context) {
@@ -68,7 +135,7 @@ public final class ScriptContextRegistry {
         setCurrentScriptId(context, scriptId);
     }
 
-    private static void setCurrentScriptId(Context context, String scriptId) {
+    static void setCurrentScriptId(Context context, String scriptId) {
         if (context == null) return;
         if (scriptId == null || scriptId.isBlank()) {
             contextToScriptId.remove(context);
@@ -95,10 +162,11 @@ public final class ScriptContextRegistry {
     }
 
     private static Value bindingsOf(Context context) {
-        Value bindings = contextToBindings.get(context);
+        var reference = contextToBindings.get(context);
+        Value bindings = reference == null ? null : reference.get();
         if (bindings == null) {
             bindings = context.getBindings("js");
-            contextToBindings.put(context, bindings);
+            contextToBindings.put(context, new WeakReference<>(bindings));
         }
         return bindings;
     }

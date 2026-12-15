@@ -10,6 +10,7 @@ import com.tkisor.nekojs.core.error.ScriptError;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.module.NekoTrustContext;
 import com.tkisor.nekojs.core.module.NekoRuntimeTrustContext;
+import com.tkisor.nekojs.script.FileReloadResult;
 import com.tkisor.nekojs.script.ScriptEnvironmentFactory;
 import com.tkisor.nekojs.script.ScriptManager;
 import com.tkisor.nekojs.api.ScriptType;
@@ -494,8 +495,14 @@ public final class NekoRuntimeRoot implements AutoCloseable {
                 : ReloadResult.success(type, manager.generationId());
     }
 
-    /** Reloads a single non-pack script file in the active environment for {@code type}. */
+    /// Reloads a single non-pack script file in the active environment for the given type.
     public ReloadResult reloadFile(ScriptType type, Path file) {
+        return reloadFile(type, file, ignored -> {});
+    }
+
+    /// Notifies the platform when each affected entry loses its old registrations, before re-execution.
+    public ReloadResult reloadFile(ScriptType type, Path file, Consumer<String> onEntryRemoved) {
+        Objects.requireNonNull(onEntryRemoved, "onEntryRemoved");
         Objects.requireNonNull(file, "file");
         var source = ScriptPackRegistry.get().allPacks().stream()
                 .filter(pack -> pack.manifest().descriptor() != null && NekoJSPaths.isInside(file, pack.root()))
@@ -513,20 +520,20 @@ public final class NekoRuntimeRoot implements AutoCloseable {
                     null);
         }
         try {
-            manager.reloadScriptFile(file.toString());
+            var affected = manager.reloadScriptFile(file.toString(), onEntryRemoved);
             if (type == ScriptType.TEST) {
                 manager.flushReadyNodeTimers();
             }
             // Termination can isolate the active generation without throwing during evaluation.
             if (manager.isActiveFailed()) {
-                return ReloadResult.failure(type, manager.generationId(), ReloadPhase.FILE, file.toString(),
-                        new IllegalStateException(
-                                "script evaluation was terminated and the active generation is isolated"));
+                var isolation = new IllegalStateException(
+                        "script evaluation was terminated and the active generation is isolated", affected.error());
+                return new ReloadResult(type, false, isolation, manager.generationId(), ReloadPhase.FILE,
+                        file.toString(), affected);
             }
-            if (type == ScriptType.STARTUP) {
-                return new ReloadResult(type, true, null, manager.generationId(), ReloadPhase.STARTUP, file.toString());
-            }
-            return ReloadResult.successFile(type, manager.generationId(), file.toString());
+            ReloadPhase phase = type == ScriptType.STARTUP ? ReloadPhase.STARTUP : ReloadPhase.FILE;
+            return new ReloadResult(type, affected.outcome() == FileReloadResult.Outcome.SUCCESS,
+                    affected.error(), manager.generationId(), phase, file.toString(), affected);
         } catch (Exception e) {
             // Single-file reload uses the active environment rather than a candidate generation.
             return ReloadResult.failure(type, manager.generationId(), ReloadPhase.FILE, file.toString(), e);
@@ -688,17 +695,15 @@ public final class NekoRuntimeRoot implements AutoCloseable {
         manager.close();
     }
 
-    /// Result of a reload.
-    ///
-    /// @param type script type requested
-    /// @param success whether the reload succeeded
-    /// @param error cause, if available; matches the report for {@link NekoReloadException}
-    /// @param generation generation ID for the operation, or zero if none was selected
-    /// @param phase phase reached, including `COMMIT`, `STARTUP` or `FILE` on success
-    /// @param sourceLocation script path when known, including successful
-    ///     {@link NekoRuntimeRoot#reloadFile(ScriptType, Path)} calls; otherwise `null`
+    /// A file result preserves the requested path, the first original entry error and all completed
+    /// entry views. Other reloads and requests rejected before evaluation have no file result.
     public record ReloadResult(ScriptType type, boolean success, Throwable error, long generation,
-                               ReloadPhase phase, String sourceLocation) {
+                               ReloadPhase phase, String sourceLocation, FileReloadResult fileResult) {
+        public ReloadResult(ScriptType type, boolean success, Throwable error, long generation,
+                            ReloadPhase phase, String sourceLocation) {
+            this(type, success, error, generation, phase, sourceLocation, null);
+        }
+
         public static ReloadResult success(ScriptType type, long generation) {
             return new ReloadResult(type, true, null, generation, ReloadPhase.COMMIT, null);
         }

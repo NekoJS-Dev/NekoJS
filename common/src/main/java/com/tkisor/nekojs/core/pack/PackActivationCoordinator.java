@@ -53,6 +53,7 @@ public final class PackActivationCoordinator implements AutoCloseable {
     private final CopyOnWriteArrayList<ScriptManager> inFlight = new CopyOnWriteArrayList<>();
     private final Set<ScriptPackScope> pendingRevocations = EnumSet.noneOf(ScriptPackScope.class);
     private final Set<PreparedReload> deferredReloads = new LinkedHashSet<>();
+    private final Set<ScriptManager> deferredRetirements = new LinkedHashSet<>();
 
     public PackActivationCoordinator(BiFunction<ScriptType, ScriptPack, ScriptManager> create,
             Function<ScriptType, ScriptManager> legacy, Function<ScriptType, List<ScriptContainer>> discover,
@@ -358,7 +359,9 @@ public final class PackActivationCoordinator implements AutoCloseable {
         var next = batch.next();
         var candidates = batch.candidates();
         var cleanupFailures = batch.cleanupFailures();
+        List<Unit> previous = List.copyOf(state.active.values());
         ScriptEventBridge.ListenerBatch listenerBatch = null;
+        boolean published = false;
         var phase = ReloadPhase.DOMAIN_PLAN;
         try {
             assertEpoch(epoch, candidates);
@@ -374,10 +377,10 @@ public final class PackActivationCoordinator implements AutoCloseable {
             Set<Context> old = new LinkedHashSet<>();
             for (var candidate : candidates) if (candidate.previousContext() != null) old.add(candidate.previousContext());
             for (String key : affected.keySet()) {
-                Unit previous = state.active.get(key);
-                if (previous != null && (!next.containsKey(key) || previous.manager() != next.get(key).manager())) {
+                Unit replaced = state.active.get(key);
+                if (replaced != null && (!next.containsKey(key) || replaced.manager() != next.get(key).manager())) {
                     // A removal contributes no pending listeners, but its old route still joins the switch.
-                    old.add(previous.capabilities().contextForOwner());
+                    old.add(replaced.capabilities().contextForOwner());
                 }
             }
             List<EventBusJS.PendingListener> pending = candidates.stream().flatMap(candidate -> candidate.listeners().stream()).toList();
@@ -388,42 +391,66 @@ public final class PackActivationCoordinator implements AutoCloseable {
             synchronized (commitLock) {
                 assertEpoch(epoch, candidates);
                 GenerationGlobals.publishBatch(globals);
+                // The write sets are irreversible. Only retire old owners from here on.
+                published = true;
                 for (var candidate : candidates) candidate.commitRoute();
+                for (Unit unit : previous) {
+                    if (affected.containsKey(unit.source().selector())) unit.capabilities().invalidate();
+                }
+                state.active.clear(); state.active.putAll(next);
+                state.dependencies = plan.dependencies(); state.waiting = Map.copyOf(waiting);
+                state.initialized = true;
                 listenerBatch.finish();
             }
-            // Invalidate borrowers before releasing providers; all new routes already point at
-            // candidates. Old handles cannot observe a new provider through a reused selector.
-            for (String key : affected.keySet()) {
-                Unit previous = state.active.get(key);
-                if (previous != null) previous.capabilities().invalidate();
-            }
-            List<Unit> previous = new ArrayList<>(state.active.values());
-            state.active.clear(); state.active.putAll(next);
-            state.dependencies = plan.dependencies(); state.waiting = Map.copyOf(waiting);
-            state.initialized = true;
             globals.forEach(GenerationGlobals::finishPublishedPlans);
-            for (int index = candidates.size() - 1; index >= 0; index--) closeResource(candidates.get(index), cleanupFailures);
-            for (int index = previous.size() - 1; index >= 0; index--) {
-                Unit unit = previous.get(index);
-                if (affected.containsKey(unit.source().selector()) && (!next.containsKey(unit.source().selector())
-                        || unit.manager() != next.get(unit.source().selector()).manager())) closeResource(unit.manager(), cleanupFailures);
-            }
-            return new Result(type, true, affected, waiting, null, null, cleanupFailures);
         } catch (Throwable failure) {
+            if (published) {
+                NekoJS.LOGGER.error("[NEKO-1022] Package post-commit processing failed after publication, type={}", type, failure);
+                throw failure;
+            }
             if (listenerBatch != null) {
                 try { listenerBatch.rollback(); } catch (Throwable cleanup) { failure.addSuppressed(cleanup); }
             }
             abortPreparation(candidates, batch.preparedBindings(), batch.newManagers(), batch.managers(), cleanupFailures);
             return failed(type, state, affected, cleanupFailures, phase, failure);
+        } finally {
+            if (published) {
+                releaseCandidates(candidates, batch.managers(), cleanupFailures);
+                for (Unit unit : previous.reversed()) {
+                    String key = unit.source().selector();
+                    if (affected.containsKey(key) && (!next.containsKey(key) || unit.manager() != next.get(key).manager())) {
+                        closeResource(unit.manager(), cleanupFailures);
+                    }
+                }
+            }
         }
+        return new Result(type, true, affected, waiting, null, null, cleanupFailures);
     }
 
     private void abortPreparation(List<ScriptManager.PreparedPack> candidates, List<PackCapabilityBridge> bindings,
             List<ScriptManager> newManagers, List<ScriptManager> managers, List<String> failures) {
         bindings.forEach(PackCapabilityBridge::invalidate);
-        for (int index = candidates.size() - 1; index >= 0; index--) closeResource(candidates.get(index), failures);
+        releaseCandidates(candidates, managers, failures);
         for (int index = newManagers.size() - 1; index >= 0; index--) closeResource(newManagers.get(index), failures);
         inFlight.removeAll(managers);
+    }
+
+    private void retireRemoved(ScriptManager manager, List<String> failures) {
+        if (inFlight.contains(manager)) {
+            // A reused manager holds its lifecycle gate until its prepared candidate is released.
+            deferredRetirements.add(manager);
+            manager.requestPackClose(true);
+        } else {
+            closeResource(manager, failures);
+        }
+    }
+
+    private void releaseCandidates(List<ScriptManager.PreparedPack> candidates, List<ScriptManager> managers,
+            List<String> failures) {
+        for (var candidate : candidates.reversed()) closeResource(candidate, failures);
+        for (var manager : managers.reversed()) {
+            if (deferredRetirements.remove(manager)) closeResource(manager, failures);
+        }
     }
 
     private Result failed(ScriptType type, TypeState state, Map<String, String> affected,
@@ -522,7 +549,8 @@ public final class PackActivationCoordinator implements AutoCloseable {
             for (int index = units.size() - 1; index >= 0; index--) {
                 Unit unit = units.get(index);
                 if (stopped.contains(unit.source().selector())) {
-                    state.active.remove(unit.source().selector()); closeResource(unit.manager(), failures);
+                    state.active.remove(unit.source().selector());
+                    retireRemoved(unit.manager(), failures);
                 }
             }
             if (!stopped.isEmpty()) reconcileDomains(entry.getKey(), state, failures);
@@ -557,7 +585,8 @@ public final class PackActivationCoordinator implements AutoCloseable {
                 String reason = unit.manager().isActiveFailed() ? "provider activation failed; explicit reload required"
                         : "waiting for a healthy provider activation";
                 waiting.put(unit.source().selector(), reason);
-                state.active.remove(unit.source().selector()); closeResource(unit.manager(), failures);
+                state.active.remove(unit.source().selector());
+                retireRemoved(unit.manager(), failures);
             }
             state.waiting = Map.copyOf(waiting);
             reconcileDomains(type, state, failures);

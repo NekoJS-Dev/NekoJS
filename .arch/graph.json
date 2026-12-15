@@ -45,17 +45,24 @@
         },
         {
           "id": "core_hub_out",
-          "label": "ScriptManager & Transactional Reload",
+          "label": "Script lifecycle and reload",
           "status": "solid",
           "type": "service",
-          "spec": "Full SERVER/CLIENT/TEST reloads preflight candidates before owner-thread publication. Standalone order is PREPARATION -> BINDING -> EXECUTION -> EVENT_PLAN -> DOMAIN_PLAN -> STATE_PLAN -> COMMIT. Pack batches plan domains and preflight state before preparing listeners and committing routes. Pre-publication failures discard candidates and preserve active routing. Arbitrary side effects and post-commit cleanup fall outside rollback. Legacy STARTUP resets non-transactionally and sealed STARTUP packs require restart. Ordinary file reload reuses the active environment, except STARTUP requires full reload and versioned packs require pack reload.",
+          "spec": "ScriptManager owns synchronization, runtime environments and generation publication. ScriptLifecycleController serializes lifecycle operations and prioritizes close. ScriptReloadCoordinator orchestrates full SERVER/CLIENT/TEST reloads on the owner thread: PREPARATION -> BINDING -> EXECUTION -> EVENT_PLAN -> DOMAIN_PLAN -> STATE_PLAN -> COMMIT. Pack batches plan domains and preflight state before preparing listeners and committing routes. Failures before publication discard candidates; external side effects and post-commit cleanup cannot roll back. Retire deferred owners after candidate release. Ordinary file reload reuses the active environment, closes affected entry scopes and reports success, partial failure or failure from this run via FileReloadResult. Legacy STARTUP resets non-transactionally, including file reload; sealed STARTUP packs require restart and versioned packs require package reload. ScriptOwner captures Context and entry identity. ScriptScope invalidates stale callbacks and releases resources per entry, world prefix or generation.",
           "file_path": [
             "common/src/main/java/com/tkisor/nekojs/script/ScriptManager.java",
             "common/src/main/java/com/tkisor/nekojs/script/ScriptExecutor.java",
             "common/src/main/java/com/tkisor/nekojs/core/lifecycle/ReloadPhase.java",
-            "common/src/main/java/com/tkisor/nekojs/core/pack/PackActivationCoordinator.java"
+            "common/src/main/java/com/tkisor/nekojs/core/pack/PackActivationCoordinator.java",
+            "common/src/main/java/com/tkisor/nekojs/script/ScriptLifecycleController.java",
+            "common/src/main/java/com/tkisor/nekojs/script/ScriptReloadCoordinator.java",
+            "common/src/main/java/com/tkisor/nekojs/script/ScriptOwner.java",
+            "common/src/main/java/com/tkisor/nekojs/script/ScriptScope.java",
+            "common/src/main/java/com/tkisor/nekojs/script/ScriptContextRegistry.java",
+            "common/src/main/java/com/tkisor/nekojs/script/FileReloadResult.java",
+            "common/src/main/java/com/tkisor/nekojs/core/node/NekoNodeTimers.java"
           ],
-          "last_tag": "",
+          "last_tag": "node-core_hub_out-s239",
           "role": "exit",
           "impl": "built",
           "verify": {
@@ -63,6 +70,7 @@
             "date": "2026-12-14"
           },
           "refs": [
+            "docs/runtime-stability.md",
             "docs/verification/ci-210.md#dedicated-server",
             "docs/verification/ci-210-follow-up.md#client-startup"
           ]
@@ -631,20 +639,21 @@
           "status": "solid",
           "type": "core",
           "stage": "",
-          "spec": "Core EventGroup, EventBus, CancellableEventBus, DispatchEventBus, and EventBusJS callable layer. Publishes 88 stable events across 9 groups and versioned native views over the same underlying bus without polluting globals.",
+          "spec": "EventGroup, EventBus, CancellableEventBus, DispatchEventBus and EventBusJS publish 88 stable events in 9 groups and versioned native views over the same bus without introducing globals. Pending listeners retain their registering ScriptOwner through activation. Events, timers and stable commands restore the caller identity on exit. Closing an entry invalidates its callbacks without removing replacement bindings or unrelated commands.",
           "file_path": [
             "common/src/main/java/com/tkisor/nekojs/api/event/EventGroup.java",
             "common/src/main/java/com/tkisor/nekojs/api/event/EventBusJS.java",
             "common/src/main/java/com/tkisor/nekojs/api/event/EventPublication.java",
             "common/src/main/java/com/tkisor/nekojs/eventbus/EventBusBase.java",
-            "common/src/main/java/com/tkisor/nekojs/api/event/CommonStableEvents.java"
+            "common/src/main/java/com/tkisor/nekojs/api/event/CommonStableEvents.java",
+            "src/main/java/com/tkisor/nekojs/bindings/event/StableCommandBridge.java"
           ],
-          "last_tag": "",
+          "last_tag": "node-event_bus_engine-s241",
           "role": "entry",
           "impl": "built",
           "verify": {
             "level": "unit",
-            "date": "2026-12-06"
+            "date": "2026-12-12"
           }
         },
         {

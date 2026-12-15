@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.api.event;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.core.lifecycle.ScriptLifecycleGate;
 import com.tkisor.nekojs.script.ScriptContextRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
@@ -18,6 +19,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -138,6 +140,103 @@ class EventBusJSCollectionDispatchTest {
         assertEquals(List.of(expected, expected), diagnostics);
     }
 
+    @ParameterizedTest
+    @CsvSource({"false,false", "true,false", "false,true", "true,true"})
+    void pendingCallbacksRestoreNestedOwnersAfterFailureAndPreserveCancellation(boolean cancellable, boolean keyed) {
+        var outer = newBus(cancellable, keyed);
+        var inner = newBus(cancellable, keyed);
+        var derived = newBus(false, false);
+        List<String> errors = new ArrayList<>();
+        ScriptErrorReporter.set((type, kind, failure) -> errors.add(kind));
+        List<Object> tokens = new ArrayList<>();
+        context.getBindings("js").putMember("observe", (ProxyExecutable) args -> {
+            tokens.add(ScriptLifecycleGate.callbackToken());
+            delivered.add(ScriptContextRegistry.currentScriptId());
+            return null;
+        });
+        context.getBindings("js").putMember("derive", derived);
+        context.getBindings("js").putMember("nested", (ProxyExecutable) args ->
+                keyed ? inner.post("inner", "route") : inner.post("inner"));
+        Value key = keyed ? context.eval("js", "'route'") : null;
+        var first = new EventBusJS.PendingListener(outer, (byte) 0, context.eval("js", """
+                () => {
+                    observe();
+                    if (nested()) throw new Error('Failure unexpectedly cancelled the event');
+                    observe();
+                    derive(() => observe());
+                    return true;
+                }
+                """), key, ScriptType.SERVER, "a.js");
+        var second = new EventBusJS.PendingListener(inner, (byte) 0, context.eval("js", """
+                () => { observe(); throw new Error('Nested listener failure'); }
+                """), key, ScriptType.SERVER, "b.js");
+        ScriptContextRegistry.switchCurrentScriptId(context, "caller.js");
+        first.prepareForActivation();
+        second.prepareForActivation();
+        first.activate();
+        second.activate();
+
+        assertEquals(cancellable, keyed ? outer.post("outer", "route") : outer.post("outer"));
+        assertEquals(List.of("a.js", "b.js", "a.js"), delivered);
+        assertTrue(tokens.get(0) != null && tokens.get(0) != tokens.get(1));
+        assertSame(tokens.get(0), tokens.get(2));
+        assertFalse(ScriptLifecycleGate.isInCallback());
+        assertEquals("caller.js", ScriptContextRegistry.currentScriptIdOf(context));
+        assertNull(ScriptContextRegistry.currentScriptId(), "No guest Context is entered on the host");
+        assertEquals(1, errors.size());
+        assertTrue(errors.getFirst().contains("script=b.js"));
+        derived.post("derived");
+        assertEquals(List.of("a.js", "b.js", "a.js", "a.js"), delivered);
+        derived.clearTokens(ScriptType.SERVER, "a.js");
+        assertFalse(derived.hasListeners());
+    }
+
+    @Test
+    void individualRollbackAndLegacyRemountKeepSiblingRegistrations() {
+        var bus = newBus(false, false);
+        var first = new EventBusJS.PendingListener(bus, (byte) 0,
+                context.eval("js", "() => delivered.add('first')"), null, ScriptType.SERVER, "shared.js");
+        var second = new EventBusJS.PendingListener(bus, (byte) 0,
+                context.eval("js", "() => delivered.add('second')"), null, ScriptType.SERVER, "shared.js");
+        first.executeForCollection("candidate");
+        assertFalse(bus.hasListeners(), "Collecting a candidate must not mount it");
+        first.activate();
+        second.activate();
+        first.deactivate();
+        first.deactivate();
+        bus.post("sibling");
+        first.activate();
+        bus.post("remounted");
+        assertEquals(List.of("first", "second", "second", "first"), delivered);
+
+        ScriptContextRegistry.closeScope(context, "shared.js");
+        assertFalse(bus.hasListeners());
+        ScriptContextRegistry.switchCurrentScriptId(context, "shared.js");
+        register(bus, false, "() => delivered.add('replacement')");
+        first.executeForCollection("expired");
+        first.activate();
+        second.deactivate();
+        bus.post("after-reload");
+        assertEquals(List.of("first", "second", "second", "first", "replacement"), delivered);
+    }
+
+    @Test
+    void removingAndRemountingDuringPostDoesNotReviveTheOldSnapshot() {
+        var bus = newBus(false, false);
+        var pending = new EventBusJS.PendingListener(bus, (byte) 0,
+                context.eval("js", "event => delivered.add(event)"), null, ScriptType.SERVER, "remount.js");
+        bus.bus().listen(event -> {
+            if (event.equals("old")) {
+                pending.deactivate();
+                pending.activate();
+            }
+        });
+        pending.activate();
+        bus.post("old");
+        bus.post("new");
+        assertEquals(List.of("new"), delivered);
+    }
+
     @Test
     void nestedCollectionFailureDoesNotMakeTheEnclosingNormalDispatchStrict() {
         EventBusJS<String, String> bus = newBus(false, false);
@@ -165,18 +264,20 @@ class EventBusJSCollectionDispatchTest {
             Value callback = closed.eval("js", "event => false");
             if (keyed) bus.execute(closed.eval("js", "'route'"), callback);
             else bus.execute(callback);
+            // Simulate unexpected guest termination, not orderly unbind (which unregisters listeners).
+            closed.close();
+            register(bus, keyed, "event => { delivered.add(event + '-tail'); return false; }");
+
+            assertFalse(keyed ? bus.post("normal", "route") : bus.post("normal"));
+            assertEquals(List.of("normal-tail"), delivered);
+            assertEquals(1, reported.size());
+            assertThrows(RuntimeException.class, () -> bus.postForCollection("collection"));
+            assertEquals(List.of("normal-tail"), delivered, "strict collection cannot skip a closed listener");
+            assertEquals(1, reported.size(), "collection failure belongs to its batch owner");
         } finally {
             ScriptContextRegistry.unbind(closed);
             closed.close();
         }
-        register(bus, keyed, "event => { delivered.add(event + '-tail'); return false; }");
-
-        assertFalse(keyed ? bus.post("normal", "route") : bus.post("normal"));
-        assertEquals(List.of("normal-tail"), delivered);
-        assertEquals(1, reported.size());
-        assertThrows(RuntimeException.class, () -> bus.postForCollection("collection"));
-        assertEquals(List.of("normal-tail"), delivered, "strict collection cannot skip a closed listener");
-        assertEquals(1, reported.size(), "collection failure belongs to its batch owner");
     }
 
     @Test

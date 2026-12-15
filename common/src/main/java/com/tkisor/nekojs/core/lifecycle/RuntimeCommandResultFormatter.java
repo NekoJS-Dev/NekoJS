@@ -1,5 +1,8 @@
 package com.tkisor.nekojs.core.lifecycle;
 
+import com.tkisor.nekojs.core.pack.PackScriptView;
+import com.tkisor.nekojs.script.FileReloadResult;
+
 /** Formats lifecycle results for loader command output without exposing stack traces. */
 public final class RuntimeCommandResultFormatter {
 
@@ -27,8 +30,18 @@ public final class RuntimeCommandResultFormatter {
                 + source(result.sourceLocation())
                 + " owner=ScriptManager[" + result.type().name + "]"
                 + (result.error() == null ? "" : " error=" + errorMessage(result.error()));
+        if (result.fileResult() != null) {
+            var file = result.fileResult();
+            if (file.outcome() == FileReloadResult.Outcome.PARTIAL) message += "; partial reload";
+            var failed = file.entries().stream().filter(entry -> entry.status() == PackScriptView.Status.FAILED)
+                    .map(PackScriptView::scriptId).findFirst();
+            if (failed.isPresent()) message += "; failed entry=" + failed.get();
+        }
         if (activeIsolated) {
             return message + "; active generation remains isolated; explicit full reload is required.";
+        }
+        if (result.requiresLoaderRestart()) {
+            return message + "; restart the game/loader for a clean STARTUP state.";
         }
         return message + (result.phase() == ReloadPhase.FILE
                 ? "; active runtime was not switched; use a full reload to reconcile it."

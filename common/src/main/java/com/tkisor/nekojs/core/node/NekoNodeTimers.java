@@ -1,18 +1,18 @@
 package com.tkisor.nekojs.core.node;
 
+import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.annotation.HideFromJS;
 import com.tkisor.nekojs.core.error.ErrorTracker;
-import com.tkisor.nekojs.script.ScriptContextRegistry;
 import com.tkisor.nekojs.script.ScriptManager;
-import com.tkisor.nekojs.api.ScriptType;
-import graal.graalvm.polyglot.Context;
+import com.tkisor.nekojs.script.ScriptOwner;
+import com.tkisor.nekojs.script.ScriptScope;
 import graal.graalvm.polyglot.Value;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 
 /**
  * Node-compatible timer backend: setTimeout, setInterval, setImmediate.
@@ -39,34 +39,27 @@ public final class NekoNodeTimers implements AutoCloseable {
 
     private final ScriptType scriptType;
     private final ErrorTracker errorTracker;
-    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(task -> {
+    private final ScheduledThreadPoolExecutor scheduler = new ScheduledThreadPoolExecutor(1, task -> {
         Thread thread = new Thread(task, "NekoJS-NodeTimers");
         thread.setDaemon(true);
         return thread;
     });
     private final AtomicInteger ids = new AtomicInteger(1);
-    private final Map<Integer, ScheduledFuture<?>> tasks = new ConcurrentHashMap<>();
-    private final Map<Integer, String> scriptIds = new ConcurrentHashMap<>();
-    private final Map<Context, String> activeScriptIds = new ConcurrentHashMap<>();
+    private final Map<Integer, ScheduledTimer> tasks = new ConcurrentHashMap<>();
     private final Queue<TimerCallback> ready = new ConcurrentLinkedQueue<>();
     private volatile boolean closed;
 
     public NekoNodeTimers(ScriptType scriptType, ErrorTracker errorTracker) {
         this.scriptType = scriptType;
         this.errorTracker = errorTracker;
+        scheduler.setRemoveOnCancelPolicy(true);
     }
 
     public synchronized int setTimeout(Value callback, long delayMillis, Object... args) {
         rejectClosed();
         rejectStartupTimer(delayMillis);
         rejectTimerOverflow();
-        int id = ids.getAndIncrement();
-        ScheduledFuture<?> future = scheduler.schedule(
-                () -> enqueueReady(new TimerCallback(id, false, callback, args)),
-                Math.max(0L, delayMillis), TimeUnit.MILLISECONDS);
-        tasks.put(id, future);
-        recordScriptId(id, callback);
-        return id;
+        return schedule(callback, args, Math.max(0L, delayMillis), false);
     }
 
     public void clearTimeout(int id) {
@@ -79,13 +72,26 @@ public final class NekoNodeTimers implements AutoCloseable {
             throw new IllegalStateException("setInterval is not supported in startup scripts. Use server_scripts or client_scripts for lifecycle timers.");
         }
         rejectTimerOverflow();
+        return schedule(callback, args, Math.max(1L, delayMillis), true);
+    }
+
+    private int schedule(Value callback, Object[] args, long delay, boolean repeating) {
         int id = ids.getAndIncrement();
-        long delay = Math.max(1L, delayMillis);
-        ScheduledFuture<?> future = scheduler.scheduleAtFixedRate(
-                () -> enqueueReady(new TimerCallback(id, true, callback, args)),
-                delay, delay, TimeUnit.MILLISECONDS);
-        tasks.put(id, future);
-        recordScriptId(id, callback);
+        ScriptOwner owner = ScriptOwner.capture(scriptType, callback == null ? null : callback.getContext());
+        TimerCallback timer = new TimerCallback(id, repeating, owner, callback, args);
+        // The registration monitor also guards enqueueReady, including zero-delay timers.
+        Runnable enqueue = () -> enqueueReady(timer);
+        var cleanup = owner.scope().onClose(() -> cancel(id));
+        try {
+            if (!owner.isActive()) throw new IllegalStateException("[NEKO-1017] Timer registration rejected after scope close");
+            ScheduledFuture<?> future = repeating
+                    ? scheduler.scheduleAtFixedRate(enqueue, delay, delay, TimeUnit.MILLISECONDS)
+                    : scheduler.schedule(enqueue, delay, TimeUnit.MILLISECONDS);
+            tasks.put(id, new ScheduledTimer(owner, future, cleanup));
+        } catch (RuntimeException | Error failure) {
+            cleanup.detach();
+            throw failure;
+        }
         return id;
     }
 
@@ -116,20 +122,14 @@ public final class NekoNodeTimers implements AutoCloseable {
     }
 
     private synchronized void cancelAll() {
-        tasks.keySet().forEach(this::cancel);
+        tasks.values().forEach(ScheduledTimer::cancel);
+        tasks.clear();
         ready.clear();
-        scriptIds.clear();
-        activeScriptIds.clear();
     }
 
     public synchronized void cancelScript(String scriptId) {
         if (scriptId == null || scriptId.isBlank()) return;
-        List<Integer> idsToCancel = List.copyOf(scriptIds.entrySet()).stream()
-                .filter(entry -> scriptId.equals(entry.getValue()))
-                .map(Map.Entry::getKey)
-                .toList();
-        ready.removeIf(callback -> idsToCancel.contains(callback.id));
-        idsToCancel.forEach(this::cancel);
+        cancelMatching(scriptId::equals);
     }
 
     /**
@@ -139,25 +139,29 @@ public final class NekoNodeTimers implements AutoCloseable {
      */
     public synchronized void cancelScriptByPrefix(String scriptIdPrefix) {
         if (scriptIdPrefix == null || scriptIdPrefix.isBlank()) return;
-        List<Integer> idsToCancel = List.copyOf(scriptIds.entrySet()).stream()
-                .filter(entry -> entry.getValue() != null && entry.getValue().startsWith(scriptIdPrefix))
-                .map(Map.Entry::getKey)
-                .toList();
-        ready.removeIf(callback -> idsToCancel.contains(callback.id));
-        idsToCancel.forEach(this::cancel);
+        cancelMatching(id -> id.startsWith(scriptIdPrefix));
+    }
+
+    private void cancelMatching(Predicate<String> matches) {
+        tasks.entrySet().removeIf(entry -> {
+            ScheduledTimer timer = entry.getValue();
+            String scriptId = timer.owner.scriptId();
+            if (scriptId == null || !matches.test(scriptId)) return false;
+            timer.cancel();
+            return true;
+        });
+        ready.removeIf(timer -> !tasks.containsKey(timer.id));
     }
 
     public void flushReadyCallbacks() {
         TimerCallback callback;
         int executed = 0;
         while (!closed && executed < MAX_CALLBACKS_PER_FLUSH && (callback = ready.poll()) != null) {
-            ScheduledFuture<?> future = tasks.get(callback.id);
-            if (future == null) continue;
-            if (!callback.repeating) {
-                tasks.remove(callback.id);
-                scriptIds.remove(callback.id);
-            }
-            execute(callback.id, callback.callback, callback.args);
+            // A one-shot frees its slot before invocation. Its queued callback still owns the entry id.
+            ScheduledTimer timer = callback.repeating ? tasks.get(callback.id) : tasks.remove(callback.id);
+            if (timer == null) continue;
+            if (!callback.repeating) timer.cleanup.detach();
+            execute(callback);
             executed++;
         }
     }
@@ -169,8 +173,11 @@ public final class NekoNodeTimers implements AutoCloseable {
     private synchronized void enqueueReady(TimerCallback callback) {
         if (closed || !tasks.containsKey(callback.id)) return;
         if (ready.size() >= MAX_READY_QUEUE_SIZE) {
-            Context context = callback.callback == null ? null : callback.callback.getContext();
-            errorTracker.recordCallbackError(context, scriptType, "timer",
+            if (!callback.repeating) {
+                ScheduledTimer dropped = tasks.remove(callback.id);
+                if (dropped != null) dropped.cleanup.detach();
+            }
+            errorTracker.recordCallbackError(callback.owner.context(), scriptType, callback.errorKind(),
                     new IllegalStateException("Timer queue overflow (" + MAX_READY_QUEUE_SIZE
                             + " callbacks pending); dropping new callback id=" + callback.id));
             return;
@@ -179,7 +186,8 @@ public final class NekoNodeTimers implements AutoCloseable {
     }
 
     public boolean hasPendingCallbacks() {
-        return !closed && (!ready.isEmpty() || tasks.values().stream().anyMatch(future -> !future.isDone() && !future.isCancelled()));
+        return !closed && (!ready.isEmpty() || tasks.values().stream()
+                .anyMatch(timer -> !timer.future.isDone() && !timer.future.isCancelled()));
     }
 
     @Override
@@ -206,60 +214,34 @@ public final class NekoNodeTimers implements AutoCloseable {
     }
 
     private synchronized void cancel(int id) {
-        ScheduledFuture<?> future = tasks.remove(id);
-        scriptIds.remove(id);
-        if (future != null) {
-            future.cancel(false);
-        }
+        ScheduledTimer timer = tasks.remove(id);
+        if (timer != null) timer.cancel();
         ready.removeIf(callback -> callback.id == id);
     }
 
-    private void recordScriptId(int id, Value callback) {
-        // Callers hold the instance monitor, so `closed` cannot flip before this runs; `execute`
-        // re-checks because the flush thread may run after close.
-        if (callback == null) return;
-        Context context = callback.getContext();
-        String scriptId = ScriptContextRegistry.currentScriptIdOf(context);
-        if (scriptId == null || scriptId.isBlank()) {
-            scriptId = activeScriptIds.get(context);
-        }
-        if (scriptId != null && !scriptId.isBlank()) {
-            scriptIds.put(id, scriptId);
-        }
-    }
-
-    private void execute(int id, Value callback, Object[] args) {
-        if (closed || callback == null) return;
-        Context context = callback.getContext();
-        if (ScriptManager.isContextDead(context)) {
-            // Skip callbacks from terminated or inactive script contexts.
-            return;
-        }
-        if (!callback.canExecute()) return;
-        String scriptId = scriptIds.get(id);
+    private void execute(TimerCallback timer) {
+        ScriptOwner owner = timer.owner;
+        if (closed || timer.callback == null || !owner.isActive() || ScriptManager.isContextDead(owner.context())) return;
         try {
-            // No synchronized(context): timer callbacks are flushed on the game tick thread
-            // (see NekoNodeTimers.flushReadyCallbacks), and the Graal Context is single-threaded.
-            String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
-            if (scriptId != null && !scriptId.isBlank()) {
-                activeScriptIds.put(context, scriptId);
+            if (timer.callback.canExecute()) {
+                owner.invoke(timer.callback, false, timer.args == null ? new Object[0] : timer.args);
             }
-            // A lifecycle request on the same thread is rejected while a timer callback runs, matching the
-            // dispatch point in EventBusJS; see ScriptManager#noteCallbackEnter.
-            ScriptManager.noteCallbackEnter();
-            try {
-                callback.executeVoid(args == null ? new Object[0] : args);
-            } finally {
-                // Keep attribution for host registrations until this runtime is released.
-                try { ScriptContextRegistry.restoreCurrentScriptId(context, previousScriptId); }
-                finally { ScriptManager.noteCallbackExit(); }
-            }
-        } catch (Throwable e) {
-            // ScriptManager tracks context termination; recovery requires explicit lifecycle work.
-            ScriptManager.reportContextKilled(context, e);
-            errorTracker.recordCallbackError(context, scriptType, "timer", e);
+        } catch (Throwable failure) {
+            ScriptManager.reportContextKilled(owner.context(), failure);
+            errorTracker.recordCallbackError(owner.context(), owner.type(), timer.errorKind(), failure);
         }
     }
 
-    private record TimerCallback(int id, boolean repeating, Value callback, Object[] args) {}
+    private record ScheduledTimer(ScriptOwner owner, ScheduledFuture<?> future, ScriptScope.Registration cleanup) {
+        void cancel() {
+            cleanup.detach();
+            future.cancel(false);
+        }
+    }
+
+    private record TimerCallback(int id, boolean repeating, ScriptOwner owner, Value callback, Object[] args) {
+        String errorKind() {
+            return owner.scriptId() == null ? "timer" : "timer script=" + owner.scriptId();
+        }
+    }
 }

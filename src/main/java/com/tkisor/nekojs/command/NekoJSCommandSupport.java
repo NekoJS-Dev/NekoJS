@@ -594,8 +594,9 @@ public final class NekoJSCommandSupport {
             try {
                 NekoRuntimeRoot.ReloadResult result = filePath == null
                         ? root.reload(type)
-                        : root.reloadFile(type, Path.of(filePath));
-                if (result.success()) {
+                        : root.reloadFile(type, Path.of(filePath),
+                                scriptId -> StableCommandBridge.deactivateScript(type, scriptId));
+                if (filePath == null && result.success()) {
                     StableCommandBridge.deactivateClient();
                 }
                 source.getServer().execute(() -> reportReloadResult(source, root, result));
@@ -672,10 +673,8 @@ public final class NekoJSCommandSupport {
         }
         source.sendSystemMessage(Component.literal("Reloading NekoJS " + type.name + " script " + filePath + "..."));
         try {
-            NekoRuntimeRoot.ReloadResult result = root.reloadFile(type, Path.of(filePath));
-            if (result.success() && type == ScriptType.SERVER) {
-                StableCommandBridge.deactivateServer();
-            }
+            NekoRuntimeRoot.ReloadResult result = root.reloadFile(type, Path.of(filePath),
+                    scriptId -> StableCommandBridge.deactivateScript(type, scriptId));
             return reportReloadResult(source, root, result);
         } catch (NekoReloadException e) {
             return reportReloadFailure(source, root, type,

@@ -14,8 +14,10 @@ import com.tkisor.nekojs.api.event.StableServerTickEvent;
 import com.tkisor.nekojs.api.recipe.RecipeJsonValue;
 import com.tkisor.nekojs.api.recipe.StableRecipeEvent;
 import com.tkisor.nekojs.core.api.ModuleEventGroupProxy;
+import com.tkisor.nekojs.core.lifecycle.ScriptLifecycleGate;
 import com.tkisor.nekojs.core.stage.gate.InlineRecipeStageRegistry;
 import com.tkisor.nekojs.script.ScriptContextRegistry;
+import com.tkisor.nekojs.script.ScriptOwner;
 import com.tkisor.nekojs.stage.StableRecipeEventProjection;
 import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
 import graal.graalvm.polyglot.Context;
@@ -362,6 +364,143 @@ class StableServerEventsTest {
         assertEquals(8, dispatcher.execute("neko_keep", perm0));
         assertThrows(CommandSyntaxException.class, () -> dispatcher.execute("neko_guarded", perm4),
                 "Unregistered command from previous round must be deactivated after reset");
+    }
+
+    @Test
+    void commandInvocationRestoresScriptIdentityAndCallbackGateOnFailure() {
+        var dispatcher = new CommandDispatcher<>();
+        try (Context script = Context.newBuilder("js").build()) {
+            ScriptContextRegistry.bind(script, ScriptType.SERVER);
+            try {
+                StableCommandBridge.Slot slot;
+                script.enter();
+                try {
+                    ScriptContextRegistry.switchCurrentScriptId(script, "command.js");
+                    slot = StableCommandBridge.acquireServerSlot(dispatcher, "owned", 0, ctx -> {
+                        assertTrue(ScriptLifecycleGate.isInCallback());
+                        assertEquals("command.js", ScriptContextRegistry.currentScriptId());
+                        throw new IllegalArgumentException("Command failed");
+                    });
+                } finally {
+                    script.leave();
+                }
+                ScriptContextRegistry.switchCurrentScriptId(script, "caller.js");
+                assertThrows(IllegalArgumentException.class, () -> slot.execute(null));
+                assertFalse(ScriptLifecycleGate.isInCallback());
+                assertNull(ScriptContextRegistry.currentContext());
+                assertEquals("caller.js", ScriptContextRegistry.currentScriptIdOf(script));
+                ScriptContextRegistry.closeScope(script, "command.js");
+                assertFalse(slot.isActive());
+                assertEquals(0, slot.execute(null));
+            } finally {
+                ScriptContextRegistry.unbind(script);
+            }
+        }
+    }
+
+    @Test
+    void queuedCommandCleanupCannotRemoveSameNameReplacement() {
+        var dispatcher = new CommandDispatcher<>();
+        var host = StableCommandBridge.acquireServerSlot(dispatcher, "same", 0, ctx -> 1);
+        StableCommandBridge.Slot client;
+        try (Context script = Context.newBuilder("js").build()) {
+            ScriptContextRegistry.bind(script, ScriptType.CLIENT);
+            script.enter();
+            try {
+                ScriptContextRegistry.switchCurrentScriptId(script, "entry.js");
+                StableCommandBridge.acquireServerSlot(dispatcher, "same", 0, ctx -> -1);
+                assertEquals(1, host.execute(null), "A client script cannot replace a server command");
+                client = StableCommandBridge.acquireClientSlot(dispatcher, "same", 0, ctx -> 2);
+                // Cleanup runs in reverse order, so the old slot cleanup is already queued.
+                ScriptOwner.capture(ScriptType.CLIENT, script).scope().onClose(() -> {
+                    assertEquals(0, client.execute(null));
+                    assertNull(StableCommandBridge.acquireClientSlot(dispatcher, "same", 3, ctx -> 3));
+                });
+                ScriptContextRegistry.closeScope(script, "entry.js");
+                assertEquals(3, client.permissionLevel());
+                assertEquals(3, client.execute(null));
+            } finally {
+                script.leave();
+                ScriptContextRegistry.unbind(script);
+            }
+        }
+        assertFalse(client.isActive());
+        assertEquals(0, client.execute(null));
+        assertEquals(1, host.execute(null));
+    }
+
+    @Test
+    void stableCommandsDeactivateByScriptAndDomainAcrossRepeatedRebuilds() throws Exception {
+        try (var metadata = IsolatedNativeLoaderMetadata.open()) {
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
+        }
+        CommandDispatcher<CommandSourceStack> serverDispatcher = new CommandDispatcher<>();
+        CommandDispatcher<CommandSourceStack> clientDispatcher = new CommandDispatcher<>();
+        var serverRegistrar = StableCommandBridge.serverRegistrar(serverDispatcher);
+        var clientRegistrar = StableCommandBridge.clientRegistrar(clientDispatcher);
+        CommandSourceStack source = allocateCommandSource(0);
+        try (Context scriptA = Context.newBuilder("js").allowAllAccess(true).build();
+             Context scriptB = Context.newBuilder("js").allowAllAccess(true).build();
+             Context clientScript = Context.newBuilder("js").allowAllAccess(true).build()) {
+            ScriptContextRegistry.bind(scriptA, ScriptType.SERVER);
+            ScriptContextRegistry.bind(scriptB, ScriptType.SERVER);
+            ScriptContextRegistry.bind(clientScript, ScriptType.CLIENT);
+            try {
+                scriptA.enter();
+                try {
+                    ScriptContextRegistry.switchCurrentScriptId(scriptA, "shared-entry-id");
+                    serverRegistrar.register("owned_a", 0, context -> 11);
+                } finally {
+                    scriptA.leave();
+                }
+                scriptB.enter();
+                try {
+                    ScriptContextRegistry.switchCurrentScriptId(scriptB, "pack-b:server_scripts/b.js");
+                    serverRegistrar.register("owned_b", 0, context -> 22);
+                } finally {
+                    scriptB.leave();
+                }
+                clientScript.enter();
+                try {
+                    ScriptContextRegistry.switchCurrentScriptId(clientScript, "shared-entry-id");
+                    clientRegistrar.register("owned_client", 0, context -> 33);
+                } finally {
+                    clientScript.leave();
+                }
+
+                StableCommandBridge.deactivateScript(ScriptType.SERVER, "shared-entry-id");
+                assertThrows(CommandSyntaxException.class, () -> serverDispatcher.execute("owned_a", source),
+                        "Reloading script A must deactivate only its command");
+                assertEquals(22, serverDispatcher.execute("owned_b", source),
+                        "Reloading script A must preserve script B's command");
+                assertEquals(33, clientDispatcher.execute("owned_client", source),
+                        "Server script cleanup must not deactivate client commands");
+
+                StableCommandBridge.deactivateScript(ScriptType.CLIENT, "shared-entry-id");
+                assertThrows(CommandSyntaxException.class, () -> clientDispatcher.execute("owned_client", source));
+
+                for (int i = 0; i < 100; i++) {
+                    String id = "pack-b:server_scripts/cycle-" + i + ".js";
+                    int result = i;
+                    scriptB.enter();
+                    try {
+                        ScriptContextRegistry.switchCurrentScriptId(scriptB, id);
+                        serverRegistrar.register("cycled", 0, context -> result);
+                    } finally {
+                        ScriptContextRegistry.restoreCurrentScriptId(scriptB, "pack-b:server_scripts/b.js");
+                        scriptB.leave();
+                    }
+                    assertEquals(result, serverDispatcher.execute("cycled", source));
+                    StableCommandBridge.deactivateScript(ScriptType.SERVER, id);
+                    assertThrows(CommandSyntaxException.class, () -> serverDispatcher.execute("cycled", source));
+                }
+            } finally {
+                ScriptContextRegistry.unbind(scriptA);
+                ScriptContextRegistry.unbind(scriptB);
+                ScriptContextRegistry.unbind(clientScript);
+            }
+        }
     }
 
     private static CommandSourceStack allocateCommandSource(int permissionLevel) throws Exception {
