@@ -10,7 +10,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 
-/** Builder metadata is available without pretending that native registry installation occurred. */
+/// Builder metadata is available before the object is registered.
 public abstract class BuilderBase<T> implements Supplier<T> {
     public final ResourceLocation id;
     public ResourceKey<Registry<T>> registryKey;

@@ -7,12 +7,7 @@ import java.util.function.Supplier;
 
 import com.tkisor.nekojs.network.ErrorSummaryDTO;
 
-/**
- * Binds "re-check the location at click time" to asynchronous dispatch, so the UI cannot open a
- * stale path cached when the error was selected. Both entry points share one resolve-and-dispatch
- * path: the error DTO (wire projection) and the frozen diagnostic record, handed in as a
- * {@link DiagnosticOpenAction}.
- */
+/// Revalidates the selected source location when the open action runs.
 public final class ErrorOpenService {
     private final LocalErrorSource source;
     private final ErrorLocationOpener opener;
@@ -84,7 +79,6 @@ public final class ErrorOpenService {
         return dispatch(location);
     }
 
-    /** Shared tail of both entry points: report an unavailable location or dispatch the opener. */
     private Result dispatch(LocalErrorSource.Result location) {
         if (!location.available()) {
             return Result.unavailable(location.status());

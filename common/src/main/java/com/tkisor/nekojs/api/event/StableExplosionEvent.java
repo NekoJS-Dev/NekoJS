@@ -70,11 +70,7 @@ public final class StableExplosionEvent {
         this.indirectSourceEntity = indirectSourceEntity;
     }
 
-    /**
-     * Returns the entity that directly caused the explosion.
-     *
-     * @return direct explosion source entity, or null if unavailable
-     */
+    /// @return the entity that directly caused the explosion, or `null` if unavailable
     @Doc("Returns the entity that directly caused the explosion.")
     @Return("direct explosion source entity, or null if unavailable")
     @ScriptNullable
@@ -82,11 +78,7 @@ public final class StableExplosionEvent {
         return directSourceEntity;
     }
 
-    /**
-     * Returns the entity indirectly responsible for the explosion.
-     *
-     * @return indirect explosion source entity, or null if unavailable
-     */
+    /// @return the entity indirectly responsible for the explosion, or `null` if unavailable
     @Doc("Returns the entity indirectly responsible for the explosion.")
     @Return("indirect explosion source entity, or null if unavailable")
     @ScriptNullable
@@ -94,77 +86,49 @@ public final class StableExplosionEvent {
         return indirectSourceEntity;
     }
 
-    /**
-     * Returns the namespaced dimension id where the explosion occurred.
-     *
-     * @return non-null dimension id
-     */
+    /// @return the namespaced dimension ID, or an empty string if unavailable
     @Doc("Returns the namespaced dimension id where the explosion occurred.")
     @Return("non-null dimension id")
     public String getDimension() {
         return dimension;
     }
 
-    /**
-     * Returns the explosion center X coordinate.
-     *
-     * @return explosion X coordinate
-     */
+    /// @return the X coordinate of the explosion center
     @Doc("Returns the explosion center X coordinate.")
     @Return("explosion X coordinate")
     public double getX() {
         return x;
     }
 
-    /**
-     * Returns the explosion center Y coordinate.
-     *
-     * @return explosion Y coordinate
-     */
+    /// @return the Y coordinate of the explosion center
     @Doc("Returns the explosion center Y coordinate.")
     @Return("explosion Y coordinate")
     public double getY() {
         return y;
     }
 
-    /**
-     * Returns the explosion center Z coordinate.
-     *
-     * @return explosion Z coordinate
-     */
+    /// @return the Z coordinate of the explosion center
     @Doc("Returns the explosion center Z coordinate.")
     @Return("explosion Z coordinate")
     public double getZ() {
         return z;
     }
 
-    /**
-     * Returns the explosion radius.
-     *
-     * @return explosion radius
-     */
+    /// @return the explosion radius
     @Doc("Returns the explosion radius.")
     @Return("explosion radius")
     public float getRadius() {
         return radius;
     }
 
-    /**
-     * Returns the number of affected blocks captured in this snapshot.
-     *
-     * @return affected block count
-     */
+    /// @return the number of affected blocks at snapshot time
     @Doc("Returns the number of affected blocks captured in this snapshot.")
     @Return("affected block count")
     public int getAffectedBlockCount() {
         return affectedBlockCount;
     }
 
-    /**
-     * Returns the number of affected entities captured in this snapshot.
-     *
-     * @return affected entity count
-     */
+    /// @return the number of affected entities at snapshot time
     @Doc("Returns the number of affected entities captured in this snapshot.")
     @Return("affected entity count")
     public int getAffectedEntityCount() {

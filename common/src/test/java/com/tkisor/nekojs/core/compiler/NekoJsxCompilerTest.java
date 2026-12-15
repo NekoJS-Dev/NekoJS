@@ -13,12 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Tests that {@link NekoJsxCompiler#compileJsx} lowers JSX correctly. Covers the shape of the
- * classic runtime output, HTML entity decoding, namespaced tags, generic components and child
- * handling. Whether the result is valid at runtime (the factory calls can be evaluated by graaljs)
- * is verified end to end in game.
- */
+/// Checks JSX and TSX lowering for the classic and automatic runtimes.
 class NekoJsxCompilerTest {
 
     private static String compile(String src) {
@@ -44,10 +39,7 @@ class NekoJsxCompilerTest {
 
     @Test
     void decodesHtmlEntitiesInText() {
-        // HTML entities in JSX text must be decoded (&amp; to &, &lt; to <, &gt; to >, &#39; to
-        // ', &quot; to ")
         String out = compile("const el = <p>A &amp; B &lt; C &gt; D</p>");
-        // After decoding, the text should be "A & B < C > D"
         assertTrue(out.contains("A & B"), "&amp; 须解码为 &: " + out);
         assertTrue(out.contains("B < C"), "&lt; 须解码为 <: " + out);
         assertTrue(out.contains("C > D"), "&gt; 须解码为 >: " + out);
@@ -58,8 +50,7 @@ class NekoJsxCompilerTest {
     @Test
     void decodesNumericAndQuoteEntities() {
         String out = compile("const el = <p>it&#39;s &quot;ok&quot;</p>");
-        // &#39; decodes to ', which is escaped as \' because the whole text is wrapped in a
-        // single-quoted string
+        // Escape decoded apostrophes inside single-quoted JavaScript strings.
         assertFalse(out.contains("&#39;"), "&#39; 须解码（不再残留实体）: " + out);
         assertTrue(out.contains("\\'s "), "&#39; 解码为 '（字符串内转义为 \\') : " + out);
         assertTrue(out.contains("\"ok\""), "&quot; 须解码为 \": " + out);
@@ -67,7 +58,6 @@ class NekoJsxCompilerTest {
 
     @Test
     void decodesEntitiesInStringAttributeValues() {
-        // Matches React/TS JSX semantics: entities inside a string attribute value must be decoded.
         String out = compile("const el = <a title=\"A &amp; B\"/>");
         assertFalse(out.contains("&amp;"), "&amp; 须解码为 &: " + out);
         assertTrue(out.contains("'A & B'"), "解码后的值须以转义后的 JS 字符串字面量出现: " + out);
@@ -75,7 +65,7 @@ class NekoJsxCompilerTest {
 
     @Test
     void multiLineStringAttributeProducesValidJsLiteral() {
-        // Multi-line attribute value: a newline must be escaped as \n, since copying it verbatim yields an invalid JS string literal
+        // A literal newline would break the emitted JavaScript string.
         String out = compile("const el = <a title=\"line1\nline2\"/>");
         assertTrue(out.contains("line1\\nline2"), "换行须转义: " + out);
         CompilerExecutionAssertions.parse(out);
@@ -90,7 +80,7 @@ class NekoJsxCompilerTest {
 
     @Test
     void removesWhitespaceRunsThatSpanNewlines() {
-        // React rule: a whitespace run spanning a newline (a newline next to a tag) is removed; a newline between text on the same line collapses to one space
+        // Strip indentation next to tags but keep one space between lines of text.
         String out = compile("const el = <p>\n  hello\n  world\n</p>");
         assertTrue(out.contains("'hello world'"), "行间换行折叠为单空格: " + out);
     }
@@ -112,7 +102,6 @@ class NekoJsxCompilerTest {
 
     @Test
     void preservesNamespaceTagNames() {
-        // Namespace tag <svg:rect/>: the whole name goes to the factory as one string.
         String out = compile("const el = <svg:rect xlink:href=\"#shape\"/>");
         assertTrue(out.contains("'svg:rect'"), "命名空间标签须作字符串字面量: " + out);
         assertTrue(out.contains("'xlink:href': '#shape'"), "命名空间属性须使用合法属性键（转义字面量）: " + out);
@@ -124,8 +113,7 @@ class NekoJsxCompilerTest {
 
     @Test
     void preservesGenericComponentSyntaxInTsx() {
-        // Generic component <Foo<number>/> in TSX: the JSX layer passes Foo through and the TS erasure stage handles <number>
-        // This tests the full compileTsx output: Foo stays as the component reference and <number> is erased
+        // Type erasure must remove the type argument without losing the component reference.
         String src = "const el = <Foo<number>/>";
         String out = NekoJsxCompiler.compileTsx(Path.of("test.tsx"), src).code();
         assertTrue(out.contains("Foo"), "组件名 Foo 须保留: " + out);
@@ -244,7 +232,6 @@ class NekoJsxCompilerTest {
 
     @Test
     void automaticRuntimeEmitsJsxCallAndImport() {
-        // Automatic runtime: emits jsx(type, props, key) calls and injects import { jsx, Fragment } at the top of the file
         String src = "const el = <div class=\"x\">hi</div>";
         String out = NekoJsxCompiler.compileJsx(Path.of("test.jsx"), src, true).code();
         assertTrue(out.contains("import { jsx"), "自动 runtime 须注入 jsx import: " + out);
@@ -255,7 +242,6 @@ class NekoJsxCompilerTest {
 
     @Test
     void automaticRuntimeFragmentUsesFragmentImport() {
-        // Under the automatic runtime Fragment is the type value: jsx(Fragment, { children: ... })
         String out = NekoJsxCompiler.compileJsx(Path.of("test.jsx"), "const f = <>x</>", true).code();
         assertTrue(out.contains("import {"), "须有 import: " + out);
         assertTrue(out.contains("Fragment"), "Fragment 须在 import 中: " + out);
@@ -265,7 +251,6 @@ class NekoJsxCompilerTest {
 
     @Test
     void classicRuntimeRemainsDefault() {
-        // Without automatic (false by default) it stays the classic __nekoJsxFactory
         String out = compile("const el = <div/>");
         assertTrue(out.contains("__nekoJsxFactory("), "默认仍是 classic runtime: " + out);
         assertFalse(out.contains("import { jsx"), "默认不应注入 jsx import: " + out);

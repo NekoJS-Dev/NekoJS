@@ -29,15 +29,7 @@ import org.junit.jupiter.api.Assertions;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-/**
- * Smoke tests for the minimal runnable .ts, .jsx and .tsx examples.
- *
- * <p>The example sources live in {@code common/src/test/resources/nekojs/language-ts-examples/}.
- * Each test copies them into an isolated gameDir and loads them for real through
- * {@link NekoScriptModuleLoaderHost#loadEntry}, asserting that the documented output matches the
- * source-map behavior. The examples use only supported features: type erasure, classic JSX
- * elements and fragments, TSX composition and ESM imports.
- */
+/// Runs the TS, JSX and TSX examples and verifies their documented output, language IDs and source maps.
 class TypeScriptJsxExamplesSmokeTest {
 
     @TempDir

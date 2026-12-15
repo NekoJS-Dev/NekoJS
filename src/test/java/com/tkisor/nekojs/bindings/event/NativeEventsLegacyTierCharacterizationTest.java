@@ -1,4 +1,3 @@
-// TODO(fabric): the fabric side has no counterpart yet; drop this whole-file guard once the port lands
 //? if neoforge {
 package com.tkisor.nekojs.bindings.event;
 
@@ -35,25 +34,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Characterizes the tier of {@code NativeEvents}: it stays a legacy/raw adapter observation
- * surface (the raw NeoForge event bridge) and a STARTUP-only versioned module export under
- * {@code nekojs/api/version}. Its declaration source is a {@code TypeDocCatalogEntry} (for
- * completion and docs), and neither module exposure nor the catalog collection step
- * <strong>ever</strong> upgrades it to stable:
- *
- * <ul>
- *   <li>registration: it is registered only in the STARTUP binding set (a STARTUP reload calls
- *       {@code close()}, which unregisters the previous round's native listeners) and exported
- *       under {@code nekojs/api/version} ({@link BindingExposure.Category#VERSION}); the
- *       SERVER/CLIENT binding sets and {@link BindingExposure.Category#STABLE} do not have it;</li>
- *   <li>catalog: the binding stays in the STARTUP binding catalog, does not appear in the events
- *       catalog (it is not an event group), and never enters the portable-core managed surface;</li>
- *   <li>declaration source: the
- *       {@code TypeDocCatalogEntry.binding(STARTUP, "NativeEvents", ...)} entry from
- *       {@code NekoJSCorePlugin.registerTypeDocs}.</li>
- * </ul>
- */
+/// Checks that `NativeEvents` is a STARTUP-only NeoForge binding exported
+/// through `nekojs/api/version`. It belongs to neither the stable API nor
+/// the event-group catalog.
 class NativeEventsLegacyTierCharacterizationTest {
 
     @Test

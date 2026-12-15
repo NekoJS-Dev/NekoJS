@@ -17,19 +17,8 @@ import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Generates the full probe tree from {@link LegacyProbeFixture#snapshot()} using
- * {@link TypeScriptProbeBackend}, then compares every file against the golden resources under
- * {@code /nekojs/probe/legacy-tree/}.
- *
- * <p><b>Why this test exists</b>: the content comparison overlaps
- * {@link ProbeOutputCompatibilityTest}, but this test also checks that no extra file appears -
- * only the {@code @nekojs/managed/} subtree may exist outside the golden - so it catches new
- * package directories or output files. Normalization uses the same byte-level rule as
- * {@link ProbeOutputCompatibilityTest} (only CRLF and trailing whitespace are normalized)
- * instead of sorting all lines and imports: sorting hides member-order regressions, and output
- * order is already deterministic (TypeReflector sorting plus lexicographic imports).
- */
+/// Compares the TypeScript probe tree with its golden files without reordering lines
+/// or imports. Only `@nekojs/managed/` may contain additional files.
 class LegacyProbeTreeTest {
 
     private static final String GOLDEN_BASE_PATH = "/nekojs/probe/legacy-tree/";
@@ -50,9 +39,7 @@ class LegacyProbeTreeTest {
 
         Map<String, String> actualFiles = readTree(tempDir.resolve("probe-types"));
 
-        // Regenerate mode (-Dnekojs.golden.regenerate=true, set by the regenerateGoldens Gradle task): mirror
-        // the actual output over the golden resource directory, then skip the assertions for a manual
-        // review and commit
+        // Regeneration replaces the golden tree and skips the comparison.
         if (ProbeGoldenSupport.regenerateEnabled()) {
             Path goldenDir = ProbeGoldenSupport.resourceDir(getClass(), GOLDEN_BASE_PATH);
             assertNotNull(goldenDir, "golden tree resources must resolve to a file: URL under " + GOLDEN_BASE_PATH);
@@ -62,10 +49,8 @@ class LegacyProbeTreeTest {
 
         Map<String, String> expectedFiles = readGoldenTree();
 
-        // Verify golden tree exists
         assertFalse(expectedFiles.isEmpty(), "Golden tree resources must exist under " + GOLDEN_BASE_PATH);
 
-        // Check all expected files exist with matching content
         for (var entry : expectedFiles.entrySet()) {
             String relPath = entry.getKey();
             String expectedContent = entry.getValue();
@@ -74,7 +59,6 @@ class LegacyProbeTreeTest {
                     "Content mismatch for " + relPath);
         }
 
-        // Check no extra files generated (allowing managed declarations subtree)
         for (String relPath : actualFiles.keySet()) {
             if (relPath.startsWith("@nekojs/managed/")) {
                 continue;
@@ -83,10 +67,7 @@ class LegacyProbeTreeTest {
         }
     }
 
-    /**
-     * Generates into the given directory with TypeScriptProbeBackend. Passes the five-prefix
-     * allowlist explicitly so the output stays byte-comparable with the golden tree.
-     */
+    /// Fixes the scan allowlist so platform defaults cannot change the golden inputs.
     private ProbeBackend.GenerateResult generateAt(NekoScriptCatalogSnapshot snapshot, Path outputDir) {
         ProbeConfig cfg = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("java", "net.minecraft", "net.minecraftforge", "net.neoforged", "com.tkisor.nekojs"),
@@ -127,7 +108,7 @@ class LegacyProbeTreeTest {
         return files;
     }
 
-    /** Same rule as {@link ProbeOutputCompatibilityTest}: normalize only CRLF and trailing whitespace, never reorder. */
+    /// Normalizes CRLF and trailing whitespace at the end of the file.
     private static String normalize(String value) {
         return value.replace("\r\n", "\n").stripTrailing();
     }

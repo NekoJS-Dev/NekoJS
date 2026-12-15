@@ -15,35 +15,21 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Wire fixture for {@code NekoScriptPayload} and the basic play/configuration payloads covered
- * here: golden hex from the old wire bytes pins their ids, codecs, field order and wire format.
- * Both loaders share the same payload classes and codecs, so the test compiles and runs on every
- * node.
- *
- * <p>The golden constants are measured encode bytes from baseline eba89230 on the 26.1.2 active
- * node (compiled directly against the shared tree). The test also decodes the golden bytes with
- * this node's codec and requires the same payload back, so both the bytes and the equivalent
- * round trip are pinned. Changing the id, the field order or the codec of any payload turns this
- * test red. That is an intended change: it has to go through the wire migration table and the
- * fixture gate, and no golden may be edited in passing.
- *
- * <p>How the field order reads in the hex (all nine nodes of this dependency set encode the
- * buffer first and the value after it in {@code StreamEncoder.encode}):
- * <ul>
- *   <li>script_payload: UTF8(channel) + NBT(data);</li>
- *   <li>pdata_sync: varint(entityId) + varint(revision) + NBT(data);</li>
- *   <li>client_data_sync: UTF8(key) + UTF8(json);</li>
- *   <li>show_error_list: varint(count) + [UTF8(id) UTF8(path) int(line) int(count)
- *       UTF8(message) UTF8(fullDetails)] + boolean(openIfMissing);</li>
- *   <li>pack_hashes: varint(count) + [UTF8(syncId) + UTF8(hash)];</li>
- *   <li>pack_bundle: varint(packs) + [UTF8(syncId) UTF8(scope) byteArray(manifest)
- *       varint(files) + [UTF8(relPath) byteArray(bytes)]]</li>
- * </ul>
- */
+/// Checks payload IDs and codec round trips against bytes captured on 26.1.2 at `eba89230`.
+/// Changes to the wire contract require a migration table entry and matching fixtures.
+///
+/// Wire order (`[]` denotes repeated entries):
+///
+/// - `script_payload`: UTF8(channel) + NBT(data)
+/// - `pdata_sync`: varint(entityId) + varint(revision) + NBT(data)
+/// - `client_data_sync`: UTF8(key) + UTF8(json)
+/// - `show_error_list`: varint(count) + `[UTF8(id) UTF8(path) int(line) int(count) UTF8(message) UTF8(fullDetails)]`
+///   + boolean(openIfMissing)
+/// - `pack_hashes`: varint(count) + `[UTF8(syncId) UTF8(hash)]`
+/// - `pack_bundle`: varint(packs) + `[UTF8(syncId) UTF8(scope) byteArray(manifest) varint(files) [UTF8(relPath) byteArray(bytes)]]`
 class PayloadWireFormatGoldenTest {
 
-    // ---- goldens (measured on eba89230; samples: channel/my_channel, tag={mana:7,name:neko}, etc., see each case) ----
+    // ---- Payload IDs and encoded bytes ----
 
     private static final String SCRIPT_PAYLOAD_ID = "nekojs:script_payload";
     private static final String SCRIPT_PAYLOAD_HEX =
@@ -69,7 +55,7 @@ class PayloadWireFormatGoldenTest {
     private static final String PACK_BUNDLE_HEX =
             "01067061636b5f6106474c4f42414c077b2276223a317d010c736372697074732f612e6a7303783d31";
 
-    // ---- Sample construction (the same as at capture time) ----
+    // ---- Sample values ----
 
     private static CompoundTag sampleTag() {
         CompoundTag tag = new CompoundTag();
@@ -91,8 +77,7 @@ class PayloadWireFormatGoldenTest {
         return new PackBundlePayload(List.of(pack));
     }
 
-    // ---- Codec helpers (decode takes one argument; encode puts the buffer first and the value
-    // after it on all nine nodes of this dependency set, measured the same on 26.x/1.21.1) ----
+    // ---- Codec helpers ----
 
     private static String drainHex(ByteBuf buf) {
         byte[] bytes = new byte[buf.readableBytes()];

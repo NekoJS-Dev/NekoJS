@@ -14,17 +14,15 @@ import com.tkisor.nekojs.core.plugin.PluginGenerationHooks;
 import com.tkisor.nekojs.core.stage.ClientStageMirror;
 import com.tkisor.nekojs.core.stage.gate.StageWireProtocol;
 import com.tkisor.nekojs.wrapper.DataGeneratorJS;
-import com.tkisor.nekojs.wrapper.LangGeneratorJS;
 import com.tkisor.nekojs.wrapper.clientdata.ClientDataStore;
+import com.tkisor.nekojs.wrapper.event.server.ModificationSyncWire;
 import com.tkisor.nekojs.wrapper.registry.gen.EntityTypeBuilder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.Commands;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.fml.event.lifecycle.FMLConstructModEvent;
-import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent;
 import com.tkisor.nekojs.wrapper.pdata.PDataSyncService;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
@@ -43,7 +41,6 @@ import com.tkisor.nekojs.client.posteffect.PostEffectDomainOwner;
 import com.tkisor.nekojs.platform.compat.McClientCompat;
 import com.tkisor.nekojs.resource.NekoJSPackLoader;
 import com.tkisor.nekojs.script.ScriptTypeEnv;
-import net.minecraft.server.packs.PackType;
 
 /** Client-side mod setup registering renderers, resource reload listeners, and client event handlers. */
 public class NekoJSClient {
@@ -57,12 +54,15 @@ public class NekoJSClient {
                 event.getDispatcher().register(Commands.literal("nekojs")
                         .then(Commands.literal("browse").executes(context -> BrowseCommand.open()))));
         modEventBus.addListener((FMLConstructModEvent event) -> onClientSetup(event, root));
-        modEventBus.addListener((AddClientReloadListenersEvent event) -> onClientResourceReload(event, root));
+        NekoJSPackLoader.setClientOpenFullHook(() ->
+                NeoForgeClientResourceReload.apply(root, Minecraft.getInstance().isGameLoadFinished(),
+                        () -> postClientGeneration(root)));
         modEventBus.addListener(NekoJSClient::onRegisterEntityRenderers);
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> onClientTickPost(event, root));
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingIn event) -> onClientLoggingIn(event, root));
         NeoForge.EVENT_BUS.addListener(NekoJSClient::onLevelUnload);
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
+            ModificationSyncWire.disconnectClient(event.getConnection());
             ClientStageMirror.SHARED.clear();
             StageWireProtocol.clearCachedSummary(ClientStageMirror.SHARED);
         });
@@ -75,12 +75,8 @@ public class NekoJSClient {
             NekoJS.LOGGER.debug("Client environment ready, loading CLIENT scripts...");
             root.load(ScriptType.CLIENT);
             ScriptTypeEnv.logger(ScriptType.CLIENT).debug("Early script injection...");
-            // Collection point for the initial generation declared by CLIENT scripts (scripts declare
-            // register/unregister through ClientEvents.postEffects). The initial load is not a transactional
-            // path, so there is no candidate and no commit: collect once against the active bus and install
-            // the full generation only after the domain owner preflight passes. If it fails, the whole batch
-            // is rejected and the previous active declarations stay. Later F3+T resource reloads go through
-            // the DOMAIN_PLAN phase of the transactional reload, with the same owner and collect call.
+            // Startup applies the full post-effect batch only after preflight succeeds.
+            // Resource reloads collect it during DOMAIN_PLAN and publish it at commit.
             PostEffectDomainOwner postEffects = postEffectDomain(root);
             if (postEffects != null) {
                 postEffects.applyInitialPlan();
@@ -148,55 +144,19 @@ public class NekoJSClient {
         }
     }
 
-    private static void onClientResourceReload(AddClientReloadListenersEvent event, NekoRuntimeRoot root) {
-        Identifier listenerId = Identifier.fromNamespaceAndPath(NekoJS.MODID, "client_scripts_reload");
-
-        event.addListener(listenerId, (ResourceManagerReloadListener) resourceManager -> {
-            NekoJS.LOGGER.debug("Detected client resource reload (F3 + T), reloading CLIENT scripts...");
-            try {
-                root.reload(ScriptType.CLIENT);
-            } catch (Exception e) {
-                // When the reload has already cleared the old environment's listeners and the new one failed to come up,
-                // the player gets no hint at all, so log at error level and record the error panel entry (rt/),
-                // instead of only a DEBUG line
-                NekoJS.LOGGER.error("CLIENT script reload (F3+T) failed", e);
-                root.errorTracker().recordCallbackError(ScriptType.CLIENT, "client_reload", e);
-            }
-            postClientGeneration(root);
-        });
-    }
-
-    /**
-     * Client generation event: scripts write asset JSON into {@code <gameDir>/nekojs/assets}, a resource
-     * pack on disk that is read lazily so reload ordering stays correct. Languages are aggregated before
-     * assets are generated, the same order KubeJS uses.
-     */
+    /// Generates client assets and default models in `<gameDir>/nekojs/assets` before
+    /// validating language codes and writing language files.
     private static void postClientGeneration(NekoRuntimeRoot root) {
         try {
             Path assets = NekoJSPaths.get().assets();
             DataGeneratorJS generator = new DataGeneratorJS(assets, "after_mods");
-            NekoJSPackLoader.prepareItemAssets(PackType.CLIENT_RESOURCES);
             PluginGenerationHooks.fireGenerateAssets(generator);
             ClientEvents.GENERATE_ASSETS.post(generator, "after_mods");
-            // After the script model files are on disk, fill in default models for blocks that declared a renderType
-            // and wrote no model themselves (26.x is model-driven: translucent needs a force_translucent texture
-            // reference)
+            // Generate default models only after scripts have had a chance to provide their own.
             BlockModelGenerator.generateDefaultModels(generator);
-            // Entities that requested spawnEgg(): fill in a default egg model
-            // (26.x has no runtime tinting; the texture is data-driven)
+            // Spawn egg textures are data-driven rather than tinted at runtime.
             BlockModelGenerator.generateSpawnEggModels(generator);
-            // The language set for this round is the union of the plugin's generatedLangs() declarations and the
-            // script keyed listener languages, in lexicographic order. All codes are validated before any
-            // language is generated, so one invalid language code rejects the whole batch before any lang
-            // file is written and no partial language files appear (plugin languages other than en_us must
-            // be declared explicitly; see generatedLangs()).
-            var langs = PluginGenerationHooks.resolveGeneratedLangs(ClientEvents.LANG.registeredKeys());
-            for (String lang : langs) {
-                LangGeneratorJS langGenerator = new LangGeneratorJS(lang);
-                PluginGenerationHooks.fireGenerateLang(langGenerator);
-                ClientEvents.LANG.post(langGenerator, lang);
-                langGenerator.writeTo(assets, lang);
-            }
+            ClientLanguageGenerator.writeLanguages(assets, ClientEvents.LANG);
         } catch (Exception e) {
             // A failed asset generation leaves the client script output incomplete (missing models and
             // lang), so it also goes to the error panel

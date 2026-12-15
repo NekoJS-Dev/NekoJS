@@ -94,9 +94,7 @@ public interface BindingRegistry {
         @Override
         public boolean register(Binding binding) {
             if (bindings.containsKey(binding.name())) {
-                // First wins: the binding registered first keeps the name, and later registrations
-                // (usually from third-party plugins) are silently dropped. Log a warning so the plugin
-                // author can see that the registration was rejected.
+                // The first binding keeps the name. Warn and return false for duplicates.
                 LOGGER.warn(
                         "[NEKO-4001] 同名绑定 '{}' 已注册，后者被忽略（首胜），被拒绝绑定的 valueType: {} — duplicate binding name ignored",
                         binding.name(),

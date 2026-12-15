@@ -18,15 +18,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Injects the block entity tick: fires {@link BlockEntityTickEvent} (script side
- * {@code BlockEvents.blockEntityTick}) at the HEAD of {@code LevelChunk$BoundTickingBlockEntity.tick}.
- *
- * <p>Fires for every block entity that has a ticker, vanilla or scripted; the event dispatches by
- * {@code BlockEntityType}. The target inner class is
- * {@code net.minecraft.world.level.chunk.LevelChunk$BoundTickingBlockEntity} in both versions
- * (1.21.1 and 26.x).
- */
+/// Dispatches `BlockEvents.blockEntityTick` by block entity type. Versioned listeners
+/// run at the start of the bound tick; stable listeners run just before the server calls
+/// the ticker.
 @Mixin(targets = "net.minecraft.world.level.chunk.LevelChunk$BoundTickingBlockEntity")
 public abstract class LevelChunkBoundTickingBlockEntityMixin {
 
@@ -35,6 +29,7 @@ public abstract class LevelChunkBoundTickingBlockEntityMixin {
 
     @Inject(method = "tick", at = @At("HEAD"))
     private void nekojs$fireBlockEntityTick(CallbackInfo ci) {
+        // Native subscribers can listen on NeoForge even when the NekoJS bus is empty.
         if (!BlockEvents.BLOCK_ENTITY_TICK.canDispatch()) {
             return;
         }
@@ -51,7 +46,7 @@ public abstract class LevelChunkBoundTickingBlockEntityMixin {
                                          BlockEntity entity, Operation<Void> original) {
         if (level instanceof ServerLevel serverLevel) {
             var bus = BlockEvents.BLOCK_ENTITY_TICK;
-            if (serverLevel.getServer().isSameThread() && bus.canDispatch()) {
+            if (serverLevel.getServer().isSameThread() && bus.hasListeners()) {
                 bus.post(new BlockEntityTickEvent.Actual(entity, serverLevel, pos), entity.getType());
             }
         }

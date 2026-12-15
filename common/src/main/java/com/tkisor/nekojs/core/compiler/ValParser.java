@@ -32,9 +32,7 @@ public final class ValParser {
             ValNode s = parseStatement(root);
             if (s != null) stmts.add(s);
             if (pos == before) {
-                // Guards against an endless loop: a failed parseExpr call restores pos, so a statement
-                // that consumed nothing is skipped by advancing one character. Unknown syntax such as an
-                // expression starting with ';' is skipped instead of hanging preflight.
+                // A failed parse can restore the cursor. Skip one character to guarantee progress.
                 pos++;
             }
         }
@@ -232,9 +230,7 @@ public final class ValParser {
         ValNode lhs = parseMemberChain();
         if (lhs instanceof ValNode.Identifier id) {
             if (match("=>")) { skipWs(); return parseArrowBody(List.of(id.name()), saved); }
-            // Parenthesized arrow: saved points at the '('
         }
-        // Check for an arrow with parenthesized parameters
         if (lhs == null) { pos = saved; return null; }
         return lhs;
     }
@@ -320,7 +316,7 @@ public final class ValParser {
                     int beforeArg = pos;
                     ValNode a = parseExpr(); if (a != null) args.add(a);
                     skipWsCmt(); if (peek() == ',') pos++; skipWsCmt();
-                    if (pos == beforeArg) pos++; // Guard against an infinite loop: force-skip an argument that was not consumed (such as ';')
+                    if (pos == beforeArg) pos++;
                 }
                 if (peek() == ')') pos++;
                 obj = new ValNode.CallExpr(obj, args, pos, pos);
@@ -372,7 +368,7 @@ public final class ValParser {
             if (peek() == '}') { pos++; break; }
             int before = pos;
             ValNode s = parseStatement(block); if (s != null) stmts.add(s);
-            if (pos == before) pos++; // Guards against an endless loop: a statement that consumed nothing, such as a bare operator, is skipped
+            if (pos == before) pos++;
         }
         return new ValNode.Block(stmts, block.parent(), block.scope(), start, pos);
     }
@@ -477,7 +473,6 @@ public final class ValParser {
     }
     private boolean matchKw(String kw) { int saved = pos; boolean ok = match(kw); if (!ok) pos = saved; return ok; }
     private String readIdent() { int s = pos; while (pos < n && isIdPart(src.charAt(pos))) pos++; return pos > s ? src.substring(s, pos) : null; }
-    // Unified onto NekoSourceLexerBase (Unicode identifier rules + '$' + '_').
     private static boolean isIdStart(char c) { return NekoSourceLexerBase.isIdentifierStart(c); }
     private static boolean isIdPart(char c) { return NekoSourceLexerBase.isIdentifierPart(c); }
 }

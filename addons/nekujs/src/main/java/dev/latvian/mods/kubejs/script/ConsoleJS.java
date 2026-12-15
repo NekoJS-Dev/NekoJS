@@ -4,7 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.util.Objects;
 
-/** Routes addon diagnostics to the native logger without owning a JavaScript runtime. */
+/// Routes addon diagnostics to the native logger.
 public class ConsoleJS {
     public static final ConsoleJS STARTUP = new ConsoleJS("startup");
     public static final ConsoleJS SERVER = new ConsoleJS("server");

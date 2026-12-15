@@ -51,7 +51,7 @@ console.info('Hello, NekoJS!')
 | 引用 npm 上的纯 JS 库 | `import` / `require` | [模块系统](module-system_cn) |
 
 <a id="wiki-section-5"></a>
-## 支持的版本
+## 开发目标与下载
 
 | 加载器 | Minecraft | Java |
 |---|---|---|
@@ -59,7 +59,7 @@ console.info('Hello, NekoJS!')
 | NeoForge | 26.1.2、26.2.0、26.3.0、26.4.0 | 25 |
 | Fabric | 26.1.2、26.2、26.3、26.4 | 25 |
 
-Fabric 版本能运行脚本、改配方、用大部分常用事件，但还缺少一些 NeoForge 上才有的功能。用 Fabric 前请看 [平台与兼容性](platform-compatibility_cn)。可下载的版本以 [Releases](https://github.com/NekoJS-Dev/NekoJS/releases) 为准。
+上表列出开发目标。NeoForge 已发布的版本见 [Releases](https://github.com/NekoJS-Dev/NekoJS/releases)。Fabric 仅提供 [CI 测试包](quick-start_cn#wiki-section-2)，部分功能尚未移植，详见 [平台与兼容性](platform-compatibility_cn)。
 
 <!-- wiki-nav -->
 

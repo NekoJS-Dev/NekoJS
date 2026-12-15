@@ -147,10 +147,7 @@ public final class TypeReflector {
             case ENUM -> reflectEnumMembers(cls, decl, scan.methods());
         }
 
-        // Deterministic order: the JVM does not guarantee the order of getDeclaredMethods or
-        // getDeclaredFields, so member order drifts between processes. Sort by name (plus parameter
-        // and return types) to keep probe output reproducible. Renderers split getters, static and
-        // instance members by flags, so list order does not matter to them.
+        // Sort reflected members for reproducible declarations.
         decl.constructors.sort(Comparator.comparing(TypeReflector::constructorKey));
         decl.fields.sort(Comparator.comparing(f -> f.name));
         decl.methods.sort(Comparator.comparing(TypeReflector::methodKey));
@@ -187,9 +184,7 @@ public final class TypeReflector {
         StringBuilder sb = new StringBuilder();
         for (MethodDecl.MethodParam p : m.params) {
             sb.append('|').append(typeKey(p.type));
-            // varargs and optional are part of the sort key. A varargs parameter is flattened to its
-            // component type in the IR, so without these flags of(int) and of(int...) share a key and
-            // the stable sort keeps reflection order, which differs between JVMs.
+            // Varargs store the component type, so retain the flags to distinguish `of(int)` from `of(int...)`.
             if (p.varargs) sb.append("[]");
             if (p.optional) sb.append("?");
         }
@@ -332,7 +327,7 @@ public final class TypeReflector {
         try {
             return new MethodScan(declarationMethods(cls), null);
         } catch (NoClassDefFoundError unavailable) {
-            // Enum renderers publish a fixed method skeleton, so partial enum recovery would overpromise.
+            // Enum renderers assume a fixed method set, so an incomplete scan must fail.
             if (cls.isEnum()) throw unavailable;
             return new MethodScan(List.of(), "Public method set and method-bearing heritage unavailable: " + unavailable);
         }
@@ -343,7 +338,6 @@ public final class TypeReflector {
         try {
             return new DeclarationScan(declarationMethods(cls, fieldsOut), null, fieldsOut[0]);
         } catch (NoClassDefFoundError unavailable) {
-            // Enum renderers publish a fixed method skeleton, so partial enum recovery would overpromise.
             if (cls.isEnum()) throw unavailable;
             return new DeclarationScan(List.of(), "Public method set and method-bearing heritage unavailable: " + unavailable, null);
         }
@@ -671,12 +665,8 @@ public final class TypeReflector {
         return signature;
     }
 
-    /**
-     * Deterministic order for getter/setter candidates. Declared methods that are not synthetic or
-     * bridge come first, so a covariant override wins over its bridge. Within the same group,
-     * methods are ordered by name, parameter types and generic return type. The result does not
-     * depend on the order the JVM returns methods in.
-     */
+    /// Prefer a covariant override to its synthetic bridge. Break ties by generic
+    /// signature rather than relying on the JVM's method enumeration order.
     private static int compareCandidates(Method a, Method b) {
         boolean syntheticA = a.isSynthetic() || a.isBridge();
         boolean syntheticB = b.isSynthetic() || b.isBridge();
@@ -769,10 +759,7 @@ public final class TypeReflector {
             var p = params[i];
             Type sourceType;
             if (varArgs && i == params.length - 1 && p.getType().isArray()) {
-                // A varargs parameter must take the generic path: p.getType() gives only the raw class array,
-                // which drops the component's type arguments (MemoryModuleType<?>... becomes raw
-                // MemoryModuleType). getParameterizedType() returns a GenericArrayType whose component
-                // is MemoryModuleType<?> and keeps the type arguments.
+                // Use the generic varargs component so its type arguments survive array flattening.
                 Type generic = p.getParameterizedType();
                 sourceType = generic instanceof GenericArrayType gat ? gat.getGenericComponentType()
                         : p.getType().getComponentType();

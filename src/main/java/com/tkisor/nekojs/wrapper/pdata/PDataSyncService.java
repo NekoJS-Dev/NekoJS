@@ -111,14 +111,15 @@ public final class PDataSyncService {
         });
     }
 
-    /** Client mirror read: the latest synced pdata for this entity (a copy of an empty tag when there is none). */
+    /// Returns an independent snapshot of the latest synced data for this entity.
     public static CompoundTag clientMirror(Entity entity) {
-        return CLIENT_ENTITY_MIRROR.getOrDefault(entity.getId(), new CompoundTag()).copy();
+        return clientMirrorById(entity.getId());
     }
 
-    /** Reads the mirror by entity id (for tests/diagnostics without an Entity; an empty tag when there is no data). */
+    /// Returns a copy of the mirror or a fresh empty tag if no data is available.
     public static CompoundTag clientMirrorById(int entityId) {
-        return CLIENT_ENTITY_MIRROR.getOrDefault(entityId, new CompoundTag()).copy();
+        CompoundTag data = CLIENT_ENTITY_MIRROR.get(entityId);
+        return data == null ? new CompoundTag() : data.copy();
     }
 
     /** Whether this entity id currently has mirror data (for tests/diagnostics). */

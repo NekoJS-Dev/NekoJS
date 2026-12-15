@@ -12,7 +12,6 @@ import com.tkisor.nekojs.resource.NekoJSPathPackResources;
 import com.tkisor.nekojs.wrapper.RegisteredItemAssets;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.packs.PackLocationInfo;
-import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PackSelectionConfig;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.repository.Pack;
@@ -46,7 +45,7 @@ public final class FabricDirectoryPackSource implements RepositorySource {
         this.world = world;
     }
 
-    /// Installs the client-only callback invoked by `openFull` for `PackType.CLIENT_RESOURCES`
+    /// Installs the client-only callback invoked when opening `PackType.CLIENT_RESOURCES`
     /// right after item assets are prepared and before resources are enumerated. Passing `null`
     /// resets the hook to a no-op.
     public static void setClientOpenFullHook(Runnable hook) {
@@ -60,22 +59,18 @@ public final class FabricDirectoryPackSource implements RepositorySource {
         Pack pack = Pack.readMetaAndCreate(
                 new PackLocationInfo(PACK_ID, Component.literal("NekoJS"),
                         NekoJSPackSource.PACK_SOURCE_NEKO, Optional.empty()),
-                new Pack.ResourcesSupplier() {
-                    @Override public PackResources openPrimary(PackLocationInfo location) {
-                        return new FabricDirectoryPackResources(location.id(), type, roots);
-                    }
-
-                    @Override public PackResources openFull(PackLocationInfo location, Pack.Metadata metadata) {
-                        ensureGeneratedDirectory(NekoJSPaths.get().root(), type);
-                        if (type == PackType.CLIENT_RESOURCES) {
-                            // Native registration must succeed before any generated item assets are published.
-                            prepareItemAssets();
-                            clientOpenFullHook.run();
-                        }
-                        return openPrimary(location);
-                    }
-                }, type, new PackSelectionConfig(true, Pack.Position.TOP, false));
+                new FabricDirectoryPackSupplier(type, roots, this::prepareResources),
+                type, new PackSelectionConfig(true, Pack.Position.TOP, false));
         if (pack != null) output.accept(pack);
+    }
+
+    private void prepareResources() {
+        ensureGeneratedDirectory(NekoJSPaths.get().root(), type);
+        if (type == PackType.CLIENT_RESOURCES) {
+            // Native registration must succeed before any generated item assets are published.
+            prepareItemAssets();
+            clientOpenFullHook.run();
+        }
     }
 
     /// Ensures the generated pack directory (`data` or `assets`) exists under the base NekoJS root
@@ -127,7 +122,7 @@ public final class FabricDirectoryPackSource implements RepositorySource {
         return List.copyOf(roots);
     }
 
-    /** Called by openFull before the initial client resource enumeration, and again on F3+T. */
+    /// Called before the initial client resource enumeration, and again on F3+T.
     public static void prepareItemAssets() {
         var runtime = FabricRegistryAdapter.runtime();
         if (!runtime.itemRegistrationComplete()) return;

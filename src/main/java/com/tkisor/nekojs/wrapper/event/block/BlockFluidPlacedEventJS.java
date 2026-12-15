@@ -7,24 +7,12 @@ import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
-/**
- * Loader-neutral payload for the event where a fluid hardens into a block
- * ({@code BlockEvents.fluidPlaced}).
- *
- * <p><b>26.x coverage (verified against the patch sources)</b>: in NeoForge 26.1.2,
- * {@code BlockEvent.FluidPlaceBlockEvent} is only posted from three places in
- * {@code LavaFluid} (the stone conversion in {@code spreadTo} plus the two fire spreads in
- * {@code randomTick}). It does <b>not</b> cover obsidian, cobblestone or basalt, because those
- * conversions live in {@code LiquidBlock#shouldSpreadLiquid}, where NeoForge has no patch
- * point. On fabric, {@code MixinLiquidBlock} + {@code MixinLavaFluid} cover the
- * obsidian/cobblestone/basalt conversion points in LiquidBlock plus the stone point in
- * LavaFluid.spreadTo, so fabric covers a superset of NeoForge except the two fire-spread
- * places, which have no scripting value.
- *
- * <p>Cancellable: when a listener returns {@code true}, the fluid does not harden this time
- * (lava keeps flowing and spreading). Fires on the server only (the binding filters the
- * client).
- */
+/// Fabric payload for the server-side `BlockEvents.fluidPlaced` event. Returning `true` cancels
+/// this placement.
+///
+/// On 26.x, Fabric's versioned event covers stone, obsidian, cobblestone and basalt conversions,
+/// plus brittle ice in 26.4. The stable event also covers fire spread from lava. NeoForge uses
+/// the native `FluidPlaceBlockEvent` for its versioned event, including lava fire spread.
 @Doc("Fired when a fluid hardens into a block (obsidian, cobblestone, basalt, stone).")
 @Doc("Return true to prevent the conversion (the fluid keeps flowing).")
 @Getter

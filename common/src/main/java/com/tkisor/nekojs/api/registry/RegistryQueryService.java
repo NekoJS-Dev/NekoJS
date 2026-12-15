@@ -21,11 +21,8 @@ public interface RegistryQueryService {
     /** All entry ids under the given tag (for example the tag {@code minecraft:planks}). */
     List<String> tag(String registryId, String tagId);
 
-    /**
-     * All data map type ids registered for the given registry (for example
-     * {@code neoforge:furnace_fuels}). Returns an empty list when the registry is unknown or the
-     * platform has no data maps, such as 1.12.2.
-     */
+    /// Lists data map type IDs such as `neoforge:furnace_fuels`. Returns an empty list
+    /// for an unknown registry or a platform without data maps.
     default List<String> dataMapIds(String registryId) {
         return List.of();
     }

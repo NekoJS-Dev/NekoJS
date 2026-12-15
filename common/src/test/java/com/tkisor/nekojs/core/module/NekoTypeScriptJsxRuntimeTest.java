@@ -41,17 +41,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Covers the runtime side of .ts, .jsx and .tsx. TS erasure leaves runtime values and export shape
- * unchanged; JSX/TSX elements, fragments and the automatic runtime behave as before;
- * execution-time exceptions that cross an import map back through the source map to the original
- * TS/JSX/TSX position while keeping the module identity; mixed imports of TS/JSX/TSX with
- * JS/CJS/ESM keep both module identity and error attribution traceable.
- *
- * <p>Observations are made at the top-level caller: the value returned by
- * {@code loadEntry}/{@code loadEntryAsync}, the exception object fields
- * (stage/owner/sourcePath/sourceLine/sourceColumn/moduleId) and the guest cause.
- */
+/// Checks runtime values, exports and module identity across mixed TS, JSX, TSX and JavaScript
+/// imports. Errors must point to the original source, not the generated JavaScript.
 class NekoTypeScriptJsxRuntimeTest {
 
     @TempDir
@@ -403,12 +394,8 @@ class NekoTypeScriptJsxRuntimeTest {
         assertNotNull(staged.getCause(), "the guest cause must remain available");
     }
 
-    /**
-     * A syntax error in the lowered JS only surfaces when the executor compiles the prepared code, so
-     * {@code cache.prepare} must succeed and the diagnostic comes from the host's
-     * {@code NekoEsmLinkException} mapping, not from the upstream prepare branch. This test fails if
-     * that mapping branch is removed, because the raw guest position is the generated line.
-     */
+    /// A syntax error first detected when the executor parses lowered JavaScript must still
+    /// point to the original JSX line, even though module preparation succeeded.
     @Test
     void loweredJsSyntaxErrorIsMappedAfterPreparationSucceeded() throws Exception {
         Path file = write("lowered.jsx", "const view = <div>\n"
@@ -416,8 +403,6 @@ class NekoTypeScriptJsxRuntimeTest {
                 + "</div>;\n"
                 + "const } = boom;\n");
 
-        // The preparation stage cannot see this error: it is a JavaScript parse failure of the
-        // already-lowered code, which only the executor surfaces.
         NekoPreparedModule prepared = cache.prepare(file);
         assertEquals("jsx", prepared.languageId());
 

@@ -63,17 +63,8 @@ public class EventBusForgeBridge {
         return bind(bus, EventPriority.NORMAL, false);
     }
 
-    /**
-     * Binds an explicitly cancellable bus and writes the script's cancellation result back to the
-     * native event through {@code cancelAction}.
-     *
-     * <p>It is meant for bus families whose native event does not implement
-     * {@link ICancellableEvent} but offers an equivalent cancel lever (for example
-     * {@code setNewDamage(0)} on {@code LivingDamageEvent.Pre}): when a listener returns
-     * {@code true} the bus post returns true, and this method turns that result into a write on the
-     * native event. The underlying bus of {@code busJS} must be cancellable; otherwise cancellation
-     * is never visible (a silent no-op), and binding fails right away.
-     */
+    /// Requires a cancellable script bus. When a script cancels, `cancelAction` applies
+    /// the result to the native event even if it does not implement [ICancellableEvent].
     public <E extends Event> EventBusForgeBridge bindCancellable(EventBusJS<E, ?> busJS, Consumer<E> cancelAction) {
         Objects.requireNonNull(cancelAction, "cancelAction");
         if (!(busJS.bus() instanceof CancellableEventBus)) {
@@ -89,19 +80,9 @@ public class EventBusForgeBridge {
         return bindImpl(busJS.eventType(), listener, EventPriority.NORMAL, false);
     }
 
-    /**
-     * Binds a NekoJS bus with a predicate filter: a native event is delivered to scripts only when it
-     * passes {@code filter}.
-     *
-     * <p>It is meant for dual-side events ({@code PlayerTickEvent}/{@code LevelTickEvent}/
-     * {@code EntityTickEvent}/{@code EntityJoinLevelEvent}/interaction events and so on) bound to the
-     * SERVER bus. On an integrated server these events fire a client instance on the render thread,
-     * and entering a SERVER script Context from there trips Graal's multi-threaded access rejection
-     * ({@code Multi threaded access ... is not allowed}). The convention is that the SERVER bus only
-     * delivers server instances ({@code !level().isClientSide()}); client-side events belong to the
-     * CLIENT bus. The filter only decides whether to deliver to scripts; it does not cancel the
-     * filtered-out native event.
-     */
+    /// Delivers only events that pass `filter`; rejection does not cancel the native event.
+    /// For events fired on both sides, restrict server scripts to logical server events
+    /// so the render thread never enters the server Context.
     public <E extends Event> EventBusForgeBridge bind(EventBusJS<E, ?> busJS, Predicate<E> filter) {
         return bind(busJS, filter, EventPriority.NORMAL, false);
     }

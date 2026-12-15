@@ -9,19 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Guards the color parameter types on the three painter surfaces: every script-facing ARGB color
- * parameter must be declared as {@link Number}. A raw {@code int} color parameter saturates
- * unsigned script literals ({@code 0xFF......} ≥ 2³¹) to {@code 0x7FFFFFFF} (translucent white)
- * when the engine converts them.
- *
- * <p>Behavioral proof lives in {@code PainterJSScriptColorBoundaryTest} (the production
- * {@code PainterJS} through a real GraalJS context) and the common
- * {@code ScriptColorBoundaryRealEngineTest} (engine conversion and normalization). The hud and
- * world contexts cannot be constructed headless because their constructors dereference a live
- * {@code Minecraft} client, so their parameter types are pinned here instead: each
- * {@link Number}-typed overload must exist and its all-{@code int} color twin must be gone.
- */
+/// Checks signatures only: script-facing ARGB parameters must use [Number], not `int`.
+/// Converting unsigned colors directly to `int` can saturate at `0x7FFFFFFF`.
 class Ticket26ColorParameterSurfaceTest {
 
     @Test

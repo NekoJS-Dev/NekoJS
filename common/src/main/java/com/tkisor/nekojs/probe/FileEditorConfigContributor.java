@@ -24,26 +24,10 @@ import com.google.gson.JsonParseException;
 import com.tkisor.nekojs.core.error.Diagnostics;
 import java.util.function.Predicate;
 
-/**
- * File implementation of {@link EditorConfigContributor}: it reads the existing configuration
- * through a Gson JsonObject round-trip and only changes keys probe owns, namely the keys under
- * {@code compilerOptions.paths} of jsconfig, the top-level {@code include},
- * {@code compilerOptions.typeRoots}, {@code compilerOptions.typeAcquisition}, the JSX runtime keys
- * of {@code compilerOptions} ({@code jsx}/{@code jsxFactory}/{@code jsxFragmentFactory}/
- * {@code jsxImportSource}), {@code extraPaths} of pyrightconfig, and the contribution keys each
- * backend declares through {@link #mergeVscodeSettings} in {@code .vscode/settings.json}. User
- * and unknown keys are kept. A missing file is created with the defaults. Array keys
- * (include/typeRoots) merge as "refresh the entries probe manages, keep the user's entries"
- * (see {@link #refreshManagedEntries}); they are never overwritten as a whole.
- *
- * <p>Key property: <b>idempotent and repeatable</b>. Every probe merges again, so paths, include
- * and typeRoots always point at the backend's real output directories. This also repairs an
- * existing jsconfig that points at the stale {@code .neko_probe/@package} instead of
- * {@code .neko_probe/typescript/@package}. The JSX runtime keys are likewise corrected to the
- * current value of the engine configuration ({@link ClassFilter#INSTANCE}
- * {@code jsxAutomaticRuntime}): after the user flips that switch, the next probe fixes the
- * existing jsconfig so the IDE does not type-check in the old mode.
- */
+/// A file-backed [EditorConfigContributor]. Repeated runs refresh probe-managed settings
+/// while preserving unrelated user settings in valid JSON objects.
+/// [#mergeVscodeSettings] updates backend contributions; [#refreshManagedEntries] keeps
+/// user entries in `include` and `typeRoots`.
 public final class FileEditorConfigContributor implements EditorConfigContributor {
 
     private static final Gson GSON =
@@ -107,8 +91,7 @@ public final class FileEditorConfigContributor implements EditorConfigContributo
             JsonObject root = readJsonOrEmpty(jsconfigFile);
             JsonObject typeAcquisition = new JsonObject();
             typeAcquisition.addProperty("enable", enable);
-            // typeAcquisition is a probe-owned object: replaced as a whole (same semantics as
-            // include), other keys kept
+            // Probe replaces the entire top-level typeAcquisition object.
             root.add("typeAcquisition", typeAcquisition);
             reconcileJsxRuntime(asObject(root, "compilerOptions"));
             writeJson(jsconfigFile, root);
@@ -294,13 +277,7 @@ public final class FileEditorConfigContributor implements EditorConfigContributo
             "./**/*.js", "./**/*.mjs", "./**/*.cjs",
             "./**/*.ts", "./**/*.jsx", "./**/*.tsx");
 
-    /**
-     * Refreshes an array key probe owns: drops the old probe-managed entries (including the stale
-     * shapes written before), writes the current contribution, and keeps <b>entries the user added
-     * as they are</b>, appended after the probe entries and deduplicated. The {@code managed}
-     * predicate separates probe entries from user entries; an entry it cannot recognise is kept
-     * rather than dropped, and a repeated run deduplicates it.
-     */
+    /// Places current contributions first, then appends distinct unmanaged entries in their original order.
     private static List<String> refreshManagedEntries(List<String> existing, List<String> contributed,
                                                       Predicate<String> managed) {
         List<String> out = new ArrayList<>(contributed);
@@ -335,15 +312,8 @@ public final class FileEditorConfigContributor implements EditorConfigContributo
         return out;
     }
 
-    /**
-     * Corrects the JSX runtime keys of {@code compilerOptions} to the current value of the engine
-     * configuration ({@code jsxAutomaticRuntime} of {@link ClassFilter#INSTANCE}). The engine owns
-     * these keys because it performs the JSX transform with the same setting. The strategy matches
-     * include/typeRoots: every merge replaces them with the values the engine expects, so a jsconfig
-     * stays consistent with runtime compilation after the user flips the switch. Values come from
-     * the {@link JSConfigModel} template, so the options always match what {@code WorkspaceGenerator}
-     * writes for a newly created jsconfig.
-     */
+    /// Applies the [JSConfigModel] settings for the JSX mode selected by [ClassFilter#INSTANCE]
+    /// and removes options specific to the other mode.
     private static void reconcileJsxRuntime(JsonObject compilerOptions) {
         JSConfigModel template = new JSConfigModel();
         if (ClassFilter.INSTANCE.config().jsxAutomaticRuntime()) {

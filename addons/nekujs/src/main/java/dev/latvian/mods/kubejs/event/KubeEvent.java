@@ -3,7 +3,7 @@ package dev.latvian.mods.kubejs.event;
 import dev.latvian.mods.rhino.Context;
 import dev.latvian.mods.rhino.type.TypeInfo;
 
-/** Native event payload contract; no Rhino context or listener owner is created. */
+/// Native event payload contract with optional exit-value conversion.
 public interface KubeEvent {
     default Object defaultExitValue(Context context) {
         return null;

@@ -30,23 +30,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/// Compile-time processor that checks that each platform Extension interface covers every
-/// `neko$` method of the Spec interfaces it extends.
+/// Checks each non-Spec interface against all its [PlatformAvailability] Spec ancestors.
+/// A non-Spec interface or one of its non-Spec ancestors must declare each required
+/// `neko$` method. Inheriting a Spec's sentinel default alone fails compilation.
 ///
-/// How it works: it scans every interface declared in the compilation unit. For each interface
-/// that directly or indirectly extends a Spec interface (an interface annotated with
-/// `@PlatformAvailability`), it checks whether each `neko$` method of the Spec is
-/// **declared by that interface itself** rather than inherited from the sentinel default.
-///
-/// Missing coverage becomes a compile ERROR.
-///
-/// **Platform scope enforcement (optional)**: when the compiler receives
-/// `-Anekojs.loader=<loader>` (and optionally `-Anekojs.mc=<mcVersion>`), the processor evaluates
-/// each spec's [PlatformAvailability] dimensions (`loaders`, `minMc`, `maxMc`) through
-/// [PlatformAvailabilityMatcher]. If the spec applies to the target loader and Minecraft version
-/// but no non-Spec interface in this compilation **directly extends** that spec, it reports a
-/// compile ERROR. Without `-Anekojs.loader` it only checks method coverage; when no spec interface
-/// exists at all, it skips silently (or warns when target options were passed).
+/// With `-Anekojs.loader=<loader>`, each Spec matching the target via [PlatformAvailabilityMatcher]
+/// also needs a non-Spec interface in this compilation that **directly** extends it.
+/// Supply `-Anekojs.mc=<mcVersion>` when a Spec declares version bounds.
 @SupportedAnnotationTypes("*")
 @SupportedOptions({
     SpecCoverageProcessor.LOADER_OPTION,
@@ -339,8 +329,6 @@ public class SpecCoverageProcessor extends AbstractProcessor {
         collectAncestorSpecs(implInterface, ancestorSpecs, new HashSet<>());
 
         for (TypeElement specInterface : ancestorSpecs.values()) {
-            // Find every neko$ method of the Spec and check whether implInterface (or one of its non-Spec
-            // parent interfaces) declares it.
             for (Element member : specInterface.getEnclosedElements()) {
                 if (!(member instanceof ExecutableElement specMethod)) continue;
                 if (specMethod.getKind() != ElementKind.METHOD) continue;
@@ -349,7 +337,6 @@ public class SpecCoverageProcessor extends AbstractProcessor {
                 String name = specMethod.getSimpleName().toString();
                 if (!name.startsWith("neko$")) continue;
 
-                // Recursive check: did implInterface declare it, or did one of its non-Spec parent interfaces?
                 if (!isCovered(implInterface, implInterface, specMethod, new HashSet<>())) {
                     messager.printMessage(Diagnostic.Kind.ERROR,
                         implInterface.getQualifiedName() + " does not override " +
@@ -374,54 +361,27 @@ public class SpecCoverageProcessor extends AbstractProcessor {
         }
     }
 
-    /// Recursively checks whether `implInterface` or its chain of non-Spec parent interfaces
-    /// declares a method with the same name and signature as `specMethod`.
-    ///
-    /// A sentinel default on the Spec interface itself does not count as coverage. Only a
-    /// non-static, non-private method with the same name and signature declared by a **non-Spec**
-    /// interface counts.
+    /// Only a non-private instance method with a matching signature on a non-Spec
+    /// interface counts. A Spec's own declarations are skipped, but not its ancestors.
     private boolean isCovered(TypeElement rootImpl, TypeElement iface, ExecutableElement specMethod, Set<String> visited) {
         if (!visited.add(iface.getQualifiedName().toString())) {
             return false;
         }
-        // A sentinel default on the Spec interface itself does not count as coverage.
-        if (isSpec(iface)) {
-            // Still check the non-Spec parents of the Spec recursively, in case intermediate interfaces exist.
-            return checkNonSpecParents(rootImpl, iface, specMethod, visited);
-        }
-        String name = specMethod.getSimpleName().toString();
-        // Check the members declared by iface itself.
-        for (Element member : iface.getEnclosedElements()) {
-            if (!(member instanceof ExecutableElement m)) continue;
-            if (m.getKind() != ElementKind.METHOD) continue;
-            Set<Modifier> modifiers = m.getModifiers();
-            if (modifiers.contains(Modifier.STATIC) || modifiers.contains(Modifier.PRIVATE)) continue;
-            if (m.getSimpleName().toString().equals(name)
-                && sameSignature(rootImpl, m, specMethod)) {
-                return true;
+        if (!isSpec(iface)) {
+            for (Element member : iface.getEnclosedElements()) {
+                if (!(member instanceof ExecutableElement method) || method.getKind() != ElementKind.METHOD) continue;
+                Set<Modifier> modifiers = method.getModifiers();
+                if (modifiers.contains(Modifier.STATIC) || modifiers.contains(Modifier.PRIVATE)) continue;
+                if (method.getSimpleName().contentEquals(specMethod.getSimpleName())
+                        && sameSignature(rootImpl, method, specMethod)) {
+                    return true;
+                }
             }
         }
-        // Check the parent interfaces recursively.
         for (TypeMirror parentType : iface.getInterfaces()) {
-            Element parentElem = types.asElement(parentType);
-            if (parentElem instanceof TypeElement parentIface) {
-                if (isCovered(rootImpl, parentIface, specMethod, visited)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /// A sentinel default on the Spec interface does not count as coverage; checks its non-Spec
-    /// parent interfaces recursively.
-    private boolean checkNonSpecParents(TypeElement rootImpl, TypeElement specIface, ExecutableElement specMethod, Set<String> visited) {
-        for (TypeMirror parentType : specIface.getInterfaces()) {
-            Element parentElem = types.asElement(parentType);
-            if (parentElem instanceof TypeElement parentIface) {
-                if (isCovered(rootImpl, parentIface, specMethod, visited)) {
-                    return true;
-                }
+            if (types.asElement(parentType) instanceof TypeElement parentIface
+                    && isCovered(rootImpl, parentIface, specMethod, visited)) {
+                return true;
             }
         }
         return false;

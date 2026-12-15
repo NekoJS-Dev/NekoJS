@@ -59,7 +59,7 @@ class StartupRegistryDefaultDeclarationsTest {
 //? if neoforge {
     @Test
     void nestedItemDeclarationKeepsOneNullableCallableProperty() throws Exception {
-        var runtime = bootstrap(new NekoRegistryPointsPlugin());
+        var runtime = bootstrap();
         var snapshot = NekoScriptCatalog.snapshot(runtime);
         String manual = com.tkisor.nekojs.probe.backend.typescript.RegistryBuilderTsRenderer
                 .render(snapshot.registryBuilderSurfaces());
@@ -127,7 +127,7 @@ class StartupRegistryDefaultDeclarationsTest {
                 collector.setDefault(Registries.VILLAGER_TYPE, "opaque");
             }
         };
-        var runtime = bootstrap(new NekoRegistryPointsPlugin(), addon);
+        var runtime = bootstrap(addon);
         var snapshot = NekoScriptCatalog.snapshot(runtime);
         var sound = variant(snapshot, "sound_event");
         var villager = variant(snapshot, "villager_type");
@@ -145,8 +145,7 @@ class StartupRegistryDefaultDeclarationsTest {
 
     @Test
     void startupProxyCallsKeepRequiredCallbacksAndDeferredSupplierSemantics() {
-        initializePlatform();
-        bootstrap(new NekoRegistryPointsPlugin());
+        bootstrap();
         var event = new RegistryEventJS(new RegistryRepository(), "restricted-startup-test", Registries.SOUND_EVENT,
                 NekoRegistryPointsPlugin.registryTypes());
         try (var context = Context.newBuilder("js")
@@ -178,14 +177,13 @@ class StartupRegistryDefaultDeclarationsTest {
 
     @Test
     void untypedFactoryOverrideDoesNotRetainThePreviousBuilderClass() {
-        initializePlatform();
         RegistryTypesPoint.Contributor addon = new RegistryTypesPoint.Contributor() {
             @Override
             public void registerRegistryTypes(RegistryTypesPoint.RegistryTypesCollector collector) {
                 collector.registerType(Registries.SOUND_EVENT, "basic", VariantSoundBuilder::new);
             }
         };
-        var runtime = bootstrap(new NekoRegistryPointsPlugin(), addon);
+        var runtime = bootstrap(addon);
         var types = NekoRegistryPointsPlugin.registryTypes();
         var soundRegistry = Registries.SOUND_EVENT;
         assertInstanceOf(VariantSoundBuilder.class, types.defaultType(soundRegistry)
@@ -203,7 +201,7 @@ class StartupRegistryDefaultDeclarationsTest {
 
     @Test
     void realPluginAndDefaultCollectorExposeTheProxyContractInBothBackends() throws Exception {
-        var runtime = bootstrap(new NekoRegistryPointsPlugin(), new DeclarationRegistries());
+        var runtime = bootstrap(new DeclarationRegistries());
         var snapshot = NekoScriptCatalog.snapshot(runtime);
         assertTrue(snapshot.manualDeclarations().stream().noneMatch(entry -> entry.id().equals("nekojs.registry")));
         var entries = snapshot.registryBuilderSurfaces();
@@ -277,7 +275,7 @@ class StartupRegistryDefaultDeclarationsTest {
         String capture = System.getenv("NEKO_STARTUP_DECLARATION_CAPTURE");
         if (capture != null) {
             Path nodeRoot = Path.of(capture).resolve(Path.of("").toAbsolutePath().getFileName());
-            var defaults = renderDeclarations(NekoScriptCatalog.snapshot(bootstrap(new NekoRegistryPointsPlugin())));
+            var defaults = renderDeclarations(NekoScriptCatalog.snapshot(bootstrap()));
             capture(nodeRoot.resolve("typescript"), defaults.typescript());
             capture(nodeRoot.resolve("python"), defaults.python());
         }

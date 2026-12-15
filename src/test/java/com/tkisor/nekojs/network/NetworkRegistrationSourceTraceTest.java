@@ -6,31 +6,18 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Source trace for registration timing and for the loader's explicit payload subset (plain file
-/// reads, so every node runs it):
-///
-/// - Platform network registration happens only at a loader's own initialization entry:
-///   NeoForge's `RegisterPayloadHandlersEvent` subscriber (`NekoJSNetwork`) and the Fabric
-///   entrypoints (`NekoJSFabricMod#onInitialize` / `NekoJSFabricClient`).
-///   `PlayPacketDispatchers.install` appears exactly twice in the main sources, once per loader,
-///   and the reload and command files contain no call that registers a payload. Together these pin
-///   that property across repeated SERVER/CLIENT reloads: the reload path registers nothing, and
-///   the lifecycle tests plus this routing fixture never touch the dispatcher.
-/// - The Fabric network side registers its explicit subset of 7 registration calls across 6 payload
-///   types: `script_payload` (both directions), `client_data_sync`, `show_error_list` (error
-///   dashboard display), `pdata_sync`, `pack_hashes`, and `pack_bundle`, while omitting editor
-///   sync packets (`ScriptSyncFiles`, `FetchScriptContent`).
+/// Checks the loader entry points in source: register payloads only at initialization,
+/// never on script reload. Fabric exposes a limited payload set without editor sync.
 class NetworkRegistrationSourceTraceTest {
 
     // ---- Locating the repo root (a node test runs with CWD versions/<node>; walk up to the controller script) ----
@@ -79,28 +66,45 @@ class NetworkRegistrationSourceTraceTest {
         return count;
     }
 
-    /** Lists the java files under every main source root: shared src/main, common main, the fabric root
-     * and every node main tree. */
-    private static List<Path> mainJavaFiles() {
-        Path root = repoRoot();
-        Stream<Path> shared = Stream.of(root.resolve("src/main/java"));
-        Stream<Path> common = Stream.of(root.resolve("common/src/main/java"));
-        Stream<Path> fabric = Stream.of(root.resolve("src/fabric/java"));
-        Stream<Path> nodes = Arrays.stream(root.resolve("versions").toFile().listFiles())
-                .filter(nodeDir -> nodeDir.isDirectory()
-                        && Files.isDirectory(nodeDir.toPath().resolve("src/main/java")))
-                .map(nodeDir -> nodeDir.toPath().resolve("src/main/java"));
-        List<Path> roots = Stream.concat(Stream.concat(Stream.concat(shared, common), fabric), nodes).toList();
-        return roots.stream()
-                .filter(Files::isDirectory)
-                .flatMap(dir -> {
-                    try (Stream<Path> walk = Files.walk(dir)) {
-                        return walk.filter(p -> p.toString().endsWith(".java")).toList().stream();
-                    } catch (IOException e) {
-                        throw new IllegalStateException("cannot walk " + dir, e);
+    private record Registrations(int installs, int fabricFiles, int fabricCalls, List<String> forbidden) {
+        private static final Registrations CURRENT = scan();
+
+        private static Registrations scan() {
+            Path root = repoRoot();
+            Path fabric = root.resolve("src/fabric");
+            Path fabricMain = fabric.resolve("java");
+            List<Path> roots = new ArrayList<>(List.of(root.resolve("src/main/java"),
+                    root.resolve("common/src/main/java"), fabric));
+            try (Stream<Path> versions = Files.list(root.resolve("versions"))) {
+                versions.map(path -> path.resolve("src/main/java")).filter(Files::isDirectory).forEach(roots::add);
+            } catch (IOException e) {
+                throw new IllegalStateException("cannot list version sources", e);
+            }
+
+            int installs = 0;
+            int fabricFiles = 0;
+            int fabricCalls = 0;
+            List<String> forbidden = new ArrayList<>();
+            for (Path dir : roots) {
+                try (Stream<Path> walk = Files.walk(dir)) {
+                    for (Path file : walk.filter(p -> p.toString().endsWith(".java")).toList()) {
+                        String source = read(file);
+                        if (file.startsWith(fabric)) {
+                            String code = codeLinesOnly(source);
+                            if (code.contains("ScriptSyncFiles")) forbidden.add("editor sync: " + file);
+                            if (code.contains("FetchScriptContent")) forbidden.add("editor fetch: " + file);
+                            if (!file.startsWith(fabricMain)) continue;
+                            fabricFiles++;
+                            fabricCalls += countOccurrences(source, "PayloadTypeRegistry.");
+                        }
+                        installs += countOccurrences(source, "PlayPacketDispatchers.install(");
                     }
-                })
-                .toList();
+                } catch (IOException e) {
+                    throw new IllegalStateException("cannot walk " + dir, e);
+                }
+            }
+            return new Registrations(installs, fabricFiles, fabricCalls, List.copyOf(forbidden));
+        }
     }
 
     // ---- Registration happens only at the loader's own initialization ----
@@ -129,10 +133,7 @@ class NetworkRegistrationSourceTraceTest {
         for (String line : expectedDirections) {
             assertTrue(source.contains(line), "NeoForge registration line missing: " + line);
         }
-        // The script custom channel registers in both directions through the version compat facade
-        // (26.x uses the 4-arg playBidirectional, 1.21.1 the 3-arg form plus a flow check). The
-        // exact shape is pinned by ScriptPayloadRegistrationShapeTest; this pins that it does go
-        // through the facade.
+        // The version facade handles differences in the bidirectional registration signature.
         assertTrue(source.contains("McPlatformCompat.get().registerScriptPayload(registrar)"),
                 "the bidirectional script payload must be registered through the version compat facade");
     }
@@ -156,11 +157,7 @@ class NetworkRegistrationSourceTraceTest {
 
     @Test
     void dispatcherInstallAppearsExactlyOncePerLoaderInMainSources() {
-        int installs = 0;
-        for (Path file : mainJavaFiles()) {
-            installs += countOccurrences(read(file), "PlayPacketDispatchers.install(");
-        }
-        assertEquals(2, installs,
+        assertEquals(2, Registrations.CURRENT.installs(),
                 "expected exactly two dispatcher installs in main sources (NeoForge NekoJSNetwork + FabricPlayNetwork)");
     }
 
@@ -180,9 +177,6 @@ class NetworkRegistrationSourceTraceTest {
 
     @Test
     void reloadAndCommandPathsContainNoPayloadRegistration() {
-        // Entry points a reload can reach: the command surface (three nodes) and the lifecycle owners
-        // (root and manager). A platform registration call in any of these files means a reload
-        // registers a second time, and the test fails.
         Path root = repoRoot();
         List<Path> reloadFacing = List.of(
                 root.resolve("src/main/java/com/tkisor/nekojs/command/NekoJSCommandSupport.java"),
@@ -205,41 +199,15 @@ class NetworkRegistrationSourceTraceTest {
 
     @Test
     void fabricRegistersExactlyTheExplicitPayloadSubset() {
-        Path root = repoRoot();
-        List<Path> fabricFiles;
-        try (Stream<Path> walk = Files.walk(root.resolve("src/fabric/java"))) {
-            fabricFiles = walk.filter(p -> p.toString().endsWith(".java")).toList();
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
-        }
-        assertFalse(fabricFiles.isEmpty());
-
-        int registryCalls = 0;
-        for (Path file : fabricFiles) {
-            String source = read(file);
-            // Count call sites only ("PayloadTypeRegistry."), not import lines
-            registryCalls += countOccurrences(source, "PayloadTypeRegistry.");
-        }
-        // FabricPlayNetwork(4: client_data_sync, show_error_list, and script_payload in both directions)
-        // + FabricPDataSync(1) + FabricPackSync(2: pack_hashes/pack_bundle) = 7 registration calls for 6 payload types
-        assertEquals(7, registryCalls,
+        assertTrue(Registrations.CURRENT.fabricFiles() > 0);
+        assertEquals(7, Registrations.CURRENT.fabricCalls(),
                 "fabric payload type registrations must stay the explicit seven calls / six types");
     }
 
     @Test
     void fabricOmitsEditorSyncPackets() {
-        Path root = repoRoot();
-        try (Stream<Path> walk = Files.walk(root.resolve("src/fabric"))) {
-            for (Path file : walk.filter(p -> p.toString().endsWith(".java")).toList()) {
-                String code = codeLinesOnly(read(file));
-                assertFalse(code.contains("ScriptSyncFiles"),
-                        () -> "editor sync packet leaked into fabric face: " + file);
-                assertFalse(code.contains("FetchScriptContent"),
-                        () -> "editor fetch packet leaked into fabric face: " + file);
-            }
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
-        }
+        assertEquals(List.of(), Registrations.CURRENT.forbidden(),
+                "editor sync packets must stay out of Fabric main and test sources");
     }
 
     @Test

@@ -5,8 +5,7 @@ import java.io.IOException;
 public final class NekoEsmLinkException extends IOException {
     private static final long serialVersionUID = 1L;
 
-    // The diagnostic payload is read-only at runtime and the exception is never serialized across
-    // processes; the field stays non-transient so serialization does not silently drop the data
+    // The diagnostic is for in-process error reporting.
     @SuppressWarnings("serial")
     private final NekoEsmDiagnostic diagnostic;
 

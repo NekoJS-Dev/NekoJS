@@ -14,15 +14,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * The {@code probe.modify_type} event object. It holds every {@link TypeDecl} IR collected by this probe run
- * (fqn -> decl), so scripts can get a {@link ClassEditor} through {@link #forClass(String)} and edit it in place.
- *
- * <p>The class also provides type builders ({@link #type}/{@link #array}/{@link #union}). Edit methods accept a
- * string or an {@link ApiTypeRef}: a string containing {@code .} is treated as a Java fully qualified name
- * (SYMBOL), anything else as a primitive type name ({@code "string"}, {@code "number"}, {@code "boolean"},
- * {@code "int"} ...).
- */
+/// Lets `probe.modify_type` listeners edit classes collected in this run. A type
+/// descriptor is an [ApiTypeRef] or a nonblank string: a dot indicates a fully
+/// qualified Java name; other strings name primitives.
 public final class ProbeModifyTypeEventJS {
     private final Map<String, TypeDecl> decls;
 
@@ -35,10 +29,7 @@ public final class ProbeModifyTypeEventJS {
         return decls.containsKey(fqn);
     }
 
-    /**
-     * Returns an editor for the given class, or {@code null} when the class is outside this probe run's collection
-     * (scripts should null-check).
-     */
+    /// Returns an editor, or `null` if this run did not collect the class.
     public ClassEditor forClass(String fqn) {
         TypeDecl d = decls.get(fqn);
         return d == null ? null : new ClassEditor(d);
@@ -92,12 +83,8 @@ public final class ProbeModifyTypeEventJS {
     //  Import collection (backends merge these when replacing the declaration cache)
     // ------------------------------------------------------------------
 
-    /**
-     * Collects the SYMBOL fully qualified names referenced by edited (overridden or synthesized) slots, so
-     * {@code IndexFileGenerator} can merge the imports. Types in the same package are dropped because they would
-     * import themselves; untouched members are covered by the reflection-side import collection and need no
-     * handling here.
-     */
+    /// Collects symbol imports introduced by edits. Excludes the current package
+    /// to avoid importing the declaration module into itself.
     public static Set<String> collectEditedSymbolFqns(TypeDecl d, String classPackage) {
         Set<String> out = new LinkedHashSet<>();
         if (d.superType != null && d.superType.overridden) collectSyms(d.superType.ref, out, classPackage);
@@ -131,7 +118,7 @@ public final class ProbeModifyTypeEventJS {
                 String fqn = colon >= 0 ? name.substring(colon + 1) : name;
                 int dot = fqn.lastIndexOf('.');
                 String pkg = dot >= 0 ? fqn.substring(0, dot) : "";
-                if (!pkg.equals(classPackage)) out.add(fqn);   // Drop same-package self-imports
+                if (!pkg.equals(classPackage)) out.add(fqn);
             }
             case ARRAY -> collectSyms(ref.arguments().get(0), out, classPackage);
             case UNION -> {

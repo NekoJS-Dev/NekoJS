@@ -35,39 +35,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Describes the legacy CJS bridge: its current behavior, the reasons for keeping it and what must
- * hold before it can be removed.
- *
- * <p>The legacy CJS bridge is the compatibility input path where an external language registered
- * through {@link IScriptCompiler} goes through {@code compileDetailed → CJS static analysis}, the
- * legacy branch of {@link NekoModulePipeline}. It also covers the direct install path for node
- * builtin resources, where {@link NekoNodeModuleInstaller} evaluates a manifest without going
- * through the pipeline. This test characterizes both. The reasons for keeping them and the
- * removal conditions are listed below; removal happens as soon as the conditions hold and is not
- * postponed to a final release cleanup, and no public behavior gets a second long-lived pipeline.
- *
- * <p>Why they are kept:
- * <ul>
- *   <li>External language plugin compatibility: registering a language by file suffix and taking
- *       part in the pipeline is a public extension point, so removing the path removes public
- *       language participation;</li>
- *   <li>node builtin resources (classpath manifest) behave differently from user modules: they
- *       have no file identity, cache or reload, so the direct install is its own behavior rather
- *       than a second user pipeline.</li>
- * </ul>
- *
- * <p>Removal conditions, all of which must hold:
- * <ol>
- *   <li>Replacement behavior: the builtin language plugin produces byte-identical code and mode
- *       for the same suffix (corpus comparison);</li>
- *   <li>Declaration: the managed declaration surface covers the module capabilities of that
- *       suffix;</li>
- *   <li>Trace: no {@code IScriptCompiler} registration for that suffix remains in the repository
- *       (grep evidence);</li>
- *   <li>No callers: the legacy branch has no production or test callers (coverage evidence).</li>
- * </ol>
- */
+/// {@link NekoModulePipeline} analyzes the CommonJS output of an external
+/// {@link IScriptCompiler}, not its input. {@link NekoNodeModuleInstaller} loads bundled
+/// Node resources from the classpath manifest rather than as user modules.
 class LegacyCjsBridgeCharacterizationTest {
 
     @BeforeAll
@@ -75,8 +45,6 @@ class LegacyCjsBridgeCharacterizationTest {
         TestPlatformInit.ensureInitialized();
     }
 
-    /** An external language through the legacy compiler: the output uses CJS semantics and analysis
-    runs on the compiled output. */
     @Test
     void legacyCompilerOutputGoesThroughCjsSemantics() throws Exception {
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
@@ -88,12 +56,12 @@ class LegacyCjsBridgeCharacterizationTest {
 
             @Override
             public String compile(Path file, String sourceCode) {
-                // Simulated transpilation: emits require/module.exports, which the original source does not contain.
+                // Only the compiled output declares a dependency.
                 return "const other = require('./other.upperjs');\n"
                         + "module.exports = { lang: 'upper', dep: other };\n";
             }
         });
-        // With ESM orchestration off, legacy suffixes take the direct CJS branch (compileDetailed → CJS analysis).
+        // Disable ESM orchestration to exercise direct CommonJS analysis.
         SandboxConfig cjsOnly = new SandboxConfig(false, false, false, false, false, true, false,
                 false);
         NekoModulePipeline pipeline = new NekoModulePipeline(compilers, cjsOnly);
@@ -111,7 +79,7 @@ class LegacyCjsBridgeCharacterizationTest {
         assertNotNull(prepared.cacheKey());
     }
 
-    /** The legacy path produces the same prepared shape: there is no second pipeline. */    @Test
+    @Test
     void legacyPathSharesPreparedShapeWithNativePath() throws Exception {
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
         compilers.registerLanguage("legacy-idem", Set.of(".idemjs"), new IScriptCompiler() {
@@ -138,8 +106,6 @@ class LegacyCjsBridgeCharacterizationTest {
         assertNotNull(nativeJs.cacheKey());
     }
 
-    /** Direct install path for node builtins: it skips the pipeline because classpath resources have no
-    file identity or cache. */
     @Test
     void nodeBuiltinsInstallWithoutPipeline() {
         try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
@@ -161,8 +127,7 @@ class LegacyCjsBridgeCharacterizationTest {
         }
     }
 
-    /** Legacy suffixes load and run through the same resolution and cache path, so require identity
-    matches CJS. */
+    /// Repeated `require` calls for a custom suffix preserve module identity.
     @Test
     void legacyModuleLoadsThroughSharedResolutionCache(@TempDir Path gameDir) throws Exception {
         TestPlatformInit.ensureInitialized(gameDir);
@@ -221,8 +186,6 @@ class LegacyCjsBridgeCharacterizationTest {
         return constructor.newInstance(gameDir);
     }
 
-    /** Removal gate, structural evidence: the pipeline holds no static mutable state, and the
-    LEGACY_INSTANCE and SHARED facades are gone. */
     @Test
     void pipelineHoldsNoStaticMutableState() {
         for (Field field : NekoModulePipeline.class.getDeclaredFields()) {
@@ -236,8 +199,6 @@ class LegacyCjsBridgeCharacterizationTest {
         }
     }
 
-    /** Removal gate, structural evidence: the prepared cache has no process-wide static state; the
-    owner holds the instance. */
     @Test
     void preparationCacheHoldsNoStaticState() {
         for (Field field : NekoModulePipelineCache.class.getDeclaredFields()) {

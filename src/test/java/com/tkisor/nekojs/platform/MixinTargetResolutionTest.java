@@ -1,4 +1,3 @@
-// fabric has no matching implementation yet; remove this whole-file guard once the port lands
 //? if neoforge {
 package com.tkisor.nekojs.platform;
 
@@ -11,6 +10,10 @@ import org.junit.jupiter.api.Test;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
+//? if >=26 {
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.instruction.InvokeInstruction;
+//?}
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -20,32 +23,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Guard: static resolution of mixin targets. The mixin layer had no automated verification before.
- *
- * <p>A broken mixin injection only fails at runtime, and production and dev fail differently. This
- * test parses the .class bytes of every mixin class ({@link ClassFileAnnotations}) and checks:
- * <ol>
- *   <li>the {@code @Mixin} target class exists on the classpath;</li>
- *   <li>the {@code method} target of every injection annotation
- *       (@Inject/@Redirect/@ModifyArg/@ModifyArgs/@ModifyVariable/@ModifyConstant) exists on the
- *       target class; when a descriptor is present it must match exactly. Explicit single-injection
- *       alternatives and bounded injector groups are checked against their available members;</li>
- *   <li>the member referenced by {@code @At("INVOKE"/"FIELD")} exists, including invocation
- *       targets inherited through the bytecode owner's supertypes;</li>
- *   <li>{@code @Shadow} (fields/methods, aliases included) and {@code @Overwrite} exist by name on
- *       the target class (descriptors are compared by name only because generics are erased,
- *       which avoids false reports).</li>
- * </ol>
- *
- * <p>Bytes, not reflection, are required: ModDev's test environment rewrites mixin classes in
- * memory with an agent (their annotations are cleared), and some mixin implementations only keep
- * CLASS retention annotations, which reflection cannot read either. Parsing bytes works for both.
- * Each platform reads the same-named config from its own classpath.
- */
+/// Checks configured mixins against the node's classpath. {@link ClassFileAnnotations} reads
+/// class bytes because reflection can miss `CLASS`-retained annotations or ones removed
+/// by the ModDev test agent.
+///
+/// Checks cover target classes, injection methods and groups, `@At` method and field
+/// references, shadows, overwrites, accessors and invokers. Complete method descriptors
+/// must match exactly. Inherited invocation targets count; shadows and overwrites are
+/// checked by name.
 class MixinTargetResolutionTest {
 
     private static final String CONFIG_RESOURCE = "nekojs.mixins.json";
@@ -72,6 +61,31 @@ class MixinTargetResolutionTest {
     void everyConfiguredMixinTargetResolves() throws Exception {
         verifyConfig(CONFIG_RESOURCE);
     }
+
+//? if >=26 {
+    @Test
+    void liquidHardeningWrapsEveryPlacementInThisVersion() throws Exception {
+        var mixin = readClass("com/tkisor/nekojs/mixin/NeoForgeLiquidBlockMixin");
+        var hook = mixin.methods().stream()
+                .filter(method -> method.name().equals("nekojs$onFluidHardening"))
+                .flatMap(method -> method.annotations().stream())
+                .filter(annotation -> annotation.type().endsWith("/WrapOperation;"))
+                .findFirst().orElseThrow();
+        var method = MemberRef.parse(hook.memberStrings("method").getFirst());
+        var target = MemberRef.parse(hook.memberAnnotations("at").getFirst().memberString("target"));
+        try (var in = getClass().getResourceAsStream("/net/minecraft/world/level/block/LiquidBlock.class")) {
+            var body = ClassFile.of().parse(in.readAllBytes()).methods().stream()
+                    .filter(m -> m.methodName().equalsString(method.name()) && m.methodType().equalsString(method.descriptor()))
+                    .findFirst().orElseThrow().code().orElseThrow();
+            long sites = body.elementStream().filter(e -> e instanceof InvokeInstruction call
+                    && call.owner().asInternalName().equals(target.owner())
+                    && call.name().equalsString(target.name()) && call.type().equalsString(target.descriptor())).count();
+            assertTrue(sites > 0, "LiquidBlock has no matching placement sites");
+            assertEquals(sites, hook.memberInt("require", -1), "All hardening sites must be required");
+            assertEquals(sites, hook.memberInt("allow", -1), "Hardening site count changed");
+        }
+    }
+//?}
 
     private void verifyConfig(String resource) throws Exception {
         JsonObject root = readConfig(resource);

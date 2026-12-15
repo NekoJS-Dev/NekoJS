@@ -37,6 +37,28 @@ registry.register(group);
 - Register each group once; disjoint events under the same owner and group name merge, while duplicate event names fail.
 - Probe writes `@special/api-modules.json` so `ApiModuleBaseline` can detect accidental `stable` removals or signature contractions.
 
+## Adding a named STARTUP builder
+
+For an [already open registry](../../src/main/java/com/tkisor/nekojs/wrapper/registry/gen/NekoRegistryPointsPlugin.java), implement `RegistryTypesPoint.Contributor` on your `@RegisterNekoJSPlugin` class. The [test addon](../../src/test/java/com/tkisor/nekojs/wrapper/registry/gen/StartupRegistryScriptFixture.java) reuses the villager builder under a new name:
+
+```java
+@Override
+public void registerRegistryTypes(RegistryTypesPoint.RegistryTypesCollector collector) {
+    collector.registerType(Registries.VILLAGER_TYPE, "art", VillagerTypeBuilder.class, VillagerTypeBuilder::new);
+}
+```
+
+```js
+import { StartupEvents } from "nekojs:event/versioned";
+StartupEvents.registry("villager_type", event => {
+    event.create("mymod:scholar_variant", "art", build => {});
+});
+```
+
+The builder class supplies the TypeScript and Python declarations; the factory creates each builder. Call `setDefault` only to change what unnamed calls create.
+
+A factory alone does not make a registry writable. For a new static registry, the host must install it and a `RegistryInfosPoint.Contributor` must call `collector.openStartupRegistry(key)`.
+
 ## Customizing TypeScript output (`@ScriptOutput`)
 
 Use `@ScriptOutput("TypeScript expression")` on Java methods or getters when reflection cannot express the returned JS shape:

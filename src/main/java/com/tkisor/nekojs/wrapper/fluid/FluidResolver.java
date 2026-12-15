@@ -43,13 +43,8 @@ public final class FluidResolver {
     private static final HolderLookup.RegistryLookup<Fluid> FLUID_LOOKUP =
         RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY).lookupOrThrow(Registries.FLUID);
 
-    /**
-     * Script-supplied regex source -> precompiled Pattern cache. The {@code /regex/} syntax and the {@code {regex: ...}}
-     * pattern string come from scripts (not compile-time constants, so they cannot be hoisted into a static final);
-     * a Pattern is immutable and thread-safe, so deduplicating by source string skips recompiling when the same
-     * batch of recipes is parsed repeatedly. The size is bounded by the number of distinct regexes in the scripts.
-     * An invalid regex throws PatternSyntaxException and is not cached.
-     */
+    /// Reuses compiled patterns by script-supplied source. Invalid patterns throw
+    /// `PatternSyntaxException` and are not cached.
     private static final Map<String, Pattern> REGEX_CACHE = new ConcurrentHashMap<>();
 
 //? if >=26 {

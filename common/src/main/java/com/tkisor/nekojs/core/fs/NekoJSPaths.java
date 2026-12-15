@@ -12,12 +12,7 @@ import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Set;
 
-/**
- * Singleton for NekoJS file paths: get the global instance through {@link #get()}.
- *
- * <p>Immutable: every path is fixed once the instance is created. Instance methods return paths;
- * static methods run the checks.
- */
+/// Immutable paths and containment checks for a game directory. Use [#get()] for the active game.
 public final class NekoJSPaths {
 
     private static volatile NekoJSPaths INSTANCE;
@@ -60,11 +55,7 @@ public final class NekoJSPaths {
     private final Set<Path> scriptRoots;
 
     private NekoJSPaths(Path gameDir) {
-        // On Windows, gameDir can carry an 8.3 short name (such as C:\Users\RUNNER~1\...) or a
-        // letter case that differs from the form on disk. Mixing those with toRealPath() results
-        // makes every startsWith check fail. Normalize to the real form in the constructor so all
-        // derived paths (root/scripts/config...) share the same base; if the real form cannot be
-        // taken, fall back to the logical form.
+        // Resolve aliases once so all derived paths use the same base.
         this.gameDir = toRealForm(gameDir.toAbsolutePath().normalize());
         this.root = this.gameDir.resolve("nekojs");
         this.startupScripts = root.resolve("startup_scripts");
@@ -75,11 +66,6 @@ public final class NekoJSPaths {
         this.nodeModules = root.resolve("node_modules");
         this.config = root.resolve("config");
         this.readme = root.resolve("README.txt");
-        // The engine config sits next to probe.toml at <gamedir>/nekojs/config/engine.toml: all
-        // NekoJS configuration lives under nekojs/config/, beside the script directories, which
-        // makes packaging and lookup easier. The old location
-        // <gamedir>/config/nekojs-engine.toml is a read-only fallback only (see
-        // legacyEngineConfig).
         this.engineConfig = config.resolve("engine.toml");
         this.legacyEngineConfig = this.gameDir.resolve("config").resolve("nekojs-engine.toml");
         this.probeConfig = config.resolve("probe.toml");
@@ -131,22 +117,13 @@ public final class NekoJSPaths {
 
     /* ================= Path checks (instance methods) ================= */
 
-    /**
-     * Common canonical form of a path (see {@code canonicalSplicedForm}): toRealPath() when the
-     * path exists, otherwise the real form of the nearest existing ancestor with the missing
-     * suffix appended. Callers use it to compare and relativize paths the same way.
-     */
+    /// Returns the comparison form used to relativize existing and not-yet-created paths.
     public static Path canonicalForm(Path path) {
         return canonicalSplicedForm(path);
     }
 
-    /**
-     * Checks whether a path lies inside the root given by the caller; both sides use the canonical
-     * comparison form (existing -> toRealPath, missing -> real form of the nearest existing
-     * ancestor plus the missing suffix). When the caller holds a root that is not canonical (a
-     * temp directory with an 8.3 short name or a letter-case alias), a plain startsWith against
-     * the canonical form returned by {@link #verifyInsideGameDir} and the other checks would miss.
-     */
+    /// Tests whether `path` is at or below `root`, resolving aliases on both sides
+    /// so callers can compare paths returned by [#verifyInsideGameDir] with a logical root.
     public static boolean isInside(Path path, Path root) {
         return canonicalForm(path).startsWith(canonicalForm(root));
     }
@@ -197,10 +174,7 @@ public final class NekoJSPaths {
 
     /* ================= Internal helpers ================= */
 
-    /**
-     * Returns the toRealPath form when the path exists (resolving 8.3 short names, letter case
-     * and symlinks); otherwise returns the path unchanged.
-     */
+    /// Returns the real path if available, otherwise the input path.
     private static Path toRealForm(Path path) {
         try {
             return Files.exists(path) ? path.toRealPath() : path;
@@ -229,13 +203,10 @@ public final class NekoJSPaths {
         return null;
     }
 
-    /**
-     * Canonical comparison form of a path: {@code toRealPath()} when the path exists; otherwise
-     * the real form of the nearest existing ancestor with the missing suffix appended. Missing
-     * directories (such as {@code nekojs/} before initFolders) and missing target paths are built
-     * by the same rule, so comparisons do not fail on 8.3 short name or letter-case spelling
-     * differences.
-     */
+    /// Resolve the longest existing prefix with `toRealPath()`, then append any missing
+    /// suffix. This normalizes short names, case aliases and symlinks even before creation.
+    /// For a dangling symlink, follow its target recursively up to the depth limit.
+    /// If resolution fails, fall back to the normalized absolute path.
     private static Path canonicalSplicedForm(Path path) {
         return canonicalSplicedForm(path, 0);
     }
@@ -269,22 +240,9 @@ public final class NekoJSPaths {
         }
     }
 
-    /**
-     * Checks that a path stays inside a root. The ForCreate and plain variants share the same
-     * physical containment rule:
-     * <ul>
-     *   <li>Target exists: decide and return using the real form from {@code toRealPath()}. This
-     *       catches symlink escapes and 8.3 short name or letter-case mismatches alike (on
-     *       Windows, mixing {@code C:\Users\RUNNER~1\...} with the long name that toRealPath
-     *       resolves to is the usual source of false judgements);</li>
-     *   <li>Target missing: decide using the spliced form, the real form of the nearest existing
-     *       ancestor (resolving all symlinks and short names) plus the missing suffix. A symlink
-     *       parent in the existing prefix that escapes is caught here, and a new path spelled
-     *       through an alias is not rejected by mistake because both sides are spliced the same
-     *       way. Returns that canonical form, so one logical path gives the same result no matter
-     *       how the caller spells it.</li>
-     * </ul>
-     */
+    /// Reads and creates use the same containment check: the resolved target must stay under
+    /// the canonical root. For a final symlink, also check its parent and return the link's
+    /// name under that canonical parent rather than the target path.
     private Path verifyInsideRoot(Path path, Path rt) throws IOException {
         Path rootAbs = rt.normalize().toAbsolutePath();
         Path rootForm = canonicalSplicedForm(rootAbs);

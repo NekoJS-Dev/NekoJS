@@ -2,17 +2,8 @@ package com.tkisor.nekojs.api.event;
 
 import com.tkisor.nekojs.api.ScriptType;
 
-/**
- * Script event registrar. It backs the platform callbacks of the {@code ScriptEvents.server/client}
- * registration API. During startup {@link ScriptEvents#post} broadcasts a
- * {@link ScriptEventRegistrationEvent} carrying this instance to SERVER and CLIENT scripts. When a
- * script calls {@code event.register(...)}, the call ends up in {@link #register}, which records the
- * definition in {@link ScriptEventRegistry} so reload can clean it up.
- *
- * <p>A declared event is fired by the script itself ({@code group.name.post(payload)}) and is not
- * bound to any platform event. Binding native events by class name belongs to the loader and lives in
- * {@code NativeEvents}.
- */
+/// Registers events posted by server or client scripts, not native platform callbacks.
+/// The source script ID identifies which registrations to remove on reload.
 public interface ScriptEventRegistrar {
     /**
      * Registers a custom script event.

@@ -7,25 +7,16 @@ import com.tkisor.nekojs.wrapper.clientdata.ClientDataStore;
 
 import java.util.Set;
 
-/**
- * The {@code clientData} binding: client scripts get read-only access to the key-value data
- * that server scripts push with {@code ClientData.sync}. It lives in
- * {@link ClientDataStore#SHARED}, which the platform network layer writes when a sync packet
- * arrives.
- *
- * <p>Values round-trip through JSON: the server pushes string/number/bool/object/array/null,
- * and reads return the matching shape (Map/List/boxed primitives). Pushing the
- * same key again overwrites the earlier value; disconnecting or switching worlds clears the
- * store.
- *
- * <pre>
- * // server_scripts
- * ClientData.sync('hud:mana', { current: 12, max: 20 })
- * // client_scripts
- * const mana = clientData.get('hud:mana')
- * if (clientData.has('hud:mana')) { ... }
- * </pre>
- */
+/// Read-only `clientData` view of JSON values sent by `ClientData.sync`.
+/// Pushing a key again replaces its value. Disconnecting or switching worlds clears all keys.
+///
+/// ```js
+/// // server_scripts
+/// ClientData.sync('hud:mana', { current: 12, max: 20 })
+/// // client_scripts
+/// const mana = clientData.get('hud:mana')
+/// if (clientData.has('hud:mana')) { ... }
+/// ```
 @Doc("Read-only client-side view of key-value data pushed by server scripts via ClientData.sync.")
 @Doc("Values round-trip JSON types only (string/number/bool/object/array/null); re-pushed keys overwrite.")
 public final class ClientDataJS {

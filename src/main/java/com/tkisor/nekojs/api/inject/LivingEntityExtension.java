@@ -23,19 +23,10 @@ public interface LivingEntityExtension extends LivingEntitySpec {
         if (effectId == null) {
             return null;
         }
-//? if >=26 {
         Identifier loc = Identifier.tryParse(effectId.contains(":") ? effectId : "minecraft:" + effectId);
         if (loc == null) {
             return null;
         }
-//?} else {
-        /*Identifier loc = effectId.contains(":")
-            ? Identifier.tryParse(effectId)
-            : Identifier.tryParse("minecraft:" + effectId);
-        if (loc == null) {
-            return null;
-        }
-*///?}
         return BuiltInRegistries.MOB_EFFECT.getOptional(loc).orElse(null);
     }
 
@@ -78,10 +69,7 @@ public interface LivingEntityExtension extends LivingEntitySpec {
     }
 
     @Override
-    // hurt(DamageSource, float) is deprecated in 26.1 (1.21.2), which added hurtServer; it is final and
-    // non-deprecated again in 26.2. The same shared code compiles against both versions, and
-    // @SuppressWarnings("deprecation") is harmless on each (hurt is not deprecated in 1.21.1), so
-    // no version guard is used.
+    // The shared hurt overload is available across nodes but deprecated on some.
     @SuppressWarnings("deprecation")
     default void neko$damage(float amount) {
         self().hurt(self().damageSources().generic(), amount);

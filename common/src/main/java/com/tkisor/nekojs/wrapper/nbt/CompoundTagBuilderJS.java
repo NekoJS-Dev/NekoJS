@@ -12,21 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/**
- * Chainable builder for NBT compound tags. It produces an immutable
- * {@link NbtValue.CompoundValue}.
- *
- * <p>It implements the {@link CompoundBuilder} interface declared in common-api, so
- * {@code NbtFacade.compound()} can return a typed interface instead of a bare {@code Object}.
- *
- * <p>Scripts create one with {@code NBT.compound()} or {@code new CompoundTagBuilderJS()}, add
- * entries with {@code put/putByte/putInt/.../putCompound/putList}, and call {@code build()} to
- * get an immutable {@link NbtValue}. A platform adapter or codec can turn that value into an MC
- * {@code CompoundTag}, or {@code NBT.toSnbt} can serialize it.
- *
- * <p>Lives in common and has no MC dependency. The value types come from the sealed record
- * hierarchy of {@link NbtValue}.
- */
+/// Create a chainable NBT builder with `NBT.compound()` or `new CompoundTagBuilderJS()`.
+/// Use another builder for nested compounds and built [NbtValue] elements for lists.
+/// [#build()] returns an immutable [NbtValue.CompoundValue].
 @Doc("Chainable NBT compound builder producing immutable compound values.")
 public final class CompoundTagBuilderJS implements CompoundBuilder {
     private final Map<String, NbtValue> entries = new LinkedHashMap<>();
@@ -46,7 +34,6 @@ public final class CompoundTagBuilderJS implements CompoundBuilder {
         return this;
     }
 
-    /** Puts a byte value. */
     @Override
     @Doc("Stores a byte value under the key.")
     @Param(name = "key", value = "entry key; overwrites an existing entry with the same key")
@@ -55,7 +42,6 @@ public final class CompoundTagBuilderJS implements CompoundBuilder {
         return put(key, new NbtValue.ByteValue(value));
     }
 
-    /** Puts a short value. */
     @Override
     @Doc("Stores a short value under the key.")
     @Param(name = "key", value = "entry key; overwrites an existing entry with the same key")
@@ -64,7 +50,6 @@ public final class CompoundTagBuilderJS implements CompoundBuilder {
         return put(key, new NbtValue.ShortValue(value));
     }
 
-    /** Puts an int value. */
     @Override
     @Doc("Stores an int value under the key.")
     @Param(name = "key", value = "entry key; overwrites an existing entry with the same key")
@@ -73,7 +58,6 @@ public final class CompoundTagBuilderJS implements CompoundBuilder {
         return put(key, new NbtValue.IntValue(value));
     }
 
-    /** Puts a long value. */
     @Override
     @Doc("Stores a long value under the key.")
     @Param(name = "key", value = "entry key; overwrites an existing entry with the same key")
@@ -82,7 +66,6 @@ public final class CompoundTagBuilderJS implements CompoundBuilder {
         return put(key, new NbtValue.LongValue(value));
     }
 
-    /** Puts a float value. */
     @Override
     @Doc("Stores a float value under the key.")
     @Param(name = "key", value = "entry key; overwrites an existing entry with the same key")
@@ -91,7 +74,6 @@ public final class CompoundTagBuilderJS implements CompoundBuilder {
         return put(key, new NbtValue.FloatValue(value));
     }
 
-    /** Puts a double value. */
     @Override
     @Doc("Stores a double value under the key.")
     @Param(name = "key", value = "entry key; overwrites an existing entry with the same key")
@@ -100,7 +82,6 @@ public final class CompoundTagBuilderJS implements CompoundBuilder {
         return put(key, new NbtValue.DoubleValue(value));
     }
 
-    /** Puts a string value. */
     @Override
     @Doc("Stores a string value under the key.")
     @Param(name = "key", value = "entry key; overwrites an existing entry with the same key")
@@ -110,7 +91,6 @@ public final class CompoundTagBuilderJS implements CompoundBuilder {
         return put(key, new NbtValue.StringValue(Objects.requireNonNull(value, "value")));
     }
 
-    /** Puts a byte array. */
     @Override
     @Doc("Stores a byte array under the key.")
     @Param(name = "key", value = "entry key; overwrites an existing entry with the same key")
@@ -120,7 +100,6 @@ public final class CompoundTagBuilderJS implements CompoundBuilder {
         return put(key, NbtValue.byteArray(values));
     }
 
-    /** Puts an int array. */
     @Override
     @Doc("Stores an int array under the key.")
     @Param(name = "key", value = "entry key; overwrites an existing entry with the same key")

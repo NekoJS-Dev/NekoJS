@@ -1,5 +1,4 @@
-// 1.21.1 implementation, paired with the same-named 26.x file under src/ in the version tree.
-// The content is that file evaluated at this node; keep this file in sync when 26.x behavior changes.
+// 1.21.1 counterpart of the shared 26.x BlockBuilder.
 package com.tkisor.nekojs.wrapper.registry.gen;
 
 import com.tkisor.nekojs.platform.compat.McPlatformCompat;
@@ -19,23 +18,9 @@ import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.material.MapColor;
 
-/**
- * Block builder and the template for the linked three-part registration:
- * <pre>
- * event.block('mymod:ruby_block', b =&gt; { b.hardness = 3; b.noItem() })
- * event.block('mymod:ruby_block', b =&gt; { b.item.maxStackSize = 16 })   // customize the automatic BlockItem
- * </pre>
- * Construction pre-creates the {@link #item} child builder, which registers a BlockItem by
- * default; {@link #noItem()} sets it to null to suppress that. This class implements
- * {@code Supplier}: the BlockItem gets the block through {@link #get()} lazily, so it is only
- * built when the registration event drains.
- */
+/// Builds a block and, by default, a linked `BlockItem`. The item resolves
+/// the block lazily during registration. See [#setItem(ItemBuilder)].
 public class BlockBuilder extends RegistryObjectBuilder<Block> implements TaggableBuilder<BlockBuilder> {
-
-    /**
-     * Render type declared for the block. 26.x asset generation consumes it:
-     * translucent uses the force_translucent texture reference.
-     */
 
     private float hardness = 1.5f;
     private float resistance = 1.5f;
@@ -45,16 +30,10 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
     private String sound = "stone";
     /** Map color name (such as 'dirt'/'water'/'gold'/'color_red'). Default stone. */
     private String mapColor = "stone";
-    /**
-     * Client render layer: solid / cutout / cutout_mipped / translucent. 26.x drives
-     * this from the model, so it is documentation only.
-     */
+    /// Nonblank layers apply on the client during block construction: `cutout`,
+    /// `cutout_mipped` (or `cutoutmipped`), `translucent`, or `solid` for any other name.
     private String renderType = null;
 
-    /**
-     * Pre-created BlockItem child builder: {@code b.item.maxStackSize = 16} customizes
-     * it directly; {@link #noItem()} sets it to null.
-     */
     private ItemBuilder item;
     private boolean itemDefinitionFrozen;
 
@@ -129,7 +108,7 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
         this.mapColor = mapColor == null ? "stone" : mapColor.toLowerCase();
     }
 
-    /** Render layer, normalized: blank counts as not declared, which build takes the same branch for anyway. */
+    /// Returns the requested client render layer. Blank or omitted names become `null`.
     @ScriptNullable
     public String getRenderType() {
         return renderType;
@@ -139,18 +118,15 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
         this.renderType = renderType == null || renderType.isBlank() ? null : renderType;
     }
 
-    /** Pre-created BlockItem child builder (wrapped by {@code BuilderSurface} on the script side). */
+    /// Returns the child builder, or `null` after [#noItem()].
     @ScriptNullable
     public ItemBuilder getItem() {
         return item;
     }
 
-    /**
-     * The only write point for suppressing or restoring the linked BlockItem: both
-     * {@code b.item = null} and {@link #noItem()} go through this setter. The script side only
-     * accepts null, which suppresses the item; customization goes through {@code b.item.xxx} or
-     * {@link #item(Consumer)}.
-     */
+    /// Before collection freezes the item definition, scripts can assign `null`
+    /// to suppress the linked item. Customize the existing builder through
+    /// `b.item` or [#item(Consumer)] rather than replacing it.
     public void setItem(@ScriptNullable ItemBuilder item) {
         if (itemDefinitionFrozen) throw new IllegalStateException("[NEKO-4035] Block item definition is frozen after collection");
         if (item == this.item) {
@@ -171,15 +147,14 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
         setResistance(3600000.0f);
     }
 
-    /** Suppresses the automatic BlockItem registration (same write point as {@code b.item = null}). */
+    /// Suppresses item registration via [#setItem(ItemBuilder)].
     public void noItem() {
         setItem(null);
     }
 
-    /**
-     * Customizes the automatic BlockItem properties (convenience form; equivalent to
-     * editing the {@link #getItem()} child builder directly).
-     */
+    /// Configures the builder from [#getItem()].
+    ///
+    /// @throws IllegalStateException if item registration was suppressed
     public void item(Consumer<ItemBuilder> consumer) {
         if (this.item == null) {
             throw new IllegalStateException("noItem() 已抑制 BlockItem 生成，不能再配置 item(cb)");
@@ -214,10 +189,7 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
         return block;
     }
 
-    /**
-     * Linked registration: registers the BlockItem when the pre-created child builder
-     * is not null (the ITEM pass runs after BLOCK).
-     */
+    /// Queues the linked item for the `ITEM` pass after the block is registered.
     @Override
     public void handleAdditionalObjects(RegistryObjectBuilder.AdditionalObjectRegistry registry) {
         ItemBuilder itemBuilder = this.item;

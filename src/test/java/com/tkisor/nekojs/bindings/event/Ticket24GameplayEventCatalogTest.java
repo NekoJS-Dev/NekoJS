@@ -1,6 +1,3 @@
-// TODO(fabric): the fabric-side catalog snapshot lives in the fabric node's local test tree
-// (versions/<fabric-node>/src/test/.../Ticket24FabricGameplayEventCatalogTest.java) —
-// the `//? if fabric` guard is an inert comment for the active node; the shared tree cannot hold loader-specific tables.
 //? if neoforge {
 package com.tkisor.nekojs.bindings.event;
 
@@ -80,27 +77,9 @@ import java.util.function.Function;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Freezes the public members of the eight event families
- * Block/Item/Level/Player/Command/Capability/Goal/Entity into a contract snapshot, built
- * through <b>the real registration entry plus the real catalog derivation</b>
- * ({@link NekoScriptCatalog#events}), recording member name, payload class, side, dispatch key
- * and cancellability. Adding, removing or reshaping any public member shows up as a diff of
- * this table (a contract change) instead of drifting silently; a missing family (the
- * registration entry dropping an entire group) fails outright.
- *
- * <p>Complements {@code EventSurfaceDomainGateTest} (the cross-node bus-name baseline): that one
- * freezes which member names each node registers, while this test adds the payload, side,
- * dispatch and cancel shapes at the catalog level and pulls the wrapper public payload classes
- * ({@code BlockBrokenEventJS} and other loader-neutral payloads) into the same managed contract
- * view. The fabric-side twin snapshot lives in the fabric node's local test tree (see the file
- * header comment).
- *
- * <p>Replicates the production init order: install the external cancellability predicate first
- * (same as {@code NeoForgeRuntimeBootstrap.setup()} in the {@code NekoJSMod} constructor), then
- * the bootstrap adapter layer, then the registration groups. Reversing the order would freeze
- * cancellable buses as non-cancellable.
- */
+/// Checks NeoForge gameplay event names, payloads, sides, dispatch keys and
+/// cancellability against the catalog. See `Ticket24FabricGameplayEventCatalogTest`
+/// for the Fabric counterpart.
 class Ticket24GameplayEventCatalogTest {
 
     /** Expected shape of one public member: a {@code null} dispatchKey means a non-directed dispatch bus. */
@@ -111,7 +90,7 @@ class Ticket24GameplayEventCatalogTest {
             "CommandEvents", "CapabilityEvents", "GoalEvents", "EntityEvents");
 
     private static Map<String, EventGroup> registeredGroups() {
-        // production init order: the cancellability predicate precedes any family class-init
+        // Install the predicate before bus initialization, which fixes each bus's cancellability.
         EventBusJS.setExternalCancellabilityPredicate(ICancellableEvent.class::isAssignableFrom);
         EventGroupRegistry registry = new EventGroupRegistry.Impl().scopedTo("nekojs");
         new NekoJSCorePlugin().registerEvents(registry);

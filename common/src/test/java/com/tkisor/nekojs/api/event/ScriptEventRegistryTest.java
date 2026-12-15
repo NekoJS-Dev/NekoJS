@@ -16,30 +16,21 @@ import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Regression tests for the cross-bucket listener bookkeeping:
- *
- * <ul>
- *   <li>{@link ScriptEventRegistry#register} must be idempotent when the same key is
- *       re-registered with the same {@code sourceScriptId} (ScriptEvents re-fires after a
- *       full STARTUP reload, and a targeted STARTUP file reload degrades to one), and must
- *       still reject the same key from a different source.</li>
- *   <li>{@link DefaultScriptEventBridge#clearListeners(ScriptType, String)} for STARTUP must
- *       clear definitions of ALL target types by script id, because ScriptEvents.post always
- *       registers definitions with targetType SERVER or CLIENT.</li>
- *   <li>{@link DefaultScriptEventBridge#clearListeners(ScriptType)} for STARTUP must clear
- *       definitions of ALL target types (full STARTUP reload), not just STARTUP ones.</li>
- * </ul>
- */
+/// {@link ScriptEventRegistry#register} allows replacement by the same source, not another
+/// script. Startup cleanup spans all target types, both for a single source via
+/// {@link DefaultScriptEventBridge#clearListeners(ScriptType, String)} and for a full reload
+/// via {@link DefaultScriptEventBridge#clearListeners(ScriptType)}.
 class ScriptEventRegistryTest {
 
     private static final String SCRIPT_ID = "startup_scripts/events.js";
@@ -94,6 +85,39 @@ class ScriptEventRegistryTest {
                 EventBusJS.of(String.class), () -> {});
         assertThrows(IllegalArgumentException.class, () -> ScriptEventRegistry.register(runtime, otherSource),
                 "same key from a different source id must still be rejected");
+    }
+
+    @Test
+    void prefixCleanupDetachesTheBatchBeforeRunningReentrantCallbacks() {
+        var runtime = new StubPluginRuntime();
+        List<String> calls = new ArrayList<>();
+        var replacement = new ScriptEventDefinition("grp", "first", ScriptType.SERVER, "pack/new.js",
+                EventBusJS.of(String.class), () -> {});
+        var client = new ScriptEventDefinition("grp", "first", ScriptType.CLIENT, "pack/a.js",
+                EventBusJS.of(String.class), () -> {});
+        var anonymous = new ScriptEventDefinition("grp", "other", ScriptType.SERVER, null,
+                EventBusJS.of(String.class), () -> {});
+        ScriptEventRegistry.register(runtime, new ScriptEventDefinition("grp", "first", ScriptType.SERVER,
+                "pack/a.js", EventBusJS.of(String.class), () -> {
+                    calls.add("first");
+                    assertEquals(List.of(client, anonymous), ScriptEventRegistry.definitions());
+                    ScriptEventRegistry.register(runtime, replacement);
+                }));
+        ScriptEventRegistry.register(runtime, client);
+        ScriptEventRegistry.register(runtime, anonymous);
+        ScriptEventRegistry.register(runtime, new ScriptEventDefinition("grp", "second", ScriptType.SERVER,
+                "pack/b.js", EventBusJS.of(String.class), () -> calls.add("second")));
+
+        ScriptEventRegistry.clearDefinitionsByPrefix(ScriptType.SERVER, " ");
+        ScriptEventRegistry.clearDefinitions(ScriptType.SERVER, null);
+        assertEquals(4, ScriptEventRegistry.definitions().size());
+        ScriptEventRegistry.clearDefinitionsByPrefix(ScriptType.SERVER, "pack/");
+        assertEquals(List.of("first", "second"), calls);
+        assertEquals(List.of(client, anonymous, replacement), ScriptEventRegistry.definitions());
+        ScriptEventRegistry.clearDefinitions(ScriptType.SERVER, "pack/new.js");
+        assertEquals(List.of(client, anonymous), ScriptEventRegistry.definitions());
+        ScriptEventRegistry.clearDefinitions(ScriptType.SERVER);
+        assertEquals(List.of(client), ScriptEventRegistry.definitions());
     }
 
     @Test

@@ -1,9 +1,8 @@
-// 1.21.1 implementation, paired with the file of the same name under the version tree's src/
-// that targets 26.x. Its content equals that file as evaluated for this node.
-// Update this file when behavior changes on the 26.x side.
+// 1.21.1 override. Check behavior against the shared 26.x implementation when changing either.
 package com.tkisor.nekojs.bindings.recipe;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.tkisor.nekojs.api.recipe.RecipeJsonBuilder;
 import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
@@ -44,9 +43,10 @@ public class MinecraftRecipeHandler {
             StringBuilder sb = new StringBuilder();
             for (Ingredient ing : row) {
                 if (ing == null || ing.isEmpty()) { sb.append(' '); continue; }
-                String hash = event.serializeIngredient(ing).toString();
+                JsonElement serialized = event.serializeIngredient(ing);
+                String hash = serialized.toString();
                 Character c = seen.get(hash);
-                if (c == null) { c = next++; seen.put(hash, c); keyObj.add(String.valueOf(c), event.serializeIngredient(ing)); }
+                if (c == null) { c = next++; seen.put(hash, c); keyObj.add(String.valueOf(c), serialized); }
                 sb.append(c);
             }
             patternArray.add(sb.toString());

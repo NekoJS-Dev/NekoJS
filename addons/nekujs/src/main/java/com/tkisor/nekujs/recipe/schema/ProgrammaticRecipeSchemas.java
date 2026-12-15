@@ -4,6 +4,7 @@ import static com.tkisor.nekojs.api.AdapterInputShape.*;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
+import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.JsonOps;
 import com.tkisor.nekojs.api.AdapterInputShape;
 import com.tkisor.nekojs.api.recipe.RecipeBuilder;
@@ -60,12 +61,11 @@ public final class ProgrammaticRecipeSchemas {
         var aliases = new LinkedHashMap<String, String>();
         var functions = new LinkedHashMap<String, String>();
         for (RecipeKey<?> key : schema.keys) {
-            var defaultSource = schema.keyOverrides.getOrDefault(key, key.optional);
-            Object defaultValue = defaultSource == null ? null : defaultSource.getDefaultValue(type);
+            Object defaultValue = key.optional == null ? null : key.optional.getDefaultValue(type);
             JsonElement encodedDefault = defaultValue == null ? null : encodeDefault(key, defaultValue, storage);
             fields.put(key.name, new RecipeFieldDefinition(key.name, key.name, RecipeFieldKind.JSON, false,
-                    key.optional() || schema.keyOverrides.containsKey(key), encodedDefault,
-                    RecipeFieldRole.valueOf(key.role.name()), codec(key.component, storage), key.alwaysWrite || schema.keyOverrides.containsKey(key)));
+                    key.optional(), encodedDefault, RecipeFieldRole.valueOf(key.role.name()),
+                    codec(key.component, storage), key.alwaysWrite));
             for (String name : key.names) {
                 if (!name.equals(key.name) && aliases.putIfAbsent(name, key.name) != null) {
                     throw new IllegalArgumentException("[NEKO-5337] Duplicate programmatic recipe field alias: " + id + "." + name);
@@ -100,39 +100,59 @@ public final class ProgrammaticRecipeSchemas {
                 new IllegalArgumentException("[NEKO-5340] Programmatic default encode failed: " + key.name + ": " + message));
     }
 
-    private static RecipeFieldValueCodec codec(RecipeComponent<?> component, RecipeSchemaStorage storage) {
-        RecipeFieldValueCodec nativeCodec = nativeType(primaryClass(component)) == null ? null
-                : new LegacyRecipeComponents(storage, storage.registries()).resolve(new JsonPrimitive(nativeType(primaryClass(component))));
-        RecipeFieldValueCodec elementCodec = component instanceof ListRecipeComponent<?> list ? codec(list.component(), storage) : null;
-        AdapterInputShape input = nativeCodec == null ? shape(component) : nativeCodec.inputShape();
-        if (component instanceof ListRecipeComponent<?> list) {
-            input = list.canWriteSelf() ? union(elementCodec.inputShape(), arrayOf(elementCodec.inputShape()))
-                    : arrayOf(elementCodec.inputShape());
-        }
-        return new RecipeFieldValueCodec(input, LegacyRecipeInputTypes.of(component.typeInfo()),
-                (value, host) -> encode(component, value, host, nativeCodec, elementCodec));
+    @FunctionalInterface
+    private interface FieldInput {
+        JsonElement encode(Value value, RecipeSchemaHost host, DynamicOps<JsonElement> ops);
     }
 
-    private static Class<?> primaryClass(RecipeComponent<?> component) {
-        var info = component.typeInfo();
-        return info instanceof TypeInfo.UnionTypeInfo union
+    @SuppressWarnings("unchecked")
+    private static <T> RecipeFieldValueCodec codec(RecipeComponent<T> component, RecipeSchemaStorage storage) {
+        TypeInfo info = component.typeInfo();
+        Class<?> raw = info instanceof TypeInfo.UnionTypeInfo union
                 ? union.alternatives().getFirst().asClass() : info.asClass();
-    }
-
-    private static boolean acceptsItemStack(RecipeComponent<?> component) {
-        return component.typeInfo() instanceof TypeInfo.UnionTypeInfo union
-                && union.alternatives().stream().anyMatch(type -> type.asClass() == ItemStack.class);
-    }
-
-    private static AdapterInputShape shape(RecipeComponent<?> component) {
+        String nativeName = nativeType(raw);
+        AdapterInputShape input;
+        FieldInput convert;
         if (component instanceof ListRecipeComponent<?> list) {
-            AdapterInputShape element = shape(list.component());
-            return list.canWriteSelf() ? union(element, arrayOf(element)) : arrayOf(element);
+            var element = codec(list.component(), storage);
+            var shape = element.inputShape();
+            input = list.canWriteSelf() ? union(shape, arrayOf(shape)) : arrayOf(shape);
+            convert = (value, host, ops) -> encodeList(list, element, value, host);
+        } else if (nativeName != null) {
+            var nativeCodec = new LegacyRecipeComponents(storage, storage.registries()).resolve(new JsonPrimitive(nativeName));
+            input = nativeCodec.inputShape();
+            convert = (value, host, ops) -> nativeCodec.encoder().encode(value, host);
+        } else if (info instanceof TypeInfo.UnionTypeInfo union
+                && union.alternatives().stream().anyMatch(type -> type.asClass() == ItemStack.class)) {
+            input = union(host(raw), host(ItemStack.class),
+                    union(string(), object(Slot.req("id", string()), Slot.opt("count", number()))));
+            convert = (value, host, ops) -> {
+                JsonElement itemJson = host.encodeField(RecipeFieldKind.ITEM_STACK, value);
+                ItemStack stack = ItemStack.CODEC.parse(ops, itemJson).getOrThrow(message ->
+                        new IllegalArgumentException("[NEKO-5346] Item component decode failed: " + message));
+                return encode(component, ops, component.wrap(Context::new, stack));
+            };
+        } else {
+            input = scalarShape(raw);
+            boolean hostOnly = input instanceof AdapterInputShape.HostValue;
+            convert = (value, host, ops) -> {
+                if (hostOnly) throw new IllegalArgumentException("[NEKO-5345] Component requires its original typed host value: " + component);
+                return encodeScalar(raw, value, host);
+            };
         }
-        Class<?> raw = primaryClass(component);
-        String nativeType = nativeType(raw);
-        if (nativeType != null) return union(host(raw), nativeShape(nativeType));
-        if (acceptsItemStack(component)) return union(host(raw), host(ItemStack.class), nativeShape("item_stack"));
+        return new RecipeFieldValueCodec(input, LegacyRecipeInputTypes.of(info), (value, host) -> {
+            var registries = (HolderLookup.Provider) host.registryAccess();
+            var ops = registries.createSerializationContext(JsonOps.INSTANCE);
+            Object object = value.isHostObject() ? value.asHostObject() : null;
+            JsonElement json = raw.isInstance(object)
+                    ? encode(component, ops, (T) object) : convert.encode(value, host, ops);
+            T decoded = component.codec().parse(ops, json).getOrThrow(message ->
+                    new IllegalArgumentException("[NEKO-5346] Programmatic component decode failed: " + message));
+            return encode(component, ops, decoded);
+        });
+    }
+
+    private static AdapterInputShape scalarShape(Class<?> raw) {
         if (raw == Boolean.class || raw == boolean.class) return bool();
         if (Number.class.isAssignableFrom(raw) || raw.isPrimitive() && raw != char.class) return number();
         if (raw == String.class) return string();
@@ -159,67 +179,34 @@ public final class ProgrammaticRecipeSchemas {
         return null;
     }
 
-    private static AdapterInputShape nativeShape(String type) {
-        return switch (type) {
-            case "item_stack" -> union(string(), object(Slot.req("id", string()), Slot.opt("count", number())));
-            case "ingredient" -> union(string(), object(Slot.req("item", string())), object(Slot.req("tag", string())));
-            case "flat_sized_ingredient" -> union(string(), object(Slot.req("item", string()), Slot.opt("count", number())),
-                    object(Slot.req("tag", string()), Slot.opt("count", number())));
-            case "fluid_stack" -> union(string(), object(Slot.req("id", string()), Slot.req("amount", number())));
-            case "flat_sized_fluid_ingredient" -> union(object(Slot.req("type", literal("neoforge:single")), Slot.req("fluid", string()), Slot.req("amount", number())),
-                    object(Slot.req("type", literal("neoforge:tag")), Slot.req("tag", string()), Slot.req("amount", number())));
-            default -> throw new IllegalArgumentException("[NEKO-5341] Unknown programmatic native component: " + type);
-        };
+    private static JsonArray encodeList(ListRecipeComponent<?> list, RecipeFieldValueCodec element,
+                                        Value value, RecipeSchemaHost host) {
+        var array = new JsonArray();
+        if (value.hasArrayElements()) {
+            for (long index = 0; index < value.getArraySize(); index++) {
+                array.add(element.encoder().encode(value.getArrayElement(index), host));
+            }
+        } else if (list.canWriteSelf()) array.add(element.encoder().encode(value, host));
+        else throw new IllegalArgumentException("[NEKO-5343] Recipe component requires an array: " + list);
+        return array;
     }
 
-    @SuppressWarnings("unchecked")
-    private static <T> JsonElement encode(RecipeComponent<T> component, Value value, RecipeSchemaHost host,
-                                      RecipeFieldValueCodec nativeCodec, RecipeFieldValueCodec elementCodec) {
-        HolderLookup.Provider registries = (HolderLookup.Provider) host.registryAccess();
-        var ops = registries.createSerializationContext(JsonOps.INSTANCE);
-        Object object = value.isHostObject() ? value.asHostObject() : null;
-        JsonElement json;
-        if (object != null && primaryClass(component).isInstance(object)) {
-            json = component.codec().encodeStart(ops, (T) object).getOrThrow(message ->
-                    new IllegalArgumentException("[NEKO-5342] Programmatic component encode failed: " + message));
-        } else if (component instanceof ListRecipeComponent<?> list) {
-            var array = new JsonArray();
-            if (value.hasArrayElements()) {
-                for (long index = 0; index < value.getArraySize(); index++) array.add(elementCodec.encoder().encode(value.getArrayElement(index), host));
-            } else if (list.canWriteSelf()) array.add(elementCodec.encoder().encode(value, host));
-            else throw new IllegalArgumentException("[NEKO-5343] Recipe component requires an array: " + component);
-            json = array;
-        } else {
-            if (nativeCodec != null) {
-                json = nativeCodec.encoder().encode(value, host);
-            } else if (acceptsItemStack(component)) {
-                JsonElement itemJson = host.encodeField(RecipeFieldKind.ITEM_STACK, value);
-                ItemStack stack = ItemStack.CODEC.parse(ops, itemJson).getOrThrow(message ->
-                        new IllegalArgumentException("[NEKO-5346] Item component decode failed: " + message));
-                T wrapped = component.wrap(() -> new Context(), stack);
-                json = component.codec().encodeStart(ops, wrapped).getOrThrow(message ->
-                        new IllegalArgumentException("[NEKO-5342] Programmatic component encode failed: " + message));
-            } else if (primaryClass(component) == Block.class && value.isString()) {
-                json = new JsonPrimitive(value.asString());
-            } else if (primaryClass(component) == TagKey.class && value.isString()) {
-                json = new JsonPrimitive(value.asString().replaceFirst("^#", ""));
-            } else {
-                Class<?> raw = primaryClass(component);
-                if (raw == Integer.class || raw == int.class || raw == Long.class || raw == long.class) {
-                    if (!value.isNumber() || !value.fitsInLong() || Math.abs(value.asDouble()) > 9_007_199_254_740_991D) {
-                        throw new IllegalArgumentException("[NEKO-5344] Recipe number must be an exact safe integer");
-                    }
-                    if ((raw == Integer.class || raw == int.class) && !value.fitsInInt()) {
-                        throw new IllegalArgumentException("[NEKO-5344] Recipe number is outside integer bounds");
-                    }
-                }
-                if (!(shape(component) instanceof AdapterInputShape.HostValue)) json = host.toJson(value);
-                else throw new IllegalArgumentException("[NEKO-5345] Component requires its original typed host value: " + component);
+    private static JsonElement encodeScalar(Class<?> raw, Value value, RecipeSchemaHost host) {
+        if (raw == Block.class && value.isString()) return new JsonPrimitive(value.asString());
+        if (raw == TagKey.class && value.isString()) return new JsonPrimitive(value.asString().replaceFirst("^#", ""));
+        if (raw == Integer.class || raw == int.class || raw == Long.class || raw == long.class) {
+            if (!value.isNumber() || !value.fitsInLong() || Math.abs(value.asDouble()) > 9_007_199_254_740_991D) {
+                throw new IllegalArgumentException("[NEKO-5344] Recipe number must be an exact safe integer");
+            }
+            if ((raw == Integer.class || raw == int.class) && !value.fitsInInt()) {
+                throw new IllegalArgumentException("[NEKO-5344] Recipe number is outside integer bounds");
             }
         }
-        T decoded = component.codec().parse(ops, json).getOrThrow(message ->
-                new IllegalArgumentException("[NEKO-5346] Programmatic component decode failed: " + message));
-        return component.codec().encodeStart(ops, decoded).getOrThrow(message ->
+        return host.toJson(value);
+    }
+
+    private static <T> JsonElement encode(RecipeComponent<T> component, DynamicOps<JsonElement> ops, T value) {
+        return component.codec().encodeStart(ops, value).getOrThrow(message ->
                 new IllegalArgumentException("[NEKO-5342] Programmatic component encode failed: " + message));
     }
 }

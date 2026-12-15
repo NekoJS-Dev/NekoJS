@@ -24,21 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Checks the extension point model on the real bootstrap engine:
- *
- * <ul>
- *   <li>Topological sort: a point registered before the point it names in {@code dependsOn} runs
- *       after that dependency (points of the same level without a dependency keep registration
- *       order);</li>
- *   <li>Cyclic dependencies fail fast: the error contains the complete cycle path;</li>
- *   <li>An unregistered dependency id fails early at freeze;</li>
- *   <li>A data dependency read out of order (target registered but not finished, no
- *       {@code dependsOn}) throws at the read site, and the error suggests "declare dependsOn";</li>
- *   <li>Two access tiers: {@code result} returns null for an unregistered point,
- *       {@code resultOrThrow} throws.</li>
- * </ul>
- */
+/// Extension points run after their declared dependencies. A registered product cannot
+/// be read before its point finishes.
 class NekoPluginBootstrapV2Test {
 
     @BeforeAll
@@ -244,8 +231,7 @@ class NekoPluginBootstrapV2Test {
         assertEquals(List.of("ran"), runtime.extensionProduct("test:reader", List.class));
     }
 
-    /// The optional dependency is present: the edge is added and orders execution, so a dependent
-    /// registered first is reordered after it.
+    /// A present optional dependency takes precedence over registration order.
     @Test
     void optionalDependencyPresentOrdersExecution() {
         NekoExtensionProvider provider = registry -> {
@@ -271,15 +257,7 @@ class NekoPluginBootstrapV2Test {
         assertEquals(List.of("seen=[late]"), runtime.extensionProduct("test:reader", List.class));
     }
 
-    /**
-     * Startup regression check: a version-tree plugin eagerly reads the
-     * {@code nekojs:registry_types} product through a handle inside the doc hook, the
-     * {@code requireResult} shape.
-     *
-     * <p>Negative control: the target doc point declares no dependency and runs before the types
-     * point registers, so the read throws "has not finished yet". That failure shows the shape
-     * really breaks, which is what makes the positive case meaningful.
-     */
+    /// Without a declared dependency, the documentation hook reads the product too early.
     @Test
     void lateProductReadWithoutDeclaredDependencyThrows() {
         LateReadPlugin plugin = new LateReadPlugin("test:docs");
@@ -290,13 +268,7 @@ class NekoPluginBootstrapV2Test {
                 "读取点应因违序立即抛错: " + error.getMessage());
     }
 
-    /**
-     * Positive case for the startup regression: the real {@link TypeDocsPoint} (built in,
-     * registered first) declares the optional dependency, so the later registered
-     * {@code nekojs:registry_types} is reordered to finish before it and the doc hook reads the
-     * product in order. Without that declaration the same shape fails during the FML mod
-     * constructor with "has not finished yet".
-     */
+    /// {@link TypeDocsPoint} waits for `nekojs:registry_types` when that optional point exists.
     @Test
     void typeDocsPointIsOrderedAfterRegistryTypesWhenPresent() {
         LateReadPlugin plugin = new LateReadPlugin(TypeDocsPoint.ID);
@@ -305,13 +277,8 @@ class NekoPluginBootstrapV2Test {
         assertEquals(List.of("saw=[types]"), plugin.observed());
     }
 
-    /**
-     * Mimics the version-tree registration plugin: it registers {@code nekojs:registry_types}
-     * (with a handle) and eagerly reads that handle's product inside the doc collection hook, the
-     * same shape as {@code NekoRegistryPointsPlugin}. When {@code docPointId} is the real
-     * {@link TypeDocsPoint#ID}, the read happens inside the real point's collection; otherwise the
-     * plugin builds its own dependency-free doc point of the same shape as the negative control.
-     */
+    /// Reads the same registry product from either {@link TypeDocsPoint#ID} or a custom
+    /// documentation point with no dependency.
     static final class LateReadPlugin
             implements NekoJSPlugin, NekoExtensionProvider, TypeDocsPoint.Contributor {
 

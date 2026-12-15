@@ -6,15 +6,9 @@ import com.tkisor.nekojs.api.data.AttachedData;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.script.ScriptTypeEnv;
 
-/**
- * Platform mixins call this helper on the first access to {@code host.data}. It walks every
- * loaded plugin and fires the matching
- * {@link NekoJSPlugin#attachServerData} / {@link NekoJSPlugin#attachLevelData} / {@link NekoJSPlugin#attachPlayerData}.
- *
- * <p>An exception from one plugin's attach is caught and isolated (like
- * {@code NekoPluginRuntime#runRecipeHooks}), so the remaining plugins still run. All three
- * platform modules reuse this single place instead of duplicating it.
- */
+/// On first access to `host.data`, calls each plugin's [NekoJSPlugin#attachServerData],
+/// [NekoJSPlugin#attachLevelData], or [NekoJSPlugin#attachPlayerData] hook.
+/// An exception in one plugin does not prevent the others from running.
 public final class AttachedDataHooks {
     private AttachedDataHooks() {}
 

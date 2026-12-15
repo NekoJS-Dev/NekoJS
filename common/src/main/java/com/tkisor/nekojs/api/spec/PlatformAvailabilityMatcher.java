@@ -7,14 +7,12 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 
-/// Shared evaluator and canonical formatter for [PlatformAvailability] constraints.
-///
-/// Used as the single source of truth by both `SpecCoverageProcessor` (compile-time enforcement)
-/// and `PlatformSpecContractGateTest` (compiled-surface gate verification).
+/// Evaluates and formats [PlatformAvailability] constraints for compile-time checks
+/// and verification of the compiled API.
 public final class PlatformAvailabilityMatcher {
 
     private static final Pattern VERSION_PATTERN =
-            Pattern.compile("^[0-9]+(\\.[0-9]+)*([+-][0-9A-Za-z._-]+)?$");
+            Pattern.compile("^([0-9]+(?:\\.[0-9]+)*)(?:[+-][0-9A-Za-z._-]+)?$");
 
     private PlatformAvailabilityMatcher() {}
 
@@ -52,32 +50,22 @@ public final class PlatformAvailabilityMatcher {
             }
         }
 
+        int[] target = null;
         String minMc = availability.minMc();
         if (minMc != null && !minMc.isBlank()) {
-            if (!isValidVersion(minMc)) {
-                throw new IllegalArgumentException("Invalid minMc version: '" + minMc + "'");
-            }
-            if (mcVersion == null || mcVersion.isBlank()) {
-                return false;
-            }
-            if (compareVersions(mcVersion, minMc) < 0) {
-                return false;
-            }
+            int[] minimum = requireVersion(minMc, "minMc");
+            if (mcVersion == null || mcVersion.isBlank()) return false;
+            target = requireVersion(mcVersion, "Minecraft");
+            if (compareSegments(target, minimum) < 0) return false;
         }
 
         String maxMc = availability.maxMc();
         if (maxMc != null && !maxMc.isBlank()) {
-            if (!isValidVersion(maxMc)) {
-                throw new IllegalArgumentException("Invalid maxMc version: '" + maxMc + "'");
-            }
-            if (mcVersion == null || mcVersion.isBlank()) {
-                return false;
-            }
-            if (compareVersions(mcVersion, maxMc) > 0) {
-                return false;
-            }
+            int[] maximum = requireVersion(maxMc, "maxMc");
+            if (mcVersion == null || mcVersion.isBlank()) return false;
+            if (target == null) target = requireVersion(mcVersion, "Minecraft");
+            return compareSegments(target, maximum) <= 0;
         }
-
         return true;
     }
 
@@ -98,8 +86,10 @@ public final class PlatformAvailabilityMatcher {
     ///
     /// @throws IllegalArgumentException if either argument is null, blank, or not a valid version
     public static int compareVersions(String left, String right) {
-        int[] leftParts = parseVersionSegments(left);
-        int[] rightParts = parseVersionSegments(right);
+        return compareSegments(requireVersion(left, "Minecraft"), requireVersion(right, "Minecraft"));
+    }
+
+    private static int compareSegments(int[] leftParts, int[] rightParts) {
         int len = Math.max(leftParts.length, rightParts.length);
         for (int i = 0; i < len; i++) {
             int l = i < leftParts.length ? leftParts[i] : 0;
@@ -114,22 +104,7 @@ public final class PlatformAvailabilityMatcher {
     /// Returns whether `version` is a valid dot-separated numeric version string (optionally
     /// followed by a `-qualifier` or `+build` suffix).
     public static boolean isValidVersion(String version) {
-        if (version == null || version.isBlank()) {
-            return false;
-        }
-        String trimmed = version.trim();
-        if (!VERSION_PATTERN.matcher(trimmed).matches()) {
-            return false;
-        }
-        String core = stripSuffix(trimmed);
-        for (String segment : core.split("\\.")) {
-            try {
-                Integer.parseInt(segment);
-            } catch (NumberFormatException ignored) {
-                return false;
-            }
-        }
-        return true;
+        return parseVersionSegments(version) != null;
     }
 
     /// Returns a canonical, deterministic description of `availability`:
@@ -169,30 +144,27 @@ public final class PlatformAvailabilityMatcher {
         return parts.isEmpty() ? "all" : String.join(";", parts);
     }
 
-    private static int[] parseVersionSegments(String version) {
-        if (!isValidVersion(version)) {
-            throw new IllegalArgumentException("Invalid Minecraft version: '" + version + "'");
-        }
-        String core = stripSuffix(version.trim());
-        String[] tokens = core.split("\\.");
-        int[] segments = new int[tokens.length];
-        for (int i = 0; i < tokens.length; i++) {
-            segments[i] = Integer.parseInt(tokens[i]);
+    private static int[] requireVersion(String version, String field) {
+        int[] segments = parseVersionSegments(version);
+        if (segments == null) {
+            throw new IllegalArgumentException("Invalid " + field + " version: '" + version + "'");
         }
         return segments;
     }
 
-    private static String stripSuffix(String trimmedVersion) {
-        int dash = trimmedVersion.indexOf('-');
-        int plus = trimmedVersion.indexOf('+');
-        int cut = -1;
-        if (dash >= 0 && plus >= 0) {
-            cut = Math.min(dash, plus);
-        } else if (dash >= 0) {
-            cut = dash;
-        } else if (plus >= 0) {
-            cut = plus;
+    private static int[] parseVersionSegments(String version) {
+        if (version == null || version.isBlank()) return null;
+        var match = VERSION_PATTERN.matcher(version.trim());
+        if (!match.matches()) return null;
+        String[] tokens = match.group(1).split("\\.");
+        int[] segments = new int[tokens.length];
+        try {
+            for (int i = 0; i < tokens.length; i++) {
+                segments[i] = Integer.parseInt(tokens[i]);
+            }
+        } catch (NumberFormatException overflow) {
+            return null;
         }
-        return cut >= 0 ? trimmedVersion.substring(0, cut) : trimmedVersion;
+        return segments;
     }
 }

@@ -24,11 +24,7 @@ public final class StableLootTableLoadEvent {
         this.tableId = Objects.requireNonNullElse(tableId, "");
     }
 
-    /**
-     * Returns the namespaced loot table id being loaded.
-     *
-     * @return non-null loot table id
-     */
+    /// @return the namespaced loot table ID, or an empty string if unavailable
     @Doc("Returns the namespaced loot table id being loaded.")
     @Return("non-null loot table id")
     public String getTableId() {

@@ -1,6 +1,5 @@
 package dev.latvian.mods.kubejs.recipe.component;
 
-import com.google.gson.JsonPrimitive;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.resources.ResourceLocation;
@@ -67,8 +66,6 @@ public interface NumberComponent<S, T extends Number> extends RecipeComponent<T>
 		from = NativeComponentValues.scalar(from);
 		if (from instanceof Number n) {
 			return n;
-		} else if (from instanceof JsonPrimitive json) {
-			return json.getAsNumber();
 		} else if (from instanceof CharSequence) {
 			return Double.parseDouble(from.toString());
 		}
@@ -83,8 +80,7 @@ public interface NumberComponent<S, T extends Number> extends RecipeComponent<T>
 
 	@Override
 	default boolean hasPriority(RecipeMatchContext cx, Object from) {
-		from = NativeComponentValues.scalar(from);
-		return from instanceof Number || from instanceof JsonPrimitive json && json.isNumber();
+		return NativeComponentValues.scalar(from) instanceof Number;
 	}
 
 	T min();

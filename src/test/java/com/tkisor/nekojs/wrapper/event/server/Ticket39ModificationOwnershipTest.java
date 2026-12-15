@@ -19,24 +19,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Structural guard for snapshot ownership and for the old path being closed. It needs no
- * vanilla registry, so it runs on all nine NeoForge and Fabric nodes (1.21.1 and 26.1.2–26.4.0).
- *
- * <p>These assertions check machine-checkable facts of the form "the old path is no longer
- * there", not behavior: the process-wide static {@code SNAPSHOTS}, the {@code fire()}
- * restore-all-then-replay entry point, and the public live-mutation hooks on the views must
- * all be gone. Snapshot and restore state may only live in the instance fields of the domain
- * owner authorized by the root, and applying happens only in the Adapter.
- *
- * <p>Removal gate: this test is only part of the parity and no-consumer evidence for the
- * replacement path. Formally deleting the old public path still needs maintainer sign-off, see
- * the removal-gate section of the batch report.
- */
+/// Checks the structure of the server-side modification API: snapshots belong to the
+/// domain owner, and script-facing views must not expose live mutation methods.
 class Ticket39ModificationOwnershipTest {
 
-    /** Views and payloads must not publicly accept these live platform types (otherwise a script
-     * could bypass the candidate plan and change live objects directly). */
+    /// Types that public view methods must not accept as parameters.
     private static final Set<String> LIVE_PLATFORM_TYPES = Set.of(
             "net.minecraft.world.item.Item",
             "net.minecraft.world.level.block.Block",
@@ -77,9 +64,7 @@ class Ticket39ModificationOwnershipTest {
                                 + "(ticket 39 AC3/AC14)");
             }
         }
-        // Traceable ownership from the caller-facing interface to the Adapter: the domain owner is
-        // where collection is mounted, where changes are applied, and what the root cleans up on
-        // close. It is not a new public Modification Runtime.
+        // The same owner must support collection, application and cleanup.
         assertTrue(CandidateDomainCollector.class.isAssignableFrom(ModificationDomainOwner.class),
                 "the domain owner is the root-owned collection mount point");
         assertTrue(ModificationApplier.class.isAssignableFrom(ModificationDomainOwner.class),
@@ -117,13 +102,8 @@ class Ticket39ModificationOwnershipTest {
         }
     }
 
-    /**
-     * A machine-checkable limit for the modification classes: they must not reference network or
-     * packet symbols. This code declares no client auto-sync capability (auto-sync is unsupported;
-     * relog and chunk resync need a platform-side action), and the write side only touches
-     * server-side object graphs. If anyone adds a packet or sendTo to this path, this guard fails
-     * at once and the capability record must be updated first.
-     */
+    /// Checks declared field types and method signatures for network dependencies.
+    /// This does not inspect method bodies or exercise client synchronization.
     @Test
     void modificationPathReferencesNoNetworkSymbols() {
         assertNoNetworkReference(ItemModificationEventJS.class);

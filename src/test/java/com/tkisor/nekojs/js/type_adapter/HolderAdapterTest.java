@@ -10,15 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Pure logic paths of {@link HolderAdapter} that run without FML or a registry bootstrap: an
- * invalid id reports an error with context, and non-Holder host objects are rejected.
- *
- * <p>{@code AbstractJSTypeAdapter.test()} delegates strings straight to {@code fromString}, so both
- * the shape check for a valid id and cross-registry resolution (single hit, ambiguous, no hit)
- * depend on registry contents. Bare JUnit has no FML loader and cannot bootstrap, so in-game
- * verification covers those.
- */
+/// Checks [HolderAdapter] rejection of invalid IDs and non-holder inputs.
+/// Resolving a valid ID requires populated registries.
 class HolderAdapterTest {
 
     private final HolderAdapter adapter = new HolderAdapter();

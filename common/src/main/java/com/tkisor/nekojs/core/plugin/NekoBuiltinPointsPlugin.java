@@ -6,16 +6,8 @@ import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import java.util.function.Function;
 
-/// Registers all 15 built-in extension points through the same [NekoExtensionProvider] path that
-/// third-party plugins use. This manifest is the explicit index of built-in points: adding one
-/// means a self-contained point file plus one line here.
-///
-/// **Built-ins run first:** bootstrap calls this plugin before any third-party provider callback
-/// so it does not depend on plugin priority and a third-party plugin cannot get in ahead of it.
-/// The bootstrap constructs this class directly instead of discovering it via `@RegisterNekoJSPlugin`.
-///
-/// Two points close over per-bootstrap state (`script_properties` and `bindings`): their values
-/// arrive as constructor arguments, and registration builds those points through static factories.
+/// Registers built-in points before third-party [NekoExtensionProvider] callbacks,
+/// regardless of plugin priority. State such as script properties belongs to this bootstrap.
 public final class NekoBuiltinPointsPlugin implements NekoJSPlugin, NekoExtensionProvider {
 
     private final ScriptPropertyRegistry scriptProperties;

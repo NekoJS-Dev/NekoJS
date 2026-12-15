@@ -13,23 +13,13 @@ import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/**
- * Fabric hook for {@code ItemEvents.foodEaten} at the entry of
- * {@code LivingEntity#completeUsingItem()}.
- *
- * <p>26.x fact: {@code ItemStack} and {@code Item} no longer expose {@code isEdible()}; food is
- * the data component {@code net.minecraft.world.food.FoodProperties} ({@code DataComponents.FOOD}),
- * and the payload offers the equivalent check as {@code event.isFood()}. Semantics match NeoForge
- * {@code LivingEntityUseItemEvent.Finish}: every completed item use fires, not only food, and
- * scripts filter with {@code event.isFood()}. Client instances are filtered by the SERVER bus
- * rule.
- */
+/// Reports completed server-side item use. `ItemEvents.foodEaten` also fires for non-food
+/// items; `event.isFood()` checks for the `FOOD` data component.
 @Mixin(LivingEntity.class)
 public abstract class MixinLivingEntityUseItemFinish {
 
-    // HEAD injection: stopUsingItem() runs at the end of completeUsingItem() and clears
-    // this.useItem to ItemStack.EMPTY, so reading getUseItem() and getUsedItemHand() at HEAD
-    // captures the active stack and hand before vanilla resets them.
+    // Capture the stack, hand and remaining ticks before vanilla can consume the item.
+    // Notify listeners only after finishUsingItem returns.
     @WrapOperation(method = "completeUsingItem()V", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/item/ItemStack;finishUsingItem(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/LivingEntity;)Lnet/minecraft/world/item/ItemStack;"))
     private ItemStack nekojs$onCompleteUsingItem(ItemStack stack, Level level, LivingEntity entity,

@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.JavaMemberIndex;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.api.event.ScriptErrorReporter;
+import com.tkisor.nekojs.bindings.RecipeSchemaBinding;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -150,6 +151,32 @@ class GlobalBindingMemberValidatorTest {
                 "Utils.serverTell('hi')\r\nconst u = Utils\r\nu.getServer()\r\nServerEvents.recipes(event => {})\r\n");
 
         assertTrue(reported.isEmpty(), "known members (direct + const alias) must not be reported: " + reported);
+    }
+
+    @Test
+    void mapKeysAreRuntimePropertiesButCallsAndTheBindingStayChecked() {
+        view = new ScriptBindingSchema.View(Map.of(
+                "RecipeSchema", new ScriptBindingSchema.BindingMembers(
+                        JavaMemberIndex.allMembersOf(RecipeSchemaBinding.class), Set.of(RecipeSchemaBinding.class))),
+                Set.of("console"));
+
+        validate(file("schema-description"), """
+                const schema = RecipeSchema.describe("fabric_ci", "script_smelting")
+                if (!schema.exists || schema.type !== "minecraft:smelting") console.error("missing")
+                const fields = RecipeSchema.describe("fabric_ci", "script_smelting").fields
+                const alias = schema
+                alias["hasHandler"]
+                schema.get("fields")
+                """);
+        assertTrue(reported.isEmpty(), "Map keys are not Java members: " + reported);
+
+        validate(file("map-method-typos"), """
+                RecipeSchema.descrbe("fabric_ci", "script_smelting")
+                RecipeSchema.describe("fabric_ci", "script_smelting").containsKeey("type")
+                """);
+        assertEquals(2, reported.size(), reported.toString());
+        assertTrue(reported.stream().anyMatch(m -> m.contains("no member 'descrbe'")));
+        assertTrue(reported.stream().anyMatch(m -> m.contains("no member 'containsKeey'")));
     }
 
     @Test
@@ -325,11 +352,6 @@ class GlobalBindingMemberValidatorTest {
         assertTrue(reported.isEmpty(), "imports/catch params/JS builtins must not be reported: " + reported);
     }
 
-    /**
-     * Reproduces a real failure (test_entity_goal.js): a const local, negative arguments and a mix
-     * of if statements and template strings, where the local variable entity must not be reported
-     * as an unknown identifier.
-     */
     @Test
     void locallyDeclaredEntityWithNegativeArgsAndTemplateIsNotFlagged() {
         validate(file("entity"),
@@ -350,8 +372,6 @@ class GlobalBindingMemberValidatorTest {
                 "locally declared entity must not be reported: " + reported);
     }
 
-    /** Reproduces a real failure (startup_scripts): multi-line chained callback parameters
-     * (builder, goals) must not be reported as unknown identifiers. */
     @Test
     void multilineChainedCallbackParamsAreNotFlagged() {
         validate(file("builder"),
@@ -378,8 +398,6 @@ class GlobalBindingMemberValidatorTest {
                 "chained callback params must not be reported: " + reported);
     }
 
-    /** Reproduces a real failure (client_scripts): a function declared in the same file and called
-     * later must not be reported as an unknown identifier. */
     @Test
     void namedFunctionDeclarationAndCallAreNotFlagged() {
         validate(file("fn"),

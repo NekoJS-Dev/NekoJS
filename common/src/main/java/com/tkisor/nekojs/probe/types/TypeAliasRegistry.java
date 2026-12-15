@@ -21,19 +21,8 @@ public final class TypeAliasRegistry {
     private BiFunction<String, String, String> references = (fqn, name) -> name;
     private boolean projectScalarValues = true;
     private Map<String, String> typeVariables = Map.of();
-    /**
-     * Lazy cache for enum input aliases: FQN to {@code $<SimpleName>_}. An empty string means the
-     * class was already checked and is not an enum, or cannot be loaded.
-     *
-     * <p>An enum alias must be available before any parameter is rendered, like an adapter alias
-     * registered once through {@code registerClassAlias}. The shared IR is, however, declared per
-     * class in parallel, so registering aliases class by class would make whether a parameter gets
-     * widened depend on task scheduling and change the output between runs. Instead the enum is
-     * detected and cached by reflection at the query point (the input lookup in
-     * {@link TypeConverter}). This is equivalent to calling
-     * {@code registerClassAlias(fqn, "$" + SimpleName + "_")} for every enum FQN at startup, and it
-     * does not depend on processing order.
-     */
+    /// Resolves enum input aliases lazily so output is independent of parallel discovery order.
+    /// Each class loader caches aliases by qualified name, using an empty string for misses.
     private static final Object BOOTSTRAP_LOADER_KEY = new Object();
     private final Map<Object, ConcurrentHashMap<String, String>> enumAliasCacheByLoader;
     /** Run-scoped Class.forName cache keyed by class-loader identity + FQN; cleared on {@link #clear()}. */
@@ -188,11 +177,7 @@ public final class TypeAliasRegistry {
         };
     }
 
-    /**
-     * Clears every registration and restores the default alias table. The backend calls it before
-     * each probe run so adapter aliases registered in the previous run do not leak into this one:
-     * a leftover alias for a class that is no longer generated would still widen parameter types.
-     */
+    /// Restores the defaults and clears cached classes and aliases between probe runs.
     public void clear() {
         typeVariables = Map.of();
         classAliases.clear();
@@ -253,17 +238,11 @@ public final class TypeAliasRegistry {
         return alias;
     }
 
-    /**
-     * Returns the input alias for a collection type.
-     *
-     * @param rawClass the raw class of the parameterized type
-     * @param tsArgs   the TS string of each type argument, rendered <b>independently</b>: a structured
-     *                 array built by converting each entry of
-     *                 {@code ParameterizedType.getActualTypeArguments()}. Do not pass a joined
-     *                 string and split it on ", ": an argument can itself contain ", " (a nested
-     *                 generic with several arguments), and splitting would cut the nested type.
-     * @return the input type string, or null when the class is not a collection type
-     */
+    /// Looks up the input alias for a collection type.
+    ///
+    /// @param rawClass raw class of the parameterized type
+    /// @param tsArgs each type argument rendered separately to preserve nested generic arguments
+    /// @return the input type string, or `null` if no collection alias is registered
     public String getCollectionAlias(Class<?> rawClass, String[] tsArgs) {
         return getCollectionAlias(rawClass.getName(), tsArgs);
     }

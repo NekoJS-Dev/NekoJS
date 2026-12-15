@@ -8,29 +8,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Coordinates module reload invalidation to ensure a consistent sequence across
- * ESM record cache, link cache, CJS runtime cache, virtual module registry, and dependency graph.
- * Prepared module paths and source maps are invalidated by the host based on its runtime-owned
- * module path observations.
- *
- * <p>Extracted from {@link NekoScriptModuleLoaderHost}.
- *
- * <p>Invalidation sequence:
- * <ol>
- *   <li>Bump revision (marks new version, isolates cache keys)</li>
- *   <li>{@code moduleCache.remove} (CJS exports cache)</li>
- *   <li>{@code esmRecordCache.removeAll} (ESM record and evaluation state)</li>
- *   <li>{@code esmLinkCache.removeAll} (link metadata)</li>
- *   <li>{@code dependencyGraph.removeModule} or {@code clearDependencies} (graph nodes/edges)</li>
- *   <li>Invalidate runtime-owned virtual-module registry (virtual URI generation)</li>
- *   <li>Host invalidates runtime-owned pipeline cache and source maps by module path</li>
- * </ol>
- *
- * <p>Failure semantics: If an entry re-executes and fails, its error state points to the new source.
- * Event listeners and timers do not automatically restore old versions. Caches do not mix old and new
- * revisions. Targeted reloads and full reloads reuse this coordinator.
- */
+/// Invalidates module caches by revision so reloaded modules do not reuse stale entries.
+/// [NekoScriptModuleLoaderHost] invalidates prepared modules and source maps by path.
+/// If re-execution fails, the error refers to the new source; this coordinator does
+/// not restore old listeners or timers.
 public final class ModuleReloadCoordinator {
     private final Map<String, ModuleState> moduleCache;
     private final NekoEsmModuleRecordCache esmRecordCache;

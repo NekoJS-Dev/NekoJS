@@ -1,18 +1,3 @@
-// Characterization of the old path, now replayed deterministically against the refactor.
-// Facts measured on the old code (the direct modification path):
-//   1) Within one replay, several declarations for the same target: the later declaration
-//      replaces the earlier one entirely (restore-before-modify returns to the baseline each time).
-//   2) Block replays restore the whole snapshot first; item restores only on the next modify,
-//      so an item whose declaration disappeared kept a stale modification.
-//   3) A GraalJS property write on a plain host object was silently dropped (probe result
-//      assigned,read=undefined,pending=null, never reaching the setter, so the javadoc example
-//      never worked on the old path; the probe test in this file reproduces it today).
-// After the refactor (candidate plan + Adapter): (1) declaration order and whole-replacement
-// semantics are pinned both at the plan layer and end to end (this file plus the common-layer
-// Ticket39DomainCollectionTest); (2) item and block both restore the baseline first and then
-// apply the complete new plan, a behavior change recorded in the migration table; (3) property
-// writes reach the same setter through ModificationViewSurface
-// (ModificationSetterPropertyParityTest, including the production delivery form).
 package com.tkisor.nekojs.wrapper.event.server;
 
 import com.tkisor.nekojs.core.modification.ModificationApplier;
@@ -36,18 +21,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Replays the old observable order deterministically after the refactor: several declarations
- * for the same target keep the whole-replacement semantics verbatim (same-key declarations are
- * not rejected and no undecided merge policy is added). Item declarations that are removed no
- * longer stay stale.
- *
- * <p>registry-free part (plan layer, run on all nine nodes): declaration order is preserved,
- * declarations are applied in declaration order, and a later declaration replaces an earlier
- * one entirely (the view emits only explicitly set properties, and the Adapter rule is
- * "restore the baseline first, then apply in declaration order"). The registry-gated part
- * (end to end, vanilla registries) checks the same semantics on real Item components.
- */
+/// A later declaration for the same target replaces the entire earlier declaration,
+/// not just overlapping properties. Removing a declaration restores the baseline.
+/// Tests with vanilla registries check live item components; the plan and property
+/// tests run without registries.
 class ModificationLegacyCharacterizationTest {
 
     private ModificationDomainOwner owner;
@@ -78,10 +55,6 @@ class ModificationLegacyCharacterizationTest {
     @Test
     void sameTargetMultipleDeclarationsLastOneEntirelyReplacesEarlierOnes() {
         requireItemsRegistry();
-        // Deterministic replay of fact 1: the first declaration sets maxStackSize and rarity, the
-        // second sets only maxStackSize, so the result is the baseline plus the second declaration
-        // (rarity does not survive; the declaration replaces the earlier one, it does not merge
-        // per property).
         collect(event -> {
             event.modify("minecraft:diamond", item -> {
                 item.setMaxStackSize(16);
@@ -102,9 +75,6 @@ class ModificationLegacyCharacterizationTest {
         collect(event -> event.modify("minecraft:diamond", item -> item.setMaxStackSize(16)));
         assertEquals(16, Items.DIAMOND.components().getOrDefault(DataComponents.MAX_STACK_SIZE, 1));
 
-        // Replay after the declaration disappears: applying an empty plan restores the baseline. The
-        // old item path stayed stale; that is closed now, the behavior change is recorded in the
-        // migration table, and the old block path already restored, so both sides now behave the same.
         collect(event -> {});
 
         assertEquals(64, Items.DIAMOND.components().getOrDefault(DataComponents.MAX_STACK_SIZE, 1),
@@ -113,23 +83,7 @@ class ModificationLegacyCharacterizationTest {
                 "诊断区分 restored（不把静默 stale 当成功）");
     }
 
-    // ============ registry-free: plan layer, declaration order and whole replacement ============
-
-    /**
-     * Deterministic replay of several declarations for the same target at the <b>plan layer</b>:
-     * declarations are kept in registration order (same-key declarations are not rejected), the
-     * Adapter receives all of them in declaration order, and "the view declaration holds only
-     * explicitly set properties" combined with "the Adapter restores the baseline first, then
-     * applies in declaration order" produces the old observable result: a later declaration
-     * replaces an earlier one entirely, so the earlier declaration's other properties do not
-     * survive.
-     *
-     * <p>Declarations come from a real {@link ItemModificationJS} (Java setters, no Graal
-     * needed). The target storage and the "restore baseline, then apply in declaration order"
-     * rule live in a minimal {@link ModificationApplier}; the same semantics on real Item
-     * components are covered by the registry-gated test above and the common-layer
-     * {@code Ticket39DomainCollectionTest}.
-     */
+    /// The plan must pass repeated declarations to the adapter in registration order without merging them.
     @Test
     void sameTargetDeclarationsKeepOrderAndLastOneWholeReplacesEarlierAtPlanLayer() {
         ItemModificationJS first = new ItemModificationJS();
@@ -159,16 +113,8 @@ class ModificationLegacyCharacterizationTest {
         assertEquals(0, applier.target.get("maxDamage"), "未声明属性保持基线");
     }
 
-    /**
-     * Registry-free probe of the old fact 3, the characterization premise:
-     * <ol>
-     *   <li>A <b>plain host object</b> (private field plus a public setter, no ProxyObject) has
-     *       its property write silently dropped by GraalJS. The view looked like this before the
-     *       refactor, which is why the javadoc example never worked;</li>
-     *   <li>The reworked view implements ProxyObject, so the same write lands on the same setter
-     *       through the putMember hook.</li>
-     * </ol>
-     */
+    /// Unlike a plain host object, the [ItemModificationJS] proxy routes script property
+    /// writes through the same setters as explicit calls.
     @Test
     void hostPropertyWriteLegacyFactAndProxyObjectViewContract() {
         PlainHostView plain = new PlainHostView();
@@ -186,8 +132,6 @@ class ModificationLegacyCharacterizationTest {
                     "旧事实：普通宿主对象的 property 写不得到达 setter（outcome=" + outcome + "）");
         }
 
-        // Current behavior: the view implements ProxyObject itself, so the same write on a bare view
-        // reaches the same setter
         ItemModificationJS view = new ItemModificationJS();
         try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
             context.getBindings("js").putMember("item", view);
@@ -211,12 +155,7 @@ class ModificationLegacyCharacterizationTest {
         }
     }
 
-    /**
-     * Minimal Adapter: implements {@code ModificationApplier} on an in-memory target. It
-     * restores the baseline first, then applies the declarations in order; each declaration is
-     * a complete set holding only explicitly set properties, so a later declaration for the
-     * same target replaces the earlier one entirely.
-     */
+    /// Records declaration order and evaluates each declaration against the original baseline.
     private static final class RecordingApplier implements ModificationApplier {
         private final Map<String, Object> baseline;
         private final Map<String, Object> target = new LinkedHashMap<>();
@@ -240,15 +179,10 @@ class ModificationLegacyCharacterizationTest {
         @Override
         public void apply(List<ModificationDeclaration> declarations) {
             target.clear();
-            target.putAll(baseline); // (1) Restore the baseline NekoJS holds
+            target.putAll(baseline);
             for (ModificationDeclaration declaration : declarations) {
                 applied.add(declaration);
                 appliedScriptIds.add(declaration.scriptId());
-                // (2) Evaluate each declaration independently from the baseline and write the whole map to the
-                // live target, the same shape as the real ModificationDomainOwner#applyItem
-                // (builder = addAll(base) + declared properties, then write the whole map back). So a
-                // later declaration for the same target covers the earlier one entirely and the earlier
-                // declaration's other properties do not survive.
                 Map<String, Object> evaluated = new LinkedHashMap<>(baseline);
                 evaluated.putAll(declaration.properties());
                 target.clear();

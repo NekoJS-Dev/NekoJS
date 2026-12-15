@@ -1,4 +1,3 @@
-// fabric has no implementation yet; the whole file stays guarded until the port is done
 //? if neoforge {
 package com.tkisor.nekojs.bindings.event;
 

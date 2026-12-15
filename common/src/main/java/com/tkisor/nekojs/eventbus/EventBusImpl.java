@@ -30,8 +30,7 @@ public final class EventBusImpl<E> extends EventBusBase<E, Consumer<E>> implemen
         return false;
     }
 
-    // A generic array cannot be created directly, so the array type cast passed to toArray is
-    // unavoidable under erasure.
+    /// Only the input stream populates the array, so every element is a `Consumer<E>`.
     @SuppressWarnings("unchecked")
     static <E> Consumer<E> compile(Stream<Consumer<E>> consumerStream) {
         var arr = consumerStream.toArray((IntFunction<Consumer<E>[]>) Consumer[]::new);

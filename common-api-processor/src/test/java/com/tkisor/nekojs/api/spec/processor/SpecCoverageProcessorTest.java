@@ -23,15 +23,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Drives [SpecCoverageProcessor] through the system java compiler
-/// ([ToolProvider#getSystemJavaCompiler()]) on small in-memory sources.
-///
-/// The inner compilation declares its own source copy of the `@PlatformAvailability` annotation
-/// (same FQCN) and keeps `:common` **off** the inner `-classpath`, so scope-enforcement tests only
-/// see the specs under test — otherwise the real specs from `:common` would be discovered on the
-/// classpath and enforced as uncovered. The processor itself is loaded from a `-processorpath`
-/// containing the processor classes plus `:common` (which supplies the real annotation and
-/// `PlatformAvailabilityMatcher` classes the processor links against).
+/// Tests [SpecCoverageProcessor] with isolated source fixtures. The compiler sees
+/// only the fixture specs; the processor path still supplies the real annotation
+/// and matcher from `:common`.
 class SpecCoverageProcessorTest {
 
     /// Same FQCN as the real annotation; prepended to every inner compilation.
@@ -200,6 +194,38 @@ class SpecCoverageProcessorTest {
                 source("demo.FullImpl", FULL_IMPL));
         assertTrue(result.success(), () -> String.join("; ", result.errors()));
         assertEquals(List.of(), result.errors());
+    }
+
+    @Test
+    void coverageVisitsNonSpecAncestorsThroughBothSidesOfAGenericDiamond() throws Exception {
+        CompileResult result = compile(List.of(), source("demo.Inherited", """
+                package demo;
+                import com.tkisor.nekojs.api.spec.PlatformAvailability;
+                interface Parent<T> { void neko$accept(T value); }
+                @PlatformAvailability interface Spec extends Parent<String> {
+                    @Override void neko$accept(String value);
+                }
+                @PlatformAvailability interface Left extends Spec {}
+                @PlatformAvailability interface Right extends Spec {}
+                interface Inherited extends Left, Right {}
+                """));
+        assertTrue(result.success(), () -> String.join("; ", result.errors()));
+    }
+
+    @Test
+    void unrelatedOverloadCannotCoverAGenericSentinel() throws Exception {
+        CompileResult result = compile(List.of(), source("demo.WrongOverload", """
+                package demo;
+                import com.tkisor.nekojs.api.spec.PlatformAvailability;
+                @PlatformAvailability interface Spec<T> {
+                    default void neko$accept(T value) { throw new UnsupportedOperationException(); }
+                }
+                interface WrongOverload extends Spec<String> {
+                    void neko$accept(Integer value);
+                }
+                """));
+        assertFalse(result.success());
+        assertTrue(result.errors().stream().anyMatch(e -> e.contains("does not override demo.Spec.neko$accept")));
     }
 
     // ==================== Dimension-based scope enforcement ====================
@@ -413,10 +439,7 @@ class SpecCoverageProcessorTest {
 
     private record CompileResult(boolean success, List<String> errors, List<String> warnings) {}
 
-    /// Compiles the given sources with the processor enabled (`-proc:only`).
-    /// Sources only depend on `java.lang` plus the source-defined annotation, so the inner
-    /// classpath is deliberately minimal (test classes only) to keep ambient classpath entries
-    /// (such as `:common`'s real specs) out of scope discovery.
+    /// Runs annotation processing only and captures the compiler diagnostics.
     private static CompileResult compile(List<String> extraOptions, JavaFileObject... units) throws Exception {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         assertNotNull(compiler, "system java compiler unavailable — run tests on a JDK, not a JRE");
@@ -452,7 +475,6 @@ class SpecCoverageProcessorTest {
         };
     }
 
-    /// Processor classes + `:common` (the real annotation and matcher classes the processor links against).
     private static String processorPath() throws URISyntaxException {
         return classpathEntryOf(SpecCoverageProcessor.class)
                 + File.pathSeparator

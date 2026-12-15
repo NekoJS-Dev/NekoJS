@@ -19,34 +19,10 @@ import java.util.TreeSet;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Event/surface coverage gate: the second of the two non-processor replacement gates for the
- * deferred Fabric {@code common-api-processor}. It drives the <b>node's real event registration entry points</b>
- * and enumerates the domains and bus members registered into
- * {@link com.tkisor.nekojs.api.event.EventGroupRegistry}.
- *
- * <p><b>Owner</b>: the Managed Surface/Probe owner owns the coverage ledger and the contract
- * fixture; the build convention owner owns the wiring. <b>Input</b>: the core plugin actually
- * compiled onto this node's classpath (neoforge={@code NekoJSCorePlugin}, fabric={@code
- * FabricCorePlugin}, i.e. the node event registration entry points of
- * {@code @RegisterNekoJSPlugin(priority = CORE_PRIORITY)}) and its
- * {@code registerEvents}/{@code registerClientEvents} hooks, registered into a
- * {@link com.tkisor.nekojs.api.event.EventGroupRegistry.Impl} created by this test run (it reads
- * no process-wide global and depends on no other test's class-initialization side effects).
- * <b>Per-item output</b>: every registered domain, holder entry point, bus member and whether
- * client events are observable, compared against the read-only baseline
- * {@code /nekojs/platform-gates/event-surface-domains.txt}; the run also writes
- * {@code build/nekojs-gates/event-surface-<loader>.json} for CI to fold into the same report.
- * <b>Failure diagnosis</b>: {@code missing-binding} (a promised domain/bus was not registered at
- * runtime on this node), {@code undocumented-domain} (registered but not in the baseline),
- * {@code unexpected-domain}, {@code undeclared-evidence}, {@code client-events-not-verified}.
- *
- * <p><b>Input limits (stated, not overstated)</b>: this gate covers only the domains registered by
- * the core plugin entry points. Domains registered by other plugins (for example
- * {@code DynamicRegistryPlugin}, {@code RecipeViewerEventsPlugin}) are not gated here; the
- * baseline must record them as {@code not-verified} and keep the matching domain acceptance
- * blocked. They must not be written as {@code unavailable} or {@code partial}.
- */
+/// Checks each node's event domains and bus members against
+/// `/nekojs/platform-gates/event-surface-domains.txt` using the server and client hooks
+/// of contributors discovered by [EventRegistrationSurfaces].
+/// `not-verified` means these hooks supplied no evidence, not that a domain is unavailable.
 @Tag("platform-gate")
 class EventSurfaceDomainGateTest {
 
@@ -73,7 +49,7 @@ class EventSurfaceDomainGateTest {
 
         List<String> contributors = EventRegistrationSurfaces.pluginContributors(loader);
         assertTrue(!contributors.isEmpty(),
-                "节点必须能发现事件注册入口（neoforge 注解扫描 / fabric 内置清单）（node=" + loader + "）");
+                "No annotated event contributors discovered for " + node);
 
         // Each plugin gets its own registry: this matches bootstrap's collection semantics (a duplicate
         // group name is settled by the merge policy) and avoids the duplicate bus a test would create
@@ -254,11 +230,7 @@ class EventSurfaceDomainGateTest {
 
     // ---- Read-only baseline ----
 
-    /**
-     * Baseline format (a cross-node view; the source of truth is each node's core plugin
-     * registration surface, the baseline is only a reviewed snapshot):
-     * {@code <domain> | <node> = <present|not-verified> | buses=<a,b,c>}
-     */
+    /// One baseline entry per domain and node: `domain | node = status | buses=a,b,c`.
     private record NodeState(String status, List<String> buses) {}
 
     private static Map<String, Map<String, NodeState>> readFixture() throws IOException {

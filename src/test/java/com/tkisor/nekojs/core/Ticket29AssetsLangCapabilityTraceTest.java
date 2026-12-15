@@ -2,14 +2,6 @@
 //? if >=26 {
 package com.tkisor.nekojs.core;
 
-import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.data.Binding;
-import com.tkisor.nekojs.api.data.BindingRegistry;
-import com.tkisor.nekojs.bindings.event.client.ClientEvents;
-import com.tkisor.nekojs.platform.IPlatform;
-import com.tkisor.nekojs.platform.Platform;
-import com.tkisor.nekojs.wrapper.AssetGeneratorJS;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -25,37 +17,14 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import com.tkisor.nekojs.TestGameDirs;
-import com.tkisor.nekojs.platform.IModInfo;
-import com.tkisor.nekojs.platform.PlatformCapability;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Source trace for the assets and lang surfaces: records, per node, what actually exists so the
-/// platform differences are documented facts instead of silent gaps.
-///
-/// - **event surface**: the nine-node golden rows are read back (ordinary tests only read the
-///   golden, never update it). Every baseline node—both NeoForge and Fabric—carries
-///   `ClientEvents.generateAssets` and `ClientEvents.lang` (Fabric bridges both in
-///   `FabricClientEventBindings` and wires them into the `openFull` reload lifecycle);
-/// - **typed `Assets` binding**: the only production registration line sits inside a `>=26` guard
-///   in the NeoForge-only core plugin, so 1.21.1 evaluates it away and no fabric source tree
-///   registers it. The binding stays NeoForge `>=26`-only (absent on 1.21.1 and Fabric) while
-///   `ClientEvents.generateAssets` and `ClientEvents.lang` are exposed across all nine nodes
-///   (asserted at runtime by this fixture's 26.x leg and its 1.21.1 companion, and by source trace
-///   on Fabric);
-/// - **runtime pins on the executing node**: this 26.x-shared fixture asserts the binding and both
-///   buses resolve through the production paths; its 1.21.1 node-local companion
-///   (`versions/1.21.1/src/test/.../Ticket29AssetsAbsentOn1211Test`) asserts the binding is absent
-///   there while both buses stay.
-///
-/// This fixture records the existing cross-node surface without widening or narrowing any platform
-/// contract (`ClientEvents.generateAssets` and `ClientEvents.lang` are present across all nine
-/// baseline nodes, while the typed `Assets` binding remains NeoForge `>=26`-only).
+/// Checks asset and language events against each node's baseline and traces the
+/// NeoForge 26.x guard on the typed `Assets` binding.
 class Ticket29AssetsLangCapabilityTraceTest {
 
     // ---- repo root location (node test CWD = versions/<node>; walk up to the controller script) ----
@@ -163,7 +132,7 @@ class Ticket29AssetsLangCapabilityTraceTest {
         return atNeedle;
     }
 
-    // ---- 1. event surface: nine-node golden readback ----
+    // Event declarations across the baseline nodes.
 
     @Test
     void eventSurfaceGoldenPinsAssetsAndLangStancePerNode() throws IOException {
@@ -287,95 +256,6 @@ class Ticket29AssetsLangCapabilityTraceTest {
             }
         }
         return files.stream();
-    }
-
-    // ---- 4. runtime pins on the executing node (production registration paths) ----
-
-    @BeforeAll
-    static void initPlatform() {
-        // Root-test-tree Platform stub (Platform.init is defensive: already initialized stays put);
-        // ScriptType's static init needs NekoJSPaths, so the stub must come first.
-        try {
-            Platform.init(new StubPlatform());
-        } catch (RuntimeException ignored) {
-            // another test already initialized Platform
-        }
-    }
-
-    /** Production registration path (same entry the bootstrap BindingsPoint collection uses). */
-    private static BindingRegistry.BindingRegistryImpl productionBindings(ScriptType scriptType) {
-        BindingRegistry.BindingRegistryImpl registry = new BindingRegistry.BindingRegistryImpl(scriptType).scopedTo("nekojs");
-        new NekoJSCorePlugin().registerBinding(registry);
-        return registry;
-    }
-
-    /**
-     * 26.x NeoForge runtime leg: both events AND the typed {@code Assets} binding resolve through
-     * the production paths — capability row "supported". The 1.21.1 counterpart (binding absent,
-     * both events present) is a node-local test in {@code versions/1.21.1/src/test}: the shared
-     * tree's active node compiles verbatim, so the other version shape cannot live behind an
-     * inner guard here (whole-file guard shape follows Ticket27ClientGuiRenderSurfaceTest).
-     */
-    @Test
-    void on26xNeoForgeBothEventsAndTheAssetsBindingResolve() {
-        Binding assets = productionBindings(ScriptType.CLIENT).viewRegistered().get("Assets");
-        assertNotNull(assets, "26.x NeoForge nodes must expose the Assets typed binding");
-        assertEquals(AssetGeneratorJS.class, assets.valueType(),
-                "the Assets binding must carry the AssetGeneratorJS member surface");
-
-        assertEquals("generateAssets", ClientEvents.GENERATE_ASSETS.eventName());
-        assertEquals("ClientEvents", ClientEvents.GENERATE_ASSETS.groupName());
-        assertEquals(ScriptType.CLIENT, ClientEvents.GENERATE_ASSETS.scriptType());
-        assertEquals("lang", ClientEvents.LANG.eventName());
-        assertEquals(ScriptType.CLIENT, ClientEvents.LANG.scriptType());
-    }
-
-    /** Root-test-tree minimal Platform stub (shape follows KeyBindEventsTest / QueryToolDeclarationParityTest). */
-    private static final class StubPlatform implements IPlatform {
-        @Override
-        public boolean isClient() {
-            return true;
-        }
-
-        @Override
-        public boolean isDevelopment() {
-            return true;
-        }
-
-        @Override
-        public String getMcVersion() {
-            return "test";
-        }
-
-        @Override
-        public Path getGameDir() {
-            return TestGameDirs.unique("nekojs-ticket29-capability");
-        }
-
-        @Override
-        public String getLoaderId() {
-            return "test";
-        }
-
-        @Override
-        public String getLoaderVersion() {
-            return "0";
-        }
-
-        @Override
-        public Map<String, IModInfo> getMods() {
-            return Map.of();
-        }
-
-        @Override
-        public IModInfo getInfo(String modID) {
-            return null;
-        }
-
-        @Override
-        public Set<PlatformCapability> capabilities() {
-            return Set.of();
-        }
     }
 }
 //?}

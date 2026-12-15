@@ -1,6 +1,4 @@
-// 26.x implementation. This file should no longer contain version guards. The 1.21.1
-// implementation is the file of the same name under versions/1.21.1/src; keep the two in sync when
-// changing behavior here.
+// Keep this 26.x recipe handler in sync with its override under versions/1.21.1/src.
 package com.tkisor.nekojs.bindings.recipe;
 
 import com.google.gson.JsonArray;

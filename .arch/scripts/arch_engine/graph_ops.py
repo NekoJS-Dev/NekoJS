@@ -570,7 +570,7 @@ def op_deactivate_node(
     if node["status"] == "fog":
         return f"节点 '{node_id}' 已经在迷雾区 (fog) 中。\n\n" + op_focus(scope=scope)
 
-    # Extract incident edges (treating bidirectional edges carefully so they don't explode).
+    # Only directed edges form bypass pairs; count bidirectional links separately.
     incoming = [e for e in c_edges if e["to"] == node_id and _edge_kind(e) != "bidirectional"]
     outgoing = [e for e in c_edges if e["from"] == node_id and _edge_kind(e) != "bidirectional"]
     bidir_edges = [e for e in c_edges if _edge_kind(e) == "bidirectional" and node_id in (e["from"], e["to"])]

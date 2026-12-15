@@ -144,17 +144,10 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
         revision++;
     }
 
-    /// Returns the compiler for an extension.
-    ///
-    /// **The search runs backwards and the last registration wins:** the list is walked from the
-    /// newest registration down, and the first compiler that claims the extension wins. A plugin
-    /// registered later can therefore override a built-in compiler with a plain `register` call,
-    /// without [#replaceLanguage]. Registration order follows plugin priority, where a higher
-    /// number registers first, so a plugin that overrides a built-in usually needs a **lower**
-    /// priority than the built-in, or should call `replaceLanguage` to replace it explicitly and
-    /// drop the ordering dependency. At equal priority, entries are ordered by implementation class FQN and then
-    /// by owner id (see `NekoJSBasePluginManager.ORDER`); that order is fixed on one classpath
-    /// but depends on your class names, so do not rely on it.
+    /// Returns the last compiler registered for the extension, or `null` if none matches.
+    /// Higher-priority plugins register first, so a lower-priority plugin can override
+    /// their compiler. Prefer [#replaceLanguage(NekoScriptLanguage)] for explicit
+    /// replacement rather than relying on registration order at equal priority.
     public synchronized IScriptCompiler getCompiler(String extension) {
         AutomaticEntry entry = findAutomatic(normalizeExtension(extension));
         return entry == null ? null : entry.compiler();

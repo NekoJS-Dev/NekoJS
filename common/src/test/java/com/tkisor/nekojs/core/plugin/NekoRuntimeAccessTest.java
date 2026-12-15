@@ -22,12 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
-/**
- * NekoRuntimeAccess is the single process-level plugin runtime slot, so this test repeats the same
- * checks in any order: set/get returns the same instance, the event methods route to the current
- * instance, and routing follows a replacement. The slot is not a second runtime owner; in
- * production only {@code NekoPluginRuntime.publish} writes it, once.
- */
+/// Checks that events reach the currently installed runtime, including after replacement.
 class NekoRuntimeAccessTest {
 
     static final class CountingRuntime implements IPluginRuntime {
@@ -55,8 +50,7 @@ class NekoRuntimeAccessTest {
 
     @Test
     void accessSlotRoutesEventsToTheSingleProcessRuntime() {
-        // The slot is a process singleton, so the test must restore it or the case order leaks slot
-        // state into other tests: a repeatable test also covers the test itself
+        // Restore the shared runtime after the test.
         IPluginRuntime previous = NekoRuntimeAccess.get();
         try {
         CountingRuntime first = new CountingRuntime();
@@ -71,8 +65,6 @@ class NekoRuntimeAccessTest {
         assertEquals(1, first.initStartup.get());
         assertEquals(1, first.afterInit.get());
 
-        // The slot takes a replacement: after set, the event methods route to the new instance
-        // (in production, reload publishes the new one)
         CountingRuntime second = new CountingRuntime();
         NekoRuntimeAccess.set(second);
         assertSame(second, NekoRuntimeAccess.get());

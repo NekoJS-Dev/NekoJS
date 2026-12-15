@@ -21,18 +21,8 @@ import java.lang.reflect.ParameterizedType;
 import java.util.*;
 import java.util.stream.Collectors;
 
-/**
- * Generates the TypeScript declarations for recipe events.
- *
- * <p>Following ProbeJS, it defines these in @side-only/server/events/recipes/index.d.ts:
- * <ul>
- *   <li>a builder class for every recipe type (such as Minecraft$Smelting extends $RecipeJsonBuilder)</li>
- *   <li>the DocumentedRecipes class, which organizes all namespaces into nested objects</li>
- * </ul>
- *
- * <p>TypeScriptClassRenderer then uses its overrideGetter mechanism so the $RecipeEventJS.recipes getter
- * returns DocumentedRecipes instead of $RecipeRegistryProxy.
- */
+/// Generates recipe builders and the `DocumentedRecipes` type for `event.recipes`,
+/// with one nested object per recipe namespace.
 public final class RecipeEventDeclarationGenerator {
     private final TypeAliasRegistry aliasRegistry;
     private final InputAliases inputAliases;
@@ -160,7 +150,6 @@ public final class RecipeEventDeclarationGenerator {
 
         renderer.generateInputAliases(sb, namespaces);
 
-        // 1. Emit a separate builder class with chained setters for every schema type.
         for (RecipeNamespaceCatalogEntry ns : namespaces) {
             for (RecipeSchemaTypeEntry schemaType : ns.schemaTypes()) {
                 if (!hasBuilder(schemaType)) continue;
@@ -168,7 +157,6 @@ public final class RecipeEventDeclarationGenerator {
             }
         }
 
-        // 2. Emit the DocumentedRecipes class. The point is to organize all namespaces into nested objects.
         sb.append("\n    /**\n");
         sb.append("     * Top-level recipe registry. Access via event.recipes.<namespace>.<type>(...)\n");
         sb.append("     */\n");
@@ -184,13 +172,8 @@ public final class RecipeEventDeclarationGenerator {
         return sb.toString();
     }
 
-    /**
-     * Emits the members of one namespace, the properties inside DocumentedRecipes. For example:
-     * minecraft: {
-     *     smelting(result: $ItemStack_, ingredient: $Ingredient_, xp?: number, time?: number): Minecraft$Smelting;
-     *     crafting_shaped(...): Minecraft$CraftingShaped;
-     * }
-     */
+    /// Emits one namespace in `DocumentedRecipes`. Unsupported types stay `never`;
+    /// Java handler methods take precedence over generated schema methods.
     private void generateNamespaceMember(StringBuilder sb, RecipeNamespaceCatalogEntry ns) {
         sb.append("        ").append(safeMethodName(ns.namespace())).append(": {\n");
 
@@ -203,14 +186,12 @@ public final class RecipeEventDeclarationGenerator {
             rejectedMethods.add(schema.type());
         }
 
-        // Handler methods, meaning the methods that have a Java implementation (such as shaped, smelting).
         for (RecipeHandlerMethodEntry method : ns.handlerMethods()) {
             if (rejectedMethods.contains(method.methodName())) continue;
             generateHandlerMethod(sb, method, ns.namespace());
             emittedMethods.add(method.methodName());
         }
 
-        // Schema type methods, meaning the automatically discovered recipe types.
         for (RecipeSchemaTypeEntry schemaType : ns.schemaTypes()) {
             if (emittedMethods.contains(schemaType.type())) continue;
             generateSchemaMethod(sb, schemaType, ns.namespace());
@@ -474,15 +455,8 @@ public final class RecipeEventDeclarationGenerator {
         }
     }
 
-    /**
-     * Maps a field kind to a (package, className) pair. The className needs the _ suffix to become an
-     * input alias. The package path comes from the platform
-     * ({@link com.tkisor.nekojs.platform.Platform#recipeFieldKindPackage}):
-     * {@code net.minecraft.world.item*} on 1.21+, {@code net.minecraft.item*} on 1.12.2. The alias name
-     * stays the same ($ItemStack_, $Ingredient_), so the package path has to match the real class;
-     * otherwise the handler reflection path, which uses the real FQN, produces a duplicate import and
-     * TypeScript rejects the whole recipes declaration file.
-     */
+    /// Use [Platform#recipeFieldKindPackage] so schema aliases and reflected handler
+    /// types refer to the same class instead of importing the alias twice.
     private static String[] kindToImport(String kind) {
         RecipeFieldKind k;
         try {
@@ -615,7 +589,6 @@ public final class RecipeEventDeclarationGenerator {
      */
     private static String safeMethodName(String name) {
         if (name == null || name.isEmpty()) return "_";
-        // Check whether the name is a valid JS identifier.
         if (!Character.isJavaIdentifierStart(name.charAt(0))) return "\"" + name + "\"";
         for (int i = 1; i < name.length(); i++) {
             if (!Character.isJavaIdentifierPart(name.charAt(i))) return "\"" + name + "\"";

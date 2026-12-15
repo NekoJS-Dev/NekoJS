@@ -32,32 +32,14 @@ import com.tkisor.nekojs.core.mixin.MixinCarriers;
 import com.tkisor.nekojs.probe.backend.typescript.MixinHookDeclarations;
 import java.util.stream.Stream;
 
-/**
- * Collects a shared set of classes, split out of {@link ProbeCoordinator}. It walks a light BFS from
- * the event and binding seeds and filters classes by the {@link ProbeConfig} package rules. It
- * collects classes only and never emits declarations. A backend that needs more, such as adapter
- * target classes or host types referenced through adapter aliases, adds them itself. Stateless and
- * all static.
- */
+/// Collects the classes reachable from probe inputs within the configured package and depth limits.
 final class ProbeClassCollector {
 
     private ProbeClassCollector() {
     }
 
-    /**
-     * Collects the seeds at depth 0: event types, event dispatch key types, binding Java types and the
-     * extraDocTypes of proxy bindings. It then walks the reachable closure with BFS over superclasses,
-     * interfaces, public constructor parameters, public method return types and parameters, public
-     * fields, ParameterizedType raw types plus type arguments, and GenericArrayType components. Depth is
-     * capped by {@code scan.maxDepth}; a value of 0 or less falls back to 5.
-     *
-     * <p>The BFS visit order depends on reflection order (getDeclaredMethods, getInterfaces and friends),
-     * which the JVM does not guarantee and which can differ across JDK versions and platforms. The result
-     * is sorted by fully qualified name before it is returned, so probe output is reproducible.
-     *
-     * <p>Unavailable signature metadata stops traversal of that type, while other queued types remain
-     * collectable. The coordinator reports the incomplete closure to each backend.
-     */
+    /// Returns classes in fully qualified name order. Seeds start at depth zero;
+    /// a nonpositive `scan.maxDepth` selects the default depth of five.
     static LinkedHashSet<Class<?>> collect(NekoScriptCatalogSnapshot snapshot, ProbeConfig cfg) {
         return collect(snapshot, cfg, new ArrayList<>());
     }
@@ -68,7 +50,6 @@ final class ProbeClassCollector {
         LinkedHashSet<Class<?>> visited = new LinkedHashSet<>();
         Queue<Object[]> queue = new LinkedList<>();
 
-        // Seed classes: event types and binding types, at depth 0
         for (EventCatalogEntry event : Stream.concat(snapshot.events().stream(),
                 snapshot.moduleEvents().stream().map(ModuleEventCatalogEntry::event)).toList()) {
             if (event.eventType() != null) queue.add(new Object[]{event.eventType(), 0});
@@ -77,7 +58,6 @@ final class ProbeClassCollector {
         for (BindingCatalogEntry binding : Stream.concat(snapshot.bindings().stream(),
                 snapshot.moduleBindings().stream().map(ModuleBindingCatalogEntry::binding)).toList()) {
             if (binding.javaType() != null) queue.add(new Object[]{binding.javaType(), 0});
-            // The extraDocTypes of proxy bindings (the delegate-target MC classes) are seeds too
             for (Class<?> extra : binding.extraDocTypes()) {
                 queue.add(new Object[]{extra, 0});
             }
@@ -149,8 +129,7 @@ final class ProbeClassCollector {
                     if (Modifier.isPublic(field.getModifiers())) collectTypeToQueue(field.getGenericType(), queue, nextDepth);
                 }
             } catch (RuntimeException | LinkageError unavailable) {
-                // A loader can reject a signature dependency even after its declaring class loaded.
-                // Keep other queued types and report the incomplete closure to every backend.
+                // A missing signature dependency can stop traversal of this class without affecting other queued types.
                 String warning = "[NEKO-4029] Probe type scan incomplete for " + cls.getName()
                         + "; reachable declarations may be missing (" + unavailable + ")";
                 warnings.add(warning);
@@ -163,16 +142,7 @@ final class ProbeClassCollector {
         return new LinkedHashSet<>(sorted);
     }
 
-    /**
-     * Filter decision used by collect. Excludes always apply, FULL passes the include check, and SMART
-     * uses the whitelist plus the forceScanMods additions:
-     * <ul>
-     *   <li>hits {@code excludePackages} -> skipped, in FULL mode too</li>
-     *   <li>mode == FULL -> collected (the include whitelist is skipped; maxDepth still caps the closure)</li>
-     *   <li>any other mode (SMART and so on) -> {@link ProbeConfig#isRelevantClass}; a forceScanMods
-     *       prefix hit is collected as well</li>
-     * </ul>
-     */
+    /// Exclusions take precedence even in `FULL` mode and for explicitly requested packages.
     private static boolean passesScanFilter(ProbeConfig cfg, String fqn, List<String> platformPkgs, Set<String> forcedPkgs) {
         if (cfg.isExcluded(fqn)) return false;
         if (cfg.scan().mode() == ProbeConfig.ScanConfig.ScanMode.FULL) return true;

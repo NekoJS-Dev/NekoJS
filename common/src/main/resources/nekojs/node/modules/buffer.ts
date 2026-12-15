@@ -86,7 +86,7 @@
     compare(a: unknown, b: unknown): number
   }
 
-  /** Proxy → 原始宿主 buffer 的映射：宿主方法参数需要 NekoNodeBuffer，Proxy 无法被 Graal 转换。 */
+  // Host methods require the original NekoNodeBuffer because Graal cannot convert its proxy.
   const bufferTargets = new WeakMap<object, NekoHostBuffer>()
 
   function wrapBuffer(hostBuffer: NekoHostBuffer | null | undefined): Buffer | null | undefined {
@@ -192,9 +192,6 @@
     return proxy as Buffer
   }
 
-  // unwrapBuffer 必须返回原始宿主 buffer：宿主方法签名是 NekoNodeBuffer，
-  // Graal 无法把 Proxy 转换回宿主类型（此前原样回传 Proxy，indexOf needle /
-  // writeFileBuffer / concat / compare / copy / equals 传参全部失败）。
   function unwrapBuffer(value: unknown): NekoHostBuffer | undefined {
     const raw = bufferTargets.get(value as object)
     if (raw) return raw

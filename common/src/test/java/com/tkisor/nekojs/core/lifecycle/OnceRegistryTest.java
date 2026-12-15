@@ -16,13 +16,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Covers the run-once guard in {@link OnceRegistry}: the first runOnce claims the key, later calls
- * skip it, clear and clearAll reset the marker, and under concurrency exactly one caller wins per
- * key. Markers deliberately live as long as the process and are not cleared by a "reload".
- * Also checks the {@code once} and {@code clearOnce} bindings ({@link OnceJS} ProxyExecutable)
- * against a real Graal Context: argument validation and callback execution.
- */
+/// {@link OnceRegistry} lets one caller claim a key. The shared markers used by {@link OnceJS}
+/// survive context replacement until explicitly cleared.
 class OnceRegistryTest {
 
     private OnceRegistry registry;
@@ -60,9 +55,6 @@ class OnceRegistryTest {
 
     @Test
     void sharedMarkersSurviveReloadSimulation() {
-        // A reload rebuilds the script Context, while the marker table is a process-wide singleton.
-        // Simulate a reload by closing the old Context, opening a new one and running the once flow
-        // again: the marker is still there and the callback does not run again.
         assertTrue(OnceRegistry.SHARED.runOnce("persist"));
         context.close();
         context = Context.newBuilder("js").allowAllAccess(true).build();
@@ -78,8 +70,6 @@ class OnceRegistryTest {
         assertTrue(registry.clear("only"), "清除已存在的标记应返回 true");
         assertFalse(registry.has("only"));
         assertTrue(registry.runOnce("only"), "清除后 runOnce 重新返回 true");
-        // runOnce has set the marker again, so clear it first, then check that clearing an unknown
-        // marker returns false.
         registry.clear("only");
         assertFalse(registry.clear("only"), "清除不存在的标记应返回 false");
     }
@@ -102,8 +92,6 @@ class OnceRegistryTest {
 
     @Test
     void resolveKeyIsIdentityForNow() {
-        // The key is currently returned unchanged; update this assertion once a script owner prefix is
-        // added.
         assertEquals("myInit", registry.resolveKey("myInit"));
     }
 
@@ -137,16 +125,13 @@ class OnceRegistryTest {
     @Test
     void onceBindingExecutesCallbackOnlyFirstTime() {
         List<String> calls = new ArrayList<>();
-        // Inject the recording list into the JS global and reference it from the callback body, so the
-        // test can see that the callback really ran.
         context.getBindings("js").putMember("callsMarker", calls);
         Value callback = context.eval("js", "(function() { callsMarker.add('run'); return 'did'; })");
 
         Object first = OnceJS.ONCE.execute(Value.asValue("boot"), callback);
         Object second = OnceJS.ONCE.execute(Value.asValue("boot"), callback);
 
-        // For JS the ProxyExecutable return value is the callback result; from the Java test it is
-        // wrapped in a Graal Value.
+        // Java callers receive the callback result wrapped in a Graal Value.
         assertEquals("did", ((Value) first).asString(), "首次调用应执行回调并透传返回值");
         assertNull(second, "二次调用跳过回调，返回 null");
         assertEquals(List.of("run"), calls, "回调只执行一次");

@@ -20,20 +20,7 @@ import java.util.Optional;
 import java.util.function.BiConsumer;
 import java.util.jar.Manifest;
 
-/**
- * Fabric-side {@link IPlatform} implementation.
- *
- * <p>It maps one to one onto {@code NeoForgePlatform} on the NeoForge side, with Fabric Loader as
- * the data source:
- * <ul>
- *   <li>{@code FMLLoader.getCurrent().getDist()} → {@link FabricLoader#getEnvironmentType()}</li>
- *   <li>{@code FMLLoader#isProduction} → {@link FabricLoader#isDevelopmentEnvironment()}</li>
- *   <li>{@code ModList.get().getMods()} → {@link FabricLoader#getAllMods()}</li>
- *   <li>{@code FMLPaths.GAMEDIR} → {@link FabricLoader#getGameDir()}</li>
- * </ul>
- *
- * <p>The recipe schema capability covers data-driven recipe type definitions on Fabric.
- */
+/// Provides platform services through Fabric Loader, including discovery of mod resources.
 public final class FabricPlatform implements IPlatform {
     @Override
     public Map<String, Path> loadedPackRoots() {

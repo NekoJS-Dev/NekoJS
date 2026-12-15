@@ -1,4 +1,3 @@
-// fabric has no matching implementation yet; remove this whole-file guard once the port lands
 //? if neoforge {
 package com.tkisor.nekojs.platform;
 
@@ -21,11 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Smoke test for nekojs.mixins.json: the JSON parses, required=true is set, and every mixin class
- * loads. It catches drift between the mixin config and the compiled output. Each platform reads
- * the same-named config from its own classpath (1.21.1 and 26.x have different content).
- */
+/// Checks the active NeoForge node's `nekojs.mixins.json` and verifies that classes
+/// listed in its common, client and server sections load without initialization.
 class MixinConfigIntegrityTest {
 
     @Test
@@ -51,7 +47,6 @@ class MixinConfigIntegrityTest {
         String pkg = packageEl.getAsString();
         assertFalse(pkg.isEmpty(), "mixin config 'package' must not be empty");
 
-        // Check all three sections (an older version only checked "mixins", so a typo in a client/server entry went unnoticed)
         Set<String> seen = new HashSet<>();
         ClassLoader loader = getClass().getClassLoader();
         for (String section : List.of("mixins", "client", "server")) {
@@ -69,6 +64,13 @@ class MixinConfigIntegrityTest {
             }
         }
         assertFalse(seen.isEmpty(), "mixin config lists no mixin classes at all");
+//? if >=26.3 {
+        /*assertFalse(seen.contains("mixins:NeoForgeNeighborNotifyMixin"),
+                "NeoForge handles neighbor cancellation natively since 26.3");
+*///?} else {
+        assertTrue(seen.contains("mixins:NeoForgeNeighborNotifyMixin"),
+                "Older NeoForge versions discard the neighbor cancellation result");
+//?}
     }
 }
 //?}

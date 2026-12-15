@@ -1,6 +1,3 @@
-// 1.21.1 implementation, paired with the 26.x file of the same name under the version tree's src/.
-// Publishes item components through the reflective Item.components field and models fireResistant
-// as the FIRE_RESISTANT:Unit component, so no damage type registry is needed.
 package com.tkisor.nekojs.wrapper.event.server;
 
 import com.tkisor.nekojs.NekoJS;
@@ -21,6 +18,7 @@ import net.minecraft.util.Unit;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.level.block.Block;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,15 +26,9 @@ import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 
-/// Collects, validates, and applies item and block property modifications on the server; the
-/// 1.21.1 twin of the 26.x file, carrying the same shared semantics. This node differs in:
-///
-/// - item components are published by writing the `Item#components` field reflectively
-///   (26.x calls `Holder.Reference#bindComponents`);
-/// - `fireResistant` is the `FIRE_RESISTANT:Unit` component (26.x uses `DAMAGE_RESISTANT`
-///   plus an `IS_FIRE` `HolderSet`, which needs the server's damage type registry), so
-///   candidate collection does not wait for server binding;
-/// - [bindServer(MinecraftServer)] tracks the active server for client modification sync.
+/// Applies server item and block modifications. On 1.21.1, item components are written
+/// reflectively and `fireResistant` needs no damage type registry. Collection can run
+/// before [#bindServer(MinecraftServer)], which supplies the server for client sync.
 public final class ModificationDomainOwner implements CandidateDomainCollector, ModificationApplier, AutoCloseable {
 
     /// Collector identifier (aligned with `ModificationCandidatePlan.DOMAIN`).
@@ -165,8 +157,7 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
     }
 
     private void preflightItem(ModificationDeclaration declaration) {
-        ResourceLocation id = ResourceLocation.tryParse(declaration.targetId());
-        Item item = id == null ? null : BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+        Item item = resolveItem(declaration.targetId());
         if (item == null) {
             throw new IllegalArgumentException("Unknown item: " + declaration.targetId());
         }
@@ -193,8 +184,7 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
     }
 
     private void preflightBlock(ModificationDeclaration declaration) {
-        ResourceLocation id = ResourceLocation.tryParse(declaration.targetId());
-        Block block = id == null ? null : BuiltInRegistries.BLOCK.getOptional(id).orElse(null);
+        Block block = resolveBlock(declaration.targetId());
         if (block == null) {
             throw new IllegalArgumentException("Unknown block: " + declaration.targetId());
         }
@@ -206,10 +196,9 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
         BlockModificationJS.validateRanges(hardness, resistance, lightLevel, friction);
     }
 
-    /// Restores all baselines held by NekoJS and then applies the new plan in declaration order
-    /// (each declaration builds on the baseline, so a later declaration for the same target
-    /// replaces earlier ones). If an unexpected error occurs after preflight, attempts to restore
-    /// baselines, records [Outcome#RECOVERY_FAILED], and rethrows.
+    /// Restores omitted targets to baseline. Each declaration starts from that baseline,
+    /// so the last declaration for a target wins. On failure, attempts to restore baselines,
+    /// records [Outcome#RECOVERY_FAILED] and propagates the error.
     @Override
     public void apply(List<ModificationDeclaration> declarations) {
         apply(declarations, "commit");
@@ -218,22 +207,7 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
     private void apply(List<ModificationDeclaration> declarations, String source) {
         List<String> restored = new ArrayList<>();
         try {
-            // (1) Restore NekoJS baselines so targets omitted from the new plan return to original values
-            for (Map.Entry<String, DataComponentMap> entry : itemBaselines.entrySet()) {
-                Item item = resolveItem(entry.getKey());
-                if (item != null) {
-                    ItemModificationEventJS.applyComponents(item, entry.getValue());
-                    restored.add("item:" + entry.getKey());
-                }
-            }
-            for (Map.Entry<String, BlockModificationJS.PropertySnapshot> entry : blockBaselines.entrySet()) {
-                Block block = resolveBlock(entry.getKey());
-                if (block != null) {
-                    entry.getValue().applyTo(block);
-                    restored.add("block:" + entry.getKey());
-                }
-            }
-            // (2) Apply declarations in order, each starting from baseline
+            restoreBaselines(restored);
             for (ModificationDeclaration declaration : declarations) {
                 switch (declaration.kind()) {
                     case "item" -> applyItem(declaration);
@@ -254,16 +228,8 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
                         source, countKind(declarations, "item"), countKind(declarations, "block"));
             }
         } catch (Throwable t) {
-            // Best-effort baseline restore before reporting the failure
             try {
-                for (Map.Entry<String, DataComponentMap> entry : itemBaselines.entrySet()) {
-                    Item item = resolveItem(entry.getKey());
-                    if (item != null) ItemModificationEventJS.applyComponents(item, entry.getValue());
-                }
-                for (Map.Entry<String, BlockModificationJS.PropertySnapshot> entry : blockBaselines.entrySet()) {
-                    Block block = resolveBlock(entry.getKey());
-                    if (block != null) entry.getValue().applyTo(block);
-                }
+                restoreBaselines(null);
             } catch (Throwable suppressed) {
                 t.addSuppressed(suppressed);
             }
@@ -275,6 +241,22 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
                     List.copyOf(restored), String.valueOf(t));
             throw t instanceof RuntimeException runtime ? runtime
                     : new IllegalStateException("modification apply failed", t);
+        }
+    }
+
+    // Only the initial pass contributes to diagnostics, including partial progress on failure.
+    private void restoreBaselines(@Nullable List<String> restored) {
+        for (var entry : itemBaselines.entrySet()) {
+            Item item = resolveItem(entry.getKey());
+            if (item == null) continue;
+            ItemModificationEventJS.applyComponents(item, entry.getValue());
+            if (restored != null) restored.add("item:" + entry.getKey());
+        }
+        for (var entry : blockBaselines.entrySet()) {
+            Block block = resolveBlock(entry.getKey());
+            if (block == null) continue;
+            entry.getValue().applyTo(block);
+            if (restored != null) restored.add("block:" + entry.getKey());
         }
     }
 
@@ -371,14 +353,7 @@ public final class ModificationDomainOwner implements CandidateDomainCollector, 
     @Override
     public void close() {
         try {
-            for (Map.Entry<String, DataComponentMap> entry : itemBaselines.entrySet()) {
-                Item item = resolveItem(entry.getKey());
-                if (item != null) ItemModificationEventJS.applyComponents(item, entry.getValue());
-            }
-            for (Map.Entry<String, BlockModificationJS.PropertySnapshot> entry : blockBaselines.entrySet()) {
-                Block block = resolveBlock(entry.getKey());
-                if (block != null) entry.getValue().applyTo(block);
-            }
+            restoreBaselines(null);
         } finally {
             itemBaselines.clear();
             blockBaselines.clear();

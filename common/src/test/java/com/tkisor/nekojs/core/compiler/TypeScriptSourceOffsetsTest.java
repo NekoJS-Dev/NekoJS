@@ -1,0 +1,115 @@
+package com.tkisor.nekojs.core.compiler;
+
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class TypeScriptSourceOffsetsTest {
+    private static final Path FILE = Path.of("offsets.ts");
+    private static final Path TSX = Path.of("offsets.tsx");
+
+    @Test
+    void laterInvalidEnumPointsToAuthoredValueRegardlessOfSuffix() {
+        for (String lineBreak : new String[]{"\n", "\r\n", "\r"}) {
+            String prefix = "enum First { A }" + lineBreak + "enum Second { B = ";
+            for (String tail : new String[]{"", " // " + "padding.".repeat(20)}) {
+                NekoCompileException error = assertThrows(NekoCompileException.class,
+                        () -> NekoTypeScriptCompiler.eraseTypescript(FILE, prefix + "1e+ }" + tail));
+                assertPosition(error, 2, 19);
+            }
+        }
+    }
+
+    @Test
+    void derivedConstructorLocationSurvivesEarlierStructuralRewrites() {
+        String bad = "class C extends B { constructor(public x: number) {} }";
+        for (String prefix : new String[]{"enum First { A }", "namespace N { export const v = 1; }",
+                "class Prev { constructor(public y: number) {} }"}) {
+            NekoCompileException error = assertThrows(NekoCompileException.class,
+                    () -> NekoTypeScriptCompiler.eraseTypescript(FILE, prefix + "\n" + bad));
+            assertPosition(error, 2, bad.indexOf("{}") + 1);
+        }
+    }
+
+    @Test
+    void tsxDiagnosticAccountsForSameLineJsxAndAutomaticImport() {
+        String source = "const el = <p/>; enum E { B = 1e+ }";
+        for (boolean automatic : new boolean[]{false, true}) {
+            NekoCompileException error = assertThrows(NekoCompileException.class,
+                    () -> NekoJsxCompiler.compileTsx(TSX, source, automatic));
+            assertPosition(error, 1, source.indexOf("1e+") + 1);
+
+            for (String decorated : new String[]{"const v = <div/>; @d class Foo {}", "const view = <div/>;\n@d class Foo {}"}) {
+                NekoCompileException decorator = assertThrows(NekoCompileException.class,
+                        () -> NekoJsxCompiler.compileTsx(TSX, decorated, automatic));
+                int[] pos = NekoSourceLexerBase.lineColumn(decorated, decorated.indexOf('@'));
+                assertPosition(decorator, pos[0], pos[1]);
+                assertTrue(decorator.getMessage().contains("at " + pos[0] + ":" + pos[1] + "."), decorator.getMessage());
+            }
+        }
+    }
+
+    @Test
+    void untouchedColumnsAndLaterStatementsKeepTheirOriginalLocations() {
+        for (String source : new String[]{"const n: number = 1; touch(n);",
+                "enum E {\n  A,\n  B\n}\ntouch();",
+                "class C { constructor(\n  public x: number\n) {} }\ntouch();",
+                "enum A { X } /* 🍊 */ enum B { Y } touch();"}) {
+            var emitted = NekoTypeScriptCompiler.eraseDetailed(FILE, source);
+            assertTouch(source, emitted.code(), emitted.sourceMap());
+        }
+    }
+
+    @Test
+    void tsxMapFollowsNamespaceExpansionWithoutMappingSyntheticImport() {
+        String source = "namespace N { export const v = 1; }\nconst el = <p/>;\ntouch();";
+        for (boolean automatic : new boolean[]{false, true}) {
+            var emitted = NekoJsxCompiler.compileTsx(TSX, source, automatic);
+            assertTouch(source, emitted.code(), emitted.sourceMap());
+            assertEquals(automatic, mappings(emitted.sourceMap()).startsWith(";"));
+        }
+    }
+
+    private static void assertPosition(NekoCompileException error, int line, int column) {
+        assertEquals(line, error.line(), error.getMessage());
+        assertEquals(column, error.column(), error.getMessage());
+    }
+
+    private static String mappings(String map) {
+        return JsonParser.parseString(map).getAsJsonObject().get("mappings").getAsString();
+    }
+
+    private static void assertTouch(String authored, String generated, String map) {
+        assertEquals(authored, JsonParser.parseString(map).getAsJsonObject().getAsJsonArray("sourcesContent")
+                .get(0).getAsString());
+        int[] actual = NekoSourceLexerBase.lineColumn(generated, generated.indexOf("touch"));
+        int[] expected = NekoSourceLexerBase.lineColumn(authored, authored.indexOf("touch"));
+        String[] lines = mappings(map).split(";", -1);
+        assertTrue(lines.length >= actual[0], map);
+        int sourceLine = 0;
+        int sourceColumn = 0;
+        for (int line = 0; line < actual[0]; line++) {
+            int column = 0;
+            for (String segment : lines[line].split(",")) {
+                if (segment.isEmpty()) continue;
+                int[] cursor = {0};
+                column += SourceMapVlq.decode(segment, segment.length(), cursor);
+                if (cursor[0] == segment.length()) continue;
+                SourceMapVlq.decode(segment, segment.length(), cursor);
+                sourceLine += SourceMapVlq.decode(segment, segment.length(), cursor);
+                sourceColumn += SourceMapVlq.decode(segment, segment.length(), cursor);
+                if (line + 1 == actual[0] && column + 1 == actual[1]) {
+                    assertEquals(expected[0], sourceLine + 1, map);
+                    assertEquals(expected[1], sourceColumn + 1, map);
+                    return;
+                }
+            }
+        }
+        throw new AssertionError("Missing mapping for touch: " + map);
+    }
+}

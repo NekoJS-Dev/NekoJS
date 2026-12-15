@@ -14,17 +14,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 
-/**
- * The built-in {@code nekojs:bindings} extension point; a self-contained Point file (ADR-0001).
- *
- * <p><b>Closure special case</b>: the collector filters ScriptType by the client environment (a
- * dedicated server collects no CLIENT bindings), and the predicate captures the client value of
- * each bootstrap round. The {@link #point(boolean)} static factory builds it at registration
- * time.
- *
- * <p>The accumulator is a {@link BindingRegistry} created lazily per {@link ScriptType}; the
- * finisher freezes it into a {@code ScriptType → (name → Binding)} snapshot.
- */
+/// Collects global and module bindings for the current environment, excluding
+/// client scripts on dedicated servers. The frozen snapshot groups globals by [ScriptType].
 public final class BindingsPoint {
 
     /** The extension point id; part of the observable contract. */
@@ -33,8 +24,7 @@ public final class BindingsPoint {
     private BindingsPoint() {
     }
 
-    /** Explicit declaration form, collected the same way as overriding the matching NekoJSPlugin
-     * hook: the plugin is collected by the {@code nekojs:bindings} extension point. */
+    /// Contributes bindings to the script types enabled for this bootstrap.
     public interface Contributor extends NekoJSPlugin {
 
         /**

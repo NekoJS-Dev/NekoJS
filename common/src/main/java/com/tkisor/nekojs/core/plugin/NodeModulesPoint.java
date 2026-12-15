@@ -14,15 +14,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 
-/**
- * Built-in extension point {@code nekojs:node_modules}, self-contained in this file: the
- * contributor interface, the point definition and the accumulator all live here.
- *
- * <p>A plugin is collected by this point when it implements {@link Contributor}. The merge
- * policy is {@link MergePolicy#firstWin}: the first contribution for an id wins and a
- * duplicate logs a warning. The id constant {@link #ID} is observable: tests and diagnostics
- * read it from this file.
- */
+/// Collects CommonJS modules from plugins through the `nekojs:node_modules` hook.
+/// [MergePolicy#firstWin] keeps the first source for each module ID and warns on duplicates.
 public final class NodeModulesPoint {
 
     public static final String ID = "nekojs:node_modules";
@@ -47,10 +40,7 @@ public final class NodeModulesPoint {
         void registerNodeModules(NodeModuleRegister registry);
     }
 
-    /**
-     * Accumulator: the first contribution for an id wins and a duplicate logs a warning.
-     * It seals after the snapshot, so nothing is collected once the point has finished.
-     */
+    /// Taking a snapshot seals the bucket against further registrations.
     static final class Bucket implements NodeModuleRegister, Sealable {
         private final Map<String, String> modules = new LinkedHashMap<>();
         private boolean sealed;

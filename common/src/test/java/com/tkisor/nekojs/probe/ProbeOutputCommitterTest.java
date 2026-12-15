@@ -19,14 +19,8 @@ import org.junit.jupiter.api.Assumptions;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Covers the in-place sync behavior of {@link ProbeOutputCommitter}: write changed files, skip
- * identical ones, delete stale ones, and clean up leftover directories.
- *
- * <p>The tests pin down this per-file sync. A directory-level rename from a staging directory onto
- * the output directory failed on Windows with a constant AccessDenied whenever an editor was
- * watching the output directory.
- */
+/// Checks in-place updates to probe output, including unchanged files, stale entries
+/// and writes blocked by a file mapping.
 class ProbeOutputCommitterTest {
 
     @Test
@@ -138,13 +132,7 @@ class ProbeOutputCommitterTest {
         assertFalse(Files.exists(tree));
     }
 
-    // ---- External occupation on Windows (an editor or the TS language service maps the .d.ts files) ----
-
-    /**
-     * On Windows a mapped file cannot be truncated or deleted (ERROR_USER_MAPPED_FILE becomes an
-     * {@code AccessDeniedException}). That is exactly the lock the TS language service holds on the
-     * probe output. The mapping behavior is Windows-specific, so other platforms skip this test.
-     */
+    // Windows can block truncation or deletion while a file is memory-mapped.
     private static boolean windows() {
         return System.getProperty("os.name", "").toLowerCase().contains("win");
     }
@@ -155,10 +143,7 @@ class ProbeOutputCommitterTest {
         }
     }
 
-    /**
-     * Releases the mapping deterministically. Without this, {@code @TempDir} cleanup fails on Windows
-     * because the mapping outlives the test.
-     */
+    /// Tries to unmap the file explicitly before `@TempDir` cleanup.
     private static void releaseMapping(MappedByteBuffer buffer) {
         try {
             Class<?> unsafeClass = Class.forName("sun.misc.Unsafe");
@@ -167,8 +152,7 @@ class ProbeOutputCommitterTest {
             Object unsafe = theUnsafe.get(null);
             unsafeClass.getMethod("invokeCleaner", ByteBuffer.class).invoke(unsafe, buffer);
         } catch (ReflectiveOperationException | RuntimeException cleanupFailed) {
-            // Fallback: drop the strong reference and let the Cleaner unmap the buffer. {@code @TempDir} cleanup
-            // may then report the file as in use, but all assertions have already run.
+            // Garbage collection may release the mapping too late for temporary directory cleanup.
             System.gc();
         }
     }

@@ -29,35 +29,15 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import com.tkisor.nekojs.script.WorkspaceGenerator;
 
-/**
- * Probe coordinator: Orchestrates the **workflow** of a probe run—configuration → shared collection → shared IR → override events →
- * external side effects → per-backend rendering (serial) → diagnostic summary. Specific responsibilities are handled by package-internal components:
- * <ul>
- *   <li>{@link ProbeConfigService}: probe.toml reading/caching (mtime + size timestamp) / enabled persistence</li>
- *   <li>{@link ProbeClassCollector}: Seed BFS class collection (stateless)</li>
- *   <li>{@link ProbeIrBuilder}: TypeReflector reflection + assign/modify events (stateless)</li>
- *   <li>{@link ProbeOutputCommitter}: staging/backup directory exchange (called individually by backends)</li>
- * </ul>
- *
- * <p>Supports instantiation against custom {@link NekoJSPaths} since C3 (passing paths and {@link ProbeExternalArtifacts} to the constructor),
- * facilitating isolated testing using temporary directories. Instance methods include {@link #readConfig()}/{@link #reloadConfigCache()}/
- * {@link #applyEnabled(boolean)}/{@link #isProbeEnabled()}/{@link #runProbe()}.
- * Java does not allow static and instance methods with the same signature to coexist, so the static compatibility layer retains the
- * same signatures as older versions: {@code config()/reloadConfig()/setEnabled(boolean)/isEnabled()/run(snapshot, backends)}.
- * These delegate to the lazy singleton {@code defaultCoordinator()}; all existing static call sites (command layer and tests) remain compilable and runnable without changes.
- */
+/// Coordinates one probe run at a time per instance. Backends in a run may render concurrently.
+/// Static probe runs use the default coordinator bound to [NekoJSPaths#get()].
 public final class ProbeCoordinator {
 
     /* ================= Instance State ================= */
     private final NekoJSPaths paths;
     private final ProbeExternalArtifacts externalArtifacts;
     private final ProbeConfigService configService;
-    /**
-     * runProbe mutex: Only one run is allowed at a time for the same coordinator instance (fail-fast: subsequent calls during
-     * occupancy return a failure result immediately instead of queuing). Besides output directory writing, backend instances
-     * (registry singletons) carry mutable rendering caches that are cleared every round; concurrent runs would corrupt each other.
-     * In user command scenarios, "prompting immediately that it is already running" is preferred over silent queuing.
-     */
+    // Overlapping runs could overwrite outputs or clear a backend's rendering cache mid-run.
     private final AtomicBoolean running = new AtomicBoolean();
 
     /** Constructs with the given game directory path; external side effects use {@link ProbeExternalArtifacts#DEFAULT}. */
@@ -92,7 +72,7 @@ public final class ProbeCoordinator {
         return configService.isProbeEnabled();
     }
 
-    /* ================= Static Compatibility Layer (Old static call sites remain unchanged) ================= */
+    // Default coordinator and static entry points
     private static volatile ProbeCoordinator DEFAULT;
     private static final Object AUTHORING_PATHS_LOCK = new Object();
     private static AuthoringPathsRegistration authoringPathsRegistration;
@@ -142,13 +122,8 @@ public final class ProbeCoordinator {
         return defaultCoordinator().readConfig();
     }
 
-    /**
-     * Ensures {@code <gamedir>/nekojs/config/probe.toml} exists: Automatically creates it with default values if missing
-     * (using the autosave semantics of {@link ProbeConfigLoader}, symmetric to the startup generation of {@code engine.toml}).
-     * Called by {@code WorkspaceGenerator.setupWorkspace()} at startup; otherwise, users would only see engine.toml in
-     * {@code nekojs/config/} initially, with probe.toml appearing only after the first probe command runs.
-     * Reading failures (e.g., file corruption) are handled by the loader, which falls back to default configuration; no exception is thrown here.
-     */
+    /// Loads `probe.toml` during workspace setup. [ProbeConfigLoader] fills in missing defaults
+    /// and falls back to the default configuration on read errors.
     public static void ensureConfigFile() {
         defaultCoordinator().readConfig();
     }
@@ -235,24 +210,15 @@ public final class ProbeCoordinator {
         return new Request(selector.selectAll(), config(), Map.of(), null);
     }
 
-    /**
-     * Runs one probe over the selected backends: shared collection, rendering for each backend,
-     * then one external side effect. This is the instance form of {@code run(...)}: all paths come
-     * from this instance's {@link #paths} and external side effects use
-     * {@link #externalArtifacts}.
-     *
-     * <p>One coordinator instance runs one probe at a time and fails fast: a call made while a run
-     * is active returns {@code "probe already running"} immediately instead of queuing. A backend
-     * whose outputDir is already used by an earlier backend in the same run is skipped and
-     * reported as a failure, because in-place synchronization would delete the first runner's
-     * artifacts as stale files. Result warnings also carry degradation of events and editor
-     * configuration.
-     *
-     * @param snapshot current catalog snapshot
-     * @param backends backends parsed from the command for this probe, already resolved by
-     *                 priority and name
-     * @return generation result per backend, in input order
-     */
+    /// Collects classes once and invokes [ProbeExternalArtifacts] before backend rendering.
+    /// Backend results include event and editor configuration warnings.
+    ///
+    /// An overlapping call on this coordinator fails with `probe already running`. Only the first
+    /// backend targeting each output directory runs; later conflicts return failures.
+    ///
+    /// @param snapshot current catalog snapshot
+    /// @param backends backends in selection order, with priority and name already resolved
+    /// @return results in input order, or a single failure if no backend was selected
     public List<ProbeBackend.GenerateResult> runProbe(NekoScriptCatalogSnapshot snapshot, List<ProbeBackend> backends) {
         return runProbe(snapshot, new Request(backends, readConfig(), Map.of(), null));
     }
@@ -283,7 +249,7 @@ public final class ProbeCoordinator {
                     .map(b -> ProbeBackend.GenerateResult.failure("probe disabled in probe.toml"))
                     .toList();
         }
-        // mode=NONE: Disable class scanning entirely (return early before shared collection and path resolution, do not perform any disk writes)
+        // Skip collection and output writes when scanning is disabled.
         if (cfg.scan().mode() == ProbeConfig.ScanConfig.ScanMode.NONE) {
             return backends.stream()
                     .map(b -> ProbeBackend.GenerateResult.failure("probe disabled (scan mode=NONE in probe.toml)"))
@@ -302,8 +268,7 @@ public final class ProbeCoordinator {
         LinkedHashSet<Class<?>> collected = ProbeClassCollector.collect(snapshot, cfg, runWarnings);
         NekoJSPaths paths = this.paths;
 
-        // Shared IR: Built once when there are listeners for modify_type/assign_type, or when a backend requires IR (TS and Python built-in
-        // backends declare requiresIr=true, making IR the sole rendering source).
+        // Build the shared IR only if a backend or type listener needs it.
         boolean needIr = ProbeEvents.MODIFY_TYPE.hasListeners()
                 || ProbeEvents.ASSIGN_TYPE.hasListeners()
                 || backends.stream().anyMatch(ProbeBackend::requiresIr);
@@ -312,8 +277,7 @@ public final class ProbeCoordinator {
                 ? ProbeIrBuilder.fireAssignType(runWarnings)
                 : Map.of();
 
-        // Single shared thread pool: used for IR reflection, parallel rendering within each backend,
-        // and concurrent execution when multiple backends are selected.
+        // Reflection, backend generation and nested rendering tasks share this pool.
         int poolSize = Math.max(2, Runtime.getRuntime().availableProcessors());
         ExecutorService sharedPool = Executors.newFixedThreadPool(poolSize);
         try {
@@ -321,10 +285,10 @@ public final class ProbeCoordinator {
                     ? ProbeIrBuilder.buildAndMutateIr(collected, assignMap, sharedPool, runWarnings)
                     : null;
 
-            // add_global / snippets: Collected once per probe run (triggered only if there are respective listeners)
+            // Collect global and snippet overrides once for all backends.
             ProbeOverrides overrides = ProbeIrBuilder.fireOverrides(runWarnings);
 
-            // External base configuration (e.g., WorkspaceGenerator writing jsconfig) is executed first, to be merged by backend's contributeEditorConfig
+            // Backend contributions merge into the base configuration created here.
             try {
                 Path baseDir = paths.gameDir().resolve(cfg.baseDir());
                 externalArtifacts.generate(baseDir, authoringPaths);
@@ -337,9 +301,7 @@ public final class ProbeCoordinator {
             ProbeBackend.GenerateResult[] orderedResults = new ProbeBackend.GenerateResult[backends.size()];
             record BackendTask(int index, ProbeBackend backend, ProbeContext ctx) {}
             List<BackendTask> runnableTasks = new ArrayList<>(backends.size());
-            // Output directory deduplication: When two backends write to the same directory, stale file cleanup by the second runner will delete the artifacts of the first runner
-            // (the second runner overwrites the first). Only the first selected backend runs for each directory, others are skipped with a warning—
-            // Coexistence of multiple backends for the same language is valid, but sharing an output directory is not (use outputDir configuration to change directories).
+            // Cleanup in a shared directory could erase another backend's output.
             Set<Path> seenOutputDirs = new HashSet<>();
             for (int i = 0; i < backends.size(); i++) {
                 ProbeBackend backend = backends.get(i);
@@ -370,8 +332,7 @@ public final class ProbeCoordinator {
                 BackendTask task = runnableTasks.get(0);
                 orderedResults[task.index()] = runSingleBackend(task.backend(), task.ctx(), editorConfigs, runWarnings);
             } else if (runnableTasks.size() > 1) {
-                // Keep at least one worker thread free in sharedPool so backends that submit inner
-                // tasks to ctx.sharedPool() (e.g. TypeScriptProbeBackend) cannot deadlock on poolSize == 2.
+                // Leave a worker for nested rendering tasks to avoid pool starvation when backends wait.
                 int maxPoolSubmissions = Math.min(runnableTasks.size(), poolSize - 1);
                 List<Integer> futureIndices = new ArrayList<>(maxPoolSubmissions);
                 List<Future<ProbeBackend.GenerateResult>> futures = new ArrayList<>(maxPoolSubmissions);
@@ -433,10 +394,7 @@ public final class ProbeCoordinator {
             NekoJS.LOGGER.error("Probe backend {}:{} failed", backend.languageId(), backend.name(), e);
             result = ProbeBackend.GenerateResult.failureOf(e);
         }
-        // After a successful generation, contribute this backend's fragments to the editor
-        // config (paths/extraPaths, merged idempotently, pointing at the real output
-        // directory). A failure only degrades it (the artifacts are already committed)
-        // but is added to this backend's warnings so the command layer sees it.
+        // Outputs are already committed. Serialize editor updates and report merge failures as warnings.
         List<String> backendWarnings = new ArrayList<>();
         if (result.success()) {
             try {
@@ -456,10 +414,7 @@ public final class ProbeCoordinator {
         return ProbeBackend.GenerateResult.withWarnings(result, backendWarnings);
     }
 
-    /**
-     * Static facade: delegates one probe to the global default coordinator. Existing command-layer
-     * call sites keep working unchanged.
-     */
+    /// Runs the selected backends through the default coordinator.
     public static List<ProbeBackend.GenerateResult> run(NekoScriptCatalogSnapshot snapshot, List<ProbeBackend> backends) {
         return defaultCoordinator().runProbe(snapshot, backends);
     }
@@ -468,14 +423,10 @@ public final class ProbeCoordinator {
         return defaultCoordinator().runProbe(snapshot, request);
     }
 
-    /**
-     * Startup probe, enabled when {@code probe.toml runAtStartup = true} (default false, opt-in).
-     * NeoForge calls it on ServerStarted: it runs the effective TypeScript selection and writes a
-     * summary of the result to the log. Any failure is only logged and never affects server
-     * startup. Skipped when {@code enabled = false} or {@code scan.mode = NONE}.
-     *
-     * @return whether a probe actually ran (config enabled and a backend available)
-     */
+    /// Runs the configured startup probe and logs the results. Requires `enabled`, `runAtStartup`
+    /// and a scan mode other than `NONE`.
+    ///
+    /// @return whether the probe call completed, even if individual backends reported failures
     public static boolean runStartupProbeIfConfigured() {
         return runStartupProbeIfConfigured(null);
     }

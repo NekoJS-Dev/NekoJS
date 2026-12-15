@@ -23,19 +23,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Fixture for bad input on the receiving side of the network thread: an illegal channel, bad
- * NBT, an oversized payload or an empty key is rejected at wire decode as an exception (the
- * platform disconnects on it). Decode never silently no-ops, and the exception never leaks into
- * the platform network thread's remaining work. On the sending side {@link NetworkJS} keeps its
- * existing behavior: it normalizes data and assembles the packet through
- * {@link PlayPacketDispatchers}.
- *
- * <p>The loader decides whether the platform network thread survives (NeoForge and Fabric turn a
- * decode failure into a disconnect). The JVM level pins what this repository feeds it: decode
- * must throw, and the post core must swallow listener exceptions (see
- * NetworkGenerationRoutingTest.listenerExceptionIsContainedAndDoesNotAbortDispatch).
- */
+/// Checks that decoding rejects malformed or oversized payloads and that [NetworkJS]
+/// routes outgoing data through the play dispatcher. Loader disconnects and network
+/// thread behavior are outside this JVM test.
 class NetworkPayloadDefenseLineTest {
 
     @AfterEach
@@ -47,12 +37,8 @@ class NetworkPayloadDefenseLineTest {
         return new FriendlyByteBuf(Unpooled.buffer());
     }
 
-    // ---- Decode side: bad input must throw, not silently no-op ----
-
     @Test
     void illegalChannelOnWireIsRejectedAtDecode() {
-        // UTF8(65 chars) + empty CompoundTag(0a 00): the string reads out, then the compact
-        // constructor rejects it
         StringBuilder channel = new StringBuilder();
         for (int i = 0; i < 65; i++) channel.append('a');
         FriendlyByteBuf buf = vanillaBuf();
@@ -87,12 +73,8 @@ class NetworkPayloadDefenseLineTest {
 
     @Test
     void malformedNbtOnWireIsRejectedAtDecode() {
-        // A legal channel plus truncated NBT (a TAG_Int name with its 4 payload bytes missing): decode
-        // must fail. The assertion accepts any Throwable because bad NBT goes through
-        // NbtIo.readTagSafe into a CrashReport: inside the game that is a DecoderException (the
-        // platform turns it into a disconnect), while in bare JUnit the CrashReport static
-        // initialization (SystemReport) is itself unavailable and surfaces as an Error. Neither
-        // form is a silent no-op; the pinned rule is that decode never produces a payload.
+        // A truncated NBT payload can fail with a decoder exception or, outside the game,
+        // an error while initializing crash reporting. Neither may produce a payload.
         FriendlyByteBuf buf = vanillaBuf();
         try {
             buf.writeUtf("ch");
@@ -104,10 +86,7 @@ class NetworkPayloadDefenseLineTest {
                     () -> NekoScriptPayload.CODEC.decode(
                             new RegistryFriendlyByteBuf(buf, RegistryAccess.EMPTY)),
                     "malformed NBT must fail decode loudly (platform disconnects), never decode into a payload");
-            // Lower bound on what the Throwable assertion can tell apart: it rules out mistaking an
-            // AssertionError from the setup or the assertion itself for a decode failure. The real
-            // form is either a DecoderException inside the game or an Error from CrashReport
-            // initialization failure in bare JUnit; both come from the NBT decode path.
+            // Do not count a failed test assertion as a decoder failure.
             assertFalse(thrown instanceof AssertionError,
                     "decode failure must originate from the NBT path, not from a test assertion");
         } finally {
@@ -170,8 +149,6 @@ class NetworkPayloadDefenseLineTest {
         }
     }
 
-    // ---- Send side: NetworkJS behavior is unchanged and the packet goes through PlayPacketDispatcher ----
-
     /** Recording dispatcher: pins the send route and the payload shape of NetworkJS. */
     private static final class RecordingDispatcher implements PlayPacketDispatcher {
         final List<Sent> sent = new ArrayList<>();
@@ -205,7 +182,7 @@ class NetworkPayloadDefenseLineTest {
         CompoundTag tag = new CompoundTag();
         tag.putInt("v", 1);
         NetworkJS.sendToPlayer(null, "ch", tag);
-        NetworkJS.sendToAll("ch", null); // null data is normalized to an empty CompoundTag, as before
+        NetworkJS.sendToAll("ch", null);
 
         assertEquals(2, dispatcher.sent.size());
         NekoScriptPayload toPlayer = (NekoScriptPayload) dispatcher.sent.get(0).payload();
@@ -216,12 +193,14 @@ class NetworkPayloadDefenseLineTest {
         assertEquals(new CompoundTag(), toAll.data(), "null data must be normalized to an empty tag");
         assertEquals("player", dispatcher.sent.get(0).method());
         assertEquals("all", dispatcher.sent.get(1).method());
+
+        toAll.data().putInt("local", 2);
+        NetworkJS.sendToPlayer(null, "ch", null);
+        NekoScriptPayload next = (NekoScriptPayload) dispatcher.sent.get(2).payload();
+        assertTrue(next.data().isEmpty(), "each null send must receive its own empty tag");
     }
 
-    /**
-     * Wiring: a failed send never breaks the script. With no dispatcher installed, or on an error
-     * path, the send is dropped silently (the NOOP fallback warns once).
-     */
+    /// The fallback dispatcher must drop sends without throwing.
     @Test
     void noopDispatcherDropsSendsWithoutThrowing() {
         PlayPacketDispatchers.install(PlayPacketDispatchers.NOOP);

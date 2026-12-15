@@ -27,29 +27,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Focused tests for the event callback member preflight, which runs on the reflection path and on
- * the contract events injection path.
- *
- * <p>Covers:
- * <ol>
- *   <li>Reflection only: after {@code EventSchemaRegistry} registers an event group,
- *       {@code e.getServer()} passes and {@code e.getServeer()} is reported with a spelling
- *       suggestion</li>
- *   <li>Contract injection: after
- *       {@code ManagedCallbackSchemaRegistry.installContractEvents}, contract payload fields such
- *       as {@code server} pass even when the reflective class lacks them; the contract is
- *       authoritative</li>
- *   <li>Union: contract fields and reflective method names both pass, with no false report</li>
- *   <li>Alias: {@code const x = e; x.getServer()} behaves like the direct call</li>
- *   <li>Syntax ValParser cannot parse: no exception and no hang (loop guard plus degraded
- *       logging)</li>
- * </ol>
- */
+/// Checks event callback members against both reflected methods and contract fields,
+/// including access through aliases and nested callbacks.
 class EventCallbackSourceValidatorTest {
 
     /** Event class for the reflection path: it has getServer() (property server) and no message. */
     public static class TestStartedEvent {
+        public Map<String, Object> getDetails() {
+            return Map.of("exists", true);
+        }
+
         public Object getServer() {
             return new Object();
         }
@@ -183,6 +170,22 @@ class EventCallbackSourceValidatorTest {
     }
 
     @Test
+    void mapPropertiesAreDynamicButCallbackMethodsRemainChecked() {
+        registerBindingGroup("TestEvents");
+        validate(serverScript("map-keys"), """
+                TestEvents.started(e => {
+                  const details = e.getDetails()
+                  details.exists
+                  e.details["type"]
+                  e.details.containsKeey("exists")
+                })
+                """);
+
+        assertEquals(1, reported.size(), reported.toString());
+        assertTrue(reported.getFirst().contains("containsKeey"), reported.toString());
+    }
+
+    @Test
     void reflectionPathRejectsUnknownMemberWithSuggestion() {
         registerBindingGroup("TestEvents");
 
@@ -272,15 +275,7 @@ class EventCallbackSourceValidatorTest {
         assertTrue(reported.isEmpty(), "alias to known member must pass: " + reported);
     }
 
-    /**
-     * Regression for the false report on builder callbacks:
-     * {@code DynamicRegistry.item('id', b => b.maxStackSize(64))} was reported as
-     * {@code 'maxStackSize' not in DynamicRegistry}. The cause: a builder callback is not an event
-     * registration, so when managed and eventClass are both null, rootValue falls back to an empty
-     * member table and every member access is flagged. Now the signature
-     * ({@code Consumer<ItemBuilder>}) supplies the parameter type, and members are checked against
-     * ItemBuilder.
-     */
+    /// Infer the callback parameter from the binding's `Consumer<T>` signature, not the event group.
     @Test
     void builderCallbackParamTypedFromBindingSignature() {
         registerRegistryBinding();
@@ -305,8 +300,7 @@ class EventCallbackSourceValidatorTest {
         assertTrue(reported.getFirst().contains("Did you mean"), reported.getFirst());
     }
 
-    /** When the signature cannot infer the parameter type (a non-generic parameter), the whole
-     * check is skipped: a missed check is better than a false report. */
+    /// Skip member checks when the callback parameter type is unknown.
     @Test
     void builderCallbackWithOpaqueSignatureSkipped() {
         registerRegistryBinding();
@@ -334,9 +328,6 @@ class EventCallbackSourceValidatorTest {
     void unparseableInputDoesNotThrowOrHang() {
         registerBindingGroup("TestEvents");
 
-        // Syntax ValParser cannot fully parse (unclosed brackets, stray semicolons, bare
-        // operators): no exception and no infinite loop; parseProgram has a guard that advances on
-        // unconsumed input.
         assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
                 validate(serverScript("weird"),
                         "TestEvents.started((e) => { ; ; @#$ { ( ( }"));

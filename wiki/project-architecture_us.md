@@ -27,7 +27,7 @@ ServerEvents.recipes(add_recipes)
 
 From game start to a working recipe, it goes through these steps:
 
-1. **Plugin discovery**: the loader entry finds every `@RegisterNekoJSPlugin` plugin, including the built-in `PythonTranspilerPlugin`.
+1. **Plugin discovery**: each loader finds eligible plugins, including the built-in `PythonTranspilerPlugin` marked with `@RegisterNekoJSPlugin`.
 2. **Plugin Runtime**: `NekoPluginBootstrap` collects plugin contributions one Extension Point at a time and produces an immutable `NekoPluginRuntime`. This is where `PythonTranspilerPlugin` registers `.py` with `PythonToJsCompiler` through `ScriptCompilersPoint`, and where the `ServerEvents` Event Group and all Bindings are collected.
 3. **Runtime root**: `NekoRuntimeRoot` creates one `ScriptManager` per Script Type and owns the shared Graal `Engine`, the sandbox factory and the module cache.
 4. **Compile**: `ScriptManager` finds `recipes.py` and hands it to `PythonToJsCompiler` by extension, which returns JavaScript plus a source map.
@@ -109,11 +109,11 @@ public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompile
 | Loader | How plugins are found |
 |---|---|
 | NeoForge | `NeoForgePluginLoader` scans FML annotation data for every `@RegisterNekoJSPlugin` class |
-| Fabric | `FabricPluginLoader` registers a fixed list of built-in plugins, then reads `nekojs` entrypoints declared in `fabric.mod.json` |
+| Fabric | `FabricPluginLoader` reads plugin annotations from NekoJS and loaded mods that directly depend on, recommend or suggest `nekojs`. It also accepts `nekojs` entrypoints |
 
-Fabric has no classpath-wide annotation scan. When you add a built-in plugin without a platform guard, also add it to the built-in list in `FabricPluginLoader`, or it won't load on Fabric.
+Both loaders use the same annotation for the built-in Python plugin. There is no separate list of Fabric plugin classes to maintain. For third-party declarations, see [Plugin development](plugin-development_us).
 
-The discovered classes go to `NekoJSBasePluginManager`, which filters them by `clientOnly` and `requiredMods`, instantiates them, and sorts them by `priority`, highest first (default 1000).
+Both loaders use `NekoJSBasePluginManager`. Discovered classes are instantiated after the `clientOnly` and `requiredMods` checks; Fabric entrypoints supply existing instances. Plugins are ordered by descending `priority` (default 1000).
 
 <a id="wiki-section-7"></a>
 ### Bootstrap

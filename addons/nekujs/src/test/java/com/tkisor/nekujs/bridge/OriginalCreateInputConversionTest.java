@@ -46,20 +46,23 @@ import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
 import net.neoforged.neoforge.registries.NekuJSRecipeRegistryTestFixture;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Exercises unchanged Create wrapper registration through managed native conversion, not a DTO substitute. */
+/// Tests Create's wrapper registration and native input conversion.
 @Tag("expanded-profile")
 class OriginalCreateInputConversionTest {
+    private static List<URL> fixtureLibraries;
+
     @BeforeAll
-    static void bootstrap() {
+    static void bootstrap(@TempDir Path directory) throws IOException {
         LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         NekuJSRecipeRegistryTestFixture.registerFluidIngredientTypes();
+        fixtureLibraries = extractLibraries(directory);
     }
 
     @Test
-    void originalRegisteredProcessingOutputFactoryAcceptsCanonicalItemInputs(@TempDir Path directory) throws Exception {
-        try (var fixture = fixture(directory); var context = context(fixture.adapters())) {
+    void originalRegisteredProcessingOutputFactoryAcceptsCanonicalItemInputs() throws Exception {
+        try (var fixture = fixture(); var context = context(fixture.adapters())) {
             managed(context, () -> {
                 try {
                     var output = fixture.components().resolve(json("\"create:processing_output\""));
@@ -71,7 +74,7 @@ class OriginalCreateInputConversionTest {
                     assertThrows(RuntimeException.class, () -> output.encoder().encode(
                             context.eval("js", "({output:'minecraft:stone'})"), fixture.host()));
                     assertOutput(fixture, output.encoder().encode(context.eval("js", "({output:'minecraft:stone',chance:2})"), fixture.host()), 1, 1F);
-                    // The original factory clamps to zero; the genuine component codec still requires a positive chance.
+                    // The factory clamps negative chances to zero, but the codec requires a positive value.
                     for (String chance : List.of("-1", "0")) {
                         var failure = assertThrows(IllegalArgumentException.class, () -> output.encoder().encode(
                                 context.eval("js", "({output:'minecraft:stone',chance:" + chance + "})"), fixture.host()));
@@ -92,8 +95,8 @@ class OriginalCreateInputConversionTest {
     }
 
     @Test
-    void nativeFluidDefaultsAndIngredientCallbacksReachTheCanonicalConverters(@TempDir Path directory) throws Exception {
-        try (var fixture = fixture(directory); var context = context(fixture.adapters())) {
+    void nativeFluidDefaultsAndIngredientCallbacksReachTheCanonicalConverters() throws Exception {
+        try (var fixture = fixture(); var context = context(fixture.adapters())) {
             managed(context, () -> {
                 var fluid = fixture.components().resolve(json("\"fluid_stack\""));
                 JsonElement encoded = fluid.encoder().encode(context.eval("js", "({fluid:'minecraft:water'})"), fixture.host());
@@ -140,7 +143,7 @@ class OriginalCreateInputConversionTest {
         @Override public void close() throws IOException { loader.close(); }
     }
 
-    private static Fixture fixture(Path directory) throws Exception {
+    private static List<URL> extractLibraries(Path directory) throws IOException {
         Path fixtures = Path.of(System.getProperty("nekujs.fixtures.dir"));
         var urls = new ArrayList<URL>();
         try (var files = Files.list(fixtures)) {
@@ -153,7 +156,12 @@ class OriginalCreateInputConversionTest {
                 urls.add(library.toUri().toURL());
             }
         }
-        var loader = new URLClassLoader(urls.toArray(URL[]::new), OriginalCreateInputConversionTest.class.getClassLoader());
+        return List.copyOf(urls);
+    }
+
+    private static Fixture fixture() throws Exception {
+        Path fixtures = Path.of(System.getProperty("nekujs.fixtures.dir"));
+        var loader = new URLClassLoader(fixtureLibraries.toArray(URL[]::new), OriginalCreateInputConversionTest.class.getClassLoader());
         Class<?> pluginClass = Class.forName("dev.latvian.mods.kubejs.create.KubeJSCreatePlugin", true, loader);
         assertSame(loader, pluginClass.getClassLoader());
         assertEquals(fixtures.resolve("kubejs-create-neoforge-2101.3.1-build.18.jar").toUri().toURL(),

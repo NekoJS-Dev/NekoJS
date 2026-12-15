@@ -67,6 +67,42 @@ class ItemStackAdapterComponentsTest {
     }
 
     @Test
+    void countTypeAndRangeChecksPreserveComponentErrorPriority() {
+        ItemStackAdapter adapter = new ItemStackAdapter();
+        try (Context context = Context.newBuilder("js").build()) {
+            for (String count : List.of("null", "1.5", "2147483648", "'3'")) {
+                ValueConversionException failure = assertThrows(ValueConversionException.class,
+                        () -> adapter.apply(context.eval("js", "({item:'air', count:" + count + "})")), count);
+                assertEquals("integer count", failure.expectedShape());
+            }
+            ValueConversionException patch = assertThrows(ValueConversionException.class,
+                    () -> adapter.apply(context.eval("js", """
+                            ({item:'stone', count:0, components:{'minecraft:max_stack_size':'invalid'}})
+                            """)));
+            assertTrue(patch.getMessage().contains("NEKO-4054"), patch.getMessage());
+            assertEquals(3, adapter.apply(context.eval("js", "({item:'3x stone', components:null})")).getCount());
+        }
+    }
+
+    @Test
+    void positiveCountIsRequiredEvenForEmptyStacksAndMayExceedTheStackLimit() {
+        ItemStackAdapter adapter = new ItemStackAdapter();
+        try (Context context = Context.newBuilder("js").build()) {
+            for (int count : new int[] {0, -1}) {
+                ValueConversionException direct = assertThrows(ValueConversionException.class,
+                        () -> ItemStackAdapter.withCount(ItemStack.EMPTY, count));
+                ValueConversionException object = assertThrows(ValueConversionException.class,
+                        () -> adapter.apply(context.eval("js", "({item:'air', count:" + count + "})")));
+                assertEquals("positive integer count", direct.expectedShape());
+                assertEquals(direct.getMessage(), object.getMessage());
+            }
+            assertSame(ItemStack.EMPTY, ItemStackAdapter.withCount(ItemStack.EMPTY, 1));
+            assertEquals(Integer.MAX_VALUE, adapter.apply(context.eval("js",
+                    "({item:'stone', count:2147483647})")).getCount());
+        }
+    }
+
+    @Test
     void objectComponentsDecodeNestedRegistryValuesThroughTheNativeCodec() {
         JsonElement patchJson = JsonParser.parseString("""
                 {"minecraft:can_break":{"predicates":[{"blocks":["minecraft:stone"]}]}}

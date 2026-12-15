@@ -18,22 +18,13 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-/**
- * Checks that the 1.21.1 node lacks the typed {@code Assets} binding. This is a node-local test
- * tree, so it runs only here: both the assets and lang events stay available, but the typed
- * {@code Assets} binding is absent. Its only production registration line sits inside a
- * {@code >=26} stonecutter guard in {@code NekoJSCorePlugin}, so this node evaluates it away; the
- * guard trace in the shared tree's {@code Ticket29AssetsLangCapabilityTraceTest} pins that.
- *
- * <p>The test records an existing platform difference explicitly instead of leaving a silent gap.
- * Widening the binding to 1.21.1 is a deliberate API change, not a test fix.
- */
+/// Minecraft 1.21.1 exposes `ClientEvents.generateAssets` and `ClientEvents.lang`
+/// without the typed `Assets` binding.
 class Ticket29AssetsAbsentOn1211Test {
 
     @BeforeAll
     static void initPlatform() {
-        // Node-local Platform stub (Platform.init is defensive: already initialized stays put);
-        // ScriptType's static init needs NekoJSPaths, so the stub must come first.
+        // Initialize Platform first because ScriptType needs the game paths.
         try {
             Platform.init(new StubPlatform());
         } catch (RuntimeException ignored) {
@@ -62,7 +53,6 @@ class Ticket29AssetsAbsentOn1211Test {
         assertEquals(ScriptType.CLIENT, ClientEvents.LANG.scriptType());
     }
 
-    /** Node-test-tree minimal Platform stub (shape follows the shared-tree Ticket29AssetBindingTest). */
     private static final class StubPlatform implements IPlatform {
         @Override
         public boolean isClient() {

@@ -6,19 +6,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 
-/**
- * Loader-neutral payload for the player entity interact event
- * ({@code PlayerEvents.entityInteract}).
- *
- * <p>The members follow the getters of NeoForge
- * {@code PlayerInteractEvent.EntityInteract}: {@code event.player} / {@code event.target}
- * (getTarget, the entity that was right-clicked) / {@code event.hand} (getHand).
- *
- * <p>Cancellable: when a listener returns {@code true}, fabric cancels the handling of the
- * whole {@code ServerboundInteractPacket} (so {@code ServerPlayer#interactOn} does not run),
- * which matches NeoForge's ICancellableEvent. Fires on the server only and has nothing to do
- * with attacking an entity (handleAttack).
- */
+/// `PlayerEvents.entityInteract` fires on the server when a player right-clicks
+/// an entity, not when attacking it. Return `true` to cancel the interaction.
 @Doc("Fired when a player interacts (right-clicks) an entity (PlayerEvents.entityInteract).")
 @Doc("Return true to cancel the interaction.")
 @Getter

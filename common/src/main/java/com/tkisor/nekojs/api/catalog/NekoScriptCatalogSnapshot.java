@@ -6,7 +6,8 @@ import com.tkisor.nekojs.api.surface.ApiEnvironmentSnapshot;
 import java.util.List;
 import java.util.Map;
 
-/// Immutable snapshot of all bindings, events, adapters, recipes, and type metadata exposed to scripts and probe generators.
+/// Immutable snapshot of the APIs and type metadata available to scripts and probe generators.
+/// Compatibility constructors use empty collections for omitted entries.
 public record NekoScriptCatalogSnapshot(
         List<ScriptType> scriptTypes,
         List<BindingCatalogEntry> bindings,
@@ -49,7 +50,6 @@ public record NekoScriptCatalogSnapshot(
         managedApis = Map.copyOf(managedApis == null ? Map.of() : managedApis);
     }
 
-    /// Preserves the constructor shape before module event publications were added.
     public NekoScriptCatalogSnapshot(
             List<ScriptType> scriptTypes, List<BindingCatalogEntry> bindings,
             List<EventCatalogEntry> events, List<AdapterCatalogEntry> adapters,
@@ -68,7 +68,6 @@ public record NekoScriptCatalogSnapshot(
                 modIds, outputLayout, managedApis, beanAliasExclusions, beanMethodProjections, moduleBindings, List.of());
     }
 
-    /// Preserves the constructor shape before module-only bindings were added.
     public NekoScriptCatalogSnapshot(
             List<ScriptType> scriptTypes, List<BindingCatalogEntry> bindings,
             List<EventCatalogEntry> events, List<AdapterCatalogEntry> adapters,
@@ -86,7 +85,6 @@ public record NekoScriptCatalogSnapshot(
                 modIds, outputLayout, managedApis, beanAliasExclusions, beanMethodProjections, List.of());
     }
 
-    /// Preserves the constructor shape before exact method-to-Bean projections were added.
     public NekoScriptCatalogSnapshot(
             List<ScriptType> scriptTypes, List<BindingCatalogEntry> bindings,
             List<EventCatalogEntry> events, List<AdapterCatalogEntry> adapters,
@@ -103,7 +101,6 @@ public record NekoScriptCatalogSnapshot(
                 modIds, outputLayout, managedApis, beanAliasExclusions, List.of());
     }
 
-    /// Preserves the constructor shape before exact Bean alias exclusions were added.
     public NekoScriptCatalogSnapshot(
             List<ScriptType> scriptTypes, List<BindingCatalogEntry> bindings,
             List<EventCatalogEntry> events, List<AdapterCatalogEntry> adapters,
@@ -119,7 +116,6 @@ public record NekoScriptCatalogSnapshot(
                 modIds, outputLayout, managedApis, List.of());
     }
 
-    /// Preserves the constructor shape before authored class declarations were added.
     public NekoScriptCatalogSnapshot(
             List<ScriptType> scriptTypes, List<BindingCatalogEntry> bindings,
             List<EventCatalogEntry> events, List<AdapterCatalogEntry> adapters,

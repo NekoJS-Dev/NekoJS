@@ -17,6 +17,7 @@ import com.tkisor.nekojs.fabric.FabricCorePlugin;
 import com.tkisor.nekojs.platform.IModInfo;
 import com.tkisor.nekojs.platform.IPlatform;
 import com.tkisor.nekojs.platform.Platform;
+import com.tkisor.nekojs.wrapper.event.player.PlayerCraftedEventJS;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -106,6 +107,18 @@ class FabricPairedStableEventsTest {
     void matchesCanonicalCommonStableEventsContract() {
         EventGroupRegistry registry = buildRegistry();
         assertEquals(List.of(), CommonStableEvents.validate(registry.moduleGroups()));
+    }
+
+    @Test
+    void initialPlayerResultTakeReachesOnlyTheVersionedCallback() {
+        var modules = buildRegistry().moduleGroups();
+        var versioned = findPublication(modules, BindingExposure.Category.VERSION, "PlayerEvents");
+        var stable = findPublication(modules, BindingExposure.Category.STABLE, "PlayerEvents");
+        var initial = new PlayerCraftedEventJS(null, null, null);
+        for (String name : List.of("crafted", "smelted")) {
+            assertTrue(versioned.deliveryFilters().get(name).test(initial), name);
+            assertFalse(stable.deliveryFilters().get(name).test(initial), name);
+        }
     }
 
     @Test

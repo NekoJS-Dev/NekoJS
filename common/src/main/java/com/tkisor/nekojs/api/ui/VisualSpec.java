@@ -3,27 +3,25 @@ package com.tkisor.nekojs.api.ui;
 import java.util.List;
 import java.util.Optional;
 
-/**
- * Resolved visual props for one UI node: canonical immutable values plus the
- * diagnostics produced while parsing. A prop that fails to parse is absent here
- * and reported in {@link #diagnostics()} — parsing never throws through to callers.
- *
- * @param color       text color, when present and valid
- * @param background  panel background color, when present and valid
- * @param borderColor border color, when present and valid
- * @param borderWidth border width in pixels, when present and valid
- * @param radius      corner radius in pixels, when present and valid
- * @param opacity     opacity in [0, 1], when present and valid
- * @param fontSize    font size in logical pixels, when present and valid
- * @param truncate    whether overlong text is cut with an ellipsis, when present and valid
- * @param image       image resource id, when present and valid
- * @param fit         image fit mode, when present and valid
- * @param crop        image source crop in texture pixels, when present and valid
- * @param icon               icon resource id, when present and valid
- * @param font               logical font id, when present and valid; availability does not prove provider loading
- * @param preserveWhitespace whether blank lines and spaces are kept verbatim when laying out text
- * @param diagnostics        diagnostics gathered while resolving, never null
- */
+/// Resolved visual properties of a UI node. Missing properties are `null`. Parse failures
+/// also produce diagnostics. Valid resource IDs remain available for fallback rendering
+/// even when the corresponding resource is missing.
+///
+/// @param color text color
+/// @param background panel background color
+/// @param borderColor border color
+/// @param borderWidth nonnegative border width in pixels
+/// @param radius nonnegative corner radius in pixels
+/// @param opacity opacity from zero to one, inclusive
+/// @param fontSize positive, finite font size in logical pixels
+/// @param truncate whether to truncate overlong text with an ellipsis
+/// @param image image resource ID
+/// @param fit image fit mode
+/// @param crop source rectangle in texture pixels
+/// @param icon icon resource ID
+/// @param font logical font ID, independent of whether its provider loaded
+/// @param preserveWhitespace whether layout preserves spaces and blank lines
+/// @param diagnostics immutable list of resolution diagnostics, never null
 public record VisualSpec(
         UiColor color,
         UiColor background,

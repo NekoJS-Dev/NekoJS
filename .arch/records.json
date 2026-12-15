@@ -347,6 +347,58 @@
     {
       "id": "GT-28",
       "scope": [
+        "platform_version_tree",
+        "client_ui_rendering"
+      ],
+      "text": "On all nine CI #210 loader/version pairs, the same unmodified JAR ran a dedicated server and a Linux offscreen client. ClientUI.region handled input and returned framebuffer pixels before and after a client script reload on both loaders.",
+      "constraint": "Keep the shared JSX host client-only. A mounted region must support input and pixel capture through the version adapter and reject input after disposal.",
+      "source": "docs/verification/ci-210.md#graphical-client",
+      "date": "2026-12-14",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-29",
+      "scope": [
+        "modification_and_tags",
+        "script_network_pack_sync"
+      ],
+      "text": "An integrated server and its client share registry objects. Replaying a committed block change on the local client captured an already modified value as the restoration baseline.",
+      "constraint": "The integrated server owns the shared baseline. Suppress only the duplicate internal modification replay on memory connections; retain normal script messages and updates to remote clients.",
+      "source": "docs/verification/ci-210-follow-up.md#tags-and-block-properties",
+      "date": "2026-12-14",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-30",
+      "scope": [
+        "neoforge_nodes",
+        "core_hub_out"
+      ],
+      "text": "NeoForge loads CLIENT scripts early for key registration. Repeating execution in the initial resource pass ran top-level code twice on 26.4 even though only one key was registered.",
+      "constraint": "Reuse a successful early load for initial resource generation. Preserve asset and language generation and keep later resource and explicit client reloads effective.",
+      "source": "docs/verification/ci-210-follow-up.md#client-startup",
+      "date": "2026-12-14",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-31",
+      "scope": [
+        "script_network_pack_sync",
+        "datagen_and_packs"
+      ],
+      "text": "Across four Fabric 26.4 script-only loopback sessions per build, skipping eight empty resource reloads reduced median voluntary logout to an enabled Back button from 6,882 ms to 110 ms. A separate offline client retained the last good translations after a language listener failed.",
+      "constraint": "Skip a connection reload only when both previous and current client assets are provably empty. Reload nonempty or uncertain layers normally. Preserve both language outputs on listener failure; retire keys only after successful collection.",
+      "source": "docs/verification/fabric-empty-resource-refresh.md",
+      "date": "2026-12-14",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-32",
+      "scope": [
         "plugin_runtime"
       ],
       "text": "CoreManagedApiBootstrap supplies the managed API. JsApiSurfaceResolver filters contributions by script type and prunes orphaned global members for each EnvironmentKey. NekoScriptCatalog exposes read-only observations.",
@@ -359,7 +411,7 @@
       "detail": ""
     },
     {
-      "id": "GT-29",
+      "id": "GT-33",
       "scope": [
         "registry_content_resources"
       ],
@@ -373,7 +425,7 @@
       "detail": ""
     },
     {
-      "id": "GT-30",
+      "id": "GT-34",
       "scope": [
         "nbt_and_type_adapters"
       ],
@@ -533,10 +585,10 @@
       "kind": "device_test",
       "owner": "user",
       "blocking": false,
-      "status": "open",
-      "resolution": "",
+      "status": "resolved",
+      "resolution": "NeoForge 1.21.1 and Fabric 26.1.2 / 26.2 passed the dashboard and ClientUI.region checks on the original CI #210 JARs. All three originals exposed a block restoration bug. Local routing candidates passed all 27 tag and block stages on both client and integrated server. Separate TCP sessions are outside OI-09. See docs/verification/ci-210-follow-up.md.",
       "created": "2026-12-02",
-      "resolved_at": ""
+      "resolved_at": "2026-12-14"
     },
     {
       "id": "OI-10",
@@ -583,6 +635,50 @@
     {
       "id": "OI-13",
       "scope": [
+        "script_network_pack_sync"
+      ],
+      "question": "Fabric 26.4: measure client recovery time after the pack scheduling change. Normal sessions and isolated queue checks do not establish recovery time.",
+      "kind": "research",
+      "owner": "agent",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-12-14",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-14",
+      "scope": [
+        "modification_and_tags",
+        "script_network_pack_sync"
+      ],
+      "question": "Fabric 26.4: verify that remote block properties do not persist after disconnect into a single-player world in the same process. Check both the client and the integrated server.",
+      "kind": "device_test",
+      "owner": "agent",
+      "blocking": false,
+      "status": "resolved",
+      "resolution": "The revised local Fabric 26.4 candidate restored block properties on remote disconnect and on both sides of a single-player world opened in the same client process. See docs/verification/ci-210-follow-up.md#combined-local-checks.",
+      "created": "2026-12-14",
+      "resolved_at": "2026-12-14"
+    },
+    {
+      "id": "OI-15",
+      "scope": [
+        "script_network_pack_sync",
+        "datagen_and_packs"
+      ],
+      "question": "Fabric 26.4: which pack changes actually alter client resources? Compare mounted and generated output on join, logout and rollback, including removed resources, before narrowing reloads.",
+      "kind": "research",
+      "owner": "agent",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-12-14",
+      "resolved_at": ""
+    },
+    {
+      "id": "OI-16",
+      "scope": [
         "probe_authoring_gates",
         "nekujs_addon"
       ],
@@ -596,7 +692,7 @@
       "resolved_at": ""
     },
     {
-      "id": "OI-14",
+      "id": "OI-17",
       "scope": [
         "probe_type_generator"
       ],

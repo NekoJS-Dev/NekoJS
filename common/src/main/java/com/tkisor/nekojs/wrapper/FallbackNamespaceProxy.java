@@ -11,18 +11,9 @@ import graal.graalvm.polyglot.Value;
 import graal.graalvm.polyglot.proxy.ProxyExecutable;
 import graal.graalvm.polyglot.proxy.ProxyObject;
 
-/**
- * Last-resort namespace proxy used when no handler method and no schema definition
- * matches a member name. Every member resolves to the same executable: convert the
- * single object argument to JSON, stamp it with {@code namespace:recipeType} as the
- * recipe type, and hand it to {@link RecipeSchemaHost#custom(JsonObject)}.
- *
- * <p>Parse failures are swallowed (debug-logged) and the executable returns null, so
- * an unknown namespace member degrades to a no-op instead of a hard script error.
- *
- * <p>All methods are invoked by GraalVM via {@link ProxyObject} dispatch, not by
- * direct Java callers.
- */
+/// Fallback for recipe members with no matching handler or schema. The call takes
+/// one object and submits it as a raw `namespace:recipeType` recipe. It returns `null`
+/// for invalid arguments or if conversion or submission fails.
 @Doc("Recipe namespace fallback: any member call becomes a raw JSON recipe typed 'namespace:member'.")
 public class FallbackNamespaceProxy implements ProxyObject {
     private final RecipeSchemaHost host;

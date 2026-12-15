@@ -7,18 +7,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
-/**
- * Loader-neutral payload for the player right-click item event
- * ({@code ItemEvents.rightClicked}).
- *
- * <p>NeoForge passes its native {@code PlayerInteractEvent.RightClickItem} straight through
- * (same members: getPlayer/getItemStack/getHand/level); fabric converts
- * {@code UseItemCallback} in {@code FabricItemEventBindings}, taking the itemStack from
- * {@code player.getItemInHand(hand)}.
- *
- * <p>Cancellable: when a listener returns {@code true}, NeoForge cancels the native event and
- * fabric returns {@code CONSUME} from the callback, which skips the remaining handling.
- */
+/// `ItemEvents.rightClicked` supplies the player, level, hand, and item stack
+/// used for the click. Return `true` to consume the interaction.
 @Doc("Fired when a player right-clicks while holding an item (ItemEvents.rightClicked).")
 @Doc("Return true to consume the interaction.")
 @Getter

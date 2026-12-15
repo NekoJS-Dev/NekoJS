@@ -1,7 +1,4 @@
 //~ mc_legacy_api
-// This file enables the file-level mc_legacy_api flag: the live 26.x form has no .identifier() and the
-// evaluated 1.21.1 form has none either, so the threshold is verified. The variable names
-// identifier/location differ only by rename and do not change behavior.
 package com.tkisor.nekojs.js.type_adapter;
 
 import com.tkisor.nekojs.api.AdapterInputShape;
@@ -77,7 +74,7 @@ public class SimpleRegistryBasedAdapter<T> extends AbstractJSTypeAdapter<T> {
         if (targetType.isInstance(host)) {
             return targetType.cast(host);
         }
-        return null; // Not recognized
+        return null;
     }
 
     private T getFromRegistry(Identifier id) {

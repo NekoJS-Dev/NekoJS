@@ -1,5 +1,4 @@
-// 1.21.1 implementation, paired with the same-named 26.x file under the version tree src/. Its
-// content is that file as evaluated at this node. Keep this file in sync when the 26.x side changes.
+// Keep this 1.21.1 override in sync with the 26.x codec under src/main/java.
 package com.tkisor.nekojs.platform.nbt;
 
 import com.tkisor.nekojs.api.data.NbtValue;

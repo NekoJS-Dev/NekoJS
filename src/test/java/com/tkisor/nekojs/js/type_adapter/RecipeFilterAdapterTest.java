@@ -18,6 +18,7 @@ import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
 
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -52,50 +53,31 @@ class RecipeFilterAdapterTest {
     }
 
     @Test
-    void arrayBecomesOrFilter() {
+    void proxyShapesSelectTheExpectedFilter() {
         try (Context context = Context.newBuilder().build()) {
-            Value value = context.asValue(ProxyArray.fromArray("minecraft:stick", "minecraft:planks"));
-
-            assertTrue(adapter.test(value));
-            assertInstanceOf(RecipeFilter.Or.class, adapter.apply(value));
-        }
-    }
-
-    @Test
-    void singleObjectKeyReturnsThatFilter() {
-        try (Context context = Context.newBuilder().build()) {
-            Value value = context.asValue(ProxyObject.fromMap(Map.<String, Object>of("mod", "minecraft")));
-
-            assertTrue(adapter.test(value));
-            assertInstanceOf(RecipeFilter.ByMod.class, adapter.apply(value));
-        }
-    }
-
-    @Test
-    void multipleObjectKeysCombineWithAnd() {
-        try (Context context = Context.newBuilder().build()) {
-            Value value = context.asValue(ProxyObject.fromMap(
-                    Map.<String, Object>of("mod", "minecraft", "output", "stick")));
-
-            assertInstanceOf(RecipeFilter.And.class, adapter.apply(value));
-        }
-    }
-
-    @Test
-    void notKeyWrapsSubFilter() {
-        try (Context context = Context.newBuilder().build()) {
-            Value value = context.asValue(ProxyObject.fromMap(Map.<String, Object>of("not", "minecraft:stick")));
-
-            assertInstanceOf(RecipeFilter.Not.class, adapter.apply(value));
-        }
-    }
-
-    @Test
-    void idPrefixKeyBecomesIdStartsWithFilter() {
-        try (Context context = Context.newBuilder().build()) {
-            Value value = context.asValue(ProxyObject.fromMap(Map.<String, Object>of("idStartsWith", "minecraft:chest")));
-
-            assertInstanceOf(RecipeFilter.ByIdStartsWith.class, adapter.apply(value));
+            assertAll("recipe filter shapes",
+                    () -> {
+                        Value array = context.asValue(ProxyArray.fromArray("minecraft:stick", "minecraft:planks"));
+                        assertTrue(adapter.test(array), "top-level array");
+                        assertInstanceOf(RecipeFilter.Or.class, adapter.apply(array), "top-level array");
+                    },
+                    () -> {
+                        Value single = context.asValue(ProxyObject.fromMap(Map.of("mod", "minecraft")));
+                        assertTrue(adapter.test(single), "single key");
+                        assertInstanceOf(RecipeFilter.ByMod.class, adapter.apply(single), "single key");
+                    },
+                    () -> {
+                        Value multiple = context.asValue(ProxyObject.fromMap(Map.of("mod", "minecraft", "output", "stick")));
+                        assertInstanceOf(RecipeFilter.And.class, adapter.apply(multiple), "multiple keys");
+                    },
+                    () -> {
+                        Value not = context.asValue(ProxyObject.fromMap(Map.of("not", "minecraft:stick")));
+                        assertInstanceOf(RecipeFilter.Not.class, adapter.apply(not), "negation");
+                    },
+                    () -> {
+                        Value prefix = context.asValue(ProxyObject.fromMap(Map.of("idStartsWith", "minecraft:chest")));
+                        assertInstanceOf(RecipeFilter.ByIdStartsWith.class, adapter.apply(prefix), "ID prefix");
+                    });
         }
     }
 
@@ -147,7 +129,7 @@ class RecipeFilterAdapterTest {
         }
     }
 
-    /** Uses the established isolated node bootstrap policy, without inventing a modern loader. */
+    /// Uses isolated loading services to bootstrap the native recipe registries.
     @Nested
     @Tag("native-recipe-probe")
     class NativePredicateSelection {

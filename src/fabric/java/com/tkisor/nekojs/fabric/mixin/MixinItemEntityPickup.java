@@ -2,6 +2,7 @@ package com.tkisor.nekojs.fabric.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.bindings.event.ItemEvents;
 import com.tkisor.nekojs.fabric.event.FabricItemEventBindingsV2;
 import com.tkisor.nekojs.stage.StageGateEnforcer;
@@ -14,16 +15,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Fabric hook for item-pickup stage gate enforcement and {@code ItemEvents.canPickUp},
- * {@code ItemEvents.pickedUpPre}, and {@code ItemEvents.pickedUp}:
- * {@code ItemEntity#playerTouch(Player)}.
- *
- * <p>Pre is injected at HEAD and is cancellable: stage gate denial or a listener returning true
- * calls {@code ci.cancel()}, skipping the pickup cleanly. Post is injected at TAIL and checks
- * both {@code isRemoved()} and whether the stack count decreased so partial pickups also fire
- * {@code postPickedUp}. Both filter client instances with {@code level().isClientSide()}.
- */
+/// Checks pickup eligibility before Fabric adds items to the inventory.
+/// The stable event reports the amount actually picked up, including partial pickups.
+/// The versioned post event fires after the item entity is removed.
 @Mixin(ItemEntity.class)
 public abstract class MixinItemEntityPickup {
 
@@ -47,7 +41,7 @@ public abstract class MixinItemEntityPickup {
             target = "Lnet/minecraft/world/entity/player/Inventory;add(Lnet/minecraft/world/item/ItemStack;)Z"))
     private boolean nekojs$onInventoryPickup(Inventory inventory, ItemStack stack, Operation<Boolean> original,
                                              Player player) {
-        if (!ItemEvents.PICKED_UP.hasListeners()) {
+        if (!ItemEvents.PICKED_UP.hasStableModuleListeners(ScriptType.SERVER)) {
             return original.call(inventory, stack);
         }
         ItemStack pickedUp = stack.copy();

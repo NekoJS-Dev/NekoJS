@@ -74,12 +74,7 @@ public final class RegistryTypesPoint {
             registerType(registry, name, null, factory);
         }
 
-        /**
-         * Registers one named type and declares its builder class. That class is the reflection input
-         * for the members, validation and declarations of the typed builder: runtime members,
-         * fingerprints, TS/Python declarations and golden files all derive from it, so there is no
-         * second member table written by hand.
-         */
+        /// Registers a named type whose builder class supplies the member contract and type declarations.
         public <B extends RegistryObjectBuilder<?>> void registerType(
                 ResourceKey<? extends Registry<?>> registry, String name,
                 Class<B> builderType, Function<Identifier, B> factory) {
@@ -158,7 +153,6 @@ public final class RegistryTypesPoint {
             NekoExtensionPoint.builder(ID, Contributor.class)
                     .dependsOn(RegistryInfosPoint.POINT)
                     .initializer(context -> {
-                        // Data dependency: the registry_infos output is already in place, as the dependsOn order guarantees.
                         context.result(RegistryInfosPoint.POINT);
                         return new RegistryTypesCollector();
                     })

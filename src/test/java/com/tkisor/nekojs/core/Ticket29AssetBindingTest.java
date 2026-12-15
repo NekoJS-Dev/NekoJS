@@ -8,6 +8,7 @@ import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
 import com.tkisor.nekojs.api.data.Binding;
 import com.tkisor.nekojs.api.data.BindingRegistry;
 import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
+import com.tkisor.nekojs.bindings.event.client.ClientEvents;
 import com.tkisor.nekojs.platform.IPlatform;
 import com.tkisor.nekojs.platform.Platform;
 import com.tkisor.nekojs.wrapper.AssetGeneratorJS;
@@ -28,26 +29,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-/**
- * Pins the {@code Assets} typed binding: {@code Assets.blockState/blockModel/itemModel/texture} is
- * the caller entry for script authors and must resolve through the **production registration path**
- * ({@link NekoJSCorePlugin#registerBinding}), with the declaration side
- * ({@code TypeDocCatalogEntry}) and the runtime registration side pointing at the same binding
- * name.
- *
- * <p>Why this fixture exists: collapsing the {@code registerTypeDocs} formatting once removed the
- * whole {@code registry.register("Assets", new AssetGeneratorJS())} line and left only the
- * documentation entry, so {@code Assets.*} in scripts became an undefined identifier while the
- * docs and completion still claimed it existed. Writing the documentation entry and the runtime
- * binding in two places invites exactly that kind of silent loss, so both are pinned together.
- */
+/// The runtime `Assets` binding from [NekoJSCorePlugin#registerBinding] must have
+/// the same name as the declaration used for completion.
 class Ticket29AssetBindingTest {
 
     @BeforeAll
     static void initPlatform() {
-        // Minimal Platform injection for the root test tree (Platform.init is defensive: it leaves an
-        // already-initialized platform alone). Install the stub before touching ScriptType, whose
-        // static init needs NekoJSPaths.get().
+        // ScriptType initialization needs the platform's game directory.
         try {
             Platform.init(new StubPlatform());
         } catch (RuntimeException ignored) {
@@ -75,9 +63,14 @@ class Ticket29AssetBindingTest {
         assertEquals(AssetGeneratorJS.class, assets.valueType(),
                 "the declared value type must be exactly AssetGeneratorJS so preflight and probe"
                         + " describe the same members the runtime binding exposes");
+
+        assertEquals("generateAssets", ClientEvents.GENERATE_ASSETS.eventName());
+        assertEquals("ClientEvents", ClientEvents.GENERATE_ASSETS.groupName());
+        assertEquals(ScriptType.CLIENT, ClientEvents.GENERATE_ASSETS.scriptType());
+        assertEquals("lang", ClientEvents.LANG.eventName());
+        assertEquals(ScriptType.CLIENT, ClientEvents.LANG.scriptType());
     }
 
-    /** The declaration side and the runtime side must name the same binding: a documentation entry with no binding documents something that does not exist. */
     @Test
     void assetsDocumentationEntryIsBackedByARuntimeBinding() {
         List<TypeDocCatalogEntry> docs = new ArrayList<>();
@@ -106,7 +99,6 @@ class Ticket29AssetBindingTest {
         }
     }
 
-    /** Minimal Platform stub for the root test tree, shaped like KeyBindEventsTest / QueryToolDeclarationParityTest. */
     private static final class StubPlatform implements IPlatform {
         @Override
         public boolean isClient() {

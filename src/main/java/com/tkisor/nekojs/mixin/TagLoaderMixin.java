@@ -1,5 +1,4 @@
-// 26.x implementation. This file must not carry version guards again. The 1.21.1 implementation
-// is the file of the same name under versions/1.21.1/src; keep it in sync when you change this file.
+// 26.x tag loading. The 1.21.1 override lives under versions/1.21.1/src.
 package com.tkisor.nekojs.mixin;
 
 import com.llamalad7.mixinextras.sugar.Local;
@@ -21,12 +20,8 @@ import java.util.Map;
 @Mixin(TagLoader.class)
 public abstract class TagLoaderMixin {
 
-    /// The 26.x [TagLoader] no longer holds the registry key (it keeps only elementLookup and
-    /// directory). Both `loadPendingTags` (frozen registries on reload) and `loadTagsForRegistry`
-    /// (writable/datapack registries on initial load) are static methods whose parameters carry
-    /// the registry key, so they capture it onto the loader instance for tag event dispatch in
-    /// the `build` stage. The client network tag sync path has no such field, so tag events fire
-    /// only while server data packs load; the client should not modify tags anyway.
+    /// `loadPendingTags` and `loadTagsForRegistry` supply the key for `build` during server
+    /// data pack loading. Client tag sync leaves it unset and skips event dispatch.
     @Unique
     private ResourceKey<?> nekojs$registryKey;
 

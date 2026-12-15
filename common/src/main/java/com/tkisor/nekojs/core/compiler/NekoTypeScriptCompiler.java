@@ -1,11 +1,15 @@
 package com.tkisor.nekojs.core.compiler;
 
+import java.math.BigInteger;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Two-pass TypeScript-to-JavaScript type-erasure compiler that preserves line/column mappings via source maps. */
 public final class NekoTypeScriptCompiler {
@@ -13,28 +17,22 @@ public final class NekoTypeScriptCompiler {
 
     static TypeScriptTransformResult erasePreservingSourceMap(Path file, String source, String sourceMap) {
         String original = source == null ? "" : source;
-        return new TypeScriptTransformResult(new Eraser(file, original).erase(), sourceMap);
+        return new Eraser(file, original, sourceMap).eraseDetailed();
     }
 
     static TypeScriptTransformResult eraseDetailed(Path file, String source) {
         String original = source == null ? "" : source;
-        String erased = new Eraser(file, original).erase();
-        return new TypeScriptTransformResult(erased, NekoSourceMapBuilder.identity(file, original, erased));
+        return new Eraser(file, original, null).eraseDetailed();
     }
 
-    /**
-     * Erases TypeScript type annotations and returns JS source code ready for evaluation (synchronizing enum/namespace/parameter property downgrades).
-     *
-     * <p>Used for "script-style .ts to JS" scenarios, such as the node module loader: .ts modules use a script-compatible syntax
-     * (IIFE + {@code __nekoNodeDefine}), and type annotations erased by this method allow for evaluation within the script context.
-     *
-     * @param file   File path used for error location (can be a virtual path).
-     * @param source TypeScript source code.
-     * @return JS source code with types erased.
-     */
+    /// Erases TypeScript annotations and lowers enums, namespaces and parameter properties.
+    ///
+    /// @param file source path for diagnostics; may be virtual
+    /// @param source TypeScript source
+    /// @return JavaScript with the type annotations removed
     public static String eraseTypescript(Path file, String source) {
         String original = source == null ? "" : source;
-        return new Eraser(file, original).erase();
+        return new Eraser(file, original, null).erase();
     }
 
     record TypeScriptTransformResult(String code, String sourceMap) {}
@@ -244,19 +242,42 @@ public final class NekoTypeScriptCompiler {
         private final List<ClassBodyRange> classBodies = new ArrayList<>();
         private final List<BraceRange> braceRanges = new ArrayList<>();
         private final Map<Integer, Integer> parenOpens = new HashMap<>();
+        private final Map<Integer, Integer> bracketOpens = new HashMap<>();
         /** Pre-scan: The ':' at this offset is a switch case/default or label colon (must be rejected by typeAnnotationAt). */
         private final boolean[] caseOrLabelColon;
         /** Pre-scan: The offset is within an import/export value alias clause (named {...} or * as X), where 'as' is a native JS alias. */
         private final boolean[] aliasClause;
 
-        private Eraser(Path file, String source) {
+        private final String jsxMap;
+        private NekoSourceMapBuilder.TypeScriptOffsets positions;
+
+        private Eraser(Path file, String source, String jsxMap) {
             this.file = file;
+            this.jsxMap = jsxMap;
             this.source = source;
             this.out = new StringBuilder(source);
             this.length = source.length();
             this.caseOrLabelColon = new boolean[length];
             this.aliasClause = new boolean[length];
             scanSourceIndex();
+        }
+
+        private NekoSourceMapBuilder.TypeScriptOffsets positions() {
+            if (positions == null) positions = new NekoSourceMapBuilder.TypeScriptOffsets(source, jsxMap);
+            return positions;
+        }
+
+        private TypeScriptTransformResult eraseDetailed() {
+            String code = erase();
+            if (positions == null && jsxMap != null) return new TypeScriptTransformResult(code, jsxMap);
+            String map = code.equals(source) ? NekoSourceMapBuilder.identity(file, source, code)
+                    : positions().sourceMap(file, code);
+            return new TypeScriptTransformResult(code, map);
+        }
+
+        private void rewrite(int start, int end, String replacement) {
+            positions().replace(start, end, replacement.length());
+            out.replace(start, end, replacement);
         }
 
         private String erase() {
@@ -309,13 +330,10 @@ public final class NekoTypeScriptCompiler {
                     }
                     if ("abstract".equals(word)) {
                         if (startsWithKeyword(nextNonWhitespace(end), "class")) {
-                            // abstract class: Erase only the modifier; keep the class declaration as is.
                             eraseRange(i, end);
                             i = end;
                         } else {
-                            // Abstract members in a class body (abstract m(): void; / abstract field: T;):
-                            // TS semantics act as a placeholder without implementation. Residual methods without bodies or uninitialized fields in a JS class are SyntaxErrors,
-                            // so erase the entire member (consistent with TS official elide behavior).
+                            // Abstract members have no runtime implementation.
                             int memberEnd = statementOrBlockDeclarationEnd(i);
                             eraseRange(i, memberEnd);
                             i = memberEnd;
@@ -323,21 +341,26 @@ public final class NekoTypeScriptCompiler {
                         lex.reset(NekoSourceLexerBase.STATE_REGEX_ALLOWED);
                         continue;
                     }
-                    // enum/namespace/module: Do not throw an exception; skip as a normal identifier and leave for the transformation stage (transformEnums/Namespaces) to handle.
+                    // Leave enums and namespaces for the transformation pass.
                     if ("declare".equals(word)) {
                         i = eraseDeclare(i);
                         lex.reset(NekoSourceLexerBase.STATE_REGEX_ALLOWED);
                         continue;
                     }
-                    if ("import".equals(word) && typeKeywordAfter(end)) {
-                        i = eraseStatement(i);
-                        lex.reset(NekoSourceLexerBase.STATE_REGEX_ALLOWED);
-                        continue;
-                    }
-                    if ("import".equals(word) && hasInlineTypeSpecifier(end)) {
-                        i = eraseInlineTypeSpecifiers(i, end);
-                        lex.reset(NekoSourceLexerBase.STATE_REGEX_ALLOWED);
-                        continue;
+                    if ("import".equals(word)) {
+                        int binding = skipTrivia(end);
+                        if (startsWithKeyword(binding, "type")) {
+                            int after = skipTrivia(binding + 4);
+                            if (startsWithKeyword(after, "from") && moduleStringAt(skipTrivia(after + 4))) {
+                                i = after;
+                                continue;
+                            }
+                            if (after < length && source.charAt(after) != ',') {
+                                i = eraseModuleStatement(i);
+                                lex.reset(NekoSourceLexerBase.STATE_REGEX_ALLOWED);
+                                continue;
+                            }
+                        }
                     }
                     if ("export".equals(word) && typeExportAfter(end)) {
                         i = eraseExportTypeDeclaration(i);
@@ -353,10 +376,13 @@ public final class NekoTypeScriptCompiler {
                         lex.reset(NekoSourceLexerBase.STATE_REGEX_ALLOWED);
                         continue;
                     }
-                    if ("export".equals(word) && hasInlineTypeSpecifier(end)) {
-                        i = eraseInlineTypeSpecifiers(i, end);
-                        lex.reset(NekoSourceLexerBase.STATE_REGEX_ALLOWED);
-                        continue;
+                    if ("import".equals(word) || "export".equals(word)) {
+                        int brace = namedClauseBrace(end);
+                        if (brace >= 0) {
+                            i = eraseInlineTypeSpecifiers(brace);
+                            lex.reset(NekoSourceLexerBase.STATE_REGEX_ALLOWED);
+                            continue;
+                        }
                     }
                     if ("implements".equals(word)) {
                         i = eraseImplements(i, end);
@@ -388,11 +414,6 @@ public final class NekoTypeScriptCompiler {
                     i = end;
                     continue;
                 }
-                if (c == '@' && decoratorAt(i)) {
-                    // Decorators (@Component / @Log(...)): NekoJS is a script engine, not a TS framework, and does not support decorators.
-                    // Explicitly report an error instead of passing it through as invalid JS (a naked '@' is illegal in JS; GraalJS would report an error but with an unclear message).
-                    throw unsupported("decorator (@)", i);
-                }
                 if (c == '<' && genericTypeArgumentsAt(i)) {
                     int end = matchingAngle(i);
                     eraseRange(i, end + 1);
@@ -417,8 +438,8 @@ public final class NekoTypeScriptCompiler {
                 if (c == '!') {
                     if (definiteAssignmentAt(i)) {
                         eraseRange(i, i + 1);
-                        // After erasing the '!' in a definite assignment assertion 'x!: T', the '!' remains in the source.
-                        // 'typeAnnotationAt' would misinterpret it as a non-type annotation because ':' is preceded by '!'. -> Therefore, erase ': T' along with it.
+                        // Lookahead reads the original `x!: T`, so handle the type here before
+                        // `typeAnnotationAt` sees the `!` immediately before the colon.
                         int colon = nextNonWhitespace(i + 1);
                         if (colon < length && source.charAt(colon) == ':') {
                             int tend = typeAnnotationEnd(colon + 1);
@@ -470,7 +491,7 @@ public final class NekoTypeScriptCompiler {
         ///   (so `typeAnnotationAt` does not mistake them for type annotations);
         /// - `aliasClause`: `import`/`export` value alias clauses (`{ A as B }`, `* as X`) where
         ///   `as` is native JS syntax rather than a TypeScript type assertion;
-        /// - `braceRanges` and `parenOpens`: matched `{ ... }` and `( ... )` spans;
+        /// - `braceRanges`, `parenOpens`, `bracketOpens`: matched `{ ... }`, `( ... )`, `[ ... ]` spans;
         /// - `classBodies`: matched `class ... { ... }` header/body spans resolved on brace close
         ///   without rescanning class bodies.
         private void scanSourceIndex() {
@@ -479,8 +500,10 @@ public final class NekoTypeScriptCompiler {
             int[] braceOpens = new int[16];
             int braceTop = 0;
             ArrayDeque<Integer> parentheses = new ArrayDeque<>();
+            ArrayDeque<Integer> brackets = new ArrayDeque<>();
             Map<Integer, Integer> classHeaderByOpen = new HashMap<>();
             LexTracker lex = new LexTracker();
+            var headers = source.indexOf('@') < 0 ? null : new NekoSourceLexerBase.ControlHeaders();
             int i = 0;
             while (i < length) {
                 char c = source.charAt(i);
@@ -490,8 +513,10 @@ public final class NekoTypeScriptCompiler {
                     statementHead = false;
                     continue;
                 }
+                if (c == '@') rejectDecorator(i);
                 if (c == '`') {
-                    i = skipTemplate(i);
+                    i = headers == null ? skipTemplate(i)
+                            : NekoSourceLexerBase.skipTemplate(source, length, i, this::rejectDecorator);
                     lex.onValue();
                     statementHead = false;
                     continue;
@@ -541,8 +566,11 @@ public final class NekoTypeScriptCompiler {
                     i++;
                     continue;
                 }
+                if (c == '[') brackets.push(i);
+                if (c == ']' && !brackets.isEmpty()) bracketOpens.put(i, brackets.pop());
                 if (c == '(') {
                     parentheses.push(i);
+                    if (headers != null) headers.open();
                     statementHead = false;
                     lex.onChar(source, length, i, c);
                     i++;
@@ -552,6 +580,9 @@ public final class NekoTypeScriptCompiler {
                     if (!parentheses.isEmpty()) parenOpens.put(i, parentheses.pop());
                     statementHead = false;
                     lex.onChar(source, length, i, c);
+                    if (headers != null && headers.closesHeader()) {
+                        lex.reset(NekoSourceLexerBase.STATE_REGEX_ALLOWED);
+                    }
                     i++;
                     continue;
                 }
@@ -586,7 +617,11 @@ public final class NekoTypeScriptCompiler {
                             statementHead = false;
                         }
                     }
-                    lex.onIdentifier(source, i, end);
+                    if (headers != null && headers.onIdentifier(source, length, i, end, lex.state)) {
+                        lex.reset(NekoSourceLexerBase.STATE_REGEX_ALLOWED);
+                    } else {
+                        lex.onIdentifier(source, i, end);
+                    }
                     i = end;
                     continue;
                 }
@@ -622,6 +657,10 @@ public final class NekoTypeScriptCompiler {
             }
             classBodies.sort((left, right) -> Integer.compare(left.open(), right.open()));
             braceRanges.sort((left, right) -> Integer.compare(left.open(), right.open()));
+        }
+
+        private void rejectDecorator(int at) {
+            throw unsupported("decorator (@)", at);
         }
 
         /** The label colon must be followed by a loop/switch/if/try statement header (full word match; only break/continue targets require labels). */
@@ -952,19 +991,82 @@ public final class NekoTypeScriptCompiler {
 
         // ---- enum (including const enum) -> IIFE object (bidirectional numeric mapping / unidirectional string) ----
         private void transformEnums() {
-            int i = 0;
-            while (i < out.length()) {
+            if (out.indexOf("enum") >= 0) transformDeclarations(true);
+        }
+
+        /// Scan declarations in their lexical scope, never inside a literal or after a dot.
+        private void transformDeclarations(boolean enums) {
+            ArrayDeque<Set<String>> scopes = new ArrayDeque<>();
+            scopes.push(new HashSet<>());
+            LexTracker lex = new LexTracker();
+            int i = 0, limit = out.length();
+            while (i < limit) {
                 char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, out.length(), i, c); continue; }
-                if (c == '`') { i = NekoSourceLexerBase.skipTemplate(out, out.length(), i); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = NekoSourceLexerBase.skipLineComment(out, out.length(), i + 2); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = NekoSourceLexerBase.skipBlockComment(out, out.length(), i + 2); continue; }
-                if (isIdentifierStart(c)) {
-                    if (NekoSourceLexerBase.startsWithKeyword(out, out.length(), i, "const")) {
-                        int after = NekoSourceLexerBase.nextNonWhitespace(out, out.length(), i + 5);
-                        if (NekoSourceLexerBase.startsWithKeyword(out, out.length(), after, "enum")) { i = transformOneEnum(i); continue; } // Replace starting from 'const'
+                if (c == '\'' || c == '"' || c == '`') {
+                    i = c == '`' ? NekoSourceLexerBase.skipTemplate(out, limit, i)
+                            : NekoSourceLexerBase.skipString(out, limit, i, c);
+                    lex.onValue();
+                    continue;
+                }
+                if (c == '/') {
+                    int skipped = NekoSourceLexerBase.skipSlash(out, limit, i, lex.state);
+                    lex.onSlash(out, limit, i, skipped);
+                    i = skipped == i ? i + 1 : skipped;
+                    continue;
+                }
+                if (c == '{') {
+                    lex.onOpenBrace();
+                    if (!enums) scopes.push(new HashSet<>());
+                } else if (c == '}') {
+                    lex.onCloseBrace();
+                    if (scopes.size() > 1) scopes.pop();
+                } else if (isIdentifierStart(c)) {
+                    int end = NekoSourceLexerBase.readIdentifierEnd(out, limit, i + 1);
+                    if (lex.state != NekoSourceLexerBase.STATE_AFTER_DOT) {
+                        boolean declaration = enums
+                                ? NekoSourceLexerBase.startsWithKeyword(out, limit, i, "enum")
+                                    || NekoSourceLexerBase.startsWithKeyword(out, limit, i, "const")
+                                    && NekoSourceLexerBase.startsWithKeyword(out, limit,
+                                            NekoSourceLexerBase.skipCommentOrWhitespace(out, limit, end), "enum")
+                                : NekoSourceLexerBase.startsWithKeyword(out, limit, i, "namespace")
+                                    || NekoSourceLexerBase.startsWithKeyword(out, limit, i, "module");
+                        if (declaration) {
+                            i = enums ? transformOneEnum(i) : transformOneNamespace(i, scopes.peek());
+                            limit = out.length();
+                            lex.reset(NekoSourceLexerBase.STATE_REGEX_ALLOWED);
+                            continue;
+                        }
+                        if (!enums && (NekoSourceLexerBase.startsWithKeyword(out, limit, i, "class")
+                                || NekoSourceLexerBase.startsWithKeyword(out, limit, i, "function")
+                                || NekoSourceLexerBase.startsWithKeyword(out, limit, i, "var"))) {
+                            int prev = NekoSourceLexerBase.previousNonWhitespace(out, limit, i - 1);
+                            if (prev < 0 || "=(:,[".indexOf(out.charAt(prev)) < 0) {
+                                int name = NekoSourceLexerBase.skipCommentOrWhitespace(out, limit, end);
+                                scopes.peek().add(out.substring(name, NekoSourceLexerBase.readIdentifierEnd(out, limit, name)));
+                            }
+                        }
                     }
-                    if (NekoSourceLexerBase.startsWithKeyword(out, out.length(), i, "enum")) { i = transformOneEnum(i); continue; }
+                    lex.onIdentifier(out, i, end);
+                    i = end;
+                    continue;
+                } else if (c >= '0' && c <= '9') {
+                    i = skipNumberLiteral(out, limit, i, lex.state != NekoSourceLexerBase.STATE_AFTER_DOT);
+                    lex.onValue();
+                    continue;
+                } else if (NekoSourceLexerBase.isUpdateOperator(out, limit, i)) {
+                    lex.onUpdateOperator();
+                    i += 2;
+                    continue;
+                } else if (NekoSourceLexerBase.isSpreadOperator(out, limit, i)) {
+                    lex.onSpreadOperator();
+                    i += 3;
+                    continue;
+                } else if (c == '=' && i + 1 < limit && out.charAt(i + 1) == '>') {
+                    lex.onArrow();
+                    i += 2;
+                    continue;
+                } else {
+                    lex.onChar(out, limit, i, c);
                 }
                 i++;
             }
@@ -973,153 +1075,160 @@ public final class NekoTypeScriptCompiler {
         private int transformOneEnum(int start) {
             int i = start;
             if (NekoSourceLexerBase.startsWithKeyword(out, out.length(), i, "const")) {
-                i = NekoSourceLexerBase.nextNonWhitespace(out, out.length(), i + 5); // Skip 'const' in 'const enum'
+                i = NekoSourceLexerBase.skipCommentOrWhitespace(out, out.length(), i + 5);
             }
-            i = NekoSourceLexerBase.nextNonWhitespace(out, out.length(), i + 4);
-            int nameStart = i;
-            i = NekoSourceLexerBase.readIdentifierEnd(out, out.length(), i);
+            int nameStart = NekoSourceLexerBase.skipCommentOrWhitespace(out, out.length(), i + 4);
+            i = NekoSourceLexerBase.readIdentifierEnd(out, out.length(), nameStart);
+            if (nameStart == i) return start + 4;
             String name = out.substring(nameStart, i);
-            if (name.isEmpty()) return start + 4;
-            int braceOpen = -1;
-            while (i < out.length()) {
-                char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, out.length(), i, c); continue; }
-                if (c == '{') { braceOpen = i; break; }
-                if (c == ';' || c == '\n') return i + 1;
-                i++;
-            }
-            if (braceOpen < 0) return out.length();
+            int braceOpen = NekoSourceLexerBase.skipCommentOrWhitespace(out, out.length(), i);
+            if (braceOpen >= out.length() || out.charAt(braceOpen) != '{') return start + 4;
             int braceClose = matchingBrace(out, braceOpen);
             if (braceClose < 0) return out.length();
             String body = out.substring(braceOpen + 1, braceClose);
-            // Pass 1 only blanks spans, so pass-2 offsets index the authored source 1:1: erasing
-            // never changes length or line count before transform() starts rewriting enum/namespace.
             String iife = generateEnumIife(name, parseEnumMembers(body, braceOpen + 1));
-            out.replace(start, braceClose + 1, iife);
+            rewrite(start, braceClose + 1, iife);
             return start + iife.length();
         }
 
         /// @param valueStart authored offset of the member value, or `-1` when the member has no
         ///                   value or its position could not be established. Diagnostics use it
         ///                   instead of searching the file for a coincidental token match.
-        private record EnumMember(String name, String valueExpr, boolean hasValue, int valueStart) {}
+        private record EnumMember(String key, String valueExpr, int valueStart) {}
 
         private List<EnumMember> parseEnumMembers(String body, int bodyStart) {
             List<EnumMember> members = new ArrayList<>();
-            int i = 0, n = body.length(), segStart = 0;
+            int n = body.length();
+            int i = NekoSourceLexerBase.skipCommentOrWhitespace(body, n, 0);
             while (i < n) {
                 char c = body.charAt(i);
-                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(body, n, i, c); continue; }
-                if (c == '`') { i = NekoSourceLexerBase.skipTemplate(body, n, i); continue; }
-                if (c == '/' && i + 1 < n && body.charAt(i + 1) == '/') { i = NekoSourceLexerBase.skipLineComment(body, n, i + 2); continue; }
-                if (c == '/' && i + 1 < n && body.charAt(i + 1) == '*') { i = NekoSourceLexerBase.skipBlockComment(body, n, i + 2); continue; }
-                if (c == '(') {
-                    int d = 0;
-                    while (i < n) {
-                        char ch = body.charAt(i);
-                        if (ch == '\'' || ch == '"') { i = NekoSourceLexerBase.skipString(body, n, i, ch); continue; }
-                        if (ch == '(') d++;
-                        else if (ch == ')') { d--; if (d == 0) { i++; break; } }
-                        i++;
-                    }
-                    continue;
+                int start = i;
+                String key;
+                if (c == '\'' || c == '"') {
+                    i = NekoSourceLexerBase.skipString(body, n, i, c);
+                    key = body.substring(start, i);
+                } else {
+                    i = NekoSourceLexerBase.readIdentifierEnd(body, n, i);
+                    if (start == i) throw diagnostic("Expected TypeScript enum member name in " + file, bodyStart + i);
+                    key = "\"" + body.substring(start, i) + "\"";
                 }
-                if (c == ',') { addEnumMember(members, body, segStart, i, bodyStart); segStart = i + 1; }
-                i++;
+                i = NekoSourceLexerBase.skipCommentOrWhitespace(body, n, i);
+                if (i < n && body.charAt(i) == '=') {
+                    int value = NekoSourceLexerBase.skipCommentOrWhitespace(body, n, i + 1);
+                    int end = enumInitializerEnd(body, value);
+                    if (end == value) throw diagnostic("Expected TypeScript enum initializer in " + file, bodyStart + value);
+                    members.add(new EnumMember(key, body.substring(value, end), bodyStart + value));
+                    i = NekoSourceLexerBase.skipCommentOrWhitespace(body, n, end);
+                } else {
+                    members.add(new EnumMember(key, null, -1));
+                }
+                if (i == n) break;
+                if (body.charAt(i) != ',') throw diagnostic("Expected ',' after TypeScript enum member in " + file, bodyStart + i);
+                i = NekoSourceLexerBase.skipCommentOrWhitespace(body, n, i + 1);
             }
-            addEnumMember(members, body, segStart, n, bodyStart);
             return members;
         }
 
-        private void addEnumMember(List<EnumMember> members, String body, int start, int end, int bodyStart) {
-            String segment = body.substring(start, end);
-            String raw = segment.trim();
-            if (raw.isEmpty()) return;
-            int segmentStart = bodyStart + start + Math.max(0, segment.indexOf(raw.charAt(0)));
-            int eq = findTopLevelEq(raw);
-            if (eq < 0) { members.add(new EnumMember(stripComment(raw), null, false, -1)); return; }
-            String name = stripComment(raw.substring(0, eq).trim());
-            String value = raw.substring(eq + 1);
-            if (name.isEmpty()) return;
-            int valueStart = segmentStart + eq + 1 + (value.length() - value.stripLeading().length());
-            members.add(new EnumMember(name, value.trim(), true, valueStart));
-        }
-
-        private int findTopLevelEq(String s) {
-            for (int i = 0; i < s.length(); i++) {
-                char c = s.charAt(i);
-                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(s, s.length(), i, c) - 1; continue; }
-                if (c == '=' && (i + 1 >= s.length() || s.charAt(i + 1) != '=')) return i;
-                if (c == '=' && i + 1 < s.length() && s.charAt(i + 1) == '=') i++;
+        /// Stop at the last token before a top-level comma, excluding trailing comments.
+        private static int enumInitializerEnd(String body, int start) {
+            int n = body.length(), i = start, end = start;
+            while (i < n && body.charAt(i) != ',') {
+                char c = body.charAt(i);
+                if (c == '\'' || c == '"') i = NekoSourceLexerBase.skipString(body, n, i, c);
+                else if (c == '`') i = NekoSourceLexerBase.skipTemplate(body, n, i);
+                else if (c == '/') i = Math.max(i + 1, NekoSourceLexerBase.skipSlash(body, n, i));
+                else if (c == '(' || c == '[' || c == '{') {
+                    int close = matchingDelimiter(body, i, c, c == '(' ? ')' : c == '[' ? ']' : '}');
+                    if (close < 0) return n;
+                    i = close + 1;
+                } else {
+                    i++;
+                }
+                end = i;
+                i = NekoSourceLexerBase.skipCommentOrWhitespace(body, n, i);
             }
-            return -1;
-        }
-
-        private String stripComment(String s) {
-            int i = s.indexOf("//");
-            return i < 0 ? s : s.substring(0, i).trim();
+            return end;
         }
 
         private String generateEnumIife(String name, List<EnumMember> members) {
             StringBuilder sb = new StringBuilder();
             sb.append("var ").append(name).append("; (function (").append(name).append(") { ");
+            Map<String, Boolean> stringMembers = new HashMap<>();
             double next = 0;
-            // Name of the previous numeric member (used when the previous member is a "computed value", for runtime self-increment E["prev"] + 1 of the next member without a value).
-            // lastNumericKnown=true means next is a compile-time known value (literal number); false means the previous numeric member is a computed value.
-            String lastNumericName = null;
-            boolean lastNumericKnown = true;
-            for (EnumMember m : members) {
-                String nm = m.name();
-                if (nm.isEmpty()) continue;
-                if (!m.hasValue()) {
-                    if (lastNumericName != null && !lastNumericKnown) {
-                        // Previous was a computed numeric member: runtime self-increment E["prev"] + 1 (compile-time does not know the value of 'prev')
-                        String expr = name + "[\"" + lastNumericName + "\"] + 1";
-                        sb.append(name).append("[").append(name).append("[\"").append(nm).append("\"] = " + expr + "] = \"").append(nm).append("\"; ");
-                        lastNumericName = nm;
-                        // This member itself is also of "computed" nature (value depends on runtime 'prev'), subsequent ones continue to +1
-                    } else {
-                        // Known numeric base (or the first member starts from 0): use compile-time literal
-                        sb.append(name).append("[").append(name).append("[\"").append(nm).append("\"] = ").append(formatEnumNumber(next)).append("] = \"").append(nm).append("\"; ");
-                        lastNumericName = nm;
-                        lastNumericKnown = true;
-                        next++;
-                    }
-                } else if (isStringLit(m.valueExpr())) {
-                    sb.append(name).append("[\"").append(nm).append("\"] = ").append(m.valueExpr()).append("; ");
-                    // String members do not provide a numeric base
-                    lastNumericName = null;
-                } else if (isNumberLit(m.valueExpr())) {
-                    double num;
+            String previousComputed = null;
+            for (EnumMember member : members) {
+                String key = member.key();
+                String value = member.valueExpr();
+                boolean isString = false;
+                if (value == null) {
+                    value = previousComputed == null ? formatEnumNumber(next++) : name + "[" + previousComputed + "] + 1";
+                    if (previousComputed != null) previousComputed = key;
+                } else if (isNumberLit(value)) {
+                    double number;
                     try {
-                        num = parseNumberLit(m.valueExpr());
+                        number = parseNumberLit(value);
                     } catch (NumberFormatException e) {
-                        throw badEnumNumberLiteral(m.valueExpr(), m.valueStart());
+                        throw badEnumNumberLiteral(value, member.valueStart());
                     }
-                    sb.append(name).append("[").append(name).append("[\"").append(nm).append("\"] = ").append(formatEnumNumber(num)).append("] = \"").append(nm).append("\"; ");
-                    next = num + 1;
-                    lastNumericName = nm;
-                    lastNumericKnown = true;
-                } else if (looksLikeNumberLiteral(m.valueExpr())) {
-                    // Looks like a numeric literal but failed 'isNumberLit' (e.g., 1e, 1e+): report a compile-time error; cannot pass it through as invalid JS.
-                    throw badEnumNumberLiteral(m.valueExpr(), m.valueStart());
+                    value = formatEnumNumber(number);
+                    previousComputed = null;
+                    next = number + 1;
+                } else if (looksLikeNumberLiteral(value)) {
+                    throw badEnumNumberLiteral(value, member.valueStart());
                 } else {
-                    // Computed member: value is only known at runtime. As a numeric base (TS treats computed enum members as 'number'),
-                    // the next member without a value uses E["thisMember"] + 1 for runtime self-increment.
-                    sb.append(name).append("[").append(name).append("[\"").append(nm).append("\"] = ").append(m.valueExpr()).append("] = \"").append(nm).append("\"; ");
-                    lastNumericName = nm;
-                    lastNumericKnown = false;
+                    value = qualifyEnumReferences(value, name, stringMembers);
+                    isString = isStringLit(value) || (value.startsWith(name + ".")
+                            && Boolean.TRUE.equals(stringMembers.get(value.substring(name.length() + 1))));
+                    previousComputed = isString ? null : key;
                 }
+                stringMembers.put(key.substring(1, key.length() - 1), isString);
+                if (!isString) sb.append(name).append('[');
+                sb.append(name).append('[').append(key).append("] = ").append(value);
+                if (!isString) sb.append("] = ").append(key);
+                sb.append("; ");
             }
             sb.append("})(").append(name).append(" || (").append(name).append(" = {}));");
             return sb.toString();
         }
 
+        /// Resolve references in constant expressions, not property names or nested bindings.
+        private String qualifyEnumReferences(String value, String name, Map<String, Boolean> members) {
+            if (members.isEmpty()) return value;
+            int n = value.length(), copied = 0;
+            StringBuilder result = new StringBuilder();
+            boolean property = false;
+            for (int i = 0; i < n; ) {
+                i = NekoSourceLexerBase.skipCommentOrWhitespace(value, n, i);
+                if (i == n) break;
+                char c = value.charAt(i);
+                if (isIdentifierStart(c)) {
+                    int end = NekoSourceLexerBase.readIdentifierEnd(value, n, i);
+                    String word = value.substring(i, end);
+                    if (!property && members.containsKey(word)) {
+                        result.append(value, copied, i).append(name).append('.');
+                        copied = i;
+                    }
+                    i = end;
+                } else if (c >= '0' && c <= '9') {
+                    i = skipNumberLiteral(value, n, i, !property);
+                } else if (c == '\'' || c == '"') {
+                    i = NekoSourceLexerBase.skipString(value, n, i, c);
+                } else if (c == '/' && NekoSourceLexerBase.skipSlash(value, n, i) > i) {
+                    return value;
+                } else if (".()~+-*/%&|^<>".indexOf(c) >= 0) {
+                    i++;
+                } else {
+                    return value;
+                }
+                property = c == '.';
+            }
+            return result.isEmpty() ? value : result.append(value, copied, n).toString();
+        }
+
         private boolean isStringLit(String v) { return !v.isEmpty() && (v.charAt(0) == '"' || v.charAt(0) == '\''); }
 
         private boolean isNumberLit(String v) {
-            // Accept TS numeric literal forms (DEFECT-D2): optional sign, decimal int/float,
-            // hex/octal/binary, exponent, and trailing bigint `n`. Excludes exponent-only / empty.
+            // Allow a sign and optional `n` suffix on decimal and radix-prefixed literals.
             if (v.isEmpty()) return false;
             String core = v;
             if (core.charAt(0) == '+' || core.charAt(0) == '-') core = core.substring(1);
@@ -1164,9 +1273,9 @@ public final class NekoTypeScriptCompiler {
             if (core.endsWith("n")) core = core.substring(0, core.length() - 1);
             String lower = core.toLowerCase();
             double value;
-            if (lower.startsWith("0x")) value = (double) Long.parseUnsignedLong(lower.substring(2), 16);
-            else if (lower.startsWith("0o")) value = (double) Long.parseUnsignedLong(lower.substring(2), 8);
-            else if (lower.startsWith("0b")) value = (double) Long.parseUnsignedLong(lower.substring(2), 2);
+            if (lower.startsWith("0x")) value = new BigInteger(lower.substring(2), 16).doubleValue();
+            else if (lower.startsWith("0o")) value = new BigInteger(lower.substring(2), 8).doubleValue();
+            else if (lower.startsWith("0b")) value = new BigInteger(lower.substring(2), 2).doubleValue();
             else value = Double.parseDouble(core);
             return neg ? -value : value;
         }
@@ -1179,98 +1288,59 @@ public final class NekoTypeScriptCompiler {
             return String.valueOf(v);
         }
 
-        /**
-         * Enumeration member values that look like numeric literals but failed {@link #isNumberLit} (e.g., {@code 1e}, {@code 1e+},
-         * {@code 0b2}, {@code 0o8}, {@code 0xG}). The entire string must match the numeric token form (optional sign,
-         * 0x/0o/0b prefix plus alphanumeric, decimal/exponent, n suffix), so {@code 1 + 2},
-         * {@code (1+2)}, {@code 0xff + 1}, {@code 1 << 2} do not match. The prefix branch uses a loose character class,
-         * as this method is only called after {@link #isNumberLit} returns false, and legal literals are unaffected.
-         */
+        /// After {@link #isNumberLit} fails, distinguish a malformed token such as `1e+`
+        /// from a computed expression such as `1 + 2`.
         private boolean looksLikeNumberLiteral(String v) {
             if (v.isEmpty()) return false;
             return v.matches("[+-]?(?:(?:0[xX][0-9a-zA-Z]*)|(?:0[oO][0-9a-zA-Z]*)|(?:0[bB][0-9a-zA-Z]*)|(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d*)?)n?");
         }
 
-        /**
-         * @param valueStart authored offset of the offending member value, or {@code -1} when it could
-         *                   not be established. The position is never guessed by searching the file for
-         *                   the same text: a coincidental earlier comment or token would win that search.
-         */
+        /// @param valueStart authored offset of the member value, or `-1` if unknown
         private NekoCompileException badEnumNumberLiteral(String literal, int valueStart) {
             return diagnostic("Invalid TypeScript enum numeric literal '" + literal + "' in " + file, valueStart);
         }
 
-        // ---- namespace (single level) / module -> IIFE, 'export' members are converted to Name.member=member in batches at the end ----
         private void transformNamespaces() {
-            int i = 0;
-            while (i < out.length()) {
-                char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, out.length(), i, c); continue; }
-                if (c == '`') { i = NekoSourceLexerBase.skipTemplate(out, out.length(), i); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = NekoSourceLexerBase.skipLineComment(out, out.length(), i + 2); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = NekoSourceLexerBase.skipBlockComment(out, out.length(), i + 2); continue; }
-                if (isIdentifierStart(c)
-                        && (NekoSourceLexerBase.startsWithKeyword(out, out.length(), i, "namespace")
-                        || NekoSourceLexerBase.startsWithKeyword(out, out.length(), i, "module"))) {
-                    i = transformOneNamespace(i);
-                    continue;
-                }
-                i++;
-            }
+            if (out.indexOf("namespace") >= 0 || out.indexOf("module") >= 0) transformDeclarations(false);
         }
 
-        private int transformOneNamespace(int start) {
+        private int transformOneNamespace(int start, Set<String> bindings) {
             int kwLen = NekoSourceLexerBase.startsWithKeyword(out, out.length(), start, "namespace") ? 9 : 6;
-            int i = NekoSourceLexerBase.nextNonWhitespace(out, out.length(), start + kwLen);
-            int nameStart = i;
-            i = NekoSourceLexerBase.readIdentifierEnd(out, out.length(), i);
-            String name = out.substring(nameStart, i);
-            if (name.isEmpty()) return start + kwLen;
-            int braceOpen = -1;
-            while (i < out.length()) {
-                char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, out.length(), i, c); continue; }
-                if (c == '{') { braceOpen = i; break; }
-                if (c == ';' || c == '\n') return i + 1;
-                i++;
+            int nameStart = NekoSourceLexerBase.skipCommentOrWhitespace(out, out.length(), start + kwLen);
+            int end = NekoSourceLexerBase.readIdentifierEnd(out, out.length(), nameStart);
+            if (nameStart == end) return start + kwLen;
+            String name = out.substring(nameStart, end);
+            int braceOpen = NekoSourceLexerBase.skipCommentOrWhitespace(out, out.length(), end);
+            int suffix = -1;
+            if (braceOpen < out.length() && out.charAt(braceOpen) == '.') {
+                suffix = braceOpen + 1;
+                while (braceOpen < out.length() && out.charAt(braceOpen) == '.') {
+                    int component = NekoSourceLexerBase.skipCommentOrWhitespace(out, out.length(), braceOpen + 1);
+                    end = NekoSourceLexerBase.readIdentifierEnd(out, out.length(), component);
+                    if (component == end) return start + kwLen;
+                    braceOpen = NekoSourceLexerBase.skipCommentOrWhitespace(out, out.length(), end);
+                }
             }
-            if (braceOpen < 0) return out.length();
+            if (braceOpen >= out.length() || out.charAt(braceOpen) != '{') return start + kwLen;
             int braceClose = matchingBrace(out, braceOpen);
             if (braceClose < 0) return out.length();
             String body = out.substring(braceOpen + 1, braceClose);
-            String wrapped = generateNamespaceIife(name, body);
-            out.replace(start, braceClose + 1, wrapped);
-            return transformNamespacesInRange(start, start + wrapped.length());
-        }
-
-        /// Transforms nested namespaces and adjusts the scan limit as each replacement changes the output length.
-        private int transformNamespacesInRange(int start, int endExclusive) {
-            int limit = Math.min(endExclusive, out.length());
-            int i = Math.max(0, start);
-            while (i < limit) {
-                char c = out.charAt(i);
-                if (c == '\'' || c == '"') { i = NekoSourceLexerBase.skipString(out, out.length(), i, c); continue; }
-                if (c == '`') { i = NekoSourceLexerBase.skipTemplate(out, out.length(), i); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '/') { i = NekoSourceLexerBase.skipLineComment(out, out.length(), i + 2); continue; }
-                if (c == '/' && i + 1 < out.length() && out.charAt(i + 1) == '*') { i = NekoSourceLexerBase.skipBlockComment(out, out.length(), i + 2); continue; }
-                if (isIdentifierStart(c)
-                        && (NekoSourceLexerBase.startsWithKeyword(out, out.length(), i, "namespace")
-                        || NekoSourceLexerBase.startsWithKeyword(out, out.length(), i, "module"))) {
-                    int oldLength = out.length();
-                    int transformedEnd = transformOneNamespace(i);
-                    if (transformedEnd > i) {
-                        limit += out.length() - oldLength;
-                        i = transformedEnd;
-                        continue;
-                    }
+            if (suffix >= 0) body = "export namespace " + out.substring(suffix, braceOpen) + "{" + body + "}";
+            boolean first = bindings.add(name);
+            if (!first) {
+                int previous = NekoSourceLexerBase.previousNonTrivia(out, out.length(), start - 1);
+                if (NekoSourceLexerBase.startsWithKeyword(out, out.length(), previous - 5, "export")) {
+                    eraseOutRange(previous - 5, previous + 1);
                 }
-                i++;
             }
-            return limit;
+            String wrapped = generateNamespaceIife(name, body, first);
+            rewrite(start, braceClose + 1, wrapped);
+            return start;
         }
 
-        private String generateNamespaceIife(String name, String body) {
-            List<String> members = new ArrayList<>();
+        private String generateNamespaceIife(String name, String body, boolean first) {
+            List<String> nested = new ArrayList<>();
+            Set<String> members = new LinkedHashSet<>();
             StringBuilder cleaned = new StringBuilder();
             int i = 0, n = body.length(), lastCopy = 0;
             LexTracker lex = new LexTracker();
@@ -1310,23 +1380,27 @@ public final class NekoTypeScriptCompiler {
                 }
                 if (isIdentifierStart(c)) {
                     int end = NekoSourceLexerBase.readIdentifierEnd(body, n, i + 1);
-                    if (end - i == 6 && NekoSourceLexerBase.startsWithKeyword(body, n, i, "export")) {
-                        int after = NekoSourceLexerBase.nextNonWhitespace(body, n, end);
+                    if (lex.braceTop == 0 && NekoSourceLexerBase.startsWithKeyword(body, n, i, "export")) {
+                        int after = NekoSourceLexerBase.skipCommentOrWhitespace(body, n, end);
+                        if (NekoSourceLexerBase.startsWithKeyword(body, n, after, "async")) {
+                            after = NekoSourceLexerBase.skipCommentOrWhitespace(body, n, after + 5);
+                        }
                         int kwLen = declKwLen(body, after);
                         if (kwLen > 0) {
-                            int ms = NekoSourceLexerBase.nextNonWhitespace(body, n, after + kwLen);
+                            int ms = NekoSourceLexerBase.skipCommentOrWhitespace(body, n, after + kwLen);
+                            if (ms < n && body.charAt(ms) == '*') ms = NekoSourceLexerBase.skipCommentOrWhitespace(body, n, ms + 1);
                             int me = NekoSourceLexerBase.readIdentifierEnd(body, n, ms);
                             String member = body.substring(ms, me);
-                            if (!member.isEmpty()) members.add(member);
-                            int namespaceEnd = (kwLen == 9 || kwLen == 6) ? namespaceBodyEnd(body, me) : -1;
+                            if (!member.isEmpty() && members.add(member) && (kwLen == 9 || kwLen == 6)) {
+                                nested.add(member);
+                            }
                             cleaned.append(body, lastCopy, i).append("      "); // 6 spaces to erase 'export'
                             lastCopy = end;
-                            i = namespaceEnd > me ? namespaceEnd : end;
+                            i = end;
                             lex.reset(NekoSourceLexerBase.STATE_REGEX_ALLOWED);
                             continue;
                         } else if (kwLen == -1) {
-                            // interface/type: No runtime value; remove 'export' but do not export as a member.
-                            // Its declaration body was already erased to spaces by pass 1, leaving only naked 'export' + name; erase 'export' here too.
+                            // Type-only exports have no runtime binding.
                             cleaned.append(body, lastCopy, i).append("      ");
                             lastCopy = end;
                             i = end;
@@ -1358,68 +1432,13 @@ public final class NekoTypeScriptCompiler {
             }
             cleaned.append(body, lastCopy, n);
             StringBuilder sb = new StringBuilder();
-            // Preceding 'var' declaration: namespaces often appear in functions/IIFE bodies, and the original (name || (name={})) relied on an 'name' declared in the outer scope.
-            // Strict mode would cause a ReferenceError in nested scopes. 'var' can be redeclared, which is compatible with multiple namespace merges.
-            sb.append("var ").append(name).append(";\n");
-            sb.append("(function (").append(name).append(") {\n").append(cleaned).append('\n');
+            if (first) sb.append("var ").append(name).append(";\n");
+            sb.append("(function (").append(name).append(") {\n");
+            for (String child : nested) sb.append("var ").append(child).append(" = ").append(name).append('.').append(child).append(";\n");
+            sb.append(cleaned).append('\n');
             for (String m : members) sb.append(name).append('.').append(m).append(" = ").append(m).append(";\n");
             sb.append("})(").append(name).append(" || (").append(name).append(" = {}));");
             return sb.toString();
-        }
-
-        private int namespaceBodyEnd(String body, int afterName) {
-            int i = afterName;
-            int n = body.length();
-            int lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
-            while (i < n) {
-                char c = body.charAt(i);
-                if (c == '\'' || c == '"') {
-                    i = NekoSourceLexerBase.skipString(body, n, i, c);
-                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
-                    continue;
-                }
-                if (c == '`') {
-                    i = NekoSourceLexerBase.skipTemplate(body, n, i);
-                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
-                    continue;
-                }
-                if (c == '/') {
-                    int skipped = NekoSourceLexerBase.skipSlash(body, n, i, lexState);
-                    lexState = NekoSourceLexerBase.stateAfterSlash(body, n, i, lexState, skipped);
-                    if (skipped != i) { i = skipped; continue; }
-                    i++;
-                    continue;
-                }
-                if (c == '{') {
-                    int close = matchingBrace(body, i);
-                    return close < 0 ? -1 : close + 1;
-                }
-                if (c == ';' || c == '\n' || c == '\r') return -1;
-                if (isIdentifierStart(c)) {
-                    int end = NekoSourceLexerBase.readIdentifierEnd(body, n, i + 1);
-                    lexState = NekoSourceLexerBase.stateAfterIdentifier(body, i, end, lexState);
-                    i = end;
-                    continue;
-                }
-                if (c >= '0' && c <= '9') {
-                    i = skipNumberLiteral(body, n, i, lexState != NekoSourceLexerBase.STATE_AFTER_DOT);
-                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
-                    continue;
-                }
-                if (NekoSourceLexerBase.isUpdateOperator(body, n, i)) {
-                    lexState = NekoSourceLexerBase.STATE_AFTER_VALUE;
-                    i += 2;
-                    continue;
-                }
-                if (NekoSourceLexerBase.isSpreadOperator(body, n, i)) {
-                    lexState = NekoSourceLexerBase.STATE_REGEX_ALLOWED;
-                    i += 3;
-                    continue;
-                }
-                lexState = NekoSourceLexerBase.stateAfterChar(c, lexState);
-                i++;
-            }
-            return -1;
         }
 
         private int declKwLen(String body, int i) {
@@ -1431,9 +1450,6 @@ public final class NekoTypeScriptCompiler {
             if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "module")) return 6;
             if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "let")) return 3;
             if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "var")) return 3;
-            // interface/type: No value member produced at runtime, but pass 1 has already erased their declaration bodies to spaces.
-            // Return the length to remove their 'export' keyword and avoid naked 'export' in the IIFE body.
-            // Note: Do not add these members to the 'members' list (they have no runtime binding to export).
             if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "interface")) return -1; // Sentinel: remove 'export' but do not treat as a value member
             if (NekoSourceLexerBase.startsWithKeyword(body, n, i, "type")) return -1;
             return 0;
@@ -1489,13 +1505,13 @@ public final class NekoTypeScriptCompiler {
                 insertionPoint = superCallEnd;
             }
 
-            out.replace(i + 1, parenClose, cleanedParams); // Erase parameter modifiers
+            rewrite(i + 1, parenClose, cleanedParams); // Erase parameter modifiers
             int delta = cleanedParams.length() - (parenClose - i - 1);
             insertionPoint += delta; // Parameter replacement occurs before the constructor body and insertion point
             StringBuilder assigns = new StringBuilder();
             if (derived) assigns.append(';');
             for (String name : assigned) assigns.append(" this.").append(name).append(" = ").append(name).append(";");
-            out.insert(insertionPoint, assigns.toString());
+            rewrite(insertionPoint, insertionPoint, assigns.toString());
             return insertionPoint + assigns.length();
         }
 
@@ -1875,13 +1891,9 @@ public final class NekoTypeScriptCompiler {
         }
 
         private boolean standaloneStatementStart(int keywordStart, int bodyOpen) {
-            int previous = keywordStart - 1;
-            boolean crossedLine = false;
-            while (previous > bodyOpen && Character.isWhitespace(out.charAt(previous))) {
-                crossedLine |= out.charAt(previous) == '\n' || out.charAt(previous) == '\r';
-                previous--;
-            }
-            if (previous == bodyOpen || out.charAt(previous) == ';' || out.charAt(previous) == '}') return true;
+            int previous = NekoSourceLexerBase.previousNonTrivia(out, out.length(), keywordStart - 1);
+            boolean crossedLine = hasOutLineTerminator(previous + 1, keywordStart);
+            if (previous <= bodyOpen || out.charAt(previous) == ';' || out.charAt(previous) == '}') return true;
             return crossedLine && ".?=,+-*/%&|!<>([{".indexOf(out.charAt(previous)) < 0;
         }
 
@@ -1922,13 +1934,14 @@ public final class NekoTypeScriptCompiler {
             String paramName = null;
             boolean parameterProperty = false;
             while (i < n) {
-                while (i < n && Character.isWhitespace(seg.charAt(i))) i++;
-                if (i >= n || !isIdentifierPart(seg.charAt(i))) break;
+                i = NekoSourceLexerBase.skipCommentOrWhitespace(seg, n, i);
+                if (i >= n || !isIdentifierStart(seg.charAt(i))) break;
                 int ws = i;
                 i = NekoSourceLexerBase.readIdentifierEnd(seg, n, i);
                 String word = seg.substring(ws, i);
-                boolean isMod = word.equals("public") || word.equals("private") || word.equals("protected") || word.equals("readonly");
-                if (isMod) {
+                int next = NekoSourceLexerBase.skipCommentOrWhitespace(seg, n, i);
+                if (isClassMemberModifier(word) && !word.equals("abstract")
+                        && next < n && isIdentifierStart(seg.charAt(next))) {
                     parameterProperty = true;
                     continue;
                 }
@@ -2064,7 +2077,7 @@ public final class NekoTypeScriptCompiler {
                     || startsWithKeyword(after, "const") || startsWithKeyword(after, "let") || startsWithKeyword(after, "var")
                     || startsWithKeyword(after, "class") || startsWithKeyword(after, "abstract") || startsWithKeyword(after, "function")
                     || startsWithKeyword(after, "enum")) {
-                // Erase the entire environment declaration: 'declare const x: T' - erasing only 'declare' would leave an uninitialized 'const' -> SyntaxError
+                // Removing only `declare` would leave an uninitialized `const`.
                 int end = statementOrBlockDeclarationEnd(start);
                 eraseRange(start, end);
                 return end;
@@ -2073,29 +2086,34 @@ public final class NekoTypeScriptCompiler {
             return after;
         }
 
-        private int eraseStatement(int start) {
+        private int eraseModuleStatement(int start) {
             int end = statementEnd(start);
+            int next = skipTrivia(end);
+            if (end > start && source.charAt(end - 1) != ';' && startsWithKeyword(next, "from")) {
+                int module = skipTrivia(next + 4);
+                if (moduleStringAt(module)) end = statementEnd(module);
+            }
             eraseRange(start, end);
             return end;
         }
 
-        /**
-         * Erases only the {@code export type ...} / {@code export interface ...} declaration itself,
-         * unlike {@link #eraseStatement}, which scans until a newline or semicolon. Another statement
-         * may follow {@code export interface I { ... }} closely, especially inside a namespace, and
-         * 'statementEnd' would run past it and swallow the following statements.
-         * 'statementOrBlockDeclarationEnd' is used instead: it stops after matching the interface's
-         * {...} body.
-         */
+        private boolean moduleStringAt(int i) {
+            return i < length && (source.charAt(i) == '\'' || source.charAt(i) == '"');
+        }
+
+        private int skipTrivia(int i) {
+            return NekoSourceLexerBase.skipCommentOrWhitespace(source, length, i);
+        }
+
+        /// Unlike {@link #eraseModuleStatement}, stop at the end of an exported interface body
+        /// so a following statement on the same line survives.
         private int eraseExportTypeDeclaration(int start) {
             int typeStart = nextNonWhitespace(start + "export".length());
             int typeEnd = readIdentifierEnd(typeStart);
             int clauseStart = nextNonWhitespace(typeEnd);
             if (startsWithKeyword(typeStart, "type") && clauseStart < length
                     && (source.charAt(clauseStart) == '{' || source.charAt(clauseStart) == '*')) {
-                int reexportEnd = statementEnd(start);
-                eraseRange(start, reexportEnd);
-                return reexportEnd;
+                return eraseModuleStatement(start);
             }
             int end = statementOrBlockDeclarationEnd(start);
             eraseRange(start, end);
@@ -2125,7 +2143,7 @@ public final class NekoTypeScriptCompiler {
             if (!assertionContext(start)) {
                 return wordEnd;
             }
-            int end = typeExpressionEnd(wordEnd);
+            int end = typeExpressionEnd(wordEnd, true);
             eraseRange(start, end);
             return end;
         }
@@ -2136,12 +2154,9 @@ public final class NekoTypeScriptCompiler {
                 return false;
             }
             int previous = previousNonWhitespace(start - 1);
-            return previous >= 0 && ")]}'\"`abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_$".indexOf(source.charAt(previous)) >= 0;
-        }
-
-        private boolean typeKeywordAfter(int index) {
-            int i = nextNonWhitespace(index);
-            return startsWithKeyword(i, "type");
+            if (previous < 0) return false;
+            char c = source.charAt(previous);
+            return isIdentifierPart(c) || ")]}'\"`".indexOf(c) >= 0 || (c == '!' && nonNullAssertionAt(previous));
         }
 
         private boolean typeExportAfter(int index) {
@@ -2149,107 +2164,46 @@ public final class NekoTypeScriptCompiler {
             return startsWithKeyword(i, "type") || startsWithKeyword(i, "interface");
         }
 
-        /** Whether the named import/export block of an import/export statement contains an inline 'type' modifier (TS 4.5+: { real, type T }). */
-        private boolean hasInlineTypeSpecifier(int afterKeyword) {
-            int brace = findNamedClauseBrace(afterKeyword);
-            if (brace < 0) return false;
-            int close = matchingCloseBracket(brace, '{', '}');
-            if (close < 0) return false;
-            return findInlineTypeInBlock(brace + 1, close) >= 0;
+        private int namedClauseBrace(int afterKeyword) {
+            int i = skipTrivia(afterKeyword);
+            if (i < length && isIdentifierStart(source.charAt(i))) {
+                i = skipTrivia(readIdentifierEnd(i + 1));
+                if (i >= length || source.charAt(i) != ',') return -1;
+                i = skipTrivia(i + 1);
+            }
+            return i < length && source.charAt(i) == '{' ? i : -1;
         }
 
-        /**
-         * Locate the named clause '{' after the import/export statement header (skipping default binding, commas, and the 'type' keyword:
-         * {@code import def, { type A, B } from '...'} ). If a declaration body boundary (keywords like =, (, const/function/
-         * class) or a semicolon/newline is encountered, there is no named clause; same applies to module strings (import '...').
-         */
-        private int findNamedClauseBrace(int from) {
-            int i = from;
-            while (i < length) {
-                char c = source.charAt(i);
-                if (c == '\'' || c == '"') return -1;
-                if (c == '{') return i;
-                if (c == '*' || c == ',') { i++; continue; }
-                if (c == '=' || c == '(' || c == ';' || c == '\n') return -1;
-                if (isIdentifierStart(c)) {
-                    int end = readIdentifierEnd(i + 1);
-                    String word = source.substring(i, end);
-                    if (word.equals("type") || word.equals("as")) { i = end; continue; }
-                    if (word.equals("const") || word.equals("let") || word.equals("var")
-                            || word.equals("function") || word.equals("class") || word.equals("default")
-                            || word.equals("async") || word.equals("abstract") || word.equals("enum")
-                            || word.equals("interface") || word.equals("namespace") || word.equals("module")) {
-                        return -1;
-                    }
-                    i = end;
-                    continue;
-                }
-                i++;
-            }
-            return -1;
+        /// Named clauses have comma-separated specifiers, not expressions. `type as t`
+        /// aliases a value, while `type T as t` (or `type as as t`) is type-only.
+        private boolean typeSpecifier(int start, int end) {
+            if (!startsWithKeyword(start, "type")) return false;
+            int name = skipTrivia(start + 4);
+            if (name >= end) return false;
+            if (!startsWithKeyword(name, "as")) return true;
+            int alias = skipTrivia(name + 2);
+            return alias >= end || (startsWithKeyword(alias, "as") && skipTrivia(alias + 2) < end);
         }
 
-        /** Finds the 'type X' specifier at the top level (comma depth 0) within a {...} block; returns the start of the 'type' keyword, or -1 if not found. */
-        private int findInlineTypeInBlock(int from, int to) {
-            int depth = 0, i = from;
-            while (i < to) {
-                char c = source.charAt(i);
-                if (c == '\'' || c == '"') { i = skipString(i, c); continue; }
-                if (c == '`') { i = skipTemplate(i); continue; }
-                if (c == '{' || c == '[' || c == '(') { depth++; i++; continue; }
-                if (c == '}' || c == ']' || c == ')') { if (depth > 0) depth--; i++; continue; }
-                if (depth == 0 && isIdentifierStart(c)) {
-                    int end = readIdentifierEnd(i + 1);
-                    String word = source.substring(i, end);
-                    if (word.equals("type")) {
-                        // Confirm it is a specifier: followed by an identifier (type X), not a property named 'type'.
-                        int after = nextNonWhitespace(end);
-                        if (after < to && isIdentifierStart(source.charAt(after))) return i;
-                    }
+        private int eraseInlineTypeSpecifiers(int brace) {
+            int from = brace + 1;
+            while (from < length) {
+                int start = skipTrivia(from);
+                int end = start;
+                while (end < length && source.charAt(end) != '}' && source.charAt(end) != ',') {
+                    end = moduleStringAt(end) ? skipString(end, source.charAt(end)) : end + 1;
+                    end = skipTrivia(end);
                 }
-                i++;
+                if (end >= length) return length;
+                boolean last = source.charAt(end) == '}';
+                if (typeSpecifier(start, end)) {
+                    int eraseFrom = last && from > brace + 1 ? from - 1 : start;
+                    eraseRange(eraseFrom, last ? end : end + 1);
+                }
+                if (last) return end + 1;
+                from = end + 1;
             }
-            return -1;
-        }
-
-        /** Erases all inline 'type X' specifiers (including trailing commas) in an import/export named block, keeping value bindings and the entire statement. */
-        private int eraseInlineTypeSpecifiers(int start, int afterKeyword) {
-            int brace = findNamedClauseBrace(afterKeyword);
-            if (brace < 0) return afterKeyword;
-            int close = matchingCloseBracket(brace, '{', '}');
-            if (close < 0) return afterKeyword;
-            // Repeatedly erase inline 'type' specifiers within the block.
-            int scanFrom = brace + 1;
-            while (true) {
-                int typeStart = findInlineTypeInBlock(scanFrom, close);
-                if (typeStart < 0) break;
-                // 'type' specifier range: from typeStart to before the next value binding (including trailing comma and whitespace)
-                int specEnd = readIdentifierEnd(typeStart + 1); // end of the 'type' keyword
-                int nameStart = nextNonWhitespace(specEnd);
-                int nameEnd = readIdentifierEnd(nameStart + 1); // end of X
-                int afterName = nextNonWhitespace(nameEnd);
-                if (afterName < close && startsWithKeyword(afterName, "as")) {
-                    int aliasStart = nextNonWhitespace(afterName + 2);
-                    if (aliasStart < close && isIdentifierStart(source.charAt(aliasStart))) {
-                        nameEnd = readIdentifierEnd(aliasStart + 1);
-                    }
-                }
-                int eraseTo = nameEnd;
-                // Consume following comma (if any)
-                int afterComma = nextNonWhitespace(nameEnd);
-                if (afterComma < close && source.charAt(afterComma) == ',') {
-                    eraseTo = afterComma + 1;
-                } else {
-                    // No trailing comma: consume preceding comma ('type X' is the last one)
-                    int before = previousNonWhitespace(typeStart - 1);
-                    if (before >= brace + 1 && source.charAt(before) == ',') {
-                        typeStart = before;
-                    }
-                }
-                eraseRange(typeStart, eraseTo);
-                scanFrom = eraseTo; // eraseRange preserves length, close remains unchanged
-            }
-            return close + 1;
+            return from;
         }
 
         /** Matches the pair of closing brackets starting from 'open' (skipping strings/templates), returns -1 if not found. */
@@ -2270,17 +2224,16 @@ public final class NekoTypeScriptCompiler {
             int previous = previousNonWhitespace(start - 1);
             if (previous < 0) return false;
             char previousChar = source.charAt(previous);
-            // Valid lead-in for generic arguments or a generic arrow: an identifier/`)`/`]` (foo<T>, (a)<T>), or the
-            // contexts a generic arrow can follow: assignment (`=` in const id = <T>...), argument (`,`/`(`),
-            // statement start (`return`/`=>`/`{`/`;`). In none of them can `<...>(` or `<...> =>` be a comparison
-            // (a comparison never continues with a `(` call), so erasing the angle group is safe.
+            // Use the surrounding tokens to distinguish type arguments and generic arrows
+            // from comparisons. A matching angle pair alone is ambiguous.
             boolean arrowContext = previousChar == '=' || previousChar == ','
-                || previousChar == '(' || previousChar == '{' || previousChar == ';'
+                || previousChar == '(' || previousChar == '{' || previousChar == '[' || previousChar == '?'
+                || previousChar == ';'
                 || previousChar == '\n' || previousChar == '\r' || previousChar == ':';
             if (!isIdentifierPart(previousChar) && previousChar != ')' && previousChar != ']' && previousChar != '.' && !arrowContext) {
                 return false;
             }
-            // After a statement-start keyword (return/throw/yield/await and the like) a <T>( is also a generic arrow
+            // A generic arrow can also follow an expression-introducing keyword.
             if (isIdentifierPart(previousChar)) {
                 int ws = previous;
                 while (ws > 0 && isIdentifierPart(source.charAt(ws - 1))) ws--;
@@ -2293,23 +2246,19 @@ public final class NekoTypeScriptCompiler {
             int close = matchingAngle(start);
             if (close < 0) return false;
             int next = nextNonWhitespace(close + 1);
-            if (next >= length) return false;
+            if (next >= length) return !arrowContext;
             char nextChar = source.charAt(next);
             if (startsWithKeyword(next, "extends") || startsWithKeyword(next, "implements")) {
                 for (ClassBodyRange range : classBodies) {
                     if (range.headerStart() < start && start < range.open()) return true;
                 }
             }
-            // <T>(  or  <T> =>  -- generic arrow or generic call
             if (nextChar == '(' || nextChar == '{') return true;
             if (nextChar == '=' && next + 1 < length && source.charAt(next + 1) == '>') return true;
-            // Outside an arrow context (identifier/) / ] lead-in) <T>( is still a generic call (e.g. foo<T>(x))
             if ((isIdentifierPart(previousChar) || previousChar == ')' || previousChar == ']' || previousChar == '.') && nextChar == '(') {
                 return true;
             }
-            // Generic arguments in an expression that do not continue into a call: foo<T>, / foo<T>) / foo<T>] / foo<T>;
-            // (typical case: the Foo<number> expression left after lowering a TSX generic component <Foo<number>/>).
-            // Only accepted when the lead-in is an identifier/`)`/`]`; a `,`/`=` lead-in is arrow context, covered above.
+            // A lowered TSX component can leave a standalone expression such as `Foo<number>`.
             if ((isIdentifierPart(previousChar) || previousChar == ')' || previousChar == ']' || previousChar == '.')
                 && (nextChar == ',' || nextChar == ')' || nextChar == ']' || nextChar == ';'
                     || nextChar == '\n' || nextChar == '\r')) {
@@ -2319,11 +2268,9 @@ public final class NekoTypeScriptCompiler {
         }
 
         private boolean typeAnnotationAt(int colon) {
-            // A case/default/label colon is not a type annotation (the digit before `case 1:` also counts as an
-            // identifier character; the label colon in `outer: for` would otherwise erase the whole loop as a type).
+            // Labels and `case` clauses can also end in an identifier or digit.
             if (caseOrLabelColon[colon]) return false;
-            // The `:` of a ternary cond ? a : b is not a type annotation. Checked first, so every lead-in is covered,
-            // including )/]/}/digit/string; isTernaryColon already excludes ?: optional parameters and ?. optional chaining.
+            // Check ternaries before testing the token preceding the colon.
             if (isTernaryColon(colon)) return false;
             int previous = previousNonWhitespace(colon - 1);
             if (previous < 0) return false;
@@ -2426,10 +2373,7 @@ public final class NekoTypeScriptCompiler {
             if (c != '{' && c != ',') return false;
             int objectStart = enclosingOpenBrace(previousToken);
             if (objectStart < 0 || !objectLiteralContext(objectStart)) return false;
-            // Method shorthand parameter list: the `,` before a property name sits inside a `(` that follows
-            // the object literal's `{` and is still open (e.g. the comma before b in
-            // { m(a: T, b: U) {} }). That comma separates parameters, not properties, and the `:`
-            // after it is a parameter type annotation that must go through normal erasure.
+            // Inside `m(a: T, b: U)` the comma separates parameters, not properties.
             if (c == ',' && parenDepthBetween(objectStart + 1, previousToken) > 0) return false;
             return true;
         }
@@ -2526,7 +2470,8 @@ public final class NekoTypeScriptCompiler {
                 int start = previous;
                 while (start > 0 && isIdentifierPart(source.charAt(start - 1))) start--;
                 String kw = source.substring(start, end);
-                if (kw.equals("return") || kw.equals("throw")) return true;
+                if (kw.equals("return") || kw.equals("throw")
+                        || kw.equals("const") || kw.equals("let") || kw.equals("var")) return true;
                 // key: { } -- an object literal after a property name (a `:` before the key), e.g. constants: { ... }
                 int beforeKw = previousNonWhitespace(start - 1);
                 return beforeKw >= 0 && source.charAt(beforeKw) == ':';
@@ -2558,6 +2503,9 @@ public final class NekoTypeScriptCompiler {
         }
 
         private int propertyStart(int endInclusive) {
+            if (source.charAt(endInclusive) == ']') {
+                return bracketOpens.getOrDefault(endInclusive, endInclusive);
+            }
             int i = endInclusive;
             if (source.charAt(i) == '\'' || source.charAt(i) == '"') {
                 char quote = source.charAt(i);
@@ -2577,7 +2525,12 @@ public final class NekoTypeScriptCompiler {
         }
 
         private int typeExpressionEnd(int start) {
-            int i = start;
+            return typeExpressionEnd(start, false);
+        }
+
+        private int typeExpressionEnd(int start, boolean assertion) {
+            int first = skipTrivia(start);
+            int i = first;
             int angle = 0;
             int paren = 0;
             int bracket = 0;
@@ -2599,8 +2552,10 @@ public final class NekoTypeScriptCompiler {
                     if (source.charAt(i + 1) == '/') { i = NekoSourceLexerBase.skipLineComment(source, length, i + 2); continue; }
                     if (source.charAt(i + 1) == '*') { i = NekoSourceLexerBase.skipBlockComment(source, length, i + 2); continue; }
                 }
+                if (assertion && angle == 0 && paren == 0 && bracket == 0 && brace == 0
+                        && assertionBoundary(i, first, conditionalType)) return i;
                 if (c == '<') angle++;
-                else if (c == '>' && angle > 0) angle--;
+                else if (c == '>' && angle > 0 && source.charAt(i - 1) != '=') angle--;
                 else if (c == '(') paren++;
                 else if (c == ')' && paren > 0) {
                     paren--;
@@ -2641,10 +2596,7 @@ public final class NekoTypeScriptCompiler {
                         i++;
                         continue;
                     }
-                    // A `:` at the top level (not inside an object, function or generics) must separate a ternary
-                    // (e.g. expr as T : fallback), so the type ends here. Object type { a: T } colons have
-                    // brace>0 and function/arrow type (a: T)=>R colons have paren>0; neither reaches this
-                    // branch.
+                    // An unmatched top-level colon may belong to a ternary, as in `x as T : y`.
                     if (c == '=' || c == ',' || c == ';' || c == ')' || c == '}' || c == ':' || c == '\n' || c == '\r') {
                         return i;
                     }
@@ -2652,6 +2604,23 @@ public final class NekoTypeScriptCompiler {
                 i++;
             }
             return i;
+        }
+
+        private boolean assertionBoundary(int i, int first, boolean conditionalType) {
+            char c = source.charAt(i);
+            return switch (c) {
+                case '+', '*', '/', '%', '^', '!', ']', '>' -> true;
+                case '&', '|' -> i + 1 < length && source.charAt(i + 1) == c;
+                case '?' -> !conditionalType || source.startsWith("??", i) || source.startsWith("?.", i);
+                case '-' -> {
+                    int previous = previousNonWhitespace(i - 1);
+                    yield i > first && "|&?:".indexOf(source.charAt(previous)) < 0 && !source.startsWith("=>", previous - 1);
+                }
+                case 'i' -> i > first && (startsWithKeyword(i, "in") || startsWithKeyword(i, "instanceof"))
+                        && source.charAt(previousNonWhitespace(i - 1)) != '.';
+                case '<' -> matchingAngle(i) < 0;
+                default -> false;
+            };
         }
 
         private boolean typeObjectBraceAt(int braceStart, int typeStart, boolean conditionalType) {
@@ -2673,29 +2642,24 @@ public final class NekoTypeScriptCompiler {
         private boolean definiteAssignmentAt(int bang) {
             int previous = previousNonWhitespace(bang - 1);
             int next = nextNonWhitespace(bang + 1);
-            // Only `:` (x!: T) or `;` (x!;) is accepted, never `=`, so the `!` in `a != b` is not mistaken for a
-            // definite assignment assertion and erased.
+            // Restrict the following delimiter to avoid consuming `!=`.
             return previous >= 0 && next < length && isIdentifierPart(source.charAt(previous)) && (source.charAt(next) == ':' || source.charAt(next) == ';');
         }
 
-        /** Non-null assertion `a!.x` / `a!`: the previous non-whitespace char is an identifier part, `)` or
-         *  `]`, and the char after `!` is not `=` (excludes `!=` and `!==`). */
+        /// Looks for a postfix non-null assertion, excluding `!=` and `!==`.
         private boolean nonNullAssertionAt(int bang) {
             int previous = previousNonWhitespace(bang - 1);
             if (previous < 0) return false;
             char pc = source.charAt(previous);
             if (!isIdentifierPart(pc) && pc != ')' && pc != ']') return false;
             if (bang + 1 >= length || source.charAt(bang + 1) != '=') {
-                // A `!` after a keyword such as `return !!x` or `typeof !!x` is logical negation, not an
-                // assertion (an assertion can only follow an expression). Without this exclusion
-                // return !!x would be erased to return !x, inverting the logic
+                // Preserve prefix negation in expressions such as `return !!x`.
                 return !keywordImmediatelyBefore(previous);
             }
             return false;
         }
 
-        /** Whether the identifier ending at previous (inclusive) is a statement or operator keyword; an
-         *  assertion can never directly follow one. */
+        /// Checks whether the preceding identifier is a statement or operator keyword.
         private boolean keywordImmediatelyBefore(int end) {
             int start = end;
             while (start > 0 && isIdentifierPart(source.charAt(start - 1))) start--;
@@ -2707,34 +2671,13 @@ public final class NekoTypeScriptCompiler {
             }
         }
 
-        /**
-         * A bare optional parameter {@code b?} with no {@code : T} type annotation: the {@code ?} is
-         * preceded by an identifier and followed (ignoring whitespace) by `,` or `)`. The {@code ?} of a
-         * ternary {@code x ? a : b} is followed by an expression, and optional chaining {@code a?.} and
-         * nullish coalescing {@code a??} do not match either, so none of them are affected.
-         */
+        /// Treats `?` after an identifier and before `,` or `)` as an untyped optional
+        /// parameter marker, rather than a ternary or optional chain.
         private boolean bareOptionalParameterAt(int question) {
             int previous = previousNonWhitespace(question - 1);
             if (previous < 0 || !isIdentifierPart(source.charAt(previous))) return false;
             int next = nextNonWhitespace(question + 1);
             return next < length && (source.charAt(next) == ',' || source.charAt(next) == ')');
-        }
-
-        /**
-         * Whether this is a decorator ({@code @Component} / {@code @Log(...)}).
-         * The criterion: {@code @} is directly followed by an identifier start character, and the
-         * previous non-whitespace character starts a declaration ({@code \n} / {@code }} / {@code ;} /
-         * {@code {} or the start of the file). A decorator always comes before a declaration (class,
-         * method, property, parameter) and never follows a value expression.
-         */
-        private boolean decoratorAt(int at) {
-            if (at + 1 >= length) return false;
-            char next = source.charAt(at + 1);
-            if (!isIdentifierStart(next)) return false;
-            int previous = previousNonWhitespace(at - 1);
-            if (previous < 0) return true; // Start of the file
-            char pc = source.charAt(previous);
-            return pc == '\n' || pc == '\r' || pc == '}' || pc == ';' || pc == '{' || pc == ')';
         }
 
         private int statementOrBlockDeclarationEnd(int start) {
@@ -2901,24 +2844,40 @@ public final class NekoTypeScriptCompiler {
 
         private int matchingAngle(int open) {
             int depth = 0;
-            int i = open;
-            while (i < length) {
+            int nested = 0;
+            boolean conditional = false;
+            for (int i = open; i < length; i++) {
                 char c = source.charAt(i);
                 if (c == '\'' || c == '"') {
-                    i = skipString(i, c);
-                    continue;
+                    i = skipString(i, c) - 1;
+                } else if (c == '`') {
+                    i = skipTemplate(i) - 1;
+                } else if (c == '/' && (source.startsWith("//", i) || source.startsWith("/*", i))) {
+                    i = skipTrivia(i) - 1;
+                } else if (c == '<') {
+                    depth++;
+                } else if (c == '>' && source.charAt(i - 1) != '=') {
+                    if (--depth == 0) return nested == 0 ? i : -1;
+                } else if ("([{".indexOf(c) >= 0) {
+                    nested++;
+                } else if (")]}".indexOf(c) >= 0) {
+                    if (--nested < 0) return -1;
+                } else if (nested == 0 && (c == '\n' || c == '\r')) {
+                    int next = skipTrivia(i + 1);
+                    if (next >= length || ("<,|&?:".indexOf(source.charAt(previousNonWhitespace(i - 1))) < 0
+                            && ">,|&?:".indexOf(source.charAt(next)) < 0 && !startsWithKeyword(next, "extends"))) return -1;
+                    i = next - 1;
+                } else if (c == 'e' && startsWithKeyword(i, "extends")) {
+                    conditional = true;
+                } else if (nested == 0 && (c == ';' || (c == '?' && !conditional))) {
+                    return -1;
+                } else if ("!*/%^".indexOf(c) >= 0 || source.startsWith("==", i) || source.startsWith("&&", i)
+                        || source.startsWith("||", i) || source.startsWith("??", i)) {
+                    return -1;
+                } else if ((c == '+' || c == '-') && nested == 0
+                        && "|&?:<,=".indexOf(source.charAt(previousNonWhitespace(i - 1))) < 0) {
+                    return -1;
                 }
-                if (c == '`') {
-                    i = skipTemplate(i);
-                    continue;
-                }
-                if (c == '<') depth++;
-                else if (c == '>') {
-                    depth--;
-                    if (depth == 0) return i;
-                }
-                if ((c == ';' || c == '\n' || c == '\r') && depth > 0) return -1;
-                i++;
             }
             return -1;
         }
@@ -3245,17 +3204,15 @@ public final class NekoTypeScriptCompiler {
             } else {
                 hint = "Use plain erasable TypeScript or register a compiler plugin for this syntax.";
             }
-            return diagnostic("Unsupported TypeScript syntax '" + syntax + "' in " + file + " at "
-                    + NekoSourceLexerBase.position(source, length, index) + ". " + hint, index);
+            int[] lc = positions().location(index);
+            return new NekoCompileException("Unsupported TypeScript syntax '" + syntax + "' in " + file + " at "
+                    + lc[0] + ":" + lc[1] + ". " + hint, lc[0], lc[1]);
         }
 
         /// Typed diagnostic: keeps the message text and the authored line/column.
         /// A negative index means "position unknown" and is published as such — never as 1:1.
         private NekoCompileException diagnostic(String message, int index) {
-            if (index < 0 || index > length) {
-                return new NekoCompileException(message, -1, -1);
-            }
-            int[] lc = NekoSourceLexerBase.lineColumn(source, length, index);
+            int[] lc = positions().location(index);
             return new NekoCompileException(message, lc[0], lc[1]);
         }
     }

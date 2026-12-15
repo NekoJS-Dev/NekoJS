@@ -38,17 +38,16 @@ class VillagerTradeLifecycleSourceTraceTest {
     }
 
     @Test
-    void fabricAssemblyWiresDomainOwnerAndBuiltinPlugin() throws Exception {
+    void fabricAssemblyWiresDomainOwnerAndPluginDiscovery() throws Exception {
         String fabricMod = read("src/fabric/java/com/tkisor/nekojs/fabric/NekoJSFabricMod.java");
-        String fabricPlugins = read("src/fabric/java/com/tkisor/nekojs/fabric/FabricPluginLoader.java");
         assertTrue(fabricMod.contains("VillagerTradeDomainOwner"),
                 "NekoJSFabricMod must register VillagerTradeDomainOwner");
         assertTrue(fabricMod.contains("VillagerTradesFacade.install(villagerTrades.state())"),
                 "NekoJSFabricMod must install VillagerTradeDomainState into VillagerTradesFacade");
         assertFalse(fabricMod.contains("VillagerTradeUnavailableDomainOwner"),
                 "NekoJSFabricMod must not wire the legacy unavailable owner");
-        assertTrue(fabricPlugins.contains("VillagerTradesPlugin.class"),
-                "FabricPluginLoader must register VillagerTradesPlugin");
+        assertTrue(fabricMod.contains("FabricPluginLoader.loadPlugins()"),
+                "Fabric bootstrap must discover plugins before assembly");
     }
 
     private static String read(String relativePath) throws Exception {

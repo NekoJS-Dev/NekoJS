@@ -73,11 +73,7 @@ public final class StableEntityEvent {
         this.directSourceEntity = directSourceEntity;
     }
 
-    /**
-     * Returns the entity this event is about.
-     *
-     * @return event entity, or null if unavailable
-     */
+    /// @return the subject of the event, or `null` if unavailable
     @Doc("Returns the entity this event is about.")
     @Return("event entity, or null if unavailable")
     @ScriptNullable
@@ -85,11 +81,7 @@ public final class StableEntityEvent {
         return entity;
     }
 
-    /**
-     * Returns the entity responsible for the damage.
-     *
-     * @return damage source entity, or null if unavailable
-     */
+    /// @return the entity responsible for the damage, or `null` if unavailable
     @Doc("Returns the entity responsible for the damage.")
     @Return("damage source entity, or null if unavailable")
     @ScriptNullable
@@ -97,11 +89,7 @@ public final class StableEntityEvent {
         return sourceEntity;
     }
 
-    /**
-     * Returns the entity that directly dealt the damage.
-     *
-     * @return direct damage source entity, or null if unavailable
-     */
+    /// @return the entity that dealt the damage directly, or `null` if unavailable
     @Doc("Returns the entity that directly dealt the damage.")
     @Return("direct damage source entity, or null if unavailable")
     @ScriptNullable
@@ -109,77 +97,49 @@ public final class StableEntityEvent {
         return directSourceEntity;
     }
 
-    /**
-     * Returns the namespaced entity type id.
-     *
-     * @return non-null entity type id
-     */
+    /// @return the namespaced entity type ID, or an empty string if unavailable
     @Doc("Returns the namespaced entity type id.")
     @Return("non-null entity type id")
     public String getEntityTypeId() {
         return entityTypeId;
     }
 
-    /**
-     * Returns the canonical entity UUID string.
-     *
-     * @return non-null entity UUID string
-     */
+    /// @return the canonical entity UUID, or an empty string if unavailable
     @Doc("Returns the canonical entity UUID string.")
     @Return("non-null entity UUID string")
     public String getEntityUuid() {
         return entityUuid;
     }
 
-    /**
-     * Returns the namespaced dimension id.
-     *
-     * @return non-null dimension id
-     */
+    /// @return the namespaced dimension ID, or an empty string if unavailable
     @Doc("Returns the namespaced dimension id.")
     @Return("non-null dimension id")
     public String getDimension() {
         return dimension;
     }
 
-    /**
-     * Returns the entity X coordinate.
-     *
-     * @return entity X coordinate
-     */
+    /// @return the entity's X coordinate at the time of the event
     @Doc("Returns the entity X coordinate.")
     @Return("entity X coordinate")
     public double getX() {
         return x;
     }
 
-    /**
-     * Returns the entity Y coordinate.
-     *
-     * @return entity Y coordinate
-     */
+    /// @return the entity's Y coordinate at the time of the event
     @Doc("Returns the entity Y coordinate.")
     @Return("entity Y coordinate")
     public double getY() {
         return y;
     }
 
-    /**
-     * Returns the entity Z coordinate.
-     *
-     * @return entity Z coordinate
-     */
+    /// @return the entity's Z coordinate at the time of the event
     @Doc("Returns the entity Z coordinate.")
     @Return("entity Z coordinate")
     public double getZ() {
         return z;
     }
 
-    /**
-     * Returns the numeric amount associated with this entity event (for example damage or healing).
-     *
-     * @return event numeric amount
-     */
+    /// @return the event amount, such as damage or healing, or zero when not applicable
     @Doc("Returns the numeric amount associated with this entity event (for example damage or healing).")
     @Return("event numeric amount")
     public float getAmount() {

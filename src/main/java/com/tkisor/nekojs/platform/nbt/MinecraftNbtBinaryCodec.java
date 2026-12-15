@@ -56,8 +56,6 @@ public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
             NbtValue.CompoundValue value = (NbtValue.CompoundValue) fromNative(root, new LimitTracker(), 0);
             ensureDecodedSize(value, limits);
             return value;
-        } catch (NbtBinaryException exception) {
-            throw exception;
         } catch (IOException | RuntimeException exception) {
             throw nativeFailure("Failed to decode compressed NBT", exception);
         }
@@ -78,8 +76,6 @@ public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             NbtIo.writeCompressed(nativeRoot, new LimitedOutputStream(output, limits.maxCompressedBytes()));
             return output.toByteArray();
-        } catch (NbtBinaryException exception) {
-            throw exception;
         } catch (IOException | RuntimeException exception) {
             throw nativeFailure("Failed to encode compressed NBT", exception);
         }
@@ -98,20 +94,16 @@ public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
     }
 
     private static void requireEmptyListsUseEndElementType(byte[] compressed, NbtBinaryLimits limits)
-            throws NbtBinaryException {
+            throws IOException, NbtBinaryException {
         // 26.x ListTag no longer remembers the element type of an empty list, so the
         // strictness the 1.21.1 codec enforces via ListTag.getElementType()
         // has to be checked here with a second pass over the raw compressed bytes.
         EmptyListElementTypeValidator validator = new EmptyListElementTypeValidator();
-        try {
-            NbtIo.parseCompressed(
-                    new ByteArrayInputStream(compressed),
-                    validator,
-                    new NbtAccounter(limits.maxDecodedBytes(), NbtValue.MAX_DEPTH)
-            );
-        } catch (IOException | RuntimeException exception) {
-            throw nativeFailure("Failed to decode compressed NBT", exception);
-        }
+        NbtIo.parseCompressed(
+                new ByteArrayInputStream(compressed),
+                validator,
+                new NbtAccounter(limits.maxDecodedBytes(), NbtValue.MAX_DEPTH)
+        );
         if (validator.foundInvalidEmptyList) {
             throw invalid("Empty native NBT list must use END element type");
         }
@@ -128,19 +120,19 @@ public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
             throw invalid("Long arrays are not supported by portable NBT");
         }
         if (tag instanceof ByteTag byteTag) {
-            tracker.value(depth, Byte.BYTES);
+            tracker.value(depth);
             return NbtValue.byteValue(byteTag.value());
         }
         if (tag instanceof ShortTag shortTag) {
-            tracker.value(depth, Short.BYTES);
+            tracker.value(depth);
             return NbtValue.shortValue(shortTag.value());
         }
         if (tag instanceof IntTag intTag) {
-            tracker.value(depth, Integer.BYTES);
+            tracker.value(depth);
             return NbtValue.intValue(intTag.value());
         }
         if (tag instanceof LongTag longTag) {
-            tracker.value(depth, Long.BYTES);
+            tracker.value(depth);
             return NbtValue.longValue(longTag.value());
         }
         if (tag instanceof FloatTag floatTag) {
@@ -148,7 +140,7 @@ public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
             if (!Float.isFinite(value)) {
                 throw invalid("NBT float must be finite");
             }
-            tracker.value(depth, Float.BYTES);
+            tracker.value(depth);
             return NbtValue.floatValue(value);
         }
         if (tag instanceof DoubleTag doubleTag) {
@@ -156,29 +148,29 @@ public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
             if (!Double.isFinite(value)) {
                 throw invalid("NBT double must be finite");
             }
-            tracker.value(depth, Double.BYTES);
+            tracker.value(depth);
             return NbtValue.doubleValue(value);
         }
         if (tag instanceof StringTag stringTag) {
-            tracker.value(depth, 0L);
+            tracker.value(depth);
             String value = stringTag.value();
             tracker.string(value, "NBT string");
             return NbtValue.string(value);
         }
         if (tag instanceof ByteArrayTag byteArrayTag) {
             byte[] values = byteArrayTag.getAsByteArray();
-            tracker.value(depth, Integer.BYTES);
-            tracker.array(values.length, Byte.BYTES, "NBT byte array");
+            tracker.value(depth);
+            tracker.array(values.length, "NBT byte array");
             return NbtValue.byteArray(values);
         }
         if (tag instanceof IntArrayTag intArrayTag) {
             int[] values = intArrayTag.getAsIntArray();
-            tracker.value(depth, Integer.BYTES);
-            tracker.array(values.length, Integer.BYTES, "NBT int array");
+            tracker.value(depth);
+            tracker.array(values.length, "NBT int array");
             return NbtValue.intArray(values);
         }
         if (tag instanceof ListTag listTag) {
-            tracker.value(depth, 0L);
+            tracker.value(depth);
             int size = listTag.size();
             tracker.listEntries(size);
             if (size == 0) {
@@ -199,7 +191,7 @@ public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
             return new NbtValue.ListValue(elementKind, values);
         }
         if (tag instanceof CompoundTag compoundTag) {
-            tracker.value(depth, 0L);
+            tracker.value(depth);
             Map<String, NbtValue> values = new LinkedHashMap<>();
             for (String key : compoundTag.keySet()) {
                 tracker.compoundEntry(key);
@@ -216,54 +208,54 @@ public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
             throw invalid("Portable NBT contains a null value");
         }
         if (value instanceof NbtValue.ByteValue byteValue) {
-            tracker.value(depth, Byte.BYTES);
+            tracker.value(depth);
             return ByteTag.valueOf(byteValue.value());
         }
         if (value instanceof NbtValue.ShortValue shortValue) {
-            tracker.value(depth, Short.BYTES);
+            tracker.value(depth);
             return ShortTag.valueOf(shortValue.value());
         }
         if (value instanceof NbtValue.IntValue intValue) {
-            tracker.value(depth, Integer.BYTES);
+            tracker.value(depth);
             return IntTag.valueOf(intValue.value());
         }
         if (value instanceof NbtValue.LongValue longValue) {
-            tracker.value(depth, Long.BYTES);
+            tracker.value(depth);
             return LongTag.valueOf(longValue.value());
         }
         if (value instanceof NbtValue.FloatValue floatValue) {
             if (!Float.isFinite(floatValue.value())) {
                 throw invalid("NBT float must be finite");
             }
-            tracker.value(depth, Float.BYTES);
+            tracker.value(depth);
             return FloatTag.valueOf(floatValue.value());
         }
         if (value instanceof NbtValue.DoubleValue doubleValue) {
             if (!Double.isFinite(doubleValue.value())) {
                 throw invalid("NBT double must be finite");
             }
-            tracker.value(depth, Double.BYTES);
+            tracker.value(depth);
             return DoubleTag.valueOf(doubleValue.value());
         }
         if (value instanceof NbtValue.StringValue stringValue) {
-            tracker.value(depth, 0L);
+            tracker.value(depth);
             tracker.string(stringValue.value(), "NBT string");
             return StringTag.valueOf(stringValue.value());
         }
         if (value instanceof NbtValue.ByteArrayValue byteArrayValue) {
             byte[] values = byteArrayValue.values();
-            tracker.value(depth, Integer.BYTES);
-            tracker.array(values.length, Byte.BYTES, "NBT byte array");
+            tracker.value(depth);
+            tracker.array(values.length, "NBT byte array");
             return new ByteArrayTag(values);
         }
         if (value instanceof NbtValue.IntArrayValue intArrayValue) {
             int[] values = intArrayValue.values();
-            tracker.value(depth, Integer.BYTES);
-            tracker.array(values.length, Integer.BYTES, "NBT int array");
+            tracker.value(depth);
+            tracker.array(values.length, "NBT int array");
             return new IntArrayTag(values);
         }
         if (value instanceof NbtValue.ListValue listValue) {
-            tracker.value(depth, 0L);
+            tracker.value(depth);
             List<NbtValue> values = listValue.values();
             tracker.listEntries(values.size());
 
@@ -289,7 +281,7 @@ public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
             return nativeList;
         }
         if (value instanceof NbtValue.CompoundValue compoundValue) {
-            tracker.value(depth, 0L);
+            tracker.value(depth);
             CompoundTag nativeCompound = new CompoundTag();
             for (Map.Entry<String, NbtValue> entry : compoundValue.values().entrySet()) {
                 tracker.compoundEntry(entry.getKey());
@@ -474,7 +466,7 @@ public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
     private static final class LimitTracker {
         private int nodes;
 
-        private void value(int depth, long bytes) throws NbtBinaryException {
+        private void value(int depth) throws NbtBinaryException {
             if (depth > NbtValue.MAX_DEPTH) {
                 throw limit("NBT exceeds maximum depth of " + NbtValue.MAX_DEPTH);
             }
@@ -510,7 +502,7 @@ public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
             }
         }
 
-        private void array(int length, int elementBytes, String label) throws NbtBinaryException {
+        private void array(int length, String label) throws NbtBinaryException {
             if (length > NbtValue.MAX_NODES) {
                 throw limit(label + " exceeds " + NbtValue.MAX_NODES + " values");
             }

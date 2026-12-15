@@ -6,28 +6,9 @@ import graal.graalvm.polyglot.Value;
 import graal.graalvm.polyglot.proxy.ProxyExecutable;
 
 
-/**
- * Binding for the global {@code once} / {@code clearOnce} functions ({@link ProxyExecutable},
- * called directly as functions).
- *
- * <p>{@code once(key, callback)} runs the callback the first time the key is used and records
- * a marker; later calls with the same key are skipped, including after a script reload.
- * Markers live in {@link OnceRegistry#SHARED} for the lifetime of the process and are not
- * persisted. {@code clearOnce(key)} removes one marker and {@code clearOnce()} clears all of
- * them, after which the next {@code once} for that key runs again.
- *
- * <p>Keys are global in v1, with no per-script namespace isolation;
- * {@link OnceRegistry#resolveKey(String)} is the single place to add a script-owner prefix
- * later.
- *
- * <pre>
- * once('myPack:migration', () => {
- *   // runs once on the first load of the process (or after clearOnce('myPack:migration'))
- * })
- * clearOnce('myPack:migration')  // remove one marker
- * clearOnce()                    // clear all markers
- * </pre>
- */
+/// `once(key, callback)` runs the callback for the first use of a key across scripts.
+/// Markers survive reloads but not process restarts. Use `clearOnce(key)` to re-enable
+/// one key or `clearOnce()` to clear them all.
 @Doc("Run-once guard: once(key, callback) executes the callback only the first time the key is used.")
 @Doc("Markers deliberately survive script reloads (process-lifetime, in-memory); use clearOnce(key) to re-arm.")
 public final class OnceJS implements ProxyExecutable {
@@ -43,7 +24,6 @@ public final class OnceJS implements ProxyExecutable {
 
     @Override
     public Object execute(Value... arguments) {
-        // once(key, callback)
         if (arguments == null || arguments.length != 2) {
             throw new IllegalArgumentException("once(key, callback) expects exactly 2 arguments");
         }
@@ -71,8 +51,6 @@ public final class OnceJS implements ProxyExecutable {
 
         @Override
         public Object execute(Value... arguments) {
-            // clearOnce() -> clears everything; clearOnce(key) -> removes one entry and returns whether the
-            // marker existed before
             if (arguments == null || arguments.length == 0) {
                 OnceRegistry.SHARED.clearAll();
                 return null;

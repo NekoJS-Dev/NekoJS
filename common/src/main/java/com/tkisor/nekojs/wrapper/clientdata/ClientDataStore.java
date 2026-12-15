@@ -17,38 +17,23 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.lang.reflect.Array;
 
-/**
- * Client-side store for server-to-client key-value data ({@code ClientData.sync} /
- * {@code clientData.get}).
- *
- * <p>Plain common code with no Minecraft dependency. The platform network layer receives a
- * {@code ClientDataSyncPacket} and calls {@link #accept(String, JsonElement)} on the main thread
- * to write it; scripts read the data through the {@code clientData} binding, read-only. Values
- * are kept as gson {@link JsonElement}s, so the network carries a JSON string and all three
- * platforms share one codec. On read, {@link #jsonToObject} turns them back into
- * Map/List/String/Number/Boolean/null for GraalJS.
- *
- * <p>v1 semantics: a value with the same key is overwritten. On disconnect and world change the
- * platform client hook calls {@link #clear()}; on NeoForge it is hooked to level unload, the same
- * point as {@code PDataSyncService.clearClientMirrors}.
- *
- * <p>JSON types (string/number/bool/object/array/null) round-trip unchanged. Any other Java type
- * is rejected by {@link #toJsonElement(Object)}, which throws {@link IllegalArgumentException}.
- */
+/// Stores server updates for the read-only `clientData` script binding. Packet handlers call
+/// {@link #accept(String, JsonElement)} on the client main thread. Disconnect and world-change
+/// hooks call {@link #clear()}.
+///
+/// See {@link #toJsonElement(Object)} and {@link #jsonToObject} for the supported values and
+/// numeric conversions.
 public final class ClientDataStore {
 
-    /** Key length cap: 256, wider than the 64 used for script network channels, and enough to name
-     * HUD and GUI data slots. */
+    /// Maximum length of a non-blank key.
     public static final int MAX_KEY_LENGTH = 256;
 
-    /** Process-wide shared instance. Packet handling on the client and the {@code clientData}
-     * bindings of every ScriptType all read and write it. */
+    /// Shared by the client packet handler and all script types.
     public static final ClientDataStore SHARED = new ClientDataStore();
 
     private final Map<String, JsonElement> data = new ConcurrentHashMap<>();
 
-    /** Writes a value received in a sync packet, overwriting the old one. v1 carries no version
-     * number, so the last write for a key wins. */
+    /// Stores the last value written for each key.
     public void accept(String key, JsonElement value) {
         data.put(requireKey(key), requireValue(value));
     }
@@ -56,8 +41,7 @@ public final class ClientDataStore {
     /** Returns the value for the key converted back into a script-friendly object, or {@code null}
      * when the key is missing or its value is JSON null. */
     public Object get(String key) {
-        JsonElement element = data.get(requireKey(key));
-        return element == null ? null : jsonToObject(element);
+        return jsonToObject(data.get(requireKey(key)));
     }
 
     /** Tells whether the key exists. This also returns {@code true} when the value is JSON null,
@@ -96,15 +80,10 @@ public final class ClientDataStore {
         return value;
     }
 
-    /**
-     * Converts any value coming from a script into a gson {@link JsonElement}.
-     *
-     * <p>By default GraalJS maps an {@code Object} parameter like this: a JS object becomes a
-     * {@code Map}, an array becomes a {@code List}, and a primitive becomes its boxed type. A Graal
-     * {@link Value} passed directly goes through {@link JsonObjectAdapter#convertValueToJson}. A
-     * value that is already a {@link JsonElement} passes through unchanged. Anything else, such as a
-     * function or a host object, throws {@link IllegalArgumentException}.
-     */
+    /// Converts null, strings, characters, booleans, numbers, maps, collections and arrays to JSON.
+    /// An existing {@link JsonElement} passes through unchanged. Graal {@link Value} inputs use
+    /// {@link JsonObjectAdapter#convertValueToJson}. Other Java types cause an
+    /// {@link IllegalArgumentException}.
     public static JsonElement toJsonElement(Object value) {
         if (value == null) return JsonNull.INSTANCE;
         if (value instanceof JsonElement element) return element;
@@ -112,8 +91,7 @@ public final class ClientDataStore {
         if (value instanceof String string) return new JsonPrimitive(string);
         if (value instanceof Character character) return new JsonPrimitive(character);
         if (value instanceof Number number) {
-            // Keep int/long precision for integer types and use double for the rest, matching
-            // JsonObjectAdapter.convertValueToJson.
+            // Only boxed byte, short, int and long inputs use integer precision.
             if (value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte) {
                 return new JsonPrimitive(number.longValue());
             }
@@ -149,12 +127,9 @@ public final class ClientDataStore {
                         + value.getClass().getName());
     }
 
-    /**
-     * Converts a gson {@link JsonElement} back into a script-friendly object: an object becomes a
-     * {@code LinkedHashMap}, an array an {@code ArrayList}, a primitive its boxed type, null stays
-     * {@code null}. Integers become {@link Long} and fractions {@link Double}, because JSON does not
-     * distinguish int from double; values keep their numeric value on the round trip.
-     */
+    /// Converts a {@link JsonElement} to script values, using maps for objects and lists for arrays.
+    /// Numbers with a decimal point or exponent use {@link Double}; other numbers use {@link Long}.
+    /// Values outside the range or precision of these types may lose information.
     public static Object jsonToObject(JsonElement element) {
         if (element == null || element.isJsonNull()) return null;
         if (element.isJsonPrimitive()) {
@@ -162,10 +137,6 @@ public final class ClientDataStore {
             if (primitive.isBoolean()) return primitive.getAsBoolean();
             if (primitive.isString()) return primitive.getAsString();
             if (primitive.isNumber()) {
-                // gson hands back LazilyParsedNumber, which does not distinguish int from double, so decide on
-                // the text form: without '.'/'e'/'E' treat it as an integer and use Long, otherwise use Double.
-                // This is the inverse of serialization (integers stored as long, the rest as double), so
-                // numbers round-trip without loss.
                 String raw = primitive.getAsString();
                 if (raw.indexOf('.') < 0 && raw.indexOf('e') < 0 && raw.indexOf('E') < 0) {
                     return primitive.getAsLong();

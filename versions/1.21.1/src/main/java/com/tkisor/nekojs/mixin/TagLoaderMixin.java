@@ -1,5 +1,4 @@
-// 1.21.1 implementation, paired with the same-named 26.x file under the version tree src/. Its
-// content is that file as evaluated at this node. Keep this file in sync when the 26.x side changes.
+// 1.21.1 override of the 26.x tag loader mixin in src/main.
 package com.tkisor.nekojs.mixin;
 
 import com.tkisor.nekojs.bindings.event.ServerEvents;
@@ -19,13 +18,8 @@ import com.tkisor.nekojs.platform.NekoTagLoaderRegistry;
 @Mixin(TagLoader.class)
 public abstract class TagLoaderMixin implements NekoTagLoaderRegistry {
 
-    /**
-     * The 26.x {@link TagLoader} no longer holds the registry key (it keeps only elementLookup and
-     * directory), so {@code loadPendingTags} (a static method whose parameter carries the
-     * {@link Registry}) captures it by injection for event dispatch in the {@code build} stage. The
-     * client network tag sync path has no such field, so tag events fire only while the server loads
-     * datapacks; the client is not supposed to modify tags anyway.
-     */
+    /// [TagManagerMixin] supplies the registry key during server data pack loading.
+    /// `build` skips tag events when no key was supplied, as during client tag sync.
     @Unique
     private ResourceKey<?> nekojs$registryKey;
 

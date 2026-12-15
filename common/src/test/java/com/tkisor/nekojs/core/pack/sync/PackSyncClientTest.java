@@ -71,9 +71,7 @@ class PackSyncClientTest {
     @BeforeAll
     static void initPlatform() throws Exception {
         TestPlatformInit.ensureInitialized();
-        // Isolation: delete the trust store an earlier test JVM left in the shared gamedir. keyId
-        // pinning survives across runs and conflicts with the signing keys generated this round,
-        // which looks like a player changing keys but is not what this test covers.
+        // Signing key pins survive JVM restarts, but this run generates new keys.
         Files.deleteIfExists(
             NekoJSPaths.get().config().resolve(PackSyncTrustStore.FILE_NAME));
     }
@@ -211,15 +209,13 @@ class PackSyncClientTest {
         assertEquals(1, active.size());
         assertEquals("demo", active.get(0).id());
         assertTrue(active.get(0).enabled());
-        assertEquals(1, reloads.get()); // Activation triggers one CLIENT reload.
+        assertEquals(1, reloads.get());
 
-        // Trusting the server also trusts its signing key (v1 pinning), so the keyId is now in the
-        // trust store.
+        // Accepting a signed pack from a trusted server pins its signing key.
         JsonObject signature = JsonParser.parseString(manifest).getAsJsonObject().getAsJsonObject("signature");
         String keyId = signature.get("keyId").getAsString();
         assertTrue(PackSyncTrustStore.get().trustedPublicKey(keyId) != null);
 
-        // Disconnect unloads the packs and reloads once more.
         PackSyncClient.handleDisconnect(runtimeRoot);
         assertTrue(ScriptPackRegistry.get().serverCachePacks().isEmpty());
         assertEquals(2, reloads.get());
@@ -594,7 +590,6 @@ class PackSyncClientTest {
 
     @Test
     void hashOnlyClientNeverExecutesAndEmptyListClears() {
-        // First activate a pack in all mode, reusing the trust and bundle flow.
         config("all", false);
         installCountingReloadHook();
         String manifest = signed("packs:demo", "GLOBAL", "key-hashonly");
@@ -604,16 +599,15 @@ class PackSyncClientTest {
         assertNull(PackSyncClient.handleBundle(runtimeRoot, List.of(pack)).disconnect());
         assertEquals(1, ScriptPackRegistry.get().serverCachePacks().size());
 
-        // Switch to hashOnly: bundles are ignored.
+        // Switching to hashOnly deactivates existing packs and ignores new bundles.
         config("hashOnly", false);
         PackSyncClient.handleHashList(runtimeRoot, "srv-hashonly.test", hashes(pack));
         assertTrue(ScriptPackRegistry.get().serverCachePacks().isEmpty());
-        assertEquals(2, reloads.get()); // An empty hash list in hashOnly mode triggers a reload.
+        assertEquals(2, reloads.get());
         assertNull(PackSyncClient.handleBundle(runtimeRoot, List.of(pack)).disconnect());
         assertTrue(ScriptPackRegistry.get().serverCachePacks().isEmpty());
 
-        // An empty list clears the same way. It is idempotent, so nothing is reloaded when nothing is
-        // loaded.
+        // An empty manifest must not trigger another reload once no packs are active.
         PackSyncClient.handleHashList(runtimeRoot, "srv-hashonly.test", List.of());
         assertEquals(2, reloads.get());
     }

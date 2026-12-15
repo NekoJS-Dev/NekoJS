@@ -15,33 +15,22 @@ import graal.graalvm.polyglot.Context;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Collectors;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Assertions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Golden for the typed Builder contract surface. Real builder classes go through
-/// [RegistryBuilderContract] reflection into [RegistryBuilderSurfaces#derive], the
-/// same derive function production `registerTypeDocs` uses, and then into a TS declaration
-/// through [RegistryBuilderTsRenderer], the same renderer the probe backend uses for
-/// `@registry-builders/index.d.ts`. Runtime members ([BuilderSurface]), the definition
-/// fingerprint, the TS and Python declarations and this golden all derive from that one contract
-/// reflection input, so no second member table is written by hand.
+/// Checks the shared registry builder contract against a version-specific
+/// TypeScript golden. NeoForge fluid builders and Python parity are tested
+/// separately in memory.
 ///
-/// The golden freezes only the loader-independent surface, the 12 built-in builder types. The
-/// fluid system is NeoForge-only (`FluidBuilder` sits entirely behind a loader guard), so
-/// its entries stay out of the golden and the NeoForge side asserts them in memory inside the
-/// guard. 26.x and 1.21.1 differ in real ways: on 1.21.1 `ItemBuilder` has no `trimMaterial`,
-/// `FoodBuilder` has no `buildConsumable()`, and painting has no author/title. Each version
-/// therefore freezes its own golden file, selected by the guards.
-/// Ordinary tests only read the golden. To update it after changing the builder classes, rerun this
-/// test to inspect the actual output, update the golden file, and review the diff before committing
-/// (the root-tree golden has no regenerate flag).
+/// This test never rewrites the golden. For intentional changes, review the
+/// generated file in `build/nekojs-gates`, update the matching golden manually
+/// and rerun the test.
 class RegistryBuilderSurfaceGoldenTest {
 
-    /** A loader-independent registry key, part of the frozen golden surface. Fluids are asserted in the NeoForge guard. */
+    /// Excluded from the shared golden and checked only on NeoForge.
     private static final String FLUID_KEY = "minecraft:fluid";
     private static final String GOLDEN;
     static {
@@ -55,40 +44,16 @@ class RegistryBuilderSurfaceGoldenTest {
          *///?}
     }
 
-    /** The same registry list and order as production NekoRegistryPointsPlugin.registerRegistryTypes. */
-    private static RegistryTypesPoint.RegistryTypes productionShapeTypes() {
-        RegistryTypesPoint.RegistryTypesCollector collector = new RegistryTypesPoint.RegistryTypesCollector();
-        collector.registerType(Registries.SOUND_EVENT, "basic", SoundEventBuilder.class, SoundEventBuilder::new);
-        collector.setDefault(Registries.SOUND_EVENT, "basic");
-        collector.registerType(Registries.MOB_EFFECT, "basic", MobEffectBuilder.class, MobEffectBuilder::new);
-        collector.setDefault(Registries.MOB_EFFECT, "basic");
-        collector.registerType(Registries.POTION, "basic", PotionBuilder.class, PotionBuilder::new);
-        collector.setDefault(Registries.POTION, "basic");
-        collector.registerType(Registries.VILLAGER_TYPE, "basic", VillagerTypeBuilder.class, VillagerTypeBuilder::new);
-        collector.setDefault(Registries.VILLAGER_TYPE, "basic");
-        collector.registerType(Registries.ITEM, "basic", ItemBuilder.class, ItemBuilder::new);
-        collector.setDefault(Registries.ITEM, "basic");
-        collector.registerType(Registries.BLOCK, "basic", BlockBuilder.class, BlockBuilder::new);
-        collector.setDefault(Registries.BLOCK, "basic");
-//? if neoforge {
-        collector.registerType(net.minecraft.core.registries.Registries.FLUID, "basic", FluidBuilder.class, FluidBuilder::new);
-        collector.setDefault(net.minecraft.core.registries.Registries.FLUID, "basic");
-//?}
-        collector.registerType(Registries.ENTITY_TYPE, "basic", EntityTypeBuilder.class, EntityTypeBuilder::new);
-        collector.setDefault(Registries.ENTITY_TYPE, "basic");
-        collector.registerType(Registries.ENCHANTMENT, "basic", EnchantmentBuilder.class, EnchantmentBuilder::new);
-        collector.setDefault(Registries.ENCHANTMENT, "basic");
-        collector.registerType(Registries.PARTICLE_TYPE, "basic", ParticleTypeBuilder.class, ParticleTypeBuilder::new);
-        collector.setDefault(Registries.PARTICLE_TYPE, "basic");
-        collector.registerType(Registries.CREATIVE_MODE_TAB, "basic", CreativeTabBuilder.class, CreativeTabBuilder::new);
-        collector.setDefault(Registries.CREATIVE_MODE_TAB, "basic");
+    private static RegistryTypesPoint.RegistryTypes productionTypes() {
+        var collector = new RegistryTypesPoint.RegistryTypesCollector();
+        new NekoRegistryPointsPlugin().registerRegistryTypes(collector);
         return new RegistryTypesPoint.RegistryTypes(collector.byRegistry, collector.defaults, collector.builderClasses);
     }
 
     /** The loader-independent entries, which the golden freezes. */
     private static List<RegistryBuilderSurfaceEntry> loaderIndependentEntries() {
         List<RegistryBuilderSurfaceEntry> entries = new ArrayList<>();
-        for (RegistryBuilderSurfaceEntry entry : RegistryBuilderSurfaces.derive(productionShapeTypes())) {
+        for (RegistryBuilderSurfaceEntry entry : RegistryBuilderSurfaces.derive(productionTypes())) {
             if (!FLUID_KEY.equals(entry.registryKey())) {
                 entries.add(entry);
             }
@@ -102,10 +67,7 @@ class RegistryBuilderSurfaceGoldenTest {
         String second = RegistryBuilderTsRenderer.render(loaderIndependentEntries());
         assertEquals(first, second, "同一契约输入的重复渲染必须逐字节稳定");
 
-        // The byte-level comparison is the main gate; comparing normalized text alone would let
-        // whitespace and comment drift through. Line endings are normalized to LF so a checkout
-        // with autocrlf still passes. On failure the diagnostic falls back to a content-level
-        // diff, which makes the difference easier to locate.
+        // Normalize checkout line endings but compare all other whitespace and comments exactly.
         String golden = readGolden().replace("\r\n", "\n");
         if (!golden.equals(first)) {
             Path report = Path.of("build", "nekojs-gates",
@@ -143,8 +105,6 @@ class RegistryBuilderSurfaceGoldenTest {
                 "两侧 builder 列表同源同序");
         assertEquals(memberNames(ts), memberNames(py),
                 "两侧成员名序列逐条相同（同一契约条目驱动，AC4）");
-        // Python is not part of the golden; its determinism and parity are asserted in memory. Its
-        // byte-level stability is still pinned here.
         assertEquals(py, RegistryBuilderPyRenderer.render(entries), "Python 渲染逐字节稳定");
     }
 
@@ -194,20 +154,22 @@ class RegistryBuilderSurfaceGoldenTest {
                 "BlockBuilder", "CreativeTabBuilder", "EnchantmentBuilder", "EntityTypeBuilder",
                 "ItemBuilder", "MobEffectBuilder", "ParticleTypeBuilder",
                 "PotionBuilder", "SoundEventBuilder", "VillagerTypeBuilder"), names,
-                "派生顺序＝注册表键字典序（minecraft:block 最前）；面＝内置 11 loader 无关类型（fluid 另计）");
+                "Shared builders must appear in registry key order");
     }
 
-//? if neoforge {
     @Test
     void fluidSurfaceIsDerivedOnNeoforgeOnlyAndNotFrozenInGolden() {
-        List<RegistryBuilderSurfaceEntry> fluid = RegistryBuilderSurfaces.derive(productionShapeTypes())
+        List<RegistryBuilderSurfaceEntry> fluid = RegistryBuilderSurfaces.derive(productionTypes())
                 .stream().filter(entry -> FLUID_KEY.equals(entry.registryKey())).toList();
-        assertEquals(1, fluid.size(), "流体体系是 NeoForge 面：neoforge 节点派生 FluidBuilder 条目");
+//? if neoforge {
+        assertEquals(1, fluid.size(), "NeoForge must publish one fluid builder");
         assertEquals("FluidBuilder", fluid.get(0).builderName());
         assertTrue(fluid.get(0).members().stream().anyMatch(member -> "noBucket".equals(member.name())),
-                "已裁定的连带抑制面（noBucket）进入契约成员");
+                "The fluid builder must expose noBucket");
+//?} else {
+        /*assertTrue(fluid.isEmpty(), "Fabric must not expose a NeoForge fluid builder");
+        *///?}
     }
-//?}
 
     private static String normalize(String value) {
         return value.lines().map(String::trim)

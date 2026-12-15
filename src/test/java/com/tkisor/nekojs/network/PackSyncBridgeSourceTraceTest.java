@@ -12,20 +12,9 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Fixture for the configuration-phase bridges (plain file reads, so every node runs it): the
- * push order of the NeoForge {@code PackSyncConfigurationTask} and the fabric
- * {@code FabricPackSync.PushTask} must be decided in one shared place ({@code PackSyncServer}):
- * gather first, send the hash list first, and send the bundle only when
- * {@code PackSyncServer.shouldSendBundle} allows it. On the receive side the remote address to
- * trust bucket normalization ({@code PackSyncClient.normalizeRemoteAddress}) and the CLIENT
- * reload ({@code root.reload(ScriptType.CLIENT)}) likewise go through the shared routes only.
- *
- * <p>The hashOnly/emptiness checks and the InetSocketAddress resolution that used to be
- * duplicated on each loader side are gone; they were removed once both sides were shown to be
- * equivalent. This trace keeps that check in place: a bridge must not decide these locally
- * again.
- */
+/// Checks the Fabric and NeoForge bridge source, not live packet delivery. Both bridges
+/// must send hashes before any bundle, share the bundle decision and address normalization,
+/// and route client reloads through the runtime root.
 class PackSyncBridgeSourceTraceTest {
 
     @Test
@@ -154,9 +143,9 @@ class PackSyncBridgeSourceTraceTest {
             String code = source.substring(start, end);
             int rejected = code.indexOf("if (outcome.shouldDisconnect()) {");
             int refresh = code.indexOf("refreshPackResources.run();", rejected);
-            int disconnect = code.indexOf("connection.disconnect(", rejected);
-            assertTrue(rejected >= 0 && refresh > rejected && disconnect > refresh,
-                    handler + " must request native cleanup before disconnect, even with an empty registry");
+            int close = code.indexOf("context.client().schedule(() -> connection.disconnect(", rejected);
+            assertTrue(rejected >= 0 && refresh > rejected && close > refresh,
+                    handler + " must refresh resources and queue the close outside the current sync task");
             assertFalse(code.contains("serverCachePacks()"),
                     handler + " must not infer mounted native resources from the cleared registry");
         }

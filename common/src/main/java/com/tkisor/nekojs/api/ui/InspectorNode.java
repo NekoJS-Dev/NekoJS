@@ -5,27 +5,21 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * One measured UI node in an {@link InspectorSnapshot}. The {@code style} map is the
- * final resolved props — responsive values already flattened for the current profile —
- * which in this runtime is also the resolved style. {@code bindings} names the event
- * types bound on the node id (callbacks are never exposed); {@code resources} carries
- * the controlled-resource statuses for the node's image/icon ids.
- *
- * @param id           script-assigned node id, null when the node has none
- * @param type         primitive type, e.g. {@code screen} or {@code #text}
- * @param key          reconciler key, null when absent
- * @param visible      whether the node participates in layout this frame
- * @param focused      whether the node currently holds host focus
- * @param rect         laid-out rectangle in logical viewport coordinates
- * @param clip         intersection of the rect with the ancestral clip
- * @param overflow     how far the rect escapes the parental clip, per edge
- * @param scrollOffset resolved scroll offset in pixels, null when not scrolling
- * @param style        final resolved props (see class doc), insertion-ordered
- * @param bindings     sorted event names bound on this node, e.g. {@code click}
- * @param resources    statuses for the node's controlled resource ids
- * @param children     measured children in layout order
- */
+/// One measured node in an [InspectorSnapshot].
+///
+/// @param id           script-assigned node id, null when the node has none
+/// @param type         primitive type, e.g. `screen` or `#text`
+/// @param key          reconciler key, null when absent
+/// @param visible      whether the node participates in layout this frame
+/// @param focused      whether the node currently holds host focus
+/// @param rect         laid-out rectangle in logical viewport coordinates
+/// @param clip         intersection of the rect with the ancestral clip
+/// @param overflow     how far the rect escapes the parental clip, per edge
+/// @param scrollOffset resolved scroll offset in pixels, null when not scrolling
+/// @param style        props flattened for the current profile, in insertion order
+/// @param bindings     sorted event names only, not callbacks
+/// @param resources    statuses for controlled image and icon IDs
+/// @param children     measured children in layout order
 public record InspectorNode(
         String id,
         String type,

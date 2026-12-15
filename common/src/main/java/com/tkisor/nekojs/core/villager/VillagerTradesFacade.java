@@ -2,16 +2,8 @@ package com.tkisor.nekojs.core.villager;
 
 import graal.graalvm.polyglot.Context;
 
-/// Process-level facade for the `VillagerTrades` query binding.
-///
-/// The platform assembly creates the domain owner, registers it into `NekoRuntimeRoot`
-/// through `registerDomainCollector` (the root owns its lifecycle and closes it), then
-/// installs the owner's [VillagerTradeDomainState] here so the script binding can reach it.
-/// This is **not** a second runtime owner: it holds no context, no listeners and no lifecycle.
-/// It only looks up the state for a stateless binding.
-///
-/// No installed state means the node has no villager trade support (Fabric today). Callers
-/// must report that as an explicit unavailable answer, never as a silent no-op.
+/// Provides the `VillagerTrades` binding with the trade state installed by the platform.
+/// The runtime root owns the state's lifecycle.
 public final class VillagerTradesFacade {
 
     private static volatile VillagerTradeDomainState state;
@@ -34,16 +26,13 @@ public final class VillagerTradesFacade {
         }
     }
 
-    /** Installed domain state, or {@code null} when this node has no villager trade support. */
+    /// Returns the installed state, or `null` if none is installed.
     public static VillagerTradeDomainState stateOrNull() {
         return state;
     }
 
-    /**
-     * Generation-bound query entry used by the {@code VillagerTrades} binding: routes to the
-     * installed domain state, or answers with an explicit unavailable result when this node has
-     * no adapter at all. Never returns a live registry view and never silently succeeds.
-     */
+    /// Returns a generation-bound view rather than the live registry, or an explicit
+    /// unavailable result if the platform has not installed a trade adapter.
     public static VillagerTradeQuerySurface query(Context context) {
         VillagerTradeDomainState installed = state;
         if (installed == null) {

@@ -22,13 +22,8 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.ReentrantLock;
 
-/// Client-side mirror of the local player's stages, global server stages, and stage-locked item
-/// and recipe visibility metadata pushed from the server.
-///
-/// Lives in `common` with zero Minecraft imports so both client scripts (`Stages.clientPlayer()`,
-/// `Stages.clientServer()`, `StageEvents.clientAdded`, `StageEvents.clientRemoved`) and
-/// loader-specific recipe viewer / tooltip integrations share one authoritative client state
-/// singleton ({@link #SHARED}).
+/// Mirrors server and local player stages plus item and recipe visibility. Client scripts,
+/// recipe viewers and tooltips use {@link #SHARED}.
 public final class ClientStageMirror {
 
     /// Process-wide client stage mirror cleared on disconnect or world unload.

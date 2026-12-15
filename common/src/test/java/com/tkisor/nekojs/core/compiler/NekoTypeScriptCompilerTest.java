@@ -11,13 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Tests that {@link NekoTypeScriptCompiler#eraseTypescript} erases correctly. The main focus is
- * that member modifiers in a class body (public/private/protected/readonly/abstract/override) are
- * erased and static is kept. Whether the result runs (the erased output can be evaluated by
- * graaljs) is verified end to end in game with {@code /nekojs test}: the common test classpath
- * lacks ICU4J, so graaljs eval is not available here.
- */
+/// Checks TypeScript erasure and the JavaScript it preserves. Selected cases also
+/// parse or evaluate the output in a restricted GraalJS Context.
 class NekoTypeScriptCompilerTest {
 
     @Test
@@ -50,16 +45,11 @@ class NekoTypeScriptCompilerTest {
             }
             """;
         String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
-        // Visibility and readonly modifiers in the class body are erased
         assertFalse(out.contains("private"), out);
         assertFalse(out.contains("protected"), out);
         assertFalse(out.contains("readonly"), out);
-        // public as a parameter property modifier is erased too (transformParameterProperties plus
-        // the class modifier pass)
         assertFalse(out.contains("public"), out);
-        // static is kept
         assertTrue(out.contains("static count"), out);
-        // Methods and the constructor are kept
         assertTrue(out.contains("greet"), out);
         assertTrue(out.contains("constructor"), out);
     }
@@ -234,10 +224,7 @@ class NekoTypeScriptCompilerTest {
 
     @Test
     void doesNotMisinterpretComparisonAsGenericArgs() {
-        // Comparing a < b yields a boolean that is then called with (c): < b > must not be erased as
-        // generic arguments
-        // a < b > (c) behaves oddly at runtime, but the eraser must not break it
-        // The test uses a clearer non-generic case: a ternary plus an array index
+        // The comparison before the ternary is not a generic argument list.
         String src = "const ok = arr[i] > 0 ? pos : neg";
         String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
         assertTrue(out.contains("> 0"), "比较 > 0 须保留（不被当泛型右尖括号）: " + out);
@@ -288,14 +275,10 @@ class NekoTypeScriptCompilerTest {
 
     @Test
     void enumComputedMemberPropagatesToNext() {
-        // enum E { A = base(), B }: A is computed, so B must auto-increment from A at runtime (the compiler
-        // cannot know the value of base()).
-        // TS semantics: B = E["A"] + 1 at runtime; B must not be reset to 0.
+        // The next enum member must increment the computed value at runtime.
         String src = "enum E { A = base(), B }";
         String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
-        // A is assigned from the computed expression
         assertTrue(out.contains("[\"A\"] = base()"), "A 的计算表达式须保留: " + out);
-        // B is not a fixed 0; it refers to E["A"] + 1 and increments at runtime
         assertTrue(out.contains("E[\"A\"] + 1"), "B 应运行时基于 A 自增（E[\"A\"] + 1）: " + out);
         assertFalse(out.matches("(?s).*\\[\"B\"\\] = \\[E\\[\\[E\\[\"B\"\\].*"), "B 不应被当作已知数字双向映射: " + out);
     }
@@ -469,8 +452,6 @@ class NekoTypeScriptCompilerTest {
 
     @Test
     void classDecoratorThrowsUnsupported() {
-        // @Component decorator: NekoJS is a script engine, not a TS framework. Decorators are not supported,
-        // so the compiler must fail with a clear error instead of emitting broken JS
         String src = "@Component\nclass Foo {}";
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
             () -> NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src));
@@ -725,8 +706,7 @@ class NekoTypeScriptCompilerTest {
 
     @Test
     void doubleSlashInsideStringOrTemplateDoesNotMisclassifyFollowingTokensAsComments() {
-        // Exercises previousNonTrivia in both transformClassMemberModifiers (`obj.class`) and
-        // findTopLevelSuperCallEnd (`looksLikeRegexStart` on `/` after `"http://..."`).
+        // Slashes in URL literals must not hide later division, super calls or property access.
         String src = """
             class Base { constructor() {} }
             class Derived extends Base {

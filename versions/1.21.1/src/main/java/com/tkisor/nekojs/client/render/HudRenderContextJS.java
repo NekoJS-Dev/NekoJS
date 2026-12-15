@@ -9,18 +9,12 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
-/**
- * Context of the {@code ClientEvents.hudRender} callback (26.x's {@link GuiGraphics} render
- * state model). It carries the partial tick and the scaled screen size, and offers the common
- * draw helpers (ported from Katton's HUD draw helpers, named to match {@code PainterJS};
- * {@code drawText}/{@code fillRect}/{@code drawTexture} are aliases).
- *
- * <p>Color parameters are ARGB (for example {@code 0x80FF0000} is half-transparent red). They
- * arrive as {@link Number} and are read as uint32 bits ({@link UiColor#argbBits}): a script
- * literal {@code 0xFF......} is an unsigned value of at least 2^31, and passing it straight to
- * a Java {@code int} parameter makes the engine saturate it to {@code 0x7FFFFFFF}
- * (half-transparent white). {@code PainterJS} handles it the same way.
- */
+/// Provides the partial tick, GUI-scaled dimensions and drawing helpers for
+/// `ClientEvents.hudRender`. Colors are unsigned 32-bit ARGB patterns:
+/// `0x80FF0000` is half-transparent red.
+///
+/// The helpers are adapted from Katton's HUD drawing API and follow `PainterJS`
+/// naming, with `drawText`, `fillRect` and `drawTexture` aliases.
 public class HudRenderContextJS {
     private final GuiGraphics graphics;
     private final Font font;
@@ -48,7 +42,7 @@ public class HudRenderContextJS {
         return Minecraft.getInstance().getWindow().getGuiScaledHeight();
     }
 
-    /** Raw graphics object (26.x {@link GuiGraphics}) for calling unwrapped methods directly. */
+    /// Returns the underlying [GuiGraphics] for direct drawing calls.
     public GuiGraphics graphics() {
         return graphics;
     }

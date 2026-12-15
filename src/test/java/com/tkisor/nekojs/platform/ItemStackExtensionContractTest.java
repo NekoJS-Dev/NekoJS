@@ -1,4 +1,3 @@
-// fabric has no matching implementation yet; remove this whole-file guard once the port lands
 //? if neoforge {
 package com.tkisor.nekojs.platform;
 
@@ -15,23 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Cross-platform contract for the ItemStack injection interface: this test layer is mounted by the
- * 1.21.1 and 26.x platforms, and each classpath's {@code ItemStackExtension} (maintained in
- * its own source tree) must have the same shape.
- *
- * <ul>
- *   <li>Methods whose name collides with vanilla {@code ItemStack} get an explicit unique JS name
- *       via {@code @Remap}: {@code setCountAndReturn / enchantById / hasGlint / setGlint};</li>
- *   <li>Vanilla members that already work as-is (copy/getItem/setCount/enchant/isEnchanted...)
- *       must not be wrapped in a {@code neko$} facade again — stripping the prefix falls back to
- *       the vanilla name, and GraalJS overload resolution then fails between "pass a String
- *       directly" and "adapt to Holder", which shows up on a real client as
- *       "Unsupported target type";</li>
- *   <li>Any remaining holder-typed {@code neko$enchant} overload must be {@code @HideFromJS} so
- *       scripts only use {@code enchantById}.</li>
- * </ul>
- */
+/// Checks the `setCountAndReturn`, `enchantById`, `hasGlint` and `setGlint` script aliases.
+/// Extensions must not duplicate reserved vanilla names or expose `neko$enchant` overloads.
 class ItemStackExtensionContractTest {
 
     private static final String EXTENSION = "com.tkisor.nekojs.api.inject.ItemStackExtension";

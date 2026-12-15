@@ -108,12 +108,12 @@ public record PackDescriptor(Map<ScriptType, List<String>> entries, Map<String, 
             Path scripts = packRoot.resolve(group.getKey().scriptsDirectoryName());
             for (String entry : group.getValue()) {
                 Path file = scripts.resolve(entry);
+                String field = "entries." + group.getKey().name + "." + entry;
                 require(NekoJSPaths.isInside(file, scripts) && NekoJSPaths.isInside(file, packRoot),
-                        "entries." + group.getKey().name + "." + entry, "path escapes its script directory");
-                require(Files.isRegularFile(file) && policy.isSupportedScriptFile(file),
-                        "entries." + group.getKey().name + "." + entry, "missing or unsupported script file");
-                require(seen.add(NekoJSPaths.canonicalForm(file)), "entries." + group.getKey().name + "." + entry,
-                        "duplicate filesystem entry");
+                        field, "path escapes its script directory");
+                require(Files.isRegularFile(file), field, "missing script file");
+                require(policy.isSupportedScriptFile(file), field, "not an executable entry for the available script languages");
+                require(seen.add(NekoJSPaths.canonicalForm(file)), field, "duplicate filesystem entry");
             }
         }
     }

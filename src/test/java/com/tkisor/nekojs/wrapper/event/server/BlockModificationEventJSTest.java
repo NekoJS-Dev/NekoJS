@@ -1,5 +1,3 @@
-// TODO(fabric): the fabric side has no matching implementation yet; remove this whole-file guard
-// once the port is done
 //? if neoforge {
 package com.tkisor.nekojs.wrapper.event.server;
 
@@ -25,31 +23,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * How the {@code BlockEvents.modification} event works: collect, build an inert plan, then Adapter
- * preflight, baseline restore and apply. The tests drive the Java API directly and never go through
- * JS. They cover a full write of all six properties (a copy of Properties, a copy of Block and a
- * copy of every BlockState), restoring the baseline of a state-dependent light function, restore
- * semantics for an empty plan, and errors during preflight and collection.
- *
- * <p>Each test holds its own {@link ModificationDomainOwner}. It stands in for the root-granted
- * domain owner and is instantiated directly: baselines are held per instance, and close in
- * {@code @AfterEach} restores and clears them, so other tests in the same JVM stay unaffected.
- *
- * <p>Environment: the 26.x {@code BuiltInRegistries} registration requires
- * {@code Bootstrap#bootStrap()} to run first; it sets the flag before triggering static registry
- * registration, so the order works out. On a bare JVM without the FML Loader vanilla bootstrap
- * cannot finish, so the test is skipped with an assumption instead of failing. The ModDev test
- * environment runs it normally; HolderAdapterTest documents the same limitation.
- */
+/// Exercises `BlockEvents.modification` through its Java entry point when vanilla registries
+/// are available. Each test owns a separate [ModificationDomainOwner] and closes it to
+/// restore the captured block baselines.
 class BlockModificationEventJSTest {
 
     private ModificationDomainOwner owner;
 
     @BeforeEach
     void requireVanillaRegistriesAndOwner() {
-        // Shared probe: Bootstrap.bootStrap() sets its flag without throwing, so the Items class must
-        // be initialised explicitly to expose a JVM without the FML Loader (see VanillaRegistryProbe)
         Assumptions.assumeTrue(VanillaRegistryProbe.available(),
                 "vanilla registries unavailable in this JVM (no FML loader?)");
         owner = new ModificationDomainOwner();
@@ -57,15 +39,12 @@ class BlockModificationEventJSTest {
 
     @AfterEach
     void restoreAllBlocks() {
-        // Closing the owner restores the baselines it holds and clears them, so independent instances
-        // do not affect each other
         if (owner != null) {
             owner.close();
         }
     }
 
-    /** Collects one plan, then runs Adapter preflight and apply: the smallest direct form of the
-     * production commit path. */
+    /// Collects declarations before validating and publishing the plan.
     private void collectAndApply(Consumer<BlockModificationEventJS> collector) {
         ModificationCandidatePlan plan = new ModificationCandidatePlan(owner);
         BlockModificationEventJS event = new BlockModificationEventJS(plan);
@@ -122,8 +101,7 @@ class BlockModificationEventJSTest {
         // The Properties declaration source updates too: defaultDestroyTime reads Properties.destroyTime
         assertEquals(2.0f, Blocks.STONE.defaultDestroyTime(), 0.0f);
 
-        // A no-declaration replay: applying an empty plan restores the baseline, so the values go back
-        // to the originals. This no longer depends on restore-all-first inside the event.
+        // An empty plan restores both the state and the block's original defaults.
         collectAndApply(event -> {});
         assertEquals(original, Blocks.STONE.defaultBlockState().getDestroySpeed(null, null), 0.0f);
         assertEquals(original, Blocks.STONE.defaultDestroyTime(), 0.0f);

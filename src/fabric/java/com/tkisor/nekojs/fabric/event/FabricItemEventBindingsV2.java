@@ -18,22 +18,7 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.function.Supplier;
 
-/**
- * Fabric bridge v2 for item events: canPickUp, pickedUpPre, pickedUp, dropped, foodEaten and
- * entityInteracted. The buses live in the node twin {@link ItemEvents}, whose "ItemEvents" group
- * merges by name with rightClicked from v1 and tooltip from the client side; this class only
- * supplies the dispatch entry points that the mixins call.
- *
- * <p>All of them hang off mixins because fabric-api has no ready-made callback (see the javap
- * notes on each mixin):
- * <ul>
- *   <li>{@code MixinItemEntityPickup} (ItemEntity#playerTouch) -> pickup pre/post</li>
- *   <li>{@code MixinServerPlayerItemDrop} (ServerPlayer#drop(ItemStack,boolean,boolean)) -> dropped</li>
- *   <li>{@code MixinLivingEntityUseItemFinish} (the INVOKE point of completeUsingItem) -> foodEaten</li>
- *   <li>{@code MixinServerGamePacketListenerItemInteract} (the INVOKE point of handleInteract)
- *       -> entityInteracted</li>
- * </ul>
- */
+/// Routes Fabric item hooks to the shared [ItemEvents] buses.
 public final class FabricItemEventBindingsV2 {
 
     private static final ThreadLocal<PlayerToss> PLAYER_TOSS = new ThreadLocal<>();
@@ -41,12 +26,9 @@ public final class FabricItemEventBindingsV2 {
 
     private FabricItemEventBindingsV2() {}
 
-    /**
-     * Pickup pre: {@code MixinItemEntityPickup} calls this at the entry of {@code playerTouch}.
-     *
-     * @return {@code true} if a listener cancelled the pickup (the mixin then calls
-     *         {@code ci.cancel()} to skip the whole pickup)
-     */
+    /// Runs `canPickUp` before `pickedUpPre`, stopping at the first cancellation.
+    ///
+    /// @return `true` to skip the pickup
     public static boolean postCanPickUp(Player player, ItemEntity itemEntity) {
         boolean anyListeners = ItemEvents.CAN_PICK_UP.hasListeners()
                 || ItemEvents.PICKED_UP_PRE.hasListeners();
@@ -62,8 +44,7 @@ public final class FabricItemEventBindingsV2 {
         return cancelled;
     }
 
-    /** Pickup post: {@code MixinItemEntityPickup} fires this at the {@code onItemPickup} call site in
-     *  {@code playerTouch}. */
+    /// Posts the versioned pickup event when the item entity has been removed on the server.
     public static void postPickedUp(Player player, ItemEntity itemEntity) {
         if (!ItemEvents.PICKED_UP.hasListeners()) {
             return;
@@ -87,13 +68,9 @@ public final class FabricItemEventBindingsV2 {
         }
     }
 
-    /**
-     * dropped: {@code MixinServerPlayerItemDrop} calls this at the entry of
-     * {@code ServerPlayer#drop(ItemStack,boolean,boolean)}.
-     *
-     * @return {@code true} if a listener cancelled the drop (the mixin then returns {@code null}
-     *         so no {@link ItemEntity} is spawned, matching NeoForge {@code ItemTossEvent})
-     */
+    /// Posts `dropped` before the server spawns the item entity.
+    ///
+    /// @return `true` to cancel the drop and suppress the spawn
     public static boolean postDropped(Player player, ItemStack stack) {
         return ItemEvents.DROPPED.hasListeners() && !stack.isEmpty()
                 && ItemEvents.DROPPED.post(new ItemDroppedEventJS(player, stack), stack.getItem());
@@ -194,7 +171,7 @@ public final class FabricItemEventBindingsV2 {
         }
     }
 
-    /** foodEaten: {@code MixinLivingEntityUseItemFinish} calls this when an item finishes being used. */
+    /// Posts `foodEaten` when item use finishes.
     public static void postFoodEaten(LivingEntity entity, ItemStack stack, InteractionHand hand) {
         if (!ItemEvents.FOOD_EATEN.hasListeners() || stack.isEmpty()) {
             return;
@@ -202,13 +179,9 @@ public final class FabricItemEventBindingsV2 {
         ItemEvents.FOOD_EATEN.post(new ItemUseFinishedEventJS(entity, stack, hand), stack.getItem());
     }
 
-    /**
-     * entityInteracted: {@code MixinServerGamePacketListenerItemInteract} fires this at the
-     * {@code interactOn} call site in {@code handleInteract}.
-     *
-     * @return {@code true} if a listener cancelled the interaction (the mixin then calls
-     *         {@code ci.cancel()} to skip the vanilla interaction)
-     */
+    /// Posts `entityInteracted` before vanilla handles the interaction.
+    ///
+    /// @return `true` to skip the vanilla interaction
     public static boolean postEntityInteracted(ServerPlayer player, Entity target, ItemStack stack, InteractionHand hand) {
         if (!ItemEvents.ENTITY_INTERACTED.hasListeners()) {
             return false;

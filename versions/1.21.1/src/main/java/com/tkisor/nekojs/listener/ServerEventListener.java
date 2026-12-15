@@ -15,6 +15,7 @@ import com.tkisor.nekojs.core.plugin.PluginGenerationHooks;
 import com.tkisor.nekojs.resource.RecipeTypeDefinitionResources;
 import com.tkisor.nekojs.resource.ScriptPackDataManager;
 import com.tkisor.nekojs.stage.StageDomainOwner;
+import com.tkisor.nekojs.wrapper.event.server.LootTableEdits;
 import com.tkisor.nekojs.wrapper.event.server.LootTableEventJS;
 import com.tkisor.nekojs.probe.ProbeCoordinator;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
@@ -170,11 +171,7 @@ public class ServerEventListener {
                 ? owner : null;
     }
 
-    /**
-     * Costs nothing while the content signature is unchanged. When it changed, runs repository.reload,
-     * setSelected and server.reloadResources on the server thread, then removes the nekojs pack id
-     * from the worldData config (without writing it to disk).
-     */
+    /// Skip the resource reload if this repository already applied the selected pack signature.
     private static void mountScriptPackData(MinecraftServer server) {
         try {
             var packs = ScriptPackRegistry.get().enabledPacks();
@@ -188,12 +185,8 @@ public class ServerEventListener {
         }
     }
 
-    /**
-     * Activates the world script packs stored in the save ({@code <world>/nekojs_packs/}). The regular
-     * SERVER reload runs during resource loading ({@link #onServerResourceReload}), before this event,
-     * so a full SERVER reload runs here to pick up the pack scripts when any world pack was activated.
-     * With no world packs it costs nothing.
-     */
+    /// World packs become available after [#onServerResourceReload]. An extra server script
+    /// reload is needed only if this activation added world packs.
     private static void activateWorldPacks(MinecraftServer server) {
         var worldPacks = ScriptPackRegistry.get()
                 .activateWorldPacks(server.getWorldPath(LevelResource.ROOT));
@@ -264,9 +257,11 @@ public class ServerEventListener {
 
     private static void dispatchResourceScripts(
             PackActivationCoordinator.PreparedReload pending) {
-        if (pending == null) ServerEvents.LOOT_TABLES.post(new LootTableEventJS());
-        else pending.dispatch(ServerEvents.LOOT_TABLES, new LootTableEventJS(), null);
-        postGenerateData(pending);
+        LootTableEdits.collect(event -> {
+            if (pending == null) ServerEvents.LOOT_TABLES.post(event);
+            else pending.dispatch(ServerEvents.LOOT_TABLES, event, null);
+            postGenerateData(pending);
+        });
     }
 
     /** Replays villager trade modifications after server data tags finish reloading. */

@@ -200,10 +200,8 @@ class ScriptReloadRegressionTest {
 
     @BeforeAll
     static void initPlatform() {
-        // Use a fixed, non-temporary directory: the NekoJSLoggers FileAppender holds a file handle on
-        // <gameDir>/logs/nekojs/server.log until the JVM exits. If gameDir lived in a JUnit @TempDir,
-        // cleaning up the temporary directory at class end would fail on Windows (executionError)
-        // because the file is still in use.
+        // Keep logs outside JUnit's temporary directory: the appender can hold server.log
+        // open until JVM exit, preventing directory cleanup on Windows.
         Path gameDir = Path.of(System.getProperty("java.io.tmpdir"), "nekojs-test-gamedir");
         TestPlatformInit.ensureInitialized(gameDir);
     }
@@ -267,12 +265,7 @@ class ScriptReloadRegressionTest {
         }
     }
 
-    /**
-     * Single-file reload accepts three equivalent forms: the bare file name, {@code server/<file>}
-     * (the id-style prefix), and {@code server_scripts/<file>} (the physical directory form, the path
-     * users expect). The last form used to resolve to {@code <scripts>/server_scripts/<file>} and was
-     * rejected.
-     */
+    /// Single-file reload accepts `<file>`, `server/<file>` and `server_scripts/<file>`.
     @Test
     void singleFileReloadAcceptsBareIdAndScriptsDirPathForms() throws Exception {
         NekoJSPaths paths = NekoJSPaths.get();
@@ -309,15 +302,7 @@ class ScriptReloadRegressionTest {
         }
     }
 
-    /**
-     * Regression: a transactional reload must load scripts in the candidate Context, not reuse the old
-     * {@code this.context}/{@code this.nodeRuntime}.
-     *
-     * <p>The script calls {@code TestRecorder.recordContext((event) => {})} to report the Graal Context
-     * that defined the function back to Java. After a successful reload, that Context must equal the
-     * candidate Context the ScriptManager currently holds; before the fix the script ran in the old
-     * Context, so the two differ.
-     */
+    /// Reloaded scripts must run in the candidate context that becomes active at commit.
     @Test
     void transactionalReloadLoadsScriptsIntoCandidateContext() throws Exception {
         NekoJSPaths paths = NekoJSPaths.get();
@@ -351,11 +336,7 @@ class ScriptReloadRegressionTest {
         }
     }
 
-    /**
-     * Regression: a successful full reload must clear {@code contextKilled}, and a failed candidate load
-     * must restore the previous value. This test covers the success path; the failure path is restored by
-     * the catch that handles candidate-kill detection.
-     */
+    /// A successful transactional reload clears the previous context's killed flag.
     @Test
     void successfulTransactionalReloadClearsContextKilledFlag() throws Exception {
         NekoJSPaths paths = NekoJSPaths.get();
@@ -389,20 +370,14 @@ class ScriptReloadRegressionTest {
         }
     }
 
-    /**
-     * Regression: a script whose preload read fails (bad encoding, permission problem) must not vanish
-     * silently. The old behavior set {@code disabled=true}, {@code shouldRun()} skipped the script, and
-     * nothing read {@code lastError}, so neither the log nor the error panel showed a trace. It must now
-     * reach the ErrorTracker with the exception type preserved.
-     */
+    /// A preload read failure must reach the error tracker without aborting the whole load.
     @Test
     void unreadableScriptSurfacesInErrorTrackerInsteadOfVanishing() throws Exception {
         NekoJSPaths paths = NekoJSPaths.get();
         Path serverDir = paths.serverScripts();
         Files.createDirectories(serverDir);
         Path broken = serverDir.resolve("broken-encoding.js");
-        // 0x80/0x81 is not a valid UTF-8 sequence: the default UTF-8 decoder in Files.newBufferedReader
-        // throws MalformedInputException when it reads it, which exercises preload's catch(Exception) path
+        // Invalid UTF-8 triggers a read failure during preload.
         Files.write(broken, new byte[]{(byte) 0x80, (byte) 0x81, '\n'});
 
         TestRecorder recorder = new TestRecorder();
@@ -481,12 +456,7 @@ class ScriptReloadRegressionTest {
         }
     }
 
-    /**
-     * Regression: while a transactional reload loads candidates, timer callbacks on the candidate
-     * Context must not be treated as dead. Before the fix {@code isContextDead(candidateContext)} saw
-     * the old Context until the final swap, so the callback of
-     * {@code await new Promise(r => setTimeout(r, 0))} was skipped and the candidate load timed out.
-     */
+    /// A candidate awaiting a timer must receive callbacks before it becomes active.
     @Test
     void transactionalReloadCandidateTimerCallbacksAreNotSkipped() throws Exception {
         NekoJSPaths paths = NekoJSPaths.get();
@@ -519,9 +489,7 @@ class ScriptReloadRegressionTest {
             runBounded(manager::reloadScripts, () -> {});
             assertEquals(currentContext(manager), recorder.deadContext(),
                     "isContextDead probe must run in the candidate context");
-            // Candidates are no longer published as the live environment early (generation isolation), so the
-            // diagnostic assertion follows that rule: during candidate load the probe context is the
-            // manager's candidateContext, not runtime.context().
+            // The probe sees the candidate context while the previous generation is still active.
             assertTrue(recorder.candidateContextAtProbe() != null
                             && recorder.candidateContextAtProbe().equals(recorder.deadContext()),
                     "diagnostic: probe context must be the manager's candidate context during candidate load; "
@@ -544,16 +512,9 @@ class ScriptReloadRegressionTest {
         }
     }
 
-    /**
-     * Regression test: the check-then-act in getOrCreateContext must be atomic.
-     *
-     * <p>Before the fix the method was unsynchronized, so threads that passed the null check at the same
-     * time each created a Graal Context, and the losing Context (with its Node timer scheduling thread)
-     * leaked in {@link ScriptManager#CONTEXT_TO_MANAGER}. The only public API that runs without the
-     * instance lock, {@link ScriptManager#flushReadyNodeTimers()}, does not create a Context, so the test
-     * calls the private getOrCreateContext concurrently through reflection (existing tests here also use
-     * reflection) and pins the rule: a fresh manager leaves exactly one Context entry.
-     */
+    /// Concurrent first access must leave exactly one context per manager in
+    /// [ScriptManager#CONTEXT_TO_MANAGER]. Timer dispatch via [ScriptManager#flushReadyNodeTimers()]
+    /// does not initialize the context.
     @Test
     void concurrentGetOrCreateContextCreatesSingleContextPerManager() throws Exception {
         NekoJSPaths paths = NekoJSPaths.get();
@@ -641,9 +602,6 @@ class ScriptReloadRegressionTest {
     }
 
     private static Context currentContext(ScriptManager manager) throws Exception {
-        // context, nodeRuntime and the streams now live in the RuntimeEnvironment record, published as a pair
-        // through one volatile reference; reading context here is equivalent to reading the old field
-        // directly
         Field field = ScriptManager.class.getDeclaredField("runtime");
         field.setAccessible(true);
         Object environment = field.get(manager);

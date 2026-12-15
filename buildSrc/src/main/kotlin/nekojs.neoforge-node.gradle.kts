@@ -1,15 +1,6 @@
-// Build convention for NeoForge nodes (evaluated for 1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0).
-// Each node's build.gradle.kts has only a single plugins block; per-node differences come from
-// the deps.* keys in versions/<node>/gradle.properties.
-//
-// 节点的源码由两部分组成：所有节点共用的 src/main/java，加上本节点专属的
-// versions/<node>/src/main/{java,resources}（放版本 compat 实现和差异过大不便用守卫表达的
-// 孪生文件）。
-//
-// 两个环境限制值得先知道：
-//   1. stonecutter 扩展不在 buildSrc 的编译类路径上，所以 process(File, path) 只能反射调用
-//      （见下面的 stonecutterProcessed）；
-//   2. 版本目录经 buildSrc/settings.gradle.kts 导入，libs 访问器要通过 LibrariesForLibs 取。
+// NeoForge nodes supply deps.* through versions/<node>/gradle.properties.
+// Use LibrariesForLibs for the catalog imported by buildSrc. The Stonecutter extension
+// is not on the buildSrc compile classpath, so stonecutterProcessed uses reflection.
 
 import groovy.json.JsonSlurper
 import groovy.lang.Closure
@@ -89,6 +80,17 @@ private fun Project.stonecutterProcessed(input: File, path: String): Any =
 sourceSets.main {
     resources.srcDir(layout.projectDirectory.dir("src/generated/resources"))
     resources.srcDir(rootProject.file(if (modern) "src/main/resources-modern" else "src/main/resources-legacy"))
+}
+
+// NeoForge 26.3 moved notification to the three-argument overload and honors cancellation itself.
+val needsNeighborNotifyMixin = !modern || mcVersion.startsWith("26.1.") || mcVersion.startsWith("26.2.")
+if (!needsNeighborNotifyMixin) {
+    sourceSets.main { java.exclude("**/NeoForgeNeighborNotifyMixin.java") }
+    tasks.processResources {
+        filesMatching("nekojs.mixins.json") {
+            filter { line: String -> line.takeUnless { it.trim() == "\"NeoForgeNeighborNotifyMixin\"," } }
+        }
+    }
 }
 
 // ---- 测试源集（共享 src/test/java + 节点本地），26.x-only 测试为整文件守卫 -------------
@@ -315,7 +317,6 @@ tasks.test {
         outputs.dir(layout.buildDirectory.dir("probe-ts-native-jsx"))
             .withPropertyName("nativeJsxProbeFixture")
     }
-    // 工单 33 gate 走独立 platformGateTest JVM（它建立进程级事件 schema，不能与普通用例同 JVM）
     useJUnitPlatform {
         excludeTags("platform-gate", "native-recipe-probe")
     }
@@ -323,7 +324,7 @@ tasks.test {
     systemProperty("user.country", "US")
     systemProperty("user.timezone", "UTC")
     systemProperty("file.encoding", "UTF-8")
-    // Ticket 08: path injection for the test-only external addon fixture jar (loader-shaped discovery tests)
+    // Discovery tests load the external addon from its packaged jar.
     val addonJar = project(":common").tasks.named("externalAddonJar")
     dependsOn(addonJar)
     inputs.files(addonJar)
@@ -333,9 +334,7 @@ tasks.test {
     }
 }
 
-// ---- 工单 33：contract/spec + event/surface 覆盖 gate（Fabric processor 延期的非 processor 替代） -----
-// 独立 Test 任务 = 独立 JVM：gate 会驱动节点真实事件注册入口并建立进程级事件 schema，
-// 与普通 test 同 JVM 会污染其它用例（实测 :26.2.0 30 例失败）。普通 test 显式排除该 tag。
+// Run the platform gate in a separate JVM because it installs a process-wide event schema.
 val platformGateTest = tasks.register<Test>("platformGateTest") {
     group = "verification"
     description = "Runs the ticket-33 non-processor coverage gates (contract/spec, event/surface)."
@@ -364,7 +363,6 @@ val platformGateTest = tasks.register<Test>("platformGateTest") {
     systemProperty("nekojs.test.sharedTree", rootProject.projectDir.absolutePath)
 }
 
-// 工单 33：非 processor 覆盖 gate 是节点 check 的一部分（Fabric processor 延期不得变成覆盖空白）。
 tasks.named("check") { dependsOn(platformGateTest) }
 
 // Genuine registry bootstrap changes process-wide vanilla state, so keep it out of ordinary unit workers.

@@ -12,29 +12,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-/**
- * Configuration for probe behavior ({@code <game>/nekojs/config/probe.toml}).
- *
- * <p>It holds the master switch, the output base directory and the class scan include and exclude
- * lists. The default include list reproduces the five prefixes of
- * {@code ProbeOrchestrator.isRelevantClass}: {@code java} and {@code com.tkisor.nekojs}, which this
- * class always appends, plus the MC and loader packages that
- * {@code IPlatform.defaultScanPackages()} injects. Use {@code extraIncludePackages} to add packages
- * such as {@code com.mojang}. The default exclude list mirrors the whole-package prefixes of the
- * {@code ClassFilter} class lookup blacklist ({@code com.tkisor.nekojs.core},
- * {@code java.awt}/{@code javax.swing}/{@code javax.imageio}, {@code javax.naming}/{@code java.rmi},
- * {@code java.sql}/{@code javax.sql}, {@code org.graalvm}/{@code com.oracle.truffle}). Scripts can
- * never load classes under those prefixes with {@code Java.type}, so declarations for them would only
- * point at unusable types.
- *
- * <p>Scan mode ({@link ScanConfig#mode()}): {@code SMART} is the default and uses the whitelist plus
- * the {@code forceScanMods} additions; {@code FULL} skips the include whitelist and is limited only by
- * the excludes and maxDepth; {@code NONE} skips scanning entirely and probe returns a failure result.
- *
- * <p>{@link #languages()} holds the per-language configuration ({@code [languages.<languageId>]}).
- * Each language can name the backend to prefer and a custom output subdirectory. Both may be absent
- * (null falls back to the default behavior).
- */
+/// Scan and language output settings from `<game>/nekojs/config/probe.toml`.
+///
+/// `SMART` uses the effective include rules and `forceScanMods`. `FULL` skips the include
+/// filter but retains exclusions and depth limits. `NONE` disables scanning.
 public record ProbeConfig(boolean enabled, boolean runAtStartup, String baseDir, ScanConfig scan, Map<String, LanguageConfig> languages) {
 
     /**
@@ -46,14 +27,12 @@ public record ProbeConfig(boolean enabled, boolean runAtStartup, String baseDir,
     public record LanguageConfig(String backend, String outputDir) {
     }
 
-    /** Compatibility constructor that keeps the four-argument form, with {@code runAtStartup} set to false,
-     *  so existing call sites still compile. */
+    /// Disables startup generation while retaining per-language settings.
     public ProbeConfig(boolean enabled, String baseDir, ScanConfig scan, Map<String, LanguageConfig> languages) {
         this(enabled, false, baseDir, scan, languages);
     }
 
-    /** Three-argument convenience constructor, equivalent to {@code (enabled, false, baseDir, scan, Map.of())};
-     *  it keeps existing call sites source-compatible. */
+    /// Disables startup generation and uses no per-language overrides.
     public ProbeConfig(boolean enabled, String baseDir, ScanConfig scan) {
         this(enabled, false, baseDir, scan, Map.of());
     }
@@ -67,20 +46,12 @@ public record ProbeConfig(boolean enabled, boolean runAtStartup, String baseDir,
             int maxDepth,
             ScanMode mode          // SMART | FULL | NONE
     ) {
-        /**
-         * Default exclude prefixes: the whole-package entries of {@code GENERAL_BLACKLIST} in
-         * {@code core/fs/ClassFilter}. Scripts cannot load classes under these prefixes with
-         * {@code Java.type}, so declaring them would only mislead. They apply to the defaults only
-         * ({@link #defaultScan()} and {@code ProbeConfig.defaultConfig()}). A ScanConfig built explicitly,
-         * including golden-test configs, is unaffected, and {@code scan.excludePackages} in probe.toml still
-         * overrides the list.
-         */
+        /// Default scan exclusions reflect package restrictions in `ClassFilter`.
+        /// An explicit `scan.excludePackages` list replaces these defaults.
         private static final List<String> DEFAULT_EXCLUDE_PACKAGES = List.of(
                 "com.tkisor.nekojs.core",
-                // Desktop client APIs (Robot input, screenshots, clipboard), JNDI/RMI remote loading and JDBC
                 "java.awt", "javax.swing", "javax.imageio", "javax.naming", "java.rmi",
                 "java.sql", "javax.sql",
-                // Graal/Truffle engine internals
                 "org.graalvm", "com.oracle.truffle");
 
         public static ScanConfig defaultScan() {
@@ -151,11 +122,7 @@ public record ProbeConfig(boolean enabled, boolean runAtStartup, String baseDir,
     /** Prefix of a regex rule entry: {@code re:<regex>}, for example {@code re:com\.example\..*\.api\..*}. */
     public static final String REGEX_RULE_PREFIX = "re:";
 
-    /**
-     * Caches compiled regex rules, including a negative entry for rules that fail to compile. A scan runs
-     * every rule against every candidate class name, and the cache saves one {@link Pattern#compile} per
-     * class.
-     */
+    /// Caches compiled rules and failed compilations.
     private static final Map<String, Optional<Pattern>> PATTERN_CACHE = new ConcurrentHashMap<>();
 
     /**
@@ -187,15 +154,8 @@ public record ProbeConfig(boolean enabled, boolean runAtStartup, String baseDir,
         }
     }
 
-    /**
-     * Builds the include package prefix set that is actually in effect:
-     * <ul>
-     *   <li>{@code includePackages} is non-empty -> it fully replaces the defaults</li>
-     *   <li>otherwise -> the fixed defaults {@code {java, com.tkisor.nekojs}} plus the packages the
-     *       platform injects</li>
-     *   <li>{@code extraIncludePackages} is appended last</li>
-     * </ul>
-     */
+    /// A nonempty `includePackages` replaces the defaults (`java`, `com.tkisor.nekojs` and platform packages).
+    /// In either case, `extraIncludePackages` is appended last.
     public Set<String> effectiveIncludePackages(List<String> platformDefaultPackages) {
         Set<String> result = new LinkedHashSet<>();
         if (scan.includePackages().isEmpty()) {
@@ -211,12 +171,7 @@ public record ProbeConfig(boolean enabled, boolean runAtStartup, String baseDir,
         return result;
     }
 
-    /**
-     * Decides whether a fully qualified class name passes the package filter: it matches an include rule
-     * and no exclude rule. Entry forms are described in {@link #matchesPackageRule}: a literal package
-     * prefix ({@code fqn.startsWith(pkg + ".")}, the form {@code isRelevantClass} uses) or a {@code re:}
-     * regex that must match the whole name.
-     */
+    /// Returns whether the class matches an effective include rule and no exclude rule.
     public boolean isRelevantClass(String fqn, List<String> platformDefaultPackages) {
         if (fqn == null || fqn.isEmpty()) return false;
         if (!matchesAnyInclude(fqn, platformDefaultPackages)) return false;
@@ -245,12 +200,7 @@ public record ProbeConfig(boolean enabled, boolean runAtStartup, String baseDir,
         return false;
     }
 
-    /**
-     * Tests only the exclude rules, split out of {@link #isRelevantClass} for reuse: it returns true when
-     * the fully qualified name matches any {@code scan.excludePackages} rule, either a prefix or a
-     * {@code re:} regex (see {@link #matchesPackageRule}). FULL mode uses it to keep excludes while
-     * skipping the include whitelist, and the {@code ProbeCoordinator} filtering helpers use it too.
-     */
+    /// Tests exclusions independently of include rules, including in `FULL` mode.
     public boolean isExcluded(String fqn) {
         if (fqn == null || fqn.isEmpty()) return false;
         for (String pkg : scan.excludePackages()) {

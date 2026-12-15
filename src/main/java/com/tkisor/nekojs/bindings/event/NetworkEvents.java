@@ -32,17 +32,8 @@ public interface NetworkEvents {
      * Dispatches by channel name: a listener passes its channel when registering and fires only when
      * a packet for that channel arrives.
      */
-    DispatchKey<NetworkDataEventJS, String> CHANNEL_KEY = new DispatchKey<>() {
-        @Override
-        public Class<String> keyType() {
-            return String.class;
-        }
-
-        @Override
-        public String eventToKey(NetworkDataEventJS event) {
-            return event.getChannel();
-        }
-    };
+    DispatchKey<NetworkDataEventJS, String> CHANNEL_KEY =
+            DispatchKey.of(String.class, NetworkDataEventJS::getChannel);
 
     /** SERVER bus: packets from client to server. Scripts listen in server_scripts. */
     EventBusJS<NetworkDataEventJS, String> SERVER =

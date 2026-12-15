@@ -1,5 +1,3 @@
-// Fabric has no equivalent implementation yet; this whole-file guard goes away once the port is
-// done.
 //? if neoforge {
 package com.tkisor.nekojs.api.event;
 
@@ -25,15 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Smoke test for EventBusForgeBridge: builds a standalone event bus with net.neoforged.bus
- * BusBuilder, registers listeners through the bridge, posts test events and asserts that the
- * callbacks ran. It only depends on the bus API, which is stable across the three versions.
- *
- * <p>Constructing {@link EventBusJS} initializes the {@code ScriptType} enum through an
- * {@code EnumMap}, and that initialization calls {@code Platform.getGameDir()}. Under plain JUnit
- * a minimal {@link IPlatform} stub must therefore be injected first.
- */
+/// Checks the script event bridge on a standalone NeoForge bus. Install the platform
+/// stub before constructing [EventBusJS] because script type initialization needs the game directory.
 class EventBusForgeBridgeTest {
 
     /**

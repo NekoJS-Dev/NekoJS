@@ -79,11 +79,7 @@ public final class StableItemEvent {
         return target;
     }
 
-    /**
-     * Returns the namespaced item id.
-     *
-     * @return non-null item id
-     */
+    /// {@return the namespaced item ID, or an empty string if unavailable}
     @Doc("Returns the namespaced item id.")
     @Return("non-null item id")
     public String getItemId() {
@@ -112,11 +108,7 @@ public final class StableItemEvent {
         return actorName;
     }
 
-    /**
-     * Returns the namespaced dimension id.
-     *
-     * @return non-null dimension id
-     */
+    /// {@return the namespaced dimension ID, or an empty string if unavailable}
     @Doc("Returns the namespaced dimension id.")
     @Return("non-null dimension id")
     public String getDimension() {

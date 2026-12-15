@@ -18,29 +18,22 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Classifies the source contract of the query tools (`DataMap` / `EntitySelectors`).
-///
-/// Both domains register through `BindingsPoint` (`registerBinding`) and stay outside the
-/// portable-core managed surface built by [CoreManagedApiBootstrap#buildContractSymbols()].
+/// `DataMap` and `EntitySelectors` are runtime bindings, not portable API globals.
+/// [CoreManagedApiBootstrap#buildContractSymbols()] exposes portable data map
+/// queries through `Registry` instead.
 class QueryToolContractClassificationTest {
 
-    /// The managed surface leaves out the query globals (`DataMap`/`EntitySelectors`) while
-    /// including the `Registry` alternative query surface.
     @Test
     void queryToolGlobalsAreNotInManagedContractWhileRegistryAlternativeIs() {
         Set<String> symbolIds = CoreManagedApiBootstrap.buildContractSymbols().stream()
                 .map(symbol -> symbol.id().value())
                 .collect(Collectors.toSet());
 
-        // A runtime entry point is not the same as managed stable: listing a binding global does not
-        // promote it to managed stable.
         assertFalse(symbolIds.contains("global:DataMap"),
                 "DataMap query binding must stay on the observation plane, not the managed contract");
         assertFalse(symbolIds.contains("global:EntitySelectors"),
                 "EntitySelectors query binding must stay on the observation plane, not the managed contract");
 
-        // The alternative DataMap query surface, the dataMap query on the Registry facade, is a managed
-        // contract symbol.
         assertTrue(symbolIds.contains("global:Registry"),
                 "Registry facade global must be in the managed contract");
         assertTrue(symbolIds.contains("member:RegistryView.dataMapIds"),

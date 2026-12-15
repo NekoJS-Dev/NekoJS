@@ -102,24 +102,10 @@ abstract class DispatchEventBusBase<EVENT, KEY, BUS extends EventBusBase<EVENT, 
         return removed[0];
     }
 
-    /**
-     * Post an event to the main (non-keyed) listeners first, then to the keyed
-     * listeners registered for {@code key}.
-     *
-     * <p><b>Precedence:</b> {@link #mainBus} listeners always run before keyed
-     * listeners. mainBus listeners are invoked via {@code mainBus.post(event)}.
-     *
-     * <p><b>Cancellation short-circuit:</b> if this bus is cancellable and
-     * {@code mainBus.post(event)} returns {@code true} (a mainBus listener
-     * cancelled the event), the keyed listeners for {@code key} are skipped and
-     * this method returns {@code true} immediately. Keyed listeners only run when
-     * mainBus did not cancel the event. For non-cancellable buses
-     * {@code mainBus.post(event)} always returns {@code false}, so keyed listeners
-     * always run.
-     *
-     * @return {@code true} if a listener cancelled the event, {@code false}
-     *         otherwise (for non-cancellable buses this is always {@code false})
-     */
+    /// Runs unkeyed listeners first. If none cancels the event and the key is non-null,
+    /// runs the listeners registered for that key.
+    ///
+    /// @return `true` if a listener cancelled the event; always `false` for non-cancellable buses
     public final boolean post(EVENT event, KEY key) {
         if (mainBus.post(event)) {
             return true;
@@ -133,22 +119,10 @@ abstract class DispatchEventBusBase<EVENT, KEY, BUS extends EventBusBase<EVENT, 
         return false;
     }
 
-    /**
-     * Post an event, deriving the dispatch key from the event via
-     * {@link #dispatchKey}.
-     *
-     * <p><b>Precedence:</b> {@link #mainBus} listeners always run first, then the
-     * keyed listeners for the derived key — see {@link #post(Object, Object)}.
-     *
-     * <p><b>Cancellation short-circuit:</b> if this bus is cancellable and a
-     * mainBus listener cancels the event, the keyed listeners are skipped.
-     *
-     * <p>If no keyed listeners are registered at all ({@link #dispatched} empty),
-     * dispatching is skipped and only mainBus is posted.
-     */
+    /// Derives the key from the event for [#post(Object, Object)].
+    /// Skips key extraction when there are no keyed listeners.
     public final boolean post(EVENT event) {
         if (this.dispatched.isEmpty()) {
-            // skip dispatching if there's no registered dispatched listener
             return mainBus.post(event);
         }
         return post(event, this.dispatchKey.eventToKey(event));

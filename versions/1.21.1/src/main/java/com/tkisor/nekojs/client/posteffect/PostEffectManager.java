@@ -19,25 +19,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Runtime registry of client post effects (client side only, ported from Katton's
- * {@code ClientPostEffectManager}).
- *
- * <p><b>Runtime binding.</b> {@link #set}/{@link #clear}/{@link #toggle}/{@link #current}
- * back the {@code PostEffects} runtime binding and behave the same for callers as before:
- * they mutate the renderer on the client thread and accept only resource-backed ids.
- *
- * <p><b>Declaration.</b> Definitions no longer come straight from a script binding.
- * {@code ClientEvents.postEffects} declarations are collected into an inert
- * {@code PostEffectCandidatePlan}, and only the commit point installs the active generation
- * through {@link #installGeneration}. A generation owns exactly the definitions it declared;
- * the previous generation's definitions and resources are released when the new batch
- * applies. 1.21.1 has no shader-source override and no shader-manager mixin, so a declaration
- * is validated chain JSON resolved through {@code assets/<ns>/shaders/post/<path>.json}, and a
- * declared id without that resource cannot be activated (see {@link #set}).
- *
- * <p>All renderer mutations run on the client thread via {@code Minecraft#execute}.
- */
+/// Client post effects, adapted from Katton's `ClientPostEffectManager`.
+/// [#installGeneration] replaces `ClientEvents.postEffects` declarations at commit.
+/// On 1.21.1, activation also requires `assets/<ns>/shaders/post/<path>.json`;
+/// a declaration alone cannot supply the shader chain.
+///
+/// The `PostEffects` binding exposes [#set], [#clear], [#toggle] and [#current].
+/// Renderer changes run on the client thread.
 public final class PostEffectManager {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("NekoJS PostEffects");
@@ -81,18 +69,8 @@ public final class PostEffectManager {
         return new Definition(chainJson);
     }
 
-    /**
-     * Installs one generation's definitions at the commit point and retires the rest: every id
-     * the swap removes — a previously installed definition the new set does not re-declare, or
-     * a {@code retired} id that was installed — is dropped. The previous generation's definitions
-     * never survive the swap, and the swap is observable through {@link #activeGeneration()} /
-     * {@link #installedDefinitions()}. If the runtime-active effect ({@link #lastSetId}) is among
-     * the removed ids, the client renderer is cleared as well so no stale frame keeps rendering.
-     *
-     * <p>Production callers: {@code PostEffectDomainOwner#apply} (transactional COMMIT via
-     * {@code PostEffectCandidatePlan#publish}) and {@code PostEffectDomainOwner#applyInitialPlan}
-     * (the non-transactional client startup collection point). Both run on the client/owner thread.
-     */
+    /// Replaces [#installedDefinitions()] and updates [#activeGeneration()] on the client thread.
+    /// If [#lastSetId] was retired, clears the effect only if the renderer still uses that chain.
     public static void installGeneration(long generation, Map<ResourceLocation, Definition> definitions,
                                          Set<ResourceLocation> retired) {
         Map<ResourceLocation, Definition> previous = Map.copyOf(DEFINITIONS);
@@ -114,10 +92,7 @@ public final class PostEffectManager {
                 generation, definitions.size(), removed.size());
     }
 
-    /**
-     * Ids the swap drops: installed definitions the new set does not re-declare, plus retired
-     * ids that were installed. Package-private so the decision is unit-testable without a client.
-     */
+    /// Previously installed IDs missing from the next generation or explicitly retired.
     static Set<ResourceLocation> removedIds(Map<ResourceLocation, Definition> previous,
                                             Map<ResourceLocation, Definition> next,
                                             Set<ResourceLocation> retired) {
@@ -135,12 +110,7 @@ public final class PostEffectManager {
         return removed;
     }
 
-    /**
-     * Ids whose runtime chain cache must be dropped even though they stay installed. 1.21.1 has
-     * no shader-manager hook yet, so nothing populates a
-     * cache today; the decision is kept paired with 26.x so the invalidation contract is the
-     * same on both nodes once the hook lands. Package-private for the same reason.
-     */
+    /// IDs present in both generations whose definitions changed.
     static Set<ResourceLocation> redefinedIds(Map<ResourceLocation, Definition> previous,
                                               Map<ResourceLocation, Definition> next) {
         Set<ResourceLocation> redefined = new LinkedHashSet<>();
@@ -179,16 +149,16 @@ public final class PostEffectManager {
      * as a declaration without a resource or the id cannot be found.
      */
     public static boolean set(ResourceLocation id) {
-        if (isDeclarationOnly(id)) {
-            LOGGER.warn("Post effect {} was declared without a shaders/post chain resource and cannot be"
-                    + " activated; add a resource-pack effect id instead", id);
-            return false;
-        }
-        if (!isResourceAvailable(id)) {
-            LOGGER.warn("Post effect {} has no shaders/post chain resource; refusing to activate", id);
-            return false;
-        }
         ResourceLocation location = chainLocation(id);
+        if (!hasChainResource(location)) {
+            if (hasDefinition(id)) {
+                LOGGER.warn("Post effect {} was declared without a shaders/post chain resource and cannot be"
+                        + " activated; add a resource-pack effect id instead", id);
+            } else {
+                LOGGER.warn("Post effect {} has no shaders/post chain resource; refusing to activate", id);
+            }
+            return false;
+        }
         long revision;
         synchronized (PostEffectManager.class) {
             lastSetId = id;
@@ -319,10 +289,10 @@ public final class PostEffectManager {
 
     /** True when the effect exists as a {@code shaders/post} resource in the active packs. */
     public static boolean isResourceAvailable(ResourceLocation id) {
-        return Minecraft.getInstance().getResourceManager().getResource(chainLocation(id)).isPresent();
+        return hasChainResource(chainLocation(id));
     }
 
-    static boolean isDeclarationOnly(ResourceLocation id) {
-        return !isResourceAvailable(id) && DEFINITIONS.containsKey(id);
+    private static boolean hasChainResource(ResourceLocation location) {
+        return Minecraft.getInstance().getResourceManager().getResource(location).isPresent();
     }
 }

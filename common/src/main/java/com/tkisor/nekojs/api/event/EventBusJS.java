@@ -1,25 +1,20 @@
 package com.tkisor.nekojs.api.event;
 
-import com.tkisor.nekojs.probe.backend.typescript.TypeScriptProbeBackend;
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.catalog.EventCallSignature;
-import com.tkisor.nekojs.script.ScriptContextRegistry;
-import com.tkisor.nekojs.script.ScriptManager;
-import com.tkisor.nekojs.api.event.CancellableEventBus;
-import com.tkisor.nekojs.api.event.EventBus;
-import com.tkisor.nekojs.api.event.EventListenerToken;
-import com.tkisor.nekojs.api.event.DispatchCancellableEventBus;
-import com.tkisor.nekojs.api.event.DispatchEventBus;
-import com.tkisor.nekojs.api.event.DispatchKey;
 import com.tkisor.nekojs.eventbus.CancellableEventBusImpl;
-import com.tkisor.nekojs.eventbus.CommonPriority;
+import com.tkisor.nekojs.eventbus.EventBusBase;
+import com.tkisor.nekojs.eventbus.EventBusImpl;
 import com.tkisor.nekojs.eventbus.dispatch.DispatchCancellableEventBusImpl;
 import com.tkisor.nekojs.eventbus.dispatch.DispatchEventBusImpl;
-import com.tkisor.nekojs.eventbus.EventBusImpl;
+import com.tkisor.nekojs.script.ScriptContextRegistry;
+import com.tkisor.nekojs.script.ScriptManager;
 import graal.graalvm.polyglot.Context;
+import graal.graalvm.polyglot.PolyglotException;
 import graal.graalvm.polyglot.Value;
 import graal.graalvm.polyglot.proxy.ProxyExecutable;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -31,22 +26,17 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
-import com.tkisor.nekojs.eventbus.EventBusBase;
-import graal.graalvm.polyglot.PolyglotException;
-import org.jetbrains.annotations.ApiStatus;
 
-/**
- * JavaScript event bus handle that wraps {@link EventBus} and implements {@link ProxyExecutable}.
- * Scripts register listeners by directly invoking the bus object (e.g. {@code ServerEvents.tickPre(...)}).
- *
- * <p>Listeners are stored as Graal {@link Value} instances and executed on the posting thread (typically
- * the main game thread). Each listener token is tracked by the registering script's {@link ScriptType} and
- * scriptId for cleanup during script reload. On cancellable buses, returning {@code true} cancels the event.
- * Dispatch buses route events by key.
- *
- * @author ZZZank
- */
+/// Scripts register listeners by calling the bus, for example `ServerEvents.tickPre(listener)`.
+/// Dispatch buses route by key. On cancellable buses a listener can return `true` to cancel.
+///
+/// Callbacks run on the posting thread. Post on the owning thread (server tick or client
+/// render); hand off network events first. Normal dispatch skips dead generations and
+/// uncommitted candidates. Managed callbacks must not reenter load or reload.
+///
+/// @author ZZZank
 public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
     private static Predicate<Class<?>> externalCancellabilityPredicate = c -> false;
 
@@ -103,19 +93,9 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
     private final EventBus<EVENT> bus;
     private final ThreadLocal<Boolean> collectionDispatch = new ThreadLocal<>();
     private final ThreadLocal<boolean[]> checkedDispatch = new ThreadLocal<>();
-    /**
-     * Script listener tokens bucketed by ScriptType. Uses a ConcurrentHashMap and CopyOnWriteArrayList
-     * to safely support concurrent registrations from script loading threads alongside iterations from
-     * probe callers.
-     */
+    /// Cleanup uses the registering script's type and ID.
     private final Map<ScriptType, List<ScriptEventListenerToken<EVENT>>> tokensByType;
-    /**
-     * Script type this bus was registered for. Used ONLY as an immutability guard
-     * (see {@link #scriptType(ScriptType)}) — it is intentionally NOT used for
-     * listener filtering or isolation. Listener tokens are bucketed by the
-     * registering script's ScriptType in {@link #tokensByType}, not by this field.
-     * (DEAD-5: do not repurpose this for filtering without auditing the bucketing.)
-     */
+    /// The bound type guards against rebinding; it does not filter listeners.
     private ScriptType scriptType;
     private String groupName;
     private String eventName;
@@ -311,50 +291,26 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         }
     }
 
-    /** Unregisters the JS listener registered by the specified {@code scriptId} under the given {@link ScriptType}. Does nothing if {@code scriptId} is {@code null} or blank. */
+    /// Removes all listeners for the given script ID and type. Ignores null or blank IDs.
     public void clearTokens(ScriptType type, String scriptId) {
         if (scriptId == null || scriptId.isBlank()) return;
-        // Empty bucket removal must be atomic with registration (computeIfAbsent + add) for the same key: ConcurrentHashMap.compute
-        // holds the bin lock, preventing concurrent insertions during computeIfAbsent. If we used the previous approach of 'removeIf(isEmpty) then'
-        // remove(type)', a concurrent registration could add a new token to a list being removed. The underlying bus.listen would still take effect,
-        // but our mirror would lose the entry, making subsequent clearTokens(type) calls unable to unregister it, leading to permanent listener leaks.
-        List<ScriptEventListenerToken<EVENT>> removed = new ArrayList<>();
-        tokensByType.compute(type, (ignored, tokens) -> {
-            if (tokens == null) return null;
-            List<ScriptEventListenerToken<EVENT>> kept = null;
-            for (ScriptEventListenerToken<EVENT> token : tokens) {
-                if (scriptId.equals(token.scriptId())) {
-                    removed.add(token);
-                } else {
-                    if (kept == null) kept = new ArrayList<>();
-                    kept.add(token);
-                }
-            }
-            if (removed.isEmpty()) return tokens; // No match: leave original list unchanged.
-            // Returning null atomically removes the empty bucket; otherwise, replace with a new CopyOnWriteArrayList (preserving concurrent read semantics).
-            return kept == null ? null : new CopyOnWriteArrayList<>(kept);
-        });
-        // bus.unregister must be performed outside of compute: must not trigger side effects
-        // that could re-enter this map (or bus) while holding the map bin lock.
-        for (ScriptEventListenerToken<EVENT> token : removed) {
-            bus.unregister(token.token());
-        }
+        clearMatchingTokens(type, scriptId::equals);
     }
 
-    /**
-     * Unregisters listeners by scriptId prefix: clears all JS listeners registered by scripts whose id starts
-     * with {@code scriptIdPrefix}. Used for bulk unloading of script packs (especially WORLD packs)—
-     * pack script IDs carry a {@code packs/<id>/} or {@code worldpacks/<id>/} prefix (see ScriptPack#idPathPrefix).
-     * Concurrent constraints are the same as {@link #clearTokens(ScriptType, String)} (compute atomic bucketing).
-     */
+    /// Removes all listeners of this type whose source script ID starts with the given
+    /// pack prefix. Ignores null or blank prefixes.
     public void clearTokensByPrefix(ScriptType type, String scriptIdPrefix) {
         if (scriptIdPrefix == null || scriptIdPrefix.isBlank()) return;
+        clearMatchingTokens(type, id -> id != null && id.startsWith(scriptIdPrefix));
+    }
+
+    private void clearMatchingTokens(ScriptType type, Predicate<String> matchesId) {
+        // Remove empty buckets atomically with respect to token insertion for the same type.
         List<ScriptEventListenerToken<EVENT>> removed = new ArrayList<>();
-        tokensByType.compute(type, (ignored, tokens) -> {
-            if (tokens == null) return null;
+        tokensByType.computeIfPresent(type, (ignored, tokens) -> {
             List<ScriptEventListenerToken<EVENT>> kept = null;
             for (ScriptEventListenerToken<EVENT> token : tokens) {
-                if (token.scriptId() != null && token.scriptId().startsWith(scriptIdPrefix)) {
+                if (matchesId.test(token.scriptId())) {
                     removed.add(token);
                 } else {
                     if (kept == null) kept = new ArrayList<>();
@@ -364,6 +320,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
             if (removed.isEmpty()) return tokens;
             return kept == null ? null : new CopyOnWriteArrayList<>(kept);
         });
+        // Unregister outside the map lock because callbacks can reenter the bus.
         for (ScriptEventListenerToken<EVENT> token : removed) {
             bus.unregister(token.token());
         }
@@ -422,12 +379,8 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         }
     }
 
-    // The runtime type of the bus is determined by the of() factory based on dispatchKey; canDispatch()
-    // ensures it is a DispatchEventBus. This is just generic narrowing via erasure.
-    /**
-     * Posts an event to the dispatch bus using a key. Throws {@link IllegalStateException} if the bus
-     * does not support directional dispatch. Returns whether the event was cancelled. Listener exceptions
-     */
+    /// Posts by key and returns whether the event was cancelled. Logs caught dispatch
+    /// exceptions and returns `false`. Throws [IllegalStateException] on a non-dispatch bus.
     @SuppressWarnings("unchecked")
     public boolean post(EVENT event, KEY key) {
         if (canDispatch()) {
@@ -455,26 +408,17 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         return Set.of();
     }
 
-    /**
-     * {@link ProxyExecutable} entry point: scripts register listeners by directly invoking the bus object.
-     * Returns {@code true} if registration succeeds. Supported call shapes:
-     * <ul>
-     *   <li>{@code bus(listener)} — Standard listener, NORMAL priority</li>
-     *   <li>{@code bus(priority, listener)} — First argument is the priority name
-     *       (HIGHEST/HIGH/NORMAL/LOW/LOWEST, case-insensitive)</li>
-     *   <li>{@code bus(key, listener)} / {@code bus(priority, key, listener)} —
-     *       Directional registration by key for dispatch buses</li>
-     * </ul>
-     * For cancellable buses, the listener returns {@code true} to cancel the event. Throws
-     * {@link IllegalArgumentException} for invalid arguments (e.g., missing listener). Listeners are
-     *
-     * <p>Candidate generation: when the registration context is a candidate environment still
-     * being built, the registration is <strong>not</strong> applied to the underlying bus right
-     * away, so it stays invisible until commit. The {@code ScriptManager} collects it as a
-     * {@link PendingListener} instead. Once all candidate stages pass, it is applied at the commit
-     * point through {@link PendingListener#activate()}. If candidate generation fails, the pending
-     * registrations are discarded and the listeners that are already active stay unaffected.
-     */
+    /// Returns `true` when a registration is accepted. Candidate registrations receive
+    /// production events only after commit. Registration throws [IllegalArgumentException]
+    /// if the listener is missing or not callable.
+    ///
+    /// - `bus(listener)` uses `NORMAL` priority.
+    /// - `bus(priority, listener)` sets the priority on a non-dispatch bus.
+    /// - Dispatch buses accept `bus(key, listener)` or `bus(priority, key, listener)`.
+    ///   In the two-argument form, even `"HIGH"` is a key.
+    ///
+    /// Priorities are case-insensitive: `HIGHEST`, `HIGH`, `NORMAL`, `LOW`, `LOWEST`.
+    /// Return `true` from the listener to cancel a cancellable event.
     @Override
     public Object execute(Value... args) {
         return executeFiltered(args, null);
@@ -492,40 +436,25 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
     private Object executeFiltered(Value[] args, @Nullable Predicate<Object> filter, boolean stableModule) {
         var subscription = EventSubscriptionArguments.parse(args, canDispatch());
         Value listener = subscription.listener();
-        ScriptType type = ScriptContextRegistry.scriptTypeOf(listener.getContext());
-        String scriptId = ScriptContextRegistry.currentScriptIdOf(listener.getContext());
+        Context context = listener.getContext();
+        ScriptType type = ScriptContextRegistry.scriptTypeOf(context);
+        String scriptId = ScriptContextRegistry.currentScriptIdOf(context);
         PendingListener pending = new PendingListener(this, subscription.priority(), listener, subscription.key(), type, scriptId,
                 filter, stableModule);
-        if (ScriptManager.collectPendingListener(listener.getContext(), pending)) {
-            // Candidate generation: suspend registration, activate on commit (see class comment)
+        if (ScriptManager.collectPendingListener(context, pending)) {
             return true;
         }
         pending.activate();
         return true;
     }
 
-    /**
-     * Decide whether {@code args[0]} should be consumed as a priority name.
-     *
-     * <p>On a non-dispatch bus any leading priority-name string keeps its legacy
-     * meaning. On a dispatch bus a leading string is only a priority when there are
-     * still at least two arguments after it (key + listener); otherwise it is the
-     * dispatch key itself — so {@code listen("HIGH", listener)} registers key
-     * {@code "HIGH"} instead of misreading {@code "HIGH"} as a priority.
-     */
+    /// A dispatch priority must be followed by both a key and a listener.
     static int priorityArgOffset(Value[] args, boolean dispatchable) {
         return EventSubscriptionArguments.priorityArgOffset(args, dispatchable);
     }
 
-    /**
-     * A complete description of a script listener registration: collected by {@code ScriptManager} during
-     * the candidate phase, then activated at the commit point via {@link #activate()}. Pending registrations
-     * do not touch the underlying bus or type-bucketing mirror, making candidate listeners completely invisible
-     *
-     * <p>Review A1: The commit point must not fail—tasks that might throw during {@link #activate()} (e.g.,
-     * {@code Value.as(keyType)} conversion for a dispatch key) are moved to the candidate phase completion
-     * via {@link #prepareForActivation()}. If the candidate phase fails, it follows the candidate discard path
-     */
+    /// A listener registration that can be collected before it is attached to the bus.
+    /// Prepare candidate keys before activating the batch.
     public static final class PendingListener {
         private final EventBusJS<?, ?> owner;
         private final byte priority;
@@ -536,9 +465,8 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         private final @Nullable Predicate<Object> filter;
         private final boolean stableModule;
 
-        /** Key parsed by {@link #prepareForActivation()} that can be mounted directly (null if not prepared). */
+        /// Resolved dispatch key, or `null` for an unkeyed listener or before preparation.
         private Object resolvedKey;
-        /** Whether prepared: when true, {@link #activate()} performs no further Value → Java key conversion. */
         private boolean prepared;
         /** The token is retained so a failed commit can remove a partially activated listener. */
         private EventListenerToken<?> activatedToken;
@@ -580,13 +508,8 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
             return resolvedKey == null || Objects.equals(resolvedKey, dispatchKey);
         }
 
-        /**
-         * Runs the listener for candidate collection. The listener callback runs directly on the
-         * owner thread, with the same scriptId switch and callback depth marking as production
-         * dispatch, but exceptions <b>propagate upwards</b>, so the candidate fails or the error is
-         * recorded in the domain plan. This bypasses the production rule of "log the error and keep
-         * going". The underlying bus is not touched; the listener is only called.
-         */
+        /// Invokes the listener directly on the owner thread with its script ID and callback
+        /// scope. Unlike normal dispatch, collection propagates failures to the collector.
         public void executeForCollection(Object event) {
             if (!accepts(event)) return;
             Context context = listener.getContext();
@@ -620,28 +543,15 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
             return listener;
         }
 
-        /**
-         * Candidate phase preparation: Moves work that might throw at the commit point (dispatch key → Java key conversion) forward.
-         *
-         * <p>Must be called before commit and <strong>not within a JS call frame</strong> (in this repository, called by the
-         * {@code ScriptManager} during the candidate EVENT_PLAN phase): exceptions during conversion bubble directly to the
-         * transactional reload's candidate failure path, bypassing the "script-level error does not fail reload" semantics
-         * of {@code ScriptExecutor.executeEntry}. Idempotent; not called on non-candidate registration paths to maintain
-         * in-place conversion within {@link #activate()} (behavior unchanged).
-         */
+        /// Resolves the dispatch key once without registering the listener. Call before
+        /// candidate activation and outside a JS call frame so conversion errors fail the reload.
         public void prepareForActivation() {
             owner.preparePending(this);
         }
 
-        /**
-         * Activation: Builds the dispatch closure, attaches to the underlying bus, and records it in the type-bucketing mirror.
-         * Called only at the commit point (or on non-candidate registration paths); repeated activate calls will cause double registration.
-         *
-         * <p>Pending registrations already prepared via {@link #prepareForActivation()} will <strong>not</strong>
-         * throw here: key conversion is already completed in the candidate phase, and the remaining operations are only
-         * {@code bus.listen(...)} (CopyOnWriteArrayList addition + compilation snapshot invalidation) and the mirror's
-         * {@code ConcurrentHashMap.compute}, both of which have no conditional throwing paths.
-         */
+        /// Call once to register the listener; repeated calls create duplicates. Prepared
+        /// keys need no further conversion. If a later step fails, call [#deactivate()]
+        /// to remove the registration.
         public void activate() {
             owner.activatePending(this);
         }
@@ -652,12 +562,9 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         }
     }
 
-    /**
-     * Replace one generation's listeners without exposing a half-committed route.
-     * Candidate listeners are activated while the old tokens are still installed; if any
-     * activation throws, only the listeners activated by this call are removed. The old token
-     * snapshot is removed only after every candidate activation succeeds.
-     */
+    /// Activates candidates while retaining the old tokens. An activation failure removes
+    /// the candidates already activated by this call. Finish the batch to remove the old
+    /// tokens, or roll it back to remove the new ones.
     public PendingCommit preparePendingListeners(ScriptType type, List<PendingListener> pending) {
         return preparePendingListeners(type, pending, context -> true);
     }
@@ -666,8 +573,9 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
     public PendingCommit preparePendingListeners(ScriptType type, List<PendingListener> pending,
             Predicate<Context> replaced) {
         if (type == null) return null;
-        List<ScriptEventListenerToken<EVENT>> old = tokensByType.get(type) == null
-                ? List.of() : tokensByType.get(type).stream().filter(token -> replaced.test(token.context())).toList();
+        var tokens = tokensByType.get(type);
+        List<ScriptEventListenerToken<EVENT>> old = tokens == null
+                ? List.of() : tokens.stream().filter(token -> replaced.test(token.context())).toList();
         List<PendingListener> owned = pending == null ? List.of() : pending.stream()
                 .filter(candidate -> candidate != null && candidate.owner() == this
                         && candidate.type() == type)
@@ -738,9 +646,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
     private void finishPending(PendingCommit commit) {
         List<ScriptEventListenerToken<EVENT>> old = (List<ScriptEventListenerToken<EVENT>>) (List<?>) commit.old;
 
-        // The activation phase is complete, so this final route switch cannot expose a partial
-        // candidate. EventBusBase.unregister is the only operation left and is non-throwing for
-        // its own token implementation.
+        // Remove only the tokens captured before activation.
         tokensByType.computeIfPresent(commit.type, (ignored, tokens) -> {
             tokens.removeIf(old::contains);
             return tokens.isEmpty() ? null : tokens;
@@ -750,55 +656,36 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         }
     }
 
-    /**
-     * Candidate phase preparation (see {@link PendingListener#prepareForActivation()}): only parses the dispatch key,
-     * does not touch the underlying bus or mirror (candidate listeners remain completely invisible to the production route before commit).
-     */
+    /// Resolves the key without changing the bus or token buckets.
     @SuppressWarnings({"unchecked", "rawtypes"})
     private void preparePending(PendingListener pending) {
         if (pending.prepared) return;
         Object resolved = null;
         if (canDispatch() && pending.key != null) {
             var dispatchBus = (DispatchEventBus<EVENT, KEY>) this.bus;
-            // Invalid/unconvertible keys throw here (candidate phase): ClassCastException / conversion failure.
             resolved = pending.key.as(dispatchBus.dispatchKey().keyType());
         }
         pending.resolvedKey = resolved;
         pending.prepared = true;
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
+    @SuppressWarnings("unchecked")
     private void activatePending(PendingListener pending) {
-        EventBusJS<EVENT, KEY> self = (EventBusJS<EVENT, KEY>) this;
-        byte priority = pending.priority;
-        Value listener = pending.listener;
         boolean cancellable = canCancel();
         boolean dispatch = canDispatch();
         EventListenerToken<EVENT> token = null;
         try {
+            KEY key = null;
             if (dispatch) {
-                var dispatchBus = (DispatchEventBus<EVENT, KEY>) this.bus;
-                // Already prepared: use the key parsed during the candidate phase (cannot throw at commit point, Review A1);
-                // if not prepared (non-candidate registration path): keep in-place conversion, behavior identical to before refactoring.
-                KEY dispatchKey = pending.prepared
+                var dispatchBus = (DispatchEventBus<EVENT, KEY>) bus;
+                // Only unprepared registrations convert the key here.
+                key = pending.prepared
                         ? (KEY) pending.resolvedKey
                         : (pending.key == null ? null : pending.key.as(dispatchBus.dispatchKey().keyType()));
-                if (cancellable) {
-                    token = dispatchKey != null
-                            ? self.registerDispatchCancellable(priority, listener, dispatchKey, pending)
-                            : self.registerCancellable(priority, listener, pending);
-                } else {
-                    token = dispatchKey != null
-                            ? self.registerDispatch(priority, listener, dispatchKey, pending)
-                            : self.register(priority, listener, pending);
-                }
-            } else if (cancellable) {
-                token = self.registerCancellable(priority, listener, pending);
-            } else {
-                token = self.register(priority, listener, pending);
             }
+            token = register(pending, key, cancellable);
             EventListenerToken<EVENT> activated = token;
-            // The entire registration is placed within compute to avoid orphan tokens between cleanup and mirror addition.
+            // Publish the token atomically with respect to bucket cleanup.
             this.tokensByType.compute(pending.type, (ignored, tokens) -> {
                 List<ScriptEventListenerToken<EVENT>> list =
                         tokens == null ? new CopyOnWriteArrayList<>() : tokens;
@@ -810,7 +697,7 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         } catch (Throwable failure) {
             if (token != null) {
                 try {
-                    self.bus.unregister(token);
+                    bus.unregister(token);
                 } catch (Throwable cleanup) {
                     failure.addSuppressed(cleanup);
                 }
@@ -857,159 +744,55 @@ public class EventBusJS<EVENT, KEY> implements ProxyExecutable {
         throw new RuntimeException(failure);
     }
 
-    private EventListenerToken<EVENT> register(byte priority, Value listener, PendingListener pending) {
-        Context context = listener.getContext();
+    @SuppressWarnings("unchecked")
+    private EventListenerToken<EVENT> register(PendingListener pending, @Nullable KEY key, boolean cancellable) {
+        Context context = pending.listener.getContext();
         ScriptType type = ScriptContextRegistry.scriptTypeOf(context);
         String scriptId = ScriptContextRegistry.currentScriptIdOf(context);
-        // Owner-thread dispatch is serialized with lifecycle work. Graal itself rejects
-        // direct concurrent access; ScriptContextCancellationTest covers that constraint.
+        if (cancellable) {
+            Predicate<EVENT> callback = event -> invokeListener(event, pending, context, type, scriptId, key, true);
+            return key == null
+                    ? ((CancellableEventBus<EVENT>) bus).listen(pending.priority, callback)
+                    : ((DispatchCancellableEventBus<EVENT, KEY>) bus).listen(key, pending.priority, callback);
+        }
+        Consumer<EVENT> callback = event -> invokeListener(event, pending, context, type, scriptId, key, false);
+        return key == null
+                ? bus.listen(pending.priority, callback)
+                : ((DispatchEventBus<EVENT, KEY>) bus).listen(key, pending.priority, callback);
+    }
 
-        return this.bus.listen(priority, event -> {
-            if (skipDeadContext(context)) {
-                // A callback captured this terminated generation; do not enter it again.
-                return;
-            }
+    private boolean invokeListener(EVENT event, PendingListener pending, Context context, ScriptType type,
+                                   String scriptId, @Nullable KEY key, boolean cancellable) {
+        if (skipDeadContext(context)) return false;
+        try {
+            if (!pending.accepts(event)) return false;
+            String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
+            ScriptManager.noteCallbackEnter();
             try {
-                if (!pending.accepts(event)) return;
-                // Dispatch happens only on the owner thread (SERVER = tick, CLIENT = render; a network
-                // receiver hands the event over first, then dispatches), so dispatch and lifecycle changes
-                // on that thread are serialized naturally. Cross-thread concurrency is covered by Graal's
-                // single-thread rule: a concurrent eval is rejected. Listener callbacks record their
-                // nesting depth, and a lifecycle request on the same thread is rejected outright - no
-                // recursion, no waiting on the current thread.
-                String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
-                ScriptManager.noteCallbackEnter();
-                try {
+                Value listener = pending.listener;
+                if (key != null && !listener.canExecute()) return false;
+                if (!cancellable) {
                     listener.executeVoid(event);
-                } finally {
-                    try { ScriptContextRegistry.restoreCurrentScriptId(context, previousScriptId); }
-                    finally { ScriptManager.noteCallbackExit(); }
+                    return false;
                 }
-            } catch (Throwable e) {
-                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                if (e instanceof Error) throw (Error) e;
-                // When a Context is closed by a statement limit, the kill can only be discovered from the callback path
-                // (as the entry point has already finished): report to the ScriptManager so it can automatically rebuild
-                ScriptManager.reportContextKilled(context, e);
-                propagateCollectionFailure(e);
-                recordListenerError(context, type, scriptId, "normal", null, event, e);
+                Value result = listener.execute(event);
+                return result.isBoolean() && result.asBoolean();
+            } finally {
+                try { ScriptContextRegistry.restoreCurrentScriptId(context, previousScriptId); }
+                finally { ScriptManager.noteCallbackExit(); }
             }
-        });
-    }
-
-    private EventListenerToken<EVENT> registerCancellable(byte priority, Value listener, PendingListener pending) {
-        Context context = listener.getContext();
-        ScriptType type = ScriptContextRegistry.scriptTypeOf(context);
-        String scriptId = ScriptContextRegistry.currentScriptIdOf(context);
-        var bus = (CancellableEventBus<EVENT>) this.bus;
-
-        return bus.listen(priority, event -> {
-            if (skipDeadContext(context)) {
-                // Context already closed by Graal (e.g., statement limit): skip dispatch to avoid repetitive error logs on a dead environment.
-                return false;
-            }
-            try {
-                if (!pending.accepts(event)) return false;
-                // Threading rules are the same as in register(): dispatch on the owner thread, plus
-                // callback depth marking.
-                String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
-                ScriptManager.noteCallbackEnter();
-                try {
-                    Value result = listener.execute(event);
-                    return result.isBoolean() && result.asBoolean();
-                } finally {
-                    try { ScriptContextRegistry.restoreCurrentScriptId(context, previousScriptId); }
-                    finally { ScriptManager.noteCallbackExit(); }
-                }
-            } catch (Throwable e) {
-                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                if (e instanceof Error) throw (Error) e;
-                ScriptManager.reportContextKilled(context, e);
-                propagateCollectionFailure(e);
-                recordListenerError(context, type, scriptId, "cancellable", null, event, e);
-            }
-            return false; // Default: do not cancel event on error
-        });
-    }
-
-    private <K> EventListenerToken<EVENT> registerDispatch(byte priority, Value listener, K key, PendingListener pending) {
-        Context context = listener.getContext();
-        ScriptType type = ScriptContextRegistry.scriptTypeOf(context);
-        String scriptId = ScriptContextRegistry.currentScriptIdOf(context);
-        var bus = (DispatchEventBus<EVENT, K>) this.bus;
-
-        return bus.listen(
-                key,
-                priority,
-                event -> {
-                    if (skipDeadContext(context)) {
-                        // Context already closed by Graal (e.g., statement limit): skip dispatch to avoid repetitive error logs on a dead environment.
-                        return;
-                    }
-                    try {
-                        if (!pending.accepts(event)) return;
-                        // Threading rules are the same as in register(): dispatch on the owner thread, plus
-                        // callback depth marking.
-                        String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
-                        ScriptManager.noteCallbackEnter();
-                        try {
-                            if (listener.canExecute()) {
-                                listener.executeVoid(event);
-                            }
-                        } finally {
-                            try { ScriptContextRegistry.restoreCurrentScriptId(context, previousScriptId); }
-                            finally { ScriptManager.noteCallbackExit(); }
-                        }
-                    } catch (Throwable e) {
-                        if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                        if (e instanceof Error) throw (Error) e;
-                        ScriptManager.reportContextKilled(context, e);
-                        propagateCollectionFailure(e);
-                        recordListenerError(context, type, scriptId, "dispatch", key, event, e);
-                    }
-                }
-        );
-    }
-
-    private <K> EventListenerToken<EVENT> registerDispatchCancellable(byte priority, Value listener, K key, PendingListener pending) {
-        Context context = listener.getContext();
-        ScriptType type = ScriptContextRegistry.scriptTypeOf(context);
-        String scriptId = ScriptContextRegistry.currentScriptIdOf(context);
-        var bus = (DispatchCancellableEventBus<EVENT, K>) this.bus;
-
-        return bus.listen(
-                key,
-                priority,
-                event -> {
-                    if (skipDeadContext(context)) {
-                        // Context already closed by Graal (e.g., statement limit): skip dispatch to avoid repetitive error logs on a dead environment.
-                        return false;
-                    }
-                    try {
-                        if (!pending.accepts(event)) return false;
-                        // Threading rules are the same as in register(): dispatch on the owner thread, plus
-                        // callback depth marking.
-                        String previousScriptId = ScriptContextRegistry.switchCurrentScriptId(context, scriptId);
-                        ScriptManager.noteCallbackEnter();
-                        try {
-                            if (listener.canExecute()) {
-                                Value result = listener.execute(event);
-                                return result.isBoolean() && result.asBoolean();
-                            }
-                        } finally {
-                            try { ScriptContextRegistry.restoreCurrentScriptId(context, previousScriptId); }
-                            finally { ScriptManager.noteCallbackExit(); }
-                        }
-                    } catch (Throwable e) {
-                        if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                        if (e instanceof Error) throw (Error) e;
-                        ScriptManager.reportContextKilled(context, e);
-                        propagateCollectionFailure(e);
-                        recordListenerError(context, type, scriptId, "dispatchCancellable", key, event, e);
-                    }
-                    return false; // Default: do not cancel event on error
-                }
-        );
+        } catch (Throwable failure) {
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            if (failure instanceof Error error) throw error;
+            // A callback can terminate its Context after the entry script has returned.
+            ScriptManager.reportContextKilled(context, failure);
+            propagateCollectionFailure(failure);
+            String mode = key == null
+                    ? (cancellable ? "cancellable" : "normal")
+                    : (cancellable ? "dispatchCancellable" : "dispatch");
+            recordListenerError(context, type, scriptId, mode, key, event, failure);
+            return false;
+        }
     }
 
     private void recordListenerError(Context context, ScriptType type, String scriptId, String mode,

@@ -96,7 +96,8 @@ class PDataServerBehaviorTest {
 
     @Test
     void flushIsBoundedAndDoesNotLoseWritesDuringPacketDispatch() throws Exception {
-        for (int id = 0; id < 257; id++) PDataSyncService.markDirty(entity(id));
+        ServerLevel level = allocate(ServerLevel.class);
+        for (int id = 0; id < 257; id++) PDataSyncService.markDirty(entity(id, level));
         PDataSyncService.flush(null);
         assertEquals(256, sent.size());
         PDataSyncService.flush(null);
@@ -140,9 +141,13 @@ class PDataServerBehaviorTest {
     }
 
     private FixtureEntity entity(int id) throws Exception {
+        return entity(id, allocate(ServerLevel.class));
+    }
+
+    private FixtureEntity entity(int id, ServerLevel level) throws Exception {
         FixtureEntity entity = allocate(FixtureEntity.class);
         entity.fixtureId = id;
-        entity.fixtureLevel = allocate(ServerLevel.class);
+        entity.fixtureLevel = level;
         return entity;
     }
 

@@ -36,36 +36,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Pairing rules for the two-part model: [NekoJSPlugin] projects the built-in Points, and a
-/// Point file is the single source of truth. This test guards the pairing protocol mechanically. A
-/// new collecting channel needs four changes together (the Point file, the default hook on the base
-/// interface, one line in the built-in list, and one row in the pairing table here); missing one
-/// turns the test red. That keeps the base interface from growing back into a fat interface with
-/// no source of truth.
-///
-/// Five rules:
-/// 1. The collecting point ids registered by the built-in list ([NekoBuiltinPointsPlugin]) match
-///    the pairing table exactly;
-/// 2. Every collecting point reports `NekoJSPlugin.class` from `pluginType()`, so it collects from
-///    all plugins; overriding takes part, an empty default is a no-op, and an explicit implements
-///    Contributor is equivalent to overriding the base interface;
-/// 3. Every paired hook is declared on the base interface and is default (not abstract: without an
-///    override, the default body takes part);
-/// 4. The base interface's `register*` methods equal the paired hooks exactly; a new `register*`
-///    method without a pairing turns the test red;
-/// 5. Each point defines its collector in its own Point file (the lambda's runtime class carries
-///    the defining class name, which catches a collector pasted into another Point file).
-///
-/// Direct-call hooks of the callback families (`init`, `attachXxxData`, `generateXxx`,
-/// `modifyWorkspaceConfig`, `beforeRecipeLoading`, `afterRecipes`) do not start with `register`
-/// and stay outside this check. The pairing table is keyed by extension point id: bindings and
-/// script_properties are closure factories with no static POINT constant, so their instance
-/// identity cannot serve as the key.
+/// Each collecting point must match a default `register*` hook on [NekoJSPlugin],
+/// a registration in [NekoBuiltinPointsPlugin], and an entry in the pairing table.
+/// Direct callbacks such as `init` and `beforeRecipeLoading` are outside this check.
 class PluginHookPairingTest {
 
-    /// Pairing table with one row per collecting built-in point: extension point id, facade hook,
-    /// signature (fully qualified parameter type names), and defining class. Adding a channel
-    /// means adding a row here, and the signature is kept in sync with the hook declaration.
+    /// Use IDs rather than instance identity because some points are created by factories.
     private record Channel(String pointId, String hook, String pointClass, List<String> paramTypes) {
     }
 
@@ -151,12 +127,7 @@ class PluginHookPairingTest {
                 "Base interface declares a register* method without a paired Point");
     }
 
-    /// A collector must be defined in its own Point file. A lambda or method reference carries the
-    /// defining class FQCN in its runtime class name (on HotSpot it looks like
-    /// `<defining class>$$Lambda/0x...`, the stable hidden class form since JDK 9), so stripping
-    /// the `$Lambda` suffix gives the defining class. A collector pasted across files (such as
-    /// `EventsPoint`'s collector pasted into `ClientEventsPoint`) lands in another defining class
-    /// and fails the check.
+    /// This check assumes the JVM includes the defining class before `$Lambda` in a lambda's class name.
     @Test
     void collectorsAreDeclaredInTheirOwnPointFiles() {
         Map<String, NekoExtensionPoint<?>> byId = captureBuiltinRegistrations().stream()

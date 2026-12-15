@@ -6,26 +6,11 @@ import java.io.IOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Path;
 
-/**
- * Single source of truth for the filesystem write policy that scripts can reach.
- *
- * <p>Both the Graal {@link NekoJSFileSystem} and the Node shim ({@code NekoNodeFS}) decide every
- * write and delete here. The protected directory {@code nekojs/config/} holds the
- * {@code engine.toml} that defines the sandbox itself: a script that set
- * {@code allowReflection = true} there would remove the sandbox on the next start.
- *
- * <p>The rules:
- * <ol>
- *   <li>The whole {@code nekojs/config/} directory and the old location
- *       {@code <gameDir>/config/nekojs-engine.toml} always reject writes and deletes: code inside
- *       the sandbox must not rewrite the files that define it. Host-side config materialization
- *       and probe editor files go straight through {@link java.nio.file.Files} and do not pass
- *       through this class.</li>
- *   <li>{@code allowFsWriteOutsideNekojs=false}: writes and deletes are only allowed inside the
- *       neko root; {@code true}: also inside gameDir (the protected config is still
- *       rejected).</li>
- * </ol>
- */
+/// Restricts script writes and deletions to the NekoJS root, or to the game directory
+/// when `allowFsWriteOutsideNekojs` is enabled. Both modes protect `nekojs/config/`
+/// and the legacy `config/nekojs-engine.toml` file.
+///
+/// This policy covers the Graal and Node script filesystems, not host configuration writes.
 public final class SandboxPolicy {
 
     private final NekoJSPaths paths;

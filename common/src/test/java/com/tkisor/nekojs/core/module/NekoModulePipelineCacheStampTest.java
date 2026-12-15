@@ -33,21 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Regression test: {@code FileStamp} in {@link NekoModulePipelineCache} must include a content
- * fingerprint and the language and mode identity.
- *
- * <p>The bug it covers: FileStamp only held (modifiedMillis, size). On file systems with coarse
- * timestamps, rewriting a file of the same length within the same millisecond looked unchanged, so
- * prepare returned the old compiled module. FileStamp now adds a contentHash, a SHA-256 of the
- * source that was read, so a file with equal mtime and size but different content is invalidated.
- * languageId and requestedMode were added as well: the same path is also invalidated when a
- * language plugin replaces it or the requested mode changes. The test also rewrites a real file,
- * restores its mtime explicitly, and verifies that the module is actually recompiled.
- *
- * <p>The cache is an instance owned by the runtime (the pipeline is passed to its constructor),
- * so there is no process-wide static; the test observes behavior through that instance.
- */
+/// [NekoModulePipelineCache] must detect rewrites even when file size and modification time
+/// stay the same. A different language, compiler revision or module mode also prevents reuse.
 class NekoModulePipelineCacheStampTest {
 
     @BeforeAll

@@ -4,23 +4,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 
-/**
- * One post-effect declaration collected from a client script during the declaration
- * lifecycle ({@code ClientEvents.postEffects}); Minecraft-free by construction so the
- * candidate plan can live in {@code common}.
- *
- * <p>A declaration is either an <b>install</b> (the effect id plus its chain JSON and
- * optional runtime GLSL sources) or a <b>retire</b> ({@code remove = true}): the id was
- * declared by a previous generation and the current generation no longer declares it.
- * Nothing here touches the live client renderer — the platform Adapter turns the
- * collected list into the active generation at the commit point.
- *
- * @param kind             declaration kind
- * @param id               effect id ({@code namespace:path})
- * @param chainJson        post-chain JSON for {@link Kind#INSTALL}; null for RETIRE
- * @param fragmentShaders  shader id to GLSL source (fragment stage)
- * @param vertexShaders    shader id to GLSL source (vertex stage)
- */
+/// Describes an installation or retirement for the next post-effect generation.
+/// Collection does not change the live renderer.
+///
+/// @param kind whether to install or retire the effect
+/// @param id nonblank effect ID (`namespace:path`)
+/// @param chainJson post-chain JSON for [Kind#INSTALL]; `null` for [Kind#RETIRE]
+/// @param fragmentShaders fragment shader IDs mapped to GLSL source
+/// @param vertexShaders vertex shader IDs mapped to GLSL source
 public record PostEffectDeclaration(Kind kind, String id, String chainJson,
                                     Map<String, String> fragmentShaders,
                                     Map<String, String> vertexShaders) {

@@ -10,22 +10,8 @@ import com.tkisor.nekojs.api.event.ModuleEventGroup;
 import java.util.List;
 import java.util.function.Function;
 
-/**
- * The built-in {@code nekojs:client_events} extension point; a self-contained Point file
- * (ADR-0001) and <b>the first built-in use of the V2 dependency semantics (ADR-0002)</b>:
- *
- * <ul>
- *   <li>Ordering dependency: {@code dependsOn(EventsPoint.POINT)} - it only needs events to
- *       finish first;</li>
- *   <li>Data dependency: the initializer reads the events product with
- *       {@code context.result(EventsPoint.POINT)} and uses it as the accumulator's initial state
- *       (client event groups merged with server event groups). No declaration is needed, and the
- *       topological order keeps it safe;</li>
- *   <li>Collected on the client only; a dedicated server process skips the whole point and the
- *       event group product falls back to the events product (see
- *       {@link EventsPoint#mergedEventGroups}).</li>
- * </ul>
- */
+/// Merges client groups into the event groups collected by [EventsPoint] on client runtimes.
+/// Dedicated servers skip this point and use the original event groups.
 public final class ClientEventsPoint {
 
     /** The extension point id; part of the observable contract. */

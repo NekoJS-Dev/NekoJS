@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -23,7 +24,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.zip.GZIPOutputStream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -34,11 +37,8 @@ class MinecraftNbtBinaryCodecTest {
             "H4sIAAAAAAAEAONiYOBgYMlLzE0FkqnZ+cwMrMn5pXklDAwMTAwAOXKi+x0AAAA=";
     private final MinecraftNbtBinaryCodec codec = MinecraftNbtBinaryCodec.INSTANCE;
 
-    @TempDir
-    Path tempDir;
-
     @Test
-    void persistsThroughProductionFacadeAndNormalizesFilesystemErrors() throws Exception {
+    void persistsThroughProductionFacadeAndNormalizesFilesystemErrors(@TempDir Path tempDir) throws Exception {
         Path dataRoot = tempDir.resolve("game").resolve("nekojs").resolve("data");
         NbtValue.CompoundValue expected = portableRoot();
         DefaultNbtFacade writer = new DefaultNbtFacade(dataRoot, codec);
@@ -86,6 +86,24 @@ class MinecraftNbtBinaryCodecTest {
     }
 
     @Test
+    void distinguishesNativeIoFailuresFromPortableValidationErrors() {
+        NbtBinaryException read = assertThrows(NbtBinaryException.class,
+                () -> codec.decodeCompressed(new byte[] {1, 2}, NbtBinaryLimits.DEFAULT));
+        assertEquals(NbtBinaryException.Reason.INVALID, read.reason());
+        assertInstanceOf(IOException.class, read.getCause());
+
+        NbtBinaryException write = assertThrows(NbtBinaryException.class,
+                () -> codec.encodeCompressed(portableRoot(), new NbtBinaryLimits(1, 8192)));
+        assertEquals(NbtBinaryException.Reason.FILE_SIZE, write.reason());
+        assertInstanceOf(IOException.class, write.getCause());
+
+        NbtBinaryException invalid = assertThrows(NbtBinaryException.class,
+                () -> codec.encodeCompressed(null, NbtBinaryLimits.DEFAULT));
+        assertEquals(NbtBinaryException.Reason.INVALID, invalid.reason());
+        assertNull(invalid.getCause());
+    }
+
+    @Test
     void rejectsValuesOutsideBinaryStringAndPortableArrayLimits() {
         assertLimit(NbtValue.compound(Map.of("string", NbtValue.string("a".repeat(65_536)))));
         assertLimit(NbtValue.compound(Map.of("array", NbtValue.byteArray(new byte[10_001]))));
@@ -97,6 +115,23 @@ class MinecraftNbtBinaryCodecTest {
         assertEquals(maximum, codec.decodeCompressed(
                 codec.encodeCompressed(maximum, NbtBinaryLimits.DEFAULT), NbtBinaryLimits.DEFAULT));
         assertLimit(nestedRoot(65));
+    }
+
+    @Test
+    void rejectsUnreadableContainerDepthBeforeReplacingThePreviousFile(@TempDir Path dataRoot) throws Exception {
+        DefaultNbtFacade facade = new DefaultNbtFacade(dataRoot, codec);
+        Path path = dataRoot.resolve("value.nbt");
+        for (NbtValue leaf : List.of(NbtValue.compound(Map.of()), NbtValue.list(List.of()))) {
+            NbtValue.CompoundValue lastReadable = nestedRoot(63, leaf);
+            facade.write("value.nbt", lastReadable);
+            byte[] previous = Files.readAllBytes(path);
+
+            for (int depth : List.of(64, 65)) {
+                assertCode(ApiErrorCodes.NBT_LIMIT_EXCEEDED, () -> facade.write("value.nbt", nestedRoot(depth, leaf)));
+                assertArrayEquals(previous, Files.readAllBytes(path));
+                assertEquals(lastReadable, new DefaultNbtFacade(dataRoot, codec).read("value.nbt"));
+            }
+        }
     }
 
     @Test
@@ -178,7 +213,10 @@ class MinecraftNbtBinaryCodecTest {
     }
 
     private static NbtValue.CompoundValue nestedRoot(int valueDepth) {
-        NbtValue value = NbtValue.intValue(1);
+        return nestedRoot(valueDepth, NbtValue.intValue(1));
+    }
+
+    private static NbtValue.CompoundValue nestedRoot(int valueDepth, NbtValue value) {
         for (int depth = 0; depth < valueDepth; depth++) {
             value = NbtValue.compound(Map.of("child", value));
         }

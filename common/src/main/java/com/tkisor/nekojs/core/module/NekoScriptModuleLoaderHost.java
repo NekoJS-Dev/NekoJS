@@ -39,17 +39,9 @@ import com.tkisor.nekojs.script.ScriptContextRegistry;
 import java.util.Collection;
 import java.util.Locale;
 
-/**
- * CJS/ESM module loading host (delegation layer for module resolution and caching).
- *
- * <p>W3 explicit injection: Prepared cache is passed via constructor (the production instance is the same as the one held by {@link NekoRuntimeRoot}'s
- * {@link NekoModulePipelineCache} instance; the legacy constructor creates an isolated instance for testing/tools).
- * Path resolution failures are wrapped in {@link NekoModuleError} (RESOLVE/Module Resolution-Cache),
- * ESM link failures are unified as LINK (original diagnostics are preserved as the cause), and host or guest loading failures are wrapped in
- * EXECUTE (original exceptions are preserved as the cause). Platform callbacks do not enter this layer (see
- * {@link ModulePipelineIsolationTest}); the Graal Context is constructed and passed by the execution environment.
- * This layer does not create the Context or determine HostAccess.
- */
+/// Loads CommonJS and ES modules using the caller's Graal context and host access policy.
+/// [NekoModuleError] records the failing stage (`RESOLVE`, `PREPARE`, `CACHE`, `LINK` or
+/// `EXECUTE`) and the underlying cause when available.
 public final class NekoScriptModuleLoaderHost {
     private final Context context;
     private final NekoModuleResolver resolver;
@@ -78,11 +70,7 @@ public final class NekoScriptModuleLoaderHost {
     /** Synthetic header lines the CommonJS guest wrapper adds; {@code 0} until the loader measures it. */
     private int cjsBodyLineOffset;
 
-    /**
-     * Production assembly entry point: Shares the prepared cache instance with the runtime owner.
-     *
-     * @param preparationCache The cache held by {@link NekoRuntimeRoot} (module session lifecycle ownership).
-     */
+    /// @param preparationCache module preparation cache owned by the runtime session
     public NekoScriptModuleLoaderHost(Context context, NekoModuleResolver resolver,
                                        NekoModulePipelineCache preparationCache) {
         this.context = context;
@@ -118,9 +106,7 @@ public final class NekoScriptModuleLoaderHost {
         esmRewriter.registerApiModule(id, names);
     }
 
-    // ======== Graal interop shell: @CalledByDynamicCode methods for invocation by internal/script-loader.js via GraalVM interop ========
-    // These are interop shell entry points, which delegate internally to collaborators (EsmModuleLifecycle or CjsModuleLoader).
-
+    /// Installs the loader bridge for dynamic calls from `internal/script-loader.js`.
     @CalledByDynamicCode
     public void configure(Value executor, Value moduleFactory, Value specialResolver, Value jsonParser) {
         configure(executor, moduleFactory, specialResolver, jsonParser, 0);
@@ -148,10 +134,7 @@ public final class NekoScriptModuleLoaderHost {
         }
     }
 
-    // ---- ESM namespace callback: Invoked by JS strings dynamically concatenated in captureNamespaceSync/Async ----
-    // Invocation code example: "globalThis.__nekoScriptModuleLoaderHost.completeEsmNamespace(...)"
-    // See the context.eval() string concatenation in the captureNamespaceSync/Async methods.
-
+    /// Receives an ES module namespace from dynamically evaluated JavaScript.
     @CalledByDynamicCode
     public void captureEsmNamespace(String moduleId, Value namespace) {
         captureEsmNamespace(moduleId, revision(moduleId), namespace);
@@ -374,8 +357,6 @@ public final class NekoScriptModuleLoaderHost {
         }
     }
 
-    // ======== Private implementation below ========
-
     private void invalidateModules(List<String> moduleIds, boolean removeGraphNodes) {
         reloadCoordinator.invalidateModules(moduleIds, removeGraphNodes);
         for (String moduleId : moduleIds) {
@@ -475,8 +456,8 @@ public final class NekoScriptModuleLoaderHost {
         }
         if (cached != null) moduleCache.remove(resolved.id());
         ModuleState module = newModuleState(resolved.id(), prepared.cacheKey());
-        // Node circular require semantics: Cache before execution, so circular callers get "partial exports" of the module under execution;
-        // If cached after execution, circular references (A↔B) would infinite-loop until a StackOverflowError. Remove upon failure to avoid retaining partially initialized modules.
+        // Cache before execution so cyclic require calls see partial exports.
+        // Evict failed modules so the next require retries initialization.
         moduleCache.put(resolved.id(), module);
         try {
             executeScriptModule(resolved, module, prepared);
@@ -550,9 +531,7 @@ public final class NekoScriptModuleLoaderHost {
             }
             IOException enriched = withSyntaxLocation(resolved, prepared, failure);
             if (enriched instanceof NekoEsmLinkException syntaxDiagnostic) {
-                // The diagnostic position is generated-code; publish the authored position the
-                // prepared source map resolves it to so lowered TS/JSX/TSX never reports the
-                // generated line as if it were authored.
+                // Syntax diagnostics refer to generated code. Map them back to the authored source.
                 int[] authored = authoredPosition(prepared, syntaxDiagnostic.diagnostic().line(),
                         syntaxDiagnostic.diagnostic().column());
                 throw NekoModuleError.prepare(prepared.sourcePath(), prepared.languageId(), prepared.mode(),
@@ -564,10 +543,7 @@ public final class NekoScriptModuleLoaderHost {
         }
     }
 
-    /**
-     * Translate a generated line/column into the authored line/column of the prepared module.
-     * Returns {@code {-1, -1}} when the map has no entry, so callers keep an honest "unknown".
-     */
+    /// Maps a generated position to the authored line and column, or `{-1, -1}` when unknown.
     private int[] authoredPosition(NekoPreparedModule prepared, int generatedLine, int generatedColumn) {
         if (prepared == null || prepared.sourcePath() == null || generatedLine <= 0) {
             return new int[]{-1, -1};
@@ -586,18 +562,12 @@ public final class NekoScriptModuleLoaderHost {
         return executionError(resolved, prepared, failure, 0);
     }
 
-    /**
-     * @param generatedLineOffset synthetic lines the execution wrapper added ahead of the prepared
-     *                            module body (CommonJS {@code new Function} wrapper); {@code 0} when
-     *                            the reported location already indexes the prepared module directly.
-     */
+    /// @param generatedLineOffset lines prepended by the CommonJS wrapper, or `0` for unwrapped code
     private NekoModuleError executionError(NekoResolvedModule resolved, NekoPreparedModule prepared,
                                             RuntimeException failure, int generatedLineOffset) {
         NekoModuleError staged = findStagedError(failure);
         if (staged != null) {
-            // A nested module failure already carries its own stage, module identity and authored
-            // location. Re-wrapping it as EXECUTE would hide the failing child behind the synthetic
-            // interop module that called into it.
+            // Keep the failing module's stage and location rather than attributing it to the wrapper.
             return staged;
         }
         String sourcePath = prepared.sourcePath();
@@ -643,10 +613,7 @@ public final class NekoScriptModuleLoaderHost {
                     line = mapped.line;
                     column = mapped.column;
                 } else if (generatedLineOffset > 0) {
-                    // The generated code was a wrapped module body: the adjusted line indexes the
-                    // prepared module, not authored source. Without a map entry the authored
-                    // position is genuinely unknown, and reporting the generated line as authored
-                    // would be a lie.
+                    // Without a map, the unwrapped line refers only to prepared code.
                     line = -1;
                     column = -1;
                 } else {
@@ -677,10 +644,7 @@ public final class NekoScriptModuleLoaderHost {
             return null;
         }
         SourceMapRegistry maps = preparationCache.sourceMaps();
-        // The generated path owns the authoritative map for that generated code. A rewritten ESM
-        // module has a different map from its authored-path entry, so the virtual path must be tried
-        // before any authored-path fallback. The authored path is only a fallback for generated
-        // positions that carry no usable virtual identity (e.g. a wrapped CommonJS body).
+        // Rewritten ES modules have their own source maps. Try the virtual path before its display path.
         List<String> candidates = new ArrayList<>();
         if (isScriptLocation(generatedPath)) {
             candidates.add(generatedPath);
@@ -754,21 +718,9 @@ public final class NekoScriptModuleLoaderHost {
         }
     }
 
-    /**
-     * Choose the guest frame that owns the failure.
-     *
-     * <p>Precedence: a frame that resolves onto a real authored position <em>and</em> belongs to a
-     * different module (cross-import/dynamic failure), then any frame that resolves onto a real
-     * authored position, then — when nothing maps — the reported source location unchanged, so an
-     * unmapped failure keeps its honest "unknown" position instead of inventing one.
-     *
-     * <p>The middle tier is what makes transpiled languages accurate. A thrown instance of a
-     * generated language runtime class (the Python exception prelude declares {@code class ValueError
-     * extends Error}) puts the class-declaration line at the top of the stack, so the first guest frame
-     * points at generated prelude code. Those frames carry no mapping, while the deeper frame that
-     * actually raised does — picking the first <em>mapped</em> frame reports the authored line
-     * instead of a generated helper line.
-     */
+    /// Prefers a mapped guest frame in another module, then the first mapped frame.
+    /// If none maps, keep the reported location or the first available guest location.
+    /// This skips generated helpers when a deeper frame identifies the authored source.
     private SourceSection sourceLocation(PolyglotException failure, String moduleId,
                                           NekoPreparedModule prepared, NekoResolvedModule resolved,
                                           int generatedLineOffset) {
@@ -833,15 +785,9 @@ public final class NekoScriptModuleLoaderHost {
         return null;
     }
 
-    /**
-     * CJS modules are compiled by script-loader.js's {@code new Function}: The SourceSection for syntax errors
-     * points to the compilation call site (internal/script-loader.js internal frame), losing the true line and column in the user file.
-     * Re-parse the same code with the user filename using {@link Context#parse} to retrieve the position, and wrap it in
-     * {@link NekoEsmLinkException} diagnosis (ScriptError renders the position path:line:col and the code snippet for this exception).
-     * Return null to maintain the original exception: Either an ESM diagnosis already exists in the chain (nested require
-     * located in inner layers), there are no syntax errors, or the position cannot be retrieved from re-parsing. The position
-     * is based on prepared.code(): Pure JS matches the disk file; transformed languages (JSX, etc.) correlate lines/columns to the compilation artifact.
-     */
+    /// Reparse a CommonJS module without its function wrapper to locate syntax errors
+    /// in the prepared code. These coordinates may still need source mapping.
+    /// Return `null` to preserve an existing diagnostic or if no position can be recovered.
     private IOException withSyntaxLocation(NekoResolvedModule resolved, NekoPreparedModule prepared, RuntimeException failure) {
         if (resolved.special() || hasEsmDiagnostic(failure)) {
             return null;
@@ -875,7 +821,7 @@ public final class NekoScriptModuleLoaderHost {
         } catch (RuntimeException ignored) {
             return null;
         }
-        // Re-parsing successful: Retain the original exception due to semantic differences between new Function body and top-level script parsing (e.g., top-level return).
+        // Top-level script and function body syntax differ. A successful reparse does not clear the error.
         return null;
     }
 
@@ -896,8 +842,6 @@ public final class NekoScriptModuleLoaderHost {
         }
         return null;
     }
-
-    // ======== ESM/CJS loading and stack mapping below, delegated to EsmModuleLifecycle / internal logic ========
 
     private Object loadEsmModule(NekoResolvedModule resolved, NekoPreparedModule prepared) throws IOException {
         try {
@@ -948,8 +892,7 @@ public final class NekoScriptModuleLoaderHost {
                 while (cause instanceof CompletionException && cause.getCause() != null) {
                     cause = cause.getCause();
                 }
-                // A nested failure belonging to another module (dynamic import / rewritten child)
-                // keeps that child's stage, identity and location.
+                // Preserve the failing child's stage, module ID and location.
                 NekoModuleError nested = differentModuleFailure(cause, resolved.id());
                 if (nested != null) {
                     throw new CompletionException(nested);

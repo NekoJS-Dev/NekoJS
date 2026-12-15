@@ -47,8 +47,7 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** These tests use real addon resources: shared native parents, the native Graal boundary and
-genuine vanilla codecs. */
+/// Checks addon recipes with shared native parents through GraalJS and vanilla codecs.
 @Tag("fixtures")
 class NativeParentRecipePipelineTest {
     private static final List<String> SPECIAL = List.of("bin_extract", "bin_insert", "clear_configuration");

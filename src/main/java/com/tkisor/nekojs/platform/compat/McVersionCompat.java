@@ -2,21 +2,9 @@ package com.tkisor.nekojs.platform.compat;
 
 import net.minecraft.world.entity.EntityType;
 
-/**
- * Common-side facade for compile-time symbol differences between 26.x versions.
- *
- * <p>26.1 and 26.2 differ by pure compile-time renames (such as {@code EntityType.LIGHTNING_BOLT} →
- * {@code EntityTypes.LIGHTNING_BOLT}), so shared code that references either side directly fails to
- * compile on the other. Such references go through this facade instead. The shared 26.x
- * implementation ({@code Mc26VersionCompat}) is compiled for both NeoForge and Fabric and resolved
- * by ServiceLoader through {@code META-INF/services} on first use.
- *
- * <p>This class may only reference types that exist on both sides and are
- * <strong>loadable on the server</strong> ({@code api.inject.LevelExtension} injects Level and is
- * reachable on both sides); client-only symbols go through {@link McClientCompat}. The 1.21.1
- * LevelExtension is a separate implementation (its time and weather APIs differ in shape) and does
- * not go through this facade, so 1.21.1 provides no {@code McVersionCompat$Impl} service entry.
- */
+/// Resolves shared 26.x symbols that differ across Minecraft versions. All
+/// referenced types must load on a dedicated server. Use [McClientCompat]
+/// for client-only APIs. The 1.21.1 node does not provide this service.
 public final class McVersionCompat {
 
     private static final Impl IMPL = CompatServiceLoader.loadUnique(

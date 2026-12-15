@@ -40,22 +40,12 @@ class EventBusJSCallbackValidationTest {
         context.close();
     }
 
-    @Test
-    void rawJavaScriptSubscriptionRejectsNonCallableBeforeRegistering() {
-        EventBusJS<String, Void> bus = EventBusJS.of(String.class, false);
-        context.getBindings("js").putMember("listen", bus);
-
-        PolyglotException failure = assertThrows(PolyglotException.class,
-                () -> context.eval("js", "listen(42)"));
-
-        assertTrue(failure.getMessage().contains("[NEKO-4057]"));
-        assertFalse(bus.hasListeners(), "rejected callback must not create a listener");
-    }
-
     @ParameterizedTest
     @CsvSource({"false,false", "true,false", "false,true", "true,true"})
     void invalidCallbacksAreRejectedAcrossSubscriptionOverloads(boolean cancellable, boolean keyed) {
-        EventBusJS<String, String> bus = newBus(cancellable, keyed);
+        EventBusJS<String, String> bus = keyed
+                ? EventBusJS.of(String.class, cancellable, DispatchKey.string())
+                : EventBusJS.of(String.class, cancellable);
         context.getBindings("js").putMember("listen", bus);
         List<String> shapes = keyed
                 ? List.of("%s", "'HIGH', %s", "'hIgH', 'route', %s")
@@ -67,7 +57,7 @@ class EventBusJSCallbackValidationTest {
                 PolyglotException failure = assertThrows(PolyglotException.class,
                         () -> context.eval("js", source), source);
                 assertTrue(failure.getMessage().contains("[NEKO-4057]"), source);
-                assertFalse(bus.hasListeners(), source);
+                assertFalse(bus.hasListeners(), source + " must not create a listener");
                 assertTrue(bus.registeredKeys().isEmpty(), "rejected callbacks must not reserve dispatch keys");
             }
         }
@@ -110,6 +100,29 @@ class EventBusJSCallbackValidationTest {
         assertTrue(bus.registeredKeys().isEmpty());
         assertFalse(post(bus, keyed, "cleared"));
         assertEquals("low:after", context.eval("js", "seen.join(',')").asString());
+    }
+
+    @Test
+    void groupCleanupUsesExactSourcesAndPackPrefixesWithoutDroppingAnonymousKeys() {
+        var group = EventGroup.of("CleanupEvents");
+        var bus = group.server("keys", String.class, DispatchKey.string());
+        var listener = context.eval("js", "event => {}");
+        bus.execute(context.asValue("anonymous"), listener);
+        ScriptContextRegistry.switchCurrentScriptId(context, "pack/a.js");
+        bus.execute(context.asValue("target"), listener);
+        ScriptContextRegistry.switchCurrentScriptId(context, "pack-two/b.js");
+        bus.execute(context.asValue("other"), listener);
+
+        group.clearListeners(ScriptType.SERVER, "pack/");
+        group.clearListenersByPrefix(ScriptType.SERVER, " ");
+        group.clearListenersByPrefix(ScriptType.CLIENT, "pack/");
+        assertEquals(Set.of("anonymous", "target", "other"), bus.registeredKeys());
+        group.clearListenersByPrefix(ScriptType.SERVER, "pack/");
+        assertEquals(Set.of("anonymous", "other"), bus.registeredKeys());
+        group.clearListeners(ScriptType.SERVER, "pack-two/b.js");
+        assertEquals(Set.of("anonymous"), bus.registeredKeys());
+        group.clearListeners(ScriptType.SERVER);
+        assertFalse(bus.hasListeners());
     }
 
     @Test

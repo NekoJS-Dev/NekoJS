@@ -61,8 +61,6 @@ class TypeReflectorTest {
         public void hiddenMethod() {}
     }
 
-    /** Covariant return override on an interface: javac emits an Object bridge with the same parameters and a different
-     * return type, and it must be filtered out. */
     public interface BaseSpec {
         default Object value() { return null; }
     }
@@ -89,14 +87,12 @@ class TypeReflectorTest {
     void getterSetterDetectionUsesRemappedName() {
         TypeDecl decl = new TypeReflector().reflect(RemapSample.class);
 
-        // neko$getId becomes getId, the getter for property id, matching runtime Graal getter semantics (a script reads .id)
         MethodDecl getter = decl.methods.stream()
                 .filter(m -> m.isGetter && "id".equals(m.property))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("expected getter for property id in " + decl.methods));
         assertEquals("getId", getter.effectiveName());
 
-        // neko$setId becomes setId and pairs with the getter as the setter
         MethodDecl setter = decl.methods.stream()
                 .filter(m -> m.isSetter && m.effectiveName().equals("setId"))
                 .findFirst()
@@ -107,7 +103,6 @@ class TypeReflectorTest {
     @Test
     void hideFromJsExcludesMethod() {
         TypeDecl decl = new TypeReflector().reflect(RemapSample.class);
-        // @HideFromJS methods never reach the IR (jsName == null skips them), matching runtime visibility
         assertTrue(decl.methods.stream().noneMatch(m -> m.name.equals("hiddenMethod")),
                 "@HideFromJS methods must be excluded from probe output: " + decl.methods);
     }
@@ -116,17 +111,13 @@ class TypeReflectorTest {
     void interfaceBridgeMethodsAreFiltered() {
         TypeDecl decl = new TypeReflector().reflect(ConcreteSpec.class);
 
-        // ConcreteSpec.value() covariant override makes javac emit an Object value() bridge: same parameters,
-        // different return type, which is an invalid overload in a Python stub; filter it, keep String value().
+        // The covariant bridge differs only in return type, which cannot distinguish overloads in a Python stub.
         List<MethodDecl> values = decl.methods.stream().filter(m -> m.effectiveName().equals("value")).toList();
         assertEquals(1, values.size(), "bridge must be filtered: " + decl.methods);
         assertEquals("string", values.get(0).returnType.ref.name(), "non-bridge declaration must win");
     }
 
-    // ==================== mixin / interface-injection host class ====================
-
-    /** Injected interface. The annotation sits on the interface and the host class implements it; after mixin injection the
-     * methods are reflected from the host class. */
+    /// Declares the remapping annotation on the injected interface, not the host.
     @RemapByPrefix("neko$")
     public interface InjectedSpec {
         Object neko$data();
@@ -157,9 +148,7 @@ class TypeReflectorTest {
 
     @Test
     void hostClassMethodsRemapViaInjectedInterfaceAnnotation() {
-        // At runtime Graal reaches @RemapByPrefix through the interface method path and gets the JS name data.
-        // Probing reflects the host class methods (declaringClass=InjectedHost), which must remap the same way
-        // so that the declaration matches runtime.
+        // Host methods must use the same interface remapping as the runtime.
         TypeDecl decl = new TypeReflector().reflect(InjectedHost.class);
 
         MethodDecl data = decl.methods.stream()
@@ -167,7 +156,6 @@ class TypeReflectorTest {
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("neko$data must remap to data: " + decl.methods));
         assertEquals("neko$data", data.name, "java name preserved");
-        // Bridge filtering: only one declaration survives for neko$data (the Object bridge is dropped)
         assertEquals(1, decl.methods.stream().filter(m -> m.effectiveName().equals("data")).count(),
                 "bridge must be filtered on host classes too: " + decl.methods);
     }

@@ -30,29 +30,9 @@ import com.tkisor.nekojs.platform.IPlatform;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Declaration coverage gate, the non-processor replacement for the deferred Fabric
- * {@code common-api-processor}: it checks that the TS declarations derived from one contract line
- * up item by item with the runtime members.
- *
- * <p><b>Owner</b>: Managed Surface/Probe owner (the declaration fixture); the build convention
- * owner wires it in. <b>Input</b>: the {@code NormativeApiContract} that
- * {@link CoreManagedApiBootstrap#buildContract} reflects from the runtime (the normative source)
- * plus the output of {@link ManagedApiDeclarationGenerator}. <b>Output per item</b>: the member
- * set of each owner, each global, and whether each type symbol is declared, compared with the
- * read-only baseline {@code /nekojs/platform-gates/declaration-parity.txt}; the report is written
- * to {@code build/nekojs-gates/declaration-parity.json}. <b>Failure diagnosis</b>: one entry per
- * gap using {@code missing-member} / {@code extra-member} / {@code missing-type} /
- * {@code owner-missing} / {@code type-fallback}, with the owner, the member or type name and the
- * direction of the gap.
- *
- * <p>This is a separate gate rather than a reuse of
- * {@code ManagedSurfaceDerivationDeterminismTest} because that test proves repeated generation is
- * stable and the member sets are equal, but it records no item-by-item baseline and does not
- * report a {@code type:} symbol (which falls back to {@code unknown} for an unrecognized type) as
- * a failure. This gate adds both, and states the input, output and owner of the deferred
- * processor.
- */
+/// Compares TypeScript owners, members and globals against the runtime contract and
+/// checks the summary against a baseline. Reports type variables and standalone
+/// type symbols separately.
 class ManagedDeclarationCoverageGateTest {
 
     private static final URI TEST_CODE_SOURCE = URI.create("file:///test-declaration-gate.jar");
@@ -134,14 +114,6 @@ class ManagedDeclarationCoverageGateTest {
                         + " :: 声明渲染了契约没有的 const " + global);
             }
         }
-        // No producer currently creates an ApiSymbolId with kind="type"; the kinds actually built
-        // are global/member/event/adapter/hostExt/java (verified with grep). So an assertion that
-        // "contract type -> declared interface" can never run, and it would claim coverage with no
-        // evidence. The contract type set is reported as a fact instead, item by item (today it is
-        // empty); if a type-kind symbol ever appears, the check below lists it as a typed gap
-        // rather than passing on an assertion that is always true.
-        // A symbol whose type the generator cannot render becomes unknown in the declaration. It
-        // is recorded explicitly, not passed over.
         for (ApiSymbol symbol : symbols) {
             for (String fallback : unknownFallbackTypes(symbol)) {
                 gaps.add("type-fallback owner=" + ownerOf(symbol) + " type=" + fallback
@@ -163,8 +135,7 @@ class ManagedDeclarationCoverageGateTest {
         rows.put("signatures", String.valueOf(symbols.stream().mapToInt(s -> s.signatures().size()).sum()));
         emitReport(rows, gaps);
 
-        // Report locatable gaps before comparing the baseline, so a real regression surfaces as a
-        // named diagnostic such as missing-member or type-fallback, not just "baseline drifted".
+        // Report named gaps before a baseline mismatch can obscure the cause.
         assertTrue(gaps.isEmpty(), "declaration gate 失败（owner=Managed Surface/Probe owner；"
                 + "逐项输出见 " + REPORT_DIR + "/declaration-parity.json）:\n" + String.join("\n", gaps));
 
@@ -173,11 +144,6 @@ class ManagedDeclarationCoverageGateTest {
                 + "）。确认是规范/渲染器的有意变更后更新 fixture 并在工单 33 REPORT 的 golden 差异小节留记录");
     }
 
-    /**
-     * Reverse check for `type-symbol-observed`: the gap must actually fire. A synthetic type-kind
-     * contract symbol goes through the same classification, and the test asserts that it produces
-     * a locatable gap of its own.
-     */
     @Test
     void typeKindSymbolProducesObservableGap() {
         List<ApiSymbol> symbols = List.of(new ApiSymbol(
@@ -190,11 +156,6 @@ class ManagedDeclarationCoverageGateTest {
                 "type-kind 符号必须产出可定位缺口，而不是被静默忽略：" + gaps);
     }
 
-    /**
-     * `kind="type"` has no producer, so the positive input must be the empty set. This test pins
-     * that fact by asserting the empty set itself, rather than relying on an always-true
-     * missing-type check.
-     */
     @Test
     void contractCarriesNoTypeKindSymbolsToday() {
         CoreManagedApiBootstrap.CoreManagedApi core =
@@ -209,14 +170,8 @@ class ManagedDeclarationCoverageGateTest {
                 "当前契约不应出现 type-kind 符号；出现则必须先补渲染器：" + gaps);
     }
 
-    /**
-     * Locatable gap for a {@code kind="type"} symbol in the contract.
-     *
-     * <p>No producer emits type-kind symbols today, so normal input returns an empty list.
-     * `typeKindSymbolProducesObservableGap` feeds a synthetic symbol and proves the diagnostic is
-     * reachable. A `missing-type` check would compare the same set on both sides and always pass,
-     * which is why this gate reports the gap instead.
-     */
+    /// The generator cannot render standalone `type` symbols. A synthetic symbol exercises
+    /// this diagnostic because the core contract contains none.
     static List<String> typeKindGaps(List<ApiSymbol> symbols) {
         List<String> gaps = new ArrayList<>();
         for (ApiSymbol symbol : symbols) {
@@ -264,8 +219,7 @@ class ManagedDeclarationCoverageGateTest {
                 ? qualified.substring(0, separator) : "<" + symbol.id().kind() + ">";
     }
 
-    /** Types the contract references but the generator falls back to unknown (SYMBOL or
-     *  TYPE_VARIABLE the current generator does not cover). */
+    /// Flags type variables in contract signatures, not occurrences of `unknown` in the output.
     private static Set<String> unknownFallbackTypes(ApiSymbol symbol) {
         Set<String> found = new TreeSet<>();
         for (ApiSignature signature : symbol.signatures()) {

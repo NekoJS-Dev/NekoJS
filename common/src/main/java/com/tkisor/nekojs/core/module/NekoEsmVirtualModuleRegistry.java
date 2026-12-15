@@ -22,7 +22,7 @@ public final class NekoEsmVirtualModuleRegistry implements NekoVirtualModuleView
     /** Maps a filename hash of an .mjs file to the current module key for that entry. */
     private final Map<String, String> keyByFileName = new ConcurrentHashMap<>();
     private final Map<String, Integer> generations = new ConcurrentHashMap<>();
-    /** Maps a path key (consistent with SOURCES) to its {@link ScriptType}; returns null for shared modules (node:, java:, or bare package names). */
+    /// Script owners by virtual path. Shared modules have no entry.
     private final Map<String, ScriptType> types = new ConcurrentHashMap<>();
     private final Map<String, Set<String>> cjsInteropVariants = new ConcurrentHashMap<>();
 
@@ -158,14 +158,8 @@ public final class NekoEsmVirtualModuleRegistry implements NekoVirtualModuleView
         cjsInteropVariants.clear();
     }
 
-    /**
-     * Clears virtual ESM modules for a specific {@link ScriptType} (including generation count).
-     * The moduleId embeds a path relative to the nekojs root (e.g., {@code server_scripts/foo.mjs},
-     * potentially with suffixes like {@code #cjs-interop}, {@code #dynamic}, or
-     * {@code #namespace-capture:...}). Cross-type shared modules ({@code node:}, {@code java:}, bare package names)
-     * are unaffected. This avoids accidentally clearing virtual URIs resolved for other types
-     * when reloading a single type.
-     */
+    /// Clears modules and generation counters for one script type, leaving shared modules
+    /// and other types intact. Passing `null` clears the entire registry.
     public void clear(ScriptType type) {
         if (type == null) {
             clear();
@@ -250,12 +244,8 @@ public final class NekoEsmVirtualModuleRegistry implements NekoVirtualModuleView
         }
     }
 
-    /**
-     * Derives the {@link ScriptType} from a moduleId. The moduleId is usually a path relative to the
-     * nekojs root, potentially including suffixes like {@code #cjs-interop}, {@code #dynamic}, or
-     * {@code #namespace-capture:...}. Non-script paths (e.g., {@code node:}, {@code java:}, bare package names)
-     * are considered cross-type shared modules and return null.
-     */
+    /// Resolves script ownership from the path before the first `#` suffix.
+    /// Returns `null` for shared modules and paths without a recognized script layout.
     private ScriptType scriptTypeOf(String moduleId) {
         if (moduleId == null || moduleId.isBlank()) {
             return null;

@@ -1,13 +1,6 @@
 package com.tkisor.nekojs.api.recipe;
 
-/**
- * Context for creating a recipe.
- *
- * <p>{@code scriptId} is the id of the script file that creates the recipe; it is {@code null}
- * when something else creates the recipe, for example a plugin. The platform captures it from
- * {@code ScriptContextRegistry} while the script callback runs. On failure it is reported
- * together with {@code api/type/prefix} so the script location can be found.
- */
+/// Recipe creation diagnostics. `scriptId` identifies the source script or is `null` when unknown.
 public record RecipeCreationContext(String api, String type, String prefix, String scriptId) {
     public static RecipeCreationContext of(String api, String type, String prefix) {
         return new RecipeCreationContext(api, type, prefix, null);

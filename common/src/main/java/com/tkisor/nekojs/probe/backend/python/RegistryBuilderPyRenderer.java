@@ -8,13 +8,8 @@ import java.util.stream.Collectors;
 import java.util.HashSet;
 import java.util.Set;
 
-/**
- * Renders typed Builder contract entries into Python declarations.
- * Input is a {@link RegistryBuilderSurfaceEntry}, the same entry list the TS side
- * {@code RegistryBuilderTsRenderer} consumes, so member semantics match on both sides.
- * Member names stay verbatim to the JS side ({@code maxStackSize}/{@code setMaxStackSize}).
- * {@link PythonProbeBackend} and the contract/golden tests share this renderer.
- */
+/// Renders the shared [RegistryBuilderSurfaceEntry] contract as Python declarations,
+/// preserving JavaScript member names.
 public final class RegistryBuilderPyRenderer {
 
     private RegistryBuilderPyRenderer() {}

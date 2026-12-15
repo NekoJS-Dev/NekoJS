@@ -9,11 +9,8 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Regression tests for {@link SourceMapRegistry}: exact-match resolution (the RISK-C3 removal
- * of the suffix fallback), rejection of 'sections' format and malformed JSON, and miss
- * passthrough (TEST-1c, locks DX-1 + PERF-3/4).
- */
+/// [SourceMapRegistry] matches exact normalized keys. Misses, malformed JSON and unsupported
+/// `sections` maps leave the requested position unmapped.
 class SourceMapRegistryTest {
     private SourceMapRegistry registry;
 
@@ -36,7 +33,6 @@ class SourceMapRegistryTest {
 
     @Test
     void suffixOnlyQueryDoesNotResolve() {
-        // RISK-C3: the old endsWith fallback was removed; only exact normalized keys match.
         registry.register("startup_scripts/foo.ts", minimalMap("startup_scripts/foo.ts"));
         OriginalPosition p = registry.getMappedPosition("other/foo.ts", 1, 0);
         assertNull(p.path, "a non-exact suffix query must not resolve");

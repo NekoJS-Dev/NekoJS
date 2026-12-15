@@ -16,7 +16,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceLocation;
 
-/** A legacy fluent target borrowing one native builder; it never publishes its own recipe runtime. */
+/// Legacy recipe API that borrows a single native builder.
 public class KubeRecipe {
     public SourceLine sourceLine = SourceLine.UNKNOWN;
     private RecipeSchemaType schemaType;

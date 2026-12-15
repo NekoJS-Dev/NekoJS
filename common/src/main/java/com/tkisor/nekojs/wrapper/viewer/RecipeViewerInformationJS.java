@@ -57,11 +57,10 @@ public final class RecipeViewerInformationJS {
         return List.copyOf(entries);
     }
 
-    /** Returns the tooltip lines for each entry, read-only and index-aligned with
-     * {@link #entries()}. */
+    /// Returns a read-only snapshot of the immutable tooltip groups, index-aligned with [#entries()].
     @Doc("Returns the tooltip lines for each entry, parallel to entries().")
     @Return("a copy; the list at index i belongs to entries().get(i)")
     public List<List<String>> information() {
-        return information.stream().map(List::copyOf).toList();
+        return List.copyOf(information);
     }
 }

@@ -21,7 +21,7 @@
   - 来源：待办项 OI-08 · 日期：2026-12-07
 - [GT-15] All production sources under com.tkisor.nekojs.api.** (common, shared src, fabric, and versions/*/src/main) have zero non-comment references to com.tkisor.nekojs.core.*, enforced permanently by guardLint Rule 11 and PluginHookPairingTest FQN checks. -> 架构约束：Never import or FQN-reference com.tkisor.nekojs.core.* from any com.tkisor.nekojs.api.** main source; plugin hooks on NekoJSPlugin must expose pure api.* contracts such as ScriptCompilerRegistrar.
   - 来源：stonecutter.gradle.kts#guardLint-Rule-11 · 日期：2026-12-07
-- [GT-28] CoreManagedApiBootstrap supplies the managed API. JsApiSurfaceResolver filters contributions by script type and prunes orphaned global members for each EnvironmentKey. NekoScriptCatalog exposes read-only observations. -> 架构约束：Validate symbol and signature type closure and legacy global collisions before freezing each environment. Keep catalog snapshots downstream of the runtime.
+- [GT-32] CoreManagedApiBootstrap supplies the managed API. JsApiSurfaceResolver filters contributions by script type and prunes orphaned global members for each EnvironmentKey. NekoScriptCatalog exposes read-only observations. -> 架构约束：Validate symbol and signature type closure and legacy global collisions before freezing each environment. Keep catalog snapshots downstream of the runtime.
   - 来源：common/src/main/java/com/tkisor/nekojs/core/api/JsApiSurfaceResolver.java#L54 · 日期：2026-12-12 · 取代：GT-09
 
 ## 作用域 · script_engine_sandbox
@@ -79,14 +79,34 @@
 - [GT-19] MC 26.3 changed several Mixin targets on Fabric/shared nodes: removed Player#drop(ItemStack,boolean) in favor of ServerPlayer/LivingEntity#drop(ItemStack,boolean,Prediction) (death drops bypass drop via Inventory#dropAll->createItemStackToDrop), replaced FarmlandBlock.turnToDirt with instance method turnToBaseBlock, changed LavaFluid#spreadTo from LevelAccessor#setBlock to setBlockAndUpdate, split ServerGamePacketListenerImpl#handleMovePlayer position checks into handlePlayerPositionChange(DDDFFZZ)V, and changed NaturalSpawner#spawnMobsForChunkGeneration param 2 from Holder to BlockPos. Fixed in commit c1166c51 and verified green on GitHub Actions run #48559643466 (all 3 Fabric runtime smokes passed). -> 架构约束：Keep 26.3.0-fabric overrides for MixinServerPlayerItemDrop, MixinLivingEntityItemToss, MixinFarmlandBlock, and MixinLavaFluid (and omit MixinPlayerItemToss from versions/26.3.0-fabric nekojs-fabric.mixins.json); guard MixinRegionMovementStageGate with //? if >=26.3 for handlePlayerPositionChange; target NaturalSpawner#spawnMobsForChunkGeneration by name without descriptor.
   - 来源：commit c1166c51 + CI run #48559643466 · 日期：2026-12-10
 
+## 作用域 · platform_version_tree, client_ui_rendering
+
+- [GT-28] On all nine CI #210 loader/version pairs, the same unmodified JAR ran a dedicated server and a Linux offscreen client. ClientUI.region handled input and returned framebuffer pixels before and after a client script reload on both loaders. -> 架构约束：Keep the shared JSX host client-only. A mounted region must support input and pixel capture through the version adapter and reject input after disposal.
+  - 来源：docs/verification/ci-210.md#graphical-client · 日期：2026-12-14
+
+## 作用域 · modification_and_tags, script_network_pack_sync
+
+- [GT-29] An integrated server and its client share registry objects. Replaying a committed block change on the local client captured an already modified value as the restoration baseline. -> 架构约束：The integrated server owns the shared baseline. Suppress only the duplicate internal modification replay on memory connections; retain normal script messages and updates to remote clients.
+  - 来源：docs/verification/ci-210-follow-up.md#tags-and-block-properties · 日期：2026-12-14
+
+## 作用域 · neoforge_nodes, core_hub_out
+
+- [GT-30] NeoForge loads CLIENT scripts early for key registration. Repeating execution in the initial resource pass ran top-level code twice on 26.4 even though only one key was registered. -> 架构约束：Reuse a successful early load for initial resource generation. Preserve asset and language generation and keep later resource and explicit client reloads effective.
+  - 来源：docs/verification/ci-210-follow-up.md#client-startup · 日期：2026-12-14
+
+## 作用域 · script_network_pack_sync, datagen_and_packs
+
+- [GT-31] Across four Fabric 26.4 script-only loopback sessions per build, skipping eight empty resource reloads reduced median voluntary logout to an enabled Back button from 6,882 ms to 110 ms. A separate offline client retained the last good translations after a language listener failed. -> 架构约束：Skip a connection reload only when both previous and current client assets are provably empty. Reload nonempty or uncertain layers normally. Preserve both language outputs on listener failure; retire keys only after successful collection.
+  - 来源：docs/verification/fabric-empty-resource-refresh.md · 日期：2026-12-14
+
 ## 作用域 · registry_content_resources
 
-- [GT-29] The managed provider resolver was removed. Native startup registration uses NeoForge capability plans or Fabric API lookups. Platform capability flags describe feature availability separately. -> 架构约束：Validate native targets and reject duplicate providers for the same target and capability within a registration batch before committing it.
+- [GT-33] The managed provider resolver was removed. Native startup registration uses NeoForge capability plans or Fabric API lookups. Platform capability flags describe feature availability separately. -> 架构约束：Validate native targets and reject duplicate providers for the same target and capability within a registration batch before committing it.
   - 来源：src/main/java/com/tkisor/nekojs/wrapper/event/registry/CapabilityRegistrationPlan.java#L53, src/fabric/java/com/tkisor/nekojs/wrapper/event/registry/CapabilityRegistryEventJS.java#L72 · 日期：2026-12-12 · 取代：GT-11
 
 ## 作用域 · nbt_and_type_adapters
 
-- [GT-30] Both NeoForge and Fabric provide binary NBT I/O via MinecraftNbtBinaryCodec. Portable NbtValue excludes native Minecraft types and long arrays. -> 架构约束：Require finite floats and doubles and homogeneous lists. Enforce NbtBinaryLimits when bridging native binary NBT.
+- [GT-34] Both NeoForge and Fabric provide binary NBT I/O via MinecraftNbtBinaryCodec. Portable NbtValue excludes native Minecraft types and long arrays. -> 架构约束：Require finite floats and doubles and homogeneous lists. Enforce NbtBinaryLimits when bridging native binary NBT.
   - 来源：common/src/main/java/com/tkisor/nekojs/api/data/NbtValue.java#L19, src/main/java/com/tkisor/nekojs/platform/nbt/MinecraftNbtBinaryCodec.java, src/fabric/java/com/tkisor/nekojs/platform/FabricPlatform.java#L154 · 日期：2026-12-12
 
 ## 已被取代（focus / export-task 默认不展示）
@@ -94,9 +114,9 @@
 - [GT-05] Stonecutter 0.9.7 builds 5 nodes (NeoForge 1.21.1/26.1.2/26.2.0 and Fabric 26.1.2/26.2.0) from one tree, with src/fabric raw and versions/<node> taking override precedence. -> 架构约束：Use IPlatform and ServiceLoader compat facades (McPlatformCompat/McClientCompat/McVersionCompat) or node overrides instead of inline version guards; never load McClientCompat on a dedicated server.
   - 作用域：platform_version_tree · 由 GT-22 取代
 - [GT-09] Managed API contributions via registerApiSurface must match the owning plugin's verified contract and identity; NekoScriptCatalog is a read-only observation snapshot, not the normative contract. -> 架构约束：Validate symbol/type closure and legacy-global collisions in JsApiSurfaceResolver before freezing per-environment registries; never treat catalog snapshots as mutable runtime truth.
-  - 作用域：plugin_runtime · 由 GT-28 取代
+  - 作用域：plugin_runtime · 由 GT-32 取代
 - [GT-11] CapabilityResolver enforces a single eligible provider per environment (zero -> unavailable, >1 -> failure); portable NbtValue excludes native Minecraft types and long arrays with finite floats/doubles and homogeneous lists. -> 架构约束：Validate environment containment and provider uniqueness before activating capabilities; bound native NBT binary codecs with NbtBinaryLimits.
-  - 作用域：registry_content_resources · 由 GT-29 取代
+  - 作用域：registry_content_resources · 由 GT-33 取代
 - [GT-20] MixinJS ABI 2 (carrier FORMAT 3) supports INVOKE injection points (with bytecode-validated target and ordinal), modifyArg at HEAD (@ModifyVariable argsOnly=true) and INVOKE (@ModifyArg), and exact 64-bit long/BigInt ABI across all NeoForge (1.21.1, 26.1.2, 26.2.0, 26.3.0) and Fabric (26.1.2-fabric, 26.2.0-fabric, 26.3.0-fabric) nodes using pure SpongePowered Mixin without MixinExtras. -> 架构约束：Keep carrier generation strictly on standard SpongePowered Mixin annotations (@Inject/@ModifyArg/@ModifyVariable), validate INVOKE targets against method bytecode before emitting carriers, and convert J descriptors via fitsInLong()/asLong() before double fallback.
   - 作用域：sync_persistence_mixin · 由 GT-21 取代
 - [GT-21] MixinJS ABI 3 (carrier FORMAT 4) completes pure SpongePowered Mixin coverage across all 7 NeoForge/Fabric nodes: INJECT (HEAD, TAIL, RETURN+ordinal, INVOKE+shift, FIELD+opcode+shift, <init> constructors, @Mixin priority), MODIFY_ARG (HEAD @ModifyVariable / INVOKE @ModifyArg), MODIFY_CONSTANT (@ModifyConstant int/long/float/double/String), and REDIRECT (@Redirect on INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC with automatic original-call fallback when disabled or unchanged). -> 架构约束：Keep REDIRECT restricted to INVOKEVIRTUAL/INVOKEINTERFACE/INVOKESTATIC (reject INVOKESPECIAL and <init> calls), reject HEAD on <init> constructors, and validate every INVOKE/FIELD/RETURN-ordinal/CONSTANT hook against target bytecode before carrier generation.

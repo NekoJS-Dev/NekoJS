@@ -191,6 +191,31 @@ class EventGroupPublicationTest {
         assertEquals(1, registry.sources().size());
     }
 
+    @Test void latePublicationConflictLeavesEarlierModulesAndTheirOrderIntact() {
+        var registry = new EventGroupRegistry.Impl().scopedTo("example");
+        var first = EventGroup.of("SharedEvents");
+        first.server("one", Payload.class);
+        registry.register(first);
+        var unrelated = EventGroup.of("UnrelatedEvents");
+        unrelated.server("one", Payload.class);
+        registry.register(unrelated);
+        var original = registry.moduleGroups();
+
+        var conflicting = EventGroup.of("SharedEvents");
+        conflicting.server("two", Payload.class);
+        conflicting.server("one", Payload.class);
+        assertThrows(IllegalArgumentException.class, () -> registry.register(conflicting));
+        assertEquals(original, registry.moduleGroups());
+        assertEquals(List.of(first, unrelated), registry.sources());
+
+        var addition = EventGroup.of("SharedEvents");
+        addition.server("two", Payload.class);
+        addition.server("three", Payload.class);
+        registry.register(addition);
+        assertEquals(Set.of("one", "two", "three"), registry.moduleGroups().getFirst().events());
+        assertSame(original.getLast(), registry.moduleGroups().getLast());
+    }
+
     @Test void allUnconfiguredShortcutsPublishVersionedWithoutChangingTheirSourceBuses() {
         var group = EventGroup.of("DefaultEvents");
         Map<String, EventBusJS<?, ?>> buses = Map.of(

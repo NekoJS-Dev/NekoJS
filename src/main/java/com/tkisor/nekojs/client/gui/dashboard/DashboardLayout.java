@@ -20,19 +20,13 @@ public record DashboardLayout(Rect panel, Rect header, Rect sidebar, Rect toggle
         }
     }
 
-    /**
-     * Builds a full-viewport layout. The HTML prototype uses a fixed app frame,
-     * but an in-game Screen already owns the viewport, so leaving a margin here
-     * would expose the world behind the dashboard and make the proportions lie.
-     */
+    /// Fills the viewport so the world does not show through around the dashboard.
     public static DashboardLayout calculate(int width, int height, boolean collapsed, int lineHeight) {
         int w = Math.max(0, width), h = Math.max(0, height);
         int line = Math.max(9, lineHeight);
         Rect panel = new Rect(0, 0, w, h);
 
-        // At GUI scale 5 a 512px logical viewport is still a small screen. Keep
-        // the prototype's compact 210px sidebar profile until the detail pane can
-        // comfortably hold three action buttons and readable metadata.
+        // Use GUI-scaled width to decide when the detail actions need a second row.
         boolean compact = w < 600;
         boolean shortHeight = h < 600;
         int headerHeight = Math.min(h, compact ? Math.max(32, line * 3 + 2)
@@ -67,8 +61,7 @@ public record DashboardLayout(Rect panel, Rect header, Rect sidebar, Rect toggle
         int rightWidth = Math.max(0, w - rightX);
         int detailHeaderHeight;
         if (compact) {
-            // Eyebrow + filename, then two buttons on the first row and VS Code
-            // on the second row, matching the responsive web prototype.
+            // Reserve two text lines above the two rows of actions.
             int desired = line * 2 + 10 + 24 * 2 + 6;
             detailHeaderHeight = Math.min(desired, Math.max(0, bodyHeight - 84));
         } else {
@@ -80,8 +73,6 @@ public record DashboardLayout(Rect panel, Rect header, Rect sidebar, Rect toggle
         Rect copyPath, copyDetails, open;
         if (compact) {
             int actionWidth = Math.max(0, rightWidth - 16);
-            // Match the prototype's intrinsic button sizes instead of stretching
-            // the two copy buttons across the entire detail pane.
             int copyWidth = Math.min(96, Math.max(0, (actionWidth - gap) / 2));
             int openWidth = Math.min(140, actionWidth);
             int actionY = detailHeader.y() + line * 2 + 10;
@@ -103,9 +94,7 @@ public record DashboardLayout(Rect panel, Rect header, Rect sidebar, Rect toggle
         Rect details = new Rect(rightX + 8, detailsY, Math.max(0, rightWidth - 16),
                 Math.max(0, footer.y() - detailsY - 2));
 
-        // Every list item has the same fixed height, just like the prototype's
-        // 118px flex-basis. Two path lines, two message lines and one footer line
-        // are reserved even when their content is shorter.
+        // Scrolling and hit testing use the same row height regardless of text length.
         int cardHeight = compact ? Math.max(76, line * 6 + 18)
                 : shortHeight ? 84 : 96;
         return new DashboardLayout(panel, header, side, toggle, search, clear, list,

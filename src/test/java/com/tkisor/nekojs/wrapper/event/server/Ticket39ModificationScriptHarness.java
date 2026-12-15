@@ -44,24 +44,9 @@ import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
 import java.lang.reflect.Field;
 import java.util.Set;
 
-/**
- * End-to-end harness for the script path (version-tree test tree; all nine nodes share this
- * code and the tests run only where a vanilla registry is available): a real root, the real
- * Graal pipeline and the <b>real</b> {@link ModificationDomainOwner} (platform Adapter).
- * Scripts collect declarations through the {@code ItemEvents.modification} event surface, and
- * the commit point applies them to real Item/Block instances.
- *
- * <p>Division of labour with {@code Ticket39DomainCollectionTest} in the common layer, which
- * uses a synthetic Adapter: this harness covers the whole path from a script event to an
- * observable result in the platform Adapter, while the common test covers the collection
- * attachment points the root owns and the collection mechanics. Assertions go through public
- * seams only (scripts, reload success or failure, Item component read-back,
- * {@code owner.lastDiagnostics()}).
- *
- * <p>The platform stub and gameDir follow the test tree convention ({@code TestPlatformInit}
- * and {@code TestGameDirs.unique}); each test root is independent and does not leak into other
- * cases.
- */
+/// Runs modification scripts with vanilla registries and an isolated runtime root.
+/// Tests observe native item and block changes applied by {@link ModificationDomainOwner}
+/// through reload results, component reads and diagnostics.
 final class Ticket39ModificationScriptHarness implements AutoCloseable {
 
     /** Extra event groups. The block half passes {@code BlockEvents.GROUP} in the 26.x tests. */

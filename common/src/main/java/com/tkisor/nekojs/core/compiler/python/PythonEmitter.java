@@ -96,14 +96,8 @@ public final class PythonEmitter {
     private static final String OR_HELPER =
             "const __nekoOr = function (__a, __b) { return __nekoTruthy(__a) ? __a : __b(); };";
 
-    /**
-     * Python modulo: Result sign follows the divisor (JS {@code %} follows the dividend, {@code -7 % 2} is -1).
-     * Division by zero throws {@code ZeroDivisionError} (JS silently results in NaN).
-     * Note {@code __b === 0} also holds for {@code -0} (JS treats -0 as 0), consistent with Python's
-     * {@code 1 / -0.0} throwing ZeroDivisionError.
-     * When the left operand is a string, it acts as Python %-formatting ({@code "%s=%d" % (k, v)}), routed to
-     * {@link #PERCENT_HELPER}; previously, the string branch was missing, silently resulting in {@code NaN}.
-     */
+    /// Numeric remainders take the divisor's sign. A zero divisor raises `ZeroDivisionError`.
+    /// A string on the left selects Python percent formatting via [#PERCENT_HELPER].
     private static final String MOD_HELPER =
             "const __nekoMod = function (__a, __b) {"
             + " if (typeof __a === 'string') return __nekoPyPercent(__a, Array.isArray(__b) ? __b : [__b]);"
@@ -151,10 +145,7 @@ public final class PythonEmitter {
             + " return String(v);"
             + " };";
 
-    /**
-     * Python true division: a zero divisor throws {@code ZeroDivisionError} (JS silently yields +/-Infinity).
-     * The message matches CPython's {@code "division by zero"}.
-     */
+    /// True division raises `ZeroDivisionError` for a zero divisor.
     private static final String DIV_HELPER =
             "const __nekoDiv = function (__a, __b) {"
             + " if (__b === 0) throw new ZeroDivisionError(\"division by zero\");"
@@ -166,11 +157,8 @@ public final class PythonEmitter {
             + " if (__b === 0) throw new ZeroDivisionError(\"integer division or modulo by zero\");"
             + " return Math.floor(__a / __b); };";
 
-    /**
-     * Sequence repetition: {@code [0] * 4} / {@code 'ab' * 3} in either direction; a negative or zero count is
-     * empty, anything else is numeric multiplication. JS {@code *} gives NaN/0 silently for a string/array,
-     * so every repetition goes through this helper.
-     */
+    /// A numeric operand repeats a string or array on either side; nonpositive counts
+    /// produce an empty sequence. Other operands use JavaScript multiplication.
     private static final String MUL_HELPER =
             "const __nekoMul = function (__a, __b) {"
             + " if (Array.isArray(__a) && typeof __b === 'number') { var __r = []; var __n = Math.max(0, Math.trunc(__b)); for (var __i = 0; __i < __n; __i++) __r = __r.concat(__a); return __r; }"
@@ -179,14 +167,8 @@ public final class PythonEmitter {
             + " if (typeof __b === 'string' && typeof __a === 'number') return __a > 0 ? __b.repeat(Math.trunc(__a)) : '';"
             + " return __a * __b; };";
 
-    /**
-     * Python {@code +}/{@code +=}: array concatenation ({@code [1,2] + [3]} -> {@code [1,2,3]}; JS {@code +} would
-     * stringify the two arrays into {@code "1,23"}), str+str concatenation and numeric addition. Mixing str with a
-     * non-str (such as {@code 'a' + 5}) throws {@code TypeError} as Python does (JS silently coerces it to {@code 'a5'});
-     * the thrown class is the TypeError of the exception prelude (needsAdd pulls the prelude in, following the
-     * needsMod -> ZeroDivisionError precedent). Other non-str/non-array combinations fall back to JS {@code +}
-     * semantics. f-string and adjacent string literal concatenation happens in the parser (one STRING token) and skips this helper.
-     */
+    /// For `+` and `+=`, concatenate two arrays or two strings. A string paired with
+    /// a non-string raises Python's `TypeError`; other pairs use JavaScript addition.
     private static final String ADD_HELPER =
             "const __nekoAdd = function (__a, __b) {"
             + " if (Array.isArray(__a) && Array.isArray(__b)) return __a.concat(__b);"
@@ -196,13 +178,10 @@ public final class PythonEmitter {
             + " + (__sa ? typeof __b : typeof __a) + \"\\\") to str\");"
             + " return __a + __b; };";
 
-    /**
-     * Python {@code str.replace(old, new[, count])}: JS {@code replaceAll} reads old as a regex and {@code replace}
-     * reads a {@code $} in new as a replacement pattern, both silently wrong. This helper uses {@code split(old).join(rep)}
-     * for literal replacement (a string separator stays literal in split). count&lt;0 = no limit; count==0 = returned
-     * unchanged; count&gt;0 = the first count occurrences. An empty old inserts between characters and at both ends
-     * (len+1 places), and count limits the insertions.
-     */
+    /// Python's `str.replace(old, new[, count])` treats both strings literally, including
+    /// `$` patterns in the replacement. An empty search string matches between characters
+    /// and at both ends. A negative count replaces all matches, zero replaces none,
+    /// and a positive count limits replacements from the left.
     private static final String REPLACE_HELPER =
             "const __nekoPyStrReplace = function (__s, __old, __rep, __count) {"
             + " if (__count === 0) return __s;"
@@ -286,9 +265,62 @@ public final class PythonEmitter {
             + " if (typeof __v === 'object' && __v !== null && __v.constructor === Object) return Object.keys(__v);"
             + " return __v; };";
 
+    private static final String INDEX_HELPER = """
+            function __nekoPyIndex(value) {
+              if (typeof value === "boolean") return Number(value);
+              if (!Number.isInteger(value)) throw new TypeError("expected an integer");
+              return value;
+            }
+            """;
+
+    private static final String RANGE_HELPER = """
+            function __nekoRange(...args) {
+              if (args.length < 1 || args.length > 3) throw new TypeError("range expects 1 to 3 arguments");
+              if (args.length === 1) args.unshift(0);
+              const [start, stop, step = 1] = args.map(__nekoPyIndex);
+              if (step === 0) throw new ValueError("range() arg 3 must not be zero");
+              const length = Math.max(0, Math.ceil((stop - start) / step));
+              return Array.from({length}, (_, i) => start + i * step);
+            }
+            """;
+
+    /// An omitted reverse stop stays at -1, while an explicit -1 counts from the end.
+    private static final String SLICE_HELPER = """
+            function __nekoSlice(value, lo, hi, step) {
+              step = step === null ? 1 : __nekoPyIndex(step);
+              if (step === 0) throw new ValueError("slice step cannot be zero");
+              const string = typeof value === "string";
+              const items = string ? Array.from(value) : value;
+              const min = step > 0 ? 0 : -1, max = items.length + min;
+              function bound(index, fallback) {
+                if (index === null) return fallback;
+                index = __nekoPyIndex(index);
+                if (index < 0) index += items.length;
+                return Math.max(min, Math.min(max, index));
+              }
+              const start = bound(lo, step > 0 ? min : max);
+              const stop = bound(hi, step > 0 ? max : min);
+              const result = [];
+              for (let i = start; step > 0 ? i < stop : i > stop; i += step) result.push(items[i]);
+              return string ? result.join("") : result;
+            }
+            """;
+
+    /// Short-circuit without closing an iterator that the caller can still consume.
+    private static final String QUANTIFY_HELPER = """
+            function __nekoQuantify(values, match) {
+              const iterator = __nekoIter(values)[Symbol.iterator]();
+              for (let item = iterator.next(); !item.done; item = iterator.next()) {
+                if (__nekoTruthy(item.value) === match) return match;
+              }
+              return !match;
+            }
+            """;
+
     /** {@code len()}: length for an array/string, size for Map/Set, the key count for a dict (an object literal). */
     private static final String LEN_HELPER =
             "const __nekoLen = function (__v) {"
+            + " if (typeof __v === 'string') return Array.from(__v).length;"
             + " if (__v instanceof Map || __v instanceof Set) return __v.size;"
             + " if (typeof __v === 'object' && __v !== null && __v.constructor === Object) return Object.keys(__v).length;"
             + " return __v.length; };";
@@ -383,19 +415,21 @@ public final class PythonEmitter {
             "public", "await", "async", "arguments", "eval", "undefined", "NaN", "Infinity",
             "constructor", "prototype");
 
-    /**
-     * Worst offenders for dict method hijacking: these names are both dict methods and common user method
-     * names, so they need extra receiver guarding (see {@link #rtDispatch}).
-     */
+    /// Dictionary methods that need receiver checks in [#rtDispatch] or [#rtArrayDispatch].
     private static final Set<String> DICT_METHODS = Set.of(
             "get", "keys", "values", "items", "update", "pop");
 
     private final StringBuilder out = new StringBuilder();
     private int indent = 0;
     private int tempCounter = 0;
+    private final Set<String> userNames = new HashSet<>();
+    private String itemIndex;
+    private String unpack;
     private int jsLine = 0;   // 0-based number of the next line to be emitted
     private final List<int[]> mappings = new ArrayList<>();   // {generatedJsLine, originalPythonLine0}
     private final IdentityHashMap<PythonNode, Integer> srcLines;
+    private boolean constructorBody;
+    private PythonModuleBindings bindings;
     private boolean rewriteSelf = false;   // true inside a class method body (self → this)
     private final Set<String> classNames = new HashSet<>();   // for `new` on calls
     /** An alias from an assignment of an exception/user class name ({@code VE = ValueError}); raise VE / raise VE(...) needs {@code new} as well. */
@@ -408,23 +442,24 @@ public final class PythonEmitter {
     private final Set<String> kwFunctions = new HashSet<>();
     private final Set<String> kwMethods = new HashSet<>();
     private final Set<String> kwClassNames = new HashSet<>();
-    /** True when any f-string format spec / conversion is used → the __nekoFmt helper is emitted. */
     private boolean needsFmt = false;
-    /** Switches for the helpers emitted on demand (collected by one AST prescan in {@link #scanHelpers}; see {@link #emitRuntimeHelpers}). */
-    private boolean needsTruthy = false;   // if/while/not/and/or/bool/any/all/comprehension filter/ternary/assert/match guard
-    private boolean needsMod = false;      // %、%=、divmod
-    private boolean needsDiv = false;      // /, //, /=, //=, divmod (divide by zero throws ZeroDivisionError)
-    private boolean needsMul = false;      // *、*=
-    private boolean needsAdd = false;      // +, += (array/string concatenation and mixed-type TypeError)
-    private boolean needsReplace = false;  // str.replace(old, new[, count]) -> literal replacement helper
-    private boolean needsStrCount = false; // str.count(sub[, start[, end]]) -> Python-semantics counting helper
-    private boolean needsZfill = false;    // str.zfill(width) -> zero-fill helper that keeps the sign in front
-    private boolean needsIn = false;       // in / not in
-    private boolean needsIter = false;     // for statements / comprehension for clauses
-    private boolean needsLen = false;      // len()
-    private boolean needsExc = false;      // a built-in exception name is referenced / assert -> exception prelude + __nekoExcIs
-    private boolean needsTypes = false;    // an isinstance/except type position references a built-in type name -> type probe prelude
-    private boolean needsPyStr = false;    // str()/print()/%-formatting -> __nekoPyStr (Python string spelling)
+    private boolean needsTruthy = false;
+    private boolean needsMod = false;
+    private boolean needsDiv = false;
+    private boolean needsMul = false;
+    private boolean needsAdd = false;
+    private boolean needsReplace = false;
+    private boolean needsStrCount = false;
+    private boolean needsZfill = false;
+    private boolean needsIn = false;
+    private boolean needsIter = false;
+    private boolean needsLen = false;
+    private boolean needsRange = false;
+    private boolean needsSlice = false;
+    private boolean needsQuantify = false;
+    private boolean needsExc = false;
+    private boolean needsTypes = false;
+    private boolean needsPyStr = false;
     /** Python source line of the statement being emitted (1-based, maintained by emitStmt from srcLines), attached to {@link #err}. */
     private int curLine = -1;
     /// Sentinel pushed onto `loopFlags` for loops that do not have an `else` clause.
@@ -441,6 +476,7 @@ public final class PythonEmitter {
     }
 
     public String emit(PythonNode.Module module) {
+        bindings = new PythonModuleBindings(module, srcLines);
         // Pass 1: collect top-level defined names so the module can re-export them (Python modules
         // expose all top-level bindings; this lets sibling .py files `from <this> import <name>`),
         // collect **kwargs-aware functions/methods/classes so call sites can route keyword args,
@@ -455,22 +491,22 @@ public final class PythonEmitter {
         // mapped back to its Python source line. Module specifiers are relative to this file
         // (foo → ./foo, a.b.c → ./a/b/c); NekoModuleResolver probes .py / .js / index.* automatically.
         for (PythonNode stmt : module.body()) {
-            Integer stmtLine = srcLines.get(stmt);
-            if (stmtLine != null) curLine = stmtLine;   // import-phase errors carry the source line as well
             if (stmt instanceof PythonNode.Import imp) {
+                for (var spec : imp.specs()) {
+                    if (!bindings.emits(spec)) continue;
+                    recordMapping(stmt);
+                    line(esmNamespaceImport(spec));
+                }
+            } else if (stmt instanceof PythonNode.ImportFrom from) {
+                var specs = from.specs().stream().filter(bindings::emits).toList();
+                if (specs.isEmpty()) continue;
                 recordMapping(stmt);
-                for (PythonNode.Spec s : imp.specs()) line(esmNamespaceImport(s));
-            } else if (stmt instanceof PythonNode.ImportFrom impf) {
-                // Magic import: `from nekojs import *` (or a named form) is a type-stub entry for IDE/pyright and means
-                // nothing at runtime, so it is stripped (no recordMapping, no line, no source-map effect).
-                if ("nekojs".equals(impf.module())) continue;
-                if (impf.star()) throw err("python 'from X import *' is not supported");
-                recordMapping(stmt);
-                line(esmNamedImport(impf));
+                line(esmNamedImport(from.module(), specs));
             }
         }
         // Pass 3: runtime helpers (only the ones this module needs), then the remaining statements.
         emitRuntimeHelpers();
+        emitAssignmentHelpers();
         for (PythonNode stmt : module.body()) {
             if (stmt instanceof PythonNode.Import || stmt instanceof PythonNode.ImportFrom) continue;
             emitStmt(stmt);
@@ -481,10 +517,8 @@ public final class PythonEmitter {
         return out.toString();
     }
 
-    /**
-     * Emits the runtime helpers and the exception prelude on demand: each at most once, before every statement
-     * (no source-map line, the same injection as {@link #FMT_HELPER}). Switches come from the {@link #scanHelpers} prescan.
-     */
+    /// Emits helpers selected by [#scanHelpers] once per module, after imports.
+    /// Generated helpers such as [#FMT_HELPER] have no Python source mapping.
     private void emitRuntimeHelpers() {
         if (needsFmt) { for (String l : FMT_HELPER) line0(l); }
         if (needsTruthy) { line0(TRUTHY_HELPER); line0(AND_HELPER); line0(OR_HELPER); }
@@ -499,9 +533,12 @@ public final class PythonEmitter {
         if (needsIn) line0(IN_HELPER);
         if (needsIter) line0(ITER_HELPER);
         if (needsLen) line0(LEN_HELPER);
+        if (needsRange || needsSlice) INDEX_HELPER.lines().forEach(this::line0);
+        if (needsRange) RANGE_HELPER.lines().forEach(this::line0);
+        if (needsSlice) SLICE_HELPER.lines().forEach(this::line0);
+        if (needsQuantify) QUANTIFY_HELPER.lines().forEach(this::line0);
         if (needsTypes) { for (String l : TYPE_PRELUDE) line0(l); }
-        // The division/modulo/addition helpers throw new ZeroDivisionError / new TypeError at runtime, so the prelude
-        // classes must ship with them (the TypeError from __nekoAdd comes from the prelude, not the native JS TypeError).
+        // Division, modulo, and addition depend on the prelude's ZeroDivisionError and TypeError.
         if (needsExc || needsMod || needsDiv || needsAdd) { for (String l : EXC_PRELUDE) line0(l); line0(EXCIS_HELPER); }
     }
 
@@ -526,7 +563,7 @@ public final class PythonEmitter {
                     // **kwargs → empty signature; a prologue reconstructs binding from `arguments`.
                     line("function" + (f.isGenerator() ? "* " : " ") + jsName(f.name()) + "() {");
                     emitKwPrologue(f.params(), false);
-                    block(f.body());
+                    emitFunctionBody(f.body(), false);
                     line("}");
                 } else if (rewriteSelf && !f.isGenerator()) {
                     // Nested def inside a method body: a Python nested function reaches the outer self through the closure,
@@ -534,11 +571,11 @@ public final class PythonEmitter {
                     // inside it. A plain function would rebind this and make self undefined in the nested body;
                     // generators (an arrow cannot be a generator) and **kwargs (the prologue relies on arguments) stay function.
                     line("var " + jsName(f.name()) + " = (" + emitParams(f.params()) + ") => {");
-                    block(f.body());
+                    emitFunctionBody(f.body(), false);
                     line("};");
                 } else {
                     line("function" + (f.isGenerator() ? "* " : " ") + jsName(f.name()) + "(" + emitParams(f.params()) + ") {");
-                    block(f.body());
+                    emitFunctionBody(f.body(), false);
                     line("}");
                 }
                 applyDecorators(jsName(f.name()), f.decorators());
@@ -657,14 +694,20 @@ public final class PythonEmitter {
                     line("}");
                 }
             }
-            case PythonNode.Return r -> line(r.value() == null ? "return;" : "return " + emitExpr(r.value()) + ";");
+            case PythonNode.Return r -> {
+                if (r.value() == null || (constructorBody && r.value() instanceof PythonNode.NoneLit)) {
+                    line(constructorBody ? "return;" : "return null;");
+                } else {
+                    line("return " + emitExpr(r.value()) + ";");
+                }
+            }
             case PythonNode.Raise r -> {
                 if (r.exc() == null) {
                     if (errStack.isEmpty()) {
                         throw err("python bare 'raise' is only valid inside an except clause");
                     }
                     line("throw " + errStack.peek() + ";");   // re-raise the current exception
-                } else if (r.exc() instanceof PythonNode.Name rn && isThrowableClassName(rn.id())) {
+                } else if (r.exc() instanceof PythonNode.Name rn && isThrowableClassName(rn)) {
                     // raise Cls == raise Cls() (Python semantics): a bare class name (built-in exception, user class, or
                     // exception class alias) must be instantiated before throwing; throwing the class object itself makes
                     // `except Cls` fail its instanceof test, and the exception escapes uncaught.
@@ -690,7 +733,7 @@ public final class PythonEmitter {
                 }
             }
             case PythonNode.Yield y -> line(y.from()
-                    ? "yield* " + emitExpr(y.value()) + ";"
+                    ? "yield* __nekoIter(" + emitExpr(y.value()) + ");"
                     : "yield " + (y.value() != null ? emitExpr(y.value()) : "") + ";");
             case PythonNode.Break b -> {
                 String f = loopFlags.peek();
@@ -741,7 +784,7 @@ public final class PythonEmitter {
      * alias assignments are covered (an alias inside a function body is not tracked).
      */
     private void collectExcAlias(PythonNode.Assign a) {
-        if (a.value() instanceof PythonNode.Name vn && isThrowableClassName(vn.id())) {
+        if (a.value() instanceof PythonNode.Name vn && isThrowableClassName(vn)) {
             for (PythonNode t : a.targets()) {
                 if (t instanceof PythonNode.Name tn) excClassAliases.add(tn.id());
             }
@@ -749,14 +792,16 @@ public final class PythonEmitter {
     }
 
     /** Whether the raise target is a class name (built-in exception, user class, or exception class alias) and so needs {@code new}. */
-    private boolean isThrowableClassName(String id) {
-        return BUILTIN_EXCEPTIONS.contains(id) || classNames.contains(id) || excClassAliases.contains(id);
+    private boolean isThrowableClassName(PythonNode.Name name) {
+        return (!bindings.isBound(name) && BUILTIN_EXCEPTIONS.contains(name.id()))
+                || classNames.contains(name.id()) || excClassAliases.contains(name.id());
     }
 
     private void collectTargetNames(PythonNode target) {
         switch (target) {
             case PythonNode.Name n -> definedNames.add(n.id());
             case PythonNode.TupleLit t -> { for (PythonNode e : t.elements()) collectTargetNames(e); }
+            case PythonNode.ListLit l -> { for (PythonNode e : l.elements()) collectTargetNames(e); }
             default -> { }   // Attribute / Index targets mutate, they don't create new bindings
         }
     }
@@ -773,13 +818,14 @@ public final class PythonEmitter {
      * appended until it is unique and deterministic.
      */
     private void collectJsRenames(PythonNode.Module module) {
-        Set<String> userNames = new HashSet<>();
         List<String> bindingNames = new ArrayList<>();
         collectUserNames(module, userNames);
         collectBindingNames(module, bindingNames);
         Set<String> usedRenames = new HashSet<>();
         for (String name : bindingNames) {
-            if (!JS_RESERVED_IDENTIFIERS.contains(name) || jsRenames.containsKey(name)) continue;
+            boolean internal = name.startsWith("__neko") && !name.startsWith("__neko$");
+            boolean exceptionClass = bindings.declares(name) && BUILTIN_EXCEPTIONS.contains(name);
+            if (jsRenames.containsKey(name) || !(internal || exceptionClass || JS_RESERVED_IDENTIFIERS.contains(name))) continue;
             String candidate = "__neko$" + name;
             int counter = 1;
             while (userNames.contains(candidate) || usedRenames.contains(candidate)) {
@@ -794,7 +840,7 @@ public final class PythonEmitter {
     /// such as `Param`, `ExceptClause`, `WithItem`, `CompClause`, `MatchCase`, and `Pattern`).
     /// The exhaustive switch over the sealed `PythonNode` hierarchy guarantees compile-time coverage
     /// without reflection.
-    private static void forEachChild(PythonNode node, Consumer<PythonNode> visitor) {
+    static void forEachChild(PythonNode node, Consumer<PythonNode> visitor) {
         switch (node) {
             case PythonNode.Module m -> visitAll(m.body(), visitor);
             case PythonNode.FunctionDef f -> {
@@ -876,7 +922,7 @@ public final class PythonEmitter {
             }
             case PythonNode.Compare c -> {
                 visit(c.left(), visitor);
-                visit(c.right(), visitor);
+                for (var step : c.steps()) visit(step.right(), visitor);
             }
             case PythonNode.Ternary t -> {
                 visit(t.cond(), visitor);
@@ -1075,10 +1121,6 @@ public final class PythonEmitter {
             case PythonNode.ClassDef c -> {
                 bindingNames.add(c.name());
                 collectBindingNames(c.base(), bindingNames);
-                // Class-body members are PROPERTY positions (static fields / methods), not variable
-                // bindings. `static new = 5;` and `new() {}` are valid JS class-body syntax, and
-                // C.new / self.new / C().new() access them as raw property names. Only walk inside
-                // method params/bodies and field value expressions, where real bindings may live.
                 for (PythonNode s : c.body()) collectClassBodyBindingNames(s, bindingNames);
             }
             case PythonNode.Lambda l -> {
@@ -1170,10 +1212,8 @@ public final class PythonEmitter {
         }
     }
 
-    /// Class-body members are property definitions, not variable bindings: the member NAME itself
-    /// (a static field or method name) must never enter `jsRenames`. This walk only descends
-    /// into the executable parts — method parameters/bodies and field value expressions — where
-    /// ordinary binding positions (params, walrus, lambdas, etc.) still need reserved-name renames.
+    /// Field and method names are properties, so keep their Python spelling.
+    /// Only collect bindings from parameters, method bodies, and field initializers.
     private void collectClassBodyBindingNames(PythonNode node, List<String> bindingNames) {
         if (node instanceof PythonNode.FunctionDef f) {
             for (Param p : f.params()) {
@@ -1193,6 +1233,8 @@ public final class PythonEmitter {
             bindingNames.add(n.id());
         } else if (target instanceof PythonNode.TupleLit t) {
             for (PythonNode e : t.elements()) collectTargetBindingNames(e, bindingNames);
+        } else if (target instanceof PythonNode.ListLit l) {
+            for (PythonNode e : l.elements()) collectTargetBindingNames(e, bindingNames);
         } else if (target != null) {
             collectBindingNames(target, bindingNames);   // Attribute/Index have no binding, but may contain expressions
         }
@@ -1222,34 +1264,31 @@ public final class PythonEmitter {
         }
     }
 
-    /// Pre-scan walk that sets every on-demand runtime-helper flag: a `Formatted` f-string field or
-    /// `format(x, s)` needs `__nekoFmt`; conditions/boolean operators need Python truthiness;
-    /// `%`/`*` need the modulo/repetition helpers; `in` needs membership; for-statements and
-    /// comprehension `for` clauses need iterable normalization; `len()` needs the len helper; any
-    /// builtin exception name reference (or an `assert`, which raises AssertionError) needs the
-    /// exception prelude; `filter` needs Python truthiness for its predicate; `/`, `//`, `/=`,
-    /// `//=`, and `divmod` need the zero-checked division helpers (which also pull in the exception
-    /// prelude for ZeroDivisionError).
+    /// Marks dependencies for [#emitRuntimeHelpers] before emitting the module.
+    /// Method names can trigger a helper even if runtime dispatch selects a user method.
     private void scanHelpers(PythonNode node) {
         if (node == null) return;
-        if (node instanceof PythonNode.Formatted) {
+        if (node instanceof PythonNode.Assign a) {
+            a.targets().forEach(this::scanAssignmentTarget);
+        } else if (node instanceof PythonNode.Formatted) {
             needsFmt = true;
         } else if (node instanceof PythonNode.Name n) {
-            if (BUILTIN_EXCEPTIONS.contains(n.id())) needsExc = true;
-        } else if (node instanceof PythonNode.Call call && call.func() instanceof PythonNode.Name fn) {
+            if (!bindings.isBound(n) && BUILTIN_EXCEPTIONS.contains(n.id())) needsExc = true;
+        } else if (node instanceof PythonNode.Call call && call.func() instanceof PythonNode.Name fn
+                && !bindings.isBound(fn)) {
             String id = fn.id();
             if ("format".equals(id) && call.args().size() == 2) needsFmt = true;
             if ("bool".equals(id) || "any".equals(id) || "all".equals(id) || "filter".equals(id)) needsTruthy = true;
             if ("len".equals(id)) needsLen = true;
+            if ("range".equals(id)) needsRange = needsExc = true;
+            if ("any".equals(id) || "all".equals(id)) needsQuantify = needsIter = true;
             if ("divmod".equals(id)) { needsMod = true; needsDiv = true; }
-            // str()/print(): go through __nekoPyStr (the Python spelling of None/True/False and arrays)
             if ("str".equals(id) || "print".equals(id)) needsPyStr = true;
-            // isinstance(x, int/str/...) or isinstance(x, (A, str)): a type position references a built-in type name -> probe prelude
             if ("isinstance".equals(id)) {
                 for (PythonNode a : call.args()) if (refsBuiltinType(a)) needsTypes = true;
             }
-        } else if (node instanceof PythonNode.Call call && call.func() instanceof PythonNode.Attribute attr) {
-            // Method names map one-to-one onto the Python str semantics helpers; this prescan is conservative and unrelated to receiver hijack detection.
+        } else if (node instanceof PythonNode.Call call && call.func() instanceof PythonNode.Attribute attr
+                && !bindings.isNamespace(attr.obj())) {
             switch (attr.attr()) {
                 case "replace" -> needsReplace = true;
                 case "count" -> needsStrCount = true;
@@ -1257,13 +1296,12 @@ public final class PythonEmitter {
                 default -> { }
             }
         } else if (node instanceof PythonNode.Try t) {
-            // A type position such as except (ValueError, str) can reference built-in type names too (the same route as isinstance)
             for (PythonNode.ExceptClause ec : t.excepts()) {
                 for (PythonNode ty : ec.types()) if (refsBuiltinType(ty)) needsTypes = true;
             }
         } else if (node instanceof PythonNode.Assert) {
-            needsTruthy = true;   // assert tests its condition by Python truthiness
-            needsExc = true;      // an assert failure -> new AssertionError(...)
+            needsTruthy = true;
+            needsExc = true;
         } else if (node instanceof PythonNode.If || node instanceof PythonNode.While || node instanceof PythonNode.Ternary) {
             needsTruthy = true;
         } else if (node instanceof PythonNode.Unary u && "not".equals(u.op())) {
@@ -1272,19 +1310,24 @@ public final class PythonEmitter {
             switch (b.op()) {
                 case "and", "or" -> needsTruthy = true;
                 case "%" -> needsMod = true;
-                case "+" -> needsAdd = true;   // array/string concatenation and mixed-type TypeError -> __nekoAdd
+                case "+" -> needsAdd = true;
                 case "*" -> needsMul = true;
-                case "/", "//" -> needsDiv = true;   // division by zero must throw ZeroDivisionError -> __nekoDiv/__nekoFloorDiv
+                case "/", "//" -> needsDiv = true;
                 default -> { }
             }
         } else if (node instanceof PythonNode.AugAssign ag) {
+            scanAssignmentTarget(ag.target());
             if ("%=".equals(ag.op())) needsMod = true;
             else if ("*=".equals(ag.op())) needsMul = true;
             else if ("+=".equals(ag.op())) needsAdd = true;
             else if ("/=".equals(ag.op()) || "//=".equals(ag.op())) needsDiv = true;
-        } else if (node instanceof PythonNode.Compare cmp && ("in".equals(cmp.op()) || "not in".equals(cmp.op()))) {
-            needsIn = true;
-        } else if (node instanceof PythonNode.For) {
+        } else if (node instanceof PythonNode.Compare cmp) {
+            for (var step : cmp.steps()) {
+                if ("in".equals(step.op()) || "not in".equals(step.op())) needsIn = true;
+            }
+        } else if (node instanceof PythonNode.Slice) {
+            needsSlice = needsExc = true;
+        } else if (node instanceof PythonNode.For || node instanceof PythonNode.Yield y && y.from()) {
             needsIter = true;
         } else if (node instanceof PythonNode.ListComp lc) {
             scanCompClauseHelpers(lc.clauses());
@@ -1295,7 +1338,6 @@ public final class PythonEmitter {
         } else if (node instanceof PythonNode.GenExp ge) {
             scanCompClauseHelpers(ge.clauses());
         } else if (node instanceof PythonNode.Match mt) {
-            // A case guard on match is tested with Python truthiness
             for (var mc : mt.cases()) if (mc.guard() != null) needsTruthy = true;
         }
         forEachChild(node, this::scanHelpers);
@@ -1314,8 +1356,8 @@ public final class PythonEmitter {
      * {@link #TYPE_PRELUDE} probes. Only type positions count, so an ordinary {@code int('42')} call or
      * a variable with such a name does not trigger it.
      */
-    private static boolean refsBuiltinType(PythonNode n) {
-        if (n instanceof PythonNode.Name nm) return BUILTIN_TYPES.contains(nm.id());
+    private boolean refsBuiltinType(PythonNode n) {
+        if (n instanceof PythonNode.Name nm) return !bindings.isBound(nm) && BUILTIN_TYPES.contains(nm.id());
         if (n instanceof PythonNode.TupleLit t) {
             for (PythonNode e : t.elements()) if (refsBuiltinType(e)) return true;
         }
@@ -1435,23 +1477,17 @@ public final class PythonEmitter {
     }
 
     /** Builds the ESM named import for {@code from m[.sub] import a [as x], b}. */
-    private String esmNamedImport(PythonNode.ImportFrom imp) {
+    private String esmNamedImport(String module, List<PythonNode.Spec> specs) {
         StringBuilder sb = new StringBuilder("import { ");
-        List<PythonNode.Spec> specs = imp.specs();
         for (int i = 0; i < specs.size(); i++) {
             if (i > 0) sb.append(", ");
             PythonNode.Spec s = specs.get(i);
             String imported = s.name();
-            String local = s.alias() != null ? jsName(s.alias()) : jsName(s.name());
-            if (s.alias() != null) {
-                sb.append(imported).append(" as ").append(local);
-            } else if (!imported.equals(local)) {
-                sb.append(imported).append(" as ").append(local);
-            } else {
-                sb.append(imported);
-            }
+            String local = jsName(s.alias() != null ? s.alias() : imported);
+            sb.append(imported);
+            if (!imported.equals(local)) sb.append(" as ").append(local);
         }
-        return sb.append(" } from '").append(moduleSpecifier(imp.module())).append("';").toString();
+        return sb.append(" } from '").append(moduleSpecifier(module)).append("';").toString();
     }
 
     /** {@code foo} → {@code './foo'}; {@code a.b.c} → {@code './a/b/c'} (sibling-file / package path). */
@@ -1464,7 +1500,9 @@ public final class PythonEmitter {
         int i = 0;
         for (String n : definedNames) {
             if (i++ > 0) sb.append(", ");
-            sb.append(jsName(n));
+            String local = jsName(n);
+            sb.append(local);
+            if (!local.equals(n)) sb.append(" as ").append(n);
         }
         line(sb.append(" };").toString());
     }
@@ -1492,55 +1530,119 @@ public final class PythonEmitter {
         return dot < 0 ? dotted : dotted.substring(0, dot);
     }
 
-    private void emitAssign(PythonNode.Assign a) {
-        String value = emitExpr(a.value());
-        if (a.targets().size() == 1) {
-            line(emitAssignTarget(a.targets().get(0), value));
-        } else {
-            // a = b = v  →  evaluate once into a temp, then assign each target
-            String tmp = "__neko_py_t" + (tempCounter++);
-            line("var " + tmp + " = " + value + ";");
-            for (PythonNode t : a.targets()) line(emitAssignTarget(t, tmp));
+    private void scanAssignmentTarget(PythonNode target) {
+        if (target instanceof PythonNode.Index) {
+            itemIndex = "__nekoItemIndex";
+            needsExc = true;
+        } else if (target instanceof PythonNode.TupleLit || target instanceof PythonNode.ListLit) {
+            unpack = "__nekoUnpack";
+            needsIter = true;
+            needsExc = true;
+            forEachChild(target, this::scanAssignmentTarget);
         }
     }
 
-    /** Returns a full assignment statement (with trailing {@code ;}) for one target. */
-    private String emitAssignTarget(PythonNode target, String value) {
+    private String availableName(String base) {
+        String candidate = base;
+        for (int suffix = 1; userNames.contains(candidate); suffix++) candidate = base + "_" + suffix;
+        return candidate;
+    }
+
+    private void emitAssignmentHelpers() {
+        if (itemIndex != null) {
+            itemIndex = availableName(itemIndex);
+            line0("const " + itemIndex + " = (obj, key) => {"
+                    + " if (!Array.isArray(obj)) return key;"
+                    + " if (typeof key === 'boolean') key = Number(key);"
+                    + " if (!Number.isInteger(key)) throw new TypeError('list indices must be integers');"
+                    + " if (key < 0) key += obj.length;"
+                    + " if (key < 0 || key >= obj.length) throw new IndexError('list assignment index out of range');"
+                    + " return key; };");
+        }
+        if (unpack != null) {
+            unpack = availableName(unpack);
+            line0("const " + unpack + " = (value, count) => {"
+                    + " const items = [];"
+                    + " for (const item of __nekoIter(value)) {"
+                    + " if (items.length === count) throw new ValueError('too many values to unpack');"
+                    + " items.push(item); }"
+                    + " if (items.length < count) throw new ValueError('not enough values to unpack');"
+                    + " return items; };");
+        }
+    }
+
+    private String capture(String expression) {
+        String name = availableName("__neko_py_t" + tempCounter++);
+        line("const " + name + " = " + expression + ";");
+        return name;
+    }
+
+    /// Ordinary assignment evaluates its right side before even the first target.
+    private void emitAssign(PythonNode.Assign assignment) {
+        String value = emitExpr(assignment.value());
+        PythonNode first = assignment.targets().getFirst();
+        if (assignment.targets().size() > 1 || first instanceof PythonNode.Index || first instanceof PythonNode.Attribute) {
+            value = capture(value);
+        }
+        for (PythonNode target : assignment.targets()) emitAssignTarget(target, value);
+    }
+
+    private void emitAssignTarget(PythonNode target, String value) {
+        switch (target) {
+            case PythonNode.Name n -> line("var " + jsName(n.id()) + " = " + value + ";");
+            case PythonNode.TupleLit t -> emitUnpack(t.elements(), value);
+            case PythonNode.ListLit l -> emitUnpack(l.elements(), value);
+            default -> line(assignmentSlot(target) + " = " + value + ";");
+        }
+    }
+
+    /// Snapshot and validate each unpacking level before writing its targets left to right.
+    private void emitUnpack(List<PythonNode> targets, String value) {
+        String values = unpack + "(" + value + ", " + targets.size() + ")";
+        if (targets.stream().allMatch(PythonNode.Name.class::isInstance)) {
+            line("var " + emitTarget(new PythonNode.TupleLit(targets)) + " = " + values + ";");
+            return;
+        }
+        String items = capture(values);
+        for (int i = 0; i < targets.size(); i++) {
+            emitAssignTarget(targets.get(i), items + "[" + i + "]");
+        }
+    }
+
+    /// A reusable write location, never the result of a slice or an effectful receiver.
+    private String assignmentSlot(PythonNode target) {
         return switch (target) {
-            case PythonNode.Name n -> "var " + jsName(n.id()) + " = " + value + ";";
-            case PythonNode.TupleLit t -> "var " + emitTarget(t) + " = " + value + ";";
-            default -> emitExpr(target) + " = " + value + ";";   // Attribute / Index
+            case PythonNode.Name n -> jsName(n.id());
+            case PythonNode.Attribute attr -> {
+                String receiver = emitExpr(attr.obj());
+                yield ("this".equals(receiver) ? receiver : capture(receiver)) + "." + attr.attr();
+            }
+            case PythonNode.Index ix -> {
+                if (ix.index() instanceof PythonNode.Slice) {
+                    throw err("python slice assignment is not supported");
+                }
+                String receiver = capture(emitExpr(ix.obj()));
+                String key = capture(itemIndex + "(" + receiver + ", " + emitExpr(ix.index()) + ")");
+                yield receiver + "[" + key + "]";
+            }
+            default -> throw err("invalid Python assignment target: " + target.getClass().getSimpleName());
         };
     }
 
     private void emitAugAssign(PythonNode.AugAssign a) {
-        String target = emitExpr(a.target());
+        String target = assignmentSlot(a.target());
         String value = emitExpr(a.value());
-        String op = a.op();
-        if (op.equals("//=")) {
-            // Floor division assignment: division by zero must throw ZeroDivisionError, so it goes through the helper
-            line(target + " = __nekoFloorDiv(" + target + ", " + value + ");");
-        } else if (op.equals("/=")) {
-            // True division assignment: it also goes through the helper, which checks for division by
-            // zero (same value semantics as a / b)
-            line(target + " = __nekoDiv(" + target + ", " + value + ");");
-        } else if (op.equals("%=")) {
-            // Python modulo takes its sign from the divisor, so it goes through the helper (JS %= takes
-            // it from the dividend)
-            line(target + " = __nekoMod(" + target + ", " + value + ");");
-        } else if (op.equals("*=")) {
-            // Sequence repetition ([0] *= 4, 'ab' *= 3) or numeric multiplication, so it goes through the helper
-            line(target + " = __nekoMul(" + target + ", " + value + ");");
-        } else if (op.equals("+=")) {
-            // Container concatenation (xs += ys) or numeric/string addition, so it uses the same helper
-            // as binary + (JS += would also silently concatenate)
-            line(target + " = __nekoAdd(" + target + ", " + value + ");");
-        } else if (op.equals("@=")) {
-            throw err("python matmul '@=' is not supported");
-        } else {
-            // += -= **= &= |= ^= <<= >>=  — all valid JS augmented operators
-            line(target + " " + op + " " + value + ";");
-        }
+        String helper = switch (a.op()) {
+            case "//=" -> "__nekoFloorDiv";
+            case "/=" -> "__nekoDiv";
+            case "%=" -> "__nekoMod";
+            case "*=" -> "__nekoMul";
+            case "+=" -> "__nekoAdd";
+            case "@=" -> throw err("python matmul '@=' is not supported");
+            default -> null;
+        };
+        if (helper == null) line(target + " " + a.op() + " " + value + ";");
+        else line(target + " = " + helper + "(" + target + ", " + value + ");");
     }
 
     private void emitClass(PythonNode.ClassDef c) {
@@ -1562,38 +1664,22 @@ public final class PythonEmitter {
         applyDecorators(jsName(c.name()), c.decorators());
     }
 
-    /**
-     * A plain assignment in a class body ({@code class C:\n    x = 5}) defines a class attribute in
-     * Python. A JS class body accepts no {@code var} or plain statement (that is a syntax error), so
-     * the assignment becomes an ES2022 static class field {@code static x = 5;} and is read through
-     * {@code C.x}, which matches Python class attribute semantics. Complex forms such as multiple
-     * assignment or tuple unpacking are not supported yet and fail at compile time, like the other
-     * unsupported features in a file.
-     */
+    /// Emits a class-body assignment as an instance field, accessible through `self`
+    /// rather than the class. Only a single name is supported as the assignment target.
     private void emitClassField(PythonNode.Assign a) {
         if (a.targets().size() != 1 || !(a.targets().get(0) instanceof PythonNode.Name n)) {
             throw err(
                     "python class-body assignments support only a single name target");
         }
         recordMapping(a);
-        // Class-body fields are PROPERTY positions, not variable bindings, so the raw Python name
-        // must be preserved. Reserved/unsafe names are emitted as computed property names so the
-        // JS remains valid (`["new"] = 5;`); non-reserved names keep the plain form byte-for-byte.
+        // Computed property names preserve reserved identifiers without renaming the field.
         String fieldName = JS_RESERVED_IDENTIFIERS.contains(n.id())
                 ? "[" + jsString(n.id()) + "]"
                 : n.id();
-        // An instance field, not static: Python class attributes are read and written through self
-        // (self.total += 1 is instance semantics), and a static field is invisible to this.total,
-        // which used to leave every self access undefined or NaN.
-        // Direct ClassName.attr access (a class-level read in Python) is no longer supported; scripts use self.
         line(fieldName + " = " + emitExpr(a.value()) + ";");
     }
 
-    /**
-     * A class docstring (a bare string statement in the class body) becomes a one-line comment, because
-     * a JS class body accepts no bare expression statement and it has no runtime effect in Python either.
-     * The source map still maps that statement line.
-     */
+    /// A class docstring becomes a source-mapped comment because JavaScript class bodies cannot contain bare strings.
     private void emitClassDocstring(PythonNode.ExprStmt e, PythonNode.StrLit doc) {
         recordMapping(e);
         line("// docstring: " + doc.value().replace('\n', ' ').replace('\r', ' '));
@@ -1630,7 +1716,7 @@ public final class PythonEmitter {
             line(prefix + star + name + "(" + params + ") {");
             if (isClass) line("var cls = this;");
         }
-        block(m.body());
+        emitFunctionBody(m.body(), name.equals("constructor") && prefix.isEmpty());
         line("}");
         rewriteSelf = prev;
     }
@@ -1684,7 +1770,7 @@ public final class PythonEmitter {
      * {@code __nekoExcIs(e, ValueError) || __nekoPyStr(e)}.
      */
     private String exceptionCond(String varName, PythonNode type) {
-        if (type instanceof PythonNode.Name n) {
+        if (type instanceof PythonNode.Name n && !bindings.isBound(n)) {
             if ("Exception".equals(n.id())) return "(" + varName + " instanceof Error)";
             if (BUILTIN_EXCEPTIONS.contains(n.id())) return "__nekoExcIs(" + varName + ", " + n.id() + ")";
             if (BUILTIN_TYPES.contains(n.id())) {
@@ -1730,49 +1816,16 @@ public final class PythonEmitter {
         return -1;
     }
 
-    /**
-     * Emits a slice subscript. No-step slices use the fast {@code .slice(lo, hi)} path; any step
-     * (including {@code [::-1]}) lowers to a Python-faithful helper that honours negative indices,
-     * runtime-determined step sign, and the per-sign {@code None} defaults (start=0/stop=length for
-     * positive step; start=length-1/stop=-1 sentinel for negative step). Strings join back to a
-     * string; everything else returns an array.
-     */
     private String emitSlice(String obj, PythonNode.Slice s) {
-        if (s.step() == null) {
-            String lo = s.lower() != null ? emitExpr(s.lower()) : "0";
-            return s.upper() != null ? obj + ".slice(" + lo + ", " + emitExpr(s.upper()) + ")"
-                    : obj + ".slice(" + lo + ")";
-        }
         String lo = s.lower() != null ? emitExpr(s.lower()) : "null";
         String hi = s.upper() != null ? emitExpr(s.upper()) : "null";
-        String step = emitExpr(s.step());
-        return "((function (__s) {\n"
-                + "  var __n = __s.length, __step = " + step + ";\n"
-                + "  if (__step === 0) throw new Error(\"slice step cannot be zero\");\n"
-                + "  var __lo = " + lo + ", __hi = " + hi + ", __r = [];\n"
-                + "  if (__step > 0) {\n"
-                + "    var __start = (__lo === null) ? 0 : __lo, __stop = (__hi === null) ? __n : __hi;\n"
-                + "    if (__start < 0) { __start += __n; if (__start < 0) __start = 0; } if (__start > __n) __start = __n;\n"
-                + "    if (__stop < 0) { __stop += __n; if (__stop < 0) __stop = 0; } if (__stop > __n) __stop = __n;\n"
-                + "    for (var __i = __start; __i < __stop; __i += __step) __r.push(__s[__i]);\n"
-                + "  } else {\n"
-                + "    var __start = (__lo === null) ? (__n - 1) : __lo, __stop = (__hi === null) ? -1 : __hi;\n"
-                + "    if (__start < 0) { __start += __n; if (__start < 0) __start = -1; } if (__start >= __n) __start = __n - 1;\n"
-                + "    if (__hi !== null) { if (__stop < 0) { __stop += __n; if (__stop < 0) __stop = -1; } if (__stop >= __n) __stop = __n - 1; }\n"
-                + "    for (var __i = __start; __i > __stop; __i += __step) __r.push(__s[__i]);\n"
-                + "  }\n"
-                + "  return (typeof __s === \"string\") ? __r.join(\"\") : __r;\n"
-                + "})(" + obj + "))";
+        String step = s.step() != null ? emitExpr(s.step()) : "null";
+        return "__nekoSlice(" + obj + ", " + lo + ", " + hi + ", " + step + ")";
     }
 
-    /// Maps common Python str/list/dict/set method calls to JS idioms, or emits a verbatim
-    /// `obj.method(args)` call for unmapped methods and arity mismatches (producing a loud runtime
-    /// TypeError instead of silently applying the wrong mapping). Both `attr.obj()` and each
-    /// positional argument are emitted at most once across mapped and fallback paths.
-    /// The worst-offender dict method names (`DICT_METHODS`) are hijack-guarded so a user class
-    /// defining `def keys(self)` keeps its own method (see `rtDispatch`); likewise list names JS
-    /// natives own (`sort`/`pop`/`copy`/`insert`/`remove`, see `rtArrayDispatch`) and str names JS
-    /// natives lack (`index`/`count`, via `rtDispatch`).
+    /// Maps supported Python method calls to JavaScript. A `null` mapping keeps
+    /// the original method call. For guarded names, known user instances keep
+    /// their methods; simple receivers can use [#rtDispatch] or [#rtArrayDispatch].
     private String emitMethodCall(PythonNode.Attribute attr, List<PythonNode> args) {
         String obj = emitExpr(attr.obj());
         String m = attr.attr();
@@ -1789,9 +1842,6 @@ public final class PythonEmitter {
             case "find" -> args.size() == 1 ? obj + ".indexOf(" + emitArgAt(args, argCache, 0) + ")" : null;
             case "rfind" -> args.size() == 1 ? obj + ".lastIndexOf(" + emitArgAt(args, argCache, 0) + ")" : null;
             case "index" -> {
-                // Hijack guard, the same gap sort had: a user class with def index(self, x) must not be
-                // mapped to indexOf. JS gives str and array no .index method, so a typeof probe cannot hit
-                // by mistake, and this uses the same rtDispatch as the dict method family.
                 if (args.size() != 1 || hijackReceiverIsUserInstance(attr)) yield null;
                 String a0 = emitArgAt(args, argCache, 0);
                 yield hijackReceiverIsPlain(attr)
@@ -1815,8 +1865,6 @@ public final class PythonEmitter {
             case "startswith" -> args.size() == 1 ? obj + ".startsWith(" + emitArgAt(args, argCache, 0) + ")" : null;
             case "endswith" -> args.size() == 1 ? obj + ".endsWith(" + emitArgAt(args, argCache, 0) + ")" : null;
             case "count" -> {
-                // Same as index: a user class with def count(self, x) keeps its own method, and neither
-                // str nor array has a .count method, so rtDispatch probes it.
                 if (hijackReceiverIsUserInstance(attr)) yield null;
                 if (args.isEmpty() || args.size() > 3) {
                     throw err("python 'str.count' needs 1 to 3 arguments (count(sub[, start[, end]]))");
@@ -1858,13 +1906,6 @@ public final class PythonEmitter {
             case "join" -> args.size() == 1 ? "([..." + emitArgAt(args, argCache, 0) + "].join(" + obj + "))" : null;
             // list
             case "append" -> args.size() == 1 ? obj + ".push(" + emitArgAt(args, argCache, 0) + ")" : null;
-            // copy/insert/remove/pop get the same hijack guard as sort. A statically known user-class
-            // receiver (Cls(...).m or self.m inside a method body) goes straight to the native call.
-            // A simple receiver (Name/attribute chain/index) is probed at runtime: only a real array
-            // with no own property of that name is mapped to the array fallback, so a user-class
-            // instance held in a plain name (b = Box(); b.pop()) keeps its own method. The reverse
-            // fallback has the same shape as the native call (obj.reverse()), so it cannot be
-            // hijacked and needs no probe.
             case "copy" -> {
                 if (!args.isEmpty() || hijackReceiverIsUserInstance(attr)) yield null;
                 yield hijackReceiverIsPlain(attr)
@@ -1890,32 +1931,22 @@ public final class PythonEmitter {
                         : arrForm;
             }
             case "pop" -> {
-                // A JS array already has .pop (on Array.prototype, so a typeof probe would hit a real
-                // array), so this uses the same two-condition probe as sort: Array.isArray plus no own
-                // pop. With no arguments the array fallback has the same shape as the native call
-                // (obj.pop()), so no probe is needed.
+                // Only indexed pop needs a different implementation for arrays.
                 if (args.size() > 1 || userInstance) yield null;
                 if (args.isEmpty()) yield obj + ".pop()";
                 String e0 = emitArgAt(args, argCache, 0);
                 String arrForm = obj + ".splice(" + e0 + ", 1)[0]";
-                if (!hijackReceiverIsPlain(attr)) yield arrForm;   // Complex receiver: evaluate it once and treat it as an array
+                if (!hijackReceiverIsPlain(attr)) yield arrForm;
                 yield rtArrayDispatch(obj, "pop", arrForm, obj + ".pop(" + e0 + ")");
             }
             case "sort" -> {
-                // The same comparator as sorted(): numbers compare by value (JS sorts by string by
-                // default, so [10,2,1] would become [1,10,2]).
-                // Hijack guard: a statically known user-class receiver (Cls(...).sort or self.sort in a
-                // method body) goes straight to the native call. A simple receiver (Name/attribute
-                // chain/index) is probed at runtime, and the comparator is injected only into a real
-                // array with no own sort; a user-class instance keeps its own sort method, since
-                // injecting the comparator unconditionally would pass it as the first argument to that
-                // method and produce silently wrong values.
+                // Compare numbers by value rather than JavaScript's default string order.
                 if (!args.isEmpty() || hijackReceiverIsUserInstance(attr)) yield null;
                 String cmp = obj + ".sort((a, b) => ((a < b) ? -1 : ((a > b) ? 1 : 0)))";
-                if (!hijackReceiverIsPlain(attr)) yield cmp;   // Complex receiver: evaluate it once and treat it as an array
+                if (!hijackReceiverIsPlain(attr)) yield cmp;
                 yield rtArrayDispatch(obj, "sort", cmp, obj + ".sort()");
             }
-            // dict (obj is a plain JS object): the worst offenders go through the hijack guard
+            // dict
             case "keys" -> {
                 if (!args.isEmpty() || userInstance) yield null;
                 yield plainReceiver ? rtDispatch(obj, m, obj + ".keys()", "Object.keys(" + obj + ")")
@@ -1939,14 +1970,13 @@ public final class PythonEmitter {
                         : "Object.assign(" + obj + ", " + a0 + ")";
             }
             case "get" -> {
-                if (userInstance) yield null;   // The user class's own get method, including a zero-argument def get(self)
+                if (userInstance) yield null;
                 if (args.isEmpty()) {
                     // .get() with no argument would emit `obj[]`, which is invalid JS, so it fails at compile time
                     throw err("python '.get()' needs a key argument (get(key[, default]))");
                 }
                 if (args.size() > 2) yield null;
-                // .get(k) without a default: a missing key returns None, because a bare index gives
-                // undefined and an is None check on it fails
+                // A missing key defaults to None (null), not JavaScript's undefined.
                 String e0 = emitArgAt(args, argCache, 0);
                 String e1 = args.size() > 1 ? emitArgAt(args, argCache, 1) : null;
                 String fb = (e1 != null)
@@ -1961,49 +1991,29 @@ public final class PythonEmitter {
         return mapped != null ? mapped : obj + "." + m + "(" + joinArgs(args, argCache) + ")";
     }
 
-    /**
-     * Dict method-name hijack guard, part 1: the two cases where the receiver is a user-class instance
-     * can be decided statically, a construction call {@code UserClass(...).m(...)} and
-     * {@code self.m(...)} inside a method body. A true result means the method name is not intercepted
-     * and the native {@code obj.m(args)} call is used.
-     */
+    /// Recognizes a receiver constructed from a known user class or referenced as `self` in a method.
     private boolean hijackReceiverIsUserInstance(PythonNode.Attribute attr) {
         if (attr.obj() instanceof PythonNode.Call cc
                 && cc.func() instanceof PythonNode.Name cn && classNames.contains(cn.id())) return true;
         return rewriteSelf && attr.obj() instanceof PythonNode.Name sn && "self".equals(sn.id());
     }
 
-    /** Dict method-name hijack guard, part 2: the receiver is a side-effect-free simple expression
-     * (a Name, an attribute chain or an index). */
+    /// Runtime checks can evaluate the receiver more than once, so only names,
+    /// attributes, and index expressions qualify.
     private static boolean hijackReceiverIsPlain(PythonNode.Attribute attr) {
         PythonNode o = attr.obj();
         return o instanceof PythonNode.Name || o instanceof PythonNode.Attribute || o instanceof PythonNode.Index;
     }
 
-    /**
-     * Hijack guard for method names, part 3: runtime probe dispatch. If the receiver defines a method
-     * of that name (a user-class instance, or a Map with its own get/keys and so on), the call goes to
-     * it; otherwise it goes to the fallback mapping. This guard covers the dict method family
-     * (get/keys/values/items/update/pop) and the str/list names that JS has no native equivalent for
-     * (index/count). The receiver must be a simple expression (see {@link #hijackReceiverIsPlain}),
-     * because the obj text is evaluated more than once.
-     */
+    /// For a simple receiver ([#hijackReceiverIsPlain]), prefer a callable method
+    /// on the receiver over the built-in mapping.
     private static String rtDispatch(String obj, String attrName, String userForm, String dictForm) {
         return "(typeof " + obj + "." + attrName + " === \"function\" ? " + userForm + " : " + dictForm + ")";
     }
 
-    /**
-     * Hijack guard for method names, part 4: names that a JS array already has, such as sort, pop,
-     * copy, insert and remove (or that live on Array.prototype), cannot use the typeof probe of
-     * {@link #rtDispatch}, because {@code typeof xs.sort === "function"} is always true for a real
-     * array and would match the wrong branch. Instead this uses two conditions, Array.isArray plus no
-     * own property of that name: only a real array (whose methods are all on Array.prototype, never own
-     * properties) gets the array fallback mapping, and any other receiver (a user-class instance keeps
-     * its methods on the prototype, not as own properties) calls its own method natively. When the user
-     * overrides with {@code xs.pop = fn}, the own property exists, so the override is respected. The
-     * receiver must be a simple expression (see {@link #hijackReceiverIsPlain}), because the obj text
-     * is evaluated more than once.
-     */
+    /// The callable check in [#rtDispatch] also matches inherited methods like
+    /// `Array.prototype.sort`. Use the array mapping only for an array without
+    /// an own property of that name. Requires [#hijackReceiverIsPlain].
     private static String rtArrayDispatch(String obj, String attrName, String arrForm, String userForm) {
         return "((Array.isArray(" + obj + ") && !Object.prototype.hasOwnProperty.call(" + obj + ", \"" + attrName + "\")) ? "
                 + arrForm + " : " + userForm + ")";
@@ -2042,30 +2052,27 @@ public final class PythonEmitter {
         line("}");
     }
 
-    /**
-     * Lowers a generator expression {@code (expr for x in iter if cond)} to an immediately-invoked
-     * generator function, so it yields lazily like Python and interoperates with {@code list()}/
-     * {@code sum()}/{@code any()} (which spread). Multi-clause for/if nest as JS for-of / if blocks.
-     */
-    private String emitGenExp(PythonNode.GenExp g) {
-        StringBuilder sb = new StringBuilder("((function* () {\n");
+    /// Only the outer iterator is acquired eagerly. Each nested loop and guard
+    /// runs as the generator advances, including when a collection consumes it.
+    private String comprehension(List<PythonNode.CompClause> clauses, String element) {
+        var outer = (PythonNode.ForComp) clauses.getFirst();
+        StringBuilder sb = new StringBuilder("((function* ($outer) {\n");
         int d = 1;
-        for (PythonNode.CompClause c : g.clauses()) {
+        for (PythonNode.CompClause c : clauses) {
             String pad = "  ".repeat(d);
             if (c instanceof PythonNode.ForComp fc) {
-                sb.append(pad).append("for (var ").append(emitTarget(fc.target())).append(" of __nekoIter(")
-                        .append(emitExpr(fc.iter())).append(")) {\n");
+                String iter = fc == outer ? "$outer" : "__nekoIter(" + emitExpr(fc.iter()) + ")";
+                sb.append(pad).append("for (var ").append(emitTarget(fc.target())).append(" of ")
+                        .append(iter).append(") {\n");
             } else if (c instanceof PythonNode.IfComp ic) {
                 sb.append(pad).append("if (__nekoTruthy(").append(emitExpr(ic.cond())).append(")) {\n");
             }
             d++;
         }
-        sb.append("  ".repeat(d)).append("yield ").append(emitExpr(g.element())).append(";\n");
-        for (int k = 0; k < g.clauses().size(); k++) {
-            d--;
-            sb.append("  ".repeat(d)).append("}\n");
-        }
-        return sb.append("})())").toString();
+        sb.append("  ".repeat(d)).append("yield ").append(element).append(";\n");
+        while (--d > 0) sb.append("  ".repeat(d)).append("}\n");
+        return sb.append("}).call(this, __nekoIter(").append(emitExpr(outer.iter()))
+                .append(")[Symbol.iterator]()))").toString();
     }
 
     /**
@@ -2162,7 +2169,7 @@ public final class PythonEmitter {
         }
         if (leadIndent) out.append(ind());
         // The condition is tested with Python truthiness, so an empty container is false. The condition
-        // text may contain a multi-line expression (a stepped slice or a generator expression), and its
+        // text may contain a multi-line expression (a comprehension or a generator expression), and its
         // embedded newlines must advance jsLine the way line() accounts for them, or the source map drifts.
         String cond = emitExpr(i.cond());
         jsLine += countNewlines(cond);
@@ -2217,7 +2224,7 @@ public final class PythonEmitter {
             case PythonNode.Compare c -> emitCompare(c);
             case PythonNode.Ternary t -> "(__nekoTruthy(" + emitExpr(t.cond()) + ") ? " + emitExpr(t.ifTrue()) + " : " + emitExpr(t.ifFalse()) + ")";
             case PythonNode.Walrus w -> "(" + jsName(w.name()) + " = " + emitExpr(w.value()) + ")";
-            case PythonNode.GenExp g -> emitGenExp(g);
+            case PythonNode.GenExp g -> comprehension(g.clauses(), emitExpr(g.element()));
             case PythonNode.Starred s -> "..." + emitExpr(s.value());   // standalone (rare); spreads normally apply at emitArgs/emitElements
             case PythonNode.ListLit l -> emitElements(l.elements());
             case PythonNode.TupleLit l -> emitElements(l.elements());
@@ -2229,13 +2236,13 @@ public final class PythonEmitter {
                 }
                 yield "((" + emitParams(lam.params()) + ") => (" + emitExpr(lam.body()) + "))";
             }
-            case PythonNode.ListComp lc -> compChain(lc.clauses(), emitExpr(lc.element()));
+            case PythonNode.ListComp lc -> "Array.from(" + comprehension(lc.clauses(), emitExpr(lc.element())) + ")";
             case PythonNode.Yield y -> y.from()
-                    ? ("(yield* " + emitExpr(y.value()) + ")")
+                    ? ("(yield* __nekoIter(" + emitExpr(y.value()) + "))")
                     : ("(yield" + (y.value() != null ? " " + emitExpr(y.value()) : "") + ")");
-            case PythonNode.DictComp dc -> "Object.fromEntries(" + compChain(dc.clauses(),
+            case PythonNode.DictComp dc -> "Object.fromEntries(" + comprehension(dc.clauses(),
                     "[" + emitExpr(dc.key()) + ", " + emitExpr(dc.value()) + "]") + ")";
-            case PythonNode.SetComp sc -> "new Set(" + compChain(sc.clauses(), emitExpr(sc.element())) + ")";
+            case PythonNode.SetComp sc -> "new Set(" + comprehension(sc.clauses(), emitExpr(sc.element())) + ")";
             default -> throw err("unsupported expression: " + node.getClass().getSimpleName());
         };
     }
@@ -2244,9 +2251,8 @@ public final class PythonEmitter {
         // super().__init__(args) → super(args);  super().method(args) → super.method(args)
         if (c.func() instanceof PythonNode.Attribute attr
                 && attr.obj() instanceof PythonNode.Call sup
-                && sup.func() instanceof PythonNode.Name sn && "super".equals(sn.id()) && sup.args().isEmpty()) {
-            // kwargs to super() cannot be lowered (JS super() takes positionals only) — reject them
-            // instead of silently dropping them, which previously produced wrong behaviour.
+                && sup.func() instanceof PythonNode.Name sn && "super".equals(sn.id()) && !bindings.isBound(sn) && sup.args().isEmpty()) {
+            // Calls through super support positional arguments only.
             for (PythonNode a : c.args()) {
                 if (a instanceof PythonNode.Kwarg k) {
                     throw err("python keyword argument '" + k.name()
@@ -2271,13 +2277,16 @@ public final class PythonEmitter {
         }
         boolean hasKw = !kwargs.isEmpty() || !kwSpreads.isEmpty();
         // method calls: map common str/list/dict/set methods to JS idioms (they take no kwargs)
-        if (!hasKw && c.func() instanceof PythonNode.Attribute mem) {
+        if (!hasKw && c.func() instanceof PythonNode.Attribute mem && !bindings.isNamespace(mem.obj())) {
             return emitMethodCall(mem, positional);
         }
         String[] argCache = positional.isEmpty() ? EMPTY_STRINGS : new String[positional.size()];
-        if (c.func() instanceof PythonNode.Name fn) {
+        if (c.func() instanceof PythonNode.Name fn && !bindings.isBound(fn)) {
             switch (fn.id()) {
-                case "range" -> { return emitRange(positional); }
+                case "range" -> {
+                    if (hasKw) throw err("python range() does not accept keyword arguments");
+                    return "__nekoRange(" + emitArgs(positional) + ")";
+                }
                 case "len" -> { if (positional.size() == 1) return "__nekoLen(" + emitArgAt(positional, argCache, 0) + ")"; }
                 case "print" -> { return emitPrint(positional, kwargs); }
                 case "abs" -> { if (positional.size() == 1) return "Math.abs(" + emitArgAt(positional, argCache, 0) + ")"; }
@@ -2312,8 +2321,11 @@ public final class PythonEmitter {
                 case "enumerate" -> { if (positional.size() == 1) return "([...(" + emitArgAt(positional, argCache, 0) + ")]).map((v, i) => [i, v])"; }
                 case "set" -> { return positional.isEmpty() ? "new Set()" : "new Set(" + emitArgAt(positional, argCache, 0) + ")"; }
                 case "tuple" -> { return positional.isEmpty() ? "[]" : "[..." + emitArgAt(positional, argCache, 0) + "]"; }
-                case "any" -> { if (positional.size() == 1) return "([...(" + emitArgAt(positional, argCache, 0) + ")]).some((x) => __nekoTruthy(x))"; }
-                case "all" -> { if (positional.size() == 1) return "([...(" + emitArgAt(positional, argCache, 0) + ")]).every((x) => __nekoTruthy(x))"; }
+                case "any", "all" -> {
+                    if (positional.size() == 1) {
+                        return "__nekoQuantify(" + emitArgAt(positional, argCache, 0) + ", " + "any".equals(fn.id()) + ")";
+                    }
+                }
                 case "ord" -> { if (positional.size() == 1) return "(" + emitArgAt(positional, argCache, 0) + ").codePointAt(0)"; }
                 case "chr" -> { if (positional.size() == 1) return "String.fromCodePoint(" + emitArgAt(positional, argCache, 0) + ")"; }
                 case "pow" -> { if (positional.size() == 2) return "Math.pow(" + joinArgs(positional, argCache) + ")"; }
@@ -2338,11 +2350,7 @@ public final class PythonEmitter {
                 }
                 case "divmod" -> {
                     if (positional.size() == 2) {
-                        // Both elements go through the division-by-zero check, so divmod(1, 0) throws
-                        // ZeroDivisionError as Python does
-                        String p0 = emitArgAt(positional, argCache, 0);
-                        String p1 = emitArgAt(positional, argCache, 1);
-                        return "[__nekoFloorDiv(" + p0 + ", " + p1 + "), __nekoMod(" + p0 + ", " + p1 + ")]";
+                        return "((a, b) => [__nekoFloorDiv(a, b), __nekoMod(a, b)])(" + emitArgs(positional) + ")";
                     }
                 }
                 case "reversed" -> { if (positional.size() == 1) return "[...(" + emitArgAt(positional, argCache, 0) + ")].reverse()"; }
@@ -2392,11 +2400,14 @@ public final class PythonEmitter {
                 case "frozenset" -> { return positional.isEmpty() ? "new Set()" : "new Set(" + emitArgAt(positional, argCache, 0) + ")"; }
                 default -> {}
             }
+        }
+        if (c.func() instanceof PythonNode.Name fn) {
             // Construction of a built-in exception class: ValueError('x') becomes new ValueError("x").
             // EXC_PRELUDE provides the classes. A bare call would throw a ReferenceError at runtime, and
             // except would then catch it as the wrong type. An alias of the class (VE = ValueError) is
             // constructed the same way.
-            if (!hasKw && (BUILTIN_EXCEPTIONS.contains(fn.id()) || excClassAliases.contains(fn.id()))) {
+            boolean builtinException = !bindings.isBound(fn) && BUILTIN_EXCEPTIONS.contains(fn.id());
+            if (!hasKw && (builtinException || excClassAliases.contains(fn.id()))) {
                 return "new " + jsName(fn.id()) + "(" + joinArgs(positional, argCache) + ")";
             }
             if (classNames.contains(fn.id())) {
@@ -2490,55 +2501,24 @@ public final class PythonEmitter {
                 + numExpr + ")).toString(" + base + ")";
     }
 
-    private String emitRange(List<PythonNode> args) {
-        // The Array.from callback parameter must NOT shadow variables in the start/step expressions
-        // (e.g. range(i + 1, n) inside a for-loop), so use a reserved param name.
-        final String idx = "__nekoRangeIdx";
-        if (args.isEmpty()) throw err("python range() needs at least 1 arg");
-        if (args.size() == 1) {
-            String stop = emitExpr(args.get(0));
-            return "Array.from({length: " + stop + "}, function (_, " + idx + ") { return " + idx + "; })";
-        }
-        if (args.size() == 2) {
-            String start = emitExpr(args.get(0));
-            String stop = emitExpr(args.get(1));
-            return "Array.from({length: (" + stop + " - " + start + ")}, function (_, " + idx + ") { return " + idx + " + " + start + "; })";
-        }
-        String start = emitExpr(args.get(0));
-        String stop = emitExpr(args.get(1));
-        String step = emitExpr(args.get(2));
-        return "Array.from({length: Math.ceil((" + stop + " - " + start + ") / " + step + ")}, function (_, " + idx + ") { return "
-                + start + " + " + idx + " * " + step + "; })";
-    }
-
     private String emitBinary(PythonNode.Binary b) {
         String op = b.op();
         if (op.equals("//")) {
-            // Floor division. Division by zero raises ZeroDivisionError like Python (JS would silently
-            // return Infinity), so the operands go through a helper.
             return "(__nekoFloorDiv(" + emitExpr(b.left()) + ", " + emitExpr(b.right()) + "))";
         }
         if (op.equals("/")) {
-            // True division. Also goes through a helper that checks for division by zero.
             return "(__nekoDiv(" + emitExpr(b.left()) + ", " + emitExpr(b.right()) + "))";
         }
         if (op.equals("@")) {
             throw err("python matmul '@' is not supported");
         }
         if (op.equals("%")) {
-            // Python modulo takes the sign of the divisor; JS % takes the sign of the dividend
-            // (-7 % 2 is -1 in JS but 1 in Python).
             return "(__nekoMod(" + emitExpr(b.left()) + ", " + emitExpr(b.right()) + "))";
         }
         if (op.equals("*")) {
-            // Sequence repetition ([0] * 4 repeats an array, 'ab' * 3 repeats a string) or numeric
-            // multiplication; both go through a helper.
             return "(__nekoMul(" + emitExpr(b.left()) + ", " + emitExpr(b.right()) + "))";
         }
         if (op.equals("+")) {
-            // Array concatenation, str + str concatenation, or numeric addition. Mixing str with a
-            // non-str value raises TypeError; JS + would silently turn [1,2]+[3] into "1,23" and
-            // 'a'+5 into 'a5', so the operands go through a helper.
             return "(__nekoAdd(" + emitExpr(b.left()) + ", " + emitExpr(b.right()) + "))";
         }
         if (op.equals("and")) {
@@ -2552,90 +2532,69 @@ public final class PythonEmitter {
         return "(" + emitExpr(b.left()) + " " + op + " " + emitExpr(b.right()) + ")";
     }
 
+    /// Keep adjacent tests lazy. A single local holds the shared operand; JavaScript reads
+    /// the left argument before the next assignment, including in membership calls.
     private String emitCompare(PythonNode.Compare c) {
-        // Chained comparison: a<b<c parses to Compare(Compare(a,<,b),<,c) → emit ((a<b) && (b<c)).
-        // (Python evaluates each operand once; the JS form may re-evaluate the middle operand —
-        // acceptable for side-effect-free comparisons, the common case.)
-        if (c.left() instanceof PythonNode.Compare lc) {
-            String mid = emitExpr(lc.right());
-            String right = emitExpr(c.right());
-            // The second part of a chained in / not in (a in b in c becomes (a in b) && (b in c)) must
-            // also go through __nekoIn. Emitting the JS in operator directly gives a runtime
-            // TypeError or wrong semantics when the right operand is a dict/Map, array or string.
-            String second = switch (c.op()) {
-                case "in" -> "__nekoIn(" + mid + ", " + right + ")";
-                case "not in" -> "(!__nekoIn(" + mid + ", " + right + "))";
-                default -> "(" + mid + " " + jsCompareOp(c.op()) + " " + right + ")";
-            };
-            return "(" + emitCompare(lc) + " && " + second + ")";
-        }
         String left = emitExpr(c.left());
-        String right = emitExpr(c.right());
-        return switch (c.op()) {
-            // in / not in go through a helper: a dict (object) checks its own keys, Map/Set use .has,
-            // arrays and strings use .includes. Calling .includes for every operand is a runtime
-            // TypeError for dict and set.
+        List<PythonNode.Comparison> steps = c.steps();
+        if (steps.size() == 1) {
+            var step = steps.getFirst();
+            return comparison(left, step.op(), emitExpr(step.right()));
+        }
+        StringBuilder tests = new StringBuilder();
+        String temp = null;
+        for (int i = 0; i < steps.size(); i++) {
+            var step = steps.get(i);
+            String right = emitExpr(step.right());
+            String next = right;
+            if (i + 1 < steps.size() && !isScalarLiteral(step.right())) {
+                if (temp == null) temp = comparisonTemp(c);
+                next = temp;
+                right = "(" + temp + " = " + right + ")";
+            }
+            if (i > 0) tests.append(" && ");
+            tests.append(comparison(left, step.op(), right));
+            left = next;
+        }
+        if (temp == null) return "(" + tests + ")";
+        String body = "{ let " + temp + "; return " + tests + "; }";
+        if (containsYield(c)) return "(yield* (function* () " + body + ").call(this))";
+        return "(() => " + body + ")()";
+    }
+
+    private static boolean isScalarLiteral(PythonNode node) {
+        return node instanceof PythonNode.IntLit || node instanceof PythonNode.FloatLit
+                || node instanceof PythonNode.BoolLit || node instanceof PythonNode.NoneLit
+                || node instanceof PythonNode.StrLit;
+    }
+
+    private String comparisonTemp(PythonNode.Compare c) {
+        Set<String> names = new HashSet<>();
+        collectUserNames(c, names);
+        String name = "__nekoCmp";
+        for (int suffix = 1; names.contains(name); suffix++) name = "__nekoCmp" + suffix;
+        return name;
+    }
+
+    private static boolean containsYield(PythonNode.Compare c) {
+        Deque<PythonNode> pending = new ArrayDeque<>();
+        pending.push(c);
+        while (!pending.isEmpty()) {
+            PythonNode node = pending.pop();
+            if (node instanceof PythonNode.Yield) return true;
+            forEachChild(node, pending::push);
+        }
+        return false;
+    }
+
+    private static String comparison(String left, String op, String right) {
+        return switch (op) {
             case "in" -> "__nekoIn(" + left + ", " + right + ")";
             case "not in" -> "(!__nekoIn(" + left + ", " + right + "))";
-            case "is" -> "(" + left + " === " + right + ")";
-            case "is not" -> "(" + left + " !== " + right + ")";
-            // == / != use strict equality: JS loose == coerces types ("1" == 1 is true) and silently
-            // produces wrong results.
-            default -> "(" + left + " " + jsCompareOp(c.op()) + " " + right + ")";
+            case "is", "==" -> "(" + left + " === " + right + ")";
+            case "is not", "!=" -> "(" + left + " !== " + right + ")";
+            default -> "(" + left + " " + op + " " + right + ")";
         };
-    }
-
-    /** Python {@code ==/!=} do not coerce types, so they become JS {@code ===/!==}; every other
-     *  comparison operator is passed through unchanged. */
-    private static String jsCompareOp(String op) {
-        return switch (op) {
-            case "==" -> "===";
-            case "!=" -> "!==";
-            default -> op;
-        };
-    }
-
-    /**
-     * Lowers a comprehension's clause list. A single {@code for} (with any trailing {@code if}
-     * guards) emits the idiomatic {@code (iter).filter(...).map(...)} chain; multiple {@code for}
-     * clauses emit nested {@code flatMap} calls (innermost wraps the element in an array), which is
-     * the only way to express nested loops as a single expression. Guards on a for-level become a
-     * conjunction inside that level's arrow ({@code guard ? <rest> : []}).
-     *
-     * @param elementExpr the per-iteration value — a plain element for list/set, or {@code [k, v]} for dict
-     */
-    private String compChain(List<PythonNode.CompClause> clauses, String elementExpr) {
-        // Group clauses: each ForComp starts a group that absorbs its trailing IfComp guards.
-        List<String> targets = new ArrayList<>();
-        List<String> iters = new ArrayList<>();
-        List<String> guards = new ArrayList<>();
-        for (PythonNode.CompClause c : clauses) {
-            if (c instanceof PythonNode.ForComp fc) {
-                targets.add(emitTarget(fc.target()));
-                iters.add("__nekoIter(" + emitExpr(fc.iter()) + ")");   // dict/Map: iterate the keys
-                guards.add("");
-            } else if (c instanceof PythonNode.IfComp ic) {
-                int last = guards.size() - 1;
-                String g = guards.get(last);
-                g = g.isEmpty() ? "__nekoTruthy(" + emitExpr(ic.cond()) + ")"
-                        : g + " && (__nekoTruthy(" + emitExpr(ic.cond()) + "))";
-                guards.set(last, g);
-            }
-        }
-        if (targets.size() == 1) {
-            String base = "(" + iters.get(0) + ")";
-            String chained = guards.get(0).isEmpty() ? base
-                    : base + ".filter((" + targets.get(0) + ") => " + guards.get(0) + ")";
-            return chained + ".map((" + targets.get(0) + ") => " + elementExpr + ")";
-        }
-        // multiple for-clauses → nested flatMap; innermost wraps the element in an array
-        String body = "[" + elementExpr + "]";
-        for (int gi = targets.size() - 1; gi >= 0; gi--) {
-            String guard = guards.get(gi);
-            String arrowBody = guard.isEmpty() ? body : ("(" + guard + " ? " + body + " : [])");
-            body = "((" + iters.get(gi) + ").flatMap((" + targets.get(gi) + ") => " + arrowBody + "))";
-        }
-        return body;
     }
 
     private String emitDict(PythonNode.DictLit d) {
@@ -2752,6 +2711,23 @@ public final class PythonEmitter {
 
     // ---- indent / block helpers ----
 
+    /// A Python fallthrough returns None. A JavaScript constructor must not return null.
+    private void emitFunctionBody(List<PythonNode> body, boolean constructor) {
+        boolean outerConstructor = constructorBody;
+        constructorBody = constructor;
+        indent++;
+        try {
+            for (PythonNode statement : body) emitStmt(statement);
+            if (!constructor && (body.isEmpty()
+                    || !(body.getLast() instanceof PythonNode.Return || body.getLast() instanceof PythonNode.Raise))) {
+                line("return null;");
+            }
+        } finally {
+            indent--;
+            constructorBody = outerConstructor;
+        }
+    }
+
     private void block(List<PythonNode> stmts) {
         indent++;
         for (PythonNode s : stmts) emitStmt(s);
@@ -2760,7 +2736,7 @@ public final class PythonEmitter {
 
     private void line(String s) {
         out.append(ind()).append(s);
-        // s may embed a multi-line expression string (a step-slice IIFE or a generator expression); its newlines
+        // s may embed a multi-line expression string (a comprehension or a generator expression); its newlines
         // advance the generated-line count too, otherwise every later source-map mapping is off (br() adds only 1).
         jsLine += countNewlines(s);
         br();
@@ -2784,16 +2760,9 @@ public final class PythonEmitter {
         return n;
     }
 
-    /**
-     * The single exit for emission-time errors: attaches the Python source line of the current statement ({@link #curLine},
-     * kept by emitStmt from srcLines; an expression-level error reports its statement's line). Without a statement
-     * context the argument is returned unchanged.
-     */
+    /// Expression errors use the enclosing statement's line ([#curLine]) and column 1.
+    /// Without a statement location, only the message is available.
     private IllegalArgumentException err(String msg) {
-        // Message text is unchanged; the statement's authored line now also travels as
-        // NekoCompileException so preparation publishes a real authored position instead of only a
-        // formatted string. Emission errors are statement-scoped, so the column is the statement
-        // start — the emitter has no token-level column for the failing construct.
         return curLine > 0
                 ? new NekoCompileException(msg + " (python source line " + curLine + ")", curLine, 1)
                 : new IllegalArgumentException(msg);

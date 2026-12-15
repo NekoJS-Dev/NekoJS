@@ -36,7 +36,6 @@ public final class TestJS {
         throw new AssertionError(message == null || message.isBlank() ? "Test assertion failed" : message);
     }
 
-    /** Asserts that the condition is true; throws when it is not. */
     @Doc("Asserts that the condition is true; throws on failure.")
     @Param(name = "condition", value = "condition expected to be true")
     @Param(name = "message", value = "label used in the pass log and the failure error")
@@ -45,7 +44,6 @@ public final class TestJS {
         return condition ? pass(message) : fail(message);
     }
 
-    /** Asserts that the condition is false; throws when it is not. */
     @Doc("Asserts that the condition is false; throws on failure.")
     @Param(name = "condition", value = "condition expected to be false")
     @Param(name = "message", value = "label used in the pass log and the failure error")

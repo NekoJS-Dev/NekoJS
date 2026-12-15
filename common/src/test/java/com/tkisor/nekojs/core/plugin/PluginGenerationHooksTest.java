@@ -22,18 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Smoke test for the {@code generateData}, {@code generateAssets} and {@code generateLang} plugin
- * hooks.
- *
- * <p>The platform fires these hooks during a resource reload through entry points such as
- * {@link PluginGenerationHooks#fireGenerateData}. They run before script events, share the same
- * generator instance as scripts, and no built-in plugin implemented them, so this test registers
- * recording plugins in {@link NekoJSBasePluginManager} and fires the entry points. It checks that
- * the chain really calls the plugins: the same generator instance arrives, hooks do not interfere,
- * a plugin's writes land in the NekoJS data pack root, and one plugin's exception is isolated so
- * later plugins still run (priority from high to low sets the order).
- */
+/// Checks that generation hooks receive the shared generator and a failing plugin
+/// does not prevent later plugins from running.
 class PluginGenerationHooksTest {
 
     private static final Field ENTRIES_FIELD = field("ENTRIES");
@@ -51,8 +41,6 @@ class PluginGenerationHooksTest {
 
     @BeforeEach
     void resetPluginManagerAndRecordings() throws Exception {
-        // Back up and clear the global plugin manager state (the test hook pattern from NekoJSBasePluginManagerTest),
-        // so the fire entry points see only the plugins registered by this test
         previousEntries = ENTRIES_FIELD.get(null);
         previousSortedView = SORTED_VIEW_FIELD.get(null);
         previousOwnedView = OWNED_VIEW_FIELD.get(null);
@@ -133,8 +121,7 @@ class PluginGenerationHooksTest {
 
     @Test
     void throwingPluginIsIsolatedAndDoesNotBlockLaterPlugins() {
-        // priority 1001 > 1000, so the throwing plugin always fires before the recording one
-        // (order within one priority is unstable)
+        // Give the throwing plugin higher priority so the recorder runs after the failure.
         NekoJSBasePluginManager.registerClass(ThrowingGenerationPlugin.class);
         NekoJSBasePluginManager.registerClass(RecordingGenerationPlugin.class);
         DataGeneratorJS dataGen = new DataGeneratorJS(NekoJSPaths.get().data());

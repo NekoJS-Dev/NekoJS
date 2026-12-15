@@ -16,31 +16,10 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
-/**
- * {@link ProxyObject} adapter for modification property views ({@code ItemModificationJS} and
- * {@code BlockModificationJS}), following the same member-dispatch pattern as {@code BuilderSurface}.
- * Property assignments ({@code item.maxStackSize = 16} via {@code putMember}) and explicit setter
- * calls ({@code item.setMaxStackSize(16)} via {@code getMember}) invoke the same Java setter
- * {@link Method}, so both forms share validation, normalization, declaration recording, and plan
- * fingerprinting.
- *
- * <p>The member catalog registers both bean property names (such as {@code maxStackSize}) and
- * original accessor names ({@code setMaxStackSize} / {@code getMaxStackSize}), because explicit
- * method calls on a {@link ProxyObject} in GraalJS resolve through {@code getMember} rather than
- * host-object reflection.
- *
- * <p>This avoids relying on GraalJS host-object bean mapping, which silently drops property
- * writes on plain host objects with private fields and public setters (verified in
- * {@code ModificationLegacyCharacterizationTest.hostPropertyWriteLegacyFactAndProxyObjectViewContract}).
- *
- * <p>Each view class also implements {@link ProxyObject} directly and delegates to an instance of
- * this class, so {@code Consumer} callbacks can receive the view instance without an extra wrapper
- * while routing both property writes and setter calls to the same {@link Method}.
- *
- * <p>Free of Minecraft types (the member catalog is reflected from the view class and cached), so
- * 26.x and 1.21.1 share this class. Package-private lifecycle methods such as {@code applyTo} are
- * excluded from the public member catalog.
- */
+/// Exposes item and block modification views to scripts. Property assignment
+/// and explicit setter calls use the same Java setter, validation and recording.
+/// Reading a write-only property fails. Proxy methods and package-private
+/// lifecycle methods are excluded from the script API.
 public final class ModificationViewSurface implements ProxyObject {
 
     /** Member catalog (view class immutable, cached by class). */
@@ -65,20 +44,15 @@ public final class ModificationViewSurface implements ProxyObject {
         return value instanceof ModificationViewSurface surface ? surface.view : value;
     }
 
-    // ---- ProxyObject: member catalog ----
-
     @Override
     public Object getMember(String name) {
         MemberCatalog catalog = catalog();
         Method setter = catalog.setters.get(name);
         if (setter != null) {
-            // Writable property: read side follows companion getter (view's pending-value read semantics)
             Method getter = catalog.getters.get(name);
             if (getter != null) {
                 return readGetter(getter);
             }
-            // Write-only property: reject reads instead of returning the setter function
-            // (explicit calls like item.setMaxStackSize(...) still resolve through catalog.methods)
             throw new IllegalArgumentException("'" + name + "' on " + viewTypeName()
                     + " is write-only; readable: " + catalog.getterNames());
         }
@@ -106,7 +80,6 @@ public final class ModificationViewSurface implements ProxyObject {
         return catalog().memberNames().toArray();
     }
 
-    /** Routes property assignment to the same Java setter used by explicit setter calls. */
     @Override
     public void putMember(String name, Value value) {
         Method setter = catalog().setters.get(name);
@@ -221,23 +194,19 @@ public final class ModificationViewSurface implements ProxyObject {
                 if (method.getDeclaringClass() == Object.class) {
                     continue;
                 }
-                // View classes implement ProxyObject to delegate here; skip those interface
-                // methods so getMember/putMember do not leak into the script catalog (otherwise
-                // getMemberKeys would also become a read-only "memberKeys" property).
+                // Exclude proxy plumbing such as getMemberKeys before detecting bean properties.
                 if (PROXY_OBJECT_MEMBER_NAMES.contains(method.getName())) {
                     continue;
                 }
                 String name = method.getName();
                 Class<?>[] params = method.getParameterTypes();
                 if (name.startsWith("set") && name.length() > 3 && params.length == 1) {
-                    // Register both the bean property name and the explicit setter method name
                     setters.put(property(name), method);
                     methods.put(name, method);
                 } else if ((name.startsWith("get") || name.startsWith("is")) && params.length == 0) {
                     getters.put(property(name), method);
                     methods.put(name, method);
                 } else {
-                    // Other public instance methods (package-private methods are excluded by getMethods; Object methods are filtered above)
                     methods.put(name, method);
                 }
             }

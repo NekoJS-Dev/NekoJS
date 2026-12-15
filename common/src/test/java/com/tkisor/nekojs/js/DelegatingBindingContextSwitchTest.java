@@ -8,13 +8,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/**
- * Regression test for reusing a composite binding across Contexts. A binding is a process-level
- * object built once at bootstrap. A transactional reload closes the old Context and switches to
- * the new candidate. A {@code Value} cached for the old Context throws
- * {@code The Context is already closed} on the first access after the switch, so the wrapper is
- * rebuilt against the currently active Context.
- */
+/// A reused binding must resolve its value in the new context after the previous context closes.
 class DelegatingBindingContextSwitchTest {
 
     public static class Helper {
@@ -32,7 +26,6 @@ class DelegatingBindingContextSwitchTest {
             assertEquals("ok", first.eval("js", "b.help()").asString());
         }
 
-        // The old Context is closed: open a new Context and access the same binding instance
         try (Context second = Context.newBuilder().allowHostAccess(HostAccess.ALL).build()) {
             second.getBindings("js").putMember("b", binding);
             assertEquals("ok", second.eval("js", "b.help()").asString());

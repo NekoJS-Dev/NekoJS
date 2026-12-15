@@ -17,14 +17,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Converts native filter instances, ID expressions, context predicates and nested filter data.
- * Object fields intersect; plain arrays form a union. Unknown keys are rejected before
- * conversion so misspellings cannot silently broaden a destructive recipe operation.
- * The empty object intentionally matches all recipes.
- */
+/// Converts native filters, ID expressions, predicates, and nested conditions.
+/// Object fields combine with AND; plain arrays combine with OR. An empty object
+/// matches every recipe. Unknown keys fail rather than broadening the match.
 public final class RecipeFilterAdapter implements JSTypeAdapter<RecipeFilter> {
-    /// Accepted object keys; unknown keys fail instead of being ignored.
+    /// Supported filter object keys.
     public static final Set<String> KNOWN_KEYS = Set.of(
             "not", "and", "or", "output", "input", "mod", "group",
             "id", "idStartsWith", "idEndsWith", "idContains", "type", "recipeType");
@@ -98,8 +95,7 @@ public final class RecipeFilterAdapter implements JSTypeAdapter<RecipeFilter> {
                     value, "unsupported recipe filter value");
         }
 
-        // Validate every key before parsing any condition. An empty object intentionally matches all;
-        // a misspelled condition must never become that empty conjunction.
+        // Validate all keys before converting individual conditions.
         for (String key : value.getMemberKeys()) {
             if (!KNOWN_KEYS.contains(key)) {
                 throw new ValueConversionException(RecipeFilter.class, "recipe filter object with documented keys",
@@ -175,8 +171,6 @@ public final class RecipeFilterAdapter implements JSTypeAdapter<RecipeFilter> {
         }
 
         if (andFilters.isEmpty()) {
-            // An empty object means no constraints, so it matches everything: an And with an empty list is always
-            // true, and apply never returns null where callers would NPE
             return new RecipeFilter.And(List.of());
         }
         return andFilters.size() == 1 ? andFilters.get(0) : new RecipeFilter.And(andFilters);

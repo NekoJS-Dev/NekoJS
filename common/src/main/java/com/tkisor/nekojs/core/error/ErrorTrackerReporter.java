@@ -5,15 +5,8 @@ import com.tkisor.nekojs.api.ScriptType;
 import graal.graalvm.polyglot.PolyglotException;
 import graal.graalvm.polyglot.Context;
 
-/**
- * Adapts an {@link ErrorTracker} into a {@link ScriptErrorReporter.Reporter}, so that callback
- * errors captured by the API layer (runtime listener exceptions in {@code EventBusJS} and
- * registration-time preflight diagnostics from {@code EventCallbackSourceValidator}) flow into
- * the core error tracker and surface in the in-game error dashboard.
- *
- * <p>Set once during bootstrap via {@link ScriptErrorReporter#set(Reporter)}; a runtime reload that
- * rebuilds the tracker re-binds a fresh instance, so no explicit {@code set(null)} is required.
- */
+/// A [ScriptErrorReporter.Reporter] that forwards callback errors to the active [ErrorTracker].
+/// If the tracker is replaced, register a new adapter with [ScriptErrorReporter#set].
 public final class ErrorTrackerReporter implements ScriptErrorReporter.Reporter {
     private final ErrorTracker delegate;
 

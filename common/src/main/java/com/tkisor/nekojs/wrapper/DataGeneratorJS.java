@@ -10,11 +10,12 @@ import com.tkisor.nekojs.core.fs.NekoJSPaths;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Objects;
-import java.nio.file.AtomicMoveNotSupportedException;
+import java.util.function.Consumer;
 
 /**
  * Event object for data and asset generation ({@code generateData} / {@code generateAssets}).
@@ -36,19 +37,10 @@ public final class DataGeneratorJS {
     @Doc("Cumulative size cap per generator instance, in bytes (64 MiB).")
     public static final long MAX_GENERATED_TOTAL_BYTES = 64 * 1024 * 1024L;
 
-    /**
-     * Per-write observer installed by {@link DataGenerationBatch} (same package): receives the
-     * pack-relative path of every successful write for owner attribution and overwrite policy.
-     * Not part of the script-facing surface.
-     */
-    interface WriteObserver {
-        void onWrite(String relativePath, int bytes);
-    }
-
     private Path root;
     private final String stage;
     private long generatedBytes;
-    private WriteObserver writeObserver;
+    private Consumer<String> writeObserver;
     private boolean sealed;
     private Path sealedReadRoot;
 
@@ -63,17 +55,12 @@ public final class DataGeneratorJS {
         this.stage = stage == null ? "" : stage;
     }
 
-    /** Package-private: {@link DataGenerationBatch} installs per-write observation (contributor attribution and overwrite policy). */
-    void setWriteObserver(WriteObserver observer) {
+    /// Notifies [DataGenerationBatch] of each successfully written pack-relative path.
+    void setWriteObserver(Consumer<String> observer) {
         this.writeObserver = observer;
     }
 
-    /**
-     * Package-private: called by {@link DataGenerationBatch} after the batch published
-     * successfully — read-back is re-rooted to the published active root (keeping the same
-     * {@code getJson} path), and further writes are permanently rejected (no bypassing the
-     * candidate area once the batch is closed).
-     */
+    /// After [DataGenerationBatch] publishes, read from the active root and reject further writes.
     void sealForReadBack(Path publishedRoot) {
         this.sealed = true;
         this.sealedReadRoot = publishedRoot;
@@ -91,17 +78,14 @@ public final class DataGeneratorJS {
     @Param(name = "path", value = "relative path inside the pack root; must not escape it")
     @Param(name = "value", value = "JS object, JS array, or JSON string")
     public void json(String path, Object value) {
-        // JS null and undefined arrive as Java null. A literal "null" file is never what a script
-        // author wants, so reject here instead of letting the serializer write garbage.
+        // Both JavaScript null and undefined arrive here as Java null.
         if (value == null) {
             throw new IllegalArgumentException(
                     "value must not be null or undefined (path: " + path
                             + "); pass a JS object, JS array, or a JSON string");
         }
-        // A String argument is the pre-encoded JSON-string form and is written verbatim; structural
-        // validation stays with the generation batch. All other shapes go through the shared
-        // host-value conversion: on the real engine, script objects arrive as Map/List host
-        // proxies, never as Value.
+        // Write pre-encoded JSON strings verbatim and serialize structured values through the adapter.
+        // In batch mode, validation runs on the generated JSON files before publication.
         String content = value instanceof String text
                 ? text
                 : JsonObjectAdapter.convertHostValueToJson(value).toString();
@@ -124,7 +108,7 @@ public final class DataGeneratorJS {
         text(path, content);
     }
 
-    /** Reads back a generated JSON file; returns null when it does not exist. */
+    /// Returns `null` if the file is missing, unreadable or invalid.
     @Doc("Reads back a previously generated JSON file.")
     @Param(name = "path", value = "relative path inside the pack root")
     @Return("parsed JSON, or null when the file is missing, unreadable, or invalid")
@@ -167,34 +151,37 @@ public final class DataGeneratorJS {
                             + " bytes, exceeding the total limit of " + MAX_GENERATED_TOTAL_BYTES + " bytes");
         }
         try {
-            Path parent = target.getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-            Path temp = Files.createTempFile(parent, ".nekojs-gen-", ".tmp");
-            try {
-                Files.writeString(temp, content, StandardCharsets.UTF_8);
-                try {
-                    Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (AtomicMoveNotSupportedException error) {
-                    Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-                }
-            } finally {
-                Files.deleteIfExists(temp);
-            }
+            replaceGeneratedText(target, content, ".nekojs-gen-");
         } catch (IOException error) {
             throw new IllegalStateException("Failed to write generated file " + path + ": " + error.getMessage(), error);
         }
         generatedBytes += bytes;
         if (writeObserver != null) {
-            writeObserver.onWrite(NekoJSPaths.canonicalForm(root).relativize(target).toString().replace('\\', '/'), bytes);
+            writeObserver.accept(NekoJSPaths.canonicalForm(root).relativize(target).toString().replace('\\', '/'));
         }
     }
 
-    /**
-     * Package-private: {@link AssetGeneratorJS} in the same package reuses this containment check
-     * for binary writes, so it cannot be bypassed.
-     */
+    /// Writes to a sibling file before replacing the target. Only fall back when atomic moves are unsupported.
+    static void replaceGeneratedText(Path target, String content, String prefix) throws IOException {
+        Path parent = target.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
+        Path temp = Files.createTempFile(parent, prefix, ".tmp");
+        try {
+            Files.writeString(temp, content, StandardCharsets.UTF_8);
+            try {
+                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException error) {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+
+    /// Checks that the target stays inside the game directory and pack root. [AssetGeneratorJS]
+    /// uses the same check for binary writes.
     Path resolve(String path) {
         Path relative = Path.of(path).normalize();
         if (relative.isAbsolute() || relative.startsWith("..")) {

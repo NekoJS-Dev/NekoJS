@@ -8,17 +8,8 @@ import graal.graalvm.polyglot.Context;
 
 import java.util.Collection;
 
-/**
- * Records script error state.
- *
- * <p>Scope: only script-related errors are recorded — script entry execution, event and timer
- * callbacks, node:test, and module evaluation. Ordinary engineering failures such as
- * Java bootstrap, platform setup and plugin discovery stay on the logger and never reach
- * {@code ErrorTracker}.
- *
- * <p>Ordinary business classes that need error recording inject this interface, not the whole
- * {@code NekoCoreContext}.
- */
+/// Records script execution and callback errors. Engine initialization failures
+/// belong in the log.
 public interface ErrorTracker {
     ScriptError record(ScriptContainer script, Throwable error);
 

@@ -14,30 +14,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Float-coercion defect regression: the trial script wrote {@code block.friction = 0.9} and
- * {@code block.jumpFactor = 1.1}. Script numbers are doubles, and {@code Value.asFloat()}
- * refuses any double that cannot round-trip through {@code float} exactly, so the property
- * write threw a raw engine {@code PolyglotException} ("Invalid or lossy primitive coercion")
- * from {@link ModificationViewSurface}. At the DOMAIN_PLAN collection point that exception
- * failed the whole server reload for the 'item-block-modification' domain.
- *
- * <p>Same defect class as the int saturation case, where a JS number meets a narrow Java
- * primitive. The fix normalizes numeric coercion explicitly: finite numbers
- * narrow to {@code float} with Java casting semantics, {@code int}/{@code long} require
- * integral in-range values, and every rejection is an English
- * {@link IllegalArgumentException} carrying the member name so the failing call is legible.
- *
- * <p>Registry-free geometry (mirrors {@code ModificationSetterPropertyParityTest}): a real
- * GraalJS {@link Context} drives a stand-in view with the production
- * {@link BlockModificationJS} member shape (float friction/jumpFactor, int lightLevel)
- * through {@link ModificationViewSurface}, in both delivery forms: the wrapped surface and
- * the production {@code Consumer} plus bare ProxyObject view form that
- * {@code BlockModificationEventJS#modify} uses.
- */
+/// Checks numeric writes through [ModificationViewSurface] and a `Consumer` receiving the bare view.
+/// Finite values may round to `float` but must not overflow. Integer setters require whole
+/// numbers in range. Conversion errors must identify the member.
 class ModificationFloatCoercionBoundaryTest {
 
-    /** Executes a script against the surface-wrapped stand-in view. */
     private static FloatPropertyView evalOn(String script) {
         FloatPropertyView view = new FloatPropertyView();
         try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
@@ -47,11 +28,7 @@ class ModificationFloatCoercionBoundaryTest {
         return view;
     }
 
-    /**
-     * Production delivery form: JS function -> sandbox HostAccess {@code Consumer} ->
-     * bare view (its own ProxyObject implementation is what GraalJS honors), the same
-     * shape as {@code BlockModificationEventJS#modify(String, Consumer)}.
-     */
+    /// Passes the view directly to a sandboxed callback as `BlockModificationEventJS.modify` does.
     @SuppressWarnings("unchecked")
     private static FloatPropertyView evalProductionDelivery(String functionSource) {
         FloatPropertyView view = new FloatPropertyView();
@@ -154,12 +131,7 @@ class ModificationFloatCoercionBoundaryTest {
                 "type mismatch states the number expectation: " + error.getMessage());
     }
 
-    /**
-     * Stand-in view with the production {@code BlockModificationJS} member shape
-     * (float friction/jumpFactor, int lightLevel). The surface derives its member catalog by
-     * reflection, so no Minecraft classes are needed to exercise the exact coercion path the
-     * trial hit.
-     */
+    /// Mirrors the numeric setters of [BlockModificationJS] without a Minecraft registry.
     public static final class FloatPropertyView implements ProxyObject {
 
         final ModificationViewSurface surface = ModificationViewSurface.of(this);

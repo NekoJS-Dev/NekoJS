@@ -25,8 +25,19 @@ class StartupRegistryPublicationTest {
     private static final ResourceKey<Registry<String>> CLOSED_MACHINES = key("closed:machines");
 
     @Test
+    void namedBuilderLeavesTheDefaultIntactAndDoesNotLeakIntoTheNextBootstrap() {
+        StartupRegistryScriptFixture.bootstrap(new StartupRegistryScriptFixture.ArtVillagers());
+        var types = NekoRegistryPointsPlugin.registryTypes();
+        assertEquals(VillagerTypeBuilder.class, types.builderClassesOf(Registries.VILLAGER_TYPE).get("art"));
+        assertEquals("basic", types.defaults().get(Registries.VILLAGER_TYPE));
+
+        StartupRegistryScriptFixture.bootstrap();
+        assertFalse(NekoRegistryPointsPlugin.registryTypes().typeNames(Registries.VILLAGER_TYPE).contains("art"));
+    }
+
+    @Test
     void versionedStartupPublicationRequiresOneOpenSelectorAndOrdersAliasesByPriority() {
-        var plugins = StartupRegistryScriptFixture.bootstrap(new NekoRegistryPointsPlugin());
+        var plugins = StartupRegistryScriptFixture.bootstrap();
         assertFalse(plugins.moduleEventGroups().stream().anyMatch(group -> group.group().name().equals("RegistryEvents")));
         assertEquals(List.of("nekojs:event/versioned"), plugins.moduleEventGroups().stream()
                 .filter(group -> group.group().name().equals("StartupEvents"))
@@ -77,7 +88,7 @@ class StartupRegistryPublicationTest {
         closed.freeze();
         assertEquals(Set.of(preexisting), closed.keySet());
         assertEquals(List.of("native"), closed.stream().toList());
-        try (var script = new StartupRegistryScriptFixture(new NekoRegistryPointsPlugin(), new MachineRegistries())) {
+        try (var script = new StartupRegistryScriptFixture(new MachineRegistries())) {
             assertSubscriptionRejected(script, "'closed:machines', event => {}", "is not open for STARTUP registration");
             assertSubscriptionRejected(script, "'machines', event => {}", "is not open for STARTUP registration");
             script.context.eval("js", """

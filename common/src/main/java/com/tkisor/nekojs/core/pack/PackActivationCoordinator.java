@@ -181,8 +181,8 @@ public final class PackActivationCoordinator implements AutoCloseable {
             }
         } while (expanded);
         List<CandidateDomainCollector> domains = collectors.stream().filter(collector -> collector.scriptType() == type).toList();
-        // Existing domain adapters own whole-type tables. Their complete contribution set must
-        // participate; pretending those tables support per-package deltas would delete siblings.
+        // Domain tables are replaced for a whole script type. Include every contribution
+        // of that type to preserve entries from sibling packs.
         boolean includeLegacy = selector == null || !domains.isEmpty();
         if (!domains.isEmpty()) {
             managed.keySet().forEach(key -> affected.putIfAbsent(key, "expanded for shared domain contribution tables"));

@@ -14,11 +14,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 
-/**
- * Built-in extension point {@code nekojs:recipe_schemas}. The merge policy is
- * {@link MergePolicy#firstWin}: the first entry for a {@code (namespace, type)} pair wins and
- * the later entry logs a warning.
- */
+/// The `nekojs:recipe_schemas` extension point keeps the first schema for each
+/// `(namespace, type)` pair and warns on later duplicates.
 public final class RecipeSchemasPoint {
 
     /** Extension point id. */
@@ -34,13 +31,12 @@ public final class RecipeSchemasPoint {
      * same result as overriding the matching NekoJSPlugin hook directly. */
     public interface Contributor extends NekoJSPlugin {
 
-        /** Registers a recipe schema override. The first entry for a {@code (namespace, type)} pair wins. */
+        /// Registers this plugin's recipe schema overrides.
         default void registerRecipeSchemas(RecipeSchemaRegister registry) {
         }
     }
 
-    /** Accumulator: the first entry for a {@code (namespace, type)} pair wins and a warning is logged. It
-     * is sealed after snapshot. */
+    /// Taking a snapshot seals the accumulator against further registrations.
     static final class Bucket implements RecipeSchemaRegister, Sealable {
         private final Map<String, Map<String, RecipeTypeDefinition>> overrides = new LinkedHashMap<>();
         private boolean sealed;

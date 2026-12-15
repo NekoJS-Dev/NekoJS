@@ -168,11 +168,9 @@ tasks.processResources {
     exclude(*fabricForbiddenResourceEntries.toTypedArray())
 }
 
-// 共享测试树的守卫面逐步放开后（适配器三件套等），JUnit Platform 必须显式启用——
-// Gradle 9 默认测试框架不是 JUnit Platform，不配则 jupiter 测试静默发现不了
-// （failOnNoDiscoveredTests = false 曾把这一点掩盖成"没有测试"）。
+// Fail if JUnit Platform discovers no Fabric tests.
 tasks.test {
-    // 工单 33 gate 走独立 platformGateTest JVM（它建立进程级事件 schema，不能与普通用例同 JVM）
+    // Run platform checks in a separate JVM because they install a process-wide event schema.
     useJUnitPlatform {
         excludeTags("platform-gate")
     }
@@ -180,9 +178,8 @@ tasks.test {
     systemProperty("user.country", "US")
     systemProperty("user.timezone", "UTC")
     systemProperty("file.encoding", "UTF-8")
-    // Fabric now has a versioned runtime smoke gate and six JUnit tests; an empty suite must fail.
     failOnNoDiscoveredTests = true
-    // Ticket 08: path injection for the test-only external addon fixture jar (loader-shaped discovery tests)
+    // Loader discovery tests need the external addon as a separate JAR.
     val addonJar = project(":common").tasks.named("externalAddonJar")
     dependsOn(addonJar)
     inputs.files(addonJar)
@@ -192,7 +189,7 @@ tasks.test {
     }
 }
 
-// ---- 工单 33：contract/spec + event/surface 覆盖 gate（Fabric processor 延期的非 processor 替代） ----
+// Check Fabric contracts and event surfaces in isolation.
 val platformGateTest = tasks.register<Test>("platformGateTest") {
     group = "verification"
     description = "Runs the ticket-33 non-processor coverage gates (contract/spec, event/surface)."

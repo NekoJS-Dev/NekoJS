@@ -11,16 +11,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.nio.charset.StandardCharsets;
 
-/**
- * S2C configuration-phase pack bundle ({@code nekojs:pack_bundle}): {@code [(syncId, scope,
- * manifestJson, files[(relativePath, bytes)])]}, pushed in full right after the hash list, with no
- * request round trip.
- *
- * <p>Wire format (same as the packet of the same name in neoforge-1.21.1): varint pack count; per
- * pack UTF(syncId) + UTF(scope) + byteArray(manifest) + varint file count + per file UTF(relPath) +
- * byteArray(bytes). The decode limits defend against maliciously huge packets; {@code PackSyncClient}
- * checks the overall size separately on the business side.
- */
+/// Server-to-client `nekojs:pack_bundle` sent after the hash list during configuration.
+/// The wire format starts with a VarInt pack count. Each pack contains a UTF sync ID,
+/// UTF scope, manifest byte array and VarInt file count. Each file contains a UTF path
+/// and a byte array.
+///
+/// Decoding limits counts and individual fields. `PackSyncClient` checks the total size.
 public record PackBundlePayload(List<PackEntry> packs) implements CustomPacketPayload {
 
     public record PackEntry(String syncId, String scope, byte[] manifestJson, List<FileEntry> files) {

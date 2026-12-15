@@ -25,19 +25,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
-/**
- * Concurrent registration safety of {@link NekoJSLoggers}.
- *
- * <p>{@code createLogger} must be atomic: it edits the global Log4j Configuration, and a
- * check-then-act version let concurrent first calls for one logger name register duplicate
- * FileAppender, AsyncAppender and CollapsingAppender instances plus duplicate {@code APPENDERS}
- * entries.
- *
- * <p>Log4j and SLF4J are only {@code compileOnly} / {@code testRuntimeOnly} dependencies in common,
- * so the test compile classpath cannot see them. The test therefore reaches {@code NekoJSLoggers},
- * the Log4j {@code LoggerContext} and {@code Configuration} through reflection instead of
- * importing them.
- */
+/// Concurrent first use of a logger name must register one set of appenders.
+/// The test inspects the Log4j configuration reflectively because Log4j is available
+/// at test runtime but not on the test compile classpath.
 class NekoJSLoggersConcurrencyTest {
 
     private static final Path GAME_DIR = Path.of(System.getProperty("java.io.tmpdir"), "nekojs-test-gamedir");
@@ -58,8 +48,7 @@ class NekoJSLoggersConcurrencyTest {
 
     @BeforeAll
     static void initPlatform() {
-        // A fixed, non-temporary directory: FileAppender keeps handles on the log files, and on Windows
-        //        a JUnit @TempDir cleanup would fail because the files are still in use.
+        // Use a fixed directory because open log handles can block temporary directory cleanup on Windows.
         TestPlatformInit.ensureInitialized(GAME_DIR);
     }
 
@@ -69,6 +58,32 @@ class NekoJSLoggersConcurrencyTest {
             cleanup(name);
         }
         createdLoggerNames.clear();
+    }
+
+    @Test
+    void loggerShutdownDrainsPendingDuplicatesBeforeTheAsyncAppenderStops() throws Exception {
+        String name = newLoggerName("shutdown");
+        Object logger = NekoJSLoggers.class.getMethod("get", String.class).invoke(null, name);
+        Object config = log4jConfiguration();
+        Object collapse = cfgAppender(config, "NekoJS-Collapse-" + name);
+        Object async = cfgAppender(config, "NekoJS-Async-" + name);
+        Object loggerConfig = config.getClass().getMethod("getLoggerConfig", String.class)
+                .invoke(config, "nekojs." + name);
+        Method log = Class.forName("org.slf4j.Logger").getMethod("info", String.class);
+        Method stop = Class.forName("org.apache.logging.log4j.core.LifeCycle2")
+                .getMethod("stop", long.class, TimeUnit.class);
+
+        synchronized (collapse) {
+            log.invoke(logger, "last event");
+            log.invoke(logger, "last event");
+            stop.invoke(loggerConfig, 5L, TimeUnit.SECONDS);
+            stop.invoke(async, 5L, TimeUnit.SECONDS);
+            invokeNoArgs(collapse, "flush");
+        }
+
+        Path file = NekoJSPaths.get().gameDir().resolve("logs/nekojs/" + name + ".log");
+        assertEquals(1, Files.readAllLines(file).stream().filter(line -> line.endsWith("last event (x2)")).count());
+        assertEquals(0, appenderListCount("NekoJS-Collapse-" + name));
     }
 
     @Test
@@ -202,8 +217,6 @@ class NekoJSLoggersConcurrencyTest {
             String fileAppenderName = "NekoJS-File-" + name;
             String loggerName = "nekojs." + name;
 
-            // First drop the CollapsingAppender from APPENDERS; duplicate entries from concurrent
-            // registration also end up there.
             Object value = APPENDERS_FIELD.get(null);
             if (value instanceof List<?> list) {
                 for (Object item : new ArrayList<>(list)) {
@@ -214,7 +227,6 @@ class NekoJSLoggersConcurrencyTest {
                 }
             }
 
-            // Then stop and remove the appenders and the logger config from the Log4j Configuration.
             for (String appenderName : List.of(collapseName, asyncName, fileAppenderName)) {
                 if (cfgAppender(cfg, appenderName) != null) {
                     cfg.getClass().getMethod("removeAppender", String.class).invoke(cfg, appenderName);
@@ -223,8 +235,6 @@ class NekoJSLoggersConcurrencyTest {
             cfg.getClass().getMethod("removeLogger", String.class).invoke(cfg, loggerName);
             ctx.getClass().getMethod("updateLoggers").invoke(ctx);
 
-            // Clear the entry from NekoJSLoggers.CACHE through reflection so later tests in the same JVM are
-            // not affected.
             Object cache = CACHE_FIELD.get(null);
             if (cache instanceof ConcurrentHashMap) {
                 ((ConcurrentHashMap) cache).remove(name);
@@ -234,7 +244,7 @@ class NekoJSLoggersConcurrencyTest {
                     .resolve("logs").resolve("nekojs").resolve(name + ".log");
             Files.deleteIfExists(logFile);
         } catch (Exception e) {
-            // A cleanup failure must not hide the test failure; this path is not normally reached.
+            // Report cleanup problems without masking the test failure.
             System.err.println("[NekoJSLoggersConcurrencyTest] cleanup failed for " + name + ": " + e);
         }
     }

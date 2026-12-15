@@ -18,20 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Deterministic language set for plugin-only language declarations.
- *
- * <p>Covers four behaviors of {@link PluginGenerationHooks#resolveGeneratedLangs}: the default
- * {@code en_us} keeps plugin callbacks from being silently skipped when no script listener exists,
- * the sorted union of plugin declarations with the script keyed listener languages, whole-batch
- * rejection of an invalid language before any file is written, and a single plugin's failed
- * declaration invalidating only that plugin without touching the others.
- *
- * <p>Plugins are injected the same way as in {@link PluginGenerationHooksTest}: reflection backs up
- * and clears the private static {@code ENTRIES} of {@link NekoJSBasePluginManager}; production code
- * documents the field as non-final only so tests can swap it. No production API is added or
- * changed.
- */
+/// Checks the default `en_us` contribution and sorted union of plugin and script languages.
+/// An invalid code rejects the batch; a throwing plugin loses only its own declarations.
 class Ticket29GeneratedLangsTest {
 
     private static final Field ENTRIES_FIELD = field("ENTRIES");
@@ -74,9 +62,6 @@ class Ticket29GeneratedLangsTest {
     void defaultsToEnUsSoPluginCallbacksAreNotGatedByScriptListeners() {
         NekoJSBasePluginManager.registerClass(DefaultLangsPlugin.class);
 
-        // No script-side ClientEvents.lang listener exists here, so with no default declaration
-        // registeredKeys() is empty and the generateLang plugin callback never fires; the default
-        // must keep en_us in the set
         List<String> langs = PluginGenerationHooks.resolveGeneratedLangs(Set.of());
 
         assertTrue(langs.contains("en_us"),
@@ -92,8 +77,6 @@ class Ticket29GeneratedLangsTest {
 
         List<String> first = PluginGenerationHooks.resolveGeneratedLangs(
                 Set.of("sv_se", "en_us", "de_de"));
-        // The same three script keys in another input order: the result must be equal element by
-        // element (TreeSet normalizes it, so input order does not matter).
         List<String> second = PluginGenerationHooks.resolveGeneratedLangs(
                 Set.of("de_de", "en_us", "sv_se"));
 
@@ -145,7 +128,6 @@ class Ticket29GeneratedLangsTest {
         NekoJSBasePluginManager.registerClass(ThrowingLangsPlugin.class);
         NekoJSBasePluginManager.registerClass(TwoLangPlugin.class);
 
-        // Returning instead of throwing is the first difference: a whole-batch failure throws IllegalStateException.
         List<String> langs = PluginGenerationHooks.resolveGeneratedLangs(Set.of());
 
         assertEquals(List.of("fr_fr", "ja_jp"), langs,

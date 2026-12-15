@@ -14,15 +14,8 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.Objects;
 
-/**
- * Shared context passed to {@link ProbeBackend#generate(ProbeContext)}.
- *
- * <p>{@link ProbeCoordinator} builds it after the shared collection pass and passes one copy to
- * each selected backend; only {@link #languageId()} and {@link #languageDir()} differ.
- *
- * <p>{@code ir()} ({@code List<TypeDecl>}) will expose the language-neutral declaration IR. It is
- * not available yet.
- */
+/// Supplies each backend with its language and output directory, along with the shared
+/// catalog, collected classes, optional declaration IR and worker pool.
 public interface ProbeContext {
 
     /**
@@ -63,13 +56,8 @@ public interface ProbeContext {
     /** Output directory of the current backend, i.e. {@link ProbeBackend#outputDir}. */
     Path languageDir();
 
-    /**
-     * Shared type declaration IR. {@link ProbeCoordinator} builds it and fills it in after the
-     * events fire when any selected backend has {@link ProbeBackend#requiresIr} set to true, or
-     * when {@code probe.modify_type}/{@code probe.assign_type} has listeners; it already contains
-     * the script edits and type redirections. It is {@code null} otherwise (TS then takes the old
-     * path) and is immutable.
-     */
+    /// Shared, unmodifiable declaration list after script edits and type redirections.
+    /// Returns `null` when no backend or type event listener requires the IR.
     List<TypeDecl> ir();
 
     /**
@@ -78,13 +66,8 @@ public interface ProbeContext {
      */
     ProbeOverrides overrides();
 
-    /**
-     * Shared thread pool for this probe run. {@link ProbeCoordinator} creates it, and the IR
-     * reflection build and the parallel rendering inside each backend share it; one run uses one
-     * pool. Backends are scheduled serially by the coordinator, so the pool does not promise
-     * parallelism between backends. Tests that construct {@code ProbeContext.Of} directly get
-     * {@code null} and the backend creates and closes its own pool. Defaults to {@code null}.
-     */
+    /// Returns the coordinator-owned pool, or `null` when none is provided.
+    /// Backends may run concurrently and must not close the shared pool.
     default ExecutorService sharedPool() {
         return null;
     }
@@ -132,7 +115,7 @@ public interface ProbeContext {
                     null);
         }
 
-        /** Convenience constructor taking 8 arguments; leaves sharedPool null for older callers. */
+        /// Uses a standalone context without a shared worker pool.
         public Of(NekoScriptCatalogSnapshot snapshot,
                   List<Class<?>> collectedClasses,
                   ProbeConfig config,
@@ -144,7 +127,7 @@ public interface ProbeContext {
             this(snapshot, collectedClasses, config, paths, languageId, languageDir, ir, overrides, null);
         }
 
-        /** Convenience constructor taking 7 arguments; uses empty overrides. */
+        /// Uses empty overrides and no shared worker pool.
         public Of(NekoScriptCatalogSnapshot snapshot,
                   List<Class<?>> collectedClasses,
                   ProbeConfig config,
@@ -155,10 +138,7 @@ public interface ProbeContext {
             this(snapshot, collectedClasses, config, paths, languageId, languageDir, ir, ProbeOverrides.empty(), null);
         }
 
-        /**
-         * Convenience constructor taking 6 arguments; leaves ir null, uses empty overrides and
-         * keeps older callers working.
-         */
+        /// Uses no declaration IR, overrides or shared worker pool.
         public Of(NekoScriptCatalogSnapshot snapshot,
                   List<Class<?>> collectedClasses,
                   ProbeConfig config,

@@ -50,8 +50,6 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
     private final AdapterAliasGenerator adapterAliasGenerator = new AdapterAliasGenerator(aliasRegistry);
     private final FunctionalInterfaceAliasGenerator functionalInterfaceAliasGenerator =
             new FunctionalInterfaceAliasGenerator(aliasRegistry);
-    // IR unique rendering path (Phase 2.7): all class declarations and imports are produced by TypeReflector → IR → renderer,
-    // old ClassDeclGenerator direct reflection rendering has been removed
     private final TypeScriptClassRenderer tsClassRenderer = new TypeScriptClassRenderer(aliasRegistry);
     private final IndexFileGenerator indexFileGenerator = new IndexFileGenerator(tsClassRenderer,
             adapterAliasGenerator, functionalInterfaceAliasGenerator);
@@ -63,13 +61,11 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
     /** Render-time degradations (e.g. omitted functional aliases) surfaced through GenerateResult warnings. */
     private final Set<String> renderWarnings = new LinkedHashSet<>();
 
-    // RecipeEventJS.recipes getter override single data source: the unique rendering path (IR renderer) takes literals from here
     private static final String RECIPE_EVENT_RECIPES_GETTER = "recipes";
     private static final String RECIPE_EVENT_RECIPES_RETURN_TYPE = "DocumentedRecipes";
     private static final String RECIPE_EVENT_RECIPES_IMPORT =
             "import { DocumentedRecipes } from \"@side-only/server/events/recipes\";";
 
-    /** Built-in getter override applied only once (instance is a registry singleton, render called every round). */
     private volatile boolean builtinOverridesApplied;
     private boolean generatingAuthoringIndex;
     private JsonObject pendingAuthoringSnapshot;
@@ -89,10 +85,8 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
         return Set.of(FrontendSemantics.TYPESCRIPT_AUTHORING);
     }
 
-    /**
-     * TS backend always needs shared IR: IR is the only rendering source (since Phase 2.7); collected classes are
-     * uniformly reflected into IR by {@link ProbeCoordinator}, this backend only complements TS-specific adapter target classes/host types.
-     */
+    /// Uses the shared IR from [ProbeCoordinator] and adds declarations for
+    /// TypeScript-specific adapter targets and referenced host types.
     @Override
     public boolean requiresIr() {
         return true;
@@ -123,10 +117,8 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
         }
     }
 
-    /**
-     * Renders all TS artifacts to memory (relative output directory path → content). Writing to disk and atomic commit are defaultly
-     * handled by {@code generate} via {@link ProbeOutputCommitter}; this method does not touch the disk.
-     */
+    /// Renders declarations in memory by relative path. `generate` publishes
+    /// the resulting files through [ProbeOutputCommitter].
     @Override
     public Map<String, String> render(ProbeContext ctx) {
         renderWarnings.clear();
@@ -159,7 +151,6 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
                     .capture(profile.isEmpty() ? "unresolved" : profile, snapshot).toJson());
         }
         try {
-            // 1. Seed classes from shared collection (ProbeCoordinator BFS results)
             Set<String> classesToGenerate = new LinkedHashSet<>();
             for (Class<?> c : ctx.collectedClasses()) {
                 classesToGenerate.add(c.getName());
@@ -238,7 +229,6 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
 
             NekoJS.LOGGER.info("Probe [typescript]: {} classes to generate", classesToGenerate.size());
 
-            // 2. Build package tree
             PackageTree tree = new PackageTree();
             for (String fqn : classesToGenerate) {
                 if (indexFileGenerator.hasDeclaration(fqn) || hiddenFqns.contains(fqn)) tree.addClass(fqn);
@@ -252,7 +242,6 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
             try {
                 authored.validateGeneratedImports(indexFileGenerator);
 
-                // 4. Render @package Java type declarations (parallel rendering, artifacts into memory, reuse same thread pool)
                 renderPackageDeclarations(tree, files, pool);
             } finally {
                 if (provided == null) {
@@ -260,34 +249,25 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
                 }
             }
 
-            // 4. Render event declarations
             renderEventDeclarations(snapshot, files);
 
-            // 5. Render recipe event declarations (event.recipes.<namespace>.<type>(...))
             renderRecipeEventDeclarations(snapshot, files);
 
-            // 6. Render binding declarations
             renderBindingDeclarations(snapshot, files);
             files.put("@mixin/index.d.ts", MixinDeclarationDeclarations.render(ctx.collectedClasses(), renderWarnings));
 
-            // 6. Render @side-only/{side}/index.d.ts (re-export events and bindings)
             renderSideRootIndexes(files);
 
-            // 7. Render @special registry literal types
             renderSpecialTypes(snapshot, files);
 
-            // 8. Render @manual manual declarations (node:xxx modules, helper types, plugin modules)
             renderManualDeclarations(snapshot, files);
             String referenceTypes = manualReferences.render(aliasRegistry);
             if (!referenceTypes.isEmpty()) files.put("@manual/references.d.ts", referenceTypes);
 
-            // 9. Render managed declarations
             renderManagedDeclarations(snapshot, files);
 
-            // 9b. Render the typed Builder declarations, from the same structured input as the Python backend.
             renderRegistryBuilderSurfaces(snapshot, files);
 
-            // 10. Render probe.add_global global declarations (@manual/globals.d.ts, covered by jsconfig include)
             renderGlobalsDeclarations(ctx.overrides().globals(), files);
             if (generatingAuthoringIndex) {
                 var authoringDeclarations = indexFileGenerator.takeAuthoringDeclarations();
@@ -299,17 +279,12 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
 
             return files;
         } finally {
-            // Clear caches accumulated during generation to release memory
             indexFileGenerator.clearCaches();
         }
     }
 
-    /**
-     * Built-in getter override: RecipeEventJS.recipes getter provided by RecipeEventDeclarationGenerator,
-     * makes it return DocumentedRecipes (from @side-only/server/events/recipes). Explicitly applied
-     * before first render (replaces old instance initialization block—static side effects are hidden and hard to test);
-     * wrapper class silently skipped when not on common classpath (unit tests).
-     */
+    /// Attempts to type `RecipeEventJS.recipes` as `DocumentedRecipes` on the first
+    /// render. A missing wrapper class produces a warning and leaves the getter unchanged.
     private void applyBuiltinGetterOverrides() {
         if (builtinOverridesApplied) return;
         builtinOverridesApplied = true;
@@ -325,8 +300,6 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
                     RECIPE_EVENT_RECIPES_IMPORT
             );
         } catch (ClassNotFoundException e) {
-            // RecipeEventJS in common module: missing indicates classpath exception; override not taking effect will silently provide wrong
-            // event.recipes type
             Diagnostics.report(
                     "probe-typescript",
                     Diagnostics.Severity.WARN,
@@ -400,18 +373,8 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
         files.put("@manual/globals.d.ts", sb.toString());
     }
 
-    // ------------------------------------------------------------------
-    //  Editor config injection (Phase 4)
-    // ------------------------------------------------------------------
-
-    /**
-     * Merges path aliases like {@code java:*}, {@code @side-only/<env>}, {@code @special/*} into each script directory's
-     * jsconfig.json (and {@code .neko_probe/jsconfig.json}), pointing to the backend's real output directory
-     * ({@code .neko_probe/typescript/...}). Idempotent merge: probe-owned keys are replaced with the latest values, user-defined keys are retained.
-     *
-     * <p>Fix existing stale: paths pre-written by WorkspaceGenerator pointed to {@code .neko_probe/@package} (before Phase 1),
-     * whereas artifacts are actually in {@code .neko_probe/typescript/@package}; this merge corrects probe-owned keys to the right location.
-     */
+    /// Updates probe-owned `jsconfig.json` path aliases to point at the TypeScript
+    /// output directory. Repeated runs preserve user-defined aliases.
     @Override
     public void contributeEditorConfig(EditorConfigContributor contributor, ProbeContext ctx) {
         NekoJSPaths paths = ctx.paths();
@@ -423,7 +386,6 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
         contributeProbeDirJsconfig(contributor, paths.probeDir(), tsOut);
         contributeMixinDirJsconfig(contributor, paths.root().resolve("mixins"), tsOut);
 
-        // probe.snippets → nekojs/.vscode/nekojs.code-snippets（TS-only，merge）
         List<Snippet> snippets = ctx.overrides().snippets();
         if (!snippets.isEmpty()) {
             contributor.mergeVscodeSnippets(paths.root().resolve(".vscode").resolve("nekojs.code-snippets"), snippets);
@@ -442,9 +404,7 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
         aliases.put("@special/*", List.of(rel + "/@special/*"));
         c.mergeJsConfigPaths(scriptDir.resolve("jsconfig.json"), aliases);
 
-        // include: script file globs (jsconfig projects must include scripts themselves, otherwise IDE has no completion—
-        // old implementation entirely replaced with d.ts-only, causing JS files to not be in the project) + probe declaration globs.
-        // mergeJsConfigIncludes is replaced entirely per probe (idempotent), script globs must be included here.
+        // Editor completion requires both the scripts and their declarations in the same project.
         List<String> includes = new ArrayList<>(List.of(
                 "./**/*.js", "./**/*.mjs", "./**/*.cjs",
                 "./**/*.ts", "./**/*.jsx", "./**/*.tsx"));
@@ -623,16 +583,11 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
                 continue;
             }
 
-            // See ProbeJS: @side-only/server/bindings/index.d.ts (no GlobalBindings subdirectory)
             files.put("@side-only/" + type.name + "/bindings/index.d.ts", mixinImport + "import './api-modules';\n" + bindingGenerator.generate(bindings, type));
         }
     }
 
-    /**
-     * Generates root index.d.ts for each side, re-exporting events and bindings.
-     * See ProbeJS: @side-only/server/index.d.ts. Side events/bindings existence
-     * is inferred from existing artifact keys (equivalent to old implementation's directory existence check).
-     */
+    /// Re-exports each side's events and bindings when their declarations are present.
     private void renderSideRootIndexes(Map<String, String> files) {
         Set<String> sides = new TreeSet<>();
         for (String key : files.keySet()) {
@@ -715,7 +670,7 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
         for (int i = 0; i < entries.size(); i++) {
             if (i > 0) sb.append(" | ");
             if (i > 0 && i % 8 == 0) sb.append("\n            ");
-            // Escape backslash before quotes: old implementation only escaped quotes, nested backslashes would truncate string literals
+            // Escape backslashes first so the escapes added for quotes remain intact.
             String entry = entries.get(i).replace("\\", "\\\\").replace("\"", "\\\"");
             sb.append("\"").append(entry).append("\"");
         }

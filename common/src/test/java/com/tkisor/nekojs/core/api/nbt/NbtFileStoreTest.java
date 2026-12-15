@@ -60,6 +60,7 @@ class NbtFileStoreTest {
         Files.write(dataRoot().resolve("large.nbt"), new byte[NbtBinaryLimits.DEFAULT.maxCompressedBytes() + 1]);
         assertCode(ApiErrorCodes.NBT_FILE_TOO_LARGE, () -> store(new FixtureCodec()).read("large.nbt"));
 
+        Files.write(dataRoot().resolve("value.nbt"), FixtureCodec.BYTES);
         assertCode(ApiErrorCodes.INVALID_NBT, () -> store(failing(NbtBinaryException.Reason.INVALID)).read("value.nbt"));
         assertCode(ApiErrorCodes.NBT_LIMIT_EXCEEDED, () -> store(failing(NbtBinaryException.Reason.LIMIT)).read("value.nbt"));
         assertCode(ApiErrorCodes.NBT_FILE_TOO_LARGE, () -> store(failing(NbtBinaryException.Reason.FILE_SIZE)).read("value.nbt"));
@@ -89,6 +90,56 @@ class NbtFileStoreTest {
     }
 
     @Test
+    void refusesEncodedDataThatExceedsTheReadBudgetBeforeReplacingTheFile() throws Exception {
+        NbtBinaryLimits budget = new NbtBinaryLimits(FixtureCodec.BYTES.length, 8);
+        NbtBinaryCodec codec = new FixtureCodec() {
+            @Override
+            public NbtValue.CompoundValue decodeCompressed(byte[] compressed, NbtBinaryLimits limits)
+                    throws NbtBinaryException {
+                assertArrayEquals(FixtureCodec.BYTES, compressed);
+                assertEquals(budget, limits);
+                throw new NbtBinaryException(NbtBinaryException.Reason.LIMIT, "decoded size");
+            }
+        };
+        NbtFileStore store = new NbtFileStore(dataRoot(), codec, budget, (source, target) -> {
+            throw new AssertionError("Unreadable NBT reached the atomic move");
+        });
+        assertRejectedWritePreservesFile(store, ApiErrorCodes.NBT_LIMIT_EXCEEDED);
+    }
+
+    @Test
+    void refusesEncodedDataThatDecodesToAnotherValueOrNoValue() throws Exception {
+        for (NbtValue.CompoundValue decoded : new NbtValue.CompoundValue[] {NbtValue.compound(Map.of()), null}) {
+            NbtBinaryCodec codec = new FixtureCodec() {
+                @Override
+                public NbtValue.CompoundValue decodeCompressed(byte[] compressed, NbtBinaryLimits limits) {
+                    return decoded;
+                }
+            };
+            assertRejectedWritePreservesFile(store(codec), ApiErrorCodes.INVALID_NBT);
+        }
+    }
+
+    private void assertRejectedWritePreservesFile(NbtFileStore store, String expectedCode) throws IOException {
+        Path file = Files.createDirectories(dataRoot()).resolve("value.nbt");
+        byte[] previous = {1, 2, 3};
+        Files.write(file, previous);
+
+        ApiInvocationException error = assertThrows(ApiInvocationException.class, () -> store.write("value.nbt", VALUE));
+        assertEquals(expectedCode, error.code());
+        assertEquals("write", error.details().get("operation"));
+        assertEquals("value.nbt", error.details().get("path"));
+        assertArrayEquals(previous, Files.readAllBytes(file));
+        assertNoTempFiles();
+    }
+
+    private void assertNoTempFiles() throws IOException {
+        try (var files = Files.list(dataRoot())) {
+            assertEquals(List.of("value.nbt"), files.map(p -> p.getFileName().toString()).toList());
+        }
+    }
+
+    @Test
     void preservesExistingDataWhenAtomicReplacementFails() throws Exception {
         NbtFileStore normal = store(new FixtureCodec());
         normal.write("value.nbt", VALUE);
@@ -99,6 +150,7 @@ class NbtFileStoreTest {
 
         assertCode(ApiErrorCodes.NBT_ATOMIC_WRITE_FAILED, () -> failing.write("value.nbt", VALUE));
         assertArrayEquals(FixtureCodec.BYTES, Files.readAllBytes(dataRoot().resolve("value.nbt")));
+        assertNoTempFiles();
     }
 
     @Test
@@ -170,9 +222,7 @@ class NbtFileStoreTest {
         return tempDir.resolve("game").resolve("nekojs").resolve("data");
     }
 
-    private NbtBinaryCodec failing(NbtBinaryException.Reason reason) throws Exception {
-        Files.createDirectories(dataRoot());
-        Files.write(dataRoot().resolve("value.nbt"), FixtureCodec.BYTES);
+    private static NbtBinaryCodec failing(NbtBinaryException.Reason reason) {
         return new NbtBinaryCodec() {
             @Override
             public NbtValue.CompoundValue decodeCompressed(byte[] compressed, NbtBinaryLimits limits) throws NbtBinaryException {
@@ -191,11 +241,12 @@ class NbtFileStoreTest {
         assertEquals(expected, error.code());
     }
 
-    private static final class FixtureCodec implements NbtBinaryCodec {
+    private static class FixtureCodec implements NbtBinaryCodec {
         private static final byte[] BYTES = {31, -117, 8, 0};
 
         @Override
-        public NbtValue.CompoundValue decodeCompressed(byte[] compressed, NbtBinaryLimits limits) {
+        public NbtValue.CompoundValue decodeCompressed(byte[] compressed, NbtBinaryLimits limits)
+                throws NbtBinaryException {
             return VALUE;
         }
 

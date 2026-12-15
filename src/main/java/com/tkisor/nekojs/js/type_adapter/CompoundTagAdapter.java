@@ -46,14 +46,13 @@ public final class CompoundTagAdapter implements JSTypeAdapter<CompoundTag> {
         if (val.isNull()) return StringTag.valueOf("");
         if (val.isBoolean()) return ByteTag.valueOf(val.asBoolean());
         if (val.isNumber()) {
-            // Grades int / long / double in that order so large integers keep their precision
+            // Prefer integer tags to avoid losing precision when converting large values to double.
             if (val.fitsInInt()) return IntTag.valueOf(val.asInt());
             if (val.fitsInLong()) return LongTag.valueOf(val.asLong());
             return DoubleTag.valueOf(val.asDouble());
         }
         if (val.isString()) return StringTag.valueOf(val.asString());
 
-        // Nested array: convert to ListTag
         if (val.hasArrayElements()) {
             ListTag list = new ListTag();
             for (long i = 0; i < val.getArraySize(); i++) {
@@ -62,7 +61,6 @@ public final class CompoundTagAdapter implements JSTypeAdapter<CompoundTag> {
             return list;
         }
 
-        // Nested object: convert recursively to CompoundTag
         if (val.hasMembers()) {
             return apply(val);
         }

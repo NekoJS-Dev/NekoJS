@@ -31,6 +31,9 @@ class PlatformAvailabilityMatcherTest {
     @PlatformAvailability(minMc = "not-a-version")
     private interface InvalidMinSpec {}
 
+    @PlatformAvailability(loaders = "fabric", minMc = "26.1", maxMc = "26.2147483648")
+    private interface OverflowingMaxSpec {}
+
     @Test
     void matchesNullOrDefaultOnAnyFutureLoaderAndVersion() {
         PlatformAvailability all = AllSpec.class.getAnnotation(PlatformAvailability.class);
@@ -124,6 +127,21 @@ class PlatformAvailabilityMatcherTest {
         PlatformAvailability invalidMin = InvalidMinSpec.class.getAnnotation(PlatformAvailability.class);
         assertThrows(IllegalArgumentException.class,
                 () -> PlatformAvailabilityMatcher.matches(invalidMin, "neoforge", "26.1.2"));
+    }
+
+    @Test
+    void boundsValidateOnlyWhenReachedAndKeepTheirDiagnostics() {
+        PlatformAvailability all = AllSpec.class.getAnnotation(PlatformAvailability.class);
+        PlatformAvailability bounded = OverflowingMaxSpec.class.getAnnotation(PlatformAvailability.class);
+        assertTrue(PlatformAvailabilityMatcher.matches(all, "fabric", "not-a-version"));
+        assertFalse(PlatformAvailabilityMatcher.matches(bounded, "neoforge", "not-a-version"));
+        assertFalse(PlatformAvailabilityMatcher.matches(bounded, "fabric", "26.0"));
+        assertFalse(PlatformAvailabilityMatcher.isValidVersion("26.2147483648"));
+        assertTrue(PlatformAvailabilityMatcher.isValidVersion("26.2147483647-rc1"));
+        assertEquals("Invalid maxMc version: '26.2147483648'", assertThrows(IllegalArgumentException.class,
+                () -> PlatformAvailabilityMatcher.matches(bounded, "fabric", "26.1")).getMessage());
+        assertEquals("Invalid Minecraft version: 'broken'", assertThrows(IllegalArgumentException.class,
+                () -> PlatformAvailabilityMatcher.matches(bounded, "fabric", "broken")).getMessage());
     }
 
     @Test

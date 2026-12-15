@@ -9,18 +9,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.Block;
 
-/**
- * Loader-neutral payload for the player right-click block event
- * ({@code BlockEvents.rightClicked}).
- *
- * <p>NeoForge passes its native {@code PlayerInteractEvent.RightClickBlock} straight through
- * (same members: getPlayer/getLevel/getPos/getHand, with state resolved from pos); fabric
- * converts {@code UseBlockCallback} in {@code FabricBlockEventBindings}.
- *
- * <p>Cancellable: when a listener returns {@code true}, NeoForge cancels the native event and
- * fabric returns {@code SUCCESS} from the callback, which skips the remaining interaction
- * handling. Fires on the server only (the binding filters client interactions).
- */
+/// `BlockEvents.rightClicked` fires only on the server. Return `true` to consume
+/// the click and skip the remaining interaction handling.
 @Doc("Fired when a player right-clicks a block (BlockEvents.rightClicked).")
 @Doc("Return true to consume the interaction.")
 @Getter

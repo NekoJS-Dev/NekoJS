@@ -1,7 +1,5 @@
-// 工单 33 source trace 探针（--init-script 运行，只读）。
-// 事实源 = 构建配置本身：把每个项目 main sourceSet 实际挂载的 java/resources srcDirs
-// 写进 versions/<node>/build/nekojs-gates/source-roots-<project>.json（不靠 stdout 解析，
-// 避免 Windows 管道截断造成"读不到就静默通过"）。
+// Record the configured main Java and resource roots for each node and engine project.
+// Write JSON files instead of parsing stdout to avoid truncation in Windows pipes.
 import groovy.json.JsonOutput
 
 gradle.projectsEvaluated {

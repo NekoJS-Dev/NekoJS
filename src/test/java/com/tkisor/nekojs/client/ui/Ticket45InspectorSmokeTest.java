@@ -45,8 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Host-side inspector smoke and screenshot capture tests that run across all 5 Minecraft nodes
-/// without requiring a live GPU context.
+/// Tests host-side inspection and screenshot capture without a live GPU context.
 class Ticket45InspectorSmokeTest {
 
     @Test

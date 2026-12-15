@@ -1,6 +1,4 @@
-// Implementation for 26.x; this file must not contain version guards again. The 1.21.1
-// implementation is the file of the same name under versions/1.21.1/src; when you change the
-// behavior here, update that file too.
+// Keep this 26.x implementation in sync with PainterJS under versions/1.21.1/src.
 package com.tkisor.nekojs.wrapper.client;
 
 import com.tkisor.nekojs.api.ui.FontAdapter;
@@ -13,18 +11,9 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import java.util.List;
 
-/**
- * Event object for {@code ClientEvents.hud}: draws the HUD after each frame's GUI render, using
- * the 26.x {@link GuiGraphicsExtractor} render-state model. All coordinates are GUI-scaled
- * pixels ({@code getWidth()/getHeight()} return the scaled screen size).
- *
- * <p>Colors are ARGB (for example {@code 0x80FF0000} is translucent red) and arrive as a
- * {@link Number} that is read bitwise as uint32 ({@link UiColor#argbBits}). A script literal
- * such as {@code 0xFF......} is an unsigned value of 2³¹ or more, and passing it straight into
- * a Java {@code int} parameter saturates it to {@code 0x7FFFFFFF} (semi-transparent white).
- * When a color is omitted, the current color set by {@code color()/resetColor()} is used
- * (opaque white by default).
- */
+/// Draws `ClientEvents.hud` after GUI rendering using [GuiGraphicsExtractor] and GUI-scaled pixels.
+/// Colors use ARGB bits as interpreted by [UiColor#argbBits(Number)]. Calls without a color
+/// use the current color, initially opaque white.
 public class PainterJS {
     private final GuiGraphicsExtractor guiGraphics;
     private final Font font;
@@ -72,8 +61,7 @@ public class PainterJS {
         return guiGraphics.guiHeight();
     }
 
-    /** Sets the default color. The value is ARGB and arrives as a {@link Number} that
-     * {@link UiColor#argbBits} reads bitwise as uint32; see the class comment. */
+    /// Sets the default ARGB color for subsequent drawing calls.
     public PainterJS color(Number color) {
         this.currentColor = UiColor.argbBits(color);
         return this;

@@ -9,26 +9,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Candidate plan for the client post-effect declaration lifecycle, scoped to one generation:
- * {@code ClientEvents.postEffects} listeners collect declarations while the candidate generation
- * is built, and only the joint commit point turns them into the active generation.
- *
- * <p><b>Inert by construction.</b> This class lives in {@code common} and holds no Minecraft,
- * loader, renderer or resource type. Collecting a batch cannot mount a production listener,
- * activate a post chain or touch the current client frame. The platform Adapter
- * ({@code PostEffectDomainOwner}) owns every renderer and resource effect and applies them
- * exactly once from {@link #publish()}.
- *
- * <p><b>Whole-batch failure.</b> A collection error poisons the plan, so the joint preflight
- * rejects the whole batch, the candidate is discarded and the generation that was active before
- * keeps serving ({@code PostEffectDomainOwner.Outcome.BLOCKED}). There is no partial commit.
- *
- * <p><b>Retire semantics.</b> {@link #beginBatch} records which ids the generation that was
- * active before owns. {@link #finish()} keeps every collected install and retires every previous id
- * the candidate did not declare. Retirement releases the old generation's renderer and resource
- * state instead of leaving a silently stale runtime definition.
- */
+/// Stages client post-effects without touching the renderer until [#publish()].
+/// A collection error fails preflight for the whole batch, leaving the active generation intact.
+/// [#finish()] schedules retirement of IDs passed to [#beginBatch] but not redeclared.
 public final class PostEffectCandidatePlan implements CandidateStatePlan {
 
     /** Plan identifier (enters the structured reload failure as the domain). */
@@ -69,11 +52,7 @@ public final class PostEffectCandidatePlan implements CandidateStatePlan {
         return generation;
     }
 
-    /**
-     * Records one install declaration. Re-declaring the same id in one batch replaces the
-     * earlier declaration (last write wins within a batch), matching the previous runtime
-     * registration behaviour where a second {@code register} overwrote the first.
-     */
+    /// The last declaration for an ID in this batch replaces earlier ones.
     public synchronized void install(PostEffectDeclaration declaration) {
         if (declaration.kind() != PostEffectDeclaration.Kind.INSTALL) {
             throw new IllegalArgumentException("install() requires an INSTALL declaration: " + declaration.id());

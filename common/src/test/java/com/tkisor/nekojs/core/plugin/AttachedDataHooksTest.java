@@ -19,19 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Smoke tests for the {@code attachServerData}, {@code attachLevelData} and
- * {@code attachPlayerData} plugin hooks.
- *
- * <p>The platform mixin triggers these hooks on the first access to {@code host.data} through
- * entry points such as {@link AttachedDataHooks#fireAttachServer}. The implementation lives in
- * common and all three platform modules reuse it. This test registers recording plugins with
- * {@link NekoJSBasePluginManager} and then fires those entry points to show that the call
- * reaches the plugins: the same {@link AttachedData} instance arrives, the host reference
- * ({@code getParent()}) is kept as it was, entries a plugin adds inside the hook stay on the
- * container, the three hooks do not leak into each other, and an exception from one plugin is
- * isolated and does not stop the plugins after it.
- */
+/// Attachment hooks share the host's data container and isolate failures between plugins.
 class AttachedDataHooksTest {
 
     private static final Field ENTRIES_FIELD = field("ENTRIES");
@@ -126,8 +114,7 @@ class AttachedDataHooksTest {
 
     @Test
     void throwingPluginIsIsolatedAndDoesNotBlockLaterPlugins() {
-        // priority 1001 > 1000, so the throwing plugin always fires before the recording plugin; the
-        // order within one priority is not stable.
+        // Higher priority makes the throwing plugin run before the recorder.
         NekoJSBasePluginManager.registerClass(ThrowingAttachPlugin.class);
         NekoJSBasePluginManager.registerClass(RecordingAttachPlugin.class);
         AttachedData<Object> server = new AttachedData<>(new Object());

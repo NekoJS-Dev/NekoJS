@@ -9,6 +9,7 @@ import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
 import com.tkisor.nekojs.api.event.ModuleEventGroup;
 import com.tkisor.nekojs.api.event.StableCommandRegistrationEvent;
+import com.tkisor.nekojs.api.event.StableServerLifecycleEvent;
 import com.tkisor.nekojs.api.event.StableServerTickEvent;
 import com.tkisor.nekojs.api.recipe.RecipeJsonValue;
 import com.tkisor.nekojs.api.recipe.StableRecipeEvent;
@@ -101,6 +102,7 @@ class StableServerEventsTest {
         assertEquals(StableServerTickEvent.class, publication.views().get("tickPost").type());
         assertEquals(StableRecipeEvent.class, publication.views().get("recipes").type());
         assertFalse(versioned.views().containsKey("recipes"));
+        assertLifecycleViews(publication, versioned, server);
         var raw = new ArrayList<Object>();
         try (var context = Context.newBuilder("js").allowAllAccess(true).build()) {
             ScriptContextRegistry.bind(context, ScriptType.SERVER);
@@ -121,6 +123,7 @@ class StableServerEventsTest {
                         });
                         stable.tickPost(e => seen.push(e.tick));
                         versioned.tickPre(e => recordRaw(e));
+                        versioned.tickPost(e => recordRaw(e));
                         """);
                 pre.post(prePayload);
 //? if fabric {
@@ -128,20 +131,33 @@ class StableServerEventsTest {
 *///?}
                 post.post(postPayload);
                 assertEquals("[37,\"undefined\",\"undefined\",37,37]", context.eval("js", "JSON.stringify(seen)").asString());
-                assertEquals(List.of(prePayload), raw);
+                assertEquals(2, raw.size());
                 assertSame(prePayload, raw.getFirst());
+                assertSame(postPayload, raw.getLast());
                 setNativeTick(server, 91);
                 post.post(postPayload);
                 assertEquals("[37,\"undefined\",\"undefined\",37,37,91]", context.eval("js", "JSON.stringify(seen)").asString());
                 assertEquals(37, context.eval("js", "retained.tick").asInt());
-                assertEquals("function", context.eval("js", "typeof stable.starting").asString());
-                context.eval("js", "stable.starting(e => seen.push(e.stage, e.tick));");
+                raw.clear();
+                context.eval("js", """
+                        seen.length = 0;
+                        stable.aboutToStart(e => seen.push(e.stage, e.tick));
+                        stable.starting(e => seen.push(e.stage, e.tick));
+                        versioned.starting(e => recordRaw(e));
+                        """);
 //? if neoforge {
-                starting.post(new net.neoforged.neoforge.event.server.ServerStartingEvent(server));
+                var nativeStarting = new net.neoforged.neoforge.event.server.ServerStartingEvent(server);
+                ServerEvents.ABOUT_TO_START.post(new net.neoforged.neoforge.event.server.ServerAboutToStartEvent(server));
+                starting.post(nativeStarting);
 //?} else {
-                /*com.tkisor.nekojs.fabric.event.FabricServerEventBindings.postStableStarting(server);
+                /*var nativeStarting = new com.tkisor.nekojs.wrapper.event.server.ServerLifecycleEventJS(server);
+                starting.post(nativeStarting);
+                com.tkisor.nekojs.fabric.event.FabricServerEventBindings.postStableAboutToStart(server);
+                com.tkisor.nekojs.fabric.event.FabricServerEventBindings.postStableStarting(server);
 *///?}
-                assertEquals("[37,\"undefined\",\"undefined\",37,37,91,\"starting\",91]",
+                assertEquals(1, raw.size());
+                assertSame(nativeStarting, raw.getFirst());
+                assertEquals("[\"about_to_start\",91,\"starting\",91]",
                         context.eval("js", "JSON.stringify(seen)").asString());
                 assertEquals("function", context.eval("js", "typeof stable.recipes").asString());
                 assertEquals("function", context.eval("js", "typeof versioned.recipes").asString());
@@ -153,6 +169,32 @@ class StableServerEventsTest {
         assertFalse(pre.hasListeners());
         assertFalse(post.hasListeners());
         assertFalse(starting.hasListeners());
+    }
+
+    private static void assertLifecycleViews(ModuleEventGroup stable, ModuleEventGroup versioned, MinecraftServer server) {
+//? if neoforge {
+        var sources = Map.of(
+                "aboutToStart", new net.neoforged.neoforge.event.server.ServerAboutToStartEvent(server),
+                "starting", new net.neoforged.neoforge.event.server.ServerStartingEvent(server),
+                "started", new net.neoforged.neoforge.event.server.ServerStartedEvent(server),
+                "stopping", new net.neoforged.neoforge.event.server.ServerStoppingEvent(server),
+                "stopped", new net.neoforged.neoforge.event.server.ServerStoppedEvent(server));
+//?} else {
+        /*var source = new com.tkisor.nekojs.wrapper.event.server.ServerLifecycleEventJS(server);
+        var sources = Map.of("aboutToStart", source, "starting", source, "started", source,
+                "stopping", source, "stopped", source);
+*///?}
+        sources.forEach((name, event) -> {
+            String stage = name.equals("aboutToStart") ? "about_to_start" : name;
+            assertEquals(new StableServerLifecycleEvent(stage, server.getTickCount()),
+                    stable.views().get(name).converter().apply(event), name);
+//? if neoforge {
+            assertTrue(stable.deliveryFilters().get(name).test(event), name);
+//?} else {
+            /*assertFalse(stable.deliveryFilters().get(name).test(event), name);
+            assertTrue(versioned.deliveryFilters().get(name).test(event), name);
+*///?}
+        });
     }
 
     @Test

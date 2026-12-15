@@ -11,18 +11,14 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
 
+import static com.tkisor.nekojs.wrapper.GeneratorTestFiles.deleteRecursively;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Regression tests for path handling in {@link DataGeneratorJS#resolve(String)}.
- *
- * <p>All writes go through a temporary root inside the injected platform game dir, so
- * {@link com.tkisor.nekojs.core.fs.NekoJSPaths#get()} resolves to the test game dir.
- */
+/// Checks nested output paths and rejection of absolute paths, traversal and
+/// symlinks pointing outside the game directory.
 class DataGeneratorJSPathTest {
     private static Path gameDir;
     private Path root;
@@ -101,21 +97,6 @@ class DataGeneratorJSPathTest {
             Files.deleteIfExists(link);
             Files.deleteIfExists(outside.resolve("evil.json"));
             Files.deleteIfExists(outside);
-        }
-    }
-
-    private static void deleteRecursively(Path path) throws IOException {
-        if (path == null || !Files.exists(path)) {
-            return;
-        }
-        try (var stream = Files.walk(path)) {
-            stream.sorted(Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException ignored) {
-                    // best-effort cleanup
-                }
-            });
         }
     }
 }

@@ -12,19 +12,10 @@ import java.util.Map;
 import java.util.Objects;
 
 public final class DefaultRegistryFacade implements RegistryFacade {
-    /**
-     * Caps the view cache. Scripts supply registryId themselves, including for their own
-     * registries, so the key space is unknown. {@link DefaultRegistryView} is stateless, so a
-     * simple access-ordered LRU cap keeps the hot path free of new views (a script calling
-     * {@code Registry.get(...)} every tick reuses the cached view) and bounds memory at the
-     * same time.
-     */
+    /// Bounds this facade's view cache because scripts can supply arbitrarily many registry IDs.
     private static final int MAX_CACHED_VIEWS = 256;
 
     private final RegistryQueryService service;
-    // A DefaultRegistryView holds only two final fields, service and registryId, and delegates
-    // every method to service, so views with the same (service, registryId) behave identically
-    // and can be reused. The cache belongs to one instance, so service stays fixed.
     private final Map<String, RegistryView> viewCache =
             Collections.synchronizedMap(new LinkedHashMap<>(64, 0.75f, true) {
                 @Override

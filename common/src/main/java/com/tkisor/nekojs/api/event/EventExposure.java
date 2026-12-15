@@ -22,6 +22,15 @@ public final class EventExposure {
         }
     }
 
+    public static Class<?> payloadType(Class<?> sourceType, View view) {
+        return view == null ? sourceType : view.type();
+    }
+
+    public static Class<?> selectorType(EventBus<?> source, Selector selector) {
+        if (selector != null) return selector.type();
+        return source instanceof DispatchEventBus<?, ?> dispatch ? dispatch.dispatchKey().keyType() : null;
+    }
+
     private final String event;
     private final BindingExposure.Category category;
     private View view;
@@ -111,11 +120,10 @@ public final class EventExposure {
                 throw invalid("Event does not support dispatch selectors: " + event);
             }
             if (category == BindingExposure.Category.STABLE) {
-                Class<?> payload = view == null ? bus.eventType() : view.type();
+                Class<?> payload = payloadType(bus.eventType(), view);
                 if (payload != null) ModulePublicTypes.validateStable(payload, false);
                 if (bus.bus() instanceof DispatchEventBus<?, ?> dispatch) {
-                    Class<?> keyType = selector == null ? dispatch.dispatchKey().keyType() : selector.type();
-                    ModulePublicTypes.validateStable(keyType, false);
+                    ModulePublicTypes.validateStable(selectorType(dispatch, selector), false);
                 }
             }
             boolean unavailable = scopeSelected

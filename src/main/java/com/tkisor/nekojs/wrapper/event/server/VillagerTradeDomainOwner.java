@@ -55,35 +55,10 @@ import java.util.IdentityHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import sun.misc.Unsafe;
 
-/**
- * Villager trade domain owner and platform adapter for 26.x (ticket 22):
- * <b>a root-authorised domain owner</b> — the platform assembly creates the instance, registers
- * it through {@code NekoRuntimeRoot#registerDomainCollector} (the root owns its lifecycle and
- * closes it) and installs its {@link VillagerTradeDomainState} into {@link VillagerTradesFacade}
- * so the {@code VillagerTrades} query binding can read it. It is not a new public Villager Trade
- * Runtime and not a second registry path: it implements the shared
- * {@link CandidateDomainCollector} (collection mount point) and {@link VillagerTradeApplier}
- * (apply seam).
- *
- * <p>Two legal collection points:
- * <ul>
- *   <li><b>transactional reload ({@code DOMAIN_PLAN})</b>: {@link #collect} dispatches the
- *       declaration/reload events into the <b>candidate's</b> pending listeners and registers an
- *       inert {@link VillagerTradeCandidatePlan} on the joint boundary — nothing touches the
- *       live registries before the commit point;</li>
- *   <li><b>initial generation (server about-to-start)</b>: {@link #applyInitialPlan} dispatches to
- *       the active bus, preflights and applies in the same owner (no old active plan means the
- *       baseline is vanilla).</li>
- * </ul>
- *
- * <p>Registry surgery is deliberately confined here: the shared event surface and
- * {@code common} contain no Minecraft/loader type. Reloadable registries are frozen after the
- * datapack load, so re-registering entries needs a temporary unfreeze plus direct internal-map
- * surgery (the same semantics the legacy manager used; kept because there is no public API for
- * it). Note that registration order matters: {@code MappedRegistry} assigns ids on registration,
- * so entries are removed before new ones are inserted, which reassigns ids deterministically and
- * keeps the id-map consistent.
- */
+/// Owns villager trade registry changes and exposes committed state through [VillagerTradesFacade].
+/// At server startup, [#applyInitialPlan] collects active listeners' declarations and applies
+/// them after preflight. On reload, [#collect] stages a [VillagerTradeCandidatePlan] for
+/// the candidate listeners; live registries change only at commit.
 public final class VillagerTradeDomainOwner
         implements CandidateDomainCollector, VillagerTradeApplier, AutoCloseable {
 
@@ -94,19 +69,11 @@ public final class VillagerTradeDomainOwner
     private final Map<ResourceKey<TradeSet>, TradeSet> tradeSetBaselines = new LinkedHashMap<>();
     /** Trades registered by the previous commit, removed before the new batch is registered. */
     private final List<ResourceKey<VillagerTrade>> injectedTrades = new ArrayList<>();
-    /**
-     * Registry instance the baselines above were taken from. Every resource reload builds fresh
-     * {@code MappedRegistry} instances for the reloadable layer; a mismatch invalidates all
-     * snapshot state so stale holders never leak into the new registry.
-     */
+    /// Baselines and injected trade IDs belong to one registry instance.
     private MappedRegistry<TradeSet> snapshotEpoch;
     /** Monotonic counter of registry epochs this adapter observed (diagnostics + query epoch). */
     private long registryEpochSequence = -1L;
-    /**
-     * Server bound at about-to-start. The reloadable registry access is read from it through the
-     * platform lifecycle hook (same source the legacy path used) so a detached owner instance
-     * cannot keep a stale server reference alive.
-     */
+    /// Bound at server startup and cleared on shutdown.
     private volatile MinecraftServer boundServer;
     private final VillagerTradeDomainState state = new VillagerTradeDomainState(adapterId(), true);
     private volatile Diagnostics lastDiagnostics = new Diagnostics(Outcome.INITIAL, "none", 0, 0, List.of(), null);
@@ -255,8 +222,7 @@ public final class VillagerTradeDomainOwner
     @Override
     public void preflight(List<VillagerTradeDeclaration> declarations) {
         if (declarations.isEmpty()) {
-            // Nothing was requested: an unused domain must never fail a reload. (The adapter is
-            // still registered, so a later declaration in the same session is verified normally.)
+            // An unused domain must not block reload while registries are unavailable.
             return;
         }
         MappedRegistry<TradeSet> tradeSets = tradeSetRegistry();
@@ -338,15 +304,15 @@ public final class VillagerTradeDomainOwner
             }
         });
         if (snapshotEpoch != tradeSetRegistry) {
-            // Resource reload rebuilt the registries: the old snapshots are meaningless, the new
-            // registry's vanilla content is the baseline (same rule the legacy path used).
+            // A resource reload supplies a fresh registry with its own baseline.
             tradeSetBaselines.clear();
             injectedTrades.clear();
             snapshotEpoch = tradeSetRegistry;
             registryEpochSequence++;
         }
 
-        // (1) restore every replaced trade set and drop every injected trade
+        // MappedRegistry assigns numeric IDs on insertion. Restore the sets and remove
+        // the previous batch before registering replacements in declaration order.
         if (!tradeSetBaselines.isEmpty()) {
             Map<ResourceKey<TradeSet>, TradeSet> baselines = new LinkedHashMap<>(tradeSetBaselines);
             withUnfrozen(tradeSetRegistry,
@@ -358,7 +324,7 @@ public final class VillagerTradeDomainOwner
             injectedTrades.clear();
         }
 
-        // (3) register the new trades and attach them to their sets, unfreezing only one registry at a time
+        // Unfreeze only one registry at a time.
         Map<String, Integer> appliedCounts = new LinkedHashMap<>();
         if (!bySet.isEmpty()) {
             Map<ResourceKey<TradeSet>, TradeSet> originals = new LinkedHashMap<>();
@@ -420,7 +386,7 @@ public final class VillagerTradeDomainOwner
             });
         }
         if (!obsoleteTradeSets.isEmpty()) {
-            // Those sets were already restored by (1); the record is what the query reports.
+            // Released sets have already been restored to their baselines.
             NekoJS.LOGGER.info("VillagerTrades: {} trade set(s) explicitly released by script declaration",
                     obsoleteTradeSets.size());
         }
@@ -434,7 +400,7 @@ public final class VillagerTradeDomainOwner
                 NekoJS.MODID, "trade/" + set.identifier().getPath() + "/" + index));
     }
 
-    /** Captures the indexes and holder tags changed by this adapter's register/unregister operations. */
+    /// Saves registry indexes and holder tags so a failed batch can roll back both registries.
     private static final class RegistryCheckpoint {
         private final MappedRegistry<?> registry;
         private final Map<String, Map<Object, Object>> indexes = new LinkedHashMap<>();
@@ -554,12 +520,7 @@ public final class VillagerTradeDomainOwner
         return mappedRegistry(Registries.VILLAGER_TRADE);
     }
 
-    /**
-     * Reloadable registry as a mutable {@code MappedRegistry}, or {@code null} when the server is
-     * not bound / the lookup is not a mapped registry. The lookup is streamed into the expected
-     * {@link RegistryAccess} shape exactly like the legacy manager did; without a bound server the
-     * adapters report unavailability instead of guessing.
-     */
+    /// Returns the server's reloadable registry, or `null` if it is unavailable or not a `MappedRegistry`.
     @SuppressWarnings("unchecked")
     private <T> MappedRegistry<T> mappedRegistry(ResourceKey<? extends Registry<T>> key) {
         MinecraftServer server = boundServer;
@@ -647,31 +608,16 @@ public final class VillagerTradeDomainOwner
                               List<String> tradeSets, String detail) {
     }
 
-    // ------------------------------------------------------------------
-    // Registry reflection: reloadable registries are frozen after the datapack
-    // load, so registration/removal needs a temporary unfreeze plus direct
-    // internal-map surgery (no public API exists for it).
-    // ------------------------------------------------------------------
-
-    @FunctionalInterface
-    private interface RegistryJob<R> {
-        R run();
-    }
+    // Datapack loading freezes these registries. Removing trades requires temporary
+    // unfreezing and direct access to indexes that have no public removal API.
 
     private static void withUnfrozen(MappedRegistry<?> registry, Runnable job) {
-        withUnfrozenFor(registry, () -> {
-            job.run();
-            return null;
-        });
-    }
-
-    private static <R> R withUnfrozenFor(MappedRegistry<?> registry, RegistryJob<R> job) {
         boolean wasFrozen = isFrozen(registry);
         try {
             if (wasFrozen) {
                 writeField(registry, "frozen", false);
             }
-            return job.run();
+            job.run();
         } finally {
             if (wasFrozen) {
                 writeField(registry, "frozen", true);
@@ -767,10 +713,7 @@ public final class VillagerTradeDomainOwner
         return !(raw instanceof Boolean frozen) || frozen;
     }
 
-    // ------------------------------------------------------------------
-    // Minimal reflective field IO (cached Field + Unsafe handles; plain
-    // reflection first, sun.misc.Unsafe fallback for final / JPMS fields).
-    // ------------------------------------------------------------------
+    // Fall back to Unsafe when reflective field access fails.
 
     @SuppressWarnings("removal")
     private static final Unsafe UNSAFE = loadUnsafe();

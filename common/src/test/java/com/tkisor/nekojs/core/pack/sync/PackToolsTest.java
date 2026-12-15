@@ -1,6 +1,11 @@
 package com.tkisor.nekojs.core.pack.sync;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.core.ScriptFilePolicy;
+import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
+import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
+import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
 import com.tkisor.nekojs.core.pack.LoadedModPackSource;
 import com.tkisor.nekojs.core.pack.ScriptPackState;
 import com.tkisor.nekojs.core.pack.tool.PackTools;
@@ -13,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -22,6 +28,69 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PackToolsTest {
     @TempDir Path temporary;
+
+    @Test void bundledEntriesRoundTripWithoutTreatingDeclarationsAsScripts() throws Exception {
+        Path pack = PackTools.create(temporary.resolve("source"), "polyglot", List.of(ScriptType.SERVER));
+        Path scripts = pack.resolve("server_scripts");
+        for (String ext : List.of("ts", "jsx", "tsx", "py")) {
+            Files.writeString(scripts.resolve("main." + ext), "answer = 42");
+        }
+        Files.writeString(pack.resolve("manifest.json"), """
+                {"formatVersion":1,"id":"polyglot","version":"1.0.0",
+                 "entries":{"server":["main.js","main.ts","main.jsx","main.tsx","main.py"]}}
+                """);
+        var compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        new NekoCommonBuiltinPlugin().registerScriptCompilers(compilers);
+        new PythonTranspilerPlugin().registerScriptCompilers(compilers);
+        compilers.freeze();
+        var policy = new ScriptFilePolicy(compilers);
+        var expected = PackTools.validate(pack, policy);
+        assertEquals(expected.hash(), PackTools.validate(pack).hash());
+        Path archive = PackTools.archive(pack, temporary.resolve("polyglot.nekopack"));
+        Path installed = PackTools.install(archive, temporary.resolve("installed"), false);
+        assertEquals(expected.hash(), PackTools.validate(installed, policy).hash());
+        assertTrue(Files.exists(installed.resolve("server_scripts/pack-api.d.ts")));
+        Path jar = PackTools.modJar(pack, temporary.resolve("polyglot.jar"), "fabric", "26.4");
+        try (var zip = FileSystems.newFileSystem(jar)) {
+            var roots = Map.of("polyglot", zip.getPath("/nekojs/packs"));
+            var admitted = LoadedModPackSource.discover(roots, temporary.resolve("cache"), policy);
+            assertEquals(1, admitted.size());
+            assertEquals(expected.hash(), PackTools.validate(admitted.getFirst().root(), policy).hash());
+            var nativeOnly = new ScriptFilePolicy(ScriptCompilerRegistry.createRuntimeRegistry());
+            assertTrue(LoadedModPackSource.discover(roots, temporary.resolve("cache"), nativeOnly).isEmpty());
+        }
+        assertFalse(policy.isSupportedScriptFile(scripts.resolve("pack-api.d.ts")));
+        assertFalse(new ScriptFilePolicy(compilers, Set.of(".ts")).isSupportedScriptFile(scripts.resolve("UPPER.D.TS")));
+        Files.writeString(pack.resolve("manifest.json"), """
+                {"formatVersion":1,"id":"polyglot","version":"1.0.0","entries":{"server":["pack-api.d.ts"]}}
+                """);
+        IOException invalid = assertThrows(IOException.class, () -> PackTools.validate(pack, policy));
+        assertTrue(invalid.getMessage().contains("entries.server.pack-api.d.ts"));
+        assertThrows(IOException.class, () -> PackTools.validate(pack));
+    }
+
+    @Test void hostCompilerIsScopedToTheCallingHostAcrossExportAndAdmission() throws Exception {
+        Path pack = PackTools.create(temporary.resolve("source"), "custom", List.of(ScriptType.SERVER));
+        Files.writeString(pack.resolve("server_scripts/main.fixture"), "const answer = 42");
+        Files.writeString(pack.resolve("manifest.json"), """
+                {"formatVersion":1,"id":"custom","version":"1.0.0","entries":{"server":["main.fixture"]}}
+                """);
+        var registry = ScriptCompilerRegistry.createRuntimeRegistry();
+        registry.registerLanguage("fixture", Set.of(".fixture"), NekoBuiltinCompilers.JAVASCRIPT);
+        registry.freeze();
+        var host = new ScriptFilePolicy(registry);
+        String hash = PackTools.validate(pack, host).hash();
+        assertThrows(IOException.class, () -> PackTools.validate(pack));
+        assertTrue(Files.isRegularFile(PackTools.archive(pack, temporary.resolve("host.nekopack"), host)));
+        Path jar = PackTools.modJar(pack, temporary.resolve("host.jar"), "neoforge", "26.2", host);
+        try (var zip = FileSystems.newFileSystem(jar)) {
+            var roots = Map.of("custom", zip.getPath("/nekojs/packs"));
+            var admitted = LoadedModPackSource.discover(roots, temporary.resolve("cache"), host);
+            assertEquals(1, admitted.size());
+            assertEquals(hash, PackTools.validate(admitted.getFirst().root(), host).hash());
+            assertThrows(IOException.class, () -> PackTools.validate(admitted.getFirst().root()));
+        }
+    }
 
     @Test void templateArchiveIsReproducibleInstallationPreservesIntentAndRemovesDeletedContent() throws Exception {
         Path pack = PackTools.create(temporary.resolve("source"), "demopack", List.of(ScriptType.SERVER, ScriptType.CLIENT));

@@ -18,27 +18,8 @@ import java.lang.reflect.TypeVariable;
 import java.util.*;
 import java.util.stream.Collectors;
 
-/**
- * Generates TypeScript event declarations from EventCatalogEntry.
- *
- * <p>Output format follows ProbeJS:
- * <pre>
- * import { $RecipeEventJS } from "java:com/example";
- * import { $ResourceLocation_ } from "java:net/minecraft/resources";
- *
- * declare module "@side-only/server/events" {
- * }
- *
- * export {};
- *
- * declare global {
- *     export namespace ServerEvents {
- *         function recipes(handler: ((event: $RecipeEventJS) => void)): void;
- *         function recipes(extra: string, handler: ((event: $RecipeEventJS) => void)): void;
- *     }
- * }
- * </pre>
- */
+/// Renders [EventCatalogEntry] signatures as global event groups or module exports.
+/// Global groups follow catalog order; module namespaces and their events are sorted by name.
 public final class EventDeclarationGenerator {
     private final TypeAliasRegistry aliasRegistry;
     private final AdapterAliasGenerator adapterAliasGenerator;
@@ -107,15 +88,12 @@ public final class EventDeclarationGenerator {
 
         appendPayloadInterfaces(sb, payloads, "\n");
 
-        // Empty module declaration, to keep the structure consistent
         sb.append("declare module \"@side-only/").append(scriptType.name).append("/events\" {\n");
         sb.append("}\n\n");
 
-        // export {} + declare global
         sb.append("export {};\n\n");
         sb.append("declare global {\n");
 
-        // Group by group
         Map<String, List<EventCatalogEntry>> byGroup = events.stream()
                 .collect(Collectors.groupingBy(EventCatalogEntry::group, LinkedHashMap::new, Collectors.toList()));
 
@@ -248,13 +226,11 @@ public final class EventDeclarationGenerator {
             return sb.toString();
         }
 
-        // Event class type
         String eventType = "any";
         if (payload != null) {
             eventType = payload.name();
         } else if (event.eventType() != null) {
             eventType = moduleAliases.reference(event.eventType().getName(), "$" + TypeScriptTypeExpressions.tsClassName(event.eventType()));
-            // Handle generics
             List<TypeVariable<?>> typeParams = JavaGenericTypes.parameters(event.eventType());
             if (!typeParams.isEmpty()) {
                 eventType += "<";
@@ -273,11 +249,9 @@ public final class EventDeclarationGenerator {
             return sb.toString();
         }
 
-        // The version without a dispatch key
         TypeScriptDeclarationFormatter.appendCallable(sb, 8, "function " + event.name(),
                 List.of("handler: ((event: " + eventType + ") => void)"), ": void;");
 
-        // Variant that includes a dispatch key.
         if (event.dispatchable() && event.dispatchKeyType() != null) {
             String keyType = renderKeyType(event, moduleAliases);
             TypeScriptDeclarationFormatter.appendCallable(sb, 8, "function " + event.name(),
@@ -336,7 +310,6 @@ public final class EventDeclarationGenerator {
     private void collectImports(Class<?> cls, Set<String> imports) {
         if (cls == null || cls.isPrimitive() || cls == Object.class) return;
 
-        // The class is an array: collect the component type recursively.
         if (cls.isArray()) {
             collectImports(cls.getComponentType(), imports);
             return;

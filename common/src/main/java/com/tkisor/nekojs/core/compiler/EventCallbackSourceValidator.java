@@ -37,9 +37,7 @@ public final class EventCallbackSourceValidator {
         try {
             ast = parsed.ast();
         } catch (Exception e) {
-            // ValParser is a simplified parser: static checking is not possible if the script
-            // contains unsupported syntax. Do not silent—log at least one warning so the user
-            // knows this file is not protected by preflight.
+            // Report the skipped file so users know preflight could not check it.
             NekoJS.LOGGER.warn(
                     "Event preflight skipped for {}: source not parseable by ValParser ({}: {})",
                     file, e.getClass().getSimpleName(), e.getMessage());
@@ -65,23 +63,9 @@ public final class EventCallbackSourceValidator {
         node.forEachChild(child -> scanNode(child, schema, file, source, reported, view));
     }
 
-    /**
-     * Checks the members an event callback uses, taking the union of the reflected schema and
-     * platform reflection.
-     *
-     * <p>Reflected fields ({@link ManagedCallbackSchemaRegistry}, derived from the runtime
-     * {@code EventGroup} by {@code EventContractReflector}) are the payload views every platform
-     * promises, so they are allowed even when a specific platform event class fails to reflect
-     * the member. Platform reflection collections ({@code EventSchemaRegistry} →
-     * {@link JavaMemberIndex}) cover every visible member of the event class (method names, getter
-     * property names and field names), so method forms such as {@code e.getServer()} are not
-     * reported as errors.
-     *
-     * <p>Bindings can also accept callbacks, such as builder configuration methods. Their input
-     * types are derived from the functional interface's abstract method, including generic
-     * substitutions. Only inputs with known concrete types are checked; unresolved inputs
-     * remain unknown rather than being inferred from the callback's return type.
-     */
+    /// Accepts event members from either the managed schema or the reflected platform class.
+    /// For other callbacks, checks only concrete input types resolved from the functional
+    /// interface and its type arguments, never inferred from the return type.
     private static void checkCallbackArgs(ValNode.CallExpr call, String group,
                                           Map<String, ScriptBindingSchema.BindingMembers> schema,
                                           Path file, String src, Set<String> reported,
@@ -340,13 +324,7 @@ public final class EventCallbackSourceValidator {
     }
 
     private static ResolvedValue rootValue(TypeContext context) {
-        // Members of a ProxyObject payload are dynamic, for example the registry_types sugar methods of
-        // RegistryEventJS. Reflection only sees the interface methods, and the member table the
-        // contract reflector derives from it is just as incomplete, so checking against the static
-        // table would report every sugar method as "not in RegistryEventJS". Unknown is returned for
-        // the whole value when dynamic members cannot be known statically (when in doubt, do not
-        // report); a runtime getMember failure carries its own member catalog, so message quality
-        // does not drop.
+        // Reflection cannot enumerate a ProxyObject's dynamic members.
         if (context.eventClass != null
                 && ProxyObject.class.isAssignableFrom(context.eventClass)) {
             return new ResolvedValue.Unknown();
@@ -359,10 +337,7 @@ public final class EventCallbackSourceValidator {
         if (context.managed != null) {
             apiMembers.addAll(context.managed.memberNames());
         }
-        // Both sources empty means the callback parameter type is completely unknown, so Unknown must be
-        // returned. An empty WideApiMembers set contains no member at all, so it would turn every
-        // member access in the callback into an error report; that is one of the root causes of the
-        // false reports on DynamicRegistry builder callbacks.
+        // An unknown parameter type is not a known type with no members.
         if (classes.isEmpty() && apiMembers.isEmpty()) {
             return new ResolvedValue.Unknown();
         }
@@ -372,9 +347,7 @@ public final class EventCallbackSourceValidator {
         if (classes.isEmpty()) {
             return new ResolvedValue.ApiMembers(apiMembers);
         }
-        // Union of contract fields and reflected members. Contract fields pass as API members, and
-        // reflected members are checked by Java class. When both are present the check uses the wide
-        // set, matching how root members are checked.
+        // When both sources contribute, check root member names without inferring nested types.
         Set<String> wide = new LinkedHashSet<>(apiMembers);
         for (Class<?> c : classes) {
             wide.addAll(JavaMemberIndex.propertyMembersOf(c));
@@ -400,6 +373,7 @@ public final class EventCallbackSourceValidator {
                 }
             }
             if (!anyKnown) {
+                if (classes.stream().anyMatch(Map.class::isAssignableFrom)) return new ResolvedValue.Unknown();
                 if (context.reported.add(member)) {
                     Set<String> known = new LinkedHashSet<>();
                     for (Class<?> c : classes) {

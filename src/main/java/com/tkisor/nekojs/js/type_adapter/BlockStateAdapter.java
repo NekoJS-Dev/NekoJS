@@ -73,7 +73,7 @@ public class BlockStateAdapter extends AbstractJSTypeAdapter<BlockState> {
     protected BlockState fromHostObject(Object host) {
         if (host instanceof BlockState state) return state;
         if (host instanceof Block block) return block.defaultBlockState();
-        return null; // Not recognized
+        return null;
     }
 
     private static BlockState applyProperties(BlockState state, String propsPart, String original) {

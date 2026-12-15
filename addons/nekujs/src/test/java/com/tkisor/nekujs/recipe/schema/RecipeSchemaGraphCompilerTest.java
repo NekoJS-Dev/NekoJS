@@ -55,6 +55,10 @@ class RecipeSchemaGraphCompilerTest {
         assertEquals(4, result.rejections().size());
         assertNull(result.definitions().get("test:valid").unsupportedReason());
         assertTrue(result.definitions().get("test:missing").unsupportedReason().contains("test:absent"));
+        var missing = result.rejections().stream().filter(r -> r.schemaId().equals("test:missing")).findFirst().orElseThrow();
+        assertEquals("NEKO-5242", missing.code());
+        assertEquals("$.parent", missing.jsonPath());
+        assertEquals("Missing parent schema: test:absent", missing.message());
         assertTrue(result.definitions().get("test:a").unsupportedReason().contains("cycle"));
         assertTrue(result.definitions().get("test:duplicate").unsupportedReason().contains("NEKO-5241"));
         assertTrue(result.rejections().stream().allMatch(rejection -> rejection.source().equals("fixture")

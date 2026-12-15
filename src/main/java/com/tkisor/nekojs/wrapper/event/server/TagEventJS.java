@@ -1,5 +1,4 @@
-// 26.x implementation; no version guard should appear in this file again. The 1.21.1 implementation is the
-// file of the same name under versions/1.21.1/src, so changing this file's behavior means updating it too.
+// 26.x tag handling, paired with TagEventJS under versions/1.21.1/src.
 package com.tkisor.nekojs.wrapper.event.server;
 
 import com.tkisor.nekojs.wrapper.registry.BuilderTags;
@@ -8,9 +7,10 @@ import net.minecraft.tags.TagEntry;
 import net.minecraft.tags.TagLoader;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.Set;
 
 public final class TagEventJS {
 
@@ -19,16 +19,14 @@ public final class TagEventJS {
     private final Identifier registryId;
     private final Map<Identifier, List<TagLoader.EntryWithSource>> sourceMap;
     private final Map<Identifier, List<TagLoader.EntryWithSource>> additions = new HashMap<>();
-    private final Map<Identifier, List<TagLoader.EntryWithSource>> removals = new HashMap<>();
-    /** Deferred replacement for replaceAll/removeAll: apply clears the tag source list first, then writes the new entries. */
+    private final Map<Identifier, Set<Identifier>> removals = new HashMap<>();
+    /// An empty replacement represents `removeAll`.
     private final Map<Identifier, List<TagLoader.EntryWithSource>> replacements = new HashMap<>();
 
     public TagEventJS(Identifier registryId, Map<Identifier, List<TagLoader.EntryWithSource>> sourceMap) {
         this.registryId = registryId;
         this.sourceMap = sourceMap;
-        // Pending tags from registering builders (.tag(...), see BuilderTags) are injected into this event before script
-        // listeners run: later script add/remove calls can still override them, and apply() writes everything back.
-        // The pending entries are not consumed here; every tag (re)load injects them again (a stable fact that survives /reload).
+        // Seed builder tags on every reload so script listeners can remove or extend them.
         BuilderTags.flushInto(registryId, this::add);
     }
 
@@ -50,8 +48,7 @@ public final class TagEventJS {
     }
 
     public void remove(Identifier tag, Identifier entry) {
-        removals.computeIfAbsent(tag, k -> new ArrayList<>())
-                .add(new TagLoader.EntryWithSource(TagEntry.element(entry), SOURCE));
+        removals.computeIfAbsent(tag, k -> new HashSet<>()).add(entry);
     }
 
     /** Clears every entry of the tag (applied later, so it composes correctly with add/remove). */
@@ -85,7 +82,7 @@ public final class TagEventJS {
     }
 
     public void apply() {
-        // Replacement (replaceAll/removeAll) wins: clear the tag source list, then write the new entries
+        // Replacements set the starting entries; additions follow, then removals take precedence.
         for (var entry : replacements.entrySet()) {
             if (entry.getValue().isEmpty()) {
                 sourceMap.remove(entry.getKey());
@@ -100,20 +97,12 @@ public final class TagEventJS {
         for (var entry : removals.entrySet()) {
             var list = sourceMap.get(entry.getKey());
             if (list == null) continue;
-            // TagEntry has no value equality (identity only), so removal matches on (id, isTag); otherwise the TagEntry
-            // that remove() creates would never match the same-id entry in the source list (including builder pending entries)
-            var toRemove = entry.getValue().stream()
-                    .map(TagLoader.EntryWithSource::entry)
-                    .map(e -> new RemovalKey(e.id, e.tag))
-                    .collect(Collectors.toSet());
+            // Remove required and optional elements, never same-named tag references.
+            var ids = entry.getValue();
             list.removeIf(e -> {
                 var target = e.entry();
-                return toRemove.contains(new RemovalKey(target.id, target.tag));
+                return !target.tag && ids.contains(target.id);
             });
         }
-    }
-
-    /** remove match key: element id plus whether it is a tag reference (a required difference is ignored). */
-    private record RemovalKey(Identifier id, boolean tag) {
     }
 }

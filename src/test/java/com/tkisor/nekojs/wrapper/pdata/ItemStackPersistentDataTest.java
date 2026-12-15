@@ -23,6 +23,10 @@ class ItemStackPersistentDataTest {
         pdata.putInt("durability", 7);
         assertEquals(7, new PersistentDataJS(stack).getInt("durability"));
 
+        pdata.remove("durability");
+        assertFalse(stack.has(DataComponents.CUSTOM_DATA), "removing the last key removes the component");
+
+        pdata.putInt("durability", 8);
         pdata.clear();
         assertFalse(stack.has(DataComponents.CUSTOM_DATA),
                 "clearing empty item pdata removes the custom data component");

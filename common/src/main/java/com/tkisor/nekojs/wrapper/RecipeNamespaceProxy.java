@@ -22,18 +22,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 
-/// Single proxy for a recipe namespace. Resolves recipe types in order:
+/// Resolves recipe types within a namespace. An explicitly unsupported profile takes
+/// precedence over any handler and throws when invoked. Otherwise, resolution tries a
+/// matching handler overload, a schema builder, then raw JSON, in that order.
 ///
-/// 1. Handler methods (reflection-based, exact type match)
-/// 2. Schema definitions ([RecipeTypeDefinition], auto-discovered, plugin-registered, data-driven,
-///    or script-registered) — returns a [SchemaRecipeBuilder] so each schema field is a chainable setter
-/// 3. Raw JSON fallback (adds `type` field, any structure accepted)
-///
-/// All Minecraft/loader-coupled work (resolving ingredients, serializing stacks) is delegated
-/// to [RecipeSchemaHost], keeping this class loader-agnostic.
-///
-/// All public methods below are called by GraalVM via [ProxyObject] dispatch,
-/// not by direct Java callers. IDE "find usages" will show 0 results.
+/// [RecipeSchemaHost] handles platform-specific ingredient and stack conversions.
 @Doc("Recipe namespace proxy: resolves member access to a handler method, a schema builder, or raw JSON fallback.")
 final class RecipeNamespaceProxy implements ProxyObject {
     private final RecipeSchemaHost host;
@@ -67,7 +60,7 @@ final class RecipeNamespaceProxy implements ProxyObject {
 
     // ==================== ProxyObject (GraalVM interop) ====================
 
-    /// Resolves a recipe type name to a callable, trying handler methods, then schema, then fallback.
+    /// Returns a callable even for unsupported profiles; the call itself reports the error.
     @Override @CalledByDynamicCode
     @Doc("Resolves a recipe type name to a callable, trying handler first, then schema, then raw JSON fallback.")
     @Param(name = "type", value = "recipe type path within the namespace, e.g. 'shaped' in 'minecraft:shaped'")
@@ -76,7 +69,7 @@ final class RecipeNamespaceProxy implements ProxyObject {
         RecipeTypeDefinition known = definitions().get(namespace, type);
         if (known != null && known.unsupportedReason() != null) return schemaExecutable(known);
         List<Method> methods = handlerMethods.get(type);
-        if (methods != null && !methods.isEmpty()) {
+        if (methods != null) {
             return handlerExecutable(type, methods);
         }
 
@@ -100,9 +93,7 @@ final class RecipeNamespaceProxy implements ProxyObject {
     @Override
     @Doc("Always true: unknown names still resolve through the raw JSON fallback.")
     public boolean hasMember(String key) {
-        return handlerMethods.containsKey(key)
-                || definitions().get(namespace, key) != null
-                || true; // raw JSON fallback always accepts
+        return true;
     }
 
     @Override

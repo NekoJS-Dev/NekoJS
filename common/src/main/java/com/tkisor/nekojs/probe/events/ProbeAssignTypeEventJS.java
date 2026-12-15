@@ -9,19 +9,10 @@ import com.tkisor.nekojs.probe.ir.TypeSlot;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * The {@code probe.assign_type} event: redirects types globally. Scripts call {@link #assign(String, Object)} to
- * register "Java fully qualified name -> custom type" mappings, and after building the IR the coordinator uses
- * {@link #applyTo} to apply them to the type slots of every TypeDecl: wherever a SYMBOL references an assigned
- * FQN, its {@code ref} is replaced, {@code overridden} is set and the owning TypeDecl is marked {@code mutated}.
- *
- * <p>Effect: TS re-renders the classes that were touched (an assigned slot takes the renderRef path and shows the
- * new type); Python sees the new type directly, because it renders every class.
- * {@code assign_type} changes the type produced by reflection; if {@code modify_type} sets a type afterwards, that
- * later value wins because it overrides explicitly.
- *
- * <p>Requires the IR: an assign_type listener makes the coordinator build the IR (counted in {@code needIr}).
- */
+/// The `probe.assign_type` event redirects matching Java types globally with
+/// [#assign(String, Object)]. A later explicit `modify_type` assignment takes precedence.
+///
+/// @see #applyTo
 public final class ProbeAssignTypeEventJS {
     private final Map<String, ApiTypeRef> assignments = new LinkedHashMap<>();
 
@@ -40,10 +31,8 @@ public final class ProbeAssignTypeEventJS {
         return assignments;
     }
 
-    /**
-     * Applies the mappings to every type slot of a TypeDecl. Returns the number of replacements (0 means this
-     * class has no affected slot). Each replaced slot marks its owning TypeDecl {@code mutated} so TS re-renders it.
-     */
+    /// Applies the redirects and returns the number of replaced slots. Marks changed
+    /// declarations for TypeScript re-rendering.
     public static int applyTo(TypeDecl d, Map<String, ApiTypeRef> map) {
         if (map == null || map.isEmpty() || d == null) return 0;
         int count = 0;

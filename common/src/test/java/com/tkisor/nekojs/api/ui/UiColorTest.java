@@ -31,12 +31,6 @@ class UiColorTest {
     }
 
     @Test
-    void parsesArgbNumbers() {
-        assertEquals(0x80FF0000, UiColor.parse(0x80FF0000L).orElseThrow().argb());
-        assertEquals(0xFF000000, UiColor.parse(-0x1000000).orElseThrow().argb());
-    }
-
-    @Test
     void rejectsNonControlledForms() {
         assertTrue(UiColor.parseString("rgb(1, 2, 3)").isEmpty());
         assertTrue(UiColor.parseString("#12345").isEmpty());
@@ -50,7 +44,7 @@ class UiColorTest {
     }
 
     @Test
-    void negativeInt32IsReadAsArgbBits() {
+    void parsesSignedAndUnsignedArgbNumbersAsBits() {
         // Script bitwise color math yields negative int32s; the bits are the color.
         assertEquals(0xFFFFFFFF, UiColor.parse(-1).orElseThrow().argb());
         assertEquals(0xFF000000, UiColor.parse(-0x1000000).orElseThrow().argb());

@@ -9,7 +9,6 @@ import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.StableDatapackSyncEvent;
 import com.tkisor.nekojs.api.event.StableLootTableLoadEvent;
-import com.tkisor.nekojs.api.event.StableServerLifecycleEvent;
 import com.tkisor.nekojs.api.event.StableServerTickEvent;
 import com.tkisor.nekojs.api.event.StableTagsUpdatedEvent;
 import com.tkisor.nekojs.api.recipe.StableRecipeEvent;
@@ -26,6 +25,7 @@ import net.neoforged.neoforge.event.LootTableLoadEvent;
 import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
+import net.neoforged.neoforge.event.server.ServerLifecycleEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -46,36 +46,16 @@ public interface ServerEvents {
     EventGroup GROUP = EventGroup.of("ServerEvents");
 
     /** Dispatches tag events by registry id (for example {@code minecraft:item}). */
-    DispatchKey<TagEventJS, Identifier> TAG_REGISTRY_KEY = new DispatchKey<>() {
-        @Override
-        public Class<Identifier> keyType() {
-            return Identifier.class;
-        }
-
-        @Override
-        public Identifier eventToKey(TagEventJS event) {
-            return event.getRegistry();
-        }
-    };
+    DispatchKey<TagEventJS, Identifier> TAG_REGISTRY_KEY =
+            DispatchKey.of(Identifier.class, TagEventJS::getRegistry);
 
     /**
      * Data generation stage key: scripts dispatch on it with
      * {@code ServerEvents.generateData('after_mods', ...)}.
      */
-    DispatchKey<DataGeneratorJS, String> STAGE_KEY = new DispatchKey<>() {
-        @Override
-        public Class<String> keyType() {
-            return String.class;
-        }
+    DispatchKey<DataGeneratorJS, String> STAGE_KEY =
+            DispatchKey.of(String.class, DataGeneratorJS::getStage);
 
-        @Override
-        public String eventToKey(DataGeneratorJS event) {
-            return event.getStage();
-        }
-    };
-
-    // Both versions declare this identically (ServerTickEvent / RecipeEventJS have the same package
-    // and name on each side), so no guard is needed.
     /** Fired at the start of each server tick. */
     @Doc("Fired at the start of each server tick.")
     EventBusJS<ServerTickEvent.Pre, Void> TICK_PRE =
@@ -90,13 +70,8 @@ public interface ServerEvents {
     /** Fired at the end of each server tick. */
     @Doc("Fired at the end of each server tick.")
     EventBusJS<ServerTickEvent.Post, Void> TICK_POST =
-            GROUP.server("tickPost", ServerTickEvent.Post.class, api -> {
-                api.versioned();
-                api.stable().when(event -> event.getServer().isSameThread())
-                        .view(StableServerTickEvent.class,
-                        event -> new StableServerTickEvent(event.getServer().getTickCount()))
-                        .scriptTypes(ScriptType.SERVER);
-            });
+            MinecraftStableEventProjections.serverTickPost(
+                    GROUP, ServerTickEvent.Post.class, ServerTickEvent.Post::getServer);
 
     /** Fired during datapack reload to add, remove, or modify recipes. */
     @Doc("Fired during datapack reload to add, remove, or modify recipes.")
@@ -118,57 +93,36 @@ public interface ServerEvents {
     /** Fired right before the server begins starting. */
     @Doc("Fired right before the server begins starting.")
     EventBusJS<ServerAboutToStartEvent, Void> ABOUT_TO_START =
-        GROUP.server("aboutToStart", ServerAboutToStartEvent.class, api -> {
-            api.versioned();
-            api.stable().when(event -> event.getServer().isSameThread())
-                    .view(StableServerLifecycleEvent.class,
-                    e -> NeoForgeStableEventProjections.serverLifecycle("about_to_start", e))
-                    .scriptTypes(ScriptType.SERVER);
-        });
+            lifecycle(ServerLifecyclePhase.ABOUT_TO_START, ServerAboutToStartEvent.class);
 
     /** Fired while the server is starting. */
     @Doc("Fired while the server is starting.")
     EventBusJS<ServerStartingEvent, Void> STARTING =
-        GROUP.server("starting", ServerStartingEvent.class, api -> {
-            api.versioned();
-            api.stable().when(event -> event.getServer().isSameThread())
-                    .view(StableServerLifecycleEvent.class,
-                    e -> NeoForgeStableEventProjections.serverLifecycle("starting", e))
-                    .scriptTypes(ScriptType.SERVER);
-        });
+            lifecycle(ServerLifecyclePhase.STARTING, ServerStartingEvent.class);
 
     /** Fired once the server has finished starting and is ready for players. */
     @Doc("Fired once the server has finished starting.")
     EventBusJS<ServerStartedEvent, Void> STARTED =
-        GROUP.server("started", ServerStartedEvent.class, api -> {
-            api.versioned();
-            api.stable().when(event -> event.getServer().isSameThread())
-                    .view(StableServerLifecycleEvent.class,
-                    e -> NeoForgeStableEventProjections.serverLifecycle("started", e))
-                    .scriptTypes(ScriptType.SERVER);
-        });
+            lifecycle(ServerLifecyclePhase.STARTED, ServerStartedEvent.class);
 
     /** Fired when the server begins shutting down. */
     @Doc("Fired when the server begins shutting down.")
     EventBusJS<ServerStoppingEvent, Void> STOPPING =
-        GROUP.server("stopping", ServerStoppingEvent.class, api -> {
-            api.versioned();
-            api.stable().when(event -> event.getServer().isSameThread())
-                    .view(StableServerLifecycleEvent.class,
-                    e -> NeoForgeStableEventProjections.serverLifecycle("stopping", e))
-                    .scriptTypes(ScriptType.SERVER);
-        });
+            lifecycle(ServerLifecyclePhase.STOPPING, ServerStoppingEvent.class);
 
     /** Fired after the server has completely stopped. */
     @Doc("Fired after the server has completely stopped.")
     EventBusJS<ServerStoppedEvent, Void> STOPPED =
-        GROUP.server("stopped", ServerStoppedEvent.class, api -> {
+            lifecycle(ServerLifecyclePhase.STOPPED, ServerStoppedEvent.class);
+
+    private static <E extends ServerLifecycleEvent> EventBusJS<E, Void> lifecycle(
+            ServerLifecyclePhase phase, Class<E> eventType) {
+        return GROUP.server(phase.eventName, eventType, api -> {
             api.versioned();
-            api.stable().when(event -> event.getServer().isSameThread())
-                    .view(StableServerLifecycleEvent.class,
-                    e -> NeoForgeStableEventProjections.serverLifecycle("stopped", e))
-                    .scriptTypes(ScriptType.SERVER);
+            phase.publishStable(api, event -> event.getServer().isSameThread(),
+                    NeoForgeStableEventProjections::serverLifecycle);
         });
+    }
 
     /** Fired when datapack data is synchronized to players. */
     @Doc("Fired when datapack data is synchronized to players.")

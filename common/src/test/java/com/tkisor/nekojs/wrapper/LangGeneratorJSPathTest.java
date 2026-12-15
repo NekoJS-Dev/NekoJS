@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.wrapper;
 
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.platform.Platform;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
@@ -8,12 +9,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 
+import static com.tkisor.nekojs.wrapper.GeneratorTestFiles.deleteRecursively;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -73,9 +74,26 @@ class LangGeneratorJSPathTest {
         generator.writeTo(assetsRoot, "en_us");
 
         var json = JsonParser.parseString(Files.readString(langDir.resolve("en_us.json"))).getAsJsonObject();
+        assertEquals(List.of("minecraft:item.foo", "minecraft:item.keep", "minecraft:item.added"),
+                List.copyOf(json.keySet()));
         assertEquals("Keep", json.get("minecraft:item.keep").getAsString(), "existing key should be preserved");
         assertEquals("New", json.get("minecraft:item.foo").getAsString(), "new entry should overwrite old value");
         assertEquals("Added", json.get("minecraft:item.added").getAsString(), "new entry should be added");
+    }
+
+    @Test
+    void rejectsMalformedTranslationsButReplacesNonObjectJson() throws Exception {
+        Path file = Files.createDirectories(assetsRoot.resolve("lang")).resolve("en_us.json");
+        LangGeneratorJS generator = new LangGeneratorJS("en_us");
+        generator.add("new", "Added");
+
+        Files.writeString(file, "{");
+        assertThrows(JsonParseException.class, () -> generator.writeTo(assetsRoot, "en_us"));
+        assertEquals("{", Files.readString(file));
+
+        Files.writeString(file, "[]");
+        generator.writeTo(assetsRoot, "en_us");
+        assertEquals("{\"new\":\"Added\"}", Files.readString(file));
     }
 
     @Test
@@ -123,20 +141,5 @@ class LangGeneratorJSPathTest {
 
         assertTrue(Files.notExists(assetsRoot.resolve("lang")),
                 "invalid lang must be rejected before any lang directory is created");
-    }
-
-    private static void deleteRecursively(Path path) throws IOException {
-        if (path == null || !Files.exists(path)) {
-            return;
-        }
-        try (var stream = Files.walk(path)) {
-            stream.sorted(Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException ignored) {
-                    // best-effort cleanup
-                }
-            });
-        }
     }
 }

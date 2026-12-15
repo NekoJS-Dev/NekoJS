@@ -22,10 +22,7 @@ import java.util.function.Consumer;
 import com.tkisor.nekojs.api.data.ModuleBinding;
 import com.tkisor.nekojs.api.event.ModuleEventGroup;
 
-/**
- * Minimal read-only contract that the api layer needs from the plugin runtime.
- * Implemented by {@code NekoPluginRuntime} in core.
- */
+/// Exposes plugin registrations and lifecycle callbacks to the API layer.
 public interface IPluginRuntime {
 
     Map<String, Binding> bindings(ScriptType type);
@@ -62,12 +59,7 @@ public interface IPluginRuntime {
         return List.of();
     }
 
-    /**
-     * Structured entries for the typed builder API. They are derived by reflection from the
-     * version-tree contracts and rendered into the TypeScript and Python declarations from the same
-     * source. The empty default keeps existing implementors, test stubs included, compiling;
-     * {@code NekoPluginRuntime} merges and supplies the real entries.
-     */
+    /// Returns the typed registry builder declarations, or an empty list by default.
     default List<RegistryBuilderSurfaceEntry> registryBuilderSurfaces() {
         return List.of();
     }

@@ -7,27 +7,11 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
 
-/**
- * Base class for builders of registry objects. A setter is the single write path:
- *
- * <ul>
- *   <li><b>Data properties are private fields plus JavaBean setters.</b> On the script side
- *       {@code builder.maxStackSize = 16} (through the putMember path of {@code BuilderSurface})
- *       and an explicit {@code builder.setMaxStackSize(16)} call both hit the same setter, so they
- *       share validation, normalization, definition fingerprint and registry collection. No public
- *       field of the same name may bypass the setter; {@code id} is the read-only exception because
- *       it is the final identity;</li>
- *   <li><b>implements Supplier</b> for lazy cross-references: derived objects in other registries
- *       (BlockItem, fluid block, bucket) refer to each other through {@link #get()}, so creation is
- *       deferred until the platform registration event drains the repository;</li>
- *   <li><b>Additional registration</b>: a subclass overrides
- *       {@link #handleAdditionalObjects(AdditionalObjectRegistry)} when it needs to. The subclass
- *       pre-creates the child builders, suppresses a derived object with a {@code noXxx()} setter
- *       that nulls it out, and the callback runs as one batch while the main object is drained.</li>
- * </ul>
- *
- * @param <T> the object type the registry holds
- */
+/// Base builder for registry objects. Script property assignments and explicit setter
+/// calls must use the same setter for validation and normalization. Keep `id` read-only
+/// and use [#get()] for lazy references between registries.
+///
+/// @param <T> object type held by the registry
 public abstract class RegistryObjectBuilder<T> implements Supplier<T> {
 
     /** Object id, including the namespace. */
@@ -42,11 +26,10 @@ public abstract class RegistryObjectBuilder<T> implements Supplier<T> {
         this.id = id;
     }
 
-    /** Builds the target object; the platform registration event calls it during the drain, exactly once. */
+    /// Constructs the registry object. Use [#get()] to reuse the result.
     public abstract T build();
 
-    /** {@link Supplier} view: builds on the first call and caches the result; this is where lazy
-     * cross-references resolve. */
+    /// Builds the object on first access and caches it for subsequent references.
     @Override
     public final T get() {
         if (built == null) {
@@ -55,8 +38,7 @@ public abstract class RegistryObjectBuilder<T> implements Supplier<T> {
         return built;
     }
 
-    /** Additional registration callback, run in one batch in the after-all phase; a builder without
-     * derived objects leaves it alone. */
+    /// Override to register derived objects in other registries.
     public void handleAdditionalObjects(AdditionalObjectRegistry registry) {
     }
 

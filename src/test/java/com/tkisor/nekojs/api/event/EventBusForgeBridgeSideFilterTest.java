@@ -1,5 +1,3 @@
-// Fabric has no equivalent implementation yet; this whole-file guard goes away once the port is
-// done.
 //? if neoforge {
 package com.tkisor.nekojs.api.event;
 
@@ -23,18 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Side-contract test for the filtered bind overload
- * {@link EventBusForgeBridge#bind(EventBusJS, java.util.function.Predicate)} used by
- * {@code ClientEvents.playerTickPre} / {@code playerTickPost} (and the mirrored server
- * filters in {@code PlayerEvents}) to split a both-logical-side NeoForge event between
- * the CLIENT and SERVER script buses.
- *
- * <p>Runs in bare JUnit with a stand-in event class (no Minecraft class-init): the
- * contract under test is pure bridge semantics — filtered-out events are not dispatched,
- * filtered-in events are dispatched, and cancellation from a cancellable script bus
- * propagates to the native event only after it passes the filter.
- */
+/// Checks that the NeoForge bridge filters logical sides before dispatch.
+/// Only events that pass the filter can propagate listener cancellation to the native event.
 class EventBusForgeBridgeSideFilterTest {
 
     /** Minimal both-side stand-in for a NeoForge tick event; {@code clientSide} mimics {@code level().isClientSide()}. */
@@ -86,14 +74,9 @@ class EventBusForgeBridgeSideFilterTest {
     @Test
     void cancellationPropagatesOnlyThroughTheFilter() {
         IEventBus forgeBus = BusBuilder.builder().build();
-        // cancellable bus, mirroring GROUP.client(...) after the external predicate marks
-        // ICancellableEvent types cancellable
         EventBusJS<CancellableTestEvent, Object> busJS =
                 EventBusJS.of(CancellableTestEvent.class, true);
 
-        // A script listener that returns true cancels the event. The static type of bus() is the base
-        // interface, which only accepts consumers; the Predicate overload lives on CancellableEventBus, so
-        // the code casts to the actual runtime type.
         ((CancellableEventBus<CancellableTestEvent>) busJS.bus())
                 .listen((Predicate<CancellableTestEvent>) event -> true);
 

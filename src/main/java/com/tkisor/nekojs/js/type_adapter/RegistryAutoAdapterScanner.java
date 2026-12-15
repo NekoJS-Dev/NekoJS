@@ -20,24 +20,10 @@ import java.util.Set;
 import java.util.Optional;
 import java.util.function.Supplier;
 
-/**
- * Scans holder classes for {@code public static final Registry<T>} and
- * {@code ResourceKey<Registry<T>>} fields; a ResourceKey is resolved through the root registry into a
- * Registry object. For every registry type without a dedicated adapter it instantiates a
- * {@link SimpleRegistryBasedAdapter} and registers it, so any registry-typed script parameter accepts
- * a string id with no per-type code. This is the NekoJS counterpart of KubeJS
- * {@code RegistryType.Scanner}: there is no Mixin path here, so it uses static field reflection.
- *
- * <p>Deduplication: a target type that already has an adapter (hand-written, or registered earlier in
- * the same scan round) is skipped, so hand-written adapters keep their behavior. Dynamic adapters use
- * the default LOWEST precedence of {@code AbstractJSTypeAdapter} and always yield to hand-written ones.
- *
- * <p>Failures are silent and never block startup: an unreadable field, a null registry object, a type
- * argument that cannot be resolved (raw generic or nested wildcard), or a target type that is itself a
- * registry (the root registry {@code Registry<Registry<?>>}) is skipped and logged at debug level.
- * Mods and plugins contribute extra holder classes through
- * {@code installInto(registry, List.of(MyRegistries.class))}, with no new plugin hook.
- */
+/// Scans public static `Registry<T>` and `ResourceKey<Registry<T>>` fields to install
+/// a [SimpleRegistryBasedAdapter] for each uncovered value type. Existing adapters win.
+/// Unresolved types and missing registries are skipped. Field access and adapter
+/// construction failures are logged at debug level.
 public final class RegistryAutoAdapterScanner {
     private static final Logger LOGGER = LoggerFactory.getLogger(RegistryAutoAdapterScanner.class);
 
@@ -61,9 +47,7 @@ public final class RegistryAutoAdapterScanner {
         if (Registry.class.isAssignableFrom(field.getType())) {
             registerFromHolder(registry, covered, field.getGenericType(), () -> readStatic(field, Registry.class));
         } else if (ResourceKey.class.isAssignableFrom(field.getType())) {
-            // The vanilla Registries class exposes only ResourceKeys, so resolve them through the root registry
-            // into Registry objects before registering; skip silently when the root registry cannot resolve
-            // them (bare JVM, no bootstrap)
+            // Some holders expose only keys. Resolve them through the root registry.
             registerFromHolder(registry, covered, keyTargetRegistryType(field.getGenericType()),
                     () -> resolveFromRoot(readStatic(field, ResourceKey.class)));
         }

@@ -39,59 +39,22 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Declared-event-surface golden: freezes the TypeScript declarations of the recipe/data, gameplay,
- * client GUI/render and keybind event domains. The declarations come from <b>this node's real
- * registration entry points</b>, through the same production chain the probe uses —
- * {@link NekoScriptCatalog#events} (catalog derivation) → {@link EventDeclarationGenerator}
- * (TS declaration renderer).
- *
- * <p><b>Why this golden lives in the node tree.</b> These domains have zero hits in the common
- * declaration goldens ({@code api-manifest-core.json}, probe {@code *.expected.d.ts},
- * {@code declaration-parity.txt}). That is a property of the input set, not staleness: those
- * derivations reflect the portable-core contract only ({@code CoreManagedApiBootstrap.buildContract}:
- * 7 facades + data types + {@code ScriptEventRegistrationEvent}), and the engine modules must stay
- * free of Minecraft dependencies (ADR-0007), so the MC-facing event families can never enter them.
- * The runtime reflection that does see the families ({@code EventContractReflector} from
- * {@code IPluginRuntime.eventGroups()}) feeds callback-schema validation only, never a declaration
- * golden. This test closes that gap where the families are reachable: per node, from the real
- * registration hooks.
- *
- * <p><b>Input</b> (identical to {@code EventSurfaceDomainGateTest}, shared through
- * {@link EventRegistrationSurfaces}): every {@code @RegisterNekoJSPlugin} class on the node
- * classpath (plus the fabric built-in list), driven through {@code registerEvents} and
- * {@code registerClientEvents} into fresh registries. Only four domains are frozen:
- * {@code ServerEvents}/{@code RecipeViewerEvents}, the eight gameplay families,
- * {@code ClientEvents}, and {@code KeyBindEvents} (its direct-registration member {@code register}
- * freezes the same way as {@code ClientEvents.hudRender}: both are {@code EventBusJS} members of
- * the group, and the family freezes what the renderer declares, not the call semantics). Other
- * domains keep their existing gates — this golden does not become a second cross-domain baseline.
- * The assets faces split here: the event members {@code ClientEvents.generateAssets}/{@code lang}
- * are already frozen through {@code ClientEvents}, while the {@code Assets} typed binding and the
- * plugin-only {@code generatedLangs()} are not event-group members
- * ({@link NekoScriptCatalog#events} derives from {@code eventGroups()} only) and stay outside this
- * family.
- *
- * <p><b>Goldens</b>: {@code src/test/resources/golden/events-declared/<node>.<side>-events.d.ts}
- * with one file per script side ({@code startup}/{@code server}/{@code client}) — production
- * renders one declaration document per side, and each golden stays a standalone valid
- * {@code .d.ts}. One set per node: the registered surface really differs across nodes (e.g. fabric
- * {@code ClientEvents} has no render members yet, and STARTUP-only groups such as
- * {@code CapabilityEvents} appear in the startup file only). Ordinary runs are read-only;
- * regeneration runs through the shared explicit workflow:
- * {@code ./gradlew :<node>:platformGateTest -Dnekojs.golden.regenerate=true}, then review the
- * diff and rerun {@code :<node>:platformGateTest} without the flag.
- */
+/// Checks TypeScript event declarations from each node's real registration hooks.
+/// Each script side has its own `<node>.<side>-events.d.ts` golden. The presence
+/// baseline selects the groups from [#IN_SCOPE], and rendering uses sorted group names.
+///
+/// Normal runs are read-only. For an intentional change, run
+/// `./gradlew :<node>:platformGateTest -Dnekojs.golden.regenerate=true`,
+/// review the diff and rerun `:<node>:platformGateTest` without the flag.
 @Tag("platform-gate")
 class DeclaredEventSurfaceGoldenTest {
 
-    /** In-scope groups, grouped by domain. The order is part of the golden layout. */
+    /// Event groups in scope, organized by domain.
     private static final List<String> RECIPE_DATA_GROUPS = List.of("ServerEvents", "RecipeViewerEvents");
     private static final List<String> GAMEPLAY_GROUPS = List.of(
             "BlockEvents", "ItemEvents", "LevelEvents", "PlayerEvents",
             "CommandEvents", "CapabilityEvents", "GoalEvents", "EntityEvents");
     private static final List<String> CLIENT_GUI_RENDER_GROUPS = List.of("ClientEvents");
-    /** Client input: the keybind group. The ClientEvents members are in scope through ClientEvents. */
     private static final List<String> CLIENT_INPUT_HUD_GROUPS = List.of("KeyBindEvents");
 
     private static final List<String> IN_SCOPE;
@@ -110,12 +73,7 @@ class DeclaredEventSurfaceGoldenTest {
 
     @BeforeAll
     static void initPlatformStub() {
-        // EventDeclarationGenerator's import filter (ProbeConfigLoader.isRelevantClassDefault) reads
-        // Platform.defaultScanPackages(), so a bare JVM needs a minimal Platform stub installed first
-        // (the same @BeforeAll pattern; an already-initialized Platform is reused, never initialized
-        // twice). The scan packages must mirror this loader's real Platform implementation
-        // (NeoForgePlatform/FabricPlatform), otherwise the neoforge import set drifts with whichever
-        // side initialized Platform first and the golden stops being deterministic.
+        // Match the loader scan packages so the generated import list stays deterministic.
         final String loader = EventRegistrationSurfaces.loaderId();
         final List<String> scanPackages = "fabric".equals(loader)
                 ? List.of("net.minecraft")
@@ -147,10 +105,7 @@ class DeclaredEventSurfaceGoldenTest {
         String loader = EventRegistrationSurfaces.loaderId();
         assertFalse("unknown".equals(loader), "节点必须能判定自己的 loader");
 
-        // Cross-node presence comes from the read-only baseline: the in-scope groups this node should
-        // register are the present rows. A not-verified group (fabric CapabilityEvents, for example)
-        // is not part of this node's declared surface, so it never enters the golden and does not
-        // count as missing.
+        // Require only the groups marked present for this node.
         Map<String, Boolean> presence = readPresenceFixture(node);
         List<String> expectedGroups = IN_SCOPE.stream()
                 .filter(group -> presence.getOrDefault(group, false)).toList();
@@ -169,8 +124,6 @@ class DeclaredEventSurfaceGoldenTest {
                 "运行时注册了在册组但票 33 基线记为 not-verified/未登记（先更新基线再生成 golden）: "
                         + undeclared);
 
-        // Production renders one declaration document per script side (startup/server/client);
-        // each golden file stays a standalone, valid .d.ts (no cross-side concatenation).
         Map<ScriptType, String> rendered = new TreeMap<>();
         int totalMembers = 0;
         for (ScriptType side : List.of(ScriptType.STARTUP, ScriptType.SERVER, ScriptType.CLIENT)) {
@@ -180,9 +133,7 @@ class DeclaredEventSurfaceGoldenTest {
             totalMembers += countMembers(declaration, expectedGroups);
         }
 
-        // Readability check: every in-scope group must render a namespace, so an empty golden cannot pass.
-        // A STARTUP group (CapabilityEvents/GoalEvents, for example) only appears in the startup-side
-        // file; SERVER and CLIENT groups are filtered by side the same way.
+        // Each expected group must appear on at least one script side.
         String all = String.join("\n", rendered.values());
         for (String group : expectedGroups) {
             assertTrue(all.contains("namespace " + group + " {"),
@@ -211,12 +162,7 @@ class DeclaredEventSurfaceGoldenTest {
         }
     }
 
-    // ---- Driving the real registration surface (same discovery and calls as EventSurfaceDomainGateTest) ----
-
-    /**
-     * Drives every contributor's registration hooks and merges the registered groups.
-     * Registration errors are hard failures (the golden must not silently shrink).
-     */
+    /// Fails on registration errors rather than recording an incomplete event surface.
     private static Map<String, EventGroup> driveRealRegistration(String loader) throws IOException {
         List<String> contributors = EventRegistrationSurfaces.pluginContributors(loader);
         assertFalse(contributors.isEmpty(), "节点必须能发现事件注册入口（node=" + loader + "）");

@@ -3,15 +3,14 @@ package com.tkisor.nekojs.api.event;
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.WithScriptType;
-import com.tkisor.nekojs.api.event.DispatchKey;
+import graal.graalvm.polyglot.Context;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import graal.graalvm.polyglot.Context;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -37,8 +36,7 @@ public class EventGroup {
 
     private EventGroup(String name) {
         this.name = Objects.requireNonNull(name);
-        // LinkedHashMap: Maintains registration order, viewBuses()/probe directory iteration deterministic (HashMap's
-        // String key iteration order depends on internal hashCode layout, fragile across JDK/runs)
+        // Keep bus iteration in registration order.
         this.buses = new LinkedHashMap<>();
     }
 
@@ -150,9 +148,7 @@ public class EventGroup {
      * @throws {@link NullPointerException} when any argument is {@code null}
      */
     public <BUS extends EventBusJS<?, ?>> BUS add(String name, ScriptType scriptType, BUS bus) {
-        if (frozen) {
-            throw new IllegalStateException("EventGroup '" + this.name + "' is frozen after bootstrap");
-        }
+        checkMutable();
         Objects.requireNonNull(name, "name == null");
         Objects.requireNonNull(scriptType, "scriptType == null");
         Objects.requireNonNull(bus, "bus == null");
@@ -173,9 +169,6 @@ public class EventGroup {
      */
     public void merge(EventGroup other) {
         if (!this.name.equals(other.name)) {
-            // DEFECT-D8: previously this branch silently no-oped, hiding a real
-            // misconfiguration (two unrelated groups passed to merge). Warn so the
-            // mismatch is observable; no buses are copied on mismatch.
             NekoJS.LOGGER.warn(
                     "EventGroup.merge skipped: name mismatch ('{}' != '{}')",
                     this.name, other.name);
@@ -195,13 +188,10 @@ public class EventGroup {
      * Removes every JS listener of the given {@link ScriptType} from every bus in this group that
      * applies to that type. Script reload uses this for cleanup.
      */
-    // Removes listeners of the given type. Script reload uses this; the event bus API may still change.
     public void clearListeners(ScriptType type) {
-        for (var entry : buses.entrySet()) {
-            var registered = entry.getValue();
-
+        for (RegisteredBus registered : buses.values()) {
             if (registered.canApplyOn(type)) {
-                clearBus(registered.bus, type);
+                registered.bus.clearTokens(type);
             }
         }
     }
@@ -211,11 +201,9 @@ public class EventGroup {
      * applies to the given {@link ScriptType}.
      */
     public void clearListeners(ScriptType type, String scriptId) {
-        for (var entry : buses.entrySet()) {
-            var registered = entry.getValue();
-
+        for (RegisteredBus registered : buses.values()) {
             if (registered.canApplyOn(type)) {
-                clearBus(registered.bus, type, scriptId);
+                registered.bus.clearTokens(type, scriptId);
             }
         }
     }
@@ -226,11 +214,9 @@ public class EventGroup {
      * {@link EventBusJS#clearTokensByPrefix}.
      */
     public void clearListenersByPrefix(ScriptType type, String scriptIdPrefix) {
-        for (var entry : buses.entrySet()) {
-            var registered = entry.getValue();
-
+        for (RegisteredBus registered : buses.values()) {
             if (registered.canApplyOn(type)) {
-                clearBusByPrefix(registered.bus, type, scriptIdPrefix);
+                registered.bus.clearTokensByPrefix(type, scriptIdPrefix);
             }
         }
     }
@@ -239,7 +225,7 @@ public class EventGroup {
     public void commitPendingListeners(ScriptType type, List<EventBusJS.PendingListener> pending) {
         for (RegisteredBus registered : buses.values()) {
             if (registered.canApplyOn(type)) {
-                commitBus(registered.bus, type, pending);
+                registered.bus.commitPendingListeners(type, pending);
             }
         }
     }
@@ -269,29 +255,6 @@ public class EventGroup {
             if (failure instanceof Error errorFailure) throw errorFailure;
             throw new IllegalStateException("Failed to prepare event group listener batch", failure);
         }
-    }
-
-    /// using a separate method to avoid problematic generic check
-    private static <E> void clearBus(EventBusJS<E, ?> bus, ScriptType type) {
-        bus.clearTokens(type);
-    }
-
-    private static <E> void clearBus(EventBusJS<E, ?> bus, ScriptType type, String scriptId) {
-        bus.clearTokens(type, scriptId);
-    }
-
-    private static <E> void clearBusByPrefix(EventBusJS<E, ?> bus, ScriptType type, String scriptIdPrefix) {
-        bus.clearTokensByPrefix(type, scriptIdPrefix);
-    }
-
-    private static <E> void commitBus(EventBusJS<E, ?> bus, ScriptType type,
-                                      List<EventBusJS.PendingListener> pending) {
-        bus.commitPendingListeners(type, pending);
-    }
-
-    private static <E> EventBusJS.PendingCommit prepareBus(EventBusJS<E, ?> bus, ScriptType type,
-                                                           List<EventBusJS.PendingListener> pending) {
-        return bus.preparePendingListeners(type, pending);
     }
 
     /**

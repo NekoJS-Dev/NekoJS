@@ -9,22 +9,7 @@ import java.util.*;
 import java.util.regex.Pattern;
 import java.util.Collections;
 
-/**
- * Generates TypeScript global binding declarations from BindingCatalogEntry.
- *
- * <p>Output format follows ProbeJS:
- * <pre>
- * import { $Platform } from "java:dev/latvian/mods/kubejs/platform";
- * import { $ConsoleJS } from "java:dev/latvian/mods/kubejs/util";
- *
- * export {};
- *
- * declare global {
- *     let Platform: typeof $Platform;
- *     let console: $ConsoleJS;
- * }
- * </pre>
- */
+/// Generates TypeScript declarations for global and module bindings from the script catalog.
 public final class BindingDeclarationGenerator {
     private static final Pattern IDENTIFIER_PATTERN = Pattern.compile("[\\p{javaLetter}_$][\\p{javaLetterOrDigit}_$]*");
     /**
@@ -34,10 +19,8 @@ public final class BindingDeclarationGenerator {
         StringBuilder sb = new StringBuilder();
         sb.append("// Bindings for ").append(scriptType.name).append(" scripts\n");
 
-        // Collect the classes that need an import
         Set<String> imports = referencedClasses(bindings);
 
-        // Emit the imports
         Map<String, List<String>> importsByPackage = new TreeMap<>();
         for (String fqn : imports) {
             int dot = fqn.lastIndexOf('.');
@@ -47,18 +30,14 @@ public final class BindingDeclarationGenerator {
         }
         for (var entry : importsByPackage.entrySet()) {
             String importPath = "java:" + entry.getKey().replace('.', '/');
-            // Sort the symbol names in a package: reflection order is unspecified and output must be the
-            // same across JVM runs
+            // Keep imports stable across reflection orders.
             List<String> names = new ArrayList<>(new java.util.LinkedHashSet<>(entry.getValue()));
             Collections.sort(names);
             sb.append("import { ").append(String.join(", ", names));
             sb.append(" } from \"").append(importPath).append("\";\n");
         }
 
-        // Emit type aliases for bindings that use a TypeDoc typeOverride (e.g. ItemJS -> NekoItemHelper).
-        // Without this, `let ItemJS: NekoItemHelper` references an undefined name and the binding loses
-        // all member completion. The alias forwards to the real $Class so the override resolves to members.
-        // Inline type expressions already describe their shape and cannot be used as alias names.
+        // Only named overrides can alias a Java type. Inline type expressions are not valid alias names.
         Set<String> emittedAlias = new LinkedHashSet<>();
         for (BindingCatalogEntry binding : bindings) {
             String override = binding.typeOverride();
@@ -135,9 +114,7 @@ public final class BindingDeclarationGenerator {
             sb.append("any");
         }
 
-        // DelegatingBinding proxy delegation: cross-merge the static members of targetClass (typeof $Extra).
-        // For example Item: NekoItemHelper & typeof $Item, where of/empty come from the ItemJS instance and the
-        // other static members from the MC Item.
+        // A delegating proxy also exposes the static members of its target classes.
         for (Class<?> extra : binding.extraDocTypes()) {
             sb.append(" & typeof $").append(TypeScriptTypeExpressions.tsClassName(extra));
         }

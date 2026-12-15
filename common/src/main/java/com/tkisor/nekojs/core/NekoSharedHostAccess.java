@@ -20,13 +20,8 @@ public final class NekoSharedHostAccess {
     }
 
     private static HostAccess create(List<JSTypeAdapter<?>> adapters) {
-        // Design decision: keep HostAccess.ALL and never migrate to HostAccess.EXPLICIT with @Export.
-        // The NekoJS script bindings (Utils/Platform/Items, event callbacks and so on) are open to
-        // modpack authors, and EXPLICIT mode would need an annotation on each of the hundreds of
-        // binding classes. That would break existing scripts on a large scale for little security
-        // gain: the dangerous operations (file system, process, network, threading, reflection, ASM)
-        // are already blocked by the ClassFilter blacklist, the VFS sandbox and
-        // allowCreateProcess(false). Scripts are still treated as trusted code, as the README says.
+        // HostAccess.ALL preserves existing bindings for trusted scripts.
+        // It does not isolate scripts from the host.
         HostAccess.Builder hostBuilder = HostAccess.newBuilder(HostAccess.ALL)
                 .allowPublicAccess(true)
 

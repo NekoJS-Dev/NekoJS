@@ -19,17 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Frozen API surface baseline (golden): the core API surface produced by reflecting the
- * current contracts, stored in
- * {@code src/test/resources/nekojs/golden/api-manifest-core.json}.
- *
- * <p>Any change to a symbol, signature, capability or module fails the golden comparison —
- * this is the machine-checkable part of "frozen": a change must explicitly run with
- * `-Dnekojs.golden.regenerate=true` to regenerate, and then pass breaking-change
- * review (governance details live in the local, unversioned ai_arch/API_VERSIONING.md).
- * Never change the API surface silently.
- */
+/// Compares the reflected core API with the checked-in manifest at [#GOLDEN_PATH].
 class ApiManifestGoldenTest {
 
     private static final Path GOLDEN_PATH = Path.of("src/test/resources/nekojs/golden/api-manifest-core.json");
@@ -39,10 +29,7 @@ class ApiManifestGoldenTest {
         ApiManifest manifest = buildManifest();
         String actual = ApiManifestJson.toJson(manifest) + "\n";
 
-        // Boolean.getBoolean, not != null: :common:test always passes this system property
-        // through as the string "false" (common/build.gradle), so != null would rewrite the
-        // baseline on every ordinary test run and then Assumptions.abort, leaving the whole
-        // freeze gate a no-op.
+        // Gradle passes "false" by default. Only an explicit true may rewrite the baseline.
         if (Boolean.getBoolean("nekojs.golden.regenerate")) {
             Files.createDirectories(GOLDEN_PATH.getParent());
             Files.writeString(GOLDEN_PATH, actual);
@@ -64,7 +51,6 @@ class ApiManifestGoldenTest {
         assertEquals("0.0.0", manifest.spiVersion());
         assertEquals(1, manifest.catalogSchemaVersion());
         assertEquals("test", manifest.platform().loader());
-        // deterministic ordering
         List<String> ids = manifest.symbols().stream().map(ApiManifest.ManifestSymbol::id).toList();
         assertEquals(ids.stream().sorted().toList(), ids, "symbols must be sorted deterministically");
     }
@@ -78,17 +64,10 @@ class ApiManifestGoldenTest {
         assertTrue(ids.contains("member:JsonIO.parse"), "JsonIO.parse must be frozen");
         assertTrue(ids.contains("member:Text.of"), "Text.of must be frozen");
         assertTrue(ids.contains("member:NBT.parse"), "NBT.parse must be frozen");
-        // baseline for the total symbol count of the contract reflection (the original
-        // JSON had 110; reflection may be more complete)
         assertTrue(ids.size() >= 110, "frozen symbol count below baseline: " + ids.size());
     }
 
-    /**
-     * Negative assertion: the freeze gate must really detect surface changes. Removing a
-     * symbol, adding a symbol, or adding an overload signature to a symbol must all change
-     * the serialized result away from the golden — otherwise
-     * {@link #coreApiSurfaceMatchesFrozenGolden} only compares two identical strings.
-     */
+    /// Symbol and signature changes must affect the JSON compared in [#coreApiSurfaceMatchesFrozenGolden].
     @Test
     void goldenRejectsRemovedAddedAndChangedSymbols() throws Exception {
         String golden = Files.readString(GOLDEN_PATH);
@@ -113,7 +92,6 @@ class ApiManifestGoldenTest {
                 "adding an overload signature must change the manifest JSON");
     }
 
-    /** Regeneration may only turn on for an explicit true: build.gradle always passes the string "false". */
     @Test
     void regenerateSwitchIsOffForNonTrueValues() {
         assertFalse(Boolean.getBoolean("nekojs.golden.regenerate"),

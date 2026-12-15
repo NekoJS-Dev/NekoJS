@@ -129,13 +129,8 @@ public final class TypeDocsPoint {
     /// The extension point definition, registered from the [NekoBuiltinPointsPlugin] list.
     public static final NekoExtensionPoint<TypeDocsSnapshot> POINT =
             NekoExtensionPoint.builder(ID)
-                    // Optional ordering dependency. The version-tree plugin (NekoRegistryPointsPlugin) reads the
-                    // registry_types output in registerTypeDocs to derive typed Builder entries, and that
-                    // point is defined in the version tree, so common cannot reference its type here and
-                    // uses the id string instead. A common-only bootstrap does not include that plugin, so
-                    // the id stays unregistered and no edge is added. Without this edge, type_docs runs
-                    // first because it is built in and registered earlier, and registry_types then throws
-                    // "has not finished yet".
+                    // Builder docs need registry_types to finish first when present.
+                    // Use its ID because common cannot depend on version-specific classes.
                     .dependsOnOptional("nekojs:registry_types")
                     .initializer(context -> new Bucket())
                     .collector(NekoJSPlugin::registerTypeDocs)

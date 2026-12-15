@@ -48,22 +48,8 @@ import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
 import java.lang.reflect.Field;
 import java.util.Set;
 
-/**
- * Fixture harness for the client input and HUD domain (version-tree test tree): a real root, the real
- * Graal pipeline and the real {@link ClientRenderRegistry}. Scripts register persistent renderers
- * through {@code ClientEvents.hudRender(...)}, and CLIENT scripts load and reload through the production
- * lifecycle entry points ({@code loadScripts} / {@code root.reload(CLIENT)}).
- *
- * <p>Only public behavior is observed: {@link #dispatchHud(String)} passes a {@code List} as the probe
- * for the render context, and script callbacks write {@code ctx.add(id)}. An assertion therefore gets
- * the ids of the renderers actually called this frame, not a snapshot of a private registry and not
- * callback identity. Dispatching once before and once after a reload through the same probe shows that
- * a candidate is invisible, that a commit swaps renderers, and that a failure keeps the old active
- * state.
- *
- * <p>Same shape as {@code PostEffectDeclarationHarness}: same assembly sequence, same Platform/gameDir
- * stub, same ScriptType = CLIENT, only the domain differs (input and HUD registration).
- */
+/// Compares HUD callbacks before and after a client script reload to distinguish
+/// pending, committed and rejected renderer changes.
 public final class Ticket26ClientInputHudHarness implements AutoCloseable {
 
     /** Extra event groups. ClientEvents carries hudRender/hud; KeyBindEvents carries
@@ -156,21 +142,12 @@ public final class Ticket26ClientInputHudHarness implements AutoCloseable {
         }
     }
 
-    /**
-     * Clears the production HUD and world renderer tables and drops the generation identity.
-     * {@code clearAll()} also nulls {@code activeContext}, so the next registration installs against
-     * a new generation. Independent tests therefore do not affect each other, and the existing public
-     * cleanup path is used.
-     */
+    /// Resets renderers and generation state between tests.
     public static void resetRegistry() {
         ClientRenderRegistry.clearAll();
     }
 
-    /**
-     * Dispatches one frame of the given HUD layer and returns the ids of the renderers <b>actually
-     * called</b>, in call order. The probe is a {@code List}: the script callback writes
-     * {@code ctx.add(id)}, so what is observed here is the installed result itself.
-     */
+    /// Returns the renderer IDs recorded for one frame of this HUD layer, in call order.
     public static List<String> dispatchHud(String layer) {
         List<String> calls = new ArrayList<>();
         ClientRenderRegistry.dispatchHud(hudLayer(layer), calls, "gui");

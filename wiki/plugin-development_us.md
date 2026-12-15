@@ -59,14 +59,14 @@ To check it works:
 <a id="wiki-section-3"></a>
 ## Letting NekoJS find your plugin
 
-The plugin class must implement `NekoJSPlugin`, be a concrete class (not an interface or abstract class), and have a public no-argument constructor. Discovery differs by loader:
+Annotate a concrete `NekoJSPlugin` implementation with `@RegisterNekoJSPlugin` and give it a public no-argument constructor. Both loaders use the same annotation, but discover it in different places:
 
 | Loader | How to register |
 |---|---|
-| NeoForge | Annotate the class with `@RegisterNekoJSPlugin`; NekoJS scans all mods for it |
-| Fabric | Declare a `nekojs` entrypoint in `fabric.mod.json`. The annotation alone is not discovered |
+| NeoForge | NekoJS reads plugin annotations from FML mod scan data |
+| Fabric | Declare `nekojs` directly under `depends`, `recommends` or `suggests` in `fabric.mod.json`. NekoJS looks for annotated plugin classes in that mod’s own roots |
 
-The Fabric entrypoint snippet (merge it into your `fabric.mod.json`):
+Fabric checks mod metadata to choose which mods to scan. The annotation’s `requiredMods` only filters registration. Existing `nekojs` entrypoints still work without an annotation or a separate dependency declaration. Keep this entrypoint if you also target older NekoJS versions:
 
 ```json
 {
@@ -76,7 +76,7 @@ The Fabric entrypoint snippet (merge it into your `fabric.mod.json`):
 }
 ```
 
-To support both loaders, add both the annotation and the entrypoint. On Fabric, if the class also has the annotation, its `priority`, `requiredMods` and `clientOnly` are used; without it the priority is 1000.
+If both paths find the same class in the same mod, NekoJS uses the Fabric instance and registers it once. An unannotated entrypoint defaults to priority 1000. Fabric may construct the instance before NekoJS applies its filters, so keep client-only or optional dependency work out of the constructor.
 
 There are no rules for package names, class names or how many plugin classes one mod has.
 
@@ -97,7 +97,7 @@ There are no rules for package names, class names or how many plugin classes one
 | `clientOnly` | `false` | Load only on the client; skipped on a dedicated server |
 | `requiredMods` | `{}` | Load only when every listed mod is present; useful for integration plugins |
 
-Plugins with the same priority are ordered by fully qualified class name. The order is stable, but renaming the class changes it, so do not rely on it.
+Ties are ordered by fully qualified class name, then owner ID, both ascending. This orders the plugin list, not constructor calls.
 
 A skipped plugin (missing required mod or `clientOnly`) only logs at debug level. A plugin class that cannot be instantiated logs the error `Failed to instantiate plugin ...`.
 

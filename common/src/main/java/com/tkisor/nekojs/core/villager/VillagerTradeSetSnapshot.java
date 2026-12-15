@@ -6,17 +6,10 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.Collections;
 
-/**
- * Immutable snapshot of the trade-set state a commit published: container data only,
- * {@code tradeSetId -> declaration count} plus the opaque registry epoch the adapter observed
- * while committing.
- *
- * <p>Queries bound to a generation read this snapshot. It never exposes a live registry view,
- * a mutable adapter collection or a NekoJS-owned manager object.
- */
+/// Immutable declaration counts by trade set and the registry epoch observed at commit.
 public record VillagerTradeSetSnapshot(long registryEpoch, Map<String, Integer> countsByTradeSet) {
 
-    /** No commit yet (queries report an explicit empty/absent state instead of guessing). */
+    /// Snapshot before the first commit.
     public static final VillagerTradeSetSnapshot EMPTY = new VillagerTradeSetSnapshot(-1L, Map.of());
 
     public VillagerTradeSetSnapshot {
@@ -32,7 +25,7 @@ public record VillagerTradeSetSnapshot(long registryEpoch, Map<String, Integer> 
         return countsByTradeSet.isEmpty();
     }
 
-    /** Trade set ids this commit injected at least one declaration into (sorted). */
+    /// Returns trade set IDs in snapshot order. [#of] sorts them by ID.
     public List<String> tradeSetIds() {
         return List.copyOf(countsByTradeSet.keySet());
     }

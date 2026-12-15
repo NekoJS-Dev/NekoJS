@@ -24,24 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * End-to-end fixture (26.x version-tree test tree) for {@code ClientEvents.hudRender(...)}: a
- * renderer registered there follows the candidate generation lifecycle. While the candidate
- * builds it is invisible to the production route; at the commit point the whole batch is swapped
- * in exactly once; when the candidate fails or is cancelled, the previous active renderer keeps
- * serving.
- *
- * <p>Assertions use only public behavior: the renderer ids that actually ran this frame, as
- * returned by {@link Ticket26ClientInputHudHarness#dispatchHud(String)} (a render-context probe),
- * and the key-targeted set on {@code KeyBindEvents.PRESSED}. They never assert private registry
- * snapshots or callback object identity.
- *
- * <p>A failing candidate is produced by a <b>peer domain plan in the same batch</b> throwing
- * during the STATE_PLAN preflight (the same shape as
- * {@code PostEffectDeclarationLifecycleTest#aCandidatePreflightThatPassesDoesNotPublishAnObservation}),
- * so no production code is changed just to force a failure. The peer collector doubles as the
- * observation point for what the production route looks like while the candidate builds.
- */
+/// HUD renderers and key listeners stay pending until the candidate commits.
+/// A commit replaces the active batch atomically; a rejected candidate leaves it intact.
 class Ticket26ClientInputHudLifecycleTest {
 
     private Ticket26ClientInputHudHarness harness;
@@ -111,16 +95,8 @@ class Ticket26ClientInputHudLifecycleTest {
         }
     }
 
-    /**
-     * Peer collector: records what the production route looks like at the DOMAIN_PLAN stage and
-     * can optionally make the whole candidate batch fail the STATE_PLAN preflight once
-     * ({@code rejectOnce}). It observes through the read-only public surface.
-     *
-     * <p>The rejection deliberately happens only once. The collector runs in registration order on
-     * every candidate round, so rejecting every time would make the "the next round commits
-     * normally" recovery path untestable; that would be a permanent fault created by the test, not
-     * candidate semantics.
-     */
+    /// Records active renderers via [Ticket26ClientInputHudHarness#dispatchHud(String)] during collection.
+    /// Optionally rejects the first preflight only, so the next reload can exercise recovery.
     private List<List<String>> observeDuringCandidate(boolean rejectOnce) {
         List<List<String>> seen = new ArrayList<>();
         boolean[] rejected = {false};
@@ -173,8 +149,6 @@ class Ticket26ClientInputHudLifecycleTest {
         harness.loadClientScripts();
         assertEquals(List.of("first"), Ticket26ClientInputHudHarness.dispatchHud("normal"));
 
-        // Same batch: the renderer is already in the candidate batch (inert) and the peer domain plan
-        // rejects during the STATE_PLAN preflight, so the whole batch fails.
         observeDuringCandidate(true);
         harness.writeClientScript("hud.js", hudScript("second"));
         NekoReloadException failure = assertThrows(NekoReloadException.class, harness::reloadClientScripts);
@@ -186,8 +160,6 @@ class Ticket26ClientInputHudLifecycleTest {
         assertTrue(Ticket26ClientInputHudHarness.hasHud("normal"),
                 "the previous generation's renderer is still installed, so the frame keeps drawing it");
 
-        // Candidate resources are discarded with the failure: the next normal reload still commits, and
-        // no pending batch leaks.
         harness.writeClientScript("hud.js", hudScript("third"));
         harness.reloadClientScripts();
         assertEquals(List.of("third"), Ticket26ClientInputHudHarness.dispatchHud("normal"),
@@ -196,9 +168,6 @@ class Ticket26ClientInputHudLifecycleTest {
 
     @Test
     void aGenerationThatRegistersNothingRetiresThePreviousRenderers() throws Exception {
-        // Registration happens on call: when no script in the new generation registers a renderer, the
-        // batch is empty, so the swap at the commit point retires the old renderers instead of
-        // leaving them as stale leftovers that keep getting called every frame.
         harness.writeClientScript("hud.js", hudScript("first"));
         harness.loadClientScripts();
         assertEquals(List.of("first"), Ticket26ClientInputHudHarness.dispatchHud("normal"));
@@ -206,9 +175,7 @@ class Ticket26ClientInputHudLifecycleTest {
         harness.writeClientScript("hud.js", "global.noHud = true\n");
         harness.reloadClientScripts();
 
-        // An empty batch joins the commit too (ClientRenderDomainOwner registers its plan unconditionally),
-        // so the production table really does become empty. Both views must agree: dispatch calls no
-        // renderer and hasHud reports no live renderer for that layer.
+        // An empty batch also replaces the active generation.
         assertTrue(Ticket26ClientInputHudHarness.dispatchHud("normal").isEmpty(),
                 "an empty committed batch retires the previous generation's renderer");
         assertTrue(!Ticket26ClientInputHudHarness.hasHud("normal"),
@@ -217,11 +184,7 @@ class Ticket26ClientInputHudLifecycleTest {
 
     @Test
     void keyBindListenersFollowTheSameCandidateBoundaryWithoutDuplication() throws Exception {
-        // KeyBindEvents keeps its binding registration semantics (idempotent per id, survives reload);
-        // what this pins is that their listener surface follows the same candidate path as
-        // renderers: nothing attaches to the production bus while the candidate builds, exactly
-        // one listener after the commit, and still one after another reload (no duplicate
-        // registration).
+        // Key bindings persist across reloads, but their listeners belong to a generation.
         harness.writeClientScript("keys.js", """
                 const { KeyBindEvents } = require('nekojs:event/versioned');
                 KeyBindEvents.pressed('ticket26:key_a', event => { global.pressedId = event.id })

@@ -15,20 +15,20 @@ import com.tkisor.nekojs.platform.Platform;
 import com.tkisor.nekojs.script.ScriptContextRegistry;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import graal.graalvm.polyglot.Context;
+import net.minecraft.core.registries.Registries;
 
 import java.net.URI;
 import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.List;
+import java.util.ArrayList;
 import java.util.Map;
 
-/** Binds the production module publication to a STARTUP test context without a game launch. */
+/// Binds the production STARTUP registry plugin and any explicitly supplied addons without launching the game.
 final class StartupRegistryScriptFixture implements AutoCloseable {
     final Context context;
     final ModuleEventGroup publication;
 
-    StartupRegistryScriptFixture(NekoJSPlugin... plugins) {
-        this(bootstrap(plugins));
+    StartupRegistryScriptFixture(NekoJSPlugin... addons) {
+        this(bootstrap(addons));
     }
 
     StartupRegistryScriptFixture(NekoPluginRuntime pluginRuntime) {
@@ -47,13 +47,25 @@ final class StartupRegistryScriptFixture implements AutoCloseable {
         }
     }
 
-    static NekoPluginRuntime bootstrap(NekoJSPlugin... plugins) {
+    static NekoPluginRuntime bootstrap(NekoJSPlugin... addons) {
         initializePlatform();
-        List<OwnedPlugin> owned = Arrays.stream(plugins).map(plugin -> {
-            String owner = plugin instanceof NekoRegistryPointsPlugin ? "nekojs" : "startup-test-addon";
-            return new OwnedPlugin(new PluginIdentity(owner, plugin.getClass().getName(), URI.create("test:" + owner)), plugin);
-        }).toList();
+        var owned = new ArrayList<OwnedPlugin>();
+        owned.add(ownedPlugin("nekojs", new NekoRegistryPointsPlugin()));
+        for (var addon : addons) {
+            owned.add(ownedPlugin("startup-test-addon", addon));
+        }
         return NekoPluginBootstrap.bootstrapOwned(owned, new ScriptPropertyRegistry.Impl());
+    }
+
+    private static OwnedPlugin ownedPlugin(String owner, NekoJSPlugin plugin) {
+        return new OwnedPlugin(new PluginIdentity(owner, plugin.getClass().getName(), URI.create("test:" + owner)), plugin);
+    }
+
+    static final class ArtVillagers implements RegistryTypesPoint.Contributor {
+        @Override
+        public void registerRegistryTypes(RegistryTypesPoint.RegistryTypesCollector collector) {
+            collector.registerType(Registries.VILLAGER_TYPE, "art", VillagerTypeBuilder.class, VillagerTypeBuilder::new);
+        }
     }
 
     static void initializePlatform() {

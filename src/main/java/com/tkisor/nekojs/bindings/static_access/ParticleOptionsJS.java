@@ -39,9 +39,7 @@ public class ParticleOptionsJS {
                 .orElseThrow(() -> new ValueConversionException(ParticleOptions.class, "registered particle id",
                         particleId, "particle not found: " + particleId));
         JsonElement json = JsonObjectAdapter.convertValueToJson(options);
-        // MapCodec#parse(DynamicOps, T) exists only in some DFU versions; decode(ops, MapLike) is the abstract
-        // core method of MapCodec and is available in every version, so turn the JsonElement into a
-        // MapLike through ops.getMap first
+        // Use the MapLike decode entry point shared by the supported DataFixerUpper versions.
         var map = JsonOps.INSTANCE.getMap(json)
                 .getOrThrow(failure -> new ValueConversionException(ParticleOptions.class,
                         "particle options object for '" + particleId + "'", options, failure));

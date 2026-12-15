@@ -186,6 +186,22 @@ class AliasJSTypeAdapterTest {
     }
 
     @Test
+    void viewsAreDetachedDuringRegistrationAndSharedAfterFreeze() {
+        var registry = new JSTypeAdapterRegistry.Impl();
+        registry.registerAlias(Dst.class, Src.class, src -> new Dst());
+        var before = registry.view();
+        registry.register(srcAdapter());
+        registry.freeze();
+
+        assertEquals(1, before.size());
+        assertEquals(2, registry.view().size());
+        assertSame(registry.view(), registry.view());
+        assertThrows(UnsupportedOperationException.class, before::clear);
+        assertThrows(UnsupportedOperationException.class, registry.view()::clear);
+        assertThrows(IllegalStateException.class, () -> registry.register((JsTypeAdapter<Src>) null));
+    }
+
+    @Test
     void freezeRejectsLateRegistrationAndValidatesAliasGraph() {
         JSTypeAdapterRegistry.Impl valid = new JSTypeAdapterRegistry.Impl();
         valid.register(srcAdapter());
@@ -200,6 +216,8 @@ class AliasJSTypeAdapterTest {
         IllegalStateException missingError = assertThrows(IllegalStateException.class, missingSource::freeze,
                 "freeze must fail fast when an alias source is missing");
         assertTrue(missingError.getMessage().contains(Src.class.getName()), missingError.getMessage());
+        assertThrows(IllegalStateException.class, () -> missingSource.register(srcAdapter()));
+        assertThrows(UnsupportedOperationException.class, missingSource.view()::clear);
 
         class Third {}
         JSTypeAdapterRegistry.Impl cyclic = new JSTypeAdapterRegistry.Impl();

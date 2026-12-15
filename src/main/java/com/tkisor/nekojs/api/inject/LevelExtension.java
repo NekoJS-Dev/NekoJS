@@ -144,12 +144,8 @@ public interface LevelExtension extends LevelSpec {
         return self().isRaining();
     }
 
-    /**
-     * Sets the rain state.
-     * <p>26.x removed {@code setWeatherParameters}, so this sets the rain level directly:
-     * {@code 1.0} means raining and {@code 0.0} means clear. The API works on both client and
-     * server worlds.
-     */
+    /// Sets the local rain level on either side in 26.x. In 1.21.1, only
+    /// server levels accept weather changes.
     default void neko$setRaining(boolean raining) {
         //? if >=26 {
         self().setRainLevel(raining ? 1.0F : 0.0F);

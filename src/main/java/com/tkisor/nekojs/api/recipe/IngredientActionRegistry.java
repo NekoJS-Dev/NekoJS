@@ -13,27 +13,15 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
-/**
- * Registry of ingredient actions: {@code damageIngredient / keepIngredient / replaceIngredient}
- * register an action on {@link RecipeJsonBuilder}, and the action applies to the crafting
- * remainder of that recipe.
- *
- * <p>Actions are pure script state and are <strong>not written into the recipe JSON</strong>
- * (vanilla deserialization rejects unknown fields). They live only in an in-memory table that maps
- * recipe id to a list of actions. Scripts rerun on every datapack load and server start
- * ({@code nekojs$applyScripts} in RecipeManagerMixin), and the table is cleared before each rerun,
- * so nothing needs persisting: delete an action from a script and it is gone after the next
- * /reload.
- *
- * <p>The consumer is {@code ResultSlotMixin}. After vanilla computes the default remainders, it
- * looks up the recipe id and rewrites the remainders of the slots that match a filter. Slots that
- * match nothing keep the vanilla result, such as an empty bucket or a water bottle.
- */
+/// Stores crafting remainder actions by recipe ID in memory, not in recipe JSON.
+/// Recipe scripts populate a draft; crafting uses the published table until the
+/// next draft is published. Slots without a matching action keep their vanilla remainder.
 public final class IngredientActionRegistry {
 
     /** The kind of an action. */
     public enum Kind {
-        /** Takes amount durability damage. Unbreakable items, and items that run out, disappear. */
+        /// Applies `amount` damage (minimum one). Keeps non-damageable items and
+        /// consumes items that run out of durability.
         DAMAGE,
         /** Keeps the ingredient as it is, using a copy that loses no durability. */
         KEEP,
@@ -76,7 +64,7 @@ public final class IngredientActionRegistry {
 
     private IngredientActionRegistry() {}
 
-    /** Clears the whole table before scripts rerun. RecipeManagerMixin calls it before it posts the RECIPES event. */
+    /// Clears the current thread's draft, or the published table if no draft is active.
     public static void clear() {
         writableActions().clear();
     }
@@ -132,7 +120,6 @@ public final class IngredientActionRegistry {
             case DAMAGE -> {
                 ItemStack copy = gridStack.copyWithCount(1);
                 if (!copy.isDamageableItem()) {
-                    // Items that cannot take damage count as kept: damaging an item that has no durability has no defined result.
                     yield copy;
                 }
                 int newDamage = copy.getDamageValue() + Math.max(1, action.amount());

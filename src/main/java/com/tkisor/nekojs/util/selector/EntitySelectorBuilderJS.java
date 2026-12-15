@@ -20,18 +20,11 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-/**
- * Programmatic {@link EntitySelector} builder (ported from Katton's EntitySelectorBuilder,
- * mirroring {@link EntitySelectorParser} semantics: ±1 AABB padding, order selectors, distance functions,
- * predicate min/max bounds, limits, etc.), exposed to scripts via {@code EntitySelectors}.
- *
- * <p>26.1 and 26.2 have different {@code MinMaxBounds} package names (criterion / predicates).
- * Distance ranges and construction are bridged via reflection in {@link EntitySelectorFactory}; both versions share this class.
- * 1.21.1 is statically constructed.
- *
- * <p>Uncovered (v1 items): scores / advancements / NBT / loot predicate filtering.
- * The built selector has {@code usesSelector=false} and does not trigger vanilla selector permission checks.
- */
+/// Builds [EntitySelector] instances for `EntitySelectors`, adapted from Katton's
+/// `EntitySelectorBuilder`. The base preset determines the initial search scope.
+///
+/// Score, advancement, NBT and loot predicate filters are unsupported.
+/// Built selectors use `usesSelector=false` and do not trigger vanilla selector permission checks.
 public class EntitySelectorBuilderJS {
 
     private int maxResults = 0;
@@ -48,18 +41,10 @@ public class EntitySelectorBuilderJS {
     private BiConsumer<Vec3, List<? extends Entity>> order = EntitySelector.ORDER_ARBITRARY;
     private EntityType<?> type;
 
-    /**
-     * Filters by entity type (e.g., {@code 'minecraft:cow'}); if {@code inverse} is true, excludes the type.
-     * (Mirrors vanilla {@code type=!cow}: exclusion uses a predicate, the constructor's {@code type} stays null).
-     *
-     * <p>This method only adjusts the scope bit for a player type; a non-player type does <b>not</b> change the
-     * scope. So when the base is a player set, {@code create(b => b.type('minecraft:cow'))} finds nothing,
-     * because only {@code allEntities()} base sets can see cows. Letting explicit entity type filtering change
-     * the scope would change public selector semantics, so the behavior stays as it is.
-     *
-     * <p>When entity scope is needed, start from an entity base preset ({@link #allEntities()},
-     * {@link #nearestEntity()}, {@link #randomEntity()}) and then apply type/tag filtering.
-     */
+    /// Matches an entity type, or excludes it when `inverse` is true. A non-player type
+    /// does not expand a player-only search. To find cows, for example, start with
+    /// [#allEntities()], [#nearestEntity()] or [#randomEntity()] and filter by `minecraft:cow`.
+    /// Matching the player type selects player scope; excluding it enables entity scope.
     public EntitySelectorBuilderJS type(String entityTypeId, boolean inverse) {
         EntityType<?> resolved = entityType(entityTypeId);
         if (inverse) {
@@ -81,13 +66,8 @@ public class EntitySelectorBuilderJS {
         return type(entityTypeId, false);
     }
 
-    /**
-     * Filters by entity tag (e.g., {@code 'minecraft:skeletons'}); if {@code inverse} is true, excludes the tag.
-     *
-     * <p>Like {@link #type}, it does <b>not</b> change the scope bit. A known tag is only evaluated against the
-     * base set; for what happens with an unknown tag, see
-     * {@link EntitySelectorsJS#resolveEntityTypeTag}.
-     */
+    /// Filters the current scope by entity type tag, excluding matches when `inverse` is true.
+    /// See [EntitySelectorsJS#resolveEntityTypeTag] for unknown tags.
     public EntitySelectorBuilderJS typeTag(String tagId, boolean inverse) {
         var tag = EntitySelectorsJS.resolveEntityTypeTag(tagId);
         predicates.add(entity -> entity.is(tag) != inverse);
@@ -301,16 +281,7 @@ public class EntitySelectorBuilderJS {
                     deltaY == null ? 0.0 : deltaY,
                     deltaZ == null ? 0.0 : deltaZ);
         }
-        // When x/y/z are not set, the position function is the identity (the anchor passed to 'find' is used as-is).
-        Function<Vec3, Vec3> position;
-        if (x != null || y != null || z != null) {
-            position = vec3 -> new Vec3(
-                    x == null ? vec3.x : x,
-                    y == null ? vec3.y : y,
-                    z == null ? vec3.z : z);
-        } else {
-            position = Function.identity();
-        }
+        Function<Vec3, Vec3> position = EntitySelectorOrigin.at(x, y, z);
         return EntitySelectorFactory.create(
                 maxResults,
                 includesEntities,
@@ -337,11 +308,7 @@ public class EntitySelectorBuilderJS {
         return new AABB(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
-    /**
-     * Resolves entity type by ID (defaults to {@code minecraft:} namespace).
-     * 26.2 removed {@code EntityType.byString}; uses registry lookup instead (consistent with
-     * {@code GoalRegistry}), applicable to 26.1 / 26.2 / 1.21.1.
-     */
+    /// Resolves a registered entity type, defaulting to the `minecraft` namespace.
     private static EntityType<?> entityType(String entityTypeId) {
         String normalized = entityTypeId.indexOf(':') >= 0 ? entityTypeId : "minecraft:" + entityTypeId;
         return BuiltInRegistries.ENTITY_TYPE
@@ -349,7 +316,6 @@ public class EntitySelectorBuilderJS {
                 .orElseThrow(() -> new IllegalArgumentException("EntitySelectors.type: unknown entity type: " + entityTypeId));
     }
 
-    /** Checks if the type is a player (26.2 has no {@code EntityType.PLAYER} constant; uses registry comparison). */
     private static boolean isPlayerType(EntityType<?> resolved) {
         EntityType<?> player = BuiltInRegistries.ENTITY_TYPE
                 .getOptional(Identifier.parse("minecraft:player"))

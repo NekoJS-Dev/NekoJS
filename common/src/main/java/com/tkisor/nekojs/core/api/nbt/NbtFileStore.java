@@ -54,6 +54,10 @@ public final class NbtFileStore {
                 if (content == null) {
                     throw path.error(ApiErrorCodes.INVALID_NBT, "NBT codec returned no data", null);
                 }
+                if (content.length > limits.maxCompressedBytes()) throw files.fileTooLarge(path, null);
+                if (!value.equals(codec.decodeCompressed(content, limits))) {
+                    throw path.error(ApiErrorCodes.INVALID_NBT, "Encoded NBT did not preserve the value", null);
+                }
                 return content;
             } catch (NbtBinaryException error) {
                 throw codecError(path, error);

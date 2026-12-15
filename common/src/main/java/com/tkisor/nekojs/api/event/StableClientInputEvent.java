@@ -97,11 +97,7 @@ public final class StableClientInputEvent {
         return pickBlock;
     }
 
-    /**
-     * Returns the interaction hand name.
-     *
-     * @return non-null interaction hand name
-     */
+    /// {@return the interaction hand name, or an empty string if none was supplied}
     @Doc("Returns the interaction hand name.")
     @Return("non-null interaction hand name")
     public String getHand() {

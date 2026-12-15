@@ -29,17 +29,10 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Tests for parameter-level edits through {@link ClassEditor} and {@link ProbeModifyTypeEventJS}: reflect, edit the IR,
- * render, and check that renaming, type changes, hiding, added parameters, optional parameters and import
- * collection all take effect.
- *
- * <p>The tests do not rely on the -parameters compiler flag: they address parameters by index and read the parameter
- * names from the IR when needed.
- */
+/// Checks how edits through [ClassEditor] and [ProbeModifyTypeEventJS] affect TypeScript declarations.
+/// Parameter edits use indices or reflected names when source names may be unavailable.
 class ModifyTypeEditorTest {
 
-    /** Sample class for reflection. Its methods and fields are public so reflection sees them. */
     public static class Sample {
         public String nameField;
         public String greet(String name) { return "hi " + name; }
@@ -131,7 +124,6 @@ class ModifyTypeEditorTest {
     @Test
     void missingMember_isSilentNoOp() {
         TypeDecl d = reflector.reflect(Sample.class);
-        // A member that does not exist is a no-op: nothing is thrown and mutated stays false
         new ClassEditor(d).renameMethod("nope", "x").hideField("absent");
         assertFalse(d.mutated);
     }
@@ -143,7 +135,6 @@ class ModifyTypeEditorTest {
         TypeDecl d = reflector.reflect(Sample.class);
         new ClassEditor(d).changeReturnType("compute", "java.lang.String");
         String rendered = renderer.render(d);
-        // compute's return type changes from number to $String
         assertTrue(rendered.contains("compute(") && rendered.contains("$String"));
     }
 
@@ -157,7 +148,6 @@ class ModifyTypeEditorTest {
         // (java.lang.String becomes string)
         assertTrue(rendered.contains("compute(x: string"), "edited param should widen like reflected params: " + rendered);
 
-        // Import collection: compute's first parameter becomes java.lang.String from another package, so it is collected
         Set<String> imps = ProbeModifyTypeEventJS.collectEditedSymbolFqns(d, pkgOf(d.fqn));
         assertTrue(imps.contains("java.lang.String"));
     }
@@ -180,7 +170,7 @@ class ModifyTypeEditorTest {
         MethodDecl compute = d.methods.stream().filter(m -> m.name.equals("compute")).findFirst().orElseThrow();
         String last = compute.params.get(compute.params.size() - 1).name;
 
-        // Optional parameters must come last, so mark the last one
+        // Required parameters cannot follow an optional one.
         new ClassEditor(d).markOptional("compute", last);
 
         assertTrue(renderer.render(d).contains(last + "?:"),

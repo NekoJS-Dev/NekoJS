@@ -17,26 +17,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/**
- * A generic record adapter. It reads fields from a JS object literal by record component name
- * and builds a record instance. This is the counterpart of KubeJS Rhino's native record
- * mapping, which GraalJS does not provide.
- *
- * <p>Each field value goes through {@code Value.as} with the component type and so recurses
- * through the targetTypeMapping pipeline; nested types such as ItemStack and IDs use their
- * registered adapters. Enum fields also accept a string name, case-insensitively. A missing
- * field falls back to its declared default, supplied at registration, otherwise a
- * {@link ValueConversionException} is thrown. An unknown field in the object literal always
- * fails, so typos surface early. Record instances passed in from the host pass through as is.
- *
- * <p>Probe shape: the adapter reports {@link AdapterInputShape#object(Slot...)} automatically,
- * with defaulted fields as optional slots, so the {@code $Foo_} alias matches the range the
- * runtime accepts.
- *
- * <p>Registration goes through {@code TypeAdapterDsl.registerRecord} on the platform side.
- * Graal's targetTypeMapping matches on the exact class, so "generic" describes the conversion
- * logic only; registration is still one line per record.
- */
+/// Maps object fields to the components of one exact record class. Host instances
+/// of that class pass through unchanged. Nested values use their registered
+/// conversions, and enum names are case-insensitive.
+///
+/// Only fields with registered defaults are optional in both conversion and
+/// probe declarations. A missing required field or an unknown field causes a [ValueConversionException].
 public final class RecordJSTypeAdapter<T extends Record> implements JSTypeAdapter<T> {
     private final Class<T> recordClass;
     private final Map<String, Object> defaults;

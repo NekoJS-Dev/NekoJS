@@ -18,32 +18,16 @@ import java.util.TreeSet;
 import com.tkisor.nekojs.core.error.Diagnostics;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 
-/**
- * Editor config contributed by the Python backend, split out of {@link PythonProbeBackend}, which now only
- * renders: it merges extraPaths into pyrightconfig.json idempotently, one copy each for the game root, the
- * nekojs root, the four script dirs and every nested dir that contains .py files (Pylance only reads the
- * config at the workspace root), and writes the Pylance keys in {@code .vscode/settings.json}.
- */
+/// Merges the Python stub path into Pyright and VS Code settings for the game directory,
+/// NekoJS root and script workspaces.
 final class PythonEditorConfig {
 
     private PythonEditorConfig() {
     }
 
-    /**
-     * Merges this backend's output dir ({@code .neko_probe/python}) into {@code extraPaths} in pyrightconfig.json.
-     * The merge is idempotent and deduplicated; a fresh file also gets the defaults.
-     *
-     * <p>Writes one copy for every directory the user may open as a workspace: Pylance only reads the
-     * pyrightconfig.json at the workspace root (only the pyright CLI discovers a config by walking up from the
-     * source file), so a single nested config is ignored when the user opens the game directory or a script
-     * directory, and {@code from nekojs import *} then fails to resolve and has no completion. This matches the
-     * TS side, which writes one jsconfig per script dir: the nekojs root, the four script dirs, the game root,
-     * and every nested dir under a script root that actually contains {@code .py} files. For the same
-     * directories, {@code .vscode/settings.json} is written through the shared injection path
-     * ({@link EditorConfigContributor#mergeVscodeSettings}), which appends to
-     * {@code python.analysis.extraPaths} without duplicates and sets {@code python.languageServer} to Pylance
-     * only when the user has not chosen one; existing user keys are kept.
-     */
+    /// Adds the workspace-relative stub path without duplicates.
+    /// [EditorConfigContributor#mergeVscodeSettings] keeps existing settings and selects Pylance
+    /// only if no language server is configured.
     static void contribute(EditorConfigContributor contributor, ProbeContext ctx) {
         NekoJSPaths paths = ctx.paths();
         Path out = ctx.languageDir();
@@ -62,12 +46,8 @@ final class PythonEditorConfig {
                 FileEditorConfigContributor.relativePosix(paths.gameDir(), out));
     }
 
-    /**
-     * Deletes the pyrightconfig.json files this backend manages (root, game dir, each script dir). The shared
-     * {@code .vscode/settings.json} is kept; the keys contributed to it are corrected idempotently by the next
-     * contribute. pyrightconfig files derived for nested Python dirs are not tracked; the next scan merges them
-     * again and leftovers are harmless.
-     */
+    /// Removes `pyrightconfig.json` from the game, NekoJS and script roots. Nested configs and
+    /// shared `.vscode/settings.json` files remain in place.
     static void reset(NekoJSPaths paths) {
         for (Path pyright : List.of(
                 paths.root().resolve("pyrightconfig.json"),
@@ -79,8 +59,7 @@ final class PythonEditorConfig {
             try {
                 Files.deleteIfExists(pyright);
             } catch (IOException e) {
-                // A failed delete leaves a stale config: the next workspace open points extraPaths at the
-                // deleted stub dir.
+                // A stale config may still point to the previous stub directory.
                 Diagnostics.report(
                         "probe-python",
                         Diagnostics.Severity.WARN,
@@ -89,10 +68,7 @@ final class PythonEditorConfig {
         }
     }
 
-    /**
-     * Writes the same extraPath to both pyrightconfig.json (for the CLI) and .vscode/settings.json (for Pylance),
-     * so either one covers the other.
-     */
+    /// Adds the same relative path for the Pyright CLI and Pylance.
     private static void contributePyright(EditorConfigContributor contributor, Path pyrightFile,
                                           Path vscodeSettings, String relativeExtraPath) {
         contributor.mergePyrightExtraPaths(pyrightFile, List.of(relativeExtraPath));
@@ -103,34 +79,17 @@ final class PythonEditorConfig {
                         EditorConfigContributor.VscodeSettingMerge.EXTEND_STRING_ARRAY)));
     }
 
-    /**
-     * Maximum depth of the nested pyrightconfig scan, relative to the script root. Keeps a huge workspace from
-     * being walked in full.
-     */
+    /// Maximum scan depth relative to a script root.
     private static final int NESTED_SCAN_MAX_DEPTH = 8;
 
-    /**
-     * Directory names the nested pyrightconfig scan skips: build output, dependencies, caches and VCS. They hold
-     * no user scripts, so walking them only wastes IO; {@code .vscode} holds config rather than scripts.
-     */
+    /// Skip build outputs, dependencies, caches and tool metadata during workspace discovery.
     private static final Set<String> NESTED_SCAN_IGNORED_DIRS = Set.of(
             ".git", ".idea", ".vscode", "__pycache__", "node_modules",
             "build", "dist", "out", "target", ".pnpm-store", ".dsh-tmp");
 
-    /**
-     * Writes a pyrightconfig.json to every subdirectory under a script root that actually contains .py files.
-     *
-     * <p>Pylance only reads the config at the workspace root, and the user may open the game dir, the nekojs dir
-     * or one of the four script roots, or open a subdirectory such as {@code server_scripts/src} as the
-     * workspace. Placing a config next to every dir that contains .py files (with extraPaths computed from the
-     * real relative depth of that dir to the stub output) lets {@code from nekojs import *} resolve whichever dir
-     * is the workspace root. Dirs with only JS get nothing, since the Python backend does not need to contribute
-     * pyright config for them.
-     *
-     * <p>The scan is bounded: depth stops at {@link #NESTED_SCAN_MAX_DEPTH} and it ignores the
-     * {@link #NESTED_SCAN_IGNORED_DIRS} subtrees (node_modules, build output and the like hold no user scripts,
-     * and a full walk is expensive in a large workspace).
-     */
+    /// Pylance looks for configuration at the workspace root. Configure each discovered directory
+    /// containing `.py` files relative to its own location so it can open as a separate workspace.
+    /// The scan stops at [#NESTED_SCAN_MAX_DEPTH] and skips [#NESTED_SCAN_IGNORED_DIRS].
     private static void mergePyrightConfigsForNestedPythonDirs(EditorConfigContributor contributor,
                                                                 Path scriptDir, Path out) {
         if (scriptDir == null || !Files.isDirectory(scriptDir)) {
@@ -161,7 +120,6 @@ final class PythonEditorConfig {
                 }
             });
         } catch (IOException e) {
-            // A failed nested pyright scan leaves subdirectory workspaces without completions and without any trace.
             Diagnostics.report(
                     "probe-python",
                     Diagnostics.Severity.WARN,

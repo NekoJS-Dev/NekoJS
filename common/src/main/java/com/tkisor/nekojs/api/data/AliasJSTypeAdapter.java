@@ -14,27 +14,13 @@ import java.util.Set;
 import java.util.StringJoiner;
 import java.util.function.Function;
 
-/**
- * Alias adapter: target type X reuses the adapter of source type Y for input recognition. The
- * value is converted to Y first and then goes through {@code converter: Y -> X} to produce the
- * final value; this is the counterpart of KubeJS {@code registerAlias}.
- *
- * <p>The source adapter is resolved lazily from the registry on first use, by
- * {@code getTargetClass() == from}, and then cached, so an alias may be registered before its
- * source adapter. Alias chains (an alias pointing at another alias) work through plain
- * delegation: the X->Y alias calls Y's adapter, and if Y is itself an alias it delegates
- * again, so resolution takes one step. A cycle (X->Y->X) is detected on first use by the
- * active set kept during conversion and throws {@link IllegalStateException}:
- * {@link #test(Value)} treats it as "not accepted", while {@link #apply(Value)} rethrows it so
- * a configuration error surfaces early.
- *
- * <p>The probe side ({@link #inputShapes()}/{@link #syntaxDoc()}) passes the source adapter's
- * declarations through unchanged, and the alias generator renders them under X's own name
- * {@code $X_} (across packages a union type must be self-contained, so no
- * {@code $X_ = $Y_} reference is emitted). A conversion failure is reported by the source
- * adapter, whose target is Y, because the failure happened in the Y step and that is more
- * accurate for debugging.
- */
+/// Converts input through the adapter for `F` before mapping the result to `T`.
+/// The alias can be registered before its source. Freezing the registry validates
+/// and caches the chain, rejecting missing sources, cycles and cross-registry aliases.
+///
+/// If resolution fails during conversion, [#test(Value)] returns `false` and
+/// [#apply(Value)] throws [IllegalStateException]. Input shapes and syntax
+/// documentation come from the source adapter.
 public final class AliasJSTypeAdapter<F, T> implements JSTypeAdapter<T> {
 
     /** Active set for the current conversion: re-entering the same alias within one conversion means a cycle. */
@@ -86,7 +72,7 @@ public final class AliasJSTypeAdapter<F, T> implements JSTypeAdapter<T> {
     @Override
     public boolean test(Value value) {
         Set<AliasJSTypeAdapter<?, ?>> active = ACTIVE.get();
-        if (!active.add(this)) return false; // A cycle is treated as "not accepted"; apply reports the error explicitly
+        if (!active.add(this)) return false;
         try {
             return resolve().test(value);
         } catch (IllegalStateException unresolvable) {

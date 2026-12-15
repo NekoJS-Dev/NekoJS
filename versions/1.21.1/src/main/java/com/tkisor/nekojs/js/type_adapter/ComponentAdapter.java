@@ -87,14 +87,11 @@ public class ComponentAdapter extends BaseJsTypeAdapter<Component> {
             return Component.score(score.name(), score.objective());
         }
         if (value instanceof TextValue.Selector selector) {
-            // 26.x (MC 1.21.6+): Component.selector takes a ParsedSelector, and building a ParsedSelector from a
-            // pattern needs a CommandBuildContext. The adapter layer has no such context, so the selector
-            // degrades to a literal here. On 1.21.1 and 1.12.2 the selector still renders normally.
             return Component.selector(selector.pattern(), Optional.empty());
         }
         MutableComponent result = Component.empty();
         for (TextValue child : ((TextValue.Sequence) value).values()) {
-            result = result.copy().append(convert(child));
+            result.append(convert(child));
         }
         return result;
     }

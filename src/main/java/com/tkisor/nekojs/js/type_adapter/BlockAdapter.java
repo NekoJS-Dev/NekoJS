@@ -1,6 +1,4 @@
-// 26.x implementation; this file must not contain version guards again. The 1.21.1
-// implementation is the same-named file under versions/1.21.1/src, so keep it in sync when
-// this file's behavior changes.
+// 26.x adapter, paired with BlockAdapter under versions/1.21.1/src.
 package com.tkisor.nekojs.js.type_adapter;
 
 import com.tkisor.nekojs.api.AdapterInputShape;
@@ -51,7 +49,7 @@ public class BlockAdapter extends AbstractJSTypeAdapter<Block> {
         if (host instanceof NekoId id) {
             return blockFromId(Identifier.fromNamespaceAndPath(id.namespace(), id.path()));
         }
-        return null; // Not recognized
+        return null;
     }
 
     private Block blockFromId(Identifier id) {

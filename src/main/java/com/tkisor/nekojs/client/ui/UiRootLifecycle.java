@@ -2,23 +2,10 @@ package com.tkisor.nekojs.client.ui;
 
 import com.tkisor.nekojs.core.state.GenerationGlobals;
 
-/**
- * Tracks the lifecycle state and checks the generation epoch of one JSX UI root. It has no
- * Minecraft dependency, so reload, discard and stale-handle transitions stay testable without
- * a live client; {@link JsxHostAdapter} delegates every generation decision here.
- *
- * <p>States: {@code CANDIDATE} (created by an in-flight reload candidate; data preparation is
- * allowed, nothing is visible in production) → {@code ACTIVE} (its generation committed; the
- * production Screen and input routing are allowed) → {@code CLOSING} → {@code CLOSED}
- * (terminal). Transitions only move forward; re-opening a closed root or observing an
- * unexpected state throws with a stable {@code NEKO-} code instead of silently succeeding.
- *
- * <p>Epoch validity has two parts: the generation number must match the manager's committed
- * generation (equal, or exactly one ahead while the owning candidate builds), and the owning
- * {@link GenerationGlobals} must not be closed. Comparing the instance is what makes a root
- * from a <i>failed</i> candidate distinguishable from a later candidate that happens to reuse
- * the same number, because failed candidates do not increment the counter.
- */
+/// Tracks a JSX root for [JsxHostAdapter]: `CANDIDATE → ACTIVE → CLOSING → CLOSED`.
+/// Roots can start active, and discarded candidates can close without becoming active.
+/// Failed candidates may reuse a generation number, so a valid root also needs
+/// its own [GenerationGlobals] to remain open.
 final class UiRootLifecycle {
     enum State { CANDIDATE, ACTIVE, CLOSING, CLOSED }
 
@@ -55,23 +42,13 @@ final class UiRootLifecycle {
         return generation == activeGeneration || generation == activeGeneration + 1;
     }
 
-    /**
-     * Whether production surfaces (Screen display, input routing) may be used: only the
-     * committed generation itself. A usable-but-not-production root belongs to a candidate
-     * whose commit has not happened yet.
-     */
+    /// Only an active root of the committed generation may display a screen or receive input.
     boolean isProduction(long activeGeneration) {
         return state == State.ACTIVE && !globals.isClosed() && generation == activeGeneration;
     }
 
-    /**
-     * Observes the manager's committed generation and promotes {@code CANDIDATE} to
-     * {@code ACTIVE} when this root's candidate committed (same generation number, globals
-     * still alive). A mismatch is not an error — the candidate may still be building, or may
-     * have failed — so observation is simply a no-op and validity is decided by
-     * {@link #isUsable(long)} / {@link #isProduction(long)}. Observing from {@code CLOSING} or
-     * {@code CLOSED} is an illegal transition.
-     */
+    /// Promotes a live candidate when its generation commits. A mismatch leaves it pending.
+    /// Closing and closed roots cannot observe commits.
     void observeCommit(long activeGeneration) {
         if (state == State.CLOSED || state == State.CLOSING) {
             throw new IllegalStateException("[NEKO-7002] UI root cannot observe a commit while "

@@ -23,11 +23,10 @@ public class RecipeSchemaBinding {
     }
 
     public List<String> types(String namespace) {
-        // Merge handler method names into the schema type names
+        // Handler methods count as recipe types even without a schema.
         List<String> all = new ArrayList<>(current().types(namespace));
         RecipeNamespaceEntry entry = NekoRuntimeAccess.get().recipeNamespaces().get(namespace);
         if (entry != null) {
-            // Handler method names also count as types
             for (var method : entry.handlerClass().getMethods()) {
                 String name = method.getName();
                 if (method.getDeclaringClass() != Object.class && !all.contains(name)) {
@@ -48,7 +47,6 @@ public class RecipeSchemaBinding {
 
     public Map<String, Object> describe(String namespace, String type) {
         var def = current().get(namespace, type);
-        // Check whether a handler method exists
         boolean hasHandler = hasHandlerMethod(namespace, type);
 
         if (def == null && !hasHandler) {
@@ -95,8 +93,6 @@ public class RecipeSchemaBinding {
         return result;
     }
 
-    // Handler method collection delegates to RecipeNamespaceEntry (shared implementation, so
-    // reflection logic is not duplicated)
     private static void collectHandlerMethods(String namespace, String type, List<Map<String, Object>> handlerFields, List<List<String>> constructorOpts) {
         RecipeNamespaceEntry entry = NekoRuntimeAccess.get().recipeNamespaces().get(namespace);
         if (entry == null) return;

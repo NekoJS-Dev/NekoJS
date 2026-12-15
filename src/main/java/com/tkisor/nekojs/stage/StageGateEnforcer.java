@@ -40,11 +40,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.function.Predicate;
 
-/// Shared loader-neutral stage gate enforcement helper with throttled player feedback.
-///
-/// Evaluates item, block, crop, recipe, crafter, container, dimension, region, entity, mob effect,
-/// enchantment, anvil, loot drop, and client tooltip checks against [StageDomainOwner#activeSnapshot()]
-/// and [ClientStageMirror#SHARED].
+/// Enforces stage rules from the active snapshot and throttles denial messages.
+/// Client-side stage views and tooltips read from [ClientStageMirror#SHARED].
 public final class StageGateEnforcer {
 
     private static final ClassValue<Boolean> FAKE_PLAYER_CLASS = new ClassValue<>() {
@@ -101,7 +98,7 @@ public final class StageGateEnforcer {
         return FAKE_PLAYER_CLASS.get(player.getClass());
     }
 
-    /// Checks whether right-click using `stack` is permitted for `player`.
+    /// Checks item use on right-click, independently of the targeted block.
     public static boolean allowUseItem(@Nullable Player player, ItemStack stack) {
         return allowItemAction(player, stack, "item_use:", ItemGate::allowUse);
     }
@@ -115,23 +112,20 @@ public final class StageGateEnforcer {
         return allowItemAction(player, stack, snapshot, views, "item_use:", ItemGate::allowUse);
     }
 
-    /// Checks whether equipping `stack` is permitted for `player`.
+    /// Equipping an item requires permission both to equip it and to store it in the inventory.
     public static boolean allowEquipItem(@Nullable Player player, ItemStack stack) {
         return allowItemAction(player, stack, "item_equip:",
                 rule -> rule.allowEquip() && rule.allowInventoryStorage());
     }
 
-    /// Checks whether picking up `stack` from the world is permitted for `player`.
     public static boolean allowPickUpItem(@Nullable Player player, ItemStack stack) {
         return allowItemAction(player, stack, "item_pickup:", ItemGate::allowPickup);
     }
 
-    /// Checks whether dropping `stack` is permitted for `player`.
     public static boolean allowDropItem(@Nullable Player player, ItemStack stack) {
         return allowItemAction(player, stack, "item_drop:", ItemGate::allowDrop);
     }
 
-    /// Checks whether attacking with `stack` is permitted for `player`.
     public static boolean allowAttackWithItem(@Nullable Player player, ItemStack stack) {
         return allowItemAction(player, stack, "item_attack:", ItemGate::allowAttack);
     }

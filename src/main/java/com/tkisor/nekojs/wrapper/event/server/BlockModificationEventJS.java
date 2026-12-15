@@ -14,33 +14,15 @@ import net.minecraft.world.level.block.Block;
 
 import java.util.function.Consumer;
 
-/**
- * Event object for {@code BlockEvents.modification} on the server.
- *
- * <h2>Collection behavior (same as {@link ItemModificationEventJS})</h2>
- * {@code ModificationDomainOwner} dispatches this event at two collection points: to pending
- * candidate listeners during the {@code DOMAIN_PLAN} phase of a transactional reload, and to
- * active listeners for the initial generation. {@link #modify} only collects and normalizes
- * declarations without touching live {@link Block} or {@code BlockState} instances; restoring
- * baselines and applying the full plan happens at commit time in {@code ModificationDomainOwner}.
- *
- * <h2>JS API</h2>
- * <pre>
- * BlockEvents.modification(event {@code ->} {
- *   event.modify('minecraft:stone', block {@code ->} {
- *     block.hardness = 2;              // uses the same setter as block.setHardness(2)
- *     block.resistance = 6;
- *     block.lightLevel = 15;
- *   });
- * });
- * </pre>
- *
- * <h2>Client visibility</h2>
- * The adapter updates server-owned block properties and state copies. No client property
- * synchronization is implemented here. Relogging or chunk resynchronization has not been
- * verified to apply these changes in an independent client process; integrated-server
- * shared state is not evidence of remote-client visibility.
- */
+/// Collects block property overrides on the server for application at commit.
+/// This event does not synchronize properties to clients.
+///
+/// ```js
+/// import { BlockEvents } from 'nekojs:event/versioned';
+/// BlockEvents.modification(event => {
+///   event.modify('minecraft:stone', block => { block.hardness = 2; });
+/// });
+/// ```
 public class BlockModificationEventJS {
 
     private final ModificationCandidatePlan plan;
@@ -52,21 +34,12 @@ public class BlockModificationEventJS {
         this.plan = plan;
     }
 
-    /**
-     * Records a modification declaration for the block with the given id. The callback
-     * receives a {@link BlockModificationJS} view; any exception thrown by the callback
-     * propagates out so a collection failure aborts the whole batch.
-     *
-     * <p>The parameter uses {@code Consumer<BlockModificationJS>} so Java callers can pass a
-     * lambda directly while script functions implement the interface through sandbox HostAccess
-     * ({@code allowAllImplementations}). Because the view implements
-     * {@link graal.graalvm.polyglot.proxy.ProxyObject}, {@code block.hardness = 2} and
-     * {@code block.setHardness(2)} invoke the same setter, validation, normalization, and plan
-     * recording path (see {@link ModificationViewSurface}).
-     *
-     * @param blockId block id, e.g. {@code 'minecraft:stone'} (namespace optional)
-     * @param modifier property callback (script function or Java {@code Consumer})
-     */
+    /// Records overrides from a [BlockModificationJS] view. Assigning `block.hardness = 2`
+    /// and calling `block.setHardness(2)` are equivalent. An exception from the callback
+    /// aborts the batch.
+    ///
+    /// @param blockId block ID, e.g. `'minecraft:stone'`; the namespace is optional
+    /// @param modifier script function or Java [Consumer] that edits the property view
     @Doc("Records a runtime property modification declaration for one block.")
     @Param(name = "blockId", value = "block id like 'minecraft:stone' (the 'minecraft:' prefix is optional)")
     @Param(name = "modifier", value = "callback receiving a block property view; assign block.hardness / block.resistance / block.lightLevel / block.requiresTool / block.friction / block.jumpFactor")

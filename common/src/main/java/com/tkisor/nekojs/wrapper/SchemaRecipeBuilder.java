@@ -23,38 +23,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.Collections;
 
-/**
- * Schema-driven fluent recipe builder exposed to GraalJS.
- *
- * <p>Wraps a {@link RecipeBuilder} (platform {@code RecipeJsonBuilder}) together with its
- * {@link RecipeTypeDefinition}, so that every schema field becomes a chainable setter
- * (e.g. {@code .experience(0.5).cookingtime(100)}) on top of the delegate's own fluent methods
- * ({@code .id()/.group()/.setPath()/.validate() ...}). This closes the gap between the
- * probe-generated {@code .d.ts} (which already declares these per-schema setters) and the runtime,
- * where they previously resolved to {@code undefined}.
- *
- * <p><b>Why this is not the EventProxy problem.</b> EventProxy wrapped a domain object that was
- * already reachable through GraalJS native host access, fully took over {@code getMember}, and
- * hand-listed only some members — silently dropping native methods like {@code getEntity()}.
- * This wrapper differs on all three counts:
- * <ol>
- *   <li>the wrapped builder is a construction-time transient; under the schema path it is
- *       reachable from JS <em>only</em> through this wrapper — there is no competing direct-
- *       exposure path whose members could be missed;</li>
- *   <li>{@code getMember} resolves over two deterministic, compile-time-enumerable key sets —
- *       the schema field table and the delegate's full reflected public method table — with no
- *       hand-written member list that could be incomplete;</li>
- *   <li>the "reflect the target's public methods once and cache them" shape is identical to the
- *       already-accepted {@code RecipeNamespaceProxy.reflectMethods(handler)}.</li>
- * </ol>
- *
- * <p>Resolution priority is <b>delegate method &gt; schema field</b>: delegate methods like
- * {@code id()}/{@code group()} carry side effects (id rehashes the recipe map); a schema field
- * shadowed by a same-named method is still reachable via {@code setPath(field.path(), value)}.
- * Name collisions are logged once at construction.
- *
- * <p>All ProxyObject methods are invoked by GraalVM dispatch, not by direct Java callers.
- */
+/// Exposes the fluent setters in a [RecipeTypeDefinition] alongside the wrapped [RecipeBuilder].
+/// Delegate methods take precedence to preserve side effects such as reindexing a recipe
+/// when its ID changes. Use `setPath(field.path(), value)` to write a shadowed field.
 @Doc("Schema-driven fluent recipe builder: each schema field becomes a chainable setter.")
 final class SchemaRecipeBuilder implements ProxyObject {
 
@@ -68,11 +39,7 @@ final class SchemaRecipeBuilder implements ProxyObject {
     private final Map<String, ProxyExecutable> memberCache;
     private final Set<String> allKeys;
 
-    /**
-     * Build a wrapper over {@code delegate}, applying {@code initialValues} (resolved from the
-     * schema constructor/named-object call) to the delegate's JSON once, exactly as the previous
-     * inline construction did.
-     */
+    /// Applies the supplied field values and any defaults marked for writing to the delegate.
     SchemaRecipeBuilder(RecipeBuilder delegate, RecipeTypeDefinition def, RecipeSchemaHost host,
                         Map<String, Value> initialValues) {
         this(delegate, def, host, initialValues, null);
@@ -83,7 +50,7 @@ final class SchemaRecipeBuilder implements ProxyObject {
         this.delegate = delegate;
         this.def = def;
         this.host = host;
-        this.delegateMethods = visibleMethods(delegate);
+        this.delegateMethods = RecipeReflectionUtil.reflectMethods(delegate);
 
         if (preparedValues != null) {
             preparedValues.forEach((name, value) -> host.applyEncodedField(delegate, def.fields().get(name), value));
@@ -109,7 +76,7 @@ final class SchemaRecipeBuilder implements ProxyObject {
         }
         this.executionTarget = def.executionFactory() == null ? null
                 : def.executionFactory().create(delegate, host, host.session(delegate));
-        this.executionMethods = executionTarget == null ? Map.of() : visibleMethods(executionTarget);
+        this.executionMethods = executionTarget == null ? Map.of() : RecipeReflectionUtil.reflectMethods(executionTarget);
         Set<String> keys = new LinkedHashSet<>(delegateMethods.keySet());
         keys.addAll(executionMethods.keySet());
         keys.addAll(fieldFunctions.keySet());
@@ -123,13 +90,6 @@ final class SchemaRecipeBuilder implements ProxyObject {
                         field, def.key(), delegate.getClass().getName(), field);
             }
         }
-    }
-
-    private static Map<String, List<Method>> visibleMethods(Object target) {
-        Map<String, List<Method>> methods = RecipeReflectionUtil.reflectMethods(target);
-        methods.values().forEach(overloads -> overloads.removeIf(RecipeReflectionUtil::isHiddenMethod));
-        methods.entrySet().removeIf(entry -> entry.getValue().isEmpty());
-        return methods;
     }
 
     /** Validate and encode an advanced constructor before the platform publishes its builder. */
@@ -165,7 +125,7 @@ final class SchemaRecipeBuilder implements ProxyObject {
 
     // ==================== ProxyObject ====================
 
-    /** Cached lookup: delegate methods first, then schema field setters; null when unknown. */
+    /// Caches resolved members and returns `null` for unknown names.
     @Override @CalledByDynamicCode
     @Doc("Returns a chainable executable: a forwarded delegate method, or a schema field setter.")
     @Param(name = "key", value = "delegate method name or schema field name")
@@ -178,7 +138,7 @@ final class SchemaRecipeBuilder implements ProxyObject {
         return resolved;
     }
 
-    /** All enumerable keys: the delegate's method names plus the schema field names. */
+    /// Includes delegate and execution methods, schema functions and field setters.
     @Override @CalledByDynamicCode
     @Doc("Lists delegate method names plus schema field names.")
     @Return("array of all supported member names")
@@ -198,15 +158,12 @@ final class SchemaRecipeBuilder implements ProxyObject {
         throw new UnsupportedOperationException("Recipe builder is read-only");
     }
 
-    // ==================== Resolution: delegate method first, then schema field ====================
+    // Member resolution
 
-    /** Picks the executable for a key: a delegate overload list when present, otherwise the
-     *  schema field setter, otherwise null (unknown member). */
+    /// Resolves collisions in order: delegate, execution target, schema function, field setter.
     private ProxyExecutable resolveMember(String key) {
         List<Method> methods = delegateMethods.get(key);
-        if (methods != null && !methods.isEmpty()) {
-            return delegateExecutable(methods);
-        }
+        if (methods != null) return methodExecutable(methods, delegate);
         List<Method> targetMethods = executionMethods.get(key);
         if (targetMethods != null) return methodExecutable(targetMethods, executionTarget);
         Map<String, JsonElement> constants = def.functions().get(key);
@@ -227,12 +184,7 @@ final class SchemaRecipeBuilder implements ProxyObject {
         return null;
     }
 
-    /** Invokes the first arity/convertibility-matching delegate overload, rebinding a
-     *  self-returning delegate result to this wrapper so chains stay on the JS-visible type. */
-    private ProxyExecutable delegateExecutable(List<Method> methods) {
-        return methodExecutable(methods, delegate);
-    }
-
+    /// Rebinds a fluent delegate or execution target result so schema setters remain available.
     private ProxyExecutable methodExecutable(List<Method> methods, Object target) {
         return args -> {
             for (Method m : methods) {

@@ -82,7 +82,7 @@ public final class StartupRegistryRuntime {
         }
     }
 
-    /** Element type tokens for known registries (used for raw Supplier actual type validation; unlisted registries are not validated). */
+    /// Registries without a type token still require non-null supplier results.
     private static final Map<ResourceKey<? extends Registry<?>>, Class<?>> ELEMENT_TOKENS = elementTokens();
 
     private final RegistryRepository repository;
@@ -239,12 +239,8 @@ public final class StartupRegistryRuntime {
         }
     }
 
-    /**
-     * Wraps a raw supplier with validation. It lets the value through when the returned value is not
-     * null and its actual type matches a known token. It does not fingerprint or roll back the side
-     * effects of an arbitrary supplier, and Dynamic Registries are not opened on that basis. For a
-     * registry without a registered token it only checks that the value is not null.
-     */
+    /// Rejects null results and checks the element type for registries with a known token.
+    /// Validation runs after the supplier and does not undo its side effects.
     public <T> Supplier<T> validatedSupplier(Identifier id, ResourceKey<? extends Registry<?>> registry, Supplier<T> supplier) {
         return () -> {
             T value = supplier.get();
@@ -262,13 +258,10 @@ public final class StartupRegistryRuntime {
         };
     }
 
-    /**
-     * Definition fingerprint: the registry, the id, the type name and the <b>normalized</b> readings of
-     * all writable properties ({@link RegistryBuilderContract#normalizedPropertyReadings}, in
-     * lexicographic order). An explicit setter and a property assignment both end in the same setter,
-     * so their fingerprints match. Additional objects are built lazily, and the fingerprint only
-     * covers startup declarations it can express; raw suppliers do not take part.
-     */
+    /// Hashes the builder ID and normalized writable properties from
+    /// [RegistryBuilderContract#normalizedPropertyReadings]. Equivalent setter calls
+    /// and property assignments produce the same fingerprint.
+    /// Raw suppliers are excluded.
     public String definitionFingerprint(RegistryObjectBuilder<?> builder) {
         StringBuilder canonical = new StringBuilder("v1|");
         canonical.append(builder.id).append('|');
@@ -277,12 +270,8 @@ public final class StartupRegistryRuntime {
         return sha256(canonical.toString());
     }
 
-    /**
-     * Read-only live view of the main objects and additional entries that are not drained yet, for
-     * diagnostics. It is not a frozen result: it returns a defensive copy and later drains change the
-     * real state. For content that is already drained, the {@link DrainResult} snapshot is the
-     * authority.
-     */
+    /// Returns a snapshot of undrained main entry IDs by registry. Later drains do not change it.
+    /// See [DrainResult] for entries processed by a drain.
     public Map<ResourceKey<? extends Registry<?>>, List<Identifier>> undrainedLiveView() {
         Map<ResourceKey<? extends Registry<?>>, List<Identifier>> view = new LinkedHashMap<>();
         repository.undrained().forEach((registry, entries) -> {

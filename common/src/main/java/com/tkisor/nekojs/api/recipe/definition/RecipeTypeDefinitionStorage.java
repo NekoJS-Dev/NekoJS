@@ -52,9 +52,7 @@ public final class RecipeTypeDefinitionStorage {
         }
     }
 
-    /// Updates the active thread-local script schema draft, if any.
-    ///
-    /// No-op outside [#withScriptDraft(Supplier)] so isolated unit tests cannot leak static state.
+    /// Updates the current thread's draft. Does nothing outside [#withScriptDraft(Supplier)].
     public static void updateScriptDraft(RecipeTypeDefinitionRegistry registry) {
         AtomicReference<RecipeTypeDefinitionRegistry> draft = SCRIPT_DRAFT.get();
         if (draft != null) {

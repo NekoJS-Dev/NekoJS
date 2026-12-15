@@ -5,7 +5,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
-/** Entity defaults are real accesses, never successful dummy world values. */
+/// Default accessors derive the player and level from the event entity.
 public interface KubeEntityEvent extends KubeLevelEvent {
     Entity getEntity();
 

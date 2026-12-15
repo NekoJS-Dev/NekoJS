@@ -7,6 +7,7 @@ import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.core.modification.ModificationDeclaration;
 import com.tkisor.nekojs.wrapper.network.NetworkJS;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.lang.reflect.Type;
@@ -23,6 +24,7 @@ public final class ModificationSyncWire {
     private static final Gson GSON = new Gson();
     private static final Type DECLARATION_LIST = new TypeToken<List<Map<String, Object>>>() { }.getType();
     private static final ModificationDomainOwner CLIENT_OWNER = new ModificationDomainOwner();
+    private static Connection clientConnection;
 
     private ModificationSyncWire() {
     }
@@ -33,6 +35,23 @@ public final class ModificationSyncWire {
 
     public static void sendTo(ServerPlayer player, long generation, List<ModificationDeclaration> declarations) {
         NetworkJS.sendToPlayer(player, CHANNEL, encode(generation, declarations));
+    }
+
+    /// The integrated server owns its shared registries. Only remote connections
+    /// need a client baseline, and only the owning connection can release it.
+    public static void handleClient(CompoundTag data, Connection connection) {
+        if (connection.isMemoryConnection() || !connection.isConnected()) return;
+        if (clientConnection != connection) {
+            disconnectClient(clientConnection);
+            clientConnection = connection;
+        }
+        handleClient(data);
+    }
+
+    public static void disconnectClient(Connection connection) {
+        if (connection == null || connection != clientConnection) return;
+        clientConnection = null;
+        CLIENT_OWNER.close();
     }
 
     public static void handleClient(CompoundTag data) {

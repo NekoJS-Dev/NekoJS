@@ -1,6 +1,4 @@
 // Fabric copy of CommandEvents (the shared tree's copy is guarded by `//? if neoforge`).
-// On Fabric, REGISTER is delivered by FabricCommandEventBindings via CommandRegistrationCallback,
-// and COMMAND is delivered via MixinCommandsPerform -> FabricCommandEventBindings.postCommand.
 package com.tkisor.nekojs.bindings.event;
 
 import com.tkisor.nekojs.api.ScriptType;

@@ -33,25 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Declaration/Probe parity fixture for the query bindings. It replays the production path on the
- * runtime classes ({@code EntitySelectorsJS}/{@code EntitySelectorBuilderJS}, plus {@code DataMapJS} on
- * neoforge): the seed classes of the ProbeCoordinator BFS are reflected by {@link TypeReflector} into
- * the shared IR and rendered by the real TS and Python probe backends. Output goes only to
- * {@code @TempDir} and never touches a golden file. The assertions are:
- * <ol>
- *   <li>generating the whole tree twice from the same input gives byte-identical output
- *       (determinism);</li>
- *   <li>every runtime public member, with the list derived by reflection rather than written by hand,
- *       appears in both the TS and the Python output (anchored per line, so a one-letter method name
- *       cannot match as a substring); a name that does not exist never appears (phantom negative
- *       sample).</li>
- * </ol>
- *
- * <p>Bare-JVM constraint: classes load with initialize=false, so the MC registry class initialization
- * chain never runs. {@code DataMapJS} is included only on the neoforge class path; fabric nodes lack
- * it.
- */
+/// Checks that TypeScript and Python declarations cover the public query methods
+/// available at runtime and that repeated generation produces identical output.
 class QueryToolDeclarationParityTest {
 
     private static final String PHANTOM = "thisMemberDoesNotExistAtRuntime";
@@ -66,12 +49,10 @@ class QueryToolDeclarationParityTest {
     Path tempC;
 
     QueryToolDeclarationParityTest() {
-        // Minimal Platform injection for the shared test tree. Platform.init is defensive: it does
-        // nothing when Platform is already initialized.
         try {
             Platform.init(new StubPlatform());
         } catch (RuntimeException ignored) {
-            // Another test already initialized Platform.
+            // The test JVM may already have an initialized platform.
         }
     }
 
@@ -142,8 +123,6 @@ class QueryToolDeclarationParityTest {
 
     // ---- Member parity (derived from runtime reflection, anchored per line) ----
 
-    /** The runtime public member names of the seed classes, derived from the same collectedClasses as
-     * generate. */
     private static List<String> runtimeMethodNames() {
         List<String> names = new ArrayList<>();
         for (Class<?> cls : collectedClasses()) {
@@ -195,8 +174,7 @@ class QueryToolDeclarationParityTest {
 
     // ---- helpers ----
 
-    /** The seed classes of the production probe, the script-facing classes of this domain; DataMapJS
-     * exists only on the neoforge class path. */
+    /// Include only query bindings available on the current loader.
     private static List<Class<?>> collectedClasses() {
         List<Class<?>> collected = new ArrayList<>();
         for (String name : new String[]{
@@ -212,8 +190,7 @@ class QueryToolDeclarationParityTest {
         return collected;
     }
 
-    /** Loads a class safely on a bare JVM (initialize=false), so reflection does not trigger MC registry
-     * class initialization. */
+    /// Load without initialization to avoid starting Minecraft registries on a bare JVM.
     private static Class<?> load(String name) {
         try {
             return Class.forName(name, false, QueryToolDeclarationParityTest.class.getClassLoader());

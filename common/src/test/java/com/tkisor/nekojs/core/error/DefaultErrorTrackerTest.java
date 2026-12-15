@@ -247,14 +247,8 @@ class DefaultErrorTrackerTest {
         assertEquals(7, tracker.getRealCodeLine(path, 7));
     }
 
-    /**
-     * A WORLD pack script lives on the save side, outside the {@code <gamedir>/nekojs} root, and a
-     * relative world path always takes that shape on Windows. {@code record} runs on the failure path
-     * of watchdog termination, so it must return the raw path text instead of throwing: an exception
-     * raised while relativizing escapes executeEntry's catch block, masks the original kill/execution
-     * error and drops the entry from the error panel, and both kill attribution and the error panel
-     * entry rely on this method not throwing.
-     */
+    /// World pack scripts can live outside the NekoJS root. Path conversion must not mask
+    /// the original error or prevent the tracker from recording the script's path.
     @Test
     void recordOfWorldPackScriptOutsideRootDoesNotThrow() {
         Path worldPackScript = NekoJSPaths.get().root().resolveSibling(

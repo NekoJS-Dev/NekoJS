@@ -3,19 +3,8 @@ package com.tkisor.nekojs.core.villager;
 import java.util.Locale;
 import java.util.Objects;
 
-/**
- * One "append a trade to an existing trade set" declaration, normalized into a <b>pure JVM</b>
- * value: every member is a plain id string, a number or a boolean, so this type can live in
- * {@code common} and can never touch a Minecraft type.
- *
- * <p>The registry work, building the real trade and writing the live trade set, happens only in
- * the platform/version adapter at the legal commit point of a candidate generation.
- *
- * <p>{@link #key()} is the canonical identity used for idempotent re-declaration across reloads
- * (the same declaration from the same or another script maps to the same key) and for the "no
- * longer declared" (unrestored) bookkeeping. This first version of the domain exposes
- * {@code add} only; remove/replace/modify are not part of the action set.
- */
+/// Declares a trade to append to an existing trade set. The platform adapter updates
+/// the live registry only when the candidate generation commits.
 public final class VillagerTradeDeclaration {
 
     private final String tradeSetId;
@@ -53,7 +42,7 @@ public final class VillagerTradeDeclaration {
         if (xp < 0) {
             throw new IllegalArgumentException("xp must be >= 0 (got " + xp + ")");
         }
-        if (priceMultiplier < 0.0D || priceMultiplier > 1.0D) {
+        if (!Double.isFinite(priceMultiplier) || priceMultiplier < 0.0D || priceMultiplier > 1.0D) {
             throw new IllegalArgumentException("priceMultiplier must be within 0..1 (got " + priceMultiplier + ")");
         }
         this.xp = xp;
@@ -107,11 +96,8 @@ public final class VillagerTradeDeclaration {
         return scriptId;
     }
 
-    /**
-     * Canonical identity of this listing inside its trade set: the declaration tuple without
-     * the owning script. Two identical declarations (same script or not) share a key, so a
-     * reload is idempotent instead of appending duplicates.
-     */
+    /// Identifies a listing within its trade set. The key excludes the script ID so identical
+    /// declarations across scripts and reloads do not append duplicate listings.
     public String listingKey() {
         return "trade[" + wantsId + "x" + wantsCount
                 + (additionalWantsId == null ? "" : "+" + additionalWantsId + "x" + additionalWantsCount)

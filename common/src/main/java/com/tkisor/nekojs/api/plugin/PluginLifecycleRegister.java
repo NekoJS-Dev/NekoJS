@@ -4,15 +4,8 @@ import com.tkisor.nekojs.api.ScriptType;
 
 import java.util.function.Consumer;
 
-/// Registrar for plugin lifecycle hooks.
-///
-/// A [com.tkisor.nekojs.api.NekoJSPlugin] receives this registrar in `registerLifecycleHooks`.
-/// Plugins usually do not need to call it directly: overriding the convenience callbacks on
-/// [com.tkisor.nekojs.api.NekoJSPlugin] (`init`, `initStartup`, `afterInit`,
-/// `beforeScriptsLoaded`, `afterScriptsLoaded`) is sufficient because `LifecyclePoint` always
-/// registers them automatically during bootstrap.
-///
-/// Use this registrar directly when registering additional callbacks beyond the convenience hooks.
+/// Registers additional callbacks in `registerLifecycleHooks`. The convenience callbacks on
+/// [com.tkisor.nekojs.api.NekoJSPlugin] are registered automatically.
 public interface PluginLifecycleRegister {
 
     /// Fires earliest: after runtime bootstrap completes and before startup scripts load.

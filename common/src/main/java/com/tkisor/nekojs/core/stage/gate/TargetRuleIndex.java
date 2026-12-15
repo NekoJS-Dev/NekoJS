@@ -20,9 +20,8 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
-/// Immutable O(1) lookup index for target-keyed stage gate rules with optional tag and namespace
-/// selectors. Namespace rules are pre-merged into `byId` at compile time so hot-path lookups
-/// perform a single map probe without allocating.
+/// Immutable stage gate index. The builder expands tags and merges namespace rules
+/// into known IDs; other IDs fall back to the namespace index.
 final class TargetRuleIndex<T extends StageGateDeclaration> {
 
     record IndexedRule<T>(int priority, int order, T rule) {
@@ -80,8 +79,7 @@ final class TargetRuleIndex<T extends StageGateDeclaration> {
         return Collections.unmodifiableList(out);
     }
 
-    /// Single-pass zero-allocation check returning the first denying rule at the highest priority
-    /// tier, or `null` when allowed.
+    /// Returns the first denial at the highest priority, or `null` if that tier allows access.
     @Nullable T firstDenied(
             NekoId targetId,
             StageReadView playerStages,
@@ -107,7 +105,7 @@ final class TargetRuleIndex<T extends StageGateDeclaration> {
         return null;
     }
 
-    /// Single-pass zero-allocation check with an extra applicability predicate and context argument.
+    /// Returns the first denial at the highest applicable priority, or `null` if none.
     <C> @Nullable T firstDenied(
             NekoId targetId,
             @Nullable C context,
@@ -143,7 +141,7 @@ final class TargetRuleIndex<T extends StageGateDeclaration> {
         return null;
     }
 
-    /// Single-pass zero-allocation check with a primitive `int` context argument (avoids boxing).
+    /// Checks the highest applicable priority with an unboxed context, returning the first denial or `null`.
     @Nullable T firstDeniedInt(
             NekoId targetId,
             int context,

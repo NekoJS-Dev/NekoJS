@@ -1,6 +1,4 @@
-// 1.21.1 implementation, paired with the same-named 26.x file under the version tree's src/. The content
-// is what that file becomes once evaluated for this node. Keep this file in sync when the 26.x behavior
-// changes.
+// 1.21.1 counterpart of the shared 26.x WorldRenderContextJS.
 package com.tkisor.nekojs.client.render;
 
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -12,27 +10,11 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 
-/**
- * Context for the {@code ClientEvents.worldRender} callback: the camera position and partialTick,
- * plus helpers that draw 3D line segments in world space. Ported from Katton's drawLine3D, which
- * renders a real GPU mesh through VertexConsumer and RenderType and uses the segment direction as
- * the per-vertex normal.
- *
- * <p>Coordinates are world coordinates; the camera position is subtracted internally. Colors are
- * ARGB ints.
- *
- * <p>26.1 and 26.2 share this class, but 26.2 removed {@code MultiBufferSource} (the render
- * pipeline now uses the GraphicsResourceAllocator/StagedVertexBuffer model), so the buffer source
- * type cannot be referenced statically. The chain that gets one ({@code Minecraft#renderBuffers()}
- * then {@code RenderBuffers#bufferSource()}) therefore goes through reflection: it works on 26.1,
- * and on 26.2, where the method is missing, it degrades gracefully (one warning, line and box are
- * silently skipped) while HUD rendering is unaffected.
- */
+/// Draws world-space lines and boxes relative to the current camera for
+/// `ClientEvents.worldRender`. Line rendering is adapted from Katton's `drawLine3D`.
 public class WorldRenderContextJS {
     private final Vec3 cameraPos;
     private final float partialTick;
-
-    /** Buffer source resolved through reflection; constant for the client lifetime on 26.1, {@code null} on 26.2. */
 
     public WorldRenderContextJS(Vec3 cameraPos, float partialTick) {
         this.cameraPos = cameraPos;
@@ -131,10 +113,4 @@ public class WorldRenderContextJS {
         line(minX, minY, maxZ, minX, maxY, maxZ, argbColor);
         return this;
     }
-
-    /**
-     * Resolves the immediate buffer source: {@code Minecraft#renderBuffers()} then
-     * {@code RenderBuffers#bufferSource()}. Both exist on 26.1; 26.2 removed them, so the lookup
-     * returns {@code null} and callers degrade.
-     */
 }

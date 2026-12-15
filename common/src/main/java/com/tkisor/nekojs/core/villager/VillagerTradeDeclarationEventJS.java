@@ -11,19 +11,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import com.tkisor.nekojs.script.ScriptContextRegistry;
 
-/**
- * Payload of the {@code ServerEvents.tradeDeclaration} data sub-event: server scripts append
- * trades to existing trade sets here.
- *
- * <p>The public surface of the first version is {@code add} only, with no remove/replace/modify.
- * Collection normalizes the configuration into a {@link VillagerTradeDeclaration}. Invalid
- * configuration throws, which fails the whole batch and keeps the old active trades serving
- * instead of silently skipping a trade.
- *
- * <p>The platform/version adapter dispatches the payload at its two legal collection points: the
- * initial generation on server start and the candidate DOMAIN_PLAN phase of a SERVER reload. The
- * payload itself never mutates a live registry.
- */
+/// Server scripts append trades to existing sets through `ServerEvents.tradeDeclaration`
+/// at server startup or during `DOMAIN_PLAN` on a server reload. Invalid configuration
+/// for a {@link VillagerTradeDeclaration} rejects the whole batch.
 @ScriptTypeView(VillagerTradeDeclarationEvent.class)
 public final class VillagerTradeDeclarationEventJS implements VillagerTradeDeclarationEvent {
 
@@ -116,9 +106,7 @@ public final class VillagerTradeDeclarationEventJS implements VillagerTradeDecla
                 throw new IllegalArgumentException("'" + key + "' object form needs { item: '<id>', count: n }");
             }
             idText = item.asString().trim();
-            if (itemCount != null && itemCount.isNumber()) {
-                count = (int) itemCount.asDouble();
-            }
+            count = intValue(itemCount, key + ".count", 1);
         } else {
             throw new IllegalArgumentException("'" + key + "' must be an item id string or { item, count }");
         }
@@ -129,13 +117,24 @@ public final class VillagerTradeDeclarationEventJS implements VillagerTradeDecla
     }
 
     private static int readInt(Value cfg, String key, int fallback) {
-        Value value = member(cfg, key);
-        return value != null && value.isNumber() ? (int) value.asDouble() : fallback;
+        return intValue(member(cfg, key), key, fallback);
+    }
+
+    private static int intValue(Value value, String key, int fallback) {
+        if (value == null) return fallback;
+        if (!value.fitsInInt()) {
+            throw new IllegalArgumentException("'" + key + "' must be a 32-bit integer");
+        }
+        return value.asInt();
     }
 
     private static double readNumber(Value cfg, String key, double fallback) {
         Value value = member(cfg, key);
-        return value != null && value.isNumber() ? value.asDouble() : fallback;
+        if (value == null) return fallback;
+        if (!value.isNumber()) {
+            throw new IllegalArgumentException("'" + key + "' must be a number");
+        }
+        return value.asDouble();
     }
 
     private static Value member(Value cfg, String key) {

@@ -25,10 +25,7 @@ class EventApiSurfaceGoldenTest {
 
     @Test
     void blockEventsSurfaceMatchesGolden() throws IOException {
-        // Installs the cancellability predicate before any event family class-initializes. This
-        // mirrors the NekoJSMod constructor, which calls NeoForgeRuntimeBootstrap.setup() first.
-        // Without it, the shared test JVM would freeze every cancellable family bus as
-        // non-cancellable.
+        // Install the predicate before group initialization or cancellable events will be classified as plain.
         EventBusJS.setExternalCancellabilityPredicate(
                 ICancellableEvent.class::isAssignableFrom);
         EventGroup group = BlockEvents.GROUP;

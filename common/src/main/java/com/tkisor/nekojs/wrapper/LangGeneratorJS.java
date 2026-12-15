@@ -12,11 +12,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.util.regex.Pattern;
 
 /**
@@ -113,14 +111,7 @@ public final class LangGeneratorJS {
             throw new IllegalArgumentException("Lang file escapes the assets root: " + verified);
         }
         try {
-            JsonObject merged = new JsonObject();
-            if (Files.isRegularFile(verified)) {
-                JsonElement existing = JsonParser.parseString(Files.readString(verified, StandardCharsets.UTF_8));
-                if (existing.isJsonObject()) {
-                    existing.getAsJsonObject().entrySet()
-                            .forEach(entry -> merged.add(entry.getKey(), entry.getValue()));
-                }
-            }
+            JsonObject merged = readTranslations(verified);
             entries.forEach(merged::addProperty);
             String content = merged.toString();
             int bytes = content.getBytes(StandardCharsets.UTF_8).length;
@@ -129,23 +120,15 @@ public final class LangGeneratorJS {
                         "Lang file " + verified + " would be " + bytes + " bytes, exceeding the limit of "
                                 + MAX_GENERATED_FILE_BYTES + " bytes");
             }
-            Path parent = verified.getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-            Path temp = Files.createTempFile(parent, ".nekojs-lang-", ".tmp");
-            try {
-                Files.writeString(temp, content, StandardCharsets.UTF_8);
-                try {
-                    Files.move(temp, verified, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (AtomicMoveNotSupportedException error) {
-                    Files.move(temp, verified, StandardCopyOption.REPLACE_EXISTING);
-                }
-            } finally {
-                Files.deleteIfExists(temp);
-            }
+            DataGeneratorJS.replaceGeneratedText(verified, content, ".nekojs-lang-");
         } catch (IOException error) {
             throw new IllegalStateException("Failed to write lang file " + verified + ": " + error.getMessage(), error);
         }
+    }
+
+    private static JsonObject readTranslations(Path file) throws IOException {
+        if (!Files.isRegularFile(file)) return new JsonObject();
+        JsonElement existing = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
+        return existing.isJsonObject() ? existing.getAsJsonObject() : new JsonObject();
     }
 }

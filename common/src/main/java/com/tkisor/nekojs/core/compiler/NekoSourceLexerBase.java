@@ -1,5 +1,7 @@
 package com.tkisor.nekojs.core.compiler;
 
+import java.util.function.IntConsumer;
+
 /// Shared zero-allocation lexical helpers for scanning JS/TS strings, templates, comments,
 /// regex literals, identifiers, and 1-based line/column positions over any `CharSequence`.
 public final class NekoSourceLexerBase {
@@ -28,6 +30,11 @@ public final class NekoSourceLexerBase {
     }
 
     public static int skipTemplate(CharSequence source, int length, int start) {
+        return skipTemplate(source, length, start, null);
+    }
+
+    /// Reports `@` tokens in interpolated code, never in template text or other literals.
+    static int skipTemplate(CharSequence source, int length, int start, IntConsumer onAtToken) {
         int i = start + 1;
         while (i < length) {
             char c = source.charAt(i);
@@ -37,7 +44,7 @@ public final class NekoSourceLexerBase {
             }
             if (c == '`') return i + 1;
             if (c == '$' && i + 1 < length && source.charAt(i + 1) == '{') {
-                i = skipTemplateExpression(source, length, i + 2);
+                i = skipTemplateExpression(source, length, i + 2, onAtToken);
                 continue;
             }
             i++;
@@ -45,9 +52,47 @@ public final class NekoSourceLexerBase {
         return length;
     }
 
-    private static int skipTemplateExpression(CharSequence source, int length, int start) {
+    /// A regex may start a statement after a control header or the iterable of a for-of loop.
+    static final class ControlHeaders {
+        private record Header(int depth, boolean forLoop, Header parent) {}
+
+        private int depth;
+        private Header current;
+
+        boolean onIdentifier(CharSequence source, int length, int start, int end, int state) {
+            if (state == STATE_AFTER_DOT) return false;
+            int size = end - start;
+            if (size == 2 && matchesWord(source, start, "of")) {
+                return current != null && current.forLoop && current.depth == depth && state == STATE_AFTER_VALUE;
+            }
+            boolean forLoop = size == 3 && matchesWord(source, start, "for");
+            if (forLoop || size == 2 && matchesWord(source, start, "if")
+                    || size == 5 && matchesWord(source, start, "while")
+                    || size == 4 && matchesWord(source, start, "with")) {
+                int next = skipCommentOrWhitespace(source, length, end);
+                if (next < length && source.charAt(next) == '(') {
+                    current = new Header(depth + 1, forLoop, current);
+                }
+            }
+            return false;
+        }
+
+        void open() {
+            depth++;
+        }
+
+        boolean closesHeader() {
+            boolean closes = current != null && current.depth == depth;
+            if (closes) current = current.parent;
+            if (depth > 0) depth--;
+            return closes;
+        }
+    }
+
+    private static int skipTemplateExpression(CharSequence source, int length, int start, IntConsumer onAtToken) {
         int i = start;
         int braceDepth = 1;
+        ControlHeaders headers = onAtToken == null ? null : new ControlHeaders();
         int state = STATE_REGEX_ALLOWED;
         while (i < length) {
             char c = source.charAt(i);
@@ -56,8 +101,9 @@ public final class NekoSourceLexerBase {
                 state = STATE_AFTER_VALUE;
                 continue;
             }
+            if (c == '@' && onAtToken != null) onAtToken.accept(i);
             if (c == '`') {
-                i = skipTemplate(source, length, i);
+                i = skipTemplate(source, length, i, onAtToken);
                 state = STATE_AFTER_VALUE;
                 continue;
             }
@@ -86,7 +132,8 @@ public final class NekoSourceLexerBase {
             }
             if (isIdentifierStart(c)) {
                 int end = readIdentifierEnd(source, length, i + 1);
-                state = stateAfterIdentifier(source, i, end, state);
+                state = headers != null && headers.onIdentifier(source, length, i, end, state)
+                        ? STATE_REGEX_ALLOWED : stateAfterIdentifier(source, i, end, state);
                 i = end;
                 continue;
             }
@@ -105,7 +152,9 @@ public final class NekoSourceLexerBase {
                 i += 3;
                 continue;
             }
-            state = stateAfterChar(c, state);
+            if (headers != null && c == '(') headers.open();
+            state = headers != null && c == ')' && headers.closesHeader()
+                    ? STATE_REGEX_ALLOWED : stateAfterChar(c, state);
             i++;
         }
         return length;
@@ -277,10 +326,7 @@ public final class NekoSourceLexerBase {
         return -1;
     }
 
-    /// Returns whether the `/` at `slash` begins a JS/TS regular expression literal rather than
-    /// division, accounting for preceding operators, delimiters, comments, and expression-leading
-    /// keywords (`return`, `throw`, `case`, `typeof`, `void`, `delete`, `instanceof`, `in`,
-    /// `new`, `yield`, `await`).
+    /// Uses the preceding non-trivia token to distinguish a likely JS/TS regex literal from division.
     public static boolean looksLikeRegexStart(CharSequence source, int slash) {
         return looksLikeRegexStart(source, source.length(), slash);
     }
@@ -360,9 +406,10 @@ public final class NekoSourceLexerBase {
 
     private static boolean isRegexPrecedingKeywordWord(CharSequence source, int start, int end) {
         return switch (end - start) {
-            case 2 -> matchesWord(source, start, "in");
+            case 2 -> matchesWord(source, start, "in") || matchesWord(source, start, "do");
             case 3 -> matchesWord(source, start, "new");
-            case 4 -> matchesWord(source, start, "case") || matchesWord(source, start, "void");
+            case 4 -> matchesWord(source, start, "case") || matchesWord(source, start, "void")
+                    || matchesWord(source, start, "else");
             case 5 -> matchesWord(source, start, "throw") || matchesWord(source, start, "yield")
                     || matchesWord(source, start, "await");
             case 6 -> matchesWord(source, start, "return") || matchesWord(source, start, "typeof")
@@ -427,7 +474,9 @@ public final class NekoSourceLexerBase {
         int line = 1;
         int column = 1;
         for (int i = 0; i < clamped; i++) {
-            if (source.charAt(i) == '\n') {
+            char c = source.charAt(i);
+            if (c == '\n' || c == '\r') {
+                if (c == '\r' && i + 1 < clamped && source.charAt(i + 1) == '\n') i++;
                 line++;
                 column = 1;
             } else {
@@ -442,8 +491,8 @@ public final class NekoSourceLexerBase {
         return lc[0] + ":" + lc[1];
     }
 
-    /// Skips a comment or regex literal at `slash` using the caller's forward lexical `state`
-    /// in $O(1)$ without backward rescanning. Returns `slash` when `/` is division.
+    /// Uses forward lexical `state` to classify `/` without rescanning earlier tokens.
+    /// Scans past a comment or regex literal, or returns `slash` for division.
     public static int skipSlash(CharSequence source, int length, int slash, int state) {
         if (slash + 1 >= length) return slash;
         char next = source.charAt(slash + 1);

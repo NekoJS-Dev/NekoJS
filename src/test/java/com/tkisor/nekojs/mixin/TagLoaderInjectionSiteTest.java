@@ -6,16 +6,13 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.tags.TagLoader;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
 
+import static com.tkisor.nekojs.SourceTrace.read;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -77,22 +74,5 @@ class TagLoaderInjectionSiteTest {
                 loadForRegistry.getParameterTypes()[2].getName());
         assertEquals(Map.class, loadForRegistry.getReturnType(),
                 "TagLoader.loadTagsForRegistry must return Map");
-    }
-
-    private static String read(String relative) {
-        Path dir = Path.of("").toAbsolutePath();
-        while (dir != null) {
-            if (Files.isRegularFile(dir.resolve("stonecutter.gradle.kts"))
-                    && Files.isDirectory(dir.resolve("src"))) {
-                break;
-            }
-            dir = dir.getParent();
-        }
-        assertNotNull(dir, "cannot locate repo root from " + Path.of("").toAbsolutePath());
-        try {
-            return Files.readString(dir.resolve(relative), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new IllegalStateException("cannot read " + relative, e);
-        }
     }
 }

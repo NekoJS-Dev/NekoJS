@@ -22,13 +22,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Regression: imports in the recipes declaration must follow the platform package paths and must not
- * repeat. A schema field kind once hardcoded NeoForge packages ({@code net.minecraft.world.item*})
- * while the handler path used the real FQN ({@code net.minecraft.item*} on 1.12.2). The same alias was
- * then imported from two modules, TS reported Duplicate identifier, the whole recipes declaration file
- * became invalid and {@code event.recipes} completion disappeared.
- */
+/// Recipe declarations must use the host platform's package names and import each type once.
 class RecipeEventDeclarationGeneratorTest {
 
     /**
@@ -69,10 +63,7 @@ class RecipeEventDeclarationGeneratorTest {
         }
     }
 
-    /**
-     * A namespace mixing a schema kind field (mapped by the platform) with a handler method (real FQN),
-     * shaped like real output.
-     */
+    /// Combines platform-mapped schema fields with a handler that specifies its own package.
     private static RecipeNamespaceCatalogEntry mixedNamespace(String ns, String itemStackFqn) {
         RecipeFieldDefinition input = new RecipeFieldDefinition("input", "input", RecipeFieldKind.INGREDIENT,
                 false, false, null, RecipeFieldRoles.roleOfName("input"));
@@ -90,12 +81,11 @@ class RecipeEventDeclarationGeneratorTest {
 
     @Test
     void legacy12PlatformMapsSchemaKindsToItemPackages() {
-        setPlatform(true); // 1.12.2: Ingredient and ItemStack live in net.minecraft.item[.crafting]
+        setPlatform(true);
         String out = new RecipeEventDeclarationGenerator(new TypeAliasRegistry())
                 .generate(List.of(mixedNamespace("testmod", "net.minecraft.item.ItemStack")), ScriptType.SERVER);
 
-        // The handler FQN (1.12.2) and the schema kind mapped by the platform now resolve to the same source,
-        // so each is imported once and from the right package.
+        // The handler and schema refer to the same type.
         assertEquals(1, out.lines().filter(l -> l.contains("from \"java:net/minecraft/item\"")).count(),
                 "ItemStack 只应 import 一次且来自 net.minecraft.item\n" + out);
         assertEquals(1, out.lines().filter(l -> l.contains("from \"java:net/minecraft/item/crafting\"")).count(),
@@ -105,7 +95,7 @@ class RecipeEventDeclarationGeneratorTest {
 
     @Test
     void defaultPlatformUsesNeoForgePackagePaths() {
-        setPlatform(false); // Default NeoForge paths
+        setPlatform(false);
         String out = new RecipeEventDeclarationGenerator(new TypeAliasRegistry())
                 .generate(List.of(mixedNamespace("testmod", "net.minecraft.world.item.ItemStack")), ScriptType.SERVER);
 

@@ -5,10 +5,16 @@ import com.tkisor.nekojs.core.pack.ScriptPack;
 import com.tkisor.nekojs.core.pack.ScriptPackManifest;
 import com.tkisor.nekojs.core.pack.ScriptPackScope;
 import com.tkisor.nekojs.core.pack.PackDependencyPlan;
+import com.tkisor.nekojs.resource.NekoJSPackSource;
 import net.minecraft.SharedConstants;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.server.packs.PackLocationInfo;
+import net.minecraft.server.packs.PackSelectionConfig;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.repository.Pack;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -19,6 +25,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -27,7 +35,65 @@ class FabricDirectoryPackResourcesTest {
     private static final PackDependencyPlan.Environment ENVIRONMENT =
             new PackDependencyPlan.Environment("fabric", "26.1.2", java.util.Map.of());
 
-    @BeforeAll static void version() { SharedConstants.tryDetectVersion(); }
+    @BeforeAll static void version() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
+    @Test void onlyAnEmptySingleLayerCanStayMounted() throws Exception {
+        Path assets = Files.createDirectories(temporary.resolve("assets"));
+        var type = PackType.CLIENT_RESOURCES;
+        try (var unknown = new MultiPackResourceManager(type, List.of());
+             var overlay = mounted(temporary, temporary.resolve("remote"));
+             var empty = mounted(temporary)) {
+            assertFalse(FabricDirectoryPackResources.stillEmpty(unknown, temporary));
+            assertFalse(FabricDirectoryPackResources.stillEmpty(overlay, temporary));
+            assertTrue(FabricDirectoryPackResources.stillEmpty(empty, temporary));
+            write(temporary, "assets/demo/lang/en_us.json", "{\"visible\":\"value\"}");
+            assertFalse(FabricDirectoryPackResources.stillEmpty(empty, temporary));
+            try (var populated = mounted(temporary)) {
+                Files.delete(assets.resolve("demo/lang/en_us.json"));
+                Files.delete(assets.resolve("demo/lang"));
+                Files.delete(assets.resolve("demo"));
+                assertFalse(FabricDirectoryPackResources.stillEmpty(populated, temporary),
+                        "A removed resource must invalidate the previous load");
+            }
+            Files.delete(assets);
+            assertFalse(FabricDirectoryPackResources.stillEmpty(empty, temporary));
+        }
+    }
+
+    private static MultiPackResourceManager mounted(Path... roots) {
+        var type = PackType.CLIENT_RESOURCES;
+        var group = new FabricDirectoryPackResources(FabricDirectoryPackSource.PACK_ID, type, List.of(roots));
+        return new MultiPackResourceManager(type, FabricDirectoryPackResources.expand(List.of(group)));
+    }
+
+    @Test void metadataSkipsPreparationAndEveryFullOpenRunsItOnce() {
+        var opens = new AtomicInteger();
+        var type = PackType.CLIENT_RESOURCES;
+        var pack = Pack.readMetaAndCreate(
+                new PackLocationInfo(FabricDirectoryPackSource.PACK_ID, Component.literal("NekoJS"),
+                        NekoJSPackSource.PACK_SOURCE_NEKO, Optional.empty()),
+                new FabricDirectoryPackSupplier(type, List.of(temporary), opens::incrementAndGet),
+                type, new PackSelectionConfig(true, Pack.Position.TOP, false));
+        assertNotNull(pack);
+        assertEquals(0, opens.get());
+        for (int i = 1; i <= 2; i++) {
+            //? if >=26.3 {
+            //var opened = pack.open().toList();
+            //?} else {
+            var opened = List.of(pack.open());
+            //?}
+            try {
+                assertEquals(1, opened.size());
+                assertInstanceOf(FabricDirectoryPackResources.class, opened.getFirst());
+                assertEquals(i, opens.get());
+            } finally {
+                opened.forEach(PackResources::close);
+            }
+        }
+    }
 
     @Test void overlaysResolveAndEnumerateTheSameWinnerWithoutExposingTheOtherSide() throws Exception {
         Path base = temporary.resolve("base");

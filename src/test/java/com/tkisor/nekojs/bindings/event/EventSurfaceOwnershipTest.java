@@ -43,34 +43,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Pins the real plugin registration surface: no duplicated bus and no copied event domain.
- *
- * <p>Builds the full event group set through the production registration path
- * ({@link NekoJSCorePlugin#registerEvents} plus {@code registerClientEvents}), then freezes it:
- * <ul>
- *   <li>every known event domain (recipe/loot/tags/capability/goal/render...) is still carried by
- *       its original {@link EventGroup}, and the group names have no duplicates;</li>
- *   <li>each bus appears once: no bus instance (identity) repeats across groups, the
- *       catalog-derived (group, name) pairs are unique, and the entry count equals the sum of
- *       each group's bus count;</li>
- *   <li>the three declaration surfaces do not copy event domains: the {@code ScriptEvents} group
- *       carries only the declaration entries (the server and client registration buses), the
- *       {@code ProbeEvents} group carries only the 4 probe-only buses, and {@code NativeEvents}
- *       is not an event group (it is a STARTUP raw binding, see
- *       {@code NativeEventsLegacyTierCharacterizationTest}).</li>
- * </ul>
- */
+/// Checks that [NekoJSCorePlugin#registerEvents] and its client counterpart give each event bus
+/// one owning [EventGroup] and one catalog entry.
 class EventSurfaceOwnershipTest {
 
     private static Map<String, EventGroup> registeredGroups() {
-        // Two production-order installs must happen before any family class-inits, mirroring the
-        // NekoJSMod constructor order:
-        // 1) the cancellability predicate, otherwise the shared test JVM freezes every cancellable
-        //    family bus as non-cancellable;
-        // 2) a stub platform, otherwise KeyBindEvents' class-init reaches NekoJSMod's static block
-        //    and installs NeoForgePlatform, whose gameDir needs a real FML launch, so every later
-        //    test that asks scriptsDir for a harness would NPE.
+        // Install the cancellability predicate and platform stub before event groups initialize.
+        // Bus creation captures cancellability, and client bindings resolve the game directory.
         EventBusJS.setExternalCancellabilityPredicate(
                 ICancellableEvent.class::isAssignableFrom);
         try {
@@ -87,7 +66,7 @@ class EventSurfaceOwnershipTest {
                 @Override public String getLoaderVersion() { return "0"; }
             });
         } catch (IllegalStateException alreadyInitialized) {
-            // same-JVM reuse of an already initialized platform is fine
+            // Another test already installed the platform.
         }
         EventGroupRegistry registry = new EventGroupRegistry.Impl().scopedTo("nekojs");
         new NekoJSCorePlugin().registerEvents(registry);
@@ -154,8 +133,6 @@ class EventSurfaceOwnershipTest {
         assertEquals(totalBuses, busIdentities.size(),
                 "every registered bus must expose a live instance (no empty holders)");
 
-        // Catalog derivation: the (group, name) pairs are unique and the entry count equals the
-        // total number of buses.
         List<EventCatalogEntry> events = NekoScriptCatalog.events(new StubRuntime(groups));
         assertEquals(totalBuses, events.size(),
                 "catalog must derive exactly one entry per bus");
@@ -170,24 +147,17 @@ class EventSurfaceOwnershipTest {
     void declarationSurfacesDoNotCopyEventDomains() {
         Map<String, EventGroup> groups = registeredGroups();
 
-        // The ScriptEvents group is the declaration entry surface (the server/client registration
-        // buses); it carries no game event domain.
         assertEquals(Set.of("server", "client"), groups.get("ScriptEvents").viewBuses().keySet(),
                 "ScriptEvents must stay the declaration entry surface (server/client registration buses only)");
 
-        // The ProbeEvents group is the probe extension surface (4 probe-only buses); it copies no
-        // event domain.
         assertEquals(Set.of("modifyType", "assignType", "addGlobal", "snippets"),
                 groups.get("ProbeEvents").viewBuses().keySet(),
                 "ProbeEvents must stay probe-only; existing domains are not copied into it");
 
-        // NativeEvents is not an event group: it is the raw binding face and does not go through
-        // registerEvents.
+        // NativeEvents is a raw startup binding, not a registered event group.
         assertFalse(groups.containsKey("NativeEvents"),
                 "NativeEvents must not become an event group (legacy/raw binding face)");
 
-        // The dynamic declaration surface rejects a copied built-in group name at registration
-        // time, so the conflict is diagnosable.
         List<String> conflicts = new ArrayList<>();
         for (String builtin : List.of("ServerEvents", "ProbeEvents")) {
             try {
@@ -195,7 +165,7 @@ class EventSurfaceOwnershipTest {
                         new StubRuntime(groups), ScriptType.SERVER, builtin, "anything");
                 conflicts.add(builtin);
             } catch (IllegalArgumentException expected) {
-                // The built-in name is rejected with a diagnosable IllegalArgumentException.
+                // The built-in group name is reserved.
             }
         }
         assertTrue(conflicts.isEmpty(),

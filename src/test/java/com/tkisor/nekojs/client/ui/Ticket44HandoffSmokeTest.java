@@ -27,13 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Paint-side smoke scenarios that run without a live client: the consumers (measureText through
- * {@link TextLayouter}, visual resolution through {@code JsxHostAdapter.resolveVisual}) run against
- * a fake {@link FontAdapter} with golden assertions. The same scenarios on a real NeoForge 26.2
- * client are NOT RUN here (there is no Minecraft client); this suite pins what that run would
- * check.
- */
+/// Checks text layout and visual resolution with a fake font adapter and no running client.
 class Ticket44HandoffSmokeTest {
 
     /** Deterministic fake: every glyph is 6px wide at base size 12, monospace-style. */
@@ -63,9 +57,7 @@ class Ticket44HandoffSmokeTest {
 
     @AfterEach
     void restoreSeam() {
-        // The facade is designed to be set once per process (no getter to restore a previous
-        // instance). set(null) returns it to the NOOP default, which is equivalent to the
-        // pre-test state because suites that need reporting install their own reporter.
+        // Restore the default no-op reporter after each test.
         ScriptErrorReporter.set(null);
     }
 
@@ -171,9 +163,7 @@ class Ticket44HandoffSmokeTest {
         assertTrue(seam.getFirst().contains(UiErrorCodes.INVALID_RESOURCE_SIZE), seam.getFirst());
     }
 
-    // (f) visual props from a script: guest objects materialize when the adapter converts them, so
-    // opacity, icon and crop set in a script land in the spec fields. The whitelist and the
-    // fake-host proof cover the TS side; this pins the host conversion and the resolver.
+    // (f) Check visual properties after guest values are converted to host values.
     @Test
     void scriptPathVisualPropsReachResolverSpecFields() {
         try (Context context = Context.create("js")) {

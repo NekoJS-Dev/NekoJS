@@ -18,6 +18,7 @@ class TextValueTest {
         TextValue.Sequence result = (TextValue.Sequence) TextValue.sequence(
                 List.of(TextValue.empty(), nested, TextValue.literal("third")));
 
+        assertFalse(result.isEmpty());
         assertEquals(List.of(first, TextValue.literal("second"), TextValue.literal("third")), result.values());
     }
 

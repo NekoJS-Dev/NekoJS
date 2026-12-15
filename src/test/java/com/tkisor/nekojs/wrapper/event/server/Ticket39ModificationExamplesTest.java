@@ -25,19 +25,9 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/**
- * The smallest runnable example chain: item modification, setter/property parity, block
- * modification, and restoration after a declaration is removed. The four example scripts run
- * end to end through the real Graal pipeline and the real Adapter, in production order (the
- * initial generation's collection point plus a SERVER transactional reload).
- *
- * <p>The examples only use capabilities that already passed the gate (the existing event
- * surface and property catalog of `ItemEvents`/`BlockEvents.modification`); they touch no
- * legacy/raw surface and depend on no sync capability that is not declared supported.
- *
- * <p>The environment gate matches {@code Ticket39ModificationScriptE2ETest} (vanilla
- * registries; a bare JVM skips).
- */
+/// Checks item and block modifications, equivalence of property writes and setters,
+/// and restoration of baseline values when a reload removes a declaration.
+/// Skipped when vanilla registries are unavailable.
 class Ticket39ModificationExamplesTest {
 
     /** Item component modification through the explicit versioned event module. */

@@ -4,38 +4,14 @@ import com.tkisor.nekojs.NekoJS;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Owner-thread lifecycle scheduling gate for one ScriptType.
- *
- * <p>The caller's instance lock ({@code ScriptManager}) already serializes work across threads:
- * managed lifecycle requests from a non-owner thread queue on the monitor and never touch the
- * Context, bindings, listeners or timers concurrently. This gate covers the three cases the
- * instance lock cannot express:
- * <ul>
- *   <li>No nested reload: when the same thread is already in a lifecycle and asks for RELOAD or
- *       LOAD again (a reload from a callback, or a concurrent reload re-entering on the same
- *       thread), the gate rejects it instead of recursively starting a second candidate.</li>
- *   <li>Requests from callbacks: a lifecycle request on the same thread while a managed callback
- *       (event listener or timer) runs is rejected instead of waiting on its own queue.</li>
- *   <li>Close wins: {@link #requestClose()} sets a volatile flag <i>before</i> taking the instance
- *       lock, so a reload/load that has not started yet is rejected once it gets the lock. The
- *       close side interrupts and discards an in-flight candidate (cancellation points: candidate
- *       evaluation interrupt and the check before commit). After {@link #markClosed()} every new
- *       lifecycle is rejected.</li>
- * </ul>
- *
- * <p>Threading: apart from the volatile flags (closeRequested/closed/activeFailed) and the static
- * callback depth, every instance method must be called while holding the caller's instance lock,
- * which matches {@code ScriptManager}'s synchronized methods. The instance lock handles queuing
- * across threads, so {@code depth > 0} can only mean re-entry on the same thread; another thread
- * would be blocked outside.
- *
- * <p>Nesting exception: the STARTUP reset+load path calls LOAD synchronously inside a RELOAD
- * critical section. That one nesting (LOAD in RELOAD on the same thread) is allowed; all others
- * are rejected. CLOSE never nests: a close requested from the same thread inside a lifecycle only
- * sets the {@link #requestClose()} flag and returns a rejection. The in-flight operation then
- * fails at a cancellation point, and the caller can close again once it finishes.
- */
+/// Guards lifecycle entry for one script type. The caller holds its instance lock
+/// from [#tryEnter] through [#exit] to serialize operations across threads.
+/// Managed callbacks cannot start a top-level load or reload. The only nesting is
+/// one `LOAD` inside `RELOAD` for the startup reset.
+///
+/// Call [#requestClose()] before taking the lock to block pending loads and reloads.
+/// Close cannot nest: if rejected, retry teardown once the current operation exits.
+/// [#markClosed()] permanently blocks further loads and reloads.
 public final class ScriptLifecycleGate {
 
     /** Kinds of lifecycle operation. */
@@ -53,7 +29,7 @@ public final class ScriptLifecycleGate {
         REJECTED_REENTRANT,
         /** Close was requested but is not finished: unstarted work is rejected, work in flight is preempted by close. */
         REJECTED_CLOSING,
-        /** Closed: every new lifecycle is rejected. */
+        /// The caller has finished closing; loads and reloads are no longer allowed.
         REJECTED_CLOSED
     }
 
@@ -140,9 +116,7 @@ public final class ScriptLifecycleGate {
      */
     public Decision tryEnter(Operation op) {
         if (op == Operation.CLOSE) {
-            // CLOSE never nests: a close requested on the same thread inside RELOAD/LOAD only leaves the
-            // preemption flag, and the in-flight operation is closed separately after it fails at a
-            // cancellation point. This avoids tearing down the state machine while it runs.
+            // Defer teardown until the active operation has unwound.
             if (depth > 0) {
                 return Decision.REJECTED_REENTRANT;
             }
@@ -159,8 +133,6 @@ public final class ScriptLifecycleGate {
         }
         if (depth > 0) {
             if (op == Operation.LOAD && outer == Operation.RELOAD && depth == 1) {
-                // The one supported nesting: a single LOAD inside the RELOAD of the STARTUP reset+load path.
-                // Anything deeper is still rejected, because real calls never go deeper than one level.
                 depth++;
                 return Decision.EXECUTED;
             }
@@ -175,11 +147,8 @@ public final class ScriptLifecycleGate {
         return Decision.EXECUTED;
     }
 
-    /**
-     * Exits a lifecycle. The caller must hold the instance lock and must pair this with one
-     * {@link Decision#EXECUTED} from {@link #tryEnter(Operation)}. Call it in a finally block; the
-     * cleanup is idempotent and swallows nothing.
-     */
+    /// While holding the instance lock, call once in `finally` for each
+    /// [Decision#EXECUTED] returned by [#tryEnter(Operation)].
     public void exit(Operation op) {
         if (depth <= 0) {
             throw new IllegalStateException("ScriptLifecycleGate.exit without matching tryEnter(" + op + ")");
@@ -209,7 +178,7 @@ public final class ScriptLifecycleGate {
         return closeRequested;
     }
 
-    /** Marks the terminal close as done: every new lifecycle is rejected afterwards; idempotent. */
+    /// Marks teardown complete. Callers check [#isClosed] before entering `CLOSE` again.
     public void markClosed() {
         closed = true;
     }

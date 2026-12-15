@@ -66,8 +66,7 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
 
     private volatile @Nullable MinecraftServer boundServer;
     private volatile @Nullable StageStore store;
-    private volatile CompiledStageGateSnapshot baseSnapshot;
-    private volatile CompiledStageGateSnapshot snapshot;
+    private volatile CompiledStageGateSnapshot snapshot = CompiledStageGateSnapshot.EMPTY;
     private @Nullable String broadcastGateBaseline;
     private boolean worldPlanPublished;
     private @Nullable CandidateRecipeReplay.AcceptedTable acceptedRecipes;
@@ -78,8 +77,6 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
 
     /// Creates a new stage domain owner and installs it as the active owner instance.
     public StageDomainOwner() {
-        this.baseSnapshot = CompiledStageGateSnapshot.EMPTY;
-        this.snapshot = CompiledStageGateSnapshot.EMPTY;
         CURRENT = this;
         this.inlineRecipeListener = () -> refreshInlineRecipesAndSync(this.boundServer);
         InlineRecipeStageRegistry.SHARED.onUpdated(this.inlineRecipeListener);
@@ -302,15 +299,7 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
             return;
         }
 
-        StageCandidatePlan plan = new StageCandidatePlan(
-                null,
-                null,
-                null,
-                activeStore(),
-                inline,
-                this.registryAccess,
-                this::onPlanCommitted
-        );
+        StageCandidatePlan plan = new StageCandidatePlan(activeStore(), inline, this.registryAccess, this::onPlanCommitted);
         try {
             populateCandidatePlan(plan, customizeEvent, gatesEvent);
             plan.preflight();
@@ -385,7 +374,6 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
         StageFeedbackThrottler.clearCooldowns();
 
         StageRuntimeBridge.uninstall(previousStore);
-        this.baseSnapshot = CompiledStageGateSnapshot.EMPTY;
         this.snapshot = CompiledStageGateSnapshot.EMPTY;
     }
 
@@ -394,7 +382,6 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
     /// mob effect, and spatial region gates every 10 ticks.
     public void onServerTickPost(MinecraftServer server) {
         StageStore currentStore = activeStore();
-        // StageStore.tickServer() advances countdowns and dispatches StageDefinition.everyTick() callbacks.
         currentStore.tickServer();
 
         if (server.getTickCount() % 10 != 0 || server.getPlayerList() == null) {
@@ -465,7 +452,7 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
     }
 
     public void refreshInlineRecipesAndSync(@Nullable MinecraftServer server) {
-        CompiledStageGateSnapshot merged = this.baseSnapshot.withInlineRecipes(
+        CompiledStageGateSnapshot merged = this.snapshot.withInlineRecipes(
                 InlineRecipeStageRegistry.SHARED.snapshot(), this.registryAccess
         );
         this.snapshot = merged;
@@ -504,15 +491,12 @@ public final class StageDomainOwner implements CandidateDomainCollector, AutoClo
         }
     }
 
-    private void onPlanCommitted(List<StageDefinition> definitions, CompiledStageGateSnapshot compiled) {
-        StageStore currentStore = activeStore();
-        currentStore.setDefinitions(definitions);
+    private void onPlanCommitted(CompiledStageGateSnapshot compiled) {
         installSnapshot(compiled);
         broadcastGateSummary(this.boundServer, compiled);
     }
 
     private void installSnapshot(CompiledStageGateSnapshot compiled) {
-        this.baseSnapshot = compiled;
         this.worldPlanPublished = boundServer != null && store != null;
         this.snapshot = compiled;
     }

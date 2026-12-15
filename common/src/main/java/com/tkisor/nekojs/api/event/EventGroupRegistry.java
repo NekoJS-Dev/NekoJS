@@ -66,16 +66,17 @@ public interface EventGroupRegistry {
         public void register(EventGroup group) {
             Objects.requireNonNull(group, "group == null");
             // Validate publications before changing the owner-qualified source index or lifecycle ledger.
-            Map<String, ModuleEventGroup> updated = new LinkedHashMap<>(modules);
+            Map<String, ModuleEventGroup> changes = new LinkedHashMap<>();
             for (ModuleEventGroup publication : group.modulePublications(owner)) {
                 String key = publication.moduleId() + ":" + group.name();
-                updated.merge(key, publication, ModuleEventGroup::merge);
+                ModuleEventGroup previous = changes.get(key);
+                if (previous == null) previous = modules.get(key);
+                changes.put(key, previous == null ? publication : previous.merge(publication));
             }
             String sourceKey = owner == null ? group.name() : owner + ":" + group.name();
             EventGroup source = groups.computeIfAbsent(sourceKey, ignored -> EventGroup.of(group.name()));
             source.merge(group);
-            modules.clear();
-            modules.putAll(updated);
+            modules.putAll(changes);
             addSource(group);
         }
 

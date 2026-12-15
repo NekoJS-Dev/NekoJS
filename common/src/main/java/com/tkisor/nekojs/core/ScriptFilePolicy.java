@@ -25,12 +25,12 @@ public final class ScriptFilePolicy {
     }
 
     public boolean isSupportedScriptFile(Path path) {
-        if (path != null && path.getFileName() != null) {
-            String name = path.getFileName().toString();
-            int dot = name.lastIndexOf('.');
-            if (dot >= 0 && explicitExtensions.contains(name.substring(dot).toLowerCase(Locale.ROOT))) return true;
-        }
-        return compilers.isSupportedScriptFile(path);
+        if (path == null || path.getFileName() == null) return false;
+        String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (name.endsWith(".d.ts")) return false;
+        int dot = name.lastIndexOf('.');
+        return dot >= 0 && (explicitExtensions.contains(name.substring(dot))
+                || compilers.isSupportedScriptExtension(name.substring(dot)));
     }
 
     public List<String> supportedExtensionsInOrder() {

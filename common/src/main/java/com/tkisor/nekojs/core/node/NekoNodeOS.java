@@ -36,8 +36,8 @@ public final class NekoNodeOS {
             long speed = 0;
             try {
                 var osBean = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
-                speed = osBean.getProcessCpuLoad() > 0 ? 1000 : 2000; // rough estimate
-            } catch (Exception ignored) {} // OS bean unavailable → use default speed estimate
+                speed = osBean.getProcessCpuLoad() > 0 ? 1000 : 2000; // Placeholder, not a measured clock speed.
+            } catch (Exception ignored) {} // Leave speed at zero if the load query fails.
             var times = new CpuTimes(0, 0, 0, 0);
             list.add(new CpuInfo(model, speed, times));
         }

@@ -1,8 +1,3 @@
-// Fabric copy of EntityEvents (the shared tree's copy is guarded by `//? if neoforge`).
-// On Fabric, joinLevel/death/damagePre/damagePost are provided by FabricEntityEventBindings,
-// while this interface declares drops/finalizeSpawn/tickPre/tickPost/leaveLevel plus the
-// stable-only item-use buses backed by mixins.
-// EventGroupRegistry merges groups sharing the "EntityEvents" name.
 package com.tkisor.nekojs.bindings.event;
 
 import com.tkisor.nekojs.api.ScriptType;
@@ -20,10 +15,8 @@ import com.tkisor.nekojs.wrapper.event.entity.MobFinalizeSpawnEventJS;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
 
-/**
- * Entity and mob event group for server scripts (Fabric subset): drops, spawn initialization,
- * tick, level leave, and stable item-use events. Dispatched by entity type or item.
- */
+/// Fabric server events dispatched by entity type or item. These buses share the
+/// `EntityEvents` group with the Fabric join, death and damage bindings.
 @Doc("Entity and mob event group for server scripts: drops, spawn initialization, tick, and leaving the level.")
 public interface EntityEvents {
     /** Event group published as {@code EntityEvents}. */
@@ -45,7 +38,8 @@ public interface EntityEvents {
                         .scriptTypes(ScriptType.SERVER);
             });
 
-    /** Spawn initialization finished (server scripts): dispatched by entity type (notification only). */
+    /// Dispatched by entity type before mob spawn finalization. Cancelling skips the intercepted
+    /// initialization but does not necessarily prevent the mob from spawning.
     @Doc("Fired after a mob finishes spawn initialization; dispatched by entity type.")
     @Doc("Notification only on Fabric (cannot cancel or replace the mob). Only visible in server_scripts.")
     EventBusJS<MobFinalizeSpawnEventJS, EntityType<?>> FINALIZE_SPAWN =

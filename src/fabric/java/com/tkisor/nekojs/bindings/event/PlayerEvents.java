@@ -1,17 +1,12 @@
-// Fabric copy of PlayerEvents (the shared tree's copy is guarded by `//? if neoforge`).
-// Holds the mixin-backed player events on Fabric; loggedIn/loggedOut/chat/tickPre/tickPost/
-// cloned/respawned are supplied by FabricServerEventBindings and merged by EventGroupRegistry.
 package com.tkisor.nekojs.bindings.event;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.annotation.Doc;
-import com.tkisor.nekojs.api.event.DispatchKey;
 import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.StablePlayerAdvancementEvent;
 import com.tkisor.nekojs.api.event.StablePlayerDimensionChangeEvent;
 import com.tkisor.nekojs.api.event.StablePlayerEvent;
-import com.tkisor.nekojs.api.event.StablePlayerItemEvent;
 import com.tkisor.nekojs.fabric.event.FabricStableEventProjections;
 import com.tkisor.nekojs.wrapper.event.player.InventoryChangedEventJS;
 import com.tkisor.nekojs.wrapper.event.player.PlayerAdvancementEventJS;
@@ -23,11 +18,7 @@ import com.tkisor.nekojs.fabric.event.FabricPlayerEventBindings;
 import com.tkisor.nekojs.wrapper.event.player.PlayerEntityInteractEventJS;
 import net.minecraft.world.item.Item;
 
-/**
- * Player event group for server scripts (Fabric mixin subset): container open/close,
- * crafting/smelting, item break, advancement, entity interaction, dimension change, and
- * inventory change.
- */
+/// Mixin-backed events join the other Fabric server bindings under the `PlayerEvents` group name.
 @Doc("Player event group for server scripts: containers, crafting, smelting, item break, advancements, entity interaction, dimension changes, and inventory updates.")
 public interface PlayerEvents {
     /** Event group published as {@code PlayerEvents}. */
@@ -71,41 +62,23 @@ public interface PlayerEvents {
     /** Fired when a player crafts an item; dispatched by the resulting item. */
     @Doc("Fired on the server when a player crafts an item; dispatched by the resulting item. Only visible in server_scripts.")
     EventBusJS<PlayerCraftedEventJS, Item> CRAFTED =
-            GROUP.server("crafted", PlayerCraftedEventJS.class,
-                    DispatchKey.of(Item.class, e -> e.getResult().getItem()), api -> {
-                        api.versioned().when(event -> !FabricPlayerEventBindings.isStableResultTake(event));
-                        api.stable()
-                                .when(PlayerEvents::isCurrentStableResultTake)
-                                .view(StablePlayerItemEvent.class, FabricStableEventProjections::playerCrafted)
-                                .selector(String.class, FabricStableEventProjections::resolveItemSelector)
-                                .scriptTypes(ScriptType.SERVER);
-                    });
+            resultTake("crafted");
 
     /** Fired when a player takes a smelted item from a furnace; dispatched by the resulting item. */
     @Doc("Fired on the server when a player takes a smelted result; dispatched by the resulting item. Only visible in server_scripts.")
     EventBusJS<PlayerCraftedEventJS, Item> SMELTED =
-            GROUP.server("smelted", PlayerCraftedEventJS.class,
-                    DispatchKey.of(Item.class, e -> e.getResult().getItem()), api -> {
-                        api.versioned().when(event -> !FabricPlayerEventBindings.isStableResultTake(event));
-                        api.stable()
-                                .when(PlayerEvents::isCurrentStableResultTake)
-                                .view(StablePlayerItemEvent.class, FabricStableEventProjections::playerCrafted)
-                                .selector(String.class, FabricStableEventProjections::resolveItemSelector)
-                                .scriptTypes(ScriptType.SERVER);
-                    });
+            resultTake("smelted");
 
     /** Fired when a player's item breaks from durability loss; dispatched by item. */
     @Doc("Fired on the server when a player's item breaks; dispatched by item. Only visible in server_scripts.")
     EventBusJS<PlayerDestroyItemEventJS, Item> DESTROYED =
             GROUP.server("destroyed", PlayerDestroyItemEventJS.class,
-                    DispatchKey.of(Item.class, e -> e.getItemStack().getItem()), api -> {
+                    PlayerItemEvents.byItem(PlayerDestroyItemEventJS::getItemStack), api -> {
                         api.versioned().when(event -> FabricPlayerEventBindings.isDestructionPublished(event, false));
-                        api.stable()
-                                .when(event -> FabricPlayerEventBindings.isDestructionPublished(event, true)
-                                        && ServerLevelEventThread.isCurrent(event.getPlayer().level()))
-                                .view(StablePlayerItemEvent.class, FabricStableEventProjections::playerDestroyed)
-                                .selector(String.class, FabricStableEventProjections::resolveItemSelector)
-                                .scriptTypes(ScriptType.SERVER);
+                        PlayerItemEvents.stable(api,
+                                event -> FabricPlayerEventBindings.isDestructionPublished(event, true)
+                                        && ServerLevelEventThread.isCurrent(event.getPlayer().level()),
+                                FabricStableEventProjections::playerDestroyed);
                     });
 
     /** Fired when a player earns an advancement. */
@@ -149,8 +122,16 @@ public interface PlayerEvents {
     /** Fired when a player's inventory slot changes; dispatched by item. */
     @Doc("Fired on the server when an item in a player's inventory changes; dispatched by item. Only visible in server_scripts.")
     EventBusJS<InventoryChangedEventJS, Item> INVENTORY_CHANGED =
-            GROUP.server("inventoryChanged", InventoryChangedEventJS.class,
-                    DispatchKey.of(Item.class, e -> e.getItem().getItem()), api -> api.versioned());
+            PlayerItemEvents.inventoryChanged(GROUP);
+
+    private static EventBusJS<PlayerCraftedEventJS, Item> resultTake(String name) {
+        return GROUP.server(name, PlayerCraftedEventJS.class,
+                PlayerItemEvents.byItem(PlayerCraftedEventJS::getResult), api -> {
+                    api.versioned().when(event -> !FabricPlayerEventBindings.isStableResultTake(event));
+                    PlayerItemEvents.stable(api, PlayerEvents::isCurrentStableResultTake,
+                            FabricStableEventProjections::playerCrafted);
+                });
+    }
 
     private static boolean isCurrentStableResultTake(PlayerCraftedEventJS event) {
         return FabricPlayerEventBindings.isStableResultTake(event)

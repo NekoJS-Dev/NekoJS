@@ -1,5 +1,4 @@
-// 26.x implementation. This file must not contain version guards again. The 1.21.1 implementation is
-// the same-named file under versions/1.21.1/src, and changing behavior here requires updating it too.
+// Keep tag conversion behavior aligned with the 1.21.1 override.
 package com.tkisor.nekojs.js.type_adapter;
 
 import com.tkisor.nekojs.api.AdapterInputShape;
@@ -14,13 +13,11 @@ import net.minecraft.tags.TagKey;
 import graal.graalvm.polyglot.Value;
 import java.util.Map;
 
-// TagKey is generic (TagKey<T>), but this adapter carries only the raw type: the T of JSTypeAdapter<T>
-// cannot express a wildcard, and getTargetClass must return Class<TagKey>. Raw usage is confined to the
-// REGISTRY_MAP lookup and TagKey.create
+/// Converts `tag`, `registry|tag` or an object with `tag` and optional `type`.
+/// The target class is raw `TagKey` because the registry type is selected at runtime.
 @SuppressWarnings("rawtypes")
 public class TagKeyAdapter implements JSTypeAdapter<TagKey> {
 
-    // Immutable map instead of a mutable static block
     private static final Map<String, ResourceKey<?>> REGISTRY_MAP = Map.of(
         "item", Registries.ITEM,
         "block", Registries.BLOCK,
@@ -47,7 +44,6 @@ public class TagKeyAdapter implements JSTypeAdapter<TagKey> {
         if (value.isString()) {
             return true;
         }
-        // { registry: "block", tag: "minecraft:logs" }
         if (value.hasMembers() && value.hasMember("tag")) {
             return true;
         }
@@ -63,13 +59,12 @@ public class TagKeyAdapter implements JSTypeAdapter<TagKey> {
         if (value.isString()) {
             String str = value.asString();
             if (str.startsWith("#")) {
-                str = str.substring(1); // Drop the # prefix
+                str = str.substring(1);
             }
 
-            // Check for a registry prefix, for example "block|minecraft:logs"
             if (str.contains("|")) {
                 String[] parts = str.split("\\|", 2);
-                // Validate the split result before assigning it: "block|" would otherwise throw AIOOBE
+                // Reject empty segments such as the missing tag in "block|" before parsing the identifier.
                 if (parts.length < 2 || parts[0].isBlank() || parts[1].isBlank()) {
                     throw new ValueConversionException(TagKey.class, "'registry|tag' string", str,
                         "malformed format, expected '<registry>|<tag>'");
@@ -80,7 +75,6 @@ public class TagKeyAdapter implements JSTypeAdapter<TagKey> {
                 tagPath = str;
             }
         }
-        // ---- JS object form ----
         else if (value.hasMembers()) {
             if (value.hasMember("type")) {
                 registryName = value.getMember("type").asString();
@@ -91,17 +85,14 @@ public class TagKeyAdapter implements JSTypeAdapter<TagKey> {
             }
         }
 
-        // ---- Build the TagKey ----
         ResourceKey registryKey = REGISTRY_MAP.getOrDefault(registryName, Registries.ITEM);
         Identifier id = Identifier.tryParse(tagPath);
 
         if (id == null) {
-            // Message in English, built with the shared exception type
             throw new ValueConversionException(TagKey.class, "valid tag identifier", tagPath,
                 "invalid tag identifier: " + tagPath);
         }
 
-        // Cast and create the TagKey
         return TagKey.create(registryKey, id);
     }
 }

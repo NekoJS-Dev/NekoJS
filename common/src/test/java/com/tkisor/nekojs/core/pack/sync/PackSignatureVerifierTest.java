@@ -14,11 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Signature verifier tests: sign and verify round trip, a tampered manifest, a keyId pinning
- * conflict (constant-time path), unsigned packs gated by allowUnsigned, and the algorithm
- * allowlist (Ed25519 only).
- */
+/// Checks pack signatures, pinned key mismatches and the policies for unsigned or unsupported signatures.
 class PackSignatureVerifierTest {
 
     @TempDir
@@ -77,8 +73,6 @@ class PackSignatureVerifierTest {
         KeyPair attackerKey = PackSigner.generateKeyPair();
         String manifest = signedManifest("packs:demo", "GLOBAL", "author-key", authorKey);
 
-        // The trust store pins the author key under its keyId, but the pack carries the attacker key,
-        // so verification rejects it and a silent key swap cannot pass.
         PackSyncTrustStore trustStore = new PackSyncTrustStore(trustDir.resolve("t3.json"));
         trustStore.trustPublicKey("author-key", PackSigner.encodePublicKey(attackerKey.getPublic()), "fp", "srv");
 

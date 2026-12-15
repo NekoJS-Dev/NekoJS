@@ -12,17 +12,9 @@ public final class ApiRuntimeVersionReader {
 
     private static final String RESOURCE_PATH = "nekojs/api-runtime.properties";
 
-    /**
-     * Reads the version information from api-runtime.properties.
-     *
-     * <p>{@code spi.version} and {@code runtime.contract.version} are currently {@code 0.0.0},
-     * meaning "unspecified, so no version gate is enforced". Any plugin compatibility check
-     * driven by these versions (such as {@code runtime.spiVersion >= plugin.requires}) lets
-     * every plugin through while they are 0.0.0. Bump them to 0.1.0 once the SPI is stable.
-     */
-
     private ApiRuntimeVersionReader() {}
 
+    /// Reads `api-runtime.properties`. For the SPI and runtime contract, `0.0.0` means unspecified.
     public static ApiRuntimeVersions read() {
         return read(ApiRuntimeVersionReader.class.getClassLoader());
     }

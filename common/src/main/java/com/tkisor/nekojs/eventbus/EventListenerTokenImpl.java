@@ -4,17 +4,9 @@ import com.tkisor.nekojs.api.event.EventListenerToken;
 
 import java.util.Objects;
 
-/**
- * @param key {@code null} if the bus who created this token is not a dispatched bus.
- *             Held strongly (not as a {@link java.lang.ref.WeakReference}) so that
- *             {@link com.tkisor.nekojs.eventbus.dispatch.DispatchEventBusBase#unregister}
- *             can always recover the dispatch key: a weak ref would let the key be
- *             GC'd while the token still lives in a per-key child bus, orphaning the
- *             listener. The dispatch bus already retains the key in its
- *             {@code dispatched} map for the bus's lifetime, so a strong ref buys
- *             nothing extra and a weak ref breaks unregister.
- * @author ZZZank
- */
+/// @param key dispatch key, or `null` for a bus without dispatch. The token holds a strong
+///            reference so unregistering can still locate the listener's child bus.
+/// @author ZZZank
 public record EventListenerTokenImpl<EVENT, LISTENER>(
     Class<EVENT> eventType,
     byte priority,

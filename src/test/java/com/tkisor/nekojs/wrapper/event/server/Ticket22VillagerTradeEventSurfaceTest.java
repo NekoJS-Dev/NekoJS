@@ -27,7 +27,6 @@ import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import com.tkisor.nekojs.api.JSTypeAdapter;
 import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
 import com.tkisor.nekojs.api.catalog.NekoScriptCatalog;
@@ -51,29 +50,24 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Villager trade event-surface fixture: the trade sub-events live on the <b>existing</b>
- * {@code ServerEvents} group (one declaration per bus, no second event bus), their payloads
- * stay the shared common types on every node, and a node without a trade registry adapter
- * answers an explicit <i>unavailable</i> instead of a silent no-op.
- *
- * <p>The catalog assertions need no vanilla registry (bus metadata only), so they really run
- * on all nine nodes; the adapter-level assertions are gated by {@link VanillaRegistryProbe}
- * where they would need Minecraft class initialization.
- */
+/// Checks villager trade events on `ServerEvents` and the unavailable state before
+/// server binding. Only the adapter checks require initialized vanilla registries.
 class Ticket22VillagerTradeEventSurfaceTest {
 
     private static IPluginRuntime runtimeWith(Map<String, EventGroup> groups) {
         return new StubRuntime(groups);
     }
 
-    private static Optional<EventCatalogEntry> entryOf(List<EventCatalogEntry> entries, String name) {
-        return entries.stream()
+    private static EventCatalogEntry entryOf(List<EventCatalogEntry> entries, String name) {
+        List<EventCatalogEntry> matches = entries.stream()
                 .filter(entry -> entry.group().equals("ServerEvents") && entry.name().equals(name))
-                .findFirst();
+                .toList();
+        assertEquals(1, matches.size(), "expected exactly one catalog entry for ServerEvents." + name);
+        return matches.getFirst();
     }
 
     @Test
@@ -83,8 +77,7 @@ class Ticket22VillagerTradeEventSurfaceTest {
         List<EventCatalogEntry> entries =
                 NekoScriptCatalog.events(runtimeWith(groups));
 
-        EventCatalogEntry declaration = entryOf(entries, "tradeDeclaration").orElseThrow(
-                () -> new AssertionError("ServerEvents.tradeDeclaration missing from the catalog"));
+        EventCatalogEntry declaration = entryOf(entries, "tradeDeclaration");
         assertEquals(VillagerTradeDeclarationEvent.class, declaration.eventType());
         assertEquals(VillagerTradeDeclarationEventJS.class, ServerEvents.TRADE_DECLARATION.eventType());
         assertEquals(ScriptType.SERVER, declaration.scriptType());
@@ -92,25 +85,18 @@ class Ticket22VillagerTradeEventSurfaceTest {
         assertFalse(declaration.dispatchable(), "the declaration bus is not key-dispatched");
         assertFalse(declaration.scriptDefined(), "it is a native payload bus, not a script event");
 
-        EventCatalogEntry reload = entryOf(entries, "tradeReload").orElseThrow(
-                () -> new AssertionError("ServerEvents.tradeReload missing from the catalog"));
+        EventCatalogEntry reload = entryOf(entries, "tradeReload");
         assertEquals(VillagerTradeReloadEvent.class, reload.eventType());
         assertEquals(VillagerTradeReloadEventJS.class, ServerEvents.TRADE_RELOAD.eventType());
         assertEquals(ScriptType.SERVER, reload.scriptType());
         assertFalse(reload.cancellable());
         assertFalse(reload.dispatchable());
 
-        for (String name : List.of("tradeDeclaration", "tradeReload")) {
-            assertEquals(1, entries.stream()
-                            .filter(entry -> entry.group().equals("ServerEvents") && entry.name().equals(name))
-                            .count(),
-                    "exactly one catalog entry per bus (no duplicate declaration, no second bus): " + name);
-        }
-        // Same group instance: the sub-events did not open a second event bus or group.
-        assertEquals(1, ServerEvents.GROUP.viewBuses().keySet().stream()
-                .filter(name -> name.equals("tradeDeclaration")).count());
-        assertEquals(1, ServerEvents.GROUP.viewBuses().keySet().stream()
-                .filter(name -> name.equals("tradeReload")).count());
+        var buses = ServerEvents.GROUP.viewBuses();
+        assertNotNull(buses.get("tradeDeclaration"));
+        assertNotNull(buses.get("tradeReload"));
+        assertSame(ServerEvents.TRADE_DECLARATION, buses.get("tradeDeclaration").getBus(ScriptType.SERVER));
+        assertSame(ServerEvents.TRADE_RELOAD, buses.get("tradeReload").getBus(ScriptType.SERVER));
     }
 
     @Test
@@ -175,9 +161,6 @@ class Ticket22VillagerTradeEventSurfaceTest {
         assertTrue(reload.getTradeSets().isEmpty());
     }
 
-    /// Every supported node now provides `VillagerTradeDomainOwner` and `VillagerTradesPlugin`
-    /// instead of a permanent unavailable stub; querying the facade before any domain state is
-    /// installed still reports an explicit `unavailable:` status rather than a silent empty snapshot.
     @Test
     void pluginExposesBindingAndUninstalledFacadeReportsExplicitUnavailable() {
         assertNull(loadQuiet("com.tkisor.nekojs.wrapper.event.server.VillagerTradeUnavailableDomainOwner"),
@@ -198,18 +181,13 @@ class Ticket22VillagerTradeEventSurfaceTest {
             }
         }
 
-        // Facade path on every node: no installed state means an explicit unavailable answer.
+        // The facade reports `STALE` with an `unavailable:` reason when no domain is installed.
         VillagerTradesFacade.uninstall(null);
         VillagerTradeQuerySurface result = VillagerTradesFacade.query(null);
         assertEquals(VillagerTradeQuerySurface.Status.STALE, result.getStatus());
         assertTrue(result.getStatusReason().startsWith("unavailable:"), result.getStatusReason());
     }
 
-    /**
-     * 26.x adapter without a bound server: the honest answer is unavailable (the reloadable trade
-     * registries are not reachable), reported through diagnostics — never a silent success.
-     * Runs wherever the class initializes; on 1.21.1 the twin has the same contract.
-     */
     @Test
     void adapterWithoutARunningServerReportsUnavailableInsteadOfClaimingSuccess() throws Exception {
         Assumptions.assumeTrue(VanillaRegistryProbe.available(),
@@ -294,10 +272,7 @@ class Ticket22VillagerTradeEventSurfaceTest {
         @Override
         public void execute(EventBusJS.PendingListener listener, Object event) {
             if (event instanceof VillagerTradeDeclarationEventJS declaration) {
-                // Real guest configuration object (the production payload reads member values; a
-                // plain host Map is not member-readable, so the test uses a real JS object).
-                // A real guest callback always runs inside a context; enter one so Value.asValue
-                // behaves exactly as it does in production instead of relying on host-only input.
+                // Use a guest object in its owning context so the payload can read configuration members.
                 try (Context context =
                              Context.newBuilder("js").allowAllAccess(true).build()) {
                     context.enter();

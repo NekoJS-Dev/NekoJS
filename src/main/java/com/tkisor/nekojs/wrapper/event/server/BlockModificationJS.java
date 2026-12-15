@@ -15,61 +15,14 @@ import graal.graalvm.polyglot.proxy.ProxyObject;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * Mutable property view handed to {@code BlockEvents.modification} callbacks.
- * During collection this view only buffers pending property overrides; {@code ModificationDomainOwner}
- * applies them to live {@link Block} and {@link BlockState} instances at commit time.
- *
- * <h2>JS API (property writes and explicit setters share the same setter via {@link ModificationViewSurface})</h2>
- * <pre>
- * BlockEvents.modification(event {@code ->} {
- *   event.modify('minecraft:stone', block {@code ->} {
- *     block.hardness = 2;
- *     block.resistance = 6;
- *     block.lightLevel = 15;
- *     block.requiresTool = false;
- *     block.friction = 0.8;
- *     block.jumpFactor = 1.2;
- *   });
- * });
- * </pre>
- *
- * <p>Unset properties keep the block's current (pre-modification) values. Getters
- * return the block's <b>current</b> effective value (base plus pending changes),
- * so scripts can read a value, then decide whether to overwrite it.
- *
- * <h2>Internal (26.x)</h2>
- * Runtime block properties live in three places, and a modification must keep all
- * of them in sync:
- * <ul>
- *   <li>{@code BlockBehaviour.Properties} private fields — the declared source of
- *       truth ({@code destroyTime}/{@code explosionResistance}/{@code lightEmission}
- *       (a {@code ToIntFunction<BlockState>})/{@code requiresCorrectToolForDrops}/
- *       {@code friction}/{@code jumpFactor});</li>
- *   <li>{@code BlockBehaviour} protected final fields — copied into each
- *       {@link Block} at construction ({@code explosionResistance}/{@code friction}/
- *       {@code jumpFactor}); the public {@code getExplosionResistance()}/
- *       {@code getFriction()}/{@code getJumpFactor()} read these;</li>
- *   <li>{@code BlockBehaviour.BlockStateBase} private final fields — copied into
- *       <b>every</b> {@link BlockState} at state construction ({@code destroySpeed}/
- *       {@code lightEmission}/{@code requiresCorrectToolForDrops}); the public
- *       {@code getDestroySpeed}/{@code getLightEmission()}/
- *       {@code requiresCorrectToolForDrops()} read these.</li>
- * </ul>
- *
- * <p>The fields are private/protected (some {@code final}), so writes go through
- * core reflection ({@link Field#setAccessible(boolean)} allows writing instance
- * {@code final} fields of ordinary classes; MC classes sit on the classpath).
- * Cleaner alternative would be AccessTransformer entries in the 26-shared
- * {@code accesstransformer.cfg} ({@code public-f} on these fields); not used here
- * because that file is outside the touched file set.
- */
+/// Stages block property overrides for `BlockEvents.modification`. Getters read a
+/// pending value on this view first, then the live block or its default state.
+/// Only explicitly assigned properties are applied at commit.
 public class BlockModificationJS implements ProxyObject {
 
     /** Dispatches script property accesses and method calls to the same Java accessors. */
     private final ModificationViewSurface surface = ModificationViewSurface.of(this);
 
-    // ---- ProxyObject: property writes and explicit setters share the same Java setter ----
 
     @Override
     public Object getMember(String name) {
@@ -96,18 +49,15 @@ public class BlockModificationJS implements ProxyObject {
         return surface.removeMember(name);
     }
 
-    // BlockBehaviour$Properties (declared source): six property fields
     private static final Field PROPS_DESTROY_TIME = field(BlockBehaviour.Properties.class, "destroyTime");
     private static final Field PROPS_EXPLOSION_RESISTANCE = field(BlockBehaviour.Properties.class, "explosionResistance");
     private static final Field PROPS_LIGHT_EMISSION = field(BlockBehaviour.Properties.class, "lightEmission");
     private static final Field PROPS_REQUIRES_TOOL = field(BlockBehaviour.Properties.class, "requiresCorrectToolForDrops");
     private static final Field PROPS_FRICTION = field(BlockBehaviour.Properties.class, "friction");
     private static final Field PROPS_JUMP_FACTOR = field(BlockBehaviour.Properties.class, "jumpFactor");
-    // BlockBehaviour (Block instance): final copies read by public Block getters
     private static final Field BLOCK_EXPLOSION_RESISTANCE = field(BlockBehaviour.class, "explosionResistance");
     private static final Field BLOCK_FRICTION = field(BlockBehaviour.class, "friction");
     private static final Field BLOCK_JUMP_FACTOR = field(BlockBehaviour.class, "jumpFactor");
-    // BlockStateBase (each BlockState): final copies read by public BlockState getters
     private static final Field STATE_DESTROY_SPEED = field(BlockBehaviour.BlockStateBase.class, "destroySpeed");
     private static final Field STATE_LIGHT_EMISSION = field(BlockBehaviour.BlockStateBase.class, "lightEmission");
     private static final Field STATE_REQUIRES_TOOL = field(BlockBehaviour.BlockStateBase.class, "requiresCorrectToolForDrops");
@@ -242,11 +192,8 @@ public class BlockModificationJS implements ProxyObject {
         return properties;
     }
 
-    /**
-     * Writes the requested properties into the block (Properties fields + the
-     * copies held by the {@link Block} and every {@link BlockState}), validating
-     * ranges first. Unset properties are left untouched.
-     */
+    /// Validate ranges before updating the declared properties and their copies on
+    /// the block and all existing states. Leave unassigned properties untouched.
     void applyTo(Block block) {
         validate();
         if (hardness != null) {

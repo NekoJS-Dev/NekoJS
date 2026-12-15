@@ -9,17 +9,11 @@ import java.util.Map;
 import java.util.function.Supplier;
 import java.util.Collections;
 
-/**
- * Auto-discovers recipe type schemas from a Minecraft recipe registry.
- * Platform code provides the actual registry scanner; this class is the common logic.
- */
+/// Builds recipe schemas from the results of a platform registry scan.
 public final class RecipeSchemaAutoDiscovery {
     private RecipeSchemaAutoDiscovery() {}
 
-    /**
-     * Builds a RecipeTypeDefinitionRegistry from discovered recipe types.
-     * Platform code should call this with a scanner that provides all known recipe types.
-     */
+    /// Skips recipe types without a namespace separator.
     public static RecipeTypeDefinitionRegistry discover(Supplier<DiscoveredRecipeTypes> scanner) {
         DiscoveredRecipeTypes discovered = scanner.get();
         RecipeTypeDefinitionRegistry.Builder builder = RecipeTypeDefinitionRegistry.builder();
@@ -33,8 +27,7 @@ public final class RecipeSchemaAutoDiscovery {
             String name = fullType.substring(colon + 1);
             String prefix = namespace + "_" + name;
 
-            // Build field definitions from discovered key info
-            // Sort: OUTPUT first, INPUT second, OTHER last (so "result" comes before "ingredient")
+            // Positional arguments follow role order: outputs, inputs, then other fields.
             List<DiscoveredRecipeKey> sortedKeys = new ArrayList<>(entry.getValue());
             sortedKeys.sort((a, b) -> Integer.compare(keyRolePriority(a.name()), keyRolePriority(b.name())));
 
@@ -72,7 +65,6 @@ public final class RecipeSchemaAutoDiscovery {
     private static List<List<String>> buildConstructors(List<String> orderedKeys, List<DiscoveredRecipeKey> keyInfos) {
         List<List<String>> constructors = new ArrayList<>();
 
-        // Count required keys
         int requiredCount = 0;
         for (DiscoveredRecipeKey key : keyInfos) {
             if (!key.optional()) requiredCount++;
@@ -83,9 +75,8 @@ public final class RecipeSchemaAutoDiscovery {
             return constructors;
         }
 
-        // Constructor with all keys
         constructors.add(List.copyOf(orderedKeys));
-        // Constructor with just required keys
+        // The shorter signature takes a prefix, so optional keys must come last.
         if (requiredCount < orderedKeys.size()) {
             constructors.add(List.copyOf(orderedKeys.subList(0, requiredCount)));
         }

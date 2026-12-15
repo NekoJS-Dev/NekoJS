@@ -1,6 +1,3 @@
-// Shared test tree for 26.x and 1.21.1: id construction goes through version guards, because
-// RecipeHolder takes a ResourceKey on 26.x and an Identifier on 1.21.1. Filters only read the
-// holder id and never the recipe value, which is passed as null; neither record validates it.
 //? if neoforge {
 package com.tkisor.nekojs.api.recipe;
 
@@ -19,20 +16,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Filter application fixture: the {@link RecipeFilter} combinators applied to a recipe holder
- * decide which recipes a modify or remove call sees. Id-based filters and their and/or/not
- * combinators only read the holder id, so through the version-neutral
- * {@link RecipeEventJS#recipeHolderId} accessor they run wherever {@code RecipeHolder} can
- * initialize (see {@link com.tkisor.nekojs.testfixture.VanillaRegistryProbe}: bare 26.x JVMs skip,
- * 1.21.1 bare JVMs and ModDev unitTest environments run). Output, input and type filters need live
- * registries and are covered by the runtime smoke tests.
- */
+/// These {@link RecipeFilter} cases read only {@link RecipeEventJS#recipeHolderId}, so the
+/// recipe value may be null. {@link VanillaRegistryProbe} checks that the registries needed
+/// to initialize `RecipeHolder` are available.
 class RecipeFilterApplicationTest {
 
     @BeforeAll
     static void requireRecipeHolderInitialization() {
-        // RecipeHolder.<clinit> reaches Recipe.CODEC -> registry bootstrap; bare 26.x JVMs skip.
         Assumptions.assumeTrue(
                 VanillaRegistryProbe.available(),
                 "RecipeHolder initialization needs vanilla registries (no FML loader in bare JUnit)");

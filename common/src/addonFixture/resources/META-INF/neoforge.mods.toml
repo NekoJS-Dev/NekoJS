@@ -1,6 +1,4 @@
-# Test-only external addon fixture metadata in the production NeoForge format.
-# A future third-party plugin ships the same file inside its jar; FML discovers
-# the jar through the mods directory and scans it for @RegisterNekoJSPlugin.
+# Test metadata for a third-party NeoForge addon.
 modLoader = "javafml"
 loaderVersion = "[4,)"
 license = "MIT"

@@ -23,17 +23,8 @@ import java.lang.reflect.TypeVariable;
 import java.lang.reflect.WildcardType;
 import java.util.TreeMap;
 
-/**
- * Centralizes member reflection for Java objects exposed to JS, including name collection, spelling suggestions, and annotation-driven name remapping.
- * Shared by load-time static validators ({@code GlobalBindingMemberValidator}, {@code EventCallbackSourceValidator}),
- * offline tools ({@link MemberVisibilityQuery}), and runtime remapping ({@code NekoJSMemberRemapper}),
- * eliminating redundant reflection logic previously scattered across EventProxy, MemberVisibilityQuery, and NekoJSMemberRemapper.
- *
- * <p>All results collected per {@link Class} are cached in a {@link ConcurrentHashMap}; reflection runs only once per class.
- *
- * <p>This class does not handle runtime member access interception—event objects use native GraalJS host access,
- * and existence validation is performed during script loading by static scanners.
- */
+/// Indexes Java members by class for script validation, spelling suggestions and name remapping.
+/// The index describes exposed names; it does not intercept runtime access.
 public final class JavaMemberIndex {
 
     private JavaMemberIndex() {}
@@ -46,16 +37,8 @@ public final class JavaMemberIndex {
 
     // ==================== Typed member index (for chained expression resolution) ====================
 
-    /**
-     * Maintains a typed member index for overloads: methods are grouped by their JS-visible name while retaining all overloads.
-     * Getter properties ({@code getX→x}/{@code isX→x}/{@code hasX→x}) and public instance fields
-     * are grouped separately. Names are normalized via {@link #remapName} (respecting {@code @HideFromJS}/
-     * {@code @Remap}/{@code @RemapByPrefix}), consistent with the exposed names in runtime {@code NekoJSMemberRemapper}.
-     *
-     * <p>Unlike {@link #propertyMembersOf} (a collection of names that ignores remaps and overload folding),
-     * this index retains the {@code Type} of each member, allowing chained member access (e.g., {@code e.getPlayer().getServer()})
-     * to be resolved by inferring return types across each hop.
-     */
+    /// Groups overloads, no-argument getter properties and public instance fields by JS name.
+    /// Unlike [JavaMemberIndex#propertyMembersOf(Class)], this index retains types for chained lookups.
     public record ExposedMembers(
             Map<String, List<Method>> methods,
             Map<String, List<Method>> propertyGetters,
@@ -181,23 +164,16 @@ public final class JavaMemberIndex {
 
     // ==================== Member name set (for load-time validation) ====================
 
-    /**
-     * Collection of member names for read-only event object callback arguments: includes public method names (as-is),
-     * parameterless getter property names ({@code getX→x}, {@code isX→x}, {@code hasX→x}), and public field names.
-     * Excludes {@code getClass}, names with {@code neko$} prefix, and methods declared in {@code Object.class}.
-     */
+    /// Names available on event callback arguments: exposed methods, getter properties from
+    /// no-argument methods (`getX`, `isX` or `hasX`), and public fields. Excludes `getClass`,
+    /// methods declared by `Object` and internal `neko$` methods without a public remapping.
     public static Set<String> propertyMembersOf(Class<?> clazz) {
         return PROPERTY_MEMBERS_CACHE.computeIfAbsent(clazz, JavaMemberIndex::collectPropertyMembers);
     }
 
-    /**
-     * Broad collection of member names for global bindings ({@code Utils}, {@code Items}, {@code Platform}): includes public method names (as-is),
-     * getter property names, and public field names. Global bindings primarily involve parameterized method calls;
-     * false-positive method identification is worse than false-negative, so a union is used.
-     *
-     * <p><b>Historical asymmetry</b> (do not "fix", or validation error sets will change): unlike {@link #collectPropertyMembers},
-     * this method does <b>not</b> exclude methods declared in {@code Object.class} and infers property names for <b>all</b> methods (including parameterized ones).
-     */
+    /// Names accepted for global bindings. For compatibility, unlike [#propertyMembersOf],
+    /// this includes `Object` methods other than `getClass` and infers properties even from
+    /// methods with parameters.
     public static Set<String> allMembersOf(Class<?> clazz) {
         return ALL_MEMBERS_CACHE.computeIfAbsent(clazz, JavaMemberIndex::collectAllMembers);
     }
@@ -253,29 +229,16 @@ public final class JavaMemberIndex {
 
     // ==================== Annotation-driven member name remapping (shared primitives) ====================
 
-    /**
-     * Cache key for remapName. Both markers must be included: each caller's markers have different semantics
-     * (visibility queries pass null/original name; runtime remapper passes {@code MemberRemapper.HIDE_MEMBER}/
-     * {@code MemberRemapper.FALL_THROUGH}; ExposedMembers uses {@code HIDE_MARKER}).
-     * Caching solely by member would bleed one caller's markers into another. Results are naturally bounded by member
-     * (at most a few caller combinations per member).
-     */
+    /// Both markers belong in the key because callers use different values for hidden and unmapped members.
     private record RemapKey(Member member, String hideMarker, String fallThroughMarker) {}
 
     private static final Map<RemapKey, String> REMAP_NAME_CACHE = new ConcurrentHashMap<>();
 
-    /**
-     * Perform side-effect-free member name remapping, ordered by priority:
-     * {@code @HideFromJS} (member or class level) &gt; {@code @Remap} (member level) &gt;
-     * {@code @RemapByPrefix} (member level) &gt; {@code @RemapByPrefix} (class level) &gt; original name.
-     *
-     * <p>Callers can maintain their own miss semantics using markers, avoiding treating the original name as the terminal result of the Graal remapper chain.
-     * @param hideMarker The value returned when {@code @HideFromJS} hits. {@link MemberVisibilityQuery} passes {@code null}
-     *                   (to exclude from the visible set); {@code NekoJSMemberRemapper} passes
-     *                   the {@code MemberRemapper.HIDE_MEMBER} constant (satisfying the graal.mod.api SPI contract).
-     * @param fallThroughMarker The value returned when no remapping hits. Visibility queries pass {@link Member#getName()};
-     *                          Graal remapper chains pass {@code MemberRemapper.FALL_THROUGH}.
-     */
+    /// Applies `@HideFromJS` on the member or declaring class before member-level `@Remap`.
+    /// For `@RemapByPrefix`, a matching member prefix takes precedence over the class or interface prefix.
+    ///
+    /// @param hideMarker result for a hidden member, such as `null` for visibility queries
+    /// @param fallThroughMarker result if no rule matches, such as the original name or a remapper chain sentinel
     public static @Nullable String remapName(Member member, String hideMarker, String fallThroughMarker) {
         RemapKey key = new RemapKey(member, hideMarker, fallThroughMarker);
         String cached = REMAP_NAME_CACHE.get(key);
@@ -311,10 +274,8 @@ public final class JavaMemberIndex {
             if (stripped != null) return stripped;
         }
 
-        // Class-level annotations include "interface inheritance": methods injected by mixin/interface-injection reflect the host class
-        // (e.g., MinecraftServer.neko$data, declaringClass=MinecraftServer), while @RemapByPrefix
-        // is annotated on the injected interface (ServerExtension)—runtime Graal hits the annotation via the interface method path,
-        // so probe must do the same via the host class method path, or the declaration (neko$data) and runtime JS name (data) will desynchronize.
+        // Reflection reports the host class for injected methods. Check its interfaces for
+        // @RemapByPrefix so generated declarations use the same names as the runtime.
         RemapByPrefix classPrefix = findRemapByPrefixOnClassOrInterfaces(member.getDeclaringClass());
         if (classPrefix != null) {
             String stripped = findAndRemovePrefix(original, classPrefix.value());

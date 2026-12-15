@@ -1,6 +1,3 @@
-// 1.21.1 implementation, paired with the same-named 26.x file under the version tree's src/. The content
-// is what that file becomes once evaluated for this node. Keep this file in sync when the 26.x behavior
-// changes.
 package com.tkisor.nekojs.js.type_adapter;
 
 import com.tkisor.nekojs.api.AdapterInputShape;
@@ -25,8 +22,8 @@ import static com.tkisor.nekojs.api.AdapterInputShape.*;
 
 public final class ItemStackAdapter implements JSTypeAdapter<ItemStack> {
 
-    // Tolerates a missing space ("1xminecraft:stone"), so a Pattern replaces matches() plus indexOf(); the
-    // indexOf approach also got it wrong when an x appeared before the namespace.
+    /// Only a leading count followed by `x` is a multiplier. Whitespace after it is optional,
+    /// and an `x` in the namespace remains part of the ID.
     private static final Pattern COUNT_PATTERN = Pattern.compile("^(\\d+)x\\s*(\\S+)$");
 
     @Override
@@ -106,8 +103,6 @@ public final class ItemStackAdapter implements JSTypeAdapter<ItemStack> {
             idText = m.group(2);
         }
 
-        // The id part goes through ParseIds, which trims, adds the minecraft: prefix, rejects a tag prefix and
-        // parses with tryParse.
         ResourceLocation id = ParseIds.parseItemOrBlockId(idText);
         return idToItemStack(id, count);
     }
@@ -132,7 +127,6 @@ public final class ItemStackAdapter implements JSTypeAdapter<ItemStack> {
                 "ItemStack object must contain 'item' or 'id'");
         }
 
-        // Reuses this adapter instance instead of allocating a new one each time.
         ItemStack stack = this.apply(itemValue);
         if (value.hasMember("components")) {
             DataComponentPatch patch = DataComponentsAdapter.toPatch(value.getMember("components"));
@@ -143,7 +137,7 @@ public final class ItemStackAdapter implements JSTypeAdapter<ItemStack> {
             }
         }
         if (value.hasMember("count")) {
-            return withCount(stack, parsePositiveInt(value.getMember("count"), "count"));
+            return withCount(stack, readCount(value.getMember("count")));
         }
         return stack;
     }
@@ -166,27 +160,22 @@ public final class ItemStackAdapter implements JSTypeAdapter<ItemStack> {
     }
 
     public static ItemStack withCount(ItemStack stack, int count) {
-        parsePositiveCount(count);
+        if (count <= 0) {
+            throw new ValueConversionException(ItemStack.class, "positive integer count", count,
+                "ItemStack count must be positive: " + count);
+        }
         if (stack.isEmpty()) return ItemStack.EMPTY;
         ItemStack copy = stack.copy();
         copy.setCount(count);
         return copy;
     }
 
-    private static int parsePositiveInt(Value value, String name) {
+    private static int readCount(Value value) {
         if (!value.isNumber() || !value.fitsInInt()) {
-            throw new ValueConversionException(ItemStack.class, "integer " + name, value,
-                "ItemStack " + name + " must be an integer");
+            throw new ValueConversionException(ItemStack.class, "integer count", value,
+                "ItemStack count must be an integer");
         }
-        return parsePositiveCount(value.asInt());
-    }
-
-    private static int parsePositiveCount(int count) {
-        if (count <= 0) {
-            throw new ValueConversionException(ItemStack.class, "positive integer count", count,
-                "ItemStack count must be positive: " + count);
-        }
-        return count;
+        return value.asInt();
     }
 
     private static boolean isEmptyStackString(String raw) {

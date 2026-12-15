@@ -28,21 +28,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Fixture for the public event surface of {@code ItemEvents.modification} and
- * {@code BlockEvents.modification}: group name, event name, payload class, side, and the
- * cancel and dispatch capabilities still come from the existing catalog derivation path. No
- * second event bus and no copied wrapper are added; event names and payloads are unchanged.
- * No vanilla registry dependency (only bus metadata is read), so it runs on all nine nodes
- * (the block half on >=26).
- *
- * <p>Dispatch timing (the event is posted only from the domain owner's two legal collection
- * points) and priority/order semantics live in {@code ModificationDomainOwner} and
- * {@code CandidateDomainCollector}. This test pins the static declaration surface; the runtime
- * surface is covered by {@code Ticket39ModificationScriptE2ETest} and
- * {@code Ticket39BlockModificationScriptE2ETest}. The source trace (who posts) is in the batch
- * report.
- */
+/// Checks the catalog metadata and script-visible payload methods of
+/// `ItemEvents.modification` and `BlockEvents.modification`. For runtime behavior, see
+/// `Ticket39ModificationScriptE2ETest` and `Ticket39BlockModificationScriptE2ETest`.
 class Ticket39ModificationEventSurfaceTest {
 
     private static IPluginRuntime runtimeWith(Map<String, EventGroup> groups) {
@@ -83,7 +71,6 @@ class Ticket39ModificationEventSurfaceTest {
 
     @Test
     void payloadSurfaceKeepsTheScriptVisibleDeclarationEntryPoint() throws Exception {
-        // The members exposed to scripts stay the same: modify(id, callback) and getModifiedCount()
         assertEquals(void.class, ItemModificationEventJS.class
                 .getMethod("modify", String.class, Consumer.class).getReturnType());
         assertTrue(ItemModificationEventJS.class.getMethod("getModifiedCount").getReturnType() == int.class);

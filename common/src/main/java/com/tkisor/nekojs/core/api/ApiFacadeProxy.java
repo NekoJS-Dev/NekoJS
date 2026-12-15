@@ -35,13 +35,7 @@ public final class ApiFacadeProxy implements ProxyObject, ProxyIterable {
     private final ApiValueMarshaller marshaller;
     private final ApiGuestErrorFactory guestErrorFactory;
 
-    /**
-     * Cache of the executables returned by getMember. Every {@code facade.member(...)} access in a
-     * script calls {@link #getMember}, and the lambda captures only final fields of this instance
-     * and immutable {@code memberSymbols} entries, with no per-call mutable state. Reusing one
-     * ProxyExecutable per member key is therefore safe, and it avoids allocating a closure on every
-     * property access.
-     */
+    /// Member executables can be reused because they capture no per-call state.
     private final Map<String, ProxyExecutable> memberExecutables = new ConcurrentHashMap<>();
 
     private ApiFacadeProxy(
@@ -85,9 +79,6 @@ public final class ApiFacadeProxy implements ProxyObject, ProxyIterable {
         Objects.requireNonNull(runtimeView, "runtimeView");
         Objects.requireNonNull(typeId, "typeId");
 
-        // memberSymbols depends only on typeId (facade registration is process-wide), so cache it by
-        // typeId instead of re-running the stream and findSymbol reflection whenever an API returns
-        // a SYMBOL type. This is the hot path of marshalReturn.
         MemberLayout layout = layoutOf(runtimeView, typeId);
         Set<String> memberNames = layout.memberNames();
         Map<String, ApiSymbol> memberSymbols = layout.memberSymbols();
@@ -99,22 +90,14 @@ public final class ApiFacadeProxy implements ProxyObject, ProxyIterable {
                 guestErrorFactory);
     }
 
-    /**
-     * Process-wide cache from runtimeView to typeId to (memberNames, memberSymbols). memberSymbols
-     * depends on both the typeId and the symbol table of that runtimeView, because the same typeId
-     * can have a different member layout under a different registry instance, so the outer map is
-     * keyed by runtimeView and typeId alone is not enough. The outer WeakHashMap lets a registry be
-     * collected by the GC after reload or when a test ends. Facades are registered at startup and do
-     * not change on script reload, so each registry's layout is stable for its lifetime.
-     */
+    /// Member layouts are scoped to a runtime view and type ID.
+    /// Weak keys let unused views be collected.
     private static final Map<ApiRuntimeView, ConcurrentHashMap<ApiSymbolId, MemberLayout>> LAYOUT_BY_VIEW =
             Collections.synchronizedMap(new WeakHashMap<>());
 
     private record MemberLayout(Set<String> memberNames, Map<String, ApiSymbol> memberSymbols) {}
 
     private static MemberLayout layoutOf(ApiRuntimeView runtimeView, ApiSymbolId typeId) {
-        // The synchronizedMap wrapper makes the outer computeIfAbsent atomic. It runs only the first
-        // time a registry is seen.
         ConcurrentHashMap<ApiSymbolId, MemberLayout> forView =
                 LAYOUT_BY_VIEW.computeIfAbsent(runtimeView, rv -> new ConcurrentHashMap<>());
         return forView.computeIfAbsent(typeId, id -> {

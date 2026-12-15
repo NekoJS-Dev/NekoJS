@@ -6,30 +6,15 @@ import com.tkisor.nekojs.core.state.CandidateStatePlan;
 import graal.graalvm.polyglot.Context;
 import java.util.List;
 
-/// Collects domain contributions for a candidate generation. It is a domain collection mount point
-/// owned by [NekoRuntimeRoot]. A reload transaction calls each collector once for the
-/// candidate being built, after `EVENT_PLAN` and before `STATE_PLAN`
-/// (`ReloadPhase.DOMAIN_PLAN`). The collector dispatches its domain collect events to the
-/// **candidate's pending listeners**, produces an inert domain plan, and attaches it to the
-/// same candidate through [Handle#registerPlan(CandidateStatePlan)], so the plan takes part
-/// in that candidate's joint preflight and joint publication (`CandidateStatePlan`).
+/// [NekoRuntimeRoot] owns the collectors. During `DOMAIN_PLAN`, between `EVENT_PLAN` and
+/// `STATE_PLAN`, [#collect(Handle)] runs once per candidate on the reload owner thread
+/// under the instance lock. An uncaught exception rejects the candidate and leaves the
+/// active generation in place.
 ///
-/// This interface carries no domain semantics in common: the domain collector implementations
-/// (such as Item/Block modification and villager trades) live in the shared MC-facing layer of
-/// the version tree and are registered into the root by platform assembly (the loader entry).
-/// It adds no second runtime owner, no second event bus and no public domain runtime; a collector
-/// is only a reload-phase mount point owned by the root.
-///
-/// Rules:
-/// - [#collect(Handle)] runs synchronously on the owner thread (the reload holds the
-///   instance lock). A throw fails the candidate (`domain = "domain-collect:" + domain()`)
-///   and the old active generation stays;
-/// - The collector decides how listener errors are handled. A domain that must fail as a whole
-///   (such as modification) lets the exception bubble through [Handle#dispatch], which fails the
-///   candidate. A domain that wants data-level failures recorded in the plan and rejected
-///   at preflight handles listeners one by one with [Handle#listenersOf]/[Handle#execute];
-/// - Register a plan even when there are no listeners (an empty plan): the "restore baseline"
-///   semantics of declaration removal depends on an empty plan taking part in commit.
+/// Use [Handle#dispatch] to propagate listener errors, or [Handle#listenersOf] and
+/// [Handle#execute] to record individual failures for preflight. Submit the inert plan
+/// through [Handle#registerPlan(CandidateStatePlan)] for joint preflight and publication.
+/// Register an empty plan when no listeners remain so commit can restore the baseline.
 public interface CandidateDomainCollector {
 
     /**
@@ -78,19 +63,11 @@ public interface CandidateDomainCollector {
 
         ScriptType scriptType();
 
-        /**
-         * Pending listeners this candidate collected on the target bus; they are not on the
-         * production bus before commit. The list is stably sorted in the same order as the
-         * {@code EventBusBase} compile snapshot (priority descending, registration order within a
-         * priority). The collector can pass each listener to {@link #execute} and handle errors
-         * itself.
-         *
-         * <p><b>Non-dispatch buses only</b>: a bus that dispatches by key
-         * ({@code EventBusJS#canDispatch()}) needs the key to decide the delivery subset, and a
-         * collect dispatch has no key context. Calls on such a bus are rejected with
-         * {@code UnsupportedOperationException}; there is no silent fallback that dispatches
-         * everything and ignores the key.
-         */
+        /// Returns pending listeners in descending priority, then registration order.
+        /// They remain off the live bus until commit. Use {@link #execute} to handle each
+        /// listener's errors separately.
+        ///
+        /// @throws UnsupportedOperationException for keyed buses, since collection has no dispatch key
         List<EventBusJS.PendingListener> listenersOf(EventBusJS<?, ?> bus);
 
         /**

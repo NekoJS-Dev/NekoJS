@@ -7,18 +7,13 @@ import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
 import graal.graalvm.polyglot.PolyglotException;
 
 import java.nio.file.Path;
-import java.util.HashSet;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Set;
 
-/**
- * Classifies a raw failure into the phase and owner vocabulary of the frozen diagnostic record.
- * Classification walks the exception cause chain once and is deterministic for the same input; it
- * never reads mutable runtime state.
- *
- * <p>Priority: a staged {@link NekoModuleError} (the pipeline's own attribution) wins over raw
- * polyglot flags; {@link NekoEsmLinkException} and {@link NekoReloadException} are recognized both
- * bare and wrapped.
- */
+/// Classifies failures without reading mutable state. Staged [NekoModuleError] attribution
+/// takes precedence over polyglot flags. [NekoEsmLinkException] and [NekoReloadException]
+/// are recognized both bare and wrapped.
 final class ScriptDiagnostics {
     /** Bound for the record's {@code message} text. */
     static final int MESSAGE_BOUND = 400;
@@ -37,8 +32,13 @@ final class ScriptDiagnostics {
             int stagedColumn
     ) {}
 
+    /// Only revisiting the same instance closes a cycle. Distinct exceptions can compare equal.
+    static Set<Throwable> newCauseSet() {
+        return Collections.newSetFromMap(new IdentityHashMap<>());
+    }
+
     static Classification classify(Throwable raw, String callbackKind) {
-        Set<Throwable> seen = new HashSet<>();
+        Set<Throwable> seen = newCauseSet();
         for (Throwable current = raw; current != null && seen.add(current); current = current.getCause()) {
             if (current instanceof NekoModuleError staged) {
                 return fromStaged(staged);
@@ -132,19 +132,17 @@ final class ScriptDiagnostics {
 
     private static Throwable primaryCause(Throwable throwable) {
         Throwable best = throwable;
-        for (Throwable current = throwable; current != null; current = current.getCause()) {
+        Set<Throwable> seen = newCauseSet();
+        for (Throwable current = throwable; current != null && seen.add(current); current = current.getCause()) {
             if (current.getMessage() != null && !current.getMessage().isBlank()) {
                 best = current;
-            }
-            if (current.getCause() == null || current.getCause() == current) {
-                break;
             }
         }
         return best;
     }
 
-    private static PolyglotException findPolyglot(Throwable throwable) {
-        Set<Throwable> seen = new HashSet<>();
+    static PolyglotException findPolyglot(Throwable throwable) {
+        Set<Throwable> seen = newCauseSet();
         for (Throwable current = throwable; current != null && seen.add(current); current = current.getCause()) {
             if (current instanceof PolyglotException polyglotException) {
                 return polyglotException;

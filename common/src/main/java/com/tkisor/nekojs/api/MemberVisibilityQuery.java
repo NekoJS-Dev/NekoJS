@@ -6,15 +6,8 @@ import org.jetbrains.annotations.Nullable;
 import java.lang.reflect.*;
 import java.util.*;
 
-/**
- * Member visibility query tool.
- * <p>
- * An external mod (a .d.ts generator, for example) can use this class to query which members of any
- * Java class NekoJS exposes to JavaScript, and their visibility.
- * Results are wrapped in {@link JSBinding}, which makes it easy to tell public from non-public
- * members and to read the other modifiers.
- * </p>
- */
+/// Queries script-visible Java members. Each [JSBinding] pairs the remapped JavaScript name
+/// with the original reflection member and its modifiers.
 public final class MemberVisibilityQuery {
 
     private MemberVisibilityQuery() {}
@@ -54,23 +47,18 @@ public final class MemberVisibilityQuery {
 
     // ==================== Class level ====================
 
-    /**
-     * Determines whether a class is completely invisible on the JS side.
-     */
+    /// Returns `false` for classes marked with [HideFromJS].
     public static boolean isClassVisible(Class<?> clazz) {
         return !clazz.isAnnotationPresent(HideFromJS.class);
     }
 
     // ==================== Batch queries (walking the inheritance chain) ====================
 
-    /**
-     * Returns every instance method of the class that is exposed to JS, including inherited and
-     * non-public ones. Keys are the remapped names. On a name collision, the subclass method
-     * overrides the superclass method.
-     *
-     * @param clazz the Java class to query
-     * @return an immutable map from remapped method name to JSBinding
-     */
+    /// Collects static and instance methods from the class and its superclasses, including
+    /// non-public methods. A subclass wins when remapped names collide.
+    ///
+    /// @param clazz the Java class to query
+    /// @return an immutable map with one [JSBinding] per remapped method name
     public static Map<String, JSBinding<Method>> getVisibleMethods(Class<?> clazz) {
         Map<String, JSBinding<Method>> result = new LinkedHashMap<>();
 
@@ -78,7 +66,6 @@ public final class MemberVisibilityQuery {
 
         for (Class<?> cls : hierarchy) {
             for (Method m : cls.getDeclaredMethods()) {
-                // Skip bridge and synthetic methods.
                 if (m.isBridge() || m.isSynthetic()) continue;
 
                 String jsName = remapMember(m);
@@ -91,14 +78,11 @@ public final class MemberVisibilityQuery {
         return Collections.unmodifiableMap(result);
     }
 
-    /**
-     * Returns every static field of a class that is exposed to JS, including inherited fields and
-     * non-public ones. Keys are the remapped names. A subclass field does not replace a parent
-     * field that has the same name.
-     *
-     * @param clazz the Java class to query
-     * @return an immutable map from remapped field name to JSBinding
-     */
+    /// Collects static fields, including inherited and non-public fields. The nearest declaration
+    /// wins when remapped names collide.
+    ///
+    /// @param clazz the Java class to query
+    /// @return an immutable map with one [JSBinding] per remapped field name
     public static Map<String, JSBinding<Field>> getVisibleFields(Class<?> clazz) {
         Map<String, JSBinding<Field>> result = new LinkedHashMap<>();
 
@@ -109,7 +93,6 @@ public final class MemberVisibilityQuery {
 
                 String jsName = remapMember(f);
                 if (jsName != null) {
-                    // A subclass field does not replace a parent field of the same name.
                     result.putIfAbsent(jsName, new JSBinding<>(jsName, f));
                 }
             }
@@ -131,7 +114,6 @@ public final class MemberVisibilityQuery {
         }
 
         List<JSBinding<Constructor<?>>> result = new ArrayList<>();
-        // getDeclaredConstructors() includes private, protected and public constructors.
         for (Constructor<?> ctor : clazz.getDeclaredConstructors()) {
             if (!ctor.isSynthetic()) {
                 // Constructors need no remap: the name is always the class simple name, called with new from JS.

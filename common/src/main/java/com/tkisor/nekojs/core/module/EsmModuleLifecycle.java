@@ -22,14 +22,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.net.URI;
 
-/**
- * ESM module lifecycle: record creation, linking, evaluation, namespace capture (sync/async),
- * marking asynchronous descendants, and recording the static dependency graph.
- *
- * <p>Extracted from {@link NekoScriptModuleLoaderHost}.
- * The constructor accepts specific dependencies (record cache, link cache, dependency graph, rewriter,
- * Context, revision supplier, prepare function) without injecting the full LoaderHost.
- */
+/// Links and evaluates ES modules, captures their namespaces synchronously or
+/// asynchronously, and tracks static dependencies and asynchronous evaluation.
 public final class EsmModuleLifecycle {
     private final NekoEsmModuleRecordCache esmRecordCache;
     private final NekoEsmLinkCache esmLinkCache;

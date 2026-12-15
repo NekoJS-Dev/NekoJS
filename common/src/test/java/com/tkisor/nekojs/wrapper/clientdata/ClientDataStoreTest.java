@@ -21,14 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Regression tests for JSON round-tripping and the storage semantics of {@link ClientDataStore}:
- * a script-side object (GraalJS's default mapping for an {@code Object} parameter, so
- * Map/List/boxed primitives) goes through {@link ClientDataStore#toJsonElement}, JSON text (the
- * wire format), {@link JsonParser} and {@link ClientDataStore#accept}, and comes back out of
- * {@link ClientDataStore#get} as Map/List/boxed primitives. Plain Java, no Platform, Graal or
- * Minecraft fixture.
- */
+/// Checks that [ClientDataStore] preserves script-visible maps, lists, and scalar
+/// values across a JSON round trip. The wire simulation uses [ClientDataStore#toJsonElement]
+/// and [JsonParser]; [ClientDataStore#accept] stores the result for [ClientDataStore#get].
 class ClientDataStoreTest {
 
     private ClientDataStore store;

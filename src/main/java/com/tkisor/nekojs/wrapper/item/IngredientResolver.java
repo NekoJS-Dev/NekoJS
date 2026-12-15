@@ -1,5 +1,3 @@
-// 26.x implementation; no version guard should appear in this file again. The 1.21.1 implementation is the
-// file of the same name under versions/1.21.1/src, so changing this file's behavior means updating it too.
 package com.tkisor.nekojs.wrapper.item;
 
 import com.mojang.datafixers.util.Either;
@@ -41,6 +39,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public final class IngredientResolver {
     private IngredientResolver() {}
@@ -83,26 +82,17 @@ public final class IngredientResolver {
         return Ingredient.of(EMPTY_HOLDER_SET);
     }
 
-    private static Ingredient ingredientOfItems(Item[] items) {
-        Item[] valid = java.util.Arrays.stream(items).filter(item -> item != null && item != Items.AIR).toArray(Item[]::new);
+    private static Ingredient ingredientOfItems(Stream<Item> items) {
+        Item[] valid = items.filter(item -> item != null && item != Items.AIR).toArray(Item[]::new);
         return valid.length == 0 ? emptyIngredient() : Ingredient.of(valid);
     }
 
-    /**
-     * Script-supplied regex source -> precompiled Pattern cache. The {@code /regex/} syntax and the {@code {regex: ...}}
-     * pattern string come from scripts (not compile-time constants, so they cannot be hoisted into a static final);
-     * a Pattern is immutable and thread-safe, so deduplicating by source string skips recompiling when the same
-     * batch of recipes is parsed repeatedly. The size is bounded by the number of distinct regexes in the scripts.
-     * An invalid regex throws PatternSyntaxException and is not cached.
-     */
+    /// Reuses compiled script patterns by source across recipe loads. Invalid patterns
+    /// throw `PatternSyntaxException` and are not cached.
     private static final Map<String, Pattern> REGEX_CACHE = new ConcurrentHashMap<>();
 
-    /**
-     * Tag-created ingredients -> their {@link TagKey}, so serialization can rewrite them into the "#id" reference form
-     * (see {@link #tagOriginOf}). WeakHashMap: one recipe reload creates thousands of short-lived ingredients, which
-     * must not leak process-wide. {@code Ingredient#equals} compares by values, so several instances of the same tag
-     * collide onto the same TagKey, which is harmless.
-     */
+    /// Remembers the original {@link TagKey} for {@link #tagOriginOf}. Weak keys avoid
+    /// retaining short-lived ingredients after recipe reloads.
     private static final Map<Ingredient, TagKey<Item>> TAG_ORIGIN =
         Collections.synchronizedMap(new WeakHashMap<>());
 
@@ -186,14 +176,9 @@ public final class IngredientResolver {
         return allItemsSnapshot();
     }
 
-    /**
-     * Retrieves the {@link TagKey} of a tag ingredient during recipe JSON serialization: the HolderSet.Named parsed
-     * from {@code #tag} is bound to the BuiltInRegistries owner, while recipe serialization uses this data pack load's
-     * RegistryOps -- the two wrap different instances, so the HolderSetCodec owner check always rejects it
-     * ("is not valid in current registry set", which in game always blew up on a shaped recipe with a {@code #tag}
-     * ingredient). The serialization side therefore rewrites it into the vanilla-legal {@code {"tag": ...}} reference
-     * form, and the current RegistryOps resolves it when parsing again. Returns {@code null} for a non-tag origin.
-     */
+    /// Returns the original {@link TagKey}, or `null` if none was recorded. The built-in
+    /// registry and the data pack's `RegistryOps` may have different owners. Serialize the
+    /// tag by ID so the current registry resolves it rather than reusing a bound holder set.
     public static TagKey<Item> tagOriginOf(Ingredient ingredient) {
         return ingredient == null ? null : TAG_ORIGIN.get(ingredient);
     }
@@ -205,9 +190,9 @@ public final class IngredientResolver {
 //?} else {
 /*        // fabric has no DifferenceIngredient: wildcard snapshot minus the excluded match set (equivalent at the expansion level)
         @SuppressWarnings("deprecation")
-        var excludedItems = excluded.items().map(Holder::value).collect(java.util.stream.Collectors.toSet());
+        var excludedItems = excluded.items().map(Holder::value).collect(Collectors.toSet());
         return ingredientOfItems(ITEM_LOOKUP.listElements().map(Holder::value)
-                .filter(item -> item != Items.AIR && !excludedItems.contains(item)).toArray(Item[]::new));
+                .filter(item -> !excludedItems.contains(item)));
 *///?}
     }
 
@@ -230,7 +215,7 @@ public final class IngredientResolver {
             "item / item id / ingredient object / ingredient array", value, "unsupported ingredient value");
     }
 
-    // ===================== Object dispatch (declarative, beyond KubeJS) =====================
+    // ===================== Object dispatch =====================
 
     private static Ingredient fromObject(Value value) {
         // Combinations and predicates take precedence over simple fields
@@ -306,17 +291,15 @@ public final class IngredientResolver {
     }
 
     private static Ingredient ingredientOfHolders(HolderSet<Item> holders) {
-        Item[] items = holders.stream().map(Holder::value).toArray(Item[]::new);
-        return ingredientOfItems(items);
+        return ingredientOfItems(holders.stream().map(Holder::value));
     }
 
-    /** Snapshot of all registered items (neoforge flattens a live AnyHolderSet, fabric enumerates the lookup directly -- both are snapshots). */
+    /// Takes a snapshot of registered items, excluding air.
     private static Ingredient allItemsSnapshot() {
 //? if neoforge && <26.4 {
         return ingredientOfHolders(new AnyHolderSet<>(ITEM_LOOKUP));
 //?} else {
-/*        return ingredientOfItems(ITEM_LOOKUP.listElements().map(Holder::value)
-                .filter(item -> item != Items.AIR).toArray(Item[]::new));
+/*        return ingredientOfItems(ITEM_LOOKUP.listElements().map(Holder::value));
 *///?}
     }
 
@@ -324,26 +307,18 @@ public final class IngredientResolver {
     @SuppressWarnings("deprecation")
     private static Ingredient intersectItems(Ingredient a, Ingredient b) {
         var set = b.items().map(Holder::value).collect(Collectors.toSet());
-        return ingredientOfItems(a.items().map(Holder::value).filter(set::contains).toArray(Item[]::new));
+        return ingredientOfItems(a.items().map(Holder::value).filter(set::contains));
     }
 
     // ===================== Legacy combine used by IngredientJS.or() (kept compatible) =====================
 
+    @SuppressWarnings("deprecation")
     public static Ingredient combine(List<Ingredient> alternatives) {
         List<Ingredient> present = alternatives.stream().filter(i -> i != null && !i.isEmpty()).toList();
         if (present.isEmpty()) return emptyIngredient();
         if (present.size() == 1) return present.getFirst();
-        List<Holder<Item>> holders = new ArrayList<>();
-        for (Ingredient ingredient : present) {
-            // items() has no equivalent non-deprecated API (getValues().stream() does not expand custom ingredients), so it is kept on purpose
-            @SuppressWarnings("deprecation")
-            List<Holder<Item>> expanded = ingredient.items().toList();
-            holders.addAll(expanded);
-        }
-        if (holders.isEmpty()) return emptyIngredient();
-        // holders is List<Holder<Item>> and must be unwrapped into Item[] first, otherwise toArray(new Item[0])
-        // throws arraycopy: element type mismatch because the element type is Holder.
-        return ingredientOfItems(holders.stream().map(Holder::value).toArray(Item[]::new));
+        // Unlike getValues(), items() expands custom ingredients.
+        return ingredientOfItems(present.stream().flatMap(Ingredient::items).map(Holder::value));
     }
 
     private static String normalizeRaw(String raw) {

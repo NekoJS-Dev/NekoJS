@@ -62,29 +62,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Fixture for owner-queue routing on the custom network channel and for the generation/stale
- * rules: after the platform enqueue / main-thread entry, the neutral dispatch core
- * ({@link NetworkMessageHandler}) routes a {@link NekoScriptPayload} into the
- * {@link NetworkEvents} bus of the matching ScriptType, and the candidate/commit/close/
- * cancellation handling of the script manager then constrains what may receive it.
- *
- * <p>The test observes real script callbacks on a real {@link ScriptManager} (Graal Context,
- * pendingListeners, the commit point, close taking priority, activeFailed isolation) and does
- * not assert on private fields. The only exception is the currentContext probe, which takes
- * the runtime context to prove that a closed Context is never touched again. The platform
- * main-thread hop (enqueueWork / server().execute()) is loader-side behavior pinned by
- * characterization and source traces, so this test's calling thread is the owner thread
- * itself, the same shape as SERVER = server thread and CLIENT = render thread in production.
- */
+/// Starts at the main-thread entry to {@link NetworkMessageHandler}, after the loader's
+/// thread switch. A {@link NekoScriptPayload} reaches only the matching {@link NetworkEvents}
+/// listeners in the active {@link ScriptManager} generation.
 class NetworkGenerationRoutingTest {
 
     // ---- Test bindings ----
 
-    /**
-     * Counter binding injected into scripts: it counts hits per tag, so callbacks from the old and
-     * the new generation can be told apart.
-     */
+    /// Tags distinguish callbacks from different generations.
     public static final class Recorder {
         private final Map<String, AtomicInteger> hits = new ConcurrentHashMap<>();
 
@@ -200,17 +185,12 @@ class NetworkGenerationRoutingTest {
 
     @BeforeAll
     static void initPlatform() {
-        // Platform stub shaped like TestPlatformInit in the common test tree (src/test cannot
-        // reference common test fixtures). Skipped when already initialized so other test classes
-        // in the same JVM are not disturbed.
+        // Reuse any platform already initialized in this JVM.
         try {
             Field instance = Platform.class.getDeclaredField("INSTANCE");
             instance.setAccessible(true);
             if (instance.get(null) == null) {
-                // gameDir is unique per test JVM (see TestGameDirs): a fixed-name tmp dir shared by parallel
-                // test JVMs would let them wipe each other's fixtures during the @BeforeEach script
-                // cleanup. Platform initialization is first-come-first-served, so this class may
-                // attach to a directory an earlier test class in the same JVM already initialized.
+                // Isolate script cleanup from other test JVMs.
                 String dirId = "nekojs-nettest-" + Integer.toHexString(
                         Path.of("").toAbsolutePath().toRealPath().hashCode());
                 Path gameDir = TestGameDirs.unique(dirId);
@@ -342,10 +322,6 @@ class NetworkGenerationRoutingTest {
 
     // ---- fixture ----
 
-    /**
-     * Neutral dispatch after the platform main-thread entry: a SERVER packet goes to the SERVER
-     * bus, reaches the listener for its channel and carries the sender.
-     */
     @Test
     void serverPacketRoutesToActiveListenerByChannel() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(defaultSandboxConfig())) {
@@ -362,18 +338,13 @@ class NetworkGenerationRoutingTest {
             assertEquals(1, harness.recorder.hitsOf("v1-l:ch"), "packet must hit the matching-channel listener");
             assertEquals(0, harness.recorder.hitsOf("v1-other"), "other-channel listener must not fire");
 
-            // A packet on an illegal or unknown channel keeps the "no listener, drop it" behavior: nothing
-            // throws, so the caller (the platform main thread) stays up.
+            // A valid channel with no listener should drop the packet without throwing.
             assertDoesNotThrow(() -> NetworkMessageHandler.postServerEvent(
                     new NekoScriptPayload("unknown_channel", new CompoundTag()), null));
             assertEquals(0, harness.recorder.hitsOf("v1-other"));
         }
     }
 
-    /**
-     * A CLIENT packet only enters the CLIENT bus; SERVER listeners never see S2C packets, because
-     * the buses are isolated.
-     */
     @Test
     void clientPacketRoutesOnlyToClientBus() throws Exception {
         try (ManagerHarness serverHarness = new ManagerHarness(defaultSandboxConfig())) {
@@ -399,12 +370,8 @@ class NetworkGenerationRoutingTest {
         }
     }
 
-    /**
-     * Routing across the reload commit: a packet that arrives before the commit is served by
-     * the active generation, while candidate listeners stay pending (pendingListeners) and do
-     * not enter production routing early. After the commit the same event is handled exactly
-     * once by the new generation; the old generation receives nothing.
-     */
+    /// Until commit, only the active generation receives packets. Commit switches delivery
+    /// to the new listeners without duplicates.
     @Test
     void candidatePhasePacketIsServedByActiveAndNeverEntersCandidate() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(defaultSandboxConfig())) {
@@ -416,9 +383,7 @@ class NetworkGenerationRoutingTest {
             harness.postServerPacket();
             assertEquals(1, harness.recorder.hitsOf("v1-l"));
 
-            // The candidate script registers its listeners first (they go into the pending collection),
-            // then the packet "arrives": the packet must still be served by active v1, and the
-            // candidate listeners must stay invisible.
+            // Trigger delivery after candidate registration but before commit.
             harness.writeScript("entry.js", """
                     const { NetworkEvents } = require('nekojs:event/versioned');
                     NetworkEvents.server('ch', function (event) { Recorder.hit('v2-l'); });
@@ -433,8 +398,6 @@ class NetworkGenerationRoutingTest {
             assertEquals(0, harness.recorder.hitsOf("v2-l"),
                     "candidate listener must not receive packets before commit");
 
-            // After the commit, a new event is handled once by the new generation only; the old generation
-            // is frozen.
             harness.postServerPacket();
             assertEquals(1, harness.recorder.hitsOf("v2-l"), "post-commit packet handled exactly once by new generation");
             assertEquals(2, harness.recorder.hitsOf("v1-l"), "old generation listener never fires again");
@@ -448,10 +411,6 @@ class NetworkGenerationRoutingTest {
         }
     }
 
-    /**
-     * After two commits in a row only the newest generation receives: the generation id only moves
-     * forward, so an old one never comes back.
-     */
     @Test
     void consecutiveReloadsKeepOnlyLatestGenerationReceiving() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(defaultSandboxConfig())) {
@@ -485,12 +444,7 @@ class NetworkGenerationRoutingTest {
         }
     }
 
-    /**
-     * Close behavior: close clears the network listeners of that type, an in-flight packet is
-     * dropped (no listener fires and nothing throws), and the closed Context is never touched
-     * again ({@code eval} throws and the manager lookup throws). Nothing revives, and the close
-     * does not flood the log.
-     */
+    /// A queued packet delivered after close must be dropped without re-entering the closed context.
     @Test
     void closeDropsInFlightPacketsAndNeverTouchesClosedContext() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(defaultSandboxConfig())) {
@@ -505,13 +459,9 @@ class NetworkGenerationRoutingTest {
             Context closedContext = currentContext(harness.manager);
             harness.manager.close();
 
-            // In-flight packet: dropped instead of throwing, so the runnable the platform enqueued does not
-            // blow up.
             assertDoesNotThrow(harness::postServerPacket);
             assertEquals(1, harness.recorder.hitsOf("v1-l"), "in-flight packet after close must be dropped");
 
-            // Proof that the closed Context is never touched: eval throws and the ScriptManager lookup
-            // throws, so the close did not revive it.
             assertThrows(Exception.class, () -> closedContext.eval("js", "1 + 1"));
             assertThrows(IllegalStateException.class, () -> ScriptManager.from(closedContext));
             assertFalse(harness.manager.isActiveFailed(), "clean close is not an isolated failure");
@@ -537,8 +487,7 @@ class NetworkGenerationRoutingTest {
             assertEquals(0, harness.recorder.hitsOf("v1-l"),
                     "in-flight packet must be dropped for the killed context, without dispatching into it");
 
-            // An isolated failure does not start a second active generation: the generation id stays put, and
-            // only an explicit reload resumes receiving.
+            // A dropped packet must not trigger recovery.
             long generationAtFailure = harness.manager.generationId();
             harness.postServerPacket();
             assertEquals(generationAtFailure, harness.manager.generationId());
@@ -555,11 +504,7 @@ class NetworkGenerationRoutingTest {
         }
     }
 
-    /**
-     * Listener exceptions stay contained: the event bus catches and records a throwing listener
-     * body, so the error does not reach the caller (the main-thread task the platform enqueued
-     * stays up) and the other listeners on the same channel keep running.
-     */
+    /// A listener failure must not escape to the main thread or prevent later callbacks.
     @Test
     void listenerExceptionIsContainedAndDoesNotAbortDispatch() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(defaultSandboxConfig())) {
@@ -577,7 +522,6 @@ class NetworkGenerationRoutingTest {
         }
     }
 
-    /** close is idempotent, and a packet that arrives after close is still safe. */
     @Test
     void repeatedCloseAndLatePacketsAreSafe() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(defaultSandboxConfig())) {
@@ -591,8 +535,6 @@ class NetworkGenerationRoutingTest {
             assertDoesNotThrow(harness::postServerPacket);
             assertEquals(0, harness.recorder.hitsOf("v1-l"));
 
-            // A behavioral lower bound instead of repeating fields: one more post after close is still safe
-            // and still delivers nothing.
             assertDoesNotThrow(harness::postServerPacket, "late packets stay safe after repeated close");
             assertEquals(0, harness.recorder.hitsOf("v1-l"), "no listener may fire after close");
         }

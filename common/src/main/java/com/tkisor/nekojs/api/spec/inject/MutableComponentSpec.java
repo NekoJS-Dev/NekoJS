@@ -5,26 +5,8 @@ import com.tkisor.nekojs.api.spec.PlatformAvailability;
 
 import org.jetbrains.annotations.Nullable;
 
-/// Cross-platform extension specification for `MutableComponent`.
-///
-/// Required on NeoForge and Fabric (`loaders = {"neoforge", "fabric"}`); not required on Cleanroom
-/// 1.12.2, which has no matching extension for `ITextComponent`.
-///
-/// Every NeoForge and Fabric `MutableComponentExtension` must `extends MutableComponentSpec`.
-///
-/// **Covered methods:** color, style (`bold`/`italic`/`underlined`/`strikethrough`/`obfuscated`),
-/// `insertion`, `hasStyle`, and `font`. They share the same signatures across NeoForge and Fabric.
-/// `font` takes a `String` everywhere because the JS side passes a `String`, and each platform
-/// resolves it to `FontDescription.Resource` or `ResourceLocation` internally.
-///
-/// **Not** in this spec (their parameters use MC types that differ by version; they stay host-side
-/// conveniences and are unavailable from JS):
-/// - `color(@Nullable TextColor)`: `TextColor` is an MC type
-/// - `click(@Nullable ClickEvent)` / `hover(@Nullable HoverEvent)`: these events are MC types
-/// - `clickSuggestCommand`/`clickCopy`/`clickOpenUrl`/`clickOpenFile`/`clickChangePage`: same
-///   parameter signatures, but the bodies diverge because `ClickEvent` is constructed differently
-///   on each MC version; kept as host-side conveniences
-/// - `hoverText`/`hoverItem`/`hoverEntity`: same reason, `HoverEvent` construction differs
+/// Script-visible `MutableComponent` extensions shared by NeoForge and Fabric.
+/// Each loader's extension implements this interface; host-specific operations stay outside it.
 @RemapByPrefix("neko$")
 @PlatformAvailability(loaders = {"neoforge", "fabric"})
 public interface MutableComponentSpec {
@@ -145,11 +127,7 @@ public interface MutableComponentSpec {
         throw new UnsupportedOperationException("MutableComponentSpec.neko$insertion not implemented");
     }
 
-    /**
-     * Sets the font. {@code font} is a resource id string (such as {@code minecraft:default});
-     * each platform impl resolves it to its native type (NF26: {@code FontDescription.Resource},
-     * NF1.21.1: {@code ResourceLocation}).
-     */
+    /// Sets the font by resource ID, such as `minecraft:default`, or clears the override with `null`.
     default Object neko$font(@Nullable String font) {
         throw new UnsupportedOperationException("MutableComponentSpec.neko$font not implemented");
     }

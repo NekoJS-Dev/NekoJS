@@ -9,12 +9,7 @@ import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/**
- * Covers the iterable form of {@code RegistryView}, matching KJS {@code RegistryWrapper} and its
- * {@code for (x of Registry.of(...))}: the default {@code iterator()} delegates to {@code all()}.
- * Guest {@code for...of} after forwarding through the engine proxy {@code ApiFacadeProxy} is
- * covered by {@code ApiFacadeProxyTest#iterableImplementationIsForOfAble}.
- */
+/// Checks Java iteration over registry entry IDs. Script proxy iteration is tested separately.
 class RegistryViewIterableTest {
 
     private static final RegistryQueryService STUB = new RegistryQueryService() {

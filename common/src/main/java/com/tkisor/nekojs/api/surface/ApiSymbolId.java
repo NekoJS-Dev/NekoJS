@@ -33,7 +33,6 @@ public record ApiSymbolId(String kind, String qualifiedName) {
         return new ApiSymbolId(kind, qualifiedName);
     }
 
-    /** Returns the {@code "kind:qualifiedName"} string. */
     @Override
     public String toString() {
         return value();

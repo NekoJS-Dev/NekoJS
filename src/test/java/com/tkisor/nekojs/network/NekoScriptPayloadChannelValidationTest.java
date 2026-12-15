@@ -1,4 +1,3 @@
-// fabric has no equivalent implementation yet; drop this whole-file guard once the port lands.
 //? if neoforge {
 package com.tkisor.nekojs.network;
 
@@ -8,11 +7,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/**
- * Regression test: the script payload channel must be non-null, non-blank
- * and at most 64 characters. Constructed directly through the record's compact
- * constructor so the test needs no RegistryFriendlyByteBuf setup.
- */
+/// A script payload requires a non-blank channel of at most 64 characters.
 class NekoScriptPayloadChannelValidationTest {
 
     @Test

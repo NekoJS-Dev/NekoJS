@@ -24,19 +24,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/**
- * End-to-end fixture for the block half on 26.x: a real script collects declarations through
- * {@code BlockEvents.modification}, and the platform {@link ModificationDomainOwner} Adapter
- * writes them at the commit point into {@code BlockBehaviour.Properties}, a copy of the
- * {@code Block}, and a copy of every {@code BlockState} (state-dependent light functions go
- * through baseline restore).
- *
- * <p>Covers: applying (a multi-state block), inertness while candidates are collected (the
- * probe collector still reads the old active values), baseline restore after a declaration is
- * removed (including the original per-state light function), and a preflight rejection that
- * keeps the old active values for the whole batch. The environment gate matches
- * {@code Ticket39ModificationScriptE2ETest}.
- */
+/// Checks that block changes stay invisible until commit and removed declarations
+/// restore the baseline, including state-specific lighting. Failed preflight leaves
+/// the whole batch unchanged.
 class Ticket39BlockModificationScriptE2ETest {
 
     private Ticket39ModificationScriptHarness harness;

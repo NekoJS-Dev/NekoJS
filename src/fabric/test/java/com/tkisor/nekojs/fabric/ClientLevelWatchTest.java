@@ -5,16 +5,11 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Fixture for the rule that data pushed on the first join is not wrongly cleared by the
-/// enter-world hook. [ClientLevelWatch] is the Fabric-side guard that clears only when leaving an
-/// old level: NeoForge hooks client level unload (which fires on disconnect and dimension change
-/// but not on first join), whereas Fabric has no matching event and compares client level
-/// instances instead.
+/// [ClientLevelWatch] decides when to clear synchronized data:
 ///
-/// The state machine:
-/// - `null` to a level (first join): no clear, or freshly synced `pdata` / `clientData` would be wiped;
-/// - level to level (dimension change) or level to `null` (disconnect): clear;
-/// - same instance on repeated ticks: no-op.
+/// - First join (`null` to level): keep data received during login.
+/// - Dimension switch or disconnect: clear data from the previous level.
+/// - Same level instance: no change.
 class ClientLevelWatchTest {
 
     private static final Object OVERWORLD = new Object();
@@ -43,9 +38,7 @@ class ClientLevelWatchTest {
 
     @Test
     void instancesAreIndependent() {
-        // FabricPDataSync (pdata mirror) and FabricPlayNetwork (clientData store) each hold their own
-        // guard, so they do not interfere: each domain consumes its own change sequence and does not
-        // swallow the other's tick observation.
+        // pdata and clientData need independent watchers so neither consumes the other's transition.
         ClientLevelWatch pdataWatch = new ClientLevelWatch();
         ClientLevelWatch clientDataWatch = new ClientLevelWatch();
         pdataWatch.leftPreviousLevel(OVERWORLD);

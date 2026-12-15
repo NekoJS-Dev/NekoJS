@@ -42,12 +42,8 @@ public abstract class NekoEntityPDataMixin implements NekoEntityPData {
         return neko$ensureTag();
     }
 
-    // Injection point: the call to addAdditionalSaveData/readAdditionalSaveData inside
-    // saveWithoutId/load, not those two abstract methods themselves. They have no body on Entity,
-    // so a TAIL injection never finds a RETURN (this crashes on 26.1.2). Hooking the call site also
-    // matches where the NeoForge patch sits: storeNullable("NeoForgeData") is written right before
-    // the addAdditionalSaveData call. defaultRequire=1 makes a refactor that removes the call site
-    // fail hard instead of dropping the hook silently.
+    // Entity's additional save and load methods are abstract. Hook their call sites
+    // so the persistence container is handled before entity-specific data.
     @Inject(method = "saveWithoutId", at = @At(
             value = "INVOKE",
             target = "Lnet/minecraft/world/entity/Entity;addAdditionalSaveData(Lnet/minecraft/world/level/storage/ValueOutput;)V"))

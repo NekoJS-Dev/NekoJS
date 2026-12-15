@@ -1,18 +1,10 @@
 package com.tkisor.nekojs.api.surface;
 
-/**
- * Runtime distribution: physical client, dedicated server, or integrated server.
- *
- * <p>{@link EnvironmentKey#current} currently maps {@code Platform.isClient()} to two
- * values: client to {@link #CLIENT}, everything else to {@link #DEDICATED_SERVER}.
- * {@link #INTEGRATED_SERVER} is reserved and takes no part in that mapping yet.
- */
+/// Physical distribution used for API resolution. [EnvironmentKey#current] maps clients
+/// to [#CLIENT] and all other runtimes to [#DEDICATED_SERVER].
 public enum RuntimeDist {
-    /** Physical client. */
     CLIENT,
-    /** Dedicated server (every non-client runtime is currently mapped to this value). */
     DEDICATED_SERVER,
-    /** Integrated server (embedded in a single-player world). Reserved; not part of the
-     * mapping yet. */
+    /// Reserved for an integrated server; not selected by the current mapping.
     INTEGRATED_SERVER
 }

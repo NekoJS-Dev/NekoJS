@@ -23,20 +23,9 @@ import com.tkisor.nekojs.api.event.ScriptErrorReporter;
 import com.tkisor.nekojs.script.ScriptManager;
 import graal.graalvm.polyglot.Context;
 
-/**
- * Bridge for raw NeoForge events: pass any event class and a handler, and the handler is attached
- * to {@code EVENT_BUS} directly.
- *
- * <p>Complements the declarative {@code ScriptEvents}, which registers named event groups at
- * STARTUP and lets server/client scripts listen by group: {@code NativeEvents} is for one-off or
- * ad-hoc listeners and introduces no named event group. Both are first-class APIs and coexist;
- * {@code NativeEvents} will not be folded into {@code ScriptEvents}.
- *
- * <p>A listener that returns {@code true} translates to {@code setCanceled(true)}, matching the
- * global cancel convention, and only takes effect for cancellable events. Implements
- * {@link Binding}: on a STARTUP reload, {@code close()} unregisters every native listener from
- * the previous round, so listeners do not pile up across reloads.
- */
+/// Registers handlers directly on the NeoForge event bus without creating a named
+/// `ScriptEvents` group. Returning `true` cancels a cancellable event.
+/// Closing this [Binding] unregisters all native listeners.
 @Doc("Raw NeoForge event bridge: listen to any NeoForge event class directly on the game event bus.")
 @Doc("Complements the declarative ScriptEvents: use it for one-off or ad-hoc listeners without a named event group.")
 @Doc("A listener returning true cancels the event (only when the event is cancellable).")
@@ -91,7 +80,6 @@ public class NativeEventsJS implements Binding {
     @Param(name = "eventType", value = "event class or fully qualified class name")
     @Param(name = "handler", value = "callback receiving the event; returning true cancels a cancellable event")
     public void onGenericEvent(Object genericClassType, Object eventType, Object handler) {
-        // Ignore genericClassType and attach the event like any ordinary one
         onEvent(EventPriority.NORMAL, false, eventType, handler);
     }
 
@@ -132,19 +120,13 @@ public class NativeEventsJS implements Binding {
             NekoJS.LOGGER.warn("Native event handler is not executable for event {}: {}", eventClass.getName(), handler);
             return;
         }
-        // Records the handler's owner (Context/ScriptType): an exception thrown during dispatch must reach
-        // the error panel under that script type (the same channel as EventBusJS.recordListenerError),
-        // not a single debug line. Otherwise a native event handler that throws is invisible and the
-        // listener looks like it is running while failing silently on every call.
+        // Attribute callback errors to the script type that registered the handler.
         Context handlerContext = contextOf(handlerValue);
         ScriptType ownerType = handlerContext == null ? null
                 : ScriptManager.getTypeFromContext(handlerContext);
 
         Consumer<Event> consumer = event -> {
-            // Fallback for candidate generation isolation: a failed candidate's Context is already closed, but
-            // native event registrations on the NeoForge EVENT_BUS cannot be undone together with that
-            // candidate generation. Short-circuiting dispatch turns a leftover registration from a
-            // discarded candidate into a no-op, matching the isContextDead gate in EventBusJS.
+            // A native listener can outlive a discarded candidate. Skip inactive contexts.
             if (ScriptManager.isContextDead(handlerContext)) {
                 return;
             }
@@ -193,12 +175,7 @@ public class NativeEventsJS implements Binding {
 
     private static final Map<String, Class<?>> CLASS_CACHE = new ConcurrentHashMap<>();
 
-    /**
-     * Negative cache for class names that failed to resolve, with an upper bound. CLASS_CACHE only
-     * records successes, so resolving the same bad name again reruns the Class.forName exception
-     * chain every time. A hit here returns null directly, the same result as the failure path, and
-     * the debug log is kept.
-     */
+    /// Caches failed lookups separately so repeated misses avoid class loading up to the cache limit.
     private static final Set<String> CLASS_MISS_CACHE = ConcurrentHashMap.newKeySet();
     private static final int CLASS_MISS_CACHE_LIMIT = 256;
 

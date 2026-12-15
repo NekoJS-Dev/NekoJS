@@ -16,11 +16,14 @@ buildSrc convention）、规范 spec 声明、编译产物与声明基线，输�
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -31,7 +34,7 @@ PROCESSOR_LOADER_OPTION = "-Anekojs.loader"
 PROCESSOR_MC_OPTION = "-Anekojs.mc"
 
 
-# ---------------------------------------------------------------- 公共形状
+# ---------------------------------------------------------------- Gate results
 
 class Gate:
     """一个 check：owner / 输入 / 逐项输出 / 失败诊断（票 33 AC2/AC8）。"""
@@ -62,7 +65,7 @@ class Gate:
                 "rows": self.rows, "failures": self.failures, "state": self.state}
 
 
-# ---------------------------------------------------------------- 节点事实源
+# ---------------------------------------------------------------- Configured nodes
 
 NODE_VERSION_RE = re.compile(r'^\s*versions\((?P<plain>[^)]*)\)', re.M)
 NODE_FABRIC_RE = re.compile(
@@ -95,10 +98,9 @@ def parse_nodes(repo=REPO):
     return nodes
 
 
-# ---------------------------------------------------------------- gate: CI 子集
+# ---------------------------------------------------------------- CI subsets
 
-# 每个子集登记：用途、owner、覆盖节点、intentional skip、必须出现的任务/步骤/制品路径。
-# 一致性检查按用途逐类对照 settings.gradle.kts 节点图，不用单一等值检查冒充所有用途（AC4）。
+# Each subset declares its purpose, required checks and intentional exclusions against the node graph.
 SUBSET_SPEC = {
     "neoforge-nbt": {
         "purpose": "NeoForge-only portable binary NBT smoke (Fabric conventions do not register nbtSmokeTest)",
@@ -420,7 +422,9 @@ def gate_declaration(repo=REPO):
     return gate
 
 
-# ---------------------------------------------------------------- gate: 五节点报告
+# ---------------------------------------------------------------- Node reports
+# Check each configured node's test results, artifacts, source-roots-<node>.json
+# and gate reports. Missing evidence leaves that check unverified.
 
 def sha256_prefix(path, length=16):
     digest = hashlib.sha256()
@@ -451,8 +455,7 @@ def gate_nodes(repo=REPO):
                       "build 目录不存在：本报告对该节点是 not verified，不做任何通过推断")
             continue
 
-        # 只统计普通 test 任务的结果：platformGateTest 有自己的目录，避免把 gate 自身的
-        # 结果混进 check 覆盖率（两者是不同的观察对象）。
+        # Count only the test task here. The platform gate reports its own results separately.
         results = sorted((build / "test-results" / "test").glob("TEST-*.xml")) \
             if (build / "test-results" / "test").is_dir() else []
         tests = failures = 0
@@ -510,9 +513,7 @@ def gate_nodes(repo=REPO):
             if failures:
                 gate.row(node_id, name, "%d rows / %d failures" % (len(data.get("rows", [])),
                                                                    len(failures)))
-                # 票 33 review F2：逐条打印该节点的**全部** failure，不只取第 [0] 条截断 160 字。
-                # 真实故障（某节点 platformGateTest 红）会让多个节点同时带 failures，
-                # 只留第一条会让其余条目不可定位。每条都带 node/input/expected/owner。
+                # Preserve each failure with its node, input, expectation and owner.
                 for index, failure in enumerate(failures, start=1):
                     gate.fail(node_id, node_id, str(report.relative_to(repo)),
                               "%s gate 0 failure" % name,
@@ -522,7 +523,7 @@ def gate_nodes(repo=REPO):
     return gate
 
 
-# ---------------------------------------------------------------- source-root 探针
+# ---------------------------------------------------------------- Source-root probe
 
 def gradle_wrapper(repo):
     """按平台选 Gradle wrapper。
@@ -574,40 +575,39 @@ def source_roots(repo, node):
 
 # ---------------------------------------------------------------- selftest
 
+@contextlib.contextmanager
+def _selftest_copy(repo):
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "repo"
+        shutil.copytree(repo, copy, symlinks=True, ignore=shutil.ignore_patterns(
+            ".git", "build", ".gradle", "node_modules"))
+        yield copy
+
+
 def selftest(repo=REPO):
     """在仓库副本上植入故障，逐条证明对应 gate 会变红（票 33 AC8 的可运行检查）。
 
     每个 case 都对应一条 review finding；副本复制忽略 build/，因此涉及"节点已构建"的
     case 会显式铺设所需的最小产物。
     """
-    import contextlib
     import io
-    import shutil
-    import tempfile
 
     problems = []
 
-    def fresh_copy():
-        tmp = tempfile.mkdtemp()
-        copy = Path(tmp) / "repo"
-        shutil.copytree(repo, copy, symlinks=True, ignore=shutil.ignore_patterns(
-            ".git", "build", ".gradle", "node_modules"))
-        return copy
-
     def expect_fail(label, mutate, gate_fn, expect_check, expected_details=()):
-        copy = fresh_copy()
-        mutate(copy)
-        try:
-            gate = gate_fn(copy)
-        except SystemExit as error:
-            problems.append("%s: gate 直接退出（应输出可定位诊断）%s" % (label, error))
-            return
+        with _selftest_copy(repo) as copy:
+            mutate(copy)
+            try:
+                gate = gate_fn(copy)
+            except SystemExit as error:
+                problems.append("%s: gate 直接退出（应输出可定位诊断）%s" % (label, error))
+                return
         hits = [f for f in gate.failures if f["check"] == expect_check]
         if not hits:
             problems.append("%s: gate 未变红（期望 %s；实际 failures=%d）"
                             % (label, expect_check, len(gate.failures)))
             return
-        # F2：断言该 check 的**全部** failure 都进了报告（不能只留 failures[0]）
+        # Require every expected diagnostic, not just the first failure.
         details = [f["detail"] for f in hits]
         missing = [d for d in expected_details if not any(d in detail for detail in details)]
         if missing:
@@ -742,7 +742,7 @@ def selftest(repo=REPO):
                 "spec-coverage-processor-wiring")
     expect_fail("节点报告多条 failure（F2）", break_multi_failure, gate_nodes, "node-report",
                 expected_details=("domain=A", "domain=B", "domain=C"))
-    # 断言具体是"该节点的 source trace 缺失"，而不是靠别的节点没构建也报 node-report 蒙对
+    # Check the missing trace itself, not an unrelated build failure on another node.
     expect_fail("节点无 source trace（AC3/AC6）", break_nodes_missing, gate_nodes, "node-report",
                 expected_details=("source trace not verified",))
     expect_fail("declaration 报告带缺口（AC2）", break_declaration_gap, gate_declaration,
@@ -752,15 +752,15 @@ def selftest(repo=REPO):
 
     def check_source_roots_diagnostic():
         """F5：wrapper/探针不可用时必须打可定位诊断 + 非零返回，而不是 raise。"""
-        copy = fresh_copy()
-        # 真正制造"跑不起来"：删掉 wrapper（Linux 上硬编码 gradlew.bat 就是这类失败）
-        for name in ("gradlew.bat", "gradlew"):
-            wrapper = copy / name
-            if wrapper.exists():
-                wrapper.unlink()
-        captured = io.StringIO()
-        with contextlib.redirect_stdout(captured):
-            code = source_roots(copy, "26.2.0-fabric")
+        with _selftest_copy(repo) as copy:
+            # Remove both wrappers from the fixture to exercise the launch failure on any platform.
+            for name in ("gradlew.bat", "gradlew"):
+                wrapper = copy / name
+                if wrapper.exists():
+                    wrapper.unlink()
+            captured = io.StringIO()
+            with contextlib.redirect_stdout(captured):
+                code = source_roots(copy, "26.2.0-fabric")
         text = captured.getvalue().strip()
         line = text.splitlines()[-1] if text else ""
         if code == 0:
@@ -781,7 +781,7 @@ def selftest(repo=REPO):
     return 0
 
 
-# ---------------------------------------------------------------- 主入口
+# ---------------------------------------------------------------- Command-line entry point
 
 def main():
     parser = argparse.ArgumentParser(description="NekoJS 工单 33 build/CI gate（只读）")

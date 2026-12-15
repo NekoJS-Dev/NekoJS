@@ -17,7 +17,6 @@ public record ApiSymbol(ApiSymbolId id, List<ApiSignature> signatures) {
             throw new IllegalArgumentException("symbol must have at least one signature");
         }
         signatures = List.copyOf(signatures);
-        // Reject duplicate callKey - same params different return type is illegal JS overload
         Set<String> seen = new HashSet<>();
         for (ApiSignature sig : signatures) {
             if (!seen.add(sig.callKey())) {

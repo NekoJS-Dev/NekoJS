@@ -22,22 +22,9 @@ import com.tkisor.nekojs.core.api.facade.DefaultIdFacade;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Self-registering built-in plugin for the pure-common registrations that used
- * to be duplicated verbatim in every platform {@code NekoJSCorePlugin}
- * (neoforge-26-shared / neoforge-1.21.1): the TypeScript and
- * JSX language plugins, the four built-in script properties, the built-in
- * node module type declarations, and the platform-agnostic global bindings.
- *
- * <p>Platform core plugins keep only platform-tailored registrations
- * (bindings / adapters / event groups / platform-specific type docs).
- *
- * <p>Lives under {@code com.tkisor.nekojs.*} so it is auto-discovered on every
- * platform. Uses the default priority (1000): compilers are looked up
- * post-bootstrap (registry reverse iteration, last-wins — third-party
- * same-extension overrides behave the same as before), script properties and
- * type docs are consumed after bootstrap as well.
- */
+/// Registers platform-independent bindings, compilers, preflights, script properties and type docs.
+/// Platform plugins supply game- and loader-specific registrations. Automatic compiler lookup
+/// prefers the last registration matching the requested extension.
 @RegisterNekoJSPlugin
 public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, BindingsPoint.Contributor, ScriptCompilersPoint.Contributor, ScriptPropertiesPoint.Contributor, TypeDocsPoint.Contributor, NodeTypeDocsPoint.Contributor, ScriptPreflightsPoint.Contributor {
 

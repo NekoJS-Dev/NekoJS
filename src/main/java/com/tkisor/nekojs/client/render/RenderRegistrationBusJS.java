@@ -9,6 +9,7 @@ import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.script.ScriptContextRegistry;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Value;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -16,7 +17,6 @@ import java.util.Map;
 
 /** Id-based persistent render registrations, not ordinary one-argument event subscriptions. */
 public class RenderRegistrationBusJS extends EventBusJS<Object, Void> {
-    private static final Class<?> HUD_GRAPHICS_TYPE = resolveHudGraphicsType();
     private enum Mode { HUD, WORLD }
     private final Mode mode;
     private final ScriptOptionSchema options;
@@ -39,22 +39,13 @@ public class RenderRegistrationBusJS extends EventBusJS<Object, Void> {
     public List<EventCallSignature> callSignatures() {
         List<Parameter> callback = mode == Mode.HUD
                 ? List.of(new Parameter("ctx", AdapterInputShape.host(HudRenderContextJS.class)),
-                        new Parameter("graphics", AdapterInputShape.host(HUD_GRAPHICS_TYPE)))
+                        new Parameter("graphics", AdapterInputShape.host(GuiGraphicsExtractor.class)))
                 : List.of(new Parameter("ctx", AdapterInputShape.host(WorldRenderContextJS.class)));
         Parameter id = new Parameter("id", AdapterInputShape.string());
         return List.of(new EventCallSignature(List.of(id), callback, AdapterInputShape.bool()),
                 new EventCallSignature(List.of(id, new Parameter("options", AdapterInputShape.union(
                         options.inputShape(), options.fieldShape("layer"), options.fieldShape("priority")))),
                         callback, AdapterInputShape.bool()));
-    }
-
-    private static Class<?> resolveHudGraphicsType() {
-        try {
-            // The version-specific context owns the raw graphics type; shared registration stays portable.
-            return HudRenderContextJS.class.getMethod("graphics").getReturnType();
-        } catch (NoSuchMethodException missing) {
-            throw new IllegalStateException("[NEKO-4062] HUD context must expose its graphics type", missing);
-        }
     }
 
     @Override
@@ -75,18 +66,16 @@ public class RenderRegistrationBusJS extends EventBusJS<Object, Void> {
             parsed = input.isString() ? Map.of("layer", options.readField("layer", input))
                     : input.isNumber() ? Map.of("priority", options.readField("priority", input)) : options.read(input);
         }
-        String layerName = (String) parsed.getOrDefault("layer", "normal");
-        int layer = mode == Mode.HUD ? ClientRenderRegistry.HudLayer.valueOf(layerName.toUpperCase(Locale.ROOT)).ordinal()
-                : ClientRenderRegistry.WorldLayer.valueOf(layerName.toUpperCase(Locale.ROOT)).ordinal();
+        String layerName = ((String) parsed.getOrDefault("layer", "normal")).toUpperCase(Locale.ROOT);
         int priority = (Integer) parsed.getOrDefault("priority", 0);
         Context context = callback.getContext();
         String scriptId = ScriptContextRegistry.currentScriptIdOf(context);
         if (mode == Mode.HUD) {
             ClientRenderRegistry.registerHud(idValue.asString(), scriptId, context,
-                    ClientRenderRegistry.HudLayer.values()[layer], priority, callback);
+                    ClientRenderRegistry.HudLayer.valueOf(layerName), priority, callback);
         } else {
             ClientRenderRegistry.registerWorld(idValue.asString(), scriptId, context,
-                    ClientRenderRegistry.WorldLayer.values()[layer], priority, callback);
+                    ClientRenderRegistry.WorldLayer.valueOf(layerName), priority, callback);
         }
         return true;
     }

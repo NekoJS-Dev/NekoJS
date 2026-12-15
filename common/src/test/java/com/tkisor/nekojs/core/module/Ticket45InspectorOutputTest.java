@@ -43,14 +43,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Fake-host inspector output, executed against the real common JSX runtime. The
- * {@code ui-inspector.tsx} fixture renders one representative UI at all six viewport profiles, and
- * this suite collects the guest layout snapshots through the shared {@link InspectorSnapshots} path
- * (the same code the NeoForge host runs), then pins the decorated records against a read-only golden
- * file. Real-client capture on NeoForge 26.2 does not run here because there is no Minecraft client;
- * the host-side glue has its own guarded smoke suite in {@code client.ui.Ticket45InspectorSmokeTest}.
- */
+/// Compares JSX inspector snapshots for six viewport profiles against the golden
+/// output using a simulated host. This does not test native rendering.
 class Ticket45InspectorOutputTest {
 
     @TempDir
@@ -66,8 +60,7 @@ class Ticket45InspectorOutputTest {
         TestPlatformInit.ensureInitialized(gameDir);
         paths = pathsFor(gameDir);
         Files.createDirectories(paths.serverScripts().resolve("src"));
-        // Same sandbox shape as the ui-core proof: the jsx-automatic flags decide the
-        // automatic JSX runtime the fixture relies on.
+        // The fixture needs the automatic JSX runtime.
         boot(new SandboxConfig(false, false, false, false, true, true, true, true,
                 SandboxConfig.PACK_SYNC_OFF, false, false));
     }

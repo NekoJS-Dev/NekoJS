@@ -25,20 +25,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Contract/spec coverage gate running on each node's real compiled output.
-///
-/// **Owner**: the Managed Surface/Probe owner defines the spec; the build convention owner owns
-/// the wiring.
-///
-/// **Input**: the `com.tkisor.nekojs.api.spec.inject.*` interfaces actually compiled onto this
-/// node's classpath (the spec declarations: `@PlatformAvailability` dimensions plus `neko$`
-/// methods) and `com.tkisor.nekojs.api.inject.*Extension` (the platform implementation side).
-///
-/// **Per-item output**: each spec's canonical availability description, whether this node requires
-/// it (evaluated via [PlatformAvailabilityMatcher] against the node's real loader and Minecraft
-/// version), its implementation side, and the override status of every `neko$` method, compared
-/// line by line against the read-only baseline `/nekojs/platform-gates/spec-coverage-<loader>.txt`.
-/// The run also writes `build/nekojs-gates/spec-coverage-<node>.json` for CI aggregation.
+/// Checks compiled `neko$` overrides for this node using [PlatformAvailabilityMatcher].
+/// Compares coverage with the read-only `/nekojs/platform-gates/spec-coverage-<loader>.txt`
+/// baseline and writes `build/nekojs-gates/spec-coverage-<node>.json` for CI.
 @Tag("platform-gate")
 class PlatformSpecContractGateTest {
 

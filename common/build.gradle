@@ -1,8 +1,5 @@
-// 引擎模块：MC / Loader 无关的纯 Java 21 主体，五个节点共用。com.tkisor.nekojs.api.* 是对外
-// 契约包（零 MC/Loader import，由 guardLint 按包前缀强制，ADR-0007）；其余包是引擎实现。
-// Graal 不是禁止项：common（含 api.*）允许直接依赖 GraalJS —— "契约层零 Graal import"
-// 已按票 33（2026-09-19）移除。
-// 不发布 Maven 制品，产物由各节点内嵌进平台 fat jar。
+// The shared Java 21 engine, including api.*, may use GraalJS but not Minecraft or loader imports.
+// Each platform bundles the engine in its own jar.
 
 plugins {
     id 'java-library'
@@ -97,7 +94,7 @@ dependencies {
 }
 
 test {
-    useJUnitPlatform()
+    useJUnitPlatform { excludeTags 'typescript7-oracle' }
     // 主仓根 build.gradle allprojects 的 Test 约定（golden 对比对 locale 敏感）
     systemProperty 'user.language', 'en'
     systemProperty 'user.country', 'US'
@@ -149,16 +146,8 @@ test {
         .withPropertyName('declarationParityReport')
 }
 
-// Guard the common module's MC/loader-agnostic invariant: common must not import
-// Minecraft / NeoForge / Fabric / Mojang types (it is compiled on Java 21 with no MC deps
-// and shared across all 5 platforms). Graal imports ARE allowed — common intentionally owns
-// the GraalJS engine.
-//
-// 前缀表必须与另两处强制点一致（票 33 review F1：原先只有 3 个前缀、漏 net.fabricmc 与
-// com.mojang，导致"只跑 :common:check"比聚合门禁弱）：
-//   - stonecutter.gradle.kts 的 guardLint  L1/L2 mcLoaderImport
-//   - ModulePipelineIsolationTest 的 scan() 禁止项
-// 三处一致由 CommonIsolationPrefixAgreementTest 在 :common:test 里断言。
+// Keep these prefixes in sync with guardLint and ModulePipelineIsolationTest.
+// CommonIsolationPrefixAgreementTest checks all three lists.
 tasks.register('checkCommonIsolation') {
     group = 'verification'
     description = 'Rejects Minecraft/NeoForge/Fabric/Mojang imports in common (keeps it platform-agnostic).'
@@ -199,14 +188,20 @@ tasks.register('checkCommonIsolation') {
 check.dependsOn checkCommonIsolation
 
 compileJava {
-    // Graal 的 TruffleLanguage.Registration 等是运行时反射读取，不需要注解处理器，
-    // javac 的 [processing] 提示纯属噪音，单独关掉该 lint。
+    // Runtime annotations need no processor. Suppress that warning without disabling Lombok.
     options.compilerArgs += '-Xlint:-processing'
 }
 
-// 注意：api.* 的枚举与 switch 现在同模块编译。若将来又把 api.* 拆成独立制品，跨 jar 的
-// $SwitchMap$ 陷阱会原样回来——javac 把 switch over enum 编译成消费方内部的合成类，而
-// Gradle 的 ABI 编译回避不会注意到枚举常量重排，会留下错误分派的陈旧 $SwitchMap$。
+tasks.register('typescript7Oracle', Test) {
+    group = 'verification'
+    description = 'Compares isolated TypeScript fixtures with a local TypeScript 7.0.2 native CLI.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform { includeTags 'typescript7-oracle' }
+    systemProperty 'nekojs.tsc7', providers.gradleProperty('tsc7').getOrElse('')
+    systemProperty 'nekojs.tsc7.sha256', providers.gradleProperty('tsc7Sha256').getOrElse('')
+    outputs.upToDateWhen { false }
+}
 
 tasks.register('nbtSmokeTest', Test) {
     group = 'verification'
@@ -244,20 +239,9 @@ tasks.register('regenerateUiProfileGolden', Test) {
     outputs.upToDateWhen { false }
 }
 
-// ---- Ticket 08: test-only external addon fixture artifact ----------------------------
-// Mimics a future third-party plugin jar: sources live in a dedicated source set whose
-// compile classpath is **only** common main output (not even this module's test deps or
-// fixtures are visible — structurally guaranteeing "the dependency surface matches a
-// third-party plugin and never imports production-internal test seams"). The jar carries
-// production-shaped neoforge.mods.toml and fabric.mod.json; none of the five production
-// node jars may contain any of it (root-level verifyExternalAddonIsolation gate).
-
+// The external addon fixture compiles against main output only and must stay out of production jars.
 sourceSets {
     addonFixture {
-        // Default dirs are src/addonFixture/{java,resources}; only the classpath is pinned.
-        // Deliberately main output only: the compile surface = public engine contracts
-        // (api.* + core.plugin provider API), a subset of the published fat-jar surface
-        // a third party compiles against.
         compileClasspath = sourceSets.main.output
     }
 }
@@ -282,9 +266,6 @@ def provideAddonJarTo = { Test testTask ->
 
 provideAddonJarTo(tasks.named('test', Test).get())
 
-// Compile-surface gate for the fixture: rejects anyone later wiring testImplementation
-// into addonFixture — that would degrade the independent third-party surface into an
-// internal test-seam consumer.
 tasks.register('verifyAddonFixtureDependencySurface') {
     group = 'verification'
     description = 'Asserts the addon fixture source set compiles against common main output only.'

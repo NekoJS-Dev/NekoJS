@@ -39,12 +39,8 @@ public final class PackSyncServer {
         return SandboxConfig.PACK_SYNC_HASH_ONLY.equalsIgnoreCase(ClassFilter.INSTANCE.config().packSyncMode());
     }
 
-    /**
-     * Config-phase bundle gate (shared by both loader configuration tasks): the hash list is
-     * always pushed first; the full bundle follows only when the mode is not hashOnly and packs
-     * were actually gathered. The shared single point keeps the push order from drifting
-     * between the two bridges.
-     */
+    /// Send hashes first during configuration. Follow with a bundle only if at least one pack
+    /// was collected and the mode is not `hashOnly`.
     public static boolean shouldSendBundle(int gatheredPackCount) {
         return gatheredPackCount > 0 && !hashOnly();
     }

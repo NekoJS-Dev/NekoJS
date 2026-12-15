@@ -4,11 +4,7 @@ import lombok.Getter;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 
-/**
- * Loader-neutral payload for the living entity death event (first used by the fabric bridge;
- * members {@code event.entity} / {@code event.source}, the same shape as NeoForge native
- * LivingDeathEvent's getEntity/getSource).
- */
+/// Exposes the dying living entity as `event.entity` and the damage source as `event.source`.
 public class LivingDeathEventJS {
 
     @Getter

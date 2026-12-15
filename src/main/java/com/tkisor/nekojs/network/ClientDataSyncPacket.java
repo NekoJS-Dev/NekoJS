@@ -8,11 +8,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 
-/**
- * Server-to-client key/value data sync packet ({@code ClientData.sync} to {@code clientData}): a key
- * plus JSON text. The JSON travels as a string, matching the wire format of the packet of the same
- * name in neoforge-1.21.1; each side implements its own codec, with the same fields.
- */
+/// Sends a key followed by JSON text from server to client, both as UTF-8 strings.
 public record ClientDataSyncPacket(String key, String json) implements CustomPacketPayload {
 
     public ClientDataSyncPacket {

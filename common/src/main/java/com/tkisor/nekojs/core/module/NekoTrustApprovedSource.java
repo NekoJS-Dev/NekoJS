@@ -3,39 +3,15 @@ package com.tkisor.nekojs.core.module;
 import java.nio.file.Path;
 import java.util.Objects;
 
-/**
- * Proof that a source is trusted. A local trusted source and a remote explicitly authorized source
- * share the same entry pass through the prepare/resolve/execute stages: the trust decision only
- * sets the authorization result (allow or deny), and never changes the language or the module
- * kind.
- *
- * <p>A locally trusted module and a remote explicitly authorized source go through the same
- * traceable stages:
- * <ul>
- *   <li>The proof binds to one concrete file ({@link #covers(Path)} matches the path exactly). The
- *       assembly side issues it for local files with {@link #local(Path)}; the pack sync side
- *       issues it for a materialized remote file with {@link #remote(Path, String, String)} after
- *       explicit authorization (non-empty keyId).</li>
- *   <li>{@link NekoModulePipeline#prepare(Path, String, NekoTrustApprovedSource)} runs exactly the
- *       same preparation stage for both kinds and produces the same code, mode, cache key and
- *       language.</li>
- *   <li>A denial for a missing or mismatched proof still carries the language id, the mode and the
- *       source location (see {@link NekoModuleError#denied}), so the language stays visible.</li>
- *   <li>The pack sync rejection of an untrusted pack (disconnect plus a {@code /nekojs trust} hint)
- *       happens at the activation gate and never reaches the pipeline; see the existing
- *       {@code PackSyncClient} behavior. This proof only covers the preparation of a materialized
- *       file that is already authorized.</li>
- * </ul>
- *
- * <p>The proof holds no source and no runtime resources. Issuing one only normalizes the path
- * (resolving the real path when it exists); it creates no Graal Context, decides no HostAccess and
- * reads no Minecraft or loader state.
- */
+/// Authorizes one file by exact normalized path ([#covers(Path)]). Use [#local(Path)]
+/// for trusted local files. Issue [#remote(Path, String, String)] or [#remoteUnsigned]
+/// only after the corresponding remote approval.
+///
+/// [NekoModulePipeline#prepare(Path, String, NekoTrustApprovedSource)] checks the proof
+/// before preparing the source. Authorization does not select the language or module mode.
+/// A missing or mismatched proof yields [NekoModuleError#denied] with the path, language and mode.
 public record NekoTrustApprovedSource(Kind kind, String subject, String packId, String keyId) {
-    /**
-     * Where the trust comes from: a locally trusted file, or a remote explicit authorization backed
-     * by signing key evidence.
-     */
+    /// Remote approval distinguishes signed packs from explicitly approved unsigned packs.
     public enum Kind {
         LOCAL_TRUSTED,
         REMOTE_AUTHORIZED,
@@ -66,15 +42,10 @@ public record NekoTrustApprovedSource(Kind kind, String subject, String packId, 
         return new NekoTrustApprovedSource(Kind.LOCAL_TRUSTED, subjectOf(file), null, null);
     }
 
-    /**
-     * Proof for a remote explicitly authorized file; the subject is the real path of the
-     * materialized file, or the normalized absolute path when it does not exist.
-     *
-     * @param packId identifies the authorized pack; used for diagnostics and not for the coverage
-     *               check
-     * @param keyId  signing key id of the explicit authorization; must be non-empty, because no key
-     *               evidence means no explicit authorization
-     */
+    /// Proof for a materialized remote file authorized by signing key.
+    ///
+    /// @param packId identifies the pack for diagnostics, not path matching
+    /// @param keyId  nonblank identifier of the authorized signing key
     public static NekoTrustApprovedSource remote(Path file, String packId, String keyId) {
         return new NekoTrustApprovedSource(Kind.REMOTE_AUTHORIZED, subjectOf(file), packId, keyId);
     }

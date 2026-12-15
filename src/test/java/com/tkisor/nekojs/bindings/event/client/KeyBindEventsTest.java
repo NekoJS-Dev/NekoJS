@@ -24,14 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-/**
- * Pure-logic coverage for {@link KeyBindEvents}: group/bus wiring, id/key/category parsing
- * and idempotent binding creation. Everything here runs in bare JUnit — {@code KeyBindEvents}
- * class init subscribes to the NeoForge buses defensively, and vanilla client classes
- * ({@code KeyMapping}/{@code InputConstants}) initialize without FML when their usual
- * compile-scope libraries are present; {@link Assumptions} skips the vanilla-dependent cases
- * when they are not.
- */
+/// Tests [KeyBindEvents] without a running client. Cases that require unavailable vanilla
+/// classes or event registration are skipped.
 class KeyBindEventsTest {
 
     /** Probes whether the vanilla client key classes initialize in this JVM. */
@@ -43,12 +37,7 @@ class KeyBindEventsTest {
         }
     }
 
-    /**
-     * KeyBindEvents' static init registers the event group and probes cancellability, which needs
-     * an FML runtime; plain JUnit skips it. The Platform stub must be installed before that probe:
-     * ScriptType's static init calls NekoJSPaths.get(), and touching ScriptType before
-     * Platform.init permanently breaks it in this JVM (a NoClassDefFoundError cascade).
-     */
+    /// Install the test platform before [KeyBindEvents] initializes and looks up the mod event bus.
     @BeforeAll
     static void initPlatformStub() {
         try {
@@ -94,8 +83,7 @@ class KeyBindEventsTest {
                 }
             });
         } catch (IllegalStateException alreadyInitialized) {
-            // Reuse the existing instance when another test in the same JVM already initialized
-            // the platform.
+            // Another test already installed the platform.
         }
     }
 
@@ -227,12 +215,7 @@ class KeyBindEventsTest {
         assertTrue(pressed.getKeyMapping() == null, "getter must pass the mapping through");
     }
 
-    /**
-     * Held state is observable through the public handle. The event object passes the registered
-     * {@link KeyMapping} through, and its public {@code isDown()} reflects the vanilla public
-     * mutator {@code setDown(boolean)}. Uses only public methods; reads no private binding table
-     * and asserts no callback identity.
-     */
+    /// The event exposes the registered [KeyMapping] and the held state at creation.
     @Test
     void keyHandleHeldStateIsObservableThroughPublicMethods() {
         Assumptions.assumeTrue(groupInitializable(),
@@ -257,15 +240,7 @@ class KeyBindEventsTest {
         assertEquals(false, mapping.isDown());
     }
 
-    /**
-     * Click consumption through the public handle. A fresh headless handle has no click source, so
-     * {@code consumeClick()} returns false. The vanilla public static click source
-     * {@code KeyMapping.click(Key)} cannot supply one here: it dereferences
-     * {@code Minecraft.getInstance()} (live client only) and throws NullPointerException in a
-     * headless JVM (observed 2026-09-25). Driving click counts with a real key press still needs a
-     * live client. Uses only public methods; reads no private binding table and asserts no
-     * callback identity.
-     */
+    /// Real key presses require a running client, so this test covers only the initial click count.
     @Test
     void consumeClickWithNoClickSourceConsumesNothing() {
         Assumptions.assumeTrue(groupInitializable(),

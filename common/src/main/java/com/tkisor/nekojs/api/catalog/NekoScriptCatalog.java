@@ -7,7 +7,7 @@ import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionRegistry;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionStorage;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.event.DispatchEventBus;
+import com.tkisor.nekojs.api.event.EventExposure;
 import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.ScriptEventDefinition;
 import com.tkisor.nekojs.api.event.ScriptEventRegistry;
@@ -96,9 +96,8 @@ public final class NekoScriptCatalog {
                     var bus = holder.getBus(type);
                     var projection = publication.views().get(name);
                     var selector = publication.selectors().get(name);
-                    Class<?> payload = projection == null ? bus.bus().eventType() : projection.type();
-                    Class<?> key = selector != null ? selector.type()
-                            : (bus.bus() instanceof DispatchEventBus<?, ?> dispatch ? dispatch.dispatchKey().keyType() : null);
+                    Class<?> payload = EventExposure.payloadType(bus.bus().eventType(), projection);
+                    Class<?> key = EventExposure.selectorType(bus.bus(), selector);
                     var event = EventCatalogEntry.of(publication.group().name(), name, type, payload,
                             key, bus.canCancel() && !publication.notificationOnlyEvents().contains(name), bus.canDispatch());
                     if (projection == null) event = event.withCallSignatures(bus.callSignatures());
@@ -141,9 +140,6 @@ public final class NekoScriptCatalog {
     public static TypeOutputLayout outputLayout() {
         return platformProvider.outputLayout();
     }
-
-    // ... (bindings/events/adapters methods unchanged, omitted for brevity)
-    // The rest of the file is the same as before
 
     public static List<BindingCatalogEntry> bindings(IPluginRuntime runtime) {
         List<BindingCatalogEntry> entries = new ArrayList<>();
@@ -193,29 +189,17 @@ public final class NekoScriptCatalog {
         for (EventGroup group : runtime.eventGroups().values()) {
             for (var entry : group.viewBuses().entrySet()) {
                 EventGroup.BusHolder holder = entry.getValue();
-                // Each bus produces exactly one catalog entry, tagged with its canonical ScriptType. Collecting
-                // once per ScriptType does not work: the same SERVER bus would be tagged STARTUP, SERVER
-                // and TEST and enter the catalog several times, and the side filter
-                // (scriptType().test(side)) would put all those entries for the same bus into the same
-                // side file (startup matches both the STARTUP and the SERVER tag), so the same event
-                // would be declared twice in the Python .pyi and the TS .d.ts (Pylance reports the
-                // method declaration as obscured by a same-name declaration).
+                // Record each bus once under its canonical script type, even if several types can use it.
                 var bus = firstApplicableBus(holder);
                 if (bus == null) continue;
-                Class<?> dispatchKeyType = bus.bus() instanceof DispatchEventBus<?, ?> dispatchBus
-                        ? dispatchBus.dispatchKey().keyType()
-                        : null;
+                Class<?> dispatchKeyType = EventExposure.selectorType(bus.bus(), null);
                 entries.add(EventCatalogEntry.of(
                         group.name(), entry.getKey(), holder.scriptType(),
                         bus.bus().eventType(), dispatchKeyType, bus.canCancel(), bus.canDispatch())
                         .withCallSignatures(bus.callSignatures()));
             }
         }
-        // ScriptEvents groups registered at runtime join the catalog so the probe can generate
-        // declarations for them, and the payload event classes enter the reflection BFS through the
-        // catalog seed. validateAvailable guarantees they do not clash with built-in groups or
-        // bindings; registration order follows script load order, which keeps output deterministic;
-        // script events use a PLAIN bus with no dispatch key.
+        // Append dynamic groups in script load order for deterministic declarations.
         for (ScriptEventDefinition definition : ScriptEventRegistry.definitions()) {
             entries.add(EventCatalogEntry.ofScriptEvent(
                     definition.groupName(), definition.eventName(), definition.targetType()));
@@ -240,9 +224,7 @@ public final class NekoScriptCatalog {
                 if (!holder.canApplyOn(scriptType)) continue;
                 var bus = holder.getBus(scriptType);
                 if (bus == null) continue;
-                Class<?> dispatchKeyType = bus.bus() instanceof DispatchEventBus<?, ?> dispatchBus
-                        ? dispatchBus.dispatchKey().keyType()
-                        : null;
+                Class<?> dispatchKeyType = EventExposure.selectorType(bus.bus(), null);
                 entries.add(EventCatalogEntry.of(
                         group.name(), entry.getKey(), scriptType,
                         bus.bus().eventType(), dispatchKeyType, bus.canCancel(), bus.canDispatch())

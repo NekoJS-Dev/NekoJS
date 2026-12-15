@@ -1,8 +1,5 @@
-// 26.x implementation, so this file must not contain version guards. The 1.21.1 implementation
-// is the same-named file under versions/1.21.1/src; changing this file's behavior means
-// updating that one too.
-// The @Doc/@Param text on the script side already differs between the two trees and the
-// probe-type golden checks it, so do not copy it into the twin file.
+// Keep this 26.x implementation free of version guards. Sync behavior with the
+// 1.21.1 counterpart, but keep @Doc and @Param specific to each version's options.
 package com.tkisor.nekojs.client.posteffect;
 
 import com.tkisor.nekojs.api.annotation.Doc;
@@ -24,28 +21,9 @@ import org.jetbrains.annotations.Nullable;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * Payload of the {@code ClientEvents.postEffects} declaration event: the declaration half of
- * the {@code PostEffects} feature, separate from the runtime binding
- * ({@code PostEffects.set/clear/toggle/current}).
- *
- * <p>The event only <b>collects</b> declarations into an inert candidate plan. It never mounts
- * a production listener, activates a post chain or touches the current client frame. The
- * platform adapter ({@link PostEffectDomainOwner}) commits the collected generation at the
- * reload commit point; a failed or interrupted candidate keeps the previous active
- * generation.
- *
- * <pre>
- * // client_scripts
- * ClientEvents.postEffects(event => {
- *   event.register('nekojs:gray', {
- *     fragmentShader: '... GLSL ...',
- *     uniformsJson: '{"Intensity": 0.5}'
- *   })
- *   event.unregister('nekojs:old_effect')
- * })
- * </pre>
- */
+/// Collects `ClientEvents.postEffects` declarations for the next client generation.
+/// [PostEffectDomainOwner] installs them at commit. A candidate rejected before
+/// publication leaves the active generation unchanged.
 @Doc("Post-effect declaration event: register/unregister runtime post-effect chains for the next client generation.")
 public final class PostEffectEventJS implements ProxyObject {
 
@@ -57,22 +35,17 @@ public final class PostEffectEventJS implements ProxyObject {
         this.plan = plan;
     }
 
-    /**
-     * Declares a post-effect chain from options (same option shape as the previous
-     * {@code PostEffects.register} binding):
-     * <ul>
-     *   <li>{@code chainJson} — full 26.x post-chain JSON
-     *       ({@code assets/<ns>/post_effect/<path>.json} format);</li>
-     *   <li>{@code fragmentShader} — GLSL source; a two-pass blit chain
-     *       ({@code main -> swap -> main}) is generated around it;</li>
-     *   <li>{@code fragmentShaderId} — shader id for the generated chain (default {@code <ns>:post/<path>});</li>
-     *   <li>{@code fragmentShaders} / {@code vertexShaders} — extra GLSL source tables;</li>
-     *   <li>{@code uniformsJson} — JSON object literal merged into pass-1 uniforms;</li>
-     *   <li>{@code blurRadius} / {@code blurRounds} — generate a vanilla box-blur chain instead.</li>
-     * </ul>
-     * An invalid payload records a collection error: the whole batch fails at preflight and
-     * the previous active generation keeps serving (no partial declaration).
-     */
+    /// Declares an effect using the first available source in this order:
+    ///
+    /// 1. `chainJson`: full 26.x chain JSON in `assets/<ns>/post_effect/<path>.json` format.
+    /// 2. `fragmentShader`: GLSL for a two-pass `main -> swap -> main` chain.
+    ///    `fragmentShaderId` defaults to `<ns>:post/<path>`. The first pass uses
+    ///    `uniformsJson` as a JSON object, falling back to `{}` for invalid JSON.
+    /// 3. `blurRadius`: vanilla box blur with a radius of 0 to 64 pixels.
+    ///    `blurRounds` must be an integer from 1 to 8 and defaults to 1.
+    ///
+    /// `fragmentShaders` and `vertexShaders` map shader IDs to additional GLSL sources.
+    /// A collection error blocks the entire batch at preflight.
     @Doc("Declares a post-effect chain from options { chainJson?, fragmentShader?, fragmentShaderId?, fragmentShaders?, vertexShaders?, uniformsJson?, blurRadius?, blurRounds? }.")
     @Param(name = "id", value = "effect id, e.g. 'nekojs:my_invert'")
     @Param(name = "options", value = "{ chainJson?: string, fragmentShader?: string, fragmentShaderId?: string, fragmentShaders?: object, vertexShaders?: object, uniformsJson?: string, blurRadius?: number, blurRounds?: number }")
@@ -81,9 +54,13 @@ public final class PostEffectEventJS implements ProxyObject {
         try {
             return collect(id, PostEffectOptions.SCHEMA.validate(options));
         } catch (RuntimeException invalid) {
-            plan.fail("[NEKO-4060] Invalid post-effect declaration for " + id + ": " + invalid.getMessage());
-            return false;
+            return failDeclaration(id, invalid);
         }
+    }
+
+    private boolean failDeclaration(String id, RuntimeException invalid) {
+        plan.fail("[NEKO-4060] Invalid post-effect declaration for " + id + ": " + invalid.getMessage());
+        return false;
     }
 
     /** Collects a callback-last declaration; captured builders are sealed when the callback exits. */
@@ -124,7 +101,13 @@ public final class PostEffectEventJS implements ProxyObject {
             if (method.equals("unregister")) return unregister(id);
             Value input = arguments[1];
             if (input.canExecute()) return register(id, builder -> input.executeVoid(builder));
-            return register(id, PostEffectOptions.SCHEMA.read(input));
+            // Schema errors belong to the invocation; collection errors belong to the declaration.
+            var options = PostEffectOptions.SCHEMA.read(input);
+            try {
+                return collect(id, options);
+            } catch (RuntimeException invalid) {
+                return failDeclaration(id, invalid);
+            }
         } catch (RuntimeException invalid) {
             plan.fail("[NEKO-4061] Invalid post-effect " + method + " invocation: " + invalid.getMessage());
             return false;
@@ -179,8 +162,8 @@ public final class PostEffectEventJS implements ProxyObject {
         }
 
         String chainJson = asString(opts.get("chainJson"));
-        Map<Identifier, String> fragmentShaders = parseShaderMap(asStringMap(opts.get("fragmentShaders")));
-        Map<Identifier, String> vertexShaders = parseShaderMap(asStringMap(opts.get("vertexShaders")));
+        Map<String, String> fragmentShaders = shaderSources(opts.get("fragmentShaders"));
+        Map<String, String> vertexShaders = shaderSources(opts.get("vertexShaders"));
 
         String explicitShaderId = asString(opts.get("fragmentShaderId"));
         Identifier parsedExplicitShaderId = null;
@@ -204,8 +187,7 @@ public final class PostEffectEventJS implements ProxyObject {
                     plan.fail("[NEKO-4060] Invalid fragment shader id for " + effectId + ": " + shaderId);
                     return false;
                 }
-                fragmentShaders = new LinkedHashMap<>(fragmentShaders);
-                fragmentShaders.put(parsedShaderId, fragmentShader);
+                fragmentShaders.put(parsedShaderId.toString(), fragmentShader);
                 chainJson = PostEffectChainJson.simpleBlitChainModern(shaderId, asString(opts.get("uniformsJson")));
             } else if (blurRadius != null) {
                 Number rounds = asNumber(opts.get("blurRounds"));
@@ -218,8 +200,7 @@ public final class PostEffectEventJS implements ProxyObject {
             }
         }
 
-        plan.install(PostEffectDeclaration.install(effectId.toString(), chainJson,
-                toIdMap(fragmentShaders), toIdMap(vertexShaders)));
+        plan.install(PostEffectDeclaration.install(effectId.toString(), chainJson, fragmentShaders, vertexShaders));
         return true;
     }
 
@@ -258,34 +239,17 @@ public final class PostEffectEventJS implements ProxyObject {
         return value instanceof Number n ? n : null;
     }
 
-    @SuppressWarnings("unchecked")
-    @Nullable
-    private static Map<String, String> asStringMap(Object value) {
-        if (value instanceof Map<?, ?> map) {
-            Map<String, String> result = new LinkedHashMap<>();
-            for (var entry : map.entrySet()) {
-                if (entry.getKey() instanceof String k && entry.getValue() instanceof String v) {
-                    result.put(k, v);
-                }
-            }
-            return result;
-        }
-        return null;
-    }
-
-    private static Map<Identifier, String> parseShaderMap(@Nullable Map<String, String> sources) {
-        Map<Identifier, String> result = new LinkedHashMap<>();
-        if (sources != null) sources.forEach((id, source) -> {
-            Identifier parsed = Identifier.tryParse(id);
-            if (parsed == null) throw new IllegalArgumentException("[NEKO-4060] Invalid shader id: " + id);
-            result.put(parsed, source);
-        });
-        return result;
-    }
-
-    private static Map<String, String> toIdMap(Map<Identifier, String> sources) {
+    private static Map<String, String> shaderSources(Object value) {
         Map<String, String> result = new LinkedHashMap<>();
-        sources.forEach((id, source) -> result.put(id.toString(), source));
+        if (value instanceof Map<?, ?> sources) {
+            // The schema has already checked that both keys and values are strings.
+            for (var entry : sources.entrySet()) {
+                String id = (String) entry.getKey();
+                Identifier parsed = Identifier.tryParse(id);
+                if (parsed == null) throw new IllegalArgumentException("[NEKO-4060] Invalid shader id: " + id);
+                result.put(parsed.toString(), (String) entry.getValue());
+            }
+        }
         return result;
     }
 }

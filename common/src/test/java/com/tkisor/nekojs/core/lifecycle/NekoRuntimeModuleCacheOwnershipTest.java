@@ -41,13 +41,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
-/**
- * Module cache and session lifetimes are owned by the runtime owner.
- *
- * <p>The root receives the single prepared cache instance at construction and exposes it through
- * {@link NekoRuntimeRoot#preparationCache()}. Independent roots do not see each other's cache,
- * and closing a root clears and releases it.
- */
+/// Each root owns an isolated [NekoRuntimeRoot#preparationCache()] and releases its entries,
+/// including those of child sessions, on close.
 class NekoRuntimeModuleCacheOwnershipTest {
 
     @BeforeAll
@@ -183,8 +178,7 @@ class NekoRuntimeModuleCacheOwnershipTest {
                 NekoTrustContext.local());
     }
 
-    /** A plugin stub with no behavior: this test never assembles or executes anything, so every call
-     * returns null, zero or an empty collection. */
+    /// Supplies an empty plugin runtime for cache lifecycle tests.
     private static final class NullPluginRuntime implements InvocationHandler {
         @Override
         public Object invoke(Object proxy, Method method, Object[] args) {

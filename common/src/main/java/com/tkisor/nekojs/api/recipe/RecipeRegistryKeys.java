@@ -2,11 +2,7 @@ package com.tkisor.nekojs.api.recipe;
 
 import java.util.List;
 
-/**
- * Key constants for the {@code event.recipes} proxy, shared by the three neoforge platforms so
- * they cannot drift apart. Each neoforge platform's {@code RecipeRegistryProxy} exposes its
- * introspection methods under these keys.
- */
+/// Shared introspection keys for the `event.recipes` registry proxy.
 public final class RecipeRegistryKeys {
     public static final String NAMESPACES = "namespaces";
     public static final String TYPES = "types";

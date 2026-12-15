@@ -17,40 +17,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * GraalJS runtime fixture: an explicit setter and a JavaBean-style property
- * assignment call <b>the same setter</b> and go through the same validation, normalization,
- * declaration and definition fingerprint path.
- *
- * <p>The evidence (characterization of the old path): GraalJS silently dropped a property
- * write on a host view ({@code assigned,read=undefined,pending=null}, never reaching the
- * setter), so the javadoc example never worked (see the probe in
- * {@link ModificationLegacyCharacterizationTest}; a plain host object still behaves that way
- * today). {@link ModificationViewSurface} forwards both forms to the same {@code Method}
- * through a ProxyObject putMember hook.
- *
- * <p>This test pins that behavior in a real GraalJS Context and covers <b>both delivery
- * forms</b>:
- * <ul>
- *   <li>The {@code surface} wrapped form ({@code ModificationViewSurface.of(view)} is handed
- *       to the script);</li>
- *   <li>The <b>production delivery form</b>: a script function is implemented as a
- *       {@code Consumer} through the sandbox {@code HostAccess}
- *       ({@code NekoSharedHostAccess}, {@code allowAllImplementations}) and the host calls
- *       {@code callback.accept(view)} with a <b>bare view</b>, exactly like
- *       {@code ItemModificationEventJS#modify}'s {@code modifier.accept(view)}. The bare view
- *       works because it implements ProxyObject itself, which GraalJS honors.</li>
- * </ul>
- *
- * <p>No vanilla registry dependency: the view and the declaration fingerprint never touch a
- * registry. Nodes actually run: all nine NeoForge and Fabric nodes (1.21.1 and 26.1.2–26.4.0).
- * The 26.x view has the food and tool members; the 1.21.1 view has only the four basic
- * properties. The guards express that member difference, and the basic-property parity face
- * is the same on both sides.
- */
+/// In GraalJS, property writes and explicit setters must produce the same validation
+/// results, normalized declarations and fingerprints on both bare and wrapped views.
 class ModificationSetterPropertyParityTest {
 
-    /** Runs a script against the surface-wrapped view in a real GraalJS Context; the script writes first. */
+    /// Exposes the view through [ModificationViewSurface].
     private static ItemModificationJS evalOn(String script) {
         ItemModificationJS view = new ItemModificationJS();
         try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
@@ -60,11 +31,7 @@ class ModificationSetterPropertyParityTest {
         return view;
     }
 
-    /**
-     * The production delivery form, where a silent failure is most dangerous: a JS function
-     * becomes a sandbox {@code Consumer} that receives a bare view. The call shape matches
-     * {@code ItemModificationEventJS#modify(String, Consumer)}.
-     */
+    /// Passes the bare view to a script callback through the sandbox's [Consumer] adapter.
     @SuppressWarnings("unchecked")
     private static ItemModificationJS evalProductionDelivery(String functionSource) {
         ItemModificationJS view = new ItemModificationJS();
@@ -85,10 +52,7 @@ class ModificationSetterPropertyParityTest {
         return view;
     }
 
-    /**
-     * View to declaration with a fixed target. It does not touch a registry; registry
-     * resolution belongs to the vanilla-gated end-to-end tests.
-     */
+    /// Use a fixed target so comparisons do not depend on registry lookup.
     private static ModificationDeclaration declarationOf(ItemModificationJS view) {
         return new ModificationDeclaration("item", "parity:target", view.normalizedProperties(), "parity.js");
     }
@@ -112,16 +76,6 @@ class ModificationSetterPropertyParityTest {
                 "两种写法必须产生同一 definition fingerprint");
     }
 
-    /**
-     * Production delivery (a JS function becomes a sandbox Consumer that receives a <b>bare
-     * view</b>) and the surface-wrapped form produce the same normalized declaration and the
-     * same fingerprint.
-     *
-     * <p>This is the most dangerous silent-failure shape: if GraalJS did not honor the bare
-     * view's ProxyObject, or the view did not implement it, the property write would be
-     * silently dropped on the production path while tests that use the wrapped surface would
-     * still pass.
-     */
     @Test
     void productionDeliveryThroughSandboxConsumerReachesTheSameSetterAndFingerprint() {
         ModificationDeclaration viaProductionProperty = declarationOf(evalProductionDelivery(
@@ -155,9 +109,7 @@ class ModificationSetterPropertyParityTest {
 
     @Test
     void writeOnlyMemberReadIsRejectedInsteadOfReturningTheSetterObject() {
-        // The view members all have a matching getter right now; this test pins the surface behavior
-        // itself using a setter-only stand-in class, since ModificationViewSurface derives the
-        // member catalog of any view class by reflection.
+        // A setter-only fixture isolates the write-only case.
         WriteOnlyView view = new WriteOnlyView();
         ModificationViewSurface surface = ModificationViewSurface.of(view);
         try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
@@ -184,14 +136,10 @@ class ModificationSetterPropertyParityTest {
 
     @Test
     void numericShapesNormalizeToTheSameFingerprint() {
-        // Narrowing int versus double on the setter side must not produce different plans:
-        // 16 and 16.0 give the same fingerprint
         ModificationDeclaration intShape = declarationOf(evalOn("item.maxStackSize = 16;"));
         ModificationDeclaration doubleShape = declarationOf(evalOn("item.maxStackSize = 16.0;"));
         assertEquals(fingerprintOf(intShape), fingerprintOf(doubleShape));
 
-        // Declarations with different values must have distinguishable fingerprints (the fingerprint
-        // is not a constant string)
         ModificationDeclaration different = declarationOf(evalOn("item.maxStackSize = 17;"));
         assertNotEquals(fingerprintOf(intShape), fingerprintOf(different));
     }

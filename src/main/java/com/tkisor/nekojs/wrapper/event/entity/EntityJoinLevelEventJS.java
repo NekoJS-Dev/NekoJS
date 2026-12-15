@@ -4,11 +4,7 @@ import lombok.Getter;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 
-/**
- * Loader-neutral payload for the entity join level event (first used by the fabric bridge;
- * members {@code event.entity} / {@code event.level}, the same shape as NeoForge native
- * EntityJoinLevelEvent's getEntity/getLevel).
- */
+/// `entity` is the joining entity and `level` is the world it is entering.
 public class EntityJoinLevelEventJS {
 
     @Getter

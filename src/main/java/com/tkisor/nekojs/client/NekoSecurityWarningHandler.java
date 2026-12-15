@@ -97,9 +97,6 @@ public class NekoSecurityWarningHandler {
         }
 
         if (ClassFilter.INSTANCE.config().allowAsm()) {
-            // The "\n\n" separator between the asm and fsWrite sections matches the threads/reflection sections;
-            // a 1.21.1 copy missed it, so the two sections ran together when asm and fsWrite were both
-            // enabled; every copy now has the separator.
             text.append(Component.translatable("nekojs.security.detail.asm.title").withStyle(ChatFormatting.RED))
                     .append(Component.literal("\n"))
                     .append(Component.translatable("nekojs.security.detail.asm.desc").withStyle(ChatFormatting.WHITE))

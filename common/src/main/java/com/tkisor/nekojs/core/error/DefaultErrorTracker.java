@@ -17,7 +17,6 @@ import graal.graalvm.polyglot.Context;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -28,13 +27,8 @@ import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.script.ScriptTypeEnv;
 import java.util.HashMap;
 
-/**
- * Default {@link ErrorTracker} implementation: it keeps script error state in instance fields.
- *
- * <p>The constructor accepts {@link NekoJSPaths} (for script path relativization/source lookup) and
- * {@link SandboxConfig} (for concise log toggling). The source location formatting helpers are
- * instance methods so {@link ScriptError} can reuse them.
- */
+/// Tracks script and callback errors for one runtime. Candidate errors stay separate from
+/// published diagnostics until their generation commits.
 public final class DefaultErrorTracker implements ErrorTracker {
     private static final Set<String> HOST_FRAME_BLACKLIST = Set.of(
             "com.oracle.truffle",
@@ -43,15 +37,8 @@ public final class DefaultErrorTracker implements ErrorTracker {
             "com.tkisor.nekojs.script.ScriptExecutor",
             "com.tkisor.nekojs.script.ScriptManager"
     );
-    /**
-     * Upper bound on runtime callback errors (the {@code rt/} prefix). For non-PolyglotException
-     * errors the dedup key includes {@code hash(class+message)}, so a callback error whose message
-     * changes over time (a timestamp or random value in the text) adds a new record for every new
-     * message and would let {@link #errors} grow without bound. This mirrors the 4096 cap pattern
-     * of {@link SourceMapRegistry#CACHE_HARD_CAP}: once the limit is exceeded, the other runtime
-     * callback errors are cleared and the most recent one is kept. A script's own errors are
-     * stored by scriptId and are naturally bounded, so the cap does not affect them.
-     */
+    /// Changing callback messages can create a new ID on each invocation. When the total error
+    /// count exceeds this threshold, keep the current callback error and prune other `rt/` entries.
     private static final int MAX_RUNTIME_CALLBACK_ERRORS = 4096;
     private final Map<ScriptId, ScriptError> errors = new ConcurrentHashMap<>();
     private final Map<Context, Map<ScriptId, ScriptError>> candidateErrors = new ConcurrentHashMap<>();
@@ -239,7 +226,7 @@ public final class DefaultErrorTracker implements ErrorTracker {
         Map<ScriptId, ScriptError> errorStore = errorStore(context);
         String pathStr = callbackKind == null || callbackKind.isBlank() ? "Unknown" : callbackKind;
 
-        PolyglotException polyglotException = findPolyglotException(throwable);
+        PolyglotException polyglotException = ScriptDiagnostics.findPolyglot(throwable);
         if (polyglotException != null) {
             SourceSection loc = getBestSourceLocation(polyglotException);
             if (loc != null) {
@@ -256,9 +243,7 @@ public final class DefaultErrorTracker implements ErrorTracker {
 
         String eventPath = pathStr;
         ScriptId runtimeId = eventErrorId(currentType, eventPath);
-        // Deduplicate first, comparing only the lightweight signature and never reading a source file:
-        // a hit on the same error only increments its count, so a high-frequency callback (such as a
-        // 20Hz tick loop) does not rebuild the ScriptError and re-read the source file on every error.
+        // Compare signatures first so repeats increment the count without rereading the script.
         boolean[] created = new boolean[1];
         long[] previousCountHolder = new long[1];
         ScriptError scriptError = errorStore.compute(runtimeId, (ignored, previous) -> {
@@ -273,27 +258,17 @@ public final class DefaultErrorTracker implements ErrorTracker {
             return ScriptError.create(context, currentType, runtimeId, eventPath, throwable, this, callbackKind);
         });
 
-        // Cap check, which only does work once the limit is exceeded so the normal bounded path costs
-        // nothing: ConcurrentHashMap.size() is O(1), and over the limit the other runtime callback
-        // errors are cleared and the current one is kept, so callback errors with continuously
-        // changing messages cannot grow without bound. A script's own errors (scriptId without the
-        // rt/ prefix) are not affected.
+        // Script load errors share this map and must survive callback pruning.
         if (errorStore.size() > MAX_RUNTIME_CALLBACK_ERRORS) {
             errorStore.entrySet().removeIf(entry -> isRuntimeCallbackError(entry.getKey()) && !entry.getKey().equals(runtimeId));
         }
 
         if (shouldLogOccurrence(created[0], previousCountHolder[0], scriptError.getOccurrenceCount())) {
-            // The only console output point: it writes through CollapsingAppender into the per-type log file
-            // and mirrors to the main console. The log line consumes the same frozen record, so the
-            // describe() line carries phase/owner/generation next to the detail text and logs, panel
-            // and report present the same core fields.
+            // Use the same frozen diagnostic as the dashboard and reports.
             String detail = scriptError.getLogDetailText(config.conciseScriptErrorLogs())
                     + "\n" + scriptError.diagnostic().describe();
             String kind = callbackKind == null || callbackKind.isBlank() ? "callback" : callbackKind;
-            // Do not write NekoJS.LOGGER directly, so the same callback error is not printed twice.
-            // High-frequency repeated errors are throttled by milestone: a new error is always
-            // recorded, and from then on it is recorded only when the count crosses 1→2, 4→5, 24→25,
-            // …, 99→100, 199→200, so a 20Hz tick callback cannot flood the log.
+            // The per-type logger already mirrors errors to the console.
             ScriptTypeEnv.logger(currentType).error("Script {} callback exception:\n{}", kind, detail);
         }
     }
@@ -384,17 +359,12 @@ public final class DefaultErrorTracker implements ErrorTracker {
                 && previous.getColumnNumber() == signature.columnNumber;
     }
 
-    /**
-     * Whether this occurrence of a callback error needs a log line. A newly created error
-     * ({@code created}) is always recorded once; a repeated error is recorded only when its
-     * occurrence count crosses a milestone. Milestones are 1, 2, 5, 10, 25, 50, 100, and after
-     * 100 every doubling (100, 200, 400, ...).
-     *
-     * @param created       whether this occurrence created a new error record instead of hitting an
-     *                      existing one
-     * @param previousCount count before this occurrence (0 when the error was just created)
-     * @param newCount      frequency after this occurrence
-     */
+    /// Log new callback errors and repeats that cross a milestone: 2, 5, 10, 25, 50, 100,
+    /// then each doubling.
+    ///
+    /// @param created whether this occurrence created a record
+    /// @param previousCount count before this occurrence
+    /// @param newCount count after this occurrence
     static boolean shouldLogOccurrence(boolean created, long previousCount, long newCount) {
         if (created) {
             return true;
@@ -424,18 +394,6 @@ public final class DefaultErrorTracker implements ErrorTracker {
     }
 
     /* ================= Source location formatting helpers (instance methods, using injected paths) ================= */
-
-    private static PolyglotException findPolyglotException(Throwable throwable) {
-        Throwable current = throwable;
-        Set<Throwable> seen = new HashSet<>();
-        while (current != null && seen.add(current)) {
-            if (current instanceof PolyglotException polyglotException) {
-                return polyglotException;
-            }
-            current = current.getCause();
-        }
-        return null;
-    }
 
     public SourceSection getBestSourceLocation(PolyglotException e) {
         if (e.getSourceLocation() != null) {

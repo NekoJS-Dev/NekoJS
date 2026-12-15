@@ -34,15 +34,7 @@ public final class NekoNodeTimers implements AutoCloseable {
      * Maximum callbacks run in one flush, so one tick cannot keep processing callbacks and freeze the tick.
      */
     private static final int MAX_CALLBACKS_PER_FLUSH = 256;
-    /**
-     * Limit on the number of timers that can be registered at once.
-     * {@code while(true){setInterval(()=>{},1000)}} would otherwise stuff entries into {@code tasks}
-     * without bound (each holds a JS callback Value and a schedule handle) and exhaust memory before
-     * the 50M statement limit fires. 1024 is far above normal script needs (timers are a long-lived
-     * resource in the sandbox, not a throughput tool) and stays below the ready queue limit, since
-     * every interval keeps posting to that queue. Past the limit an {@link IllegalStateException} is
-     * thrown to the script, the same way {@link #rejectStartupTimer} rejects delayed timers in STARTUP.
-     */
+    /// Registration slots are released on cancellation or when a one-shot callback is dequeued.
     private static final int MAX_SCHEDULED_TIMERS = 1024;
 
     private final ScriptType scriptType;
@@ -115,12 +107,7 @@ public final class NekoNodeTimers implements AutoCloseable {
         }
     }
 
-    /**
-     * Rejects a registration past the limit. The check runs before an id is allocated or the timer is
-     * scheduled and throws {@link IllegalStateException}; the exception travels back up the JS call
-     * stack to the script and is recorded by the normal error reporting path.
-     * clearTimeout/clearInterval or a flushed one-shot timer frees a slot and registration can go on.
-     */
+    /// Throws [IllegalStateException] at the limit, before allocating an ID or scheduling a task.
     private void rejectTimerOverflow() {
         if (tasks.size() >= MAX_SCHEDULED_TIMERS) {
             throw new IllegalStateException("Too many scheduled timers (limit " + MAX_SCHEDULED_TIMERS
@@ -245,9 +232,7 @@ public final class NekoNodeTimers implements AutoCloseable {
         if (closed || callback == null) return;
         Context context = callback.getContext();
         if (ScriptManager.isContextDead(context)) {
-            // The Context has already been closed by Graal (statement limit and so on): the callback closure
-            // points at a dead environment, so skip it silently. Throwing on a dead Context every tick
-            // would flood the log; the owning ScriptManager rebuilds the environment on next use.
+            // Skip callbacks from terminated or inactive script contexts.
             return;
         }
         if (!callback.canExecute()) return;
@@ -270,9 +255,7 @@ public final class NekoNodeTimers implements AutoCloseable {
                 finally { ScriptManager.noteCallbackExit(); }
             }
         } catch (Throwable e) {
-            // A kill by the statement limit only shows up on the callback path in steady state (the entry has
-            // long finished): report it to the owning ScriptManager so it rebuilds the environment on next
-            // use instead of leaving the script silently dead.
+            // ScriptManager tracks context termination; recovery requires explicit lifecycle work.
             ScriptManager.reportContextKilled(context, e);
             errorTracker.recordCallbackError(context, scriptType, "timer", e);
         }

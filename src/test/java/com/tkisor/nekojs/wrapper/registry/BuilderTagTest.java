@@ -98,6 +98,23 @@ class BuilderTagTest {
     }
 
     @Test
+    void replayUsesFirstInsertionOrderAndDefersNewTagsUntilNextFlush() {
+        Identifier tag = id("test:tag");
+        BuilderTags.record(Registries.ITEM, tag, id("test:b"));
+        BuilderTags.record(Registries.ITEM, tag, id("test:a"));
+        BuilderTags.record(Registries.ITEM, tag, id("test:b"));
+        List<Identifier> first = new ArrayList<>();
+        BuilderTags.flushInto(id("minecraft:item"), (key, target) -> {
+            first.add(target);
+            BuilderTags.record(Registries.ITEM, key, id("test:c"));
+        });
+        assertEquals(List.of(id("test:b"), id("test:a")), first);
+        RecordingAdder reload = new RecordingAdder();
+        BuilderTags.flushInto(id("minecraft:item"), reload);
+        assertEquals(List.of(id("test:b"), id("test:a"), id("test:c")), reload.added.get(tag));
+    }
+
+    @Test
     void clearDropsEverything() {
         BuilderTags.record(Registries.ITEM, id("c:tools/pickaxe"), id("mymod:my_pick"));
         BuilderTags.clear();

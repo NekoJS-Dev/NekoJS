@@ -1,5 +1,3 @@
-// Shared 26.x/1.21.1 test tree: this file has no version guard (TagEventJS has the same package
-// and name on both sides, and the constructed inputs are strings only).
 package com.tkisor.nekojs.wrapper.event.server;
 
 import com.tkisor.nekojs.wrapper.registry.BuilderTags;
@@ -19,17 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * External-behavior fixtures for {@code ServerEvents.tags} (dispatch key = registry id):
- * add/remove/replaceAll/removeAll are collected per event instance and applied to the tag
- * loader's source map in a single {@code apply()}, the exact map the vanilla tag build then
- * consumes. Covers: modification, conflicts (add and remove of the same entry, replaceAll
- * versus a later add), the deferred deletion semantics of removeAll, and reload re-assertion
- * (a new event instance starts from the post-apply source state, since each load re-declares).
- *
- * <p>Registry-light: entry construction and matching go through the public TagEventJS surface
- * only; no registry is consulted.
- */
+/// Each `ServerEvents.tags` instance collects changes for one registry and applies them
+/// to the loader map in one `apply()` call. A later addition can extend a replacement.
+/// A new event over the same map sees the previously applied entries.
 class TagEventJSApplyContractTest {
 
     @BeforeEach

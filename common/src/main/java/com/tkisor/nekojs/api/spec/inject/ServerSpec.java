@@ -4,16 +4,8 @@ import com.tkisor.nekojs.api.annotation.RemapByPrefix;
 import com.tkisor.nekojs.api.spec.PlatformAvailability;
 import com.tkisor.nekojs.api.stage.StageHandle;
 
-/// Cross-platform extension specification for `MinecraftServer`.
-///
-/// Required on NeoForge and Fabric (`loaders = {"neoforge", "fabric"}`); not required on Cleanroom
-/// 1.12.2, which has no matching server extension.
-///
-/// Every NeoForge and Fabric `ServerExtension` must `extends ServerSpec`.
-///
-/// [#neko$data()] returns `Object` (NeoForge and Fabric return `AttachedData<MinecraftServer>`);
-/// each platform overrides it with a covariant return type, and the spec names no concrete type to
-/// stay within the `common` constraints.
+/// Shared `MinecraftServer` extension contract. [#neko$data()] returns `Object` to keep
+/// platform types out of `common`; implementations may narrow the return type.
 @RemapByPrefix("neko$")
 @PlatformAvailability(loaders = {"neoforge", "fabric"})
 public interface ServerSpec {

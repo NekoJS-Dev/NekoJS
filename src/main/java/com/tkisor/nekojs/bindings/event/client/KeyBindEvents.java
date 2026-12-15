@@ -26,40 +26,22 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
-/**
- * Script-friendly key bindings (KubeJS-style): {@code register(id, key[, category])} creates a
- * {@link KeyMapping}, and the {@code pressed} / {@code released} / {@code tick} buses fire on
- * state transitions detected from {@code ClientTickEvent.Post}. Fires on the client thread;
- * only visible in client_scripts.
- *
- * <p>Import {@code KeyBindEvents} from {@code nekojs:event/versioned} in client scripts.
- * Script usage:
- * <ul>
- *   <li>{@code KeyBindEvents.register('mymod:my_key', 'key.keyboard.g', 'key.categories.misc')}
- *       — returns the {@link KeyMapping} handle (query {@code isDown()} / {@code consumeClick()}
- *       yourself if you prefer polling). {@code id} without a namespace defaults to
- *       {@code nekojs:}; {@code key} uses names like {@code key.keyboard.g} or
- *       {@code key.mouse.left}; omit {@code category} for {@code key.categories.misc}.
- *       Re-registering the same id returns the existing mapping (bindings survive CLIENT
- *       script reloads).</li>
- *   <li>{@code KeyBindEvents.pressed(event => { })} — a registered binding transitions to down
- *       this tick. Fires on the client thread; only visible in client_scripts.</li>
- *   <li>{@code KeyBindEvents.pressed('mymod:my_key', event => { })} — dispatch form: only for
- *       the binding with that full id.</li>
- *   <li>{@code KeyBindEvents.released(...)} — transition down → up (same shapes).</li>
- *   <li>{@code KeyBindEvents.tick(...)} — once per client tick while the binding is held down
- *       (KubeJS fires only for pressed keys).</li>
- * </ul>
- *
- * <p>Registration timing: {@link RegisterKeyMappingsEvent} fires on the MOD bus before client
- * scripts load, so {@code register(...)} invoked at script load is queued and flushed through
- * that event (bindings then participate in {@code Options.load()}, i.e. user-rebound keys
- * persist in options.txt). Calls made afterwards — including CLIENT reloads — append to
- * {@code Minecraft.getInstance().options.keyMappings} directly, exactly what the event itself
- * does. This group is registered through {@code NekoJSCorePlugin.registerClientEvents}, which
- * the plugin bootstrap skips on dedicated servers, so the client-only classes referenced here
- * are never loaded there.
- */
+/// Client scripts import `KeyBindEvents` from `nekojs:event/versioned` to register and
+/// observe key bindings on the client thread.
+///
+/// ```js
+/// import { KeyBindEvents } from 'nekojs:event/versioned'
+/// const mapping = KeyBindEvents.register('mymod:my_key', 'key.keyboard.g')
+/// KeyBindEvents.pressed('mymod:my_key', event => console.log(event.id))
+/// ```
+///
+/// Bare IDs use the `nekojs` namespace. Keys can also be mouse buttons such as
+/// `key.mouse.left`. The optional third argument defaults to `key.categories.misc`.
+/// Registering the same ID after a client script reload returns the existing [KeyMapping],
+/// which scripts can also poll with `isDown()` or `consumeClick()`.
+///
+/// `pressed` and `released` report transitions; `tick` fires each client tick while the
+/// key is held. Omit the full ID from a listener registration to observe all bindings.
 public final class KeyBindEvents {
 
     /** Source group published as {@code KeyBindEvents} in the versioned event module. */
@@ -102,7 +84,7 @@ public final class KeyBindEvents {
     private static final class Binding {
         final Identifier id;
         final KeyMapping mapping;
-        /** Whether the mapping has been handed to the game (event or options array) yet. */
+        /// Stops installation retries after success or an error updating the options array.
         volatile boolean installed;
         /** Last observed isDown(); only mutated on the client tick thread. */
         boolean lastDown;
@@ -115,15 +97,8 @@ public final class KeyBindEvents {
 
     /** All bindings of this session, keyed by full id ({@code 'namespace:path'}). */
     private static final Map<String, Binding> BINDINGS = new ConcurrentHashMap<>();
-    // Parsing and classification logic and state live in KeyBindIds, which plain JUnit can test; the
-    // static initializer of this class needs the FML runtime.
 
-    /**
-     * Non-null only while the {@link RegisterKeyMappingsEvent} dispatch is in progress: script
-     * listeners of {@code ClientEvents.registerKeyMappings} may call {@code register(...)} in
-     * that window, when the event's {@code Options} instance is the only reachable one.
-     * Cleared on the first client tick.
-     */
+    /// Holds the registration event until the first client tick clears it.
     private static volatile RegisterKeyMappingsEvent activeKeyMappingsEvent;
     private static volatile boolean gameBusSubscribed;
     private static volatile boolean modBusSubscribed;
@@ -134,13 +109,8 @@ public final class KeyBindEvents {
 
     private KeyBindEvents() {}
 
-    /**
-     * Subscribes the {@link ClientTickEvent.Post} handler to the game bus and the
-     * {@link RegisterKeyMappingsEvent} handler to the mod bus. Idempotent and defensive: each
-     * subscription is wrapped in try/catch so a failure (or a bare-JVM test environment)
-     * degrades to pending-registration-only instead of breaking class initialization. Re-run
-     * lazily by {@link #registerBinding(Identifier, InputConstants.Key, KeyMapping.Category)}.
-     */
+    /// Subscribes to registration and client ticks independently. Registering a binding
+    /// retries any subscription that was unavailable during initialization.
     public static void install() {
         if (!gameBusSubscribed) {
             try {
@@ -178,7 +148,6 @@ public final class KeyBindEvents {
     }
 
     private static void onClientTickPost(ClientTickEvent.Post event) {
-        // By the first client tick the RegisterKeyMappingsEvent dispatch is long finished
         activeKeyMappingsEvent = null;
         flushPending();
         dispatchStateTransitions();
@@ -193,14 +162,8 @@ public final class KeyBindEvents {
         }
     }
 
-    /**
-     * Routes one binding into the game: through {@link RegisterKeyMappingsEvent} while it is
-     * dispatching (or has not fired yet), otherwise appended to
-     * {@code Minecraft.getInstance().options.keyMappings} — the very same array-replace the
-     * event performs. Before the event fires (client scripts load earlier, at
-     * FMLConstructModEvent) the binding simply stays pending and is flushed by
-     * {@link #onRegisterKeyMappings}.
-     */
+    /// Tries the cached registration event, then client options. If options are not yet
+    /// available, the binding stays pending until the registration event or a client tick.
     private static void installIntoGame(Binding binding) {
         RegisterKeyMappingsEvent active = activeKeyMappingsEvent;
         if (active != null) {
@@ -221,20 +184,17 @@ public final class KeyBindEvents {
     private static void appendToOptions(Binding binding) {
         Options options = clientOptions();
         if (options == null) {
-            // Options does not exist yet: keep pending, retried at the event / next client tick
             return;
         }
         try {
             installCustomCategories(null);
-            // options.keyMappings is a public non-final array in 26.x; the RegisterKeyMappings
-            // event itself does exactly this copy-and-replace
             KeyMapping[] current = options.keyMappings;
             KeyMapping[] grown = Arrays.copyOf(current, current.length + 1);
             grown[current.length] = binding.mapping;
             options.keyMappings = grown;
             binding.installed = true;
         } catch (RuntimeException | LinkageError t) {
-            // mark installed anyway: retrying every tick would only spam the same error
+            // Leave the mapping available for polling without repeating the error on every tick.
             binding.installed = true;
             NekoJS.LOGGER.error(
                     "KeyBindEvents: failed to append '{}' to options.keyMappings; it stays script-pollable"
@@ -243,13 +203,7 @@ public final class KeyBindEvents {
         }
     }
 
-    /**
-     * Hands custom categories to the game: via the event when available, else sort order.
-     * The deprecated {@link KeyMapping.Category#register(Identifier)} is the only way to add a
-     * category after {@link RegisterKeyMappingsEvent} has already fired (script reloads at
-     * runtime); during the event window the non-deprecated
-     * {@link RegisterKeyMappingsEvent#registerCategory(KeyMapping.Category)} is used instead.
-     */
+    /// Uses the deprecated category API only when no registration event is available.
     @SuppressWarnings("deprecation")
     private static void installCustomCategories(RegisterKeyMappingsEvent event) {
         for (KeyMapping.Category category : KeyBindIds.CUSTOM_CATEGORIES.values()) {

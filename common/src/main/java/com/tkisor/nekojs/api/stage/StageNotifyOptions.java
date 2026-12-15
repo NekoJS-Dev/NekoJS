@@ -80,10 +80,8 @@ public record StageNotifyOptions(
         return silent ? SILENT : DEFAULT;
     }
 
-    /// Resolves whether a title notification should be shown for the given stage definition.
-    ///
-    /// @param def optional stage definition providing default notification settings
-    /// @return true if the title notification should be displayed
+    /// @param def stage providing the title default, or `null` for off
+    /// @return `false` if silent, otherwise the title override or inherited setting
     @Doc("Resolves whether a title notification should be shown for the given stage definition.")
     @Param(name = "def", value = "optional stage definition providing default notification settings")
     @Return("true if the title notification should be displayed")
@@ -91,10 +89,8 @@ public record StageNotifyOptions(
         return resolveChannel(title, def != null && def.showTitle());
     }
 
-    /// Resolves whether a chat notification should be shown for the given stage definition.
-    ///
-    /// @param def optional stage definition providing default notification settings
-    /// @return true if the chat notification should be displayed
+    /// @param def stage providing the chat default, or `null` for off
+    /// @return `false` if silent, otherwise the chat override or inherited setting
     @Doc("Resolves whether a chat notification should be shown for the given stage definition.")
     @Param(name = "def", value = "optional stage definition providing default notification settings")
     @Return("true if the chat notification should be displayed")
@@ -102,10 +98,8 @@ public record StageNotifyOptions(
         return resolveChannel(chat, def != null && def.showChat());
     }
 
-    /// Resolves whether an action-bar notification should be shown for the given stage definition.
-    ///
-    /// @param def optional stage definition providing default notification settings
-    /// @return true if the action-bar notification should be displayed
+    /// @param def stage providing the action-bar default, or `null` for off
+    /// @return `false` if silent, otherwise the action-bar override or inherited setting
     @Doc("Resolves whether an action-bar notification should be shown for the given stage definition.")
     @Param(name = "def", value = "optional stage definition providing default notification settings")
     @Return("true if the action-bar notification should be displayed")

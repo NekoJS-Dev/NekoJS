@@ -10,16 +10,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Entity-joins-world hook. fabric-api has no equivalent event: ENTITY_LOAD only covers entities
- * loaded from storage, and summoned/spawned entities never pass through it. The semantics match
- * NeoForge's EntityJoinLevelEvent: HEAD posts a cancellable joinLevel payload (cancelling makes
- * {@code addEntity} return {@code false}), and TAIL runs post-join goal registration when
- * {@code addEntity} returns {@code true}.
- *
- * <p>This class is applied via nekojs-fabric.mixins.json (declared by the {@code mixins} key in
- * fabric.mod.json).
- */
+/// Lets stable listeners cancel player admission before `addPlayer`. Versioned listeners
+/// receive a notification at the end of `addPlayer` or when `addEntity` returns `true`.
+/// [MixinPersistentEntityJoin] handles non-player admission checks and post-join AI goals.
 @Mixin(ServerLevel.class)
 abstract class ServerLevelMixin {
 

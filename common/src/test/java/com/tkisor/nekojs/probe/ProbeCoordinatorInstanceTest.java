@@ -17,16 +17,9 @@ import java.nio.file.attribute.FileTime;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-/**
- * Covers the instance-based {@link ProbeCoordinator}:
- * a custom {@link NekoJSPaths} plus {@link ProbeExternalArtifacts#NONE} isolate the instance methods
- * (readConfig/reloadConfigCache/runProbe) in a temp directory. Tests the config cache, the early
- * return in NONE mode that writes nothing, and that two instances keep separate caches; the static
- * facade (config() and the other old signatures) stays callable.
- */
+/// Checks per-instance configuration caches, invalidation on disk changes and the
+/// absence of probe output when scanning is disabled.
 class ProbeCoordinatorInstanceTest {
-
-    /* ================= (a) readConfig() cache, automatic reload and reloadConfigCache ================= */
 
     @Test
     void configCachesAndReloadsFromDisk(@TempDir Path tmp) throws Exception {
@@ -59,8 +52,7 @@ class ProbeCoordinatorInstanceTest {
         assertFalse(first.enabled());
         assertSame(first, c.readConfig(), "mtime 未变 → 命中缓存");
 
-        // Simulates the user editing the config: change the content and push mtime forward explicitly, since
-        // some file systems have a coarse mtime granularity.
+        // Advance the timestamp explicitly on filesystems with coarse time resolution.
         Files.writeString(cfgFile, "enabled = true\n", StandardCharsets.UTF_8);
         Files.setLastModifiedTime(cfgFile, FileTime.fromMillis(System.currentTimeMillis() + 5_000));
 
@@ -69,8 +61,7 @@ class ProbeCoordinatorInstanceTest {
         assertNotSame(first, second, "自动重读后应为新加载的实例");
         assertSame(second, c.readConfig(), "重读后 mtime 未再变 → 再次命中缓存");
 
-        // The file was deleted: readConfig must go through the loader again (create the default file or fall
-        // back to the defaults) and must not return a stale cache.
+        // Deleting the file must invalidate the cached configuration.
         Files.delete(cfgFile);
         ProbeConfig third = c.readConfig();
         assertTrue(Files.exists(cfgFile), "文件缺失时 loader 应重新自动创建");
@@ -83,8 +74,7 @@ class ProbeCoordinatorInstanceTest {
         Path cfgFile = paths.probeConfig();
         Files.createDirectories(cfgFile.getParent());
 
-        // Fix mtime and change only the content length: a cache stamp that relies on mtime alone would miss
-        // it, since some file systems have a coarse mtime granularity.
+        // Use the same timestamp for both writes to test size-based invalidation.
         FileTime fixed = FileTime.fromMillis(1_700_000_000_000L);
         Files.writeString(cfgFile, "enabled = true\n", StandardCharsets.UTF_8);
         Files.setLastModifiedTime(cfgFile, fixed);
@@ -95,14 +85,12 @@ class ProbeCoordinatorInstanceTest {
         assertSame(first, c.readConfig(), "mtime 与 size 均未变 → 命中缓存");
 
         Files.writeString(cfgFile, "enabled = false\n", StandardCharsets.UTF_8);
-        Files.setLastModifiedTime(cfgFile, fixed); // The key case: mtime equals the cached stamp and only the size changed.
+        Files.setLastModifiedTime(cfgFile, fixed);
 
         ProbeConfig second = c.readConfig();
         assertFalse(second.enabled(), "size 变化（同 mtime）也应触发自动重读");
         assertNotSame(first, second);
     }
-
-    /* ================= (b) runProbe: early return in NONE mode, nothing is written ================= */
 
     @Test
     void runNoneModeReturnsFailureWithoutWriting(@TempDir Path tmp) throws Exception {
@@ -119,8 +107,6 @@ class ProbeCoordinatorInstanceTest {
         assertFalse(Files.exists(paths.gameDir().resolve(".neko_probe")), "NONE 早退不应写任何输出");
     }
 
-    /* ================= (c) Two instances in different temp directories keep independent caches ================= */
-
     @Test
     void twoInstancesHaveIndependentConfigCaches(@TempDir Path tmp) throws Exception {
         ProbeCoordinator a = new ProbeCoordinator(NekoJSPaths.fromGameDir(tmp.resolve("a")), ProbeExternalArtifacts.NONE);
@@ -136,25 +122,19 @@ class ProbeCoordinatorInstanceTest {
         assertFalse(a.readConfig().enabled());
         assertTrue(b.readConfig().enabled());
 
-        // Reloading b reads only its own probe.toml; neither a's cache nor a's disk changes may affect it.
         Files.writeString(cfgB, "enabled = false\n", StandardCharsets.UTF_8);
         b.reloadConfigCache();
         assertFalse(b.readConfig().enabled());
 
-        // a's own file changed: the automatic reload reads the new value from a's directory only; b is unaffected.
         Files.writeString(cfgA, "enabled = true\n", StandardCharsets.UTF_8);
         Files.setLastModifiedTime(cfgA, FileTime.fromMillis(System.currentTimeMillis() + 5_000));
         assertTrue(a.readConfig().enabled(), "a 的文件变化后应自动重读（不依赖 b 或手动 reload）");
         assertFalse(b.readConfig().enabled(), "b 的缓存不得被 a 的重读影响");
     }
 
-    /* ================= (d) Static facade stays callable ================= */
-
     @Test
     void staticConfigFacadeRemainsCallable() {
-        // The static config() delegates to NekoJSPaths.get() (Platform.getGameDir()), so the test has to
-        // inject the platform first. When injection fails (for example the environment does not allow
-        // reflection), skip: the instance method path is already covered above.
+        // The static facade requires a platform fixture to resolve the game directory.
         try {
             TestPlatformInit.ensureInitialized();
             ProbeConfig cfg = ProbeCoordinator.config();
@@ -164,8 +144,6 @@ class ProbeCoordinatorInstanceTest {
             assumeTrue(false, "static facade unavailable without platform paths: " + t);
         }
     }
-
-    /* ================= Helpers ================= */
 
     private static NekoScriptCatalogSnapshot emptySnapshot() {
         return new NekoScriptCatalogSnapshot(

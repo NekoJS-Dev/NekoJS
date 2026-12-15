@@ -1,7 +1,3 @@
-// There are three loader forks (the server-side access to the dynamic enchantment registry in
-// enchantById/hasEnchantment, and the component-matching ingredient in componentIngredient). All of
-// them are inline loader guards: the other side's compilation unit disappears entirely (guardLint
-// rule 7 exempts it), so there is no whole-file guard.
 package com.tkisor.nekojs.api.inject;
 
 import com.tkisor.nekojs.api.annotation.HideFromJS;
@@ -19,6 +15,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -108,6 +105,15 @@ public interface ItemStackExtension extends ItemStackSpec {
         }
     }
 
+    private static MinecraftServer currentServer() {
+        //? if neoforge {
+        return ServerLifecycleHooks.getCurrentServer();
+        //?}
+        //? if fabric {
+        /*return FabricServerEventBindings.currentServer();*/
+        //?}
+    }
+
     @Remap("enchantById")
     default ItemStack neko$enchantById(String id, int level) {
         Identifier parsedId = Identifier.tryParse(id.contains(":") ? id : "minecraft:" + id);
@@ -115,8 +121,7 @@ public interface ItemStackExtension extends ItemStackSpec {
             throw new IllegalArgumentException("Invalid enchantment id: " + id);
         }
         ResourceKey<Enchantment> key = ResourceKey.create(Registries.ENCHANTMENT, parsedId);
-        //? if neoforge {
-        var server = ServerLifecycleHooks.getCurrentServer();
+        var server = currentServer();
         if (server == null) {
             throw new IllegalStateException("Cannot resolve enchantment '" + id + "' without a running server");
         }
@@ -124,17 +129,6 @@ public interface ItemStackExtension extends ItemStackSpec {
                 .registryAccess()
                 .lookupOrThrow(Registries.ENCHANTMENT)
                 .getOrThrow(key);
-        //?}
-        //? if fabric {
-        /*var server = FabricServerEventBindings.currentServer();
-        if (server == null) {
-            throw new IllegalStateException("Cannot resolve enchantment '" + id + "' without a running server");
-        }
-        Holder.Reference<Enchantment> enchantment = server
-                .registryAccess()
-                .lookupOrThrow(Registries.ENCHANTMENT)
-                .getOrThrow(key);*/
-        //?}
         return neko$enchant(enchantment, level);
     }
 
@@ -152,8 +146,7 @@ public interface ItemStackExtension extends ItemStackSpec {
         Identifier parsedId = Identifier.tryParse(id.contains(":") ? id : "minecraft:" + id);
         if (parsedId == null) return false;
         ResourceKey<Enchantment> key = ResourceKey.create(Registries.ENCHANTMENT, parsedId);
-        //? if neoforge {
-        var server = ServerLifecycleHooks.getCurrentServer();
+        var server = currentServer();
         if (server == null) return false;
         return server
                 .registryAccess()
@@ -161,17 +154,6 @@ public interface ItemStackExtension extends ItemStackSpec {
                 .get(key)
                 .map(enchantment -> neko$hasEnchantment(enchantment, level))
                 .orElse(false);
-        //?}
-        //? if fabric {
-        /*var server = FabricServerEventBindings.currentServer();
-        if (server == null) return false;
-        return server
-                .registryAccess()
-                .lookupOrThrow(Registries.ENCHANTMENT)
-                .get(key)
-                .map(enchantment -> neko$hasEnchantment(enchantment, level))
-                .orElse(false);*/
-        //?}
     }
 
     default boolean neko$hasEnchantment(Holder<Enchantment> enchantment, int level) {

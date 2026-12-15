@@ -7,33 +7,16 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
-/**
- * Stores thread-safe progress snapshots for script load and reload operations.
- *
- * <p>Consumers read an immutable {@link Snapshot} from an {@link AtomicReference} without
- * blocking producer threads. Sessions are keyed by
- * script type name ({@code startup}/{@code server}/{@code client}/{@code test}).
- *
- * <p>Snapshot visibility metadata:
- * <ul>
- *   <li>while a session is {@link Snapshot#active() active} the snapshot is always visible;</li>
- *   <li>{@link #begin}/{@link #step}/{@link #update} refresh {@code visibleUntilMillis} to
- *       now + 5s;</li>
- *   <li>{@link #finish} retains 100% ({@code active = false}) for ~1.5s.</li>
- * </ul>
- *
- * <p>The tracker tolerates misuse: {@link #step}/{@link #update}/{@link #finish} for a type
- * without an active session are no-ops, and unknown type names never throw. {@link #begin}
- * returns whether a new session was started, so callers that may run nested (initial
- * {@code loadScripts()} inside a full reload) only finish sessions they own.
- */
+/// Publishes the latest immutable progress snapshot for the HUD.
+/// Nested loads share the outer session for their script type; only its owner should finish it.
+/// Active snapshots stay visible, and finished snapshots linger briefly at 100%.
 public final class ReloadProgressTracker {
 
-    /** Visibility window (ms) kept after begin/step/update while a session is active. */
+    /// Visibility deadline offset in milliseconds after a session starts or updates.
     public static final long UPDATE_LINGER_MILLIS = 5_000L;
-    /** Visibility window (ms) kept after finish, showing 100% before hiding. */
+    /// Time in milliseconds to display the final snapshot.
     public static final long FINISH_LINGER_MILLIS = 1_500L;
-    /** Progress cap while active — finish is the only transition to 1.0. */
+    /// Reserves 100% for completed sessions.
     public static final float ACTIVE_PROGRESS_CAP = 0.99f;
 
     private record Session(int estimatedSteps, int currentStep) {
@@ -44,7 +27,7 @@ public final class ReloadProgressTracker {
 
     private static final AtomicReference<Snapshot> STATE = new AtomicReference<>(Snapshot.HIDDEN);
 
-    /** Sessions per script type name; only mutated by begin/step/finish callers. */
+    /// Active sessions keyed by script type name.
     private static final Map<String, Session> SESSIONS = new ConcurrentHashMap<>();
 
     /** Injectable clock (millis) so unit tests drive visibility windows deterministically. */
@@ -63,14 +46,11 @@ public final class ReloadProgressTracker {
         ReloadProgressTracker.clock = System::currentTimeMillis;
     }
 
-    /**
-     * Starts a progress session for the given script type.
-     *
-     * @param scriptType script type name (e.g. {@code ScriptType.name}); unknown names are fine
-     * @param estimatedSteps total step count used to compute progress; clamped to >= 1
-     * @return {@code true} if a new session was started; {@code false} if the type already had
-     *         an active session (kept as-is — lets nested loads stay on the outer session)
-     */
+    /// Starts a session unless one is already active for the same script type.
+    ///
+    /// @param scriptType script type name, including custom names
+    /// @param estimatedSteps step count for progress calculations, clamped to at least one
+    /// @return `true` if the caller started the session, `false` for an active type or a `null` name
     public static boolean begin(String scriptType, int estimatedSteps) {
         if (scriptType == null) return false;
         if (SESSIONS.putIfAbsent(scriptType, new Session(Math.max(1, estimatedSteps), 0)) != null) {

@@ -16,10 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Smoke test for {@link BlockPosAdapter}: uses only {@link BlockPos}, {@link Vec3} and the GraalVM
- * polyglot {@link Value}, all stable across the three versions, and starts no game.
- */
+/// Checks [BlockPosAdapter] conversions without starting Minecraft.
 class BlockPosAdapterTest {
 
     private final BlockPosAdapter adapter = new BlockPosAdapter();

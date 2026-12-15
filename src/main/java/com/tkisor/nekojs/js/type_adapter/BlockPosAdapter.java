@@ -11,18 +11,8 @@ import java.util.Set;
 
 import static com.tkisor.nekojs.api.AdapterInputShape.*;
 
-/**
- * Adapts script input to {@link BlockPos}: accepts {@code BlockPos}, {@code Vec3}, an
- * {@code {x,y,z}} object or an {@code [x,y,z]} array. Coordinates are rounded down to the
- * block that contains them ({@link BlockPos#containing}).
- *
- * <pre>
- * someApi(BlockPos.of(...))            // self
- * someApi({ x: 1, y: 64, z: -2 })      // object
- * someApi([1, 64, -2])                 // array
- * someApi(new Vec3(1.5, 64, -2))       // Vec3 host
- * </pre>
- */
+/// Accepts a [BlockPos], [Vec3], `{x, y, z}` object or coordinate array.
+/// Coordinates round down to the containing block: `[1.5, 64, -0.2]` becomes `(1, 64, -1)`.
 public class BlockPosAdapter extends AbstractJSTypeAdapter<BlockPos> {
 
     private static final Set<String> XYZ = Set.of("x", "y", "z");

@@ -1,22 +1,12 @@
 package com.tkisor.nekojs.core.pack;
 
-/**
- * Script pack scope.
- *
- * <ul>
- *   <li>{@link #GLOBAL}: lives in {@code <gameDir>/nekojs/packs/}, loads with the normal script
- *       lifecycle and is not bound to a save.</li>
- *   <li>{@link #WORLD}: lives in {@code <worldDir>/nekojs_packs/}, activated when the server starts
- *       and unloaded as a whole when it stops (its event listeners are unregistered by scriptId
- *       prefix), which isolates packs per world.</li>
- *   <li>{@link #SERVER_CACHE}: lives in {@code <gameDir>/nekojs/server_packs/<bucket>/}. In
- *       multiplayer the server pushes packs and they are written to disk; the client activates and
- *       runs them after verification and trust pass, and unloads them as a whole on disconnect
- *       (cached files stay and are reused by hash on the next connection). Forced enabled: neither
- *       the state file nor the manifest default applies, because verification and trust already
- *       decided whether the pack runs.</li>
- * </ul>
- */
+/// Determines where a script pack comes from and when it is active.
+///
+/// - `GLOBAL` packs follow the normal script lifecycle, independent of the save.
+/// - `WORLD` packs load at server startup and unload when the server stops.
+/// - `SERVER_CACHE` packs require verification and trust. Once admitted, they ignore local
+///   and manifest enablement settings. Disconnecting unloads them but retains files for reuse by hash.
+/// - `MOD` packs come from loaded mods and use the manifest's enablement default.
 public enum ScriptPackScope {
     GLOBAL("packs"),
     WORLD("worldpacks"),

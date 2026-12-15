@@ -36,10 +36,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Unchanged-jar evaluator/ABI proof only. The player is deliberately null: no
- * Minecraft world, real respawn hook, loader discovery, or gameplay is exercised.
- */
+/// Checks the unmodified JAR's server event ABI. The evaluator uses a null player
+/// because it does not trigger a respawn in a running game.
 class AdditionsNativeEventProofTest {
     private static final String FIXTURE = "kubejsadditions-neoforge-1.21.1-6.0.0.jar";
     private static final String PLUGIN = "pie.ilikepiefoo.AdditionsPlugin";
@@ -191,7 +189,7 @@ class AdditionsNativeEventProofTest {
         }
     }
 
-    /** Host arrangement for an isolated server-phase evaluator, not a loader adapter. */
+    /// Hosts the isolated server evaluator.
     private record EvaluatorPlatform(Path gameDir) implements IPlatform {
         @Override public boolean isClient() { return false; }
         @Override public boolean isDevelopment() { return true; }

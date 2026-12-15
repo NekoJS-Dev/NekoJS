@@ -14,11 +14,7 @@ public class LoggerStream extends OutputStream {
     /** Per-line buffer limit: output without newlines is forced into segments so memory cannot grow without bound. */
     private static final int MAX_LINE_BYTES = 64 * 1024;
 
-    /**
-     * Per-stream limit on total output lines. A console.log loop would otherwise produce
-     * endless lines and fill the per-type log file and the disk. Past the limit further lines are
-     * dropped with a single warning; the 64KB per-line limit still applies.
-     */
+    /// After this many lines, the stream drops new output lines and warns once.
     private static final int MAX_TOTAL_LINES = 100_000;
 
     private final Logger logger;
@@ -26,7 +22,6 @@ public class LoggerStream extends OutputStream {
     private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
     private int flushedLines;
     private boolean overflowWarned;
-    /** Close idempotency flag: guarantees the buffer is flushed once, so a repeated close is a no-op. */
     private boolean closed;
 
     private static final String WARN_TAG = "[NekoJS_WARN] ";
@@ -82,9 +77,6 @@ public class LoggerStream extends OutputStream {
         if (buffer.size() > 0) {
             String msg = decode(buffer.toByteArray());
 
-            // Line limit: once the emitted line count reaches the limit, later lines are dropped (with a
-            // single warning) so a runaway script cannot fill the disk. Each line is on disk as soon as it is
-            // flushed, so dropping new lines is what "drop the oldest" comes down to here.
             if (flushedLines < MAX_TOTAL_LINES) {
                 emit(msg);
             } else if (!overflowWarned) {
@@ -112,20 +104,8 @@ public class LoggerStream extends OutputStream {
         }
     }
 
-    /**
-     * On close, flushes the last buffered line that has no trailing newline (including what a forced
-     * 64KB split left behind) so no log line is lost.
-     *
-     * <p>Graal only detaches the out/err streams the user supplied when the Context closes; it does not
-     * flush or close them, and only an engine-level close calls {@code close()}. Output at the end of a
-     * script that does not end with a newline would otherwise be lost with the line buffer. Close
-     * therefore means "flush, then close" and is idempotent (no-op on an empty buffer).
-     *
-     * <p>The closed flag makes repeated close flush only once. The destruction path (such as
-     * ScriptManager.closeRuntimeResources) and the engine-level close can both reach the same instance,
-     * and a repeated close must be a harmless no-op instead of flushing again: leftover bytes written
-     * after close must not be flushed as if they were a complete line.
-     */
+    /// Flushes pending output once, subject to the stream limits. Closing a Graal context
+    /// only detaches user-supplied streams, so the owner must close them explicitly.
     @Override
     public void close() {
         if (closed) return;

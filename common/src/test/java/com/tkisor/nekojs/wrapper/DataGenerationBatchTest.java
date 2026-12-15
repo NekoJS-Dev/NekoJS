@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.wrapper;
 
+import com.google.gson.JsonParser;
 import com.tkisor.nekojs.platform.Platform;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.AfterAll;
@@ -9,25 +10,22 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+import static com.tkisor.nekojs.wrapper.GeneratorTestFiles.deleteRecursively;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Tests the non-Assets data generation batch: candidate staging, validation (path inclusion,
- * duplicate-key and overwrite policy, JSON structure, read-back), atomic publish with rollback,
- * failure retention and user-file protection.
- *
- * <p>All assertions observe the public file tree and the generator's read-back; the only
- * non-public state asserted is the documented {@link DataGenerationBatch.PublishResult}.
- */
+/// Checks staging, validation, and [DataGenerationBatch.PublishResult] for non-asset
+/// data. Failed batches must retain the previous output and protect user files.
 class DataGenerationBatchTest {
 
     private static Path base;
@@ -42,7 +40,7 @@ class DataGenerationBatchTest {
 
     @AfterAll
     static void cleanupBase() throws IOException {
-        deleteRecursivelyImpl(base);
+        deleteRecursively(base);
     }
 
     @BeforeEach
@@ -108,6 +106,36 @@ class DataGenerationBatchTest {
         assertTrue(result.overwriteTrace().get(0).contains("plugin:com.example.PluginA"),
                 "overwrite trace must name the previous owner: " + result.overwriteTrace());
         assertTrue(result.overwriteTrace().get(0).contains("script"));
+    }
+
+    @Test
+    void failedWritesDoNotChangeOwnershipOrLeaveTemporaryFiles() throws Exception {
+        DataGenerationBatch batch = DataGenerationBatch.open(activeRoot, "after_mods");
+        batch.setContributor("first");
+        batch.generator().text("note.txt", "initial");
+        batch.generator().text("note.txt", "updated");
+        batch.setContributor("second");
+        assertThrows(IllegalStateException.class, () -> batch.generator().text("note.txt", "\uD800"));
+
+        DataGenerationBatch.PublishResult result = batch.publish();
+
+        assertEquals(List.of("note.txt"), result.published());
+        assertEquals("updated", Files.readString(activeRoot.resolve("note.txt")));
+        assertEquals("first", result.owners().get("note.txt"));
+        assertEquals(List.of("note.txt (first rewrite)"), result.overwriteTrace());
+    }
+
+    @Test
+    void publishedHashesKeepLeadingZeroesAndLowercaseHex() throws Exception {
+        DataGenerationBatch batch = DataGenerationBatch.open(activeRoot, "after_mods");
+        batch.generator().text("note.txt", "value651");
+        batch.publish();
+
+        Path manifest = stateDir.resolve("after_mods/manifest.json");
+        var file = JsonParser.parseString(Files.readString(manifest)).getAsJsonObject()
+                .getAsJsonArray("files").get(0).getAsJsonObject();
+        assertEquals("00b8778acff1e34cbb14d74935d731801efc317d6cce2823002ee162bfb799e4",
+                file.get("sha256").getAsString());
     }
 
     @Test
@@ -181,6 +209,100 @@ class DataGenerationBatchTest {
         // The first file's candidate copy was restored by the rollback so nothing is lost.
         assertEquals("{\"first\":\"new\"}",
                 Files.readString(batch.stateCandidate().resolve("gen/first.json")));
+    }
+
+    @Test
+    void manifestFailureRestoresFilesAndOwnershipAndAllowsRetry() throws Exception {
+        DataGenerationBatch seed = DataGenerationBatch.open(activeRoot, "after_mods");
+        seed.generator().text("owned.txt", "old");
+        seed.generator().text("edited.txt", "generated");
+        seed.publish();
+        Files.writeString(activeRoot.resolve("edited.txt"), "manual");
+        Path manifest = stateDir.resolve("after_mods/manifest.json");
+        String oldManifest = Files.readString(manifest);
+
+        DataGenerationBatch batch = DataGenerationBatch.open(activeRoot, "after_mods");
+        batch.generator().text("owned.txt", "updated");
+        batch.generator().text("added.txt", "new");
+        batch.generator().text("edited.txt", "do not install");
+        batch.setMoveFailureForTest(manifest::equals);
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class, batch::publish);
+        assertTrue(failure.getMessage().contains("rolled back"), failure.getMessage());
+        assertEquals(oldManifest, Files.readString(manifest));
+        assertEquals("old", Files.readString(activeRoot.resolve("owned.txt")));
+        assertFalse(Files.exists(activeRoot.resolve("added.txt")));
+        assertEquals("manual", Files.readString(activeRoot.resolve("edited.txt")));
+        assertEquals("updated", Files.readString(batch.stateCandidate().resolve("owned.txt")));
+        assertEquals("new", Files.readString(batch.stateCandidate().resolve("added.txt")));
+
+        batch.setMoveFailureForTest(null);
+        DataGenerationBatch.PublishResult retry = batch.publish();
+        assertEquals(List.of("added.txt", "owned.txt"), retry.published());
+        assertEquals(List.of("edited.txt"), retry.skippedUserFiles());
+        assertEquals("updated", Files.readString(activeRoot.resolve("owned.txt")));
+        assertThrows(IllegalStateException.class, () -> batch.generator().text("late.txt", "late"));
+
+        DataGenerationBatch next = DataGenerationBatch.open(activeRoot, "after_mods");
+        next.generator().text("added.txt", "again");
+        next.generator().text("owned.txt", "again");
+        assertEquals(retry.published(), next.publish().published());
+    }
+
+    @Test
+    void concurrentEditAfterPlanningStopsPublicationWithoutClobberingTheUserFile() throws Exception {
+        DataGenerationBatch seed = DataGenerationBatch.open(activeRoot, "after_mods");
+        seed.generator().text("second.txt", "old");
+        seed.publish();
+        Path manifest = stateDir.resolve("after_mods/manifest.json");
+        String original = Files.readString(manifest);
+
+        DataGenerationBatch batch = DataGenerationBatch.open(activeRoot, "after_mods");
+        batch.generator().text("first.txt", "new");
+        batch.generator().text("second.txt", "updated");
+        batch.setMoveFailureForTest(target -> {
+            if (target.equals(activeRoot.resolve("first.txt"))) {
+                try {
+                    Files.writeString(activeRoot.resolve("second.txt"), "manual");
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+            return false;
+        });
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class, batch::publish);
+        assertTrue(failure.getMessage().contains("Active file changed"), failure.getMessage());
+        assertFalse(Files.exists(activeRoot.resolve("first.txt")));
+        assertEquals("manual", Files.readString(activeRoot.resolve("second.txt")));
+        assertEquals("new", Files.readString(batch.stateCandidate().resolve("first.txt")));
+        assertEquals(original, Files.readString(manifest));
+    }
+
+    @Test
+    void incompleteRollbackKeepsBackupsAcrossTheNextOpen() throws Exception {
+        Path owned = activeRoot.resolve("owned.txt");
+        Path manifest = stateDir.resolve("after_mods/manifest.json");
+        DataGenerationBatch seed = DataGenerationBatch.open(activeRoot, "after_mods");
+        seed.generator().text("owned.txt", "old");
+        seed.publish();
+
+        DataGenerationBatch batch = DataGenerationBatch.open(activeRoot, "after_mods");
+        batch.generator().text("owned.txt", "updated");
+        AtomicBoolean manifestAttempted = new AtomicBoolean();
+        batch.setMoveFailureForTest(target -> {
+            if (target.equals(manifest)) manifestAttempted.set(true);
+            return target.equals(manifest) || (target.equals(owned) && manifestAttempted.get());
+        });
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class, batch::publish);
+        assertTrue(failure.getMessage().contains("incomplete"), failure.getMessage());
+        assertTrue(failure.getCause().getSuppressed().length > 0);
+        DataGenerationBatch.open(activeRoot, "after_mods");
+        try (var files = Files.walk(stateDir)) {
+            Path backup = files.filter(path -> path.endsWith("owned.txt")).findFirst().orElseThrow();
+            assertEquals("old", Files.readString(backup));
+        }
     }
 
     @Test
@@ -261,26 +383,5 @@ class DataGenerationBatchTest {
         assertFalse(Files.exists(fresh.stateCandidate().resolve("gen/stale.json")),
                 "a new batch for the same stage must start from a clean candidate area");
         assertFalse(Files.exists(fresh.stateCandidate().resolve("leftover.txt")));
-    }
-
-    // ---- helpers ----
-
-    private void deleteRecursively(Path path) throws IOException {
-        deleteRecursivelyImpl(path);
-    }
-
-    static void deleteRecursivelyImpl(Path path) throws IOException {
-        if (path == null || !Files.exists(path)) {
-            return;
-        }
-        try (var stream = Files.walk(path)) {
-            stream.sorted(Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException ignored) {
-                    // best-effort cleanup
-                }
-            });
-        }
     }
 }

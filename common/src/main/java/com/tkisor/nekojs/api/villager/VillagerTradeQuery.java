@@ -8,10 +8,7 @@ import java.util.List;
  * it never exposes a different generation's registry state.
  */
 public interface VillagerTradeQuery {
-    /**
-     * The original enum object, named ACTIVE or STALE. This public view promises Java Enum
-     * members without replacing the native enum or exposing its implementation class.
-     */
+    /// The native enum value named `ACTIVE` or `STALE`.
     Enum<?> getStatus();
 
     /** Reason for stale status, or active-generation for an active query. */

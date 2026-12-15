@@ -15,11 +15,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Concurrent stress test for {@link EventBusBase}: threads mutating (listen/unregister) while
- * others post. Exercises the CONC-4 (synchronized built-invalidation) + CopyOnWriteArrayList
- * guarantees — must never throw and must reach a consistent empty state (TEST-1a).
- */
+/// [EventBusBase] must handle concurrent registration, removal and posting without
+/// exceptions and be empty once all listeners have unregistered.
 class EventBusConcurrentStressTest {
 
     @Test

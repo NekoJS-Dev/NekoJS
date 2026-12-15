@@ -4,16 +4,9 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 
-/**
- * Neutral channel for server-to-client sends during the play phase. Each platform installs it once
- * at init (NeoForge = {@code PacketDistributor}, fabric = {@code ServerPlayNetworking} +
- * {@code PlayerLookup}), and the business code in the version tree ({@code ClientDataSyncJS} /
- * {@code PDataSyncService} and others) depends only on this interface.
- *
- * <p>A failed send must not interrupt script execution: when nothing is installed (early dedicated
- * server / unit tests) or no target is reachable, the send is dropped silently and no exception is
- * thrown. See {@link PlayPacketDispatchers} for installation and lookup.
- */
+/// Sends play-phase payloads from the server to clients. Drop sends with no reachable
+/// target without interrupting scripts. Before installation, [PlayPacketDispatchers]
+/// drops sends and warns once.
 public interface PlayPacketDispatcher {
 
     /** Sends to a single player. */

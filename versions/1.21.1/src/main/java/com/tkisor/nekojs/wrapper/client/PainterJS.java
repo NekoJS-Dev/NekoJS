@@ -1,5 +1,4 @@
-// 1.21.1 implementation, paired with the same-named 26.x file under the version tree src/. Its
-// content is that file as evaluated at this node. Keep this file in sync when the 26.x side changes.
+// 1.21.1 counterpart of PainterJS in src/main/java.
 package com.tkisor.nekojs.wrapper.client;
 
 import com.tkisor.nekojs.api.ui.FontAdapter;
@@ -12,18 +11,12 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import java.util.List;
 
-/**
- * Event object for {@code ClientEvents.hud}: HUD drawing after each frame's GUI render, using the
- * 26.x {@link GuiGraphics} render state model. All coordinates are in GUI-scaled pixels
- * ({@code getWidth()}/{@code getHeight()} return the scaled screen size).
- *
- * <p>Color parameters are ARGB (e.g. {@code 0x80FF0000} is half-transparent red). They are taken as
- * {@link Number} and read as uint32 bits ({@link UiColor#argbBits}): the script literal
- * {@code 0xFF......} is an unsigned value >= 2³¹, and passing it straight to a Java {@code int}
- * parameter makes the engine saturate it to {@code 0x7FFFFFFF} (half-transparent white, defect D6).
- * Leaving the color out uses the current color set by {@code color()}/{@code resetColor()} (opaque
- * white by default).
- */
+/// HUD drawing context for `ClientEvents.hud`. [GuiGraphics] coordinates and
+/// screen dimensions use GUI-scaled pixels.
+///
+/// [UiColor#argbBits(Number)] reads [Number] arguments as 32-bit ARGB colors
+/// (e.g. `0x80FF0000` for translucent red). Omitting a color uses the current
+/// value set by `color()`; `resetColor()` restores the default opaque white.
 public class PainterJS {
     private final GuiGraphics guiGraphics;
     private final Font font;

@@ -18,14 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * The read-only error GUI's local-positioning action consumes the {@link DiagnosticOpenAction}
- * exposed outside the GUI: the frozen record's {@code openAction()} round trips through
- * {@code payload()/parse()} and is resolved and dispatched by
- * {@link ErrorOpenService}/{@link LocalErrorSource}. The DTO (wire projection) and the action
- * share one validation implementation, so there is no second facts source. Missing locations,
- * remote servers and virtual paths are reported explicitly, never guessed.
- */
+/// Checks that [DiagnosticOpenAction] survives serialization and that [ErrorOpenService]
+/// and [LocalErrorSource] reject missing, remote, or virtual locations.
 class Ticket27DiagnosticOpenActionConsumeTest {
     @TempDir
     Path gameDir;

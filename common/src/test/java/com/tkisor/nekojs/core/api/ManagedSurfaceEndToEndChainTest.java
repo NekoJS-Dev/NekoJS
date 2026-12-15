@@ -27,32 +27,13 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Evidence that one real script call travels the whole derivation chain: contract reflection →
- * manifest → Probe TS declaration → runtime call. The Python declaration IR evidence lives in
- * {@code PythonDeclarationDeterminismParityTest}.
- *
- * <p>The script only uses managed symbols promised by the contract (the Text/ID/NBT facades), and
- * every symbol it uses is asserted to exist in both the manifest and the TS declaration, so the
- * runtime call, the contract promise and the generated artifacts agree.
- * The Context follows the production wiring of {@code NekoSandboxFactory} (real
- * {@link NekoSharedHostAccess} + {@link ClassFilter}) with the contract {@link ApiFacadeProxy}
- * facade.
- */
+/// Checks that the managed ID, Text and NBT APIs used by a script agree across
+/// the reflected contract, manifest, TypeScript declarations and runtime calls.
 class ManagedSurfaceEndToEndChainTest {
 
     private static final URI CODE_SOURCE = URI.create("file:///test-nekojs-chain.jar");
 
-    /**
-     * Minimal runnable example. It only uses managed capabilities that already pass the gate and
-     * are verified through the contract invokers (ID / Text / NBT value construction and
-     * serialization).
-     *
-     * <p>{@code NBT.compound()} (the CompoundBuilder host object) is promised by the contract and
-     * the declaration, but the contract invoker currently triggers NATIVE_TYPE_LEAK when it
-     * returns a host object. That inconsistency is still open, so the example uses the
-     * {@code NBT.of(...)} value path instead.
-     */
+    /// Exercises NBT value construction through `NBT.of(...)`, not the `NBT.compound()` builder.
     static final String MINIMAL_EXAMPLE_SCRIPT = """
             // NekoJS managed API 最小示例：只用契约反射承诺的符号
             const id = ID.of('nekojs', 'chain');
@@ -74,7 +55,6 @@ class ManagedSurfaceEndToEndChainTest {
     @Test
     @Tag("nbt-smoke")
     void scriptCallTraversesContractManifestDeclarationChain() {
-        // ---- Step 1: Core API reflection, the single normative source ----
         List<ApiSymbol> coreSymbols = CoreManagedApiBootstrap.buildContractSymbols();
         Set<String> contractIds = coreSymbols.stream()
                 .map(s -> s.id().value()).collect(Collectors.toSet());
@@ -89,7 +69,6 @@ class ManagedSurfaceEndToEndChainTest {
         assertTrue(contractIds.contains("member:NBT.of"), "contract must promise NBT value construction");
         assertTrue(contractIds.contains("member:NBT.toSnbt"), "contract must promise NBT.toSnbt");
 
-        // ---- Step 2: manifest derivation (the frozen surface) ----
         CoreManagedApiBootstrap.CoreManagedApi core = CoreManagedApiBootstrap.load(
                 new FixturePlatform(gameDir), CODE_SOURCE);
         FrozenApiRegistry registry = JsApiSurfaceResolver.resolve(
@@ -104,7 +83,6 @@ class ManagedSurfaceEndToEndChainTest {
                         "global:NBT", "member:NBT.of", "member:NBT.toSnbt")),
                 "manifest must derive from the same contract: missing " + manifestIds);
 
-        // ---- Step 3: TS declaration derivation (from the same surface) ----
         String ts = new ManagedApiDeclarationGenerator()
                 .generate(Map.of(ScriptType.SERVER, registry.environmentSnapshot()), ScriptType.SERVER);
         assertTrue(ts.contains("const Text: $Text;"), "TS declaration must expose Text global:\n" + ts);
@@ -113,14 +91,13 @@ class ManagedSurfaceEndToEndChainTest {
         assertTrue(ts.contains("of("), "TS declaration must declare Text.of/ID.of/NBT.of members");
         assertTrue(ts.contains("toSnbt("), "TS declaration must declare NBT.toSnbt member");
 
-        // ---- Step 4: Python declaration derivation (IR reflection evidence) ----
+        // The Python check covers reflected declaration data, not rendered output.
         TypeDecl pythonIr = new TypeReflector().reflect(ChainFixture.class);
         assertEquals("com.tkisor.nekojs.core.api.ManagedSurfaceEndToEndChainTest$ChainFixture", pythonIr.fqn,
                 "python declaration derives from runtime members via reflection");
         assertTrue(pythonIr.methods.stream().anyMatch(m -> "chainMethod".equals(m.name)),
                 "runtime member must be reflectable into the python declaration IR");
 
-        // ---- Step 5: real script call (Graal, contract invoker facades) ----
         String snbt = runMinimalExampleScript(core, registry);
         assertEquals("{id:\"nekojs:chain\",label:\"chain-example\",count:3}", snbt,
                 "script result must round-trip through the managed contract invokers");

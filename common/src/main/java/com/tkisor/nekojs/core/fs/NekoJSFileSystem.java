@@ -110,8 +110,6 @@ public class NekoJSFileSystem implements FileSystem {
 
     @Override
     public void createDirectory(Path dir, FileAttribute<?>... attrs) throws IOException {
-        // Writes and deletes all go through SandboxPolicy, which keeps them inside the allowed
-        // roots and protects nekojs/config.
         Path verifiedPath = policy.resolveWrite(dir);
         Files.createDirectory(verifiedPath, attrs);
     }
@@ -316,8 +314,7 @@ public class NekoJSFileSystem implements FileSystem {
                                 return true;
                             }
                         } catch (IOException e) {
-                            // Skip a directory entry that cannot be read while listing; log it at debug level so
-                            // the failure is not completely silent.
+                            // Skip inaccessible entries without interrupting the listing.
                             NekoJS.LOGGER.debug("Skipping inaccessible directory entry while listing: {}", path, e);
                         }
                     }

@@ -16,11 +16,15 @@ import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 public class NetworkJS {
 
+    private static NekoScriptPayload scriptPayload(String channel, CompoundTag data) {
+        return new NekoScriptPayload(channel, data != null ? data : new CompoundTag());
+    }
+
     /**
      * Client scripts only: sends to the server.
      */
     public static void sendToServer(String channel, CompoundTag data) {
-        NekoScriptPayload payload = new NekoScriptPayload(channel, data != null ? data : new CompoundTag());
+        NekoScriptPayload payload = scriptPayload(channel, data);
 //? if neoforge {
 //? if >=26 {
         ClientPacketDistributor.sendToServer(payload);
@@ -36,13 +40,13 @@ public class NetworkJS {
      * Server scripts only: sends to the given player.
      */
     public static void sendToPlayer(ServerPlayer player, String channel, CompoundTag data) {
-        PlayPacketDispatchers.get().sendToPlayer(player, new NekoScriptPayload(channel, data != null ? data : new CompoundTag()));
+        PlayPacketDispatchers.get().sendToPlayer(player, scriptPayload(channel, data));
     }
 
     /**
      * Server scripts only: sends to everyone.
      */
     public static void sendToAll(String channel, CompoundTag data) {
-        PlayPacketDispatchers.get().sendToAllPlayers(new NekoScriptPayload(channel, data != null ? data : new CompoundTag()));
+        PlayPacketDispatchers.get().sendToAllPlayers(scriptPayload(channel, data));
     }
 }

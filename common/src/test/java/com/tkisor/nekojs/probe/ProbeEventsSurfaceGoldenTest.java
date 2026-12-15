@@ -40,27 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * {@link ProbeEvents} is limited to the Probe extension surface: its events reach the real
- * catalog/declaration goldens, and it creates no general runtime events and no second event bus.
- *
- * <p>What the test pins down:
- * <ul>
- *   <li>the member set of {@code ProbeEvents.GROUP} is frozen at 4 probe-only buses
- *       (modifyType/assignType/addGlobal/snippets), all on the SERVER side;</li>
- *   <li>catalog derivation ({@link NekoScriptCatalog#events}): exactly 4 entries, each once, with
- *       the probe extension event classes as payload;</li>
- *   <li>the TS declaration golden ({@code nekojs/probe/probe-events.expected.d.ts}, regenerated
- *       explicitly through {@code :common:regenerateGoldens}): the SERVER side contains all 4
- *       members and the CLIENT side contains none (side filtering produces no duplicate or
- *       wrong-side declarations);</li>
- *   <li>the Python declaration (driven by the same entry list): each of the 4 members exactly once.</li>
- * </ul>
- *
- * <p>Only the probe pipeline ({@code ProbeCoordinator}/{@code ProbeIrBuilder}) posts on these buses,
- * and they carry no game runtime events. The frozen member set plus the single post site is what
- * keeps them from turning into general runtime events.
- */
+/// Checks that each Probe event is declared once on the server and excluded from the client.
 class ProbeEventsSurfaceGoldenTest {
 
     private static final Set<String> PROBE_ONLY_MEMBERS =
@@ -124,8 +104,6 @@ class ProbeEventsSurfaceGoldenTest {
         assertEquals(resource("probe-events.expected.d.ts"), normalize(actual),
                 "ProbeEvents TS declaration golden changed; regenerate + review via :common:regenerateGoldens");
 
-        // Readability assertions on the golden: each of the 4 members appears exactly once, and all of them
-        // use real payload types (not any).
         for (String member : PROBE_ONLY_MEMBERS) {
             assertEquals(1, count("function " + member + "(", actual),
                     member + " must be declared exactly once");

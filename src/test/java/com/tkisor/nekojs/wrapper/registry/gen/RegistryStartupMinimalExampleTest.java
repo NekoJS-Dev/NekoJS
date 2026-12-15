@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.wrapper.registry.gen;
 //~ mc_legacy_api
 
+import com.tkisor.nekojs.wrapper.registry.gen.StartupRegistryScriptFixture.ArtVillagers;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -75,16 +76,9 @@ class RegistryStartupMinimalExampleTest {
         }
     }
 
-    private static final class ExampleTypes implements RegistryTypesPoint.Contributor {
-        @Override
-        public void registerRegistryTypes(RegistryTypesPoint.RegistryTypesCollector collector) {
-            collector.registerType(Registries.VILLAGER_TYPE, "art", VillagerTypeBuilder.class, VillagerTypeBuilder::new);
-        }
-    }
-
     private static StartupRegistryRuntime runExample() {
         StartupRegistryRuntime runtime = new StartupRegistryRuntime(NODE);
-        try (var script = new StartupRegistryScriptFixture(new NekoRegistryPointsPlugin(), new ExampleTypes())) {
+        try (var script = new StartupRegistryScriptFixture(new ArtVillagers())) {
             script.context.eval("js", STARTUP_EXAMPLE);
             runtime.collectOnce();
             RecordingSink sink = new RecordingSink(Set.of(Registries.ITEM, Registries.VILLAGER_TYPE));

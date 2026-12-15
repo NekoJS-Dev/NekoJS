@@ -957,14 +957,8 @@
 
   // ------------------------------------------------------- layout engines
   function buildPipelineLayout(hasSeed, bPorts) {
-    // Layered (Sugiyama-style) layout:
-    //   1. rank nodes along non-feedback edges (longest path from the sources);
-    //   2. give every edge that skips ranks a chain of invisible waypoints, one
-    //      per skipped column, so it gets its own lane instead of being drawn
-    //      straight through the nodes in between;
-    //   3. reorder each column by neighbour barycenters to cut crossings;
-    //   4. place columns vertically: the main path stays on row 0, everything
-    //      else settles near its neighbours while keeping column order.
+    // Route long edges through waypoints in skipped columns to avoid intermediate nodes.
+    // Reorder nodes within columns to reduce crossings while keeping the main path on row zero.
     var pPred = new Map(), pSucc = new Map();
     active.forEach(function (n) { pPred.set(n.id, []); pSucc.set(n.id, []); });
     aEdges.forEach(function (e) {
@@ -1148,12 +1142,8 @@
     return { guides: [] };
   }
 
-  // Order spokes around the hub so that spokes linked to each other (directly,
-  // or through a shared outer node) sit next to each other: their links then
-  // run along the rim instead of cutting across the hub. Greedy chain grown
-  // from both ends: always add the unplaced spoke most connected to either end
-  // of the chain; ties go to the same stage, then overall connectedness, then
-  // stage order.
+  // Keep connected spokes adjacent so links follow the rim rather than crossing the hub.
+  // Stage order breaks ties for a stable layout.
   function orderSpokes(spokes, outer) {
     var base = spokes.slice().sort(function (a, b) { return String(a.stage || '').localeCompare(String(b.stage || '')); });
     if (base.length < 3) return base;

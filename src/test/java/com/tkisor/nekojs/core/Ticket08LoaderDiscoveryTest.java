@@ -32,16 +32,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Discovery evidence that a node loads a plugin from an external addon jar through both
- * loader-shaped inputs: the annotation and mod-metadata scan (what FML performs over a jar in the
- * mods directory) and the {@code fabric.mod.json} {@code nekojs} entrypoint list (what
- * FabricLoader reads). Each is resolved in a dedicated class loader and handed to the production
- * registration path {@link NekoJSBasePluginManager#registerClass}.
- *
- * <p>The fixture classes are never on this node's test class path, so discovery would only be fake
- * if the engine could already see them without the jar.
- */
+/// Loads an external addon JAR through a dedicated class loader. The fixtures are absent from
+/// the test classpath. Discovery uses FML annotations and mod metadata or Fabric's `nekojs`
+/// entrypoints, then calls {@link NekoJSBasePluginManager#registerClass}.
 class Ticket08LoaderDiscoveryTest {
 
     private static final String MAIN_PLUGIN = "com.example.addon.ExampleAddonPlugin";

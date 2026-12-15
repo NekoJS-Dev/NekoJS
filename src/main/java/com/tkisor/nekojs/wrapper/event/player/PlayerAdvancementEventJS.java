@@ -8,19 +8,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 
-/**
- * Loader-neutral payload for the player advancement event ({@code PlayerEvents.advancement}).
- *
- * <p>The getters follow NeoForge {@code AdvancementEvent.AdvancementEarnEvent}:
- * {@code event.advancement} (AdvancementHolder), plus two convenience members, {@code id} (the
- * registration name as an Identifier) and {@code displayName} (the display title, null for an
- * advancement without a display).
- *
- * <p>The trigger follows NeoForge: in {@code PlayerAdvancements#award} it fires once when an
- * advancement turns from not done to done ({@code !wasDone && progress.isDone()}) and that
- * advancement has a display. Advancements without a display never fire, the same as NeoForge's
- * ifPresent behavior.
- */
+/// `PlayerEvents.advancement` fires once when a player completes an advancement
+/// with display information. `advancement` is the holder, `id` its registry ID and
+/// `displayName` the title, or `null` if the holder has no display.
 @Doc("Fired when a player earns an advancement (PlayerEvents.advancement).")
 @Doc("event.advancement is the AdvancementHolder; event.id its Identifier; event.displayName the title or null.")
 @Getter

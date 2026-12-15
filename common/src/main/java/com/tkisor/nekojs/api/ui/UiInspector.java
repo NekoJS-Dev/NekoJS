@@ -2,9 +2,7 @@ package com.tkisor.nekojs.api.ui;
 
 import java.util.concurrent.CompletableFuture;
 
-/// Read-only measurement interface for one JSX UI root. Implementations return a frozen
-/// [InspectorSnapshot]; fake hosts and live Minecraft hosts collect through the same
-/// [InspectorSnapshots] code, so their records match by construction.
+/// Exposes read-only measurements of one JSX UI root in the [InspectorSnapshot] format.
 public interface UiInspector {
     /// Latest frozen measurement, or `null` when the root has not rendered a frame yet.
     InspectorSnapshot inspect();

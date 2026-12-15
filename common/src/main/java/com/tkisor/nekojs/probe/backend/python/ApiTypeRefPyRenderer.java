@@ -52,12 +52,6 @@ public final class ApiTypeRefPyRenderer {
         return symbolNames.getOrDefault(fqn, simplePyName(fqn));
     }
 
-    /**
-     * FQNs of the standard library collection types that take one type argument. Each renders as a
-     * Python list of that argument ({@code list[T]}). The IR no longer collapses collections into
-     * arrays, so this renderer decides the sugar; the table covers the java.util and stream
-     * standard library types by name.
-     */
     private static final Set<String> COLLECTION_FQNS = Set.of(
             "java.util.List", "java.util.ArrayList", "java.util.LinkedList",
             "java.util.Collection", "java.util.Set", "java.util.HashSet", "java.util.TreeSet",
@@ -75,9 +69,8 @@ public final class ApiTypeRefPyRenderer {
             case SYMBOL -> {
                 String fqn = extractFqn(ref.name());
                 if (!availableFqns.contains(fqn)) yield "Any";
-                // A standard library collection with one type argument becomes list[argument].
-                // Generic arguments of any other symbol are not rendered, because the Python stub
-                // flattens generics.
+                // Render supported single-argument collections and streams as list[T].
+                // Other symbols keep their names without generic arguments.
                 if (ref.arguments().size() == 1
                         && (COLLECTION_FQNS.contains(fqn) || fqn.startsWith("java.util.stream."))) {
                     yield "list[" + render(ref.arguments().get(0)) + "]";

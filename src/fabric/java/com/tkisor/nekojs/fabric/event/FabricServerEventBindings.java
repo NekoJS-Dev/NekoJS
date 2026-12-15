@@ -10,8 +10,10 @@ import com.tkisor.nekojs.api.event.StablePlayerEvent;
 import com.tkisor.nekojs.api.event.StableServerLifecycleEvent;
 import com.tkisor.nekojs.api.event.StableServerTickEvent;
 import com.tkisor.nekojs.api.event.StableTagsUpdatedEvent;
+import com.tkisor.nekojs.bindings.event.MinecraftStableEventProjections;
 import com.tkisor.nekojs.bindings.event.ServerEvents;
 import com.tkisor.nekojs.bindings.event.ServerLevelEventThread;
+import com.tkisor.nekojs.bindings.event.ServerLifecyclePhase;
 import com.tkisor.nekojs.bindings.event.ServerLootReloadExecutor;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.plugin.PluginGenerationHooks;
@@ -28,6 +30,7 @@ import com.tkisor.nekojs.wrapper.event.player.PlayerRespawnEventJS;
 import com.tkisor.nekojs.wrapper.event.player.PlayerTickEventJS;
 import com.tkisor.nekojs.wrapper.event.player.ServerChatEventJS;
 import com.tkisor.nekojs.wrapper.event.server.DatapackSyncEventJS;
+import com.tkisor.nekojs.wrapper.event.server.LootTableEdits;
 import com.tkisor.nekojs.wrapper.event.server.LootTableEventJS;
 import com.tkisor.nekojs.wrapper.event.server.LootTableLoadEventJS;
 import com.tkisor.nekojs.wrapper.event.server.ServerLifecycleEventJS;
@@ -58,6 +61,7 @@ import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.recipe.IRecipeManagerExtension;
 import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
+import com.tkisor.nekojs.core.log.NekoJSLoggers;
 import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
 import com.tkisor.nekojs.fabric.FabricClientReloadExecutor;
 import com.tkisor.nekojs.platform.Platform;
@@ -67,35 +71,33 @@ import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.minecraft.world.level.storage.LevelResource;
 
 
-/**
- * Provides Fabric bridges for server events: lifecycle (aboutToStart, starting, started, stopping, stopped),
- * server ticks (tickPre, tickPost), and player connection events (loggedIn, loggedOut).
- *
- * <p>The group and bus names match the shared event groups. Since identical groups are merged
- * via {@code EventGroupRegistry} and the shared core plugin does not load on Fabric, there are no duplicates.
- * Payloads are neutral classes, and member names adhere to contract getter conventions.
- * SERVER scripts are initially loaded at {@code SERVER_STARTING} before {@code STARTED}.
- *
- * <p><b>Known Fabric Timing Differences</b>: {@code starting} and {@code aboutToStart} are both
- * triggered at {@code SERVER_STARTING} (<b>before</b> world loading) on Fabric. At this point,
- * {@code server.getPlayerList()} may not be populated yet; wait until {@code started} to access
- * online players.
- */
+/// Fabric loads server scripts and posts the versioned `aboutToStart` and
+/// `starting` events during `SERVER_STARTING`, before worlds load. Wait
+/// until `started` to read the online player list.
 public final class FabricServerEventBindings {
 
     /** Shares the group name with bindings/event/ServerEvents (Fabric subset). */
     public static final EventGroup SERVER_EVENTS = EventGroup.of("ServerEvents");
 
     public static final EventBusJS<ServerLifecycleEventJS, Void> ABOUT_TO_START =
-            registerLifecycle("aboutToStart", "about_to_start");
+            lifecycle(ServerLifecyclePhase.ABOUT_TO_START);
     public static final EventBusJS<ServerLifecycleEventJS, Void> STARTING =
-            registerLifecycle("starting", "starting");
+            lifecycle(ServerLifecyclePhase.STARTING);
     public static final EventBusJS<ServerLifecycleEventJS, Void> STARTED =
-            registerLifecycle("started", "started");
+            lifecycle(ServerLifecyclePhase.STARTED);
     public static final EventBusJS<ServerLifecycleEventJS, Void> STOPPING =
-            registerLifecycle("stopping", "stopping");
+            lifecycle(ServerLifecyclePhase.STOPPING);
     public static final EventBusJS<ServerLifecycleEventJS, Void> STOPPED =
-            registerLifecycle("stopped", "stopped");
+            lifecycle(ServerLifecyclePhase.STOPPED);
+
+    /// Fabric's regular callbacks and stable transition notifications share a bus but fire separately.
+    private static EventBusJS<ServerLifecycleEventJS, Void> lifecycle(ServerLifecyclePhase phase) {
+        return SERVER_EVENTS.server(phase.eventName, ServerLifecycleEventJS.class, api -> {
+            api.versioned().when(event -> !(event instanceof StableServerTransition));
+            phase.publishStable(api, event -> event instanceof StableServerTransition && event.getServer().isSameThread(),
+                    (stage, event) -> new StableServerLifecycleEvent(stage, event.getServer().getTickCount()));
+        });
+    }
 
     public static final EventBusJS<ServerTickEventJS, Void> TICK_PRE =
             SERVER_EVENTS.server("tickPre", ServerTickEventJS.class, api -> {
@@ -106,13 +108,8 @@ public final class FabricServerEventBindings {
                         .scriptTypes(ScriptType.SERVER);
             });
     public static final EventBusJS<ServerTickEventJS, Void> TICK_POST =
-            SERVER_EVENTS.server("tickPost", ServerTickEventJS.class, api -> {
-                api.versioned();
-                api.stable().when(event -> event.getServer().isSameThread())
-                        .view(StableServerTickEvent.class,
-                        event -> new StableServerTickEvent(event.getServer().getTickCount()))
-                        .scriptTypes(ScriptType.SERVER);
-            });
+            MinecraftStableEventProjections.serverTickPost(
+                    SERVER_EVENTS, ServerTickEventJS.class, ServerTickEventJS::getServer);
 
     // ---- Resource/Lifecycle ----
 
@@ -271,7 +268,7 @@ public final class FabricServerEventBindings {
         }
     }
 
-    /** Waits for the player to post loggedIn at the end of the next tick (see timing notes in {@link #register}). */
+    /// Versioned login events waiting for the next server tick end.
     private static final Queue<ServerPlayer> PENDING_LOGINS = new ConcurrentLinkedQueue<>();
 
     /// Depth counter suppressing duplicate `generateData` dispatch in `START_DATA_PACK_RELOAD`
@@ -321,26 +318,18 @@ public final class FabricServerEventBindings {
 
     private FabricServerEventBindings() {}
 
-    private static EventBusJS<ServerLifecycleEventJS, Void> registerLifecycle(String name, String stage) {
-        return SERVER_EVENTS.server(name, ServerLifecycleEventJS.class, api -> {
-            api.versioned().when(event -> !(event instanceof StableServerTransition));
-            api.stable().when(event -> event instanceof StableServerTransition && event.getServer().isSameThread())
-                    .view(StableServerLifecycleEvent.class,
-                            event -> new StableServerLifecycleEvent(stage, event.getServer().getTickCount()))
-                    .scriptTypes(ScriptType.SERVER);
-        });
+    private static void postStableTransition(EventBusJS<ServerLifecycleEventJS, Void> bus, MinecraftServer server) {
+        if (bus.hasStableModuleListeners(ScriptType.SERVER)) {
+            bus.postStableModuleNotification(new StableServerTransition(server), ScriptType.SERVER);
+        }
     }
 
     public static void postStableAboutToStart(MinecraftServer server) {
-        if (ABOUT_TO_START.hasStableModuleListeners(ScriptType.SERVER)) {
-            ABOUT_TO_START.postStableModuleNotification(new StableServerTransition(server), ScriptType.SERVER);
-        }
+        postStableTransition(ABOUT_TO_START, server);
     }
 
     public static void postStableStarting(MinecraftServer server) {
-        if (STARTING.hasStableModuleListeners(ScriptType.SERVER)) {
-            STARTING.postStableModuleNotification(new StableServerTransition(server), ScriptType.SERVER);
-        }
+        postStableTransition(STARTING, server);
     }
 
     public static void postStableStarted(MinecraftServer server) {
@@ -356,15 +345,11 @@ public final class FabricServerEventBindings {
                         ScriptType.SERVER, "world_pack_recipes", failure);
             }
         }
-        if (STARTED.hasStableModuleListeners(ScriptType.SERVER)) {
-            STARTED.postStableModuleNotification(new StableServerTransition(server), ScriptType.SERVER);
-        }
+        postStableTransition(STARTED, server);
     }
 
     public static void postStableStopping(MinecraftServer server) {
-        if (STOPPING.hasStableModuleListeners(ScriptType.SERVER)) {
-            STOPPING.postStableModuleNotification(new StableServerTransition(server), ScriptType.SERVER);
-        }
+        postStableTransition(STOPPING, server);
     }
 
     private static final ThreadLocal<MinecraftServer> DEFERRED_SERVER_STOP = new ThreadLocal<>();
@@ -387,9 +372,7 @@ public final class FabricServerEventBindings {
     public static void postStableStopped(MinecraftServer server) {
         var rootSupplier = runtimeRoot;
         try {
-            if (STOPPED.hasStableModuleListeners(ScriptType.SERVER)) {
-                STOPPED.postStableModuleNotification(new StableServerTransition(server), ScriptType.SERVER);
-            }
+            postStableTransition(STOPPED, server);
         } finally {
             FabricPlayNetwork.releaseServer(server);
             FabricPDataSync.releaseServer(server);
@@ -443,6 +426,7 @@ public final class FabricServerEventBindings {
                 });
             }
         }
+        NekoJSLoggers.flush();
     }
 
     private static final class StableServerTransition extends ServerLifecycleEventJS {
@@ -564,10 +548,7 @@ public final class FabricServerEventBindings {
             STARTING.post(new ServerLifecycleEventJS(server));
         });
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
-            // WorldLoader binds initial recipe resources before the runtime WORLD scripts activate.
-            // Replay with the installed registries and player list before announcing script startup.
-            // Initial SERVER scripts loaded in SERVER_STARTING; publish generated datapack files
-            // now and reload server resources once if any file was published.
+            // Refresh generated data with installed registries before announcing startup.
             try {
                 refreshGeneratedData(server);
             } catch (Exception e) {
@@ -598,7 +579,6 @@ public final class FabricServerEventBindings {
                 TICK_PRE,
                 listener -> ServerTickEvents.START_SERVER_TICK.register(listener::accept),
                 ServerTickEventJS::new);
-        // Player tick: Fabric-API has no per-player tick event; traverse at the start and end of server ticks.
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             var root = rootSupplier.get();
             if (root != null && root.hasScriptType(ScriptType.SERVER)) {
@@ -620,22 +600,17 @@ public final class FabricServerEventBindings {
         bridge.bind(RESPAWNED,
                 listener -> ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) ->
                         listener.accept(new PlayerRespawnEventJS(newPlayer, oldPlayer, alive))));
-        // Fabric's JOIN triggers in the middle of PlayerList#placeNewPlayer (semantic: "packets can be sent to this connection"),
-        // at which point the player is not yet in server.getPlayerList().
-        // Defer until the end of the next tick so server-wide broadcasts made by scripts in loggedIn
-        // (e.g., ClientData.sync) include this player.
+        // JOIN can precede player-list insertion. Defer versioned login until tick end
+        // so broadcasts from login handlers reach the joining player.
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> PENDING_LOGINS.add(handler.player));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             // Joined and left in the same tick: remove from pending loggedIn queue to avoid loggedOut preceding loggedIn.
             if (PENDING_LOGINS.remove(handler.player)) return;
             LOGGED_OUT.post(new PlayerLifecycleEventJS(handler.player));
         });
-        // Server data generation: runs at MinecraftServer.reloadResources HEAD, before packs are
-        // opened and enumerated by MultiPackResourceManager, so published files are visible in
-        // the same reload.
+        // Publish generated files before packs are enumerated for this reload.
         ServerLifecycleEvents.START_DATA_PACK_RELOAD.register((server, resourceManager) ->
                 onStartDataPackReload());
-        // Datapack synchronization: player=null = all players after reload.
         ServerLifecycleEvents.SYNC_DATA_PACK_CONTENTS.register((player, joined) -> {
             MinecraftServer server = currentServer;
             if (server != null && DATAPACK_SYNC.hasListeners()) {
@@ -687,10 +662,8 @@ public final class FabricServerEventBindings {
         return postGenerateData(dataRoot);
     }
 
-    /// Runs `lootTables` and `generateData` after initial SERVER startup or `/nekojs reload server`
-    /// when no datapack reload was already triggered. If any file is published or loot-table scripts
-    /// are active, reloads the server's selected datapacks once while suppressing duplicate
-    /// `START_DATA_PACK_RELOAD` dispatch.
+    /// Refreshes data after startup or a script reload. Waits for any datapack
+    /// reload triggered by [#refreshGeneratedData(Path,Runnable)] to finish.
     public static DataGenerationBatch.PublishResult refreshGeneratedData(MinecraftServer server) {
         Objects.requireNonNull(server, "server");
         AtomicReference<CompletableFuture<Void>> reloadFuture = new AtomicReference<>();
@@ -738,9 +711,9 @@ public final class FabricServerEventBindings {
         return result != null;
     }
 
-    /// Runs `lootTables` and `generateData` into `dataRoot` and invokes `triggerDataPackReload`
-    /// (with duplicate `START_DATA_PACK_RELOAD` dispatch suppressed) when at least one file was
-    /// published or a `ServerEvents.lootTables` listener is registered.
+    /// Triggers a single reload when generation publishes files, loot-table listeners
+    /// run or pending loot-table edits are cleared. Suppresses duplicate generation
+    /// during the reload callback.
     public static DataGenerationBatch.PublishResult refreshGeneratedData(Path dataRoot, Runnable triggerDataPackReload) {
         Objects.requireNonNull(dataRoot, "dataRoot");
         Objects.requireNonNull(triggerDataPackReload, "triggerDataPackReload");
@@ -766,13 +739,11 @@ public final class FabricServerEventBindings {
     /// Dispatches `ServerEvents.lootTables` ahead of loot table loading and returns whether any
     /// listener ran or previous pending loot table edits were cleared.
     public static boolean postLootTables() {
-        boolean hadPending = LootTableEventJS.hasPending();
-        LootTableEventJS.clearPending();
-        if (!ServerEvents.LOOT_TABLES.hasListeners()) {
-            return hadPending;
-        }
-        ServerEvents.LOOT_TABLES.post(new LootTableEventJS());
-        return true;
+        boolean hasListeners = ServerEvents.LOOT_TABLES.hasListeners();
+        boolean hadPending = LootTableEdits.collect(event -> {
+            if (hasListeners) ServerEvents.LOOT_TABLES.post(event);
+        });
+        return hasListeners || hadPending;
     }
 
     /// Runs plugin `generateData` hooks and `ServerEvents.generateData('after_mods', ...)` through

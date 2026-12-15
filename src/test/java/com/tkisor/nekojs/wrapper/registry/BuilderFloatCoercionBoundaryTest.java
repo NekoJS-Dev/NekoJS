@@ -10,21 +10,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Regression test for float coercion in the startup registry-generation path.
- * {@link BuilderSurface} feeds real builders such as {@link BlockBuilder}, whose
- * {@code hardness}/{@code resistance} are {@code float} properties. A script writing
- * {@code b.hardness = 0.9} hit the engine's lossy-coercion failure ({@code Value.asFloat()}
- * refuses doubles that cannot round-trip through {@code float}) because numeric coercion used
- * the narrow {@code asInt/asLong/asFloat} readers directly.
- *
- * <p>The fix normalizes explicitly: finite numbers narrow with Java casting semantics,
- * {@code int} members require integral in-range values, and rejections are English
- * {@link IllegalArgumentException}s that name the member in context.
- *
- * <p>No registry is involved, as in {@code BuilderSetterPropertyParityTest}: a real GraalJS
- * {@link Context} drives the production {@link BlockBuilder} through {@link BuilderSurface}.
- */
+/// Scripts in a Graal {@link Context} write {@link BlockBuilder} properties through
+/// {@link BuilderSurface}. Finite numbers narrow to `float`; `int` requires an integral,
+/// in-range value. Rejections use {@link IllegalArgumentException} naming the member.
 class BuilderFloatCoercionBoundaryTest {
 
     private static BlockBuilder blockBuilder(String id) {

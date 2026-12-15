@@ -3,11 +3,11 @@ package com.tkisor.nekojs.bindings.query;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.capability.CapabilityStatus;
 import com.tkisor.nekojs.api.data.BindingRegistry;
+import com.tkisor.nekojs.fabric.FabricPluginInventory;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -21,19 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Capability matrix across the loader axis (neoforge / fabric).
- *
- * <p>Each capability row comes from a <b>real probe</b>: a real plugin registered into a real
- * {@link BindingRegistry}, real class loadability and the real registration path. The status
- * vocabulary is common's three-state {@link CapabilityStatus}. The loader axis is decided by
- * runtime loadability: this file must compile from the active stonecutter node's sources, so
- * loader-specific classes are probed by reflection and never referenced at compile time. The
- * derived table is compared against the matching golden, read-only.
- *
- * <p>Golden update rule: change the behavior or the probe first, then update the golden and
- * record the golden diff in the report.
- */
+/// Compares the active loader's query capabilities with its checked-in baseline.
+/// Rows distinguish registration checks, reflective class availability and source-only evidence.
 class QueryToolCapabilityMatrixTest {
 
     private static final String GOLDEN_NEOFORGE = "/golden/query/capability-matrix-neoforge.txt";
@@ -75,12 +64,8 @@ class QueryToolCapabilityMatrixTest {
 
     // ---- probes ----
 
-    /**
-     * DataMap binding availability: on neoforge the binding registers into the real registry for
-     * each ScriptType. On fabric the registration class does not exist and the row is explicitly
-     * unavailable: the script-side preflight reports an undefined identifier instead of a silent
-     * no-op.
-     */
+    /// Checks `DataMap` registration for non-client NeoForge script types.
+    /// On Fabric, checks that the NeoForge binding class is absent.
     private static void probeDataMapBinding(Map<String, String> rows, boolean neoforge) {
         if (neoforge) {
             Class<?> corePlugin = loadClassQuiet("com.tkisor.nekojs.core.NekoJSCorePlugin");
@@ -91,12 +76,7 @@ class QueryToolCapabilityMatrixTest {
                 String evidence;
                 CapabilityStatus status;
                 if (type == ScriptType.CLIENT) {
-                    // A bare JVM cannot initialize the MC client classes of the client binding
-                    // branch (same fact as VanillaRegistryProbe), and no client-side runtime smoke
-                    // has run, so this row stays at the source-trace level. It is reported as
-                    // PARTIAL: partly true under the stated conditions, with the difference
-                    // recorded, and the evidence states only the source trace was collected and
-                    // the client path was never measured live.
+                    // The bare JVM cannot initialize the client branch. Source evidence alone warrants PARTIAL.
                     status = CapabilityStatus.PARTIAL;
                     evidence = "source trace only: same unconditional registerBinding path, but the "
                             + "client class init is not probeable in a bare JVM and no client runtime "
@@ -169,31 +149,18 @@ class QueryToolCapabilityMatrixTest {
         }
     }
 
-    /**
-     * EntitySelectors binding availability: the shared-tree facade (no loader guard) is available
-     * through the registration path. neoforge registers EntitySelectorsPlugin, discovered by
-     * annotation scanning; fabric registers it from FabricPluginLoader's built-in list (a
-     * reflection probe verifies the list member). It is not registered outside SERVER/TEST.
-     */
-    private static void probeEntitySelectorsBinding(Map<String, String> rows, boolean neoforge) throws Exception {
+    /// Verify the real binding for each script type, including Fabric's annotation discovery.
+    private static void probeEntitySelectorsBinding(Map<String, String> rows, boolean neoforge) {
         Class<?> pluginClass = loadClassQuiet("com.tkisor.nekojs.util.selector.EntitySelectorsPlugin");
         assertNotNull(pluginClass, "EntitySelectorsPlugin must be loadable");
-        String registrationEvidence;
-        if (neoforge) {
-            registrationEvidence = "registerBinding(EntitySelectorsPlugin) valueType=%s";
-        } else {
-            Class<?> loaderClass = loadClassQuiet("com.tkisor.nekojs.fabric.FabricPluginLoader");
-            assertNotNull(loaderClass, "FabricPluginLoader must be loadable on fabric");
-            Field builtinField = loaderClass.getDeclaredField("BUILTIN_PLUGINS");
-            builtinField.setAccessible(true);
-            @SuppressWarnings("unchecked")
-            List<Class<?>> builtinPlugins = (List<Class<?>>) builtinField.get(null);
-            assertTrue(builtinPlugins.contains(pluginClass),
-                    "EntitySelectorsPlugin must be in the fabric builtin plugin list");
-            registrationEvidence =
-                    "registered via FabricPluginLoader builtin list valueType=%s"
-                            + "; runtime query smoke not exercised on fabric (REPORT §7)";
+        if (!neoforge) {
+            assertTrue(FabricPluginInventory.builtins().contains(pluginClass),
+                    "Fabric must discover EntitySelectorsPlugin");
         }
+        String registrationEvidence = neoforge
+                ? "registerBinding(EntitySelectorsPlugin) valueType=%s"
+                : "discovered via Fabric annotation scan valueType=%s"
+                        + "; runtime query smoke not exercised on fabric (REPORT §7)";
 
         Class<?> facadeClass = loadClassQuiet("com.tkisor.nekojs.util.selector.EntitySelectorsJS");
         assertEquals("com.tkisor.nekojs.util.selector.EntitySelectorsJS", facadeClass.getName(),

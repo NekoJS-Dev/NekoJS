@@ -59,14 +59,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Characterizes the candidate generation behavior of {@code /nekojs reload} and pins it so later
- * changes cannot break it.
- *
- * <p>These behaviors must not change: a successful reload re-runs the scripts, a failed reload
- * keeps the old {@code Context}, nothing executes twice after commit, and the production timer
- * dispatch has exactly one owner.
- */
+/// Tests `/nekojs reload` across candidate and active generations. A failed candidate
+/// leaves the active context in place. Only the committed generation receives subsequent
+/// events and timer callbacks.
 class ScriptReloadGenerationTest {
 
     /** Listener event payload. */
@@ -539,11 +534,6 @@ class ScriptReloadGenerationTest {
         }
     }
 
-    /**
-     * After a failed reload the active listeners are still on the bus: candidate listeners are only
-     * collected, a failure discards them with the candidate, and the active production routing is
-     * left alone.
-     */
     @Test
     void failedReloadKeepsActiveListenersOnBus() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(testConfig())) {
@@ -558,10 +548,6 @@ class ScriptReloadGenerationTest {
         }
     }
 
-    /**
-     * Candidate isolation: listeners registered by a failed reload never stay on the bus, because
-     * they were only collected and never activated, and the active listeners are unaffected.
-     */
     @Test
     void failedReloadDiscardsCandidateListenersOnly() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(testConfig())) {
@@ -582,11 +568,6 @@ class ScriptReloadGenerationTest {
         }
     }
 
-    /**
-     * After commit the production timer dispatch belongs to one generation only: the old generation's
-     * interval is cancelled at commit and the new generation's interval keeps being dispatched by
-     * the production flush, so no tick runs twice.
-     */
     @Test
     void afterCommitProductionTimerDispatchBelongsToNewGenerationOnly() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(testConfig())) {
@@ -614,12 +595,7 @@ class ScriptReloadGenerationTest {
         }
     }
 
-    /**
-     * Counts bindEvents and clearListeners over the lifecycle: the initial load binds once, a failed
-     * reload never touches the bus because the sweep only happens at the commit point, a successful
-     * reload sweeps exactly once, and afterwards only the new generation's listeners are on the bus
-     * (no leftovers, no double registration).
-     */
+    /// Initial load binds once. Only a successful reload sweeps listeners, once at commit.
     @Test
     void bridgeLifecycleCallCounts() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(testConfig())) {
@@ -633,7 +609,6 @@ class ScriptReloadGenerationTest {
             assertTrue(harness.bridge.clearListenersCalls.isEmpty(),
                     "failed reload must not clear any listeners (ticket 06: sweep happens only at commit)");
 
-            // Successful reload: one full sweep at the commit point, then only the new generation's listeners
             harness.writeScript("entry.js", "TestEvents.ping(function (event) { Counter.hit('v2'); });\n");
             harness.reload();
             assertEquals(List.of(ScriptType.SERVER), harness.bridge.clearListenersCalls,
@@ -645,11 +620,6 @@ class ScriptReloadGenerationTest {
         }
     }
 
-    /**
-     * While a candidate runs, real production events are still handled by the active listeners.
-     * Candidate listeners, already registered in the candidate collector, must not receive
-     * production events before commit.
-     */
     @Test
     void candidatePhaseEventsServedByActiveGeneration() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(testConfig())) {
@@ -802,22 +772,8 @@ class ScriptReloadGenerationTest {
         }
     }
 
-    /**
-     * Regression for the non-rollback commit point: work done while candidate listeners activate,
-     * such as the {@code Value.as(keyType)} conversion of a dispatch key (an illegal key throws),
-     * must finish during the <strong>candidate phase</strong>.
-     *
-     * <p>If the conversion were deferred into the activation loop of {@code commitGeneration}, an
-     * exception that is not a {@code NekoReloadException} would escape the outer catch, so
-     * {@code discardCandidate} would not run while the old listeners were already swept and
-     * {@code runtime} already pointed at the candidate: leaked candidate resources and a
-     * half-activated generation.
-     *
-     * <p>This test asserts that an illegal key fails in the candidate EVENT_PLAN phase and takes the
-     * discard path: the failure carries generation, phase, source location, owner and domain; the
-     * candidate Context, timers and pending registrations are all closed; the active runtime,
-     * scripts, generation and listeners remain usable.
-     */
+    /// Convert dispatch keys during `EVENT_PLAN`, before the irreversible listener sweep.
+    /// An invalid key must produce a structured failure and release only candidate resources.
     @Test
     void illegalDispatchKeyFailsCandidatePlanAndPreservesActive() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(testConfig())) {
@@ -832,9 +788,7 @@ class ScriptReloadGenerationTest {
             int activeHits = harness.counter.hitsOf("v1-listener");
             assertEquals(1, activeHits, "active listener must be live before the failing reload");
 
-            // Capture the candidate Context while the candidate runs, so the assertions after the failure can
-            // check that candidate resources were really closed; also post one production event to show
-            // that the active generation still serves traffic during the candidate phase.
+            // Keep the candidate context so its closure can be verified after the failed reload.
             AtomicReference<Context> candidateRef = new AtomicReference<>();
             harness.trigger.bind(() -> {
                 candidateRef.set(candidateContextOf(harness.manager));
@@ -864,8 +818,6 @@ class ScriptReloadGenerationTest {
             assertEquals(0, harness.counter.hitsOf("v2-listener"),
                     "candidate listener must never become live");
 
-            // The active side is untouched: runtime, scripts, generation, Context and listeners are all
-            // unchanged
             assertSame(activeRuntime, runtimeOf(harness.manager), "active runtime must be untouched");
             assertSame(activeScripts, scriptsOf(harness.manager), "active scripts must be untouched");
             assertEquals(activeGeneration, harness.manager.generationId(),
@@ -875,8 +827,6 @@ class ScriptReloadGenerationTest {
             assertEquals(activeHits + 2, harness.counter.hitsOf("v1-listener"),
                     "active listener must keep receiving events after the discarded candidate");
 
-            // All candidate resources are closed: the Context is closed and unregistered, pending registrations
-            // are cleared, and candidate timers never reach production dispatch
             Context candidate = candidateRef.get();
             assertTrue(candidate != null,
                     "candidate context must have been observable during candidate execution");
@@ -923,16 +873,7 @@ class ScriptReloadGenerationTest {
         }
     }
 
-    /**
-     * Asserts the release order: the listener sweep at commit happens <strong>before</strong> the
-     * candidate runtime is published, so the sweep still reads the old runtime. The bus therefore
-     * never holds both generations at once, and the same event cannot run twice on old and new
-     * listeners.
-     *
-     * <p>The release order of timer, Context and streams has no external observation point: it is
-     * the code order inside {@code closeRuntimeResources}, and by then the old environment is
-     * already detached from all production routing.
-     */
+    /// The listener sweep must still see the old runtime, before the candidate is published.
     @Test
     void commitSweepsOldListenersBeforePublishingNewRuntime() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(testConfig())) {

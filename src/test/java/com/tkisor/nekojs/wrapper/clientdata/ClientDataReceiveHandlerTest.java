@@ -23,25 +23,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Receive side of client data: what {@link ClientDataMessageHandler#handleOnClient} does with a bad
- * packet. The network thread receives the packet, hops to the main thread through
- * {@code enqueueWork}, and then parses the JSON:
- * <ul>
- *   <li>valid JSON text writes over {@link ClientDataStore#SHARED};</li>
- *   <li>invalid JSON text is dropped and logged as WARN, without breaking the main-thread task and
- *       without leaving the key in the store; the WARN record itself is covered by
- *       characterization, while this test pins drop, no throw and no write;</li>
- *   <li>handling always goes through the {@code enqueueWork} hop for main-thread visibility, the
- *       same shape as the script channel.</li>
- * </ul>
- * The fabric equivalent (FabricPlayNetwork.acceptClientData with the same semantics) is pinned by
- * the fabric node's local ClientDataAcceptFixture.
- */
+/// Checks that client data goes through the main-thread queue. Malformed JSON must
+/// neither update the store nor prevent subsequent valid packets from being processed.
 class ClientDataReceiveHandlerTest {
 
-    /** ImmediateContext stub, the same shape as ScriptPayloadRegistrationShapeTest: {@code enqueueWork}
-     * runs immediately. */
+    /// Runs queued work inline so the test can inspect the store immediately.
     static final class ImmediateContext implements IPayloadContext {
         int enqueueWorkCalls;
 
@@ -107,8 +93,6 @@ class ClientDataReceiveHandlerTest {
         assertFalse(ClientDataStore.SHARED.has("hud:broken"),
                 "malformed JSON must be discarded, not stored");
 
-        // Later packets in the same task are unaffected by the bad packet: the main-thread task chain
-        // is not interrupted
         ClientDataMessageHandler.handleOnClient(
                 new ClientDataSyncPacket("hud:ok", "7"), context);
         assertEquals(7L, ClientDataStore.SHARED.get("hud:ok"));

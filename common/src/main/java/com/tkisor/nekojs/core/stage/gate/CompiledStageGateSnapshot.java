@@ -33,12 +33,8 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 
-/// Immutable, pre-compiled O(1) stage gate index built from declarative `StageGateDeclaration`
-/// rules, whitelisted container menu IDs, and inline recipe stage registrations.
-///
-/// Rules are deterministically ordered by `priority` descending, then declaration order ascending.
-/// Higher-priority rules override lower-priority rules for any matching target: only rules at the
-/// highest matching priority tier govern whether a target action is permitted.
+/// Immutable index of stage gates by target. Only rules at the highest matching priority
+/// govern an action. Rules at the same priority are evaluated in declaration order.
 public final class CompiledStageGateSnapshot {
 
     /// Decision returned by `filterLootItem` when evaluating loot drops.
@@ -209,7 +205,7 @@ public final class CompiledStageGateSnapshot {
     private final Map<NekoId, InlineRecipeStageRegistry.InlineEntry> inlineRecipes;
     private final StageRegistryAccess registries;
 
-    // Unified O(1) target indices
+    // Rules indexed by target
     private final TargetRuleIndex<ItemGate> itemRules;
     private final Set<NekoId> viewerCandidateItems;
     private final TargetRuleIndex<BlockGate> blockRules;
@@ -231,7 +227,7 @@ public final class CompiledStageGateSnapshot {
     private final Map<NekoId, List<IndexedRule<LootGate>>> lootRulesByItem;
     private final List<IndexedRule<LootGate>> wildcardItemLootRules;
 
-    /// Compiles an immutable O(1) stage gate lookup snapshot.
+    /// Compiles gate declarations, whitelisted containers and inline recipe stages.
     public CompiledStageGateSnapshot(
             List<StageGateDeclaration> declarations,
             Set<NekoId> whitelistedContainers,
@@ -241,7 +237,7 @@ public final class CompiledStageGateSnapshot {
         this(declarations, whitelistedContainers, Map.of(), inlineRecipes, registries);
     }
 
-    /// Compiles an immutable O(1) stage gate lookup snapshot including whitelisted container slots.
+    /// Also accepts a whitelist of individual slots by container ID.
     public CompiledStageGateSnapshot(
             List<StageGateDeclaration> declarations,
             Set<NekoId> whitelistedContainers,
@@ -1101,8 +1097,6 @@ public final class CompiledStageGateSnapshot {
             TargetRuleIndex.addToList(lootByItem, itemId, entry);
         }
     }
-
-    // ---- Internal O(1) evaluation helpers ----
 
     static boolean isUnlocked(
             String stage,

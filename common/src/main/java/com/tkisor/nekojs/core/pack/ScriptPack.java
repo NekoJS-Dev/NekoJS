@@ -36,12 +36,7 @@ public record ScriptPack(
         return root.resolve(type.scriptsDirectoryName());
     }
 
-    /**
-     * Prefix segment of the ScriptId path for scripts in this pack: {@code packs/<id>/} for GLOBAL or
-     * {@code worldpacks/<id>/} for WORLD. {@code ScriptLocator} builds the full ScriptId as
-     * {@code nekojs:<type>/<prefix segment><path inside the pack>}, and the same prefix is the key used
-     * to unregister listeners by scriptId prefix when a world unloads.
-     */
+    /// Relative script path prefix, for example `worldpacks/demo/`.
     public String idPathPrefix() {
         if (scope == ScriptPackScope.SERVER_CACHE && manifest.descriptor() != null) {
             return scope.idSegment() + "/" + root.getFileName() + "/";
@@ -49,10 +44,8 @@ public record ScriptPack(
         return scope.idSegment() + "/" + id + "/";
     }
 
-    /**
-     * Full prefix including the ScriptType segment, used to unregister a whole pack:
-     * {@code nekojs:<type>/<idPathPrefix>}.
-     */
+    /// Full prefix used to unregister a pack's listeners for one script type,
+    /// for example `nekojs:server/worldpacks/demo/`.
     public String scriptIdPrefix(ScriptType type) {
         return "nekojs:" + type.name + "/" + idPathPrefix();
     }

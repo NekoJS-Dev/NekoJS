@@ -1,13 +1,5 @@
-# NekoJS 共享版本目录：被多个模块复用、且应当统一的依赖坐标集中在这里，
-# 构建脚本通过 `libs.xxx` 访问器引用。
-#
-# 刻意不纳入的两类：
-#   - 各版本节点的 MC / NeoForge / loader 版本 —— 住在 versions/<node>/gradle.properties
-#     的 deps.* 键，按节点取值。
-#   - curse.maven 的 JEI 等模组坐标 —— 每个 MC 版本是不同的 artifact，无复用价值。
-#
-# JUnit 有两条版本线，是刻意的：引擎模块（common / common-api-processor）走 BOM 6.0.0，
-# MC 节点走 5.14.3，因为 NeoForge 测试环境目前只兼容 JUnit 5。别把它们统一掉。
+# Shared dependency versions. Node-specific Minecraft and loader versions live
+# under deps.* in versions/<node>/gradle.properties.
 
 [versions]
 lombok = "1.18.44"
@@ -19,8 +11,8 @@ asm = "9.8"
 slf4jModern = "2.0.13"
 log4j = "2.20.0"
 icu4j = "77.1"
-junitBom = "6.0.0"               # 引擎模块（common / common-api-processor）
-junitLegacy = "5.14.3"           # MC 节点：NeoForge 测试环境只兼容 JUnit 5
+junitBom = "6.0.0"               # Engine modules (common and common-api-processor).
+junitLegacy = "5.14.3"           # Minecraft nodes use JUnit 5 for NeoForge test compatibility.
 # Both loader builds include relocated ICU and the JS/regex language providers.
 # Do not add a second regex provider registration; Truffle rejects duplicate language IDs.
 graal = "O8qtoV6d"               # NeoForge: Modrinth version ID for GraalMC 25.5.0.
@@ -28,8 +20,7 @@ graalFabric = "9555615"          # Fabric: CurseForge file ID for GraalMC 25.5.0
 graalRuntime = "25.5.0"          # Minimum installed GraalMC version for both loaders.
 moddev = "2.0.150"               # Keep in sync with buildSrc/build.gradle.kts ModDevGradle classpath version
 
-# foojay-resolver 的版本硬编码在 settings.gradle.kts：settings 的 plugins{} 块在版本目录
-# 绑定之前求值，那里用不了 `alias(libs.plugins.xxx)`。
+# The settings plugins block runs before the version catalog is available, so it pins the Foojay resolver version.
 
 [libraries]
 lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }

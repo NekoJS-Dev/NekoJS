@@ -2,22 +2,9 @@ package com.tkisor.nekojs.core.error;
 
 import com.tkisor.nekojs.NekoJS;
 
-/**
- * Host-side diagnostics channel: it turns catch-and-continue failures scattered around the code
- * from DEBUG or silence into visible reports tagged with a scope.
- *
- * <p>Division of work with {@link ErrorTracker}: ErrorTracker records only errors attributed to a
- * script (entry execution, event/timer callbacks) and feeds the in-game error panel; Diagnostics
- * covers host-side engineering failures where "something quietly stopped working" — a partial
- * directory discovery, a preflight schema downgrade, a file dropped during sync, a probe/editor
- * config that was not written. By default it logs WARN/ERROR through the root logger as
- * {@code [scope] message}; a host can call {@link #install(Sink)} to swap in its own sink.
- *
- * <p>Calling rules: report never throws (a failure inside the channel itself falls back to the
- * root logger), so it can be used inside any catch block. Use a stable lower-case scope string
- * (such as {@code script-discovery} or {@code script-sync}) so users can grep it and a host can
- * filter or throttle by scope.
- */
+/// Reports host failures; [ErrorTracker] handles failures attributed to scripts.
+/// Use a stable lowercase scope such as `script-discovery` so hosts can filter reports.
+/// The root logger handles reports by default and when an installed sink fails.
 public final class Diagnostics {
 
     public enum Severity { WARN, ERROR }
@@ -52,7 +39,6 @@ public final class Diagnostics {
         try {
             sink.accept(event);
         } catch (Throwable suppressed) {
-            // The diagnostics channel never throws at its caller; a failing sink falls back to the root logger.
             logToRootLogger(event);
         }
     }

@@ -1,11 +1,6 @@
 package com.tkisor.nekojs.platform;
 
-/**
- * Fabric-side {@link IModInfo}: Fabric Loader mod metadata is immutable, so
- * {@link #setName(String)} only changes the local display name. The NeoForge side rewrites FML's
- * displayName by reflection; Fabric has no writable field for it. That difference is intentional,
- * and no reflection tricks are used.
- */
+/// [#setName(String)] changes the local display name without modifying Fabric Loader metadata.
 public final class FabricModInfo implements IModInfo {
 
     private final String id;

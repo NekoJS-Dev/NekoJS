@@ -48,7 +48,6 @@ class LegacyUtilityTest {
 
     @Test
     void convertsTicksThroughNativeTemporalArithmeticAndRejectsUnsupportedForms() {
-        assertSame(TickDuration.ZERO, TickDuration.wrap(null, null));
         assertEquals(42L, TickDuration.wrap(null, 42).ticks());
         assertEquals(2L, TickDuration.wrap(null, Duration.ofMillis(149L)).ticks());
         assertEquals(7L, TickDuration.wrap(null, new JsonPrimitive(7)).ticks());

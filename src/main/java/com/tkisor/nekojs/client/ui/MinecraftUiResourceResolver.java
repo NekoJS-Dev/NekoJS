@@ -51,8 +51,7 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
     private final String slotPrefix = "ui/" + UUID.randomUUID().toString().replace("-", "") + "/";
     private final Map<String, Texture> textures = new HashMap<>();
     private final List<Texture> retiredTextures = new ArrayList<>();
-    private final Map<String, ResourceStatus> fonts = new HashMap<>();
-    private final Map<String, Throwable> fontFailures = new HashMap<>();
+    private final Map<String, FontResult> fonts = new HashMap<>();
     private Object currentRevision;
     private long nextSlot;
     private long layoutRevision;
@@ -84,7 +83,6 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
     }
 
     public Texture texture(String rawId) {
-        requireOpen();
         refresh();
         Optional<UiResourceId> parsed = UiResourceId.parse(rawId);
         if (parsed.isEmpty()) return new Texture(ResourceStatus.invalid(rawId), null, 0, 0);
@@ -94,44 +92,46 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
 
     @Override
     public ResourceStatus resolveFont(String rawId) {
-        requireOpen();
         refresh();
         Optional<UiResourceId> parsed = UiResourceId.parse(rawId);
         if (parsed.isEmpty()) return ResourceStatus.invalid(rawId);
         UiResourceId id = parsed.get();
-        return fonts.computeIfAbsent(id.toString(), ignored -> {
-            String path = id.path().endsWith(".json") ? id.path() : id.path() + ".json";
-            Identifier location = Identifier.fromNamespaceAndPath(id.namespace(), "font/" + path);
-            Optional<Resource> definition;
-            try {
-                definition = resources.getResource(location);
-            } catch (RuntimeException failure) {
-                fontFailures.put(id.toString(), failure);
-                return new ResourceStatus(ResourceStatus.State.INVALID, id.toString(), null,
-                        UiErrorCodes.RESOURCE_LOAD_FAILED, "UI font definition read failed: " + id);
-            }
-            if (definition.isEmpty()) return ResourceStatus.missing(id);
-            try {
-                var providers = parseFontDefinition(definition.get(), location);
-                loadNativeProviders(providers, new HashSet<>());
-                return ResourceStatus.resolved(id.toString(), location.toString());
-            } catch (FontReadFailure failure) {
-                fontFailures.put(id.toString(), failure.getCause());
-                return new ResourceStatus(ResourceStatus.State.INVALID, id.toString(), null,
-                        UiErrorCodes.RESOURCE_LOAD_FAILED, "UI font definition read failed: " + id);
-            } catch (FontSizeExceededException failure) {
-                return new ResourceStatus(ResourceStatus.State.INVALID, id.toString(), null,
-                        UiErrorCodes.INVALID_RESOURCE_SIZE, "UI font definition exceeds the encoded byte limit: " + id);
-            } catch (NativeProviderLoadFailure failure) {
-                fontFailures.put(id.toString(), failure.getCause());
-                return new ResourceStatus(ResourceStatus.State.INVALID, id.toString(), null,
-                        UiErrorCodes.RESOURCE_LOAD_FAILED, "UI font provider load failed: " + id);
-            } catch (RuntimeException failure) {
-                fontFailures.put(id.toString(), failure);
-                return new ResourceStatus(ResourceStatus.State.INVALID, id.toString(), null,
-                        UiErrorCodes.RESOURCE_DECODE_FAILED, "UI font definition decode failed: " + id);
-            }
-        });
+        return fonts.computeIfAbsent(id.toString(), ignored -> loadFont(id)).status();
+    }
+
+    private record FontResult(ResourceStatus status, Throwable cause) {
+        static FontResult failed(UiResourceId id, String code, String message, Throwable cause) {
+            return new FontResult(new ResourceStatus(ResourceStatus.State.INVALID, id.toString(), null,
+                    code, message + ": " + id), cause);
+        }
+    }
+
+    private FontResult loadFont(UiResourceId id) {
+        String path = id.path().endsWith(".json") ? id.path() : id.path() + ".json";
+        Identifier location = Identifier.fromNamespaceAndPath(id.namespace(), "font/" + path);
+        Optional<Resource> definition;
+        try {
+            definition = resources.getResource(location);
+        } catch (RuntimeException failure) {
+            return FontResult.failed(id, UiErrorCodes.RESOURCE_LOAD_FAILED, "UI font definition read failed", failure);
+        }
+        if (definition.isEmpty()) return new FontResult(ResourceStatus.missing(id), null);
+        try {
+            var providers = parseFontDefinition(definition.get(), location);
+            loadNativeProviders(providers, new HashSet<>());
+            return new FontResult(ResourceStatus.resolved(id.toString(), location.toString()), null);
+        } catch (FontReadFailure failure) {
+            return FontResult.failed(id, UiErrorCodes.RESOURCE_LOAD_FAILED,
+                    "UI font definition read failed", failure.getCause());
+        } catch (FontSizeExceededException failure) {
+            return FontResult.failed(id, UiErrorCodes.INVALID_RESOURCE_SIZE,
+                    "UI font definition exceeds the encoded byte limit", null);
+        } catch (NativeProviderLoadFailure failure) {
+            return FontResult.failed(id, UiErrorCodes.RESOURCE_LOAD_FAILED,
+                    "UI font provider load failed", failure.getCause());
+        } catch (RuntimeException failure) {
+            return FontResult.failed(id, UiErrorCodes.RESOURCE_DECODE_FAILED, "UI font definition decode failed", failure);
+        }
     }
 
     private List<GlyphProviderDefinition.Conditional> parseFontDefinition(Resource resource, Identifier location)
@@ -247,7 +247,6 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
         retiredTextures.addAll(textures.values());
         textures.clear();
         fonts.clear();
-        fontFailures.clear();
     }
 
     long textLayoutRevision() {
@@ -270,7 +269,9 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
         if (parsed.isEmpty()) return null;
         String id = parsed.get().toString();
         Texture texture = textures.get(id);
-        return texture != null && texture.cause() != null ? texture.cause() : fontFailures.get(id);
+        if (texture != null && texture.cause() != null) return texture.cause();
+        FontResult font = fonts.get(id);
+        return font == null ? null : font.cause();
     }
 
     @Override
@@ -282,7 +283,6 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
         retiredTextures.clear();
         textures.clear();
         fonts.clear();
-        fontFailures.clear();
         try {
             releaseTextures(owned);
         } finally {

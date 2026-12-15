@@ -9,27 +9,8 @@ import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
 import com.tkisor.nekojs.core.fs.ScriptPathProvider;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 
-/**
- * Phase errors for the language module pipeline: Preparation, Resolution-Cache, and Execution logical modules
- * and the distinguishable errors thrown by the Pack Trust gate.
- *
- * <p>Preparation, resolve/link, cache, and execution failures must each name their owner and stage, and must
- * not degrade into a source-less Graal exception. This type carries that distinction:
- * <ul>
- *   <li>{@link Stage#PREPARE}: {@code Script Preparation} (including a {@code Pack Trust} authorization rejection,
- *       see {@link #OWNER_PACK_TRUST});</li>
- *   <li>{@link Stage#RESOLVE}: path resolution failure for {@code Module Resolution/Cache};</li>
- *   <li>{@link Stage#LINK}: ESM link failures are reported as this type, with the original
- *      {@link com.tkisor.nekojs.core.module.esm.NekoEsmLinkException} kept as the cause;</li>
- *   <li>{@link Stage#CACHE}: source snapshot read/write failure for the prepared cache;</li>
- *   <li>{@link Stage#EXECUTE}: host loading failure in the {@code Script Execution Environment},
- *       including guest runtime exceptions (original exception kept as the cause).</li>
- * </ul>
- *
- * <p>Extends {@link IOException} so existing callers ({@code throws IOException}) keep working.
- * {@link #getMessage()} keeps the original message text (existing {@code contains}/{@code startsWith} assertions are unaffected);
- * the stage attribution is available through {@link #stage()}, {@link #owner()}, and {@link #detail()}.
- */
+/// Identifies the stage and owner of a module failure, with optional source and cause details.
+/// Pack trust rejections use the preparation stage with a distinct owner.
 public class NekoModuleError extends IOException {
     private static final long serialVersionUID = 1L;
 
@@ -78,7 +59,7 @@ public class NekoModuleError extends IOException {
         this(stage, owner, sourcePath, moduleId, message, null);
     }
 
-    /** Preparation failure (compilation, translation, or language plugin error; original location is in the cause chain). */
+    /// Preparation failure without explicit source coordinates.
     public static NekoModuleError prepare(String sourcePath, String languageId,
                                           NekoModuleMode mode,
                                           String message, Throwable cause) {
@@ -123,7 +104,7 @@ public class NekoModuleError extends IOException {
         return new NekoModuleError(Stage.CACHE, OWNER_RESOLUTION_CACHE, sourcePath, null, message, cause);
     }
 
-    /** Execution host failure (executor or factory unavailable, module load host error; guest exceptions are not wrapped). */
+    /// Execution failure without a known source location.
     public static NekoModuleError execute(String moduleId, String message, Throwable cause) {
         return new NekoModuleError(Stage.EXECUTE, OWNER_EXECUTION, null, moduleId, message, cause);
     }
@@ -152,7 +133,7 @@ public class NekoModuleError extends IOException {
         return owner;
     }
 
-    /** Source location of the failure (file path for prepare/cache; parent module path for resolve; null for execute). */
+    /// Returns the source path when known, or `null`. Resolution failures use the parent module's path.
     public String sourcePath() {
         return sourcePath;
     }

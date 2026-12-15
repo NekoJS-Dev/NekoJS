@@ -101,6 +101,43 @@ class EventBusJSCollectionDispatchTest {
         assertEquals(1, reported.size());
     }
 
+    @ParameterizedTest
+    @CsvSource({"false,false,normal", "true,false,cancellable", "false,true,dispatch", "true,true,dispatchCancellable"})
+    void filteredCallbacksRestoreSourceAndReportFailuresOnce(boolean cancellable, boolean keyed, String mode) {
+        EventBusJS<String, String> bus = newBus(cancellable, keyed);
+        List<String> diagnostics = new ArrayList<>();
+        ScriptErrorReporter.set((type, kind, failure) -> diagnostics.add(kind));
+        ScriptContextRegistry.switchCurrentScriptId(context, "pack/owner.js");
+        context.getBindings("js").putMember("sourceId", (ProxyExecutable) arguments ->
+                ScriptContextRegistry.currentScriptIdOf(context));
+        Value listener = context.eval("js", """
+                event => {
+                    delivered.add(sourceId());
+                    if (event === 'callback') throw new Error('callback failed');
+                    return event === 'cancel' ? true : 'true';
+                }
+                """);
+        Value[] args = keyed ? new Value[]{context.asValue("route"), listener} : new Value[]{listener};
+        bus.executeFiltered(args, event -> {
+            if ("filter".equals(event)) throw new IllegalStateException("filter failed");
+            return !"skip".equals(event);
+        });
+        ScriptContextRegistry.switchCurrentScriptId(context, "caller.js");
+
+        assertTrue(bus.postChecked("skip"));
+        assertFalse(bus.postChecked("filter"));
+        assertTrue(delivered.isEmpty());
+        assertFalse(bus.postChecked("callback"));
+        assertEquals("caller.js", ScriptContextRegistry.currentScriptIdOf(context));
+        assertFalse(bus.post("string"));
+        assertEquals(cancellable, bus.post("cancel"));
+        assertEquals(List.of("pack/owner.js", "pack/owner.js", "pack/owner.js"), delivered);
+        assertEquals("caller.js", ScriptContextRegistry.currentScriptIdOf(context));
+        String expected = "event mode=" + mode + " bus=java.lang.String event=java.lang.String"
+                + " script=pack/owner.js thread=" + Thread.currentThread().getName() + (keyed ? " key=route" : "");
+        assertEquals(List.of(expected, expected), diagnostics);
+    }
+
     @Test
     void nestedCollectionFailureDoesNotMakeTheEnclosingNormalDispatchStrict() {
         EventBusJS<String, String> bus = newBus(false, false);

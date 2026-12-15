@@ -11,23 +11,13 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-/**
- * Chainable editor for a single {@link TypeDecl} in the {@code probe.modify_type} event. You get one from
- * {@link ProbeModifyTypeEventJS#forClass(String)}. Any edit marks the owning TypeDecl as
- * {@code mutated}, and the probe backend then re-renders only those classes and overwrites their cached
- * declarations.
- *
- * <p><b>Addressing by method name</b>: an operation by name applies to every method or constructor of
- * that class with the same name, overloads included, which matches the "rename the whole class"
- * semantics. When no target member exists the call is a silent no-op that only logs at DEBUG, so you can
- * check {@link #hasMethod}/{@link #hasField} first.
- *
- * <p><b>Type arguments</b>: a type argument is either a string or an
- * {@link com.tkisor.nekojs.api.surface.ApiTypeRef}. A string containing {@code .} is treated as a Java
- * fully qualified name (SYMBOL); any other string is treated as a primitive type name
- * ({@code "string"}/{@code "number"}/{@code "boolean"} ...). Build complex types with
- * {@link ProbeModifyTypeEventJS#array}/{@link ProbeModifyTypeEventJS#union} and pass the result.
- */
+/// Edits one [TypeDecl] in `probe.modify_type` via [ProbeModifyTypeEventJS#forClass(String)].
+/// A method name selects all matching method and constructor overloads. Missing members
+/// leave the declaration unchanged.
+///
+/// Type arguments accept [com.tkisor.nekojs.api.surface.ApiTypeRef] or a string.
+/// Dotted strings name Java classes; other strings name primitive types. For composite
+/// types use [ProbeModifyTypeEventJS#array] or [ProbeModifyTypeEventJS#union].
 public final class ClassEditor {
     private final TypeDecl decl;
 
@@ -136,12 +126,9 @@ public final class ClassEditor {
         });
     }
 
-    /**
-     * Marks the named parameter as optional in TypeScript (rendered as {@code name?: type}). Optional
-     * parameters must come last: if a required parameter follows, the signature would be invalid, as in
-     * {@code (a: string, b?: number, c: string)}, so this throws {@link IllegalStateException}
-     * immediately. Varargs count as optional too (rendered as {@code name?: T[]}).
-     */
+    /// Marks the named parameter as optional (`name?: type` in TypeScript).
+    ///
+    /// @throws IllegalStateException if a required parameter follows an optional or varargs parameter
     public ClassEditor markOptional(String name, String paramName) {
         if (paramName == null) return this;
         return editMethods(name, m -> m.params.stream().anyMatch(p -> paramName.equals(p.name)), m -> {
@@ -150,9 +137,9 @@ public final class ClassEditor {
         });
     }
 
-    /** Appends a parameter to the end of the method (all overloads with that name). The new parameter
-     *  is required: if an optional or varargs parameter already comes before it, the signature would be
-     *  invalid, so this throws {@link IllegalStateException} immediately. */
+    /// Appends a required parameter to each matching overload.
+    ///
+    /// @throws IllegalStateException if an optional or varargs parameter precedes it
     public ClassEditor addParam(String name, String paramName, Object type) {
         return editMethods(name, m -> {
             TypeSlot slot = ProbeModifyTypeEventJS.override(null, type);
@@ -161,12 +148,7 @@ public final class ClassEditor {
         });
     }
 
-    /**
-     * Checks that no required parameter follows an optional one (varargs count as optional, rendered as
-     * {@code name?: T[]}). Failing during the edit beats silently emitting a declaration that neither TS
-     * nor Python can parse. The outer try/catch of the probe.modify_type event records the exception as
-     * an error and the game keeps running.
-     */
+    /// Varargs count as optional when checking that required parameters come first.
     private void validateOptionalParamsTrail(MethodDecl m, String op) {
         boolean seenOptional = false;
         for (var p : m.params) {
@@ -180,13 +162,11 @@ public final class ClassEditor {
         }
     }
 
-    /**
-     * Adds an instance method. Each {@code paramSpecs} entry is either {@code "type"} (the parameter name
-     * becomes arg0/arg1...) or {@code "name:type"} (split at the first ':' ; without a ':' the text is a
-     * plain type and the name is generated). Parameter names with illegal characters are not validated
-     * because the host trusts the caller, but an empty name or empty type throws IllegalArgumentException.
-     * A null {@code paramSpecs} means no parameters.
-     */
+    /// Adds an instance method. Each parameter is `name:type` (split at the first colon)
+    /// or `type` with a generated name (`arg0`, `arg1`, ...). A `null` array means no parameters.
+    /// Callers are responsible for valid identifiers.
+    ///
+    /// @throws IllegalArgumentException for a non-string entry, empty name or blank type
     public ClassEditor addMethod(String name, Object returnType, Object... paramSpecs) {
         return addMethodInternal(name, returnType, false, paramSpecs);
     }
@@ -208,7 +188,6 @@ public final class ClassEditor {
                     throw new IllegalArgumentException("param spec must be a String, got: "
                             + (spec == null ? "null" : spec.getClass().getName()));
                 }
-                // Split at the first ':' ; without a ':' the text is a plain type and the name becomes arg<index>
                 int colon = text.indexOf(':');
                 String pName;
                 String pType;

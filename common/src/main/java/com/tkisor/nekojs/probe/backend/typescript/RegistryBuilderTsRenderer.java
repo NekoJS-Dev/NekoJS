@@ -8,12 +8,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Set;
 
-/**
- * Renders typed Builder entries as TS declarations. The input is {@link RegistryBuilderSurfaceEntry},
- * derived by contract reflection over the version tree. The Python side,
- * {@code RegistryBuilderPyRenderer}, renders from the <b>same</b> entry list, so members mean the same
- * thing on both sides. {@link TypeScriptProbeBackend} and the contract/golden tests share this renderer.
- */
+/// Renders the shared [RegistryBuilderSurfaceEntry] contract as TypeScript declarations.
 public final class RegistryBuilderTsRenderer {
 
     private RegistryBuilderTsRenderer() {}

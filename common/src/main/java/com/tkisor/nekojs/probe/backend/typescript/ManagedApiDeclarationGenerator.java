@@ -17,26 +17,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-/**
- * Renders managed API declarations (globals/types) for a single {@link ScriptType}
- * from the managed surface snapshot. Phase 1 only renders managed globals and types;
- * importable module declarations are NOT generated.
- *
- * <p>This generator operates purely on the {@link ApiTypeRef}/{@link ApiSignature} model;
- * it does NOT call {@code ClassDeclGenerator}, {@code MemberVisibilityQuery}, or raw reflection.
- */
+/// Renders managed globals and their types for one [ScriptType] from the environment snapshot.
+/// The output excludes importable module declarations.
 public final class ManagedApiDeclarationGenerator {
 
     public ManagedApiDeclarationGenerator() {
     }
 
-    /**
-     * Generate TypeScript declaration content for managed globals of the given script type.
-     *
-     * @param managedApis map from ScriptType to its managed environment snapshot
-     * @param scriptType  the target script type
-     * @return the generated declaration content, or empty string if no managed APIs exist
-     */
+    /// Generates TypeScript declarations for the selected environment.
+    ///
+    /// @param managedApis environment snapshots by script type
+    /// @param scriptType target script type
+    /// @return declaration text, or an empty string if the environment has no managed globals
     public String generate(Map<ScriptType, ApiEnvironmentSnapshot> managedApis, ScriptType scriptType) {
         ApiEnvironmentSnapshot env = managedApis.get(scriptType);
         if (env == null) return "";

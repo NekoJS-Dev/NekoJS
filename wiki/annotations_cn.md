@@ -204,7 +204,7 @@ public Map<String, Object> measure() { ... }
 <a id="wiki-section-15"></a>
 ## @RegisterNekoJSPlugin
 
-在 NeoForge 上标记插件类。Fabric 还需要 `nekojs` entrypoint。参数 `priority`（默认 `1000`，大的先运行）、`clientOnly`（默认 `false`）、`requiredMods`（默认 `{}`，全部存在才加载）。详见 [插件开发](plugin-development_cn)。
+标记 NeoForge 和 Fabric 插件类。Fabric 的注解发现范围与兼容入口见[插件开发](plugin-development_cn)。参数：`priority`（默认 `1000`，大的在前）、`clientOnly`（默认 `false`）、`requiredMods`（默认 `{}`，全部存在才注册）。
 
 <a id="wiki-section-16"></a>
 ## Spec 接口和 @PlatformAvailability

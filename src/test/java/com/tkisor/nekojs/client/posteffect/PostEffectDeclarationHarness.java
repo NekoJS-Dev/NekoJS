@@ -45,17 +45,9 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import net.minecraft.resources.Identifier;
 
-/**
- * Script-path fixture harness for post-effect declarations (version-tree test tree): a real root, the
- * real Graal pipeline and a real {@link PostEffectDomainOwner} (the client adapter). Scripts declare
- * register/unregister through {@code ClientEvents.postEffects}, and the production domain collector
- * drives candidate collection and the commit point.
- *
- * <p>Same shape as {@code Ticket39ModificationScriptHarness}: same assembly sequence, same
- * Platform/gameDir stub, only the ScriptType differs, because CLIENT is the only ScriptType with
- * candidates in this domain. {@link #loadAndApplyInitialPlan()} simulates the non-transactional
- * initial load, which in production collects on the client main thread.
- */
+/// Runs `ClientEvents.postEffects` declarations through [PostEffectDomainOwner].
+/// [#loadAndApplyInitialPlan()] applies the initial CLIENT scripts directly;
+/// reloads stage changes until the candidate commits.
 final class PostEffectDeclarationHarness implements AutoCloseable {
 
     /** Extra event groups. By default only ClientEvents is wired. */
@@ -148,18 +140,13 @@ final class PostEffectDeclarationHarness implements AutoCloseable {
         }
     }
 
-    /** Read-only snapshot of the installed definition ids as strings. It does not assert on the private
-     * static map. */
+    /// Returns installed definition IDs in sorted order.
     static List<String> installedIds() {
         return PostEffectManager.installedDefinitions().keySet().stream()
                 .map(String::valueOf).sorted().toList();
     }
 
-    /**
-     * Clears the process-wide installed definitions so independent tests do not affect each other. It
-     * goes through the installGeneration path of the production adapter and explicitly retires every
-     * current id. It does not advance the owner generation, so a test starts from a clean generation.
-     */
+    /// Retires installed definitions without advancing the owner's generation.
     static void resetDeclarations() {
         Set<Identifier> installed =
                 new LinkedHashSet<>(PostEffectManager.installedDefinitions().keySet());

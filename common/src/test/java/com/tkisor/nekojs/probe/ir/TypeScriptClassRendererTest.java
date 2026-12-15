@@ -24,31 +24,22 @@ import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Rendering stability regression: for a set of representative classes, checks that the output of
- * reflecting with TypeReflector and rendering with TypeScriptClassRenderer is stable and agrees with
- * the IR structure. Byte-level end-to-end coverage lives in {@code TypeScriptNoopIrGoldenTest} (an
- * ir=null run and an ir=unedited-list run produce identical trees) and
- * {@code ProbeOutputCompatibilityTest} (legacy artifacts still exist).
- *
- * <p>Covers plain classes, final classes, generic classes, interfaces (including nested ones),
- * enums, and classes with getters and setters.
- */
+/// Checks that reflected types produce stable TypeScript declarations matching the IR.
 class TypeScriptClassRendererTest {
 
     private static final TypeReflector REFLECTOR = new TypeReflector();
 
     private static final List<Class<?>> SAMPLES = List.of(
-            ArrayList.class,        // generic class
-            java.lang.String.class,           // final class with many methods
-            List.class,             // generic interface
-            Runnable.class,         // simple interface
-            Map.class,              // generic interface
-            TimeUnit.class, // enum
-            File.class,               // many getters and setters
-            Date.class,             // getters such as getTime
-            HashMap.class,          // generic class
-            java.lang.Number.class            // abstract class
+            ArrayList.class,
+            java.lang.String.class,
+            List.class,
+            Runnable.class,
+            Map.class,
+            TimeUnit.class,
+            File.class,
+            Date.class,
+            HashMap.class,
+            java.lang.Number.class
     );
 
     @Test
@@ -214,12 +205,7 @@ class TypeScriptClassRendererTest {
 
     // ---------------- Heritage validity guard (values injected by probe.assign_type and changeSuper) ----------------
 
-    /**
-     * Builds a heritage slot that a probe has edited: {@code sourceType=null} plus
-     * {@code overridden=true} makes renderSlot call renderTypeRef(ref). This matches what
-     * {@code ProbeModifyTypeEventJS.override} (changeSuper) and
-     * {@code ProbeAssignTypeEventJS.applySlot} (assign_type rewriting a SYMBOL slot) produce.
-     */
+    /// Models a heritage type replaced by `changeSuper` or `assign_type`.
     private static TypeSlot editedSlot(ApiTypeRef ref) {
         TypeSlot s = new TypeSlot(null, ref);
         s.overridden = true;
@@ -368,26 +354,17 @@ class TypeScriptClassRendererTest {
 
     @Test
     void genericArrayArgumentsRenderWithoutParameterLeak() {
-        // Regression: the TypeScript rendering of Pair<MemoryModuleType<?>[], MemoryModuleType<?>[]> must be
-        // complete and must not pull the following parameter name into a type
         TypeDecl d = REFLECTOR.reflect(IdentifierSample.class);
         String out = render(d);
-        // The nested class name prefix is not hardcoded: each wildcard array argument is checked in place,
-        // including the separating comma and the closing bracket, with no parameter name leaking
         assertTrue(out.contains("<any>[], "), "first wildcard array arg missing:\n" + out);
         assertTrue(out.replaceAll("\\s+", "").contains("MemoryModuleType<any>[]>):void"), "second wildcard array arg missing:\n" + out);
     }
 
     @Test
     void varargsAfterGenericArrayArgsDoesNotLeakParameterName() {
-        // Reproduces the shape of Brain.addActivityAndRemoveMemoriesWhenStopped: generic array arguments
-        // followed by varargs. Varargs must keep the generic argument <any>; rendering
-        // MemoryModuleType<?>... as a raw type drops it
+        // Varargs after generic array arguments must retain their own type argument.
         TypeDecl d = REFLECTOR.reflect(VarargsSample.class);
         String out = render(d);
-        // The nested class name prefix is not hardcoded: checks the argument chain and the varargs, including
-        // the generic argument <any> instead of a raw type, plus the separator after the first array
-        // argument closes
         assertTrue(out.contains("<any>[], "), "generic pair args incomplete:\n" + out);
         assertFalse(out.contains(", rest:"), "varargs param name must not leak into generic args:\n" + out);
         assertTrue(out.replaceAll("\\s+", "").contains("MemoryModuleType<any>[]):void"),
@@ -426,14 +403,12 @@ class TypeScriptClassRendererTest {
         TypeDecl d = REFLECTOR.reflect(OverloadDeprecatedSample.class);
         String out = render(d);
 
-        // The main declaration is still there (the reflected signature)
         assertTrue(out.contains("static of(input: $Supplier<any>, flags: number): $List<string>;"), out);
-        // Overload 1: no returns, so it renders with the return type of the main declaration
+        // An overload without an explicit return type inherits the primary return type.
         assertTrue(out.contains("static of(id: string): $List<string>;"), out);
-        // Overload 2: has a doc (collapsed into one-line JSDoc) and an explicit returns
         assertTrue(out.contains("/** Copy with a count. */"), out);
         assertTrue(out.contains("static of(item: $ItemStack, count?: number): string;"), out);
-        // Declaration order: the main signature first, then the overloads in annotation declaration order
+        // Emit the primary signature first, followed by overloads in annotation order.
         assertTrue(out.indexOf("of(input: $Supplier<any>") < out.indexOf("of(id: string)"), out);
         assertTrue(out.indexOf("of(id: string)") < out.indexOf("of(item: $ItemStack"), out);
     }
@@ -451,22 +426,16 @@ class TypeScriptClassRendererTest {
         TypeDecl d = REFLECTOR.reflect(OverloadDeprecatedSample.class);
         String out = render(d);
 
-        // Method: reason plus replacement
         assertTrue(out.contains("@deprecated Moved to matchTag. Use matchTag instead."), out);
-        // Field: replacement only
         assertTrue(out.contains("@deprecated Use ACTIVE_FLAGS instead."), out);
-        // JSDoc block shape: a single doc entry collapses to one line
         assertTrue(out.contains("/** @deprecated Use ACTIVE_FLAGS instead. */"), out);
     }
 
     @Test
     void unannotatedMembersRenderNoDeprecationOrOverloadLines() {
-        // Guards the regression: unannotated members render with no change, which is what keeps the
-        // golden files byte-identical
         TypeDecl d = REFLECTOR.reflect(IdentifierSample.class);
         String out = render(d);
         assertFalse(out.contains("@deprecated"), out);
-        // This sample has no @Overload, so the method name must appear only once (a single declaration)
         long applyCount = out.split("apply", -1).length - 1;
         assertEquals(1, applyCount, "unannotated method must render exactly one declaration");
     }

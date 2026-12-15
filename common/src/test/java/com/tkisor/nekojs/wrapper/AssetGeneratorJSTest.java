@@ -22,12 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Unit tests for {@link AssetGeneratorJS} (binding name {@code Assets}).
- *
- * <p>All writes go through a temporary root inside the injected platform game dir, so
- * {@link com.tkisor.nekojs.core.fs.NekoJSPaths#get()} resolves to the test game dir.
- */
+/// Isolates generated assets under a temporary root in the test game directory.
+/// Texture IDs without a directory default to `block/` unless a kind is specified.
 class AssetGeneratorJSTest {
     private static Path gameDir;
     private Path root;
@@ -124,10 +120,10 @@ class AssetGeneratorJSTest {
         JsonObject model = new JsonObject();
         model.addProperty("parent", "minecraft:block/cube_all");
         JsonObject textures = new JsonObject();
-        textures.addProperty("all", "my_tex");              // shorthand: no ':' and no '/'
-        textures.addProperty("side", "mymod:block/my_tex"); // explicit reference: untouched
-        textures.addProperty("top", "block/stone");        // contains '/': untouched
-        textures.addProperty("bottom", "minecraft:block/stone"); // contains ':': untouched
+        textures.addProperty("all", "my_tex");
+        textures.addProperty("side", "mymod:block/my_tex");
+        textures.addProperty("top", "block/stone");
+        textures.addProperty("bottom", "minecraft:block/stone");
         model.add("textures", textures);
 
         assets.blockModel("mymod:my_block", Value.asValue(model));
@@ -167,9 +163,9 @@ class AssetGeneratorJSTest {
 
     @Test
     void textureWritesValidPlaceholderPng() throws Exception {
-        assets.texture("mymod:block/my_block");   // explicit block/ directory
-        assets.texture("mymod:my_thing");         // no '/': defaults to block/
-        assets.texture("mymod:my_item", "item");  // explicit kind overload
+        assets.texture("mymod:block/my_block");
+        assets.texture("mymod:my_thing");
+        assets.texture("mymod:my_item", "item");
 
         assertPlaceholderPng(root.resolve("mymod").resolve("textures")
                 .resolve("block").resolve("my_block.png"));

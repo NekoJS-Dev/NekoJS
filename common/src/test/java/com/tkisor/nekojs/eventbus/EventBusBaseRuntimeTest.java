@@ -9,10 +9,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Runtime behaviour tests for {@link EventBusBase} via the plain {@link EventBusImpl}.
- * Pure Java — no Platform/Graal/Minecraft fixture required (TEST-3).
- */
+/// Checks listener registration, removal and dispatch in descending priority order on [EventBusImpl].
 class EventBusBaseRuntimeTest {
 
     @Test
@@ -44,7 +41,6 @@ class EventBusBaseRuntimeTest {
 
     @Test
     void higherPriorityInvokedEarlier() {
-        // compareTo = -Byte.compare(priority) -> higher byte first.
         EventBus<String> bus = new EventBusImpl<>(String.class, null);
         List<String> order = new ArrayList<>();
         bus.listen((byte) 0, e -> order.add("normal"));
@@ -66,7 +62,7 @@ class EventBusBaseRuntimeTest {
 
     @Test
     void listenerAddedAfterFirstPostStillFires() {
-        // Regression for CONC-4: getBuilt caches a compiled snapshot; listen() must invalidate it.
+        // Registering a listener must invalidate the snapshot cached by the first post.
         EventBus<String> bus = new EventBusImpl<>(String.class, null);
         List<String> seen = new ArrayList<>();
         bus.post("first");

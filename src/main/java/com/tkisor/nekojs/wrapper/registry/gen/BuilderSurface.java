@@ -13,23 +13,8 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.lang.reflect.Array;
 
-/**
- * Script surface of a typed builder: wraps a {@link RegistryObjectBuilder} in a
- * {@link ProxyObject} so that property writes and explicit setters <b>dispatch to the same Java
- * setter</b>.
- *
- * <p>It does not rely on Graal's built-in Bean mapping for host objects. Measurements (fixed by
- * the runtime contract fixture {@code BuilderSetterPropertyParityTest}) show that a property
- * write on a host object never reaches the setter, so the putMember hook of ProxyObject is the
- * reliable forwarding point. Both kinds of write go through the single {@link Method} returned by
- * {@link RegistryBuilderContract.Member#setter()} and enter the same validation, normalization,
- * definition fingerprint and registry collection path. {@code final id}, read-only members and
- * unreleased experimental members are exceptions (they are exposed directly on the read side).
- *
- * <p>Composite configuration callbacks (Consumer parameters such as {@code food(cb)}) also
- * receive their sub builder wrapped in this surface, so a raw host builder never leaks back to
- * the script and there is no public-field bypass.
- */
+/// Routes script property writes and explicit setter calls through the same validation
+/// and normalization. Nested configuration callbacks also receive wrapped builders.
 public final class BuilderSurface implements ProxyObject {
 
     private final Object builder;

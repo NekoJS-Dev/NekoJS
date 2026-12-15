@@ -114,9 +114,7 @@ jobs:
         run: npm ci
 
       - name: Run common checks and guard lint
-        # 用 :common:check 而非 :common:test：check 才会挂上 checkCommonIsolation 隔离门禁
-        # :common-api-processor:test 显式列出（JavaPlugin 的 check 默认已依赖 test，这里点名
-        # 是防止将来 check 挂载被改掉时单测静默丢失）；合并 guardLint 省去重复配置开销
+        # `:common:check` includes the module isolation gate as well as tests.
         run: ./gradlew :common:check :common-api-processor:test guardLint --console=plain -Dorg.gradle.jvmargs=-Xmx4g
 
       - name: Typecheck Probe declarations
@@ -146,9 +144,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Keep in sync with settings.gradle.kts:
-        # NeoForge: 1.21.1 / 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0 (build.gradle.kts)
-        # Fabric: 26.1.2-fabric / 26.2.0-fabric / 26.3.0-fabric / 26.4.0-fabric (fabric.gradle.kts)
+        # Match the active Stonecutter nodes in settings.gradle.kts.
         include:
           - node: 1.21.1
             platform: neoforge
@@ -338,10 +334,8 @@ jobs:
           done
 
       - name: Ticket-33 build/CI and non-processor coverage gates
-        # 工单 33：CI 子集用途一致性、Fabric processor 延期、三类非 processor 覆盖 gate
-        # （contract/spec、event/surface、declaration）与七节点 check/artifact/source trace。
-        # 失败时逐条打印 <check> <subject> node=<node> input=<file> expected=<...> owner=<owner> :: <detail>，
-        # 而不是只留任务失败摘要。节点内的 spec/event gate 由各节点 check 触发（platformGateTest 已挂进 check）。
+        # Compare the workflow matrix and restored gate reports with the active nodes.
+        # Each node runs its own platform checks before this cross-node validation.
         shell: bash
         run: |
           set -euo pipefail
@@ -788,8 +782,7 @@ jobs:
           game-versions: 1.21.1
           changelog: ${{ steps.changelog.outputs.notes }}
 
-      # Fabric 26.1.2/26.2.0/26.3.0/26.4.0 的 jar 与 server smoke 已通过，但外部发布仍按计划关闭。
-      # 能发布时去掉对应注释块即可（fabric.mod.json 会让 mc-publish 自动校验依赖）。
+      # Fabric builds are excluded from this publishing job.
       # - name: Publish Fabric 26.1.2 file
       #   uses: Kir-Antipov/mc-publish@v3.3
       #   with:
@@ -802,11 +795,7 @@ jobs:
       #     game-versions: 26.1.2
       #     changelog: ${{ steps.changelog.outputs.notes }}
 
-      # Modrinth 发布：项目建好后在 repo Settings → Secrets and variables → Actions 配置
-      #   secret   MODRINTH_TOKEN = Modrinth API token
-      #   variable MODRINTH_ID   = Modrinth 项目页 URL 末尾的 id
-      # 两者齐备前本步骤自动跳过（条件写在 if 里而不是省略步骤，让"将来要开 Modrinth"在
-      # workflow 里可见）。fabric 开始发布时，loaders / game-versions 要同步补上。
+      # Modrinth publishing requires both the project ID variable and the API token secret.
       - name: Publish to Modrinth
         if: env.MODRINTH_ID != '' && env.MODRINTH_TOKEN != ''
         uses: Kir-Antipov/mc-publish@v3.3
@@ -824,8 +813,7 @@ jobs:
           changelog: ${{ steps.changelog.outputs.notes }}
 
   windows-common-test:
-    # golden 基线对路径分隔符、行尾和排序敏感，这类问题只在 Windows 上暴露。
-    # 只跑 Linux 的话它们会溜进主干。
+    # Check golden files for differences in path separators, line endings and sort order.
     name: Common tests on Windows
     runs-on: windows-latest
     permissions:

@@ -30,29 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * End-to-end smoke test for the {@code modifyWorkspaceConfig} hook.
- *
- * <p>{@link WorkspaceGenerator#createWorkspaceConfigs()} calls this hook on every registered plugin
- * (once per env) before it writes each ScriptType's {@code jsconfig.json} model, and no built-in
- * plugin implemented it. This test runs the whole flow in a controlled {@code @TempDir} game
- * directory and checks that all four envs (server/client/startup/test) fire once each and that the
- * plugin's change to the model (an added include entry) lands in the written jsconfig.json.
- *
- * <p>Test setup:
- * <ul>
- *   <li>{@code NekoJSPaths.get()} is a lazily initialized singleton that may already point at a
- *       shared test directory, so reflection redirects it to this test's TempDir and restores it
- *       afterwards, keeping all reads and writes inside the controlled directory;</li>
- *   <li>The {@code NekoScriptCatalog} platform provider defaults to
- *       {@code EMPTY.outputLayout()==null} and {@code createSnippets()} would NPE there. Production
- *       injects it from the platform layer ({@code NeoForgeRuntimeBootstrap} /
- *       {@code ForgeRuntimeBootstrap}), so this test injects a minimal implementation that points
- *       at the TempDir;</li>
- *   <li>Global plugin manager state is backed up and restored with the test hook used by
- *       {@code NekoJSBasePluginManagerTest}.</li>
- * </ul>
- */
+/// Checks that `modifyWorkspaceConfig` runs for each script environment and that
+/// new `jsconfig.json` files include the plugin's changes.
 class WorkspaceGeneratorModifyConfigHookTest {
 
     @TempDir
@@ -72,14 +51,12 @@ class WorkspaceGeneratorModifyConfigHookTest {
     void setUp() throws Exception {
         TestPlatformInit.ensureInitialized(gameDir);
 
-        // Redirect the NekoJSPaths singleton to this test's TempDir: WorkspaceGenerator reads and writes
-        // only through NekoJSPaths.get()
+        // Use a temporary game directory and restore the global paths and plugin entries in tearDown.
         previousPaths = PATHS_INSTANCE_FIELD.get(null);
         NekoJSPaths paths = NekoJSPaths.fromGameDir(gameDir);
         PATHS_INSTANCE_FIELD.set(null, paths);
         paths.initFolders();
 
-        // Back up and clear the global plugin manager state
         previousEntries = ENTRIES_FIELD.get(null);
         previousSortedView = SORTED_VIEW_FIELD.get(null);
         previousOwnedView = OWNED_VIEW_FIELD.get(null);
@@ -87,8 +64,7 @@ class WorkspaceGeneratorModifyConfigHookTest {
         SORTED_VIEW_FIELD.set(null, null);
         OWNED_VIEW_FIELD.set(null, null);
 
-        // createSnippets needs outputLayout, and the EMPTY provider returns null, which NPEs; inject a
-        // minimal implementation and restore it after the test
+        // Snippet generation also needs a writable output layout.
         NekoScriptCatalog.setPlatformProvider(new NekoCatalogPlatformProvider() {
             @Override
             public TypeOutputLayout outputLayout() {
@@ -129,8 +105,6 @@ class WorkspaceGeneratorModifyConfigHookTest {
                 new HashSet<>(RecordingWorkspacePlugin.envs),
                 "modifyWorkspaceConfig 必须对每个 ScriptType 的 env 各触发一次");
 
-        // Plugin changes to the jsconfig model must land on disk when the model is written. No file
-        // exists inside the TempDir yet, so every file is written fresh.
         NekoJSPaths paths = NekoJSPaths.get();
         for (Path scriptDir : List.of(paths.serverScripts(), paths.clientScripts(),
                 paths.startupScripts(), paths.testScripts())) {

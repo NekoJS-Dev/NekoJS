@@ -56,23 +56,12 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
-/**
- * Platform composition root, held by the platform entry point (mod entry).
- *
- * <p>Holds the complete object graph, but exposes lifecycle APIs to the platform by default
- * instead of providing getters for the entire object graph. The public surface area prioritizes
- * imperative lifecycle APIs such as {@link #reload(ScriptType)},
- * {@link #reloadFile(ScriptType, Path)}, {@link #runTests()}, {@link #errors()}, and {@link #close()}.
- *
- * <ul>
- *   <li>Does not provide global {@code get()} or {@code current()} methods.</li>
- *   <li>Should only be held by the platform mod entry and within lifecycle boundaries
- *       like command, reload, or shutdown.</li>
- *   <li>Do not propagate the root to general business classes.</li>
- * </ul>
- *
- * <p>{@link #close()} order: script managers -> event bridge / listeners -> resources.
- */
+/// Owns the runtime for a platform entry point. Keep this root at lifecycle boundaries such as
+/// {@link #reload(ScriptType)}, {@link #reloadFile(ScriptType, Path)}, {@link #runTests()} and
+/// {@link #errors()}; pass narrower dependencies to other code.
+///
+/// {@link #close()} shuts down mixins and packs before script managers, then clears listeners
+/// and releases resources, caches, state and domain collectors.
 public final class NekoRuntimeRoot implements AutoCloseable {
 
     private final NekoCoreContext core;
@@ -88,13 +77,8 @@ public final class NekoRuntimeRoot implements AutoCloseable {
     private volatile TestRunReport latestTestRunReport;
     private volatile AuthoringRuntime authoringRuntime;
     private BuiltinUiRuntime builtinUi;
-    /**
-     * Root-owned prepared module cache that owns the module cache and session lifetime. It is the
-     * same instance the sandbox factory uses (module host and filesystem) and survives normal
-     * reloads, server stops and world switches (partitioned and cleared by {@link ScriptType}). It is
-     * completely cleared and released by {@link #closeSilently()}. It holds no static state; new,
-     * independent roots and test runners start from an empty state and are invisible to each other.
-     */
+    /// Shared with the sandbox factory. Managers clear entries by {@link ScriptType}; only
+    /// {@link #closeSilently()} releases the entire cache.
     private final NekoModulePipelineCache preparationCache;
     private final NekoTrustContext trustContext;
     private final PackActivationCoordinator packs;
@@ -102,31 +86,17 @@ public final class NekoRuntimeRoot implements AutoCloseable {
     private volatile boolean closed;
     private final AtomicBoolean closeInProgress = new AtomicBoolean();
     private final Set<ScriptType> packTypes = ConcurrentHashMap.newKeySet();
-    /**
-     * Root-owned managed global and shared state: a private backing store per {@link ScriptType} plus
-     * an explicitly shared store (named shared). It survives normal reloads, server stops and world
-     * switches and is released by {@link #closeSilently()}; closing a generation only invalidates the
-     * guest values of that generation. It holds no static state; new, independent roots and test
-     * runners start from an empty state and are invisible to each other.
-     */
+    /// One store per {@link ScriptType} plus an explicit shared store. They survive reloads,
+    /// server stops and world changes until {@link #closeSilently()}. Closing a generation
+    /// invalidates only its guest values.
     private final GlobalStateStores globalState =
             new GlobalStateStores();
-    /**
-     * Root-owned registry of candidate domain collectors. The platform assembles the domain collectors
-     * (for example the owner of Item/Block modification) and registers them into the root. The
-     * DOMAIN_PLAN phase of a reload transaction consumes them through each {@link ScriptManager} (see
-     * {@code CandidateDomainCollector}). Managers share the list by reference, so registrations made
-     * after a manager is created are visible too; reads happen only inside the reload owner thread's
-     * critical section. When the root closes, it closes each AutoCloseable collector individually, so
-     * baseline restoration works and independent test roots do not pollute each other.
-     */
+    /// Each {@link ScriptManager} sees later registrations through this shared list. During
+    /// `DOMAIN_PLAN` the reload owner reads it inside the reload critical section.
     private final List<CandidateDomainCollector> domainCollectors =
             new CopyOnWriteArrayList<>();
 
-    /**
-     * Production assembly entry point. It shares the same prepared cache instance with the sandbox
-     * factory (see {@code NekoRuntimeAssembly}).
-     */
+    /// Use the same prepared module cache as the sandbox factory.
     public NekoRuntimeRoot(
             NekoCoreContext core,
             IPluginRuntime pluginRuntime,
@@ -282,20 +252,13 @@ public final class NekoRuntimeRoot implements AutoCloseable {
         } finally { if (packClosePending && !packs.isOwnerOperation()) closeSilently(); }
     }
 
-    /**
-     * Managed global and shared state for this root. Java-side code can write through it and tests
-     * can observe it.
-     */
+    /// Returns this root's per-type and shared state stores.
     public GlobalStateStores globalState() {
         return globalState;
     }
 
-    /**
-     * Registers a candidate domain collector. Call this once during platform assembly. The collector
-     * holds domain-specific state, such as Item/Block modification baselines.
-     * The root owns it and groups it by lifecycle; it is not a new runtime owner and does not add a
-     * public Modification Runtime. Registering the same collector twice throws.
-     */
+    /// Registers a collector during platform assembly. The root owns its lifecycle and rejects
+    /// duplicate registrations of the same collector.
     public void registerDomainCollector(CandidateDomainCollector collector) {
         if (collector == null) throw new NullPointerException("collector");
         if (domainCollectors.contains(collector)) {
@@ -463,8 +426,9 @@ public final class NekoRuntimeRoot implements AutoCloseable {
             if (action == null) return new PackToolResult(false, selector, null, "Unknown author operation: null");
             if (selector == null) return new PackToolResult(false, null, null, "source selector is missing or ambiguous");
             var registry = ScriptPackRegistry.get(); registry.refreshLocalPacks();
+            var files = preparationCache.filePolicy();
             if (action.equals("create")) {
-                Path created = PackTools.create(NekoJSPaths.get().packsRoot(), selector, List.of(type));
+                Path created = PackTools.create(NekoJSPaths.get().packsRoot(), selector, List.of(type), files);
                 registry.refreshLocalPacks();
                 return new PackToolResult(true, "GLOBAL:" + selector, created, "created");
             }
@@ -472,14 +436,16 @@ public final class NekoRuntimeRoot implements AutoCloseable {
                     || !selector.contains(":") && pack.id().equals(selector)).toList();
             if (matches.size() != 1) return new PackToolResult(false, selector, null, "source selector is missing or ambiguous");
             var pack = matches.getFirst();
-            var content = PackTools.validate(pack.root());
-            if (action.equals("validate")) return new PackToolResult(true, pack.selector(), null, content.hash());
+            if (action.equals("validate")) {
+                var content = PackTools.validate(pack.root(), files);
+                return new PackToolResult(true, pack.selector(), null, content.hash());
+            }
             Path exports = NekoJSPaths.get().verifyInsideNekoRootForCreate(NekoJSPaths.get().root().resolve("exports"));
             String name = pack.id() + "-" + pack.version();
             Path output = switch (action) {
-                case "archive" -> PackTools.archive(pack.root(), exports.resolve(name + ".nekopack"));
+                case "archive" -> PackTools.archive(pack.root(), exports.resolve(name + ".nekopack"), files);
                 case "jar" -> PackTools.modJar(pack.root(),
-                        exports.resolve(name + "-" + loader + "-" + minecraft + ".jar"), loader, minecraft);
+                        exports.resolve(name + "-" + loader + "-" + minecraft + ".jar"), loader, minecraft, files);
                 default -> throw new IllegalArgumentException("[NEKO-1018] Unknown author operation: " + action);
             };
             return new PackToolResult(true, pack.selector(), output, "written");
@@ -506,14 +472,12 @@ public final class NekoRuntimeRoot implements AutoCloseable {
         } finally { if (packClosePending && !packs.isOwnerOperation()) closeSilently(); }
     }
 
-    /**
-     * Reloads everything as a transaction. It switches through a single commit point only after every
-     * stage of the candidate generation has passed.
-     *
-     * <p>On failure it throws {@link NekoReloadException}, and {@link NekoReloadException#report()}
-     * carries a structured result: generation, phase, source location, owner and domain. The candidate
-     * generation is closed on failure and the active generation stays available.
-     */
+    /// Reloads the selected script type. `STARTUP` is non-transactional and does not roll back
+    /// platform registrations. A clean startup state requires a loader restart.
+    ///
+    /// For transactional reloads, a failed candidate is discarded and the active generation stays
+    /// available. {@link NekoReloadException} provides failure details through
+    /// {@link NekoReloadException#report()}.
     public ReloadResult reload(ScriptType type) {
         ScriptManager manager = scriptManagerOf(type);
         if (packs.handles(type)) {
@@ -525,10 +489,6 @@ public final class NekoRuntimeRoot implements AutoCloseable {
                     : ReloadResult.success(type, manager.generationId());
         }
         manager.reloadScripts();
-        // The STARTUP reload path uses reset+load and is not transactional. Domain adapters have not proven
-        // that the platform registrations it makes can be rolled back, so this is an explicit
-        // restart/unsupported case (see the STARTUP branch warning in ScriptManager#reloadScripts). Results
-        // mark it explicitly and do not claim candidate/commit transaction success.
         return type == ScriptType.STARTUP
                 ? ReloadResult.successNonTransactional(type, manager.generationId(), ReloadPhase.STARTUP)
                 : ReloadResult.success(type, manager.generationId());
@@ -557,11 +517,7 @@ public final class NekoRuntimeRoot implements AutoCloseable {
             if (type == ScriptType.TEST) {
                 manager.flushReadyNodeTimers();
             }
-            // A kill during this reload's evaluation does not propagate as an exception
-            // (ScriptExecutor records it in the error panel), but it isolates the active
-            // generation. The entry check above proved the active was healthy when the
-            // reload started, so a failed active here means THIS reload killed it — the
-            // result must report failure, not a completed reload over an isolated runtime.
+            // Termination can isolate the active generation without throwing during evaluation.
             if (manager.isActiveFailed()) {
                 return ReloadResult.failure(type, manager.generationId(), ReloadPhase.FILE, file.toString(),
                         new IllegalStateException(
@@ -584,9 +540,13 @@ public final class NekoRuntimeRoot implements AutoCloseable {
 
     /** Executes configured {@link ScriptType#TEST} scripts and captures assertion counts. */
     public synchronized TestRunResult runTests() {
-        boolean packageRun = packs.handles(ScriptType.TEST);
         ScriptManager testManager = scriptManagers.get(ScriptType.TEST);
-        if (!packageRun && testManager == null) return TestRunResult.notConfigured();
+        if (testManager == null) return TestRunResult.notConfigured();
+        boolean packageRun = packs.handles(ScriptType.TEST);
+        if (ScriptLocator.discover(ScriptType.TEST, scriptProperties, preparationCache.filePolicy()).isEmpty()) {
+            if (packageRun || testManager.hasScripts()) reload(ScriptType.TEST);
+            return TestRunResult.notConfigured();
+        }
         // The plugin binding is a host object shared across generations. Hold it before
         // execution so failed candidate cleanup cannot invalidate counter observation.
         TestJS assertions = testAssertions();
@@ -595,7 +555,6 @@ public final class NekoRuntimeRoot implements AutoCloseable {
         boolean executionSucceeded = false;
         try {
             if (packageRun) {
-                scriptManagerOf(ScriptType.TEST);
                 reload(ScriptType.TEST);
                 flushReadyNodeTimers(ScriptType.TEST);
             } else {
@@ -633,7 +592,8 @@ public final class NekoRuntimeRoot implements AutoCloseable {
         closeSilently();
     }
 
-    /** Stops authoring controls, revokes packs, and tears down all script managers without throwing. */
+    /// Defers teardown during callbacks or pack operations. After attempting cleanup, rethrows
+    /// teardown failures with subsequent failures suppressed.
     public void closeSilently() {
         authoringStopping = true;
         var authoring = authoringRuntime;
@@ -686,25 +646,19 @@ public final class NekoRuntimeRoot implements AutoCloseable {
                 if (first == null) first = t;
                 else first.addSuppressed(t);
             }
-            // The final root close releases the prepared module cache. Server stop, world switch and reload
-            // leave it alone; each type's cleanup goes through its manager's fullReloadCleanup instead, so this
-            // call releases every entry the owner holds.
             try {
                 preparationCache.close();
             } catch (Throwable t) {
                 if (first == null) first = t;
                 else first.addSuppressed(t);
             }
-            // The final root close releases the global/shared state domain. Server stop and world switch leave
-            // it alone.
             try {
                 globalState.closeAll();
             } catch (Throwable t) {
                 if (first == null) first = t;
                 else first.addSuppressed(t);
             }
-            // Close each root-owned candidate domain collector separately. This restores Item/Block
-            // modification baselines, so independent test roots each start clean and do not pollute one another.
+            // Closing modification collectors restores the item and block baselines.
             for (CandidateDomainCollector collector : domainCollectors) {
                 if (!(collector instanceof AutoCloseable closeable)) continue;
                 try {
@@ -734,23 +688,15 @@ public final class NekoRuntimeRoot implements AutoCloseable {
         manager.close();
     }
 
-    /**
-     * Result of a reload.
-     *
-     * @param type           Script type that was reloaded
-     * @param success        Whether the reload succeeded
-     * @param error          Why it failed; null on success. When thrown through {@link NekoReloadException},
-     *                       this field matches report.error()
-     * @param generation     Generation sequence number after success, or the sequence number of the failed
-     *                       candidate
-     * @param phase          Stage the result came from: COMMIT for success; STARTUP for the
-     *                       non-transactional startup reload, which needs an explicit restart; FILE for a
-     *                       single-file reload
-     * @param sourceLocation Location of the failed script ({@code server/foo.js} style); null for
-     *                       stage-level failures and for success. Non-candidate paths such as
-     *                       {@link #reloadFile} used to compute this location and drop it, so their
-     *                       failures did not carry a source location
-     */
+    /// Result of a reload.
+    ///
+    /// @param type script type requested
+    /// @param success whether the reload succeeded
+    /// @param error cause, if available; matches the report for {@link NekoReloadException}
+    /// @param generation generation ID for the operation, or zero if none was selected
+    /// @param phase phase reached, including `COMMIT`, `STARTUP` or `FILE` on success
+    /// @param sourceLocation script path when known, including successful
+    ///     {@link NekoRuntimeRoot#reloadFile(ScriptType, Path)} calls; otherwise `null`
     public record ReloadResult(ScriptType type, boolean success, Throwable error, long generation,
                                ReloadPhase phase, String sourceLocation) {
         public static ReloadResult success(ScriptType type, long generation) {
@@ -761,38 +707,23 @@ public final class NekoRuntimeRoot implements AutoCloseable {
             return new ReloadResult(type, true, null, generation, ReloadPhase.FILE, sourceLocation);
         }
 
-        /**
-         * Returns whether the result comes from a non-transactional path: reset+load for
-         * {@link ReloadPhase#STARTUP}, single-file reload for {@link ReloadPhase#FILE}. Those paths do
-         * <strong>not</strong> claim candidate + commit transaction success.
-         *
-         * <p>Domain adapters have not proven that the irreversible STARTUP platform registrations
-         * (items/blocks/entities) can be rolled back, so a caller of this path must explicitly request a
-         * loader restart to get a clean STARTUP state. The predicate gives external callers an explicit
-         * decision point, so they do not mistake a non-transactional path for a committed transaction when
-         * they only read {@link #success()}.
-         */
+        /// Whether the result reports {@link ReloadPhase#STARTUP} or {@link ReloadPhase#FILE}.
+        /// In these phases {@link #success()} does not indicate a candidate commit.
         public boolean nonTransactional() {
             return phase == ReloadPhase.STARTUP || phase == ReloadPhase.FILE;
         }
 
-        /** STARTUP non-transactional reload: caller should explicitly request a loader restart (irreversible platform registrations do not rollback). */
+        /// Whether a clean startup state requires a loader restart.
         public boolean requiresLoaderRestart() {
             return phase == ReloadPhase.STARTUP;
         }
 
-        /** Explicit non-transactional result for STARTUP reset+load reload (does not claim candidate/commit transaction success). */
+        /// Records success without a candidate commit.
         public static ReloadResult successNonTransactional(ScriptType type, long generation, ReloadPhase phase) {
             return new ReloadResult(type, true, null, generation, phase, null);
         }
 
-        /**
-         * Failure result for non-candidate paths ({@link ReloadPhase#FILE}), carries the failed script location.
-         *
-         * <p>The original {@code success(type)} / {@code failure(type, error)} overloads have been removed
-         * (Review A2): the former returned a contradictory {@code phase=COMMIT} + {@code generation=-1},
-         * and neither had any callers, so they were dead code.
-         */
+        /// Records a failure and any available source location, including {@link ReloadPhase#FILE} errors.
         public static ReloadResult failure(ScriptType type, long generation, ReloadPhase phase,
                                            String sourceLocation, Throwable error) {
             return new ReloadResult(type, false, error, generation, phase, sourceLocation);
@@ -827,10 +758,7 @@ public final class NekoRuntimeRoot implements AutoCloseable {
             return new ErrorSnapshot(all, all.size());
         }
 
-        /**
-         * Frozen diagnostic records for this snapshot, each delegating to the single frozen record of its
-         * error. Reads only the public error set already recorded and creates no second source of facts.
-         */
+        /// Returns an unmodifiable list of the snapshot's frozen diagnostics.
         public List<ScriptDiagnosticRecord> records() {
             return errors.stream().map(ScriptError::diagnostic).toList();
         }

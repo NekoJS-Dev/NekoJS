@@ -5,19 +5,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.ArrayList;
 
-/**
- * A labelled timer created by {@code Performance.start(label)}. It records any number of
- * {@code mark} points.
- *
- * <p>This is an immutable value type: {@code mark(label)} returns a new instance with one more
- * mark point, so calls can be chained. {@code elapsedMillis()} and {@code report()} read the
- * current {@link System#nanoTime()} on every call, so no explicit {@code end()} is needed.
- * {@code end()} freezes the end time and semantically closes the timer; {@code report()} still
- * works afterwards.
- *
- * <p>Times come from the monotonic {@link System#nanoTime()} clock and have sub-millisecond
- * precision.
- */
+/// Immutable timer created by `Performance.start(label)`. Reports use [System#nanoTime()]
+/// until [#end()] returns a timer with a fixed end time.
 @ContractReceiver("PerfTimer")
 public final class PerfTimerValue {
     private final String label;
@@ -43,7 +32,7 @@ public final class PerfTimerValue {
                 false);
     }
 
-    /** Records one intermediate mark point and returns a new instance, so calls can be chained. */
+    /// Returns a copy with one more mark, or this timer if already ended.
     public PerfTimerValue mark(String markLabel) {
         if (ended) {
             return this;
@@ -55,8 +44,7 @@ public final class PerfTimerValue {
         return new PerfTimerValue(this.label, this.startNano, this.endNano, next, false);
     }
 
-    /** Marks the timer as ended, freezes the current instant as the end time and returns a new
-     * instance. {@code report()} can still be called afterwards. */
+    /// Returns a copy stopped at the current instant, or this timer if already ended.
     public PerfTimerValue end() {
         return ended ? this : new PerfTimerValue(this.label, this.startNano, System.nanoTime(), this.marks, true);
     }

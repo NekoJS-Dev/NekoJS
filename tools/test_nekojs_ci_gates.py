@@ -79,6 +79,29 @@ class SourceRootsInvocationTest(unittest.TestCase):
         self.assertIn("FAIL source-roots", output)
 
 
+class SelftestCopyTest(unittest.TestCase):
+    def test_mutations_are_isolated_and_copies_are_released_on_exit(self):
+        with tempfile.TemporaryDirectory() as repo:
+            source = Path(repo) / "original"
+            source.write_text("unchanged", encoding="utf-8")
+            with gates._selftest_copy(repo) as copy:
+                (copy / "original").write_text("changed", encoding="utf-8")
+            self.assertFalse(copy.parent.exists())
+            self.assertEqual("unchanged", source.read_text(encoding="utf-8"))
+
+            with self.assertRaisesRegex(ValueError, "fixture failed"):
+                with gates._selftest_copy(repo) as copy:
+                    raise ValueError("fixture failed")
+            self.assertFalse(copy.parent.exists())
+
+    def test_partial_copy_is_removed_if_copying_fails(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(tempfile, "tempdir", tmp):
+            with self.assertRaises(FileNotFoundError):
+                with gates._selftest_copy(Path(tmp) / "missing"):
+                    self.fail("The failed copy must not reach the gate")
+            self.assertEqual([], list(Path(tmp).iterdir()))
+
+
 class ActiveNodeMatrixGateTest(unittest.TestCase):
     def test_parse_nodes_and_subsets_cover_all_nine_nodes(self):
         expected = [

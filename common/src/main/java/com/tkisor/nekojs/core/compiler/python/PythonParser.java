@@ -12,12 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.IdentityHashMap;
 
-/**
- * Recursive-descent parser turning {@link PythonLexer} tokens into a {@link PythonNode} AST.
- * Covers the v1 Python subset (see {@code ai_arch/} design). Expression precedence is layered
- * (14 levels) following Python's grammar: {@code test → or → and → not → comparison → | → ^ →
- * & → shift → + - → star / div // % @ → unary → ** → postfix → atom}.
- */
+/// Recursive-descent parser for the supported Python subset. Builds a [PythonNode] tree from [PythonLexer] tokens.
 public final class PythonParser {
 
     private final List<PythonToken> tokens;
@@ -64,9 +59,7 @@ public final class PythonParser {
                 srcLines.put(n, stmtLine);
                 out.add(n);
             } else {
-                List<PythonNode> ss = parseSimpleList();
-                for (PythonNode s : ss) srcLines.put(s, stmtLine);
-                out.addAll(ss);
+                out.addAll(parseSimpleList());
             }
             skipNewlines();
         }
@@ -126,10 +119,7 @@ public final class PythonParser {
         if (matchOp("(")) {
             if (!atOp(")")) {
                 base = parseTest();
-                // Multiple inheritance and class keyword arguments: v1 supports single inheritance only.
-                // Skipping extra base classes would silently drop them (parent B would be lost), so
-                // this reports an explicit error with the source position. Trailing commas are still
-                // allowed.
+                // Only single inheritance is supported. Allow a trailing comma, but reject additional arguments.
                 if (matchOp(",") && !atOp(")")) {
                     throw error("multiple base classes (or class keyword args) are not supported"
                             + " (v1: single inheritance only); found extra base '" + peek().text() + "'");
@@ -153,10 +143,7 @@ public final class PythonParser {
             PythonToken elif = peek();
             tokens.set(pos, new PythonToken(PythonToken.Type.NAME, "if", elif.line(), elif.col()));
             PythonNode nested = parseIf();
-            // The nested If this sugar builds never passes through parseStatements, so record its source
-            // line here from the elif header. Without it the inlined else-if has no source map entry,
-            // and emit-time errors inside it would report the outer if's line. Statements in the
-            // elif body are unaffected: parseSuite -> parseStatements records them individually.
+            // The synthetic nested `if` bypasses parseStatements, so map it to the `elif` line here.
             srcLines.put(nested, elif.line());
             elseBody.add(nested);
         } else if (matchKw("else")) {
@@ -410,11 +397,12 @@ public final class PythonParser {
     /** One or more simple statements separated by {@code ;}, terminated by NEWLINE. */
     private List<PythonNode> parseSimpleList() {
         List<PythonNode> out = new ArrayList<>();
-        out.add(parseSimple());
-        while (matchOp(";")) {
-            if (at(PythonToken.Type.NEWLINE) || at(PythonToken.Type.EOF)) break;
-            out.add(parseSimple());
-        }
+        do {
+            int line = peek().line();
+            PythonNode statement = parseSimple();
+            srcLines.put(statement, line);
+            out.add(statement);
+        } while (matchOp(";") && !atNewlineOrEnd());
         if (!at(PythonToken.Type.EOF)) expect(PythonToken.Type.NEWLINE, "NEWLINE");
         return out;
     }
@@ -490,8 +478,16 @@ public final class PythonParser {
 
     // ---- expressions ----
 
-    /** test ::= lambda | or_test ['if' or_test 'else' test] */
-    PythonNode parseTest() {
+    PythonNode parseInterpolation() {
+        PythonNode value = parseTestList();
+        if (atOp("=")) throw error("debug f-string fields are not supported");
+        match(PythonToken.Type.NEWLINE);
+        expect(PythonToken.Type.EOF, "end of f-string expression");
+        return value;
+    }
+
+    /// Parses a lambda, disjunction or conditional expression.
+    private PythonNode parseTest() {
         if (peek().isKw("lambda")) return parseLambda();
         PythonNode e = parseOr();
         if (matchKw("if")) {
@@ -529,13 +525,15 @@ public final class PythonParser {
     }
 
     private PythonNode parseComparison() {
-        PythonNode e = parseBitor();
-        while (true) {
-            String op = comparisonOp();
-            if (op == null) break;
-            e = new PythonNode.Compare(e, op, parseBitor());
-        }
-        return e;
+        PythonNode left = parseBitor();
+        String op = comparisonOp();
+        if (op == null) return left;
+        List<PythonNode.Comparison> steps = new ArrayList<>();
+        do {
+            steps.add(new PythonNode.Comparison(op, parseBitor()));
+            op = comparisonOp();
+        } while (op != null);
+        return new PythonNode.Compare(left, steps);
     }
 
     private PythonNode parseBitor() {
@@ -656,10 +654,7 @@ public final class PythonParser {
                 while (peek().is(PythonToken.Type.STRING)) { sb.append(advance().text()); }
                 return new PythonNode.StrLit(sb.toString());
             }
-            // Passes the FSTRING token's line and column to FStringParser (the column points at the
-            // opening quote, so content starts at col+1) so it can map interpolation parse errors
-            // back to source coordinates.
-            case FSTRING -> { advance(); return FStringParser.parse(t.text(), t.line(), t.col() + 1); }
+            case FSTRING -> { advance(); return new FStringParser(t.text(), t.line(), t.col()).parse(); }
             case NAME -> {
                 advance();
                 return switch (t.text()) {
@@ -879,13 +874,15 @@ public final class PythonParser {
         String module = parseDottedName();
         expectKw("import");
         if (matchOp("*")) return new PythonNode.ImportFrom(module, List.of(), true);
+        boolean grouped = matchOp("(");
         List<PythonNode.Spec> specs = new ArrayList<>();
         while (true) {
             String name = expectName();
             String alias = matchKw("as") ? expectName() : null;
             specs.add(new PythonNode.Spec(name, alias));
-            if (!matchOp(",")) break;
+            if (!matchOp(",") || (grouped && atOp(")"))) break;
         }
+        if (grouped) expectOp(")");
         return new PythonNode.ImportFrom(module, specs, false);
     }
 
@@ -996,11 +993,7 @@ public final class PythonParser {
         return null;
     }
 
-    /**
-     * Builds a parser diagnostic. The message text is unchanged from the plain
-     * {@link IllegalArgumentException}; the offending token's line and column now also travel
-     * inside {@link NekoCompileException}, so the caller reports real authored coordinates.
-     */
+    /// Reports the offending token's original Python line and column.
     private IllegalArgumentException error(String msg) {
         PythonToken t = peek();
         return new NekoCompileException("python parse error at line " + t.line() + ", col " + t.col() + ": " + msg,

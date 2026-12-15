@@ -22,16 +22,13 @@ public final class EventSchemaRegistry {
                 if (bus != null) events.put(eventName, bus.eventType());
             } catch (Throwable t) {
                 events.put(eventName, Object.class);
-                // The fallback must be visible: with Object.class, member checks for this event's callbacks
-                // stop silently, and nothing explains why preflight accepted a misspelled member.
+                // Preflight cannot check callback members against Object.
                 LOGGER.warn(
                         "Failed to resolve event type for {}.{}; falling back to Object (callback member checks will be skipped)",
                         group.name(), eventName, t);
             }
         });
-        // A group with the same name can be registered more than once (EventGroupRegistry.Impl.register
-        // merges the groups), so the schema must merge with the existing one instead of overwriting it.
-        // Overwriting silently disables event validation for every event of the earlier registration.
+        // Merge same-name groups just as the event registry does.
         SCHEMA.compute(group.name(), (name, existing) -> {
             Map<String, Class<?>> merged = existing == null ? new HashMap<>(events) : new HashMap<>(existing);
             merged.putAll(events);

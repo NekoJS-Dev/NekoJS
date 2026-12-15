@@ -14,14 +14,9 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 
-/**
- * Real VS Code dispatcher.
- *
- * <p>On Windows it only starts an absolute {@code Code.exe} and never runs a {@code .cmd/.bat}
- * shim. The CLI receives the line number through the {@code --goto} argv entry. When
- * every exe attempt fails, it falls back to the OS {@code vscode://file/...} protocol dispatch,
- * which only opens the file and never fakes a line number.</p>
- */
+/// Opens source locations in VS Code using `--goto`. On Windows, only an
+/// absolute `Code.exe` path is allowed, never a `.cmd` or `.bat` wrapper.
+/// The `vscode://file/` fallback opens the file without a line or column.
 public final class VsCodeProcessOpener implements ErrorLocationOpener {
     private final Environment environment;
     private final Launcher launcher;
@@ -101,7 +96,6 @@ public final class VsCodeProcessOpener implements ErrorLocationOpener {
         }
         try {
             protocolFallback.dispatch(target.vscodeFileUri());
-            // URL dispatch only asks to open the file; this path carries no --goto line and column arguments.
             return OpenResult.accepted(false);
         } catch (IOException | RuntimeException | LinkageError e) {
             return OpenResult.failed("VS Code protocol dispatch failed: " + e.getClass().getSimpleName());

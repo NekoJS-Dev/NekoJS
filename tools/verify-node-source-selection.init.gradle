@@ -24,9 +24,20 @@ gradle.projectsEvaluated {
                 node.sourceSets.each { sourceSet ->
                     ['java', 'resources'].each { kind ->
                         def localRoot = new File(node.projectDir, "src/${sourceSet.name}/${kind}")
-                        if (!localRoot.isDirectory()) return
+                        def verifyRenderer = sourceSet.name == 'main' && kind == 'java'
+                        if (!verifyRenderer && !localRoot.isDirectory()) return
                         def taskName = kind == 'java' ? sourceSet.compileJavaTaskName : sourceSet.processResourcesTaskName
                         def selected = node.tasks.named(taskName).get().source.files.collect { it.canonicalFile }.toSet()
+                        if (verifyRenderer) {
+                            def version = node.name.replaceFirst(/-fabric$/, '')
+                            def path = 'com/tkisor/nekojs/client/render/WorldRenderPlatform.java'
+                            def root = version == '1.21.1' ? localRoot : new File(node.rootDir, "src/mc/${version}/java")
+                            def expected = new File(root, path).canonicalFile
+                            def renderers = selected.findAll { it.path.replace('\\', '/').endsWith("/$path") }
+                            if (renderers.size() != 1 || !renderers.contains(expected)) {
+                                failures.add("Expected only ${expected}, selected ${renderers}")
+                            }
+                        }
                         def fabricSharedRoot = sourceSet.name == 'main'
                             ? new File(node.rootDir, "src/fabric/${kind}")
                             : new File(node.rootDir, "src/fabric/${sourceSet.name}/${kind}")

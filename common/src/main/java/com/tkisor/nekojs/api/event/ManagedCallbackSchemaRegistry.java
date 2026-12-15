@@ -45,11 +45,8 @@ public final class ManagedCallbackSchemaRegistry {
         }
     }
 
-    // RISK-C7: {@code volatile} so {@link #install} can swap the whole map in a
-    // single atomic write. Previously {@code SCHEMA.clear(); SCHEMA.putAll(next);}
-    // was two steps and a concurrent {@link #resolve} could observe the map empty
-    // in between. Inner maps are {@link ConcurrentHashMap} so
-    // {@link #installContractEvents} can mutate them in place after install.
+    // Publish the complete snapshot in one swap. Later contract registrations update
+    // group maps in place and are not part of that atomic publication.
     private static volatile Map<String, Map<String, CallbackSchema>> SCHEMA = new ConcurrentHashMap<>();
 
     private ManagedCallbackSchemaRegistry() {}
@@ -62,8 +59,6 @@ public final class ManagedCallbackSchemaRegistry {
             if (snapshot == null) continue;
             extractCallbackSchemas(snapshot, next);
         }
-        // RISK-C7: single atomic publication of the fully-built map — no transient
-        // empty window visible to {@link #resolve}/{@link #isKnownGroup}.
         SCHEMA = next;
     }
 

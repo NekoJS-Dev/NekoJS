@@ -62,6 +62,15 @@ For Java documentation comments, use `///` Markdown syntax (JEP 467) instead of 
 - Use standard Markdown (`` `code` ``, fenced ` ``` ` blocks, lists, and `[Type#member]` / `[param]` references) instead of HTML tags (`<p>`, `<ul>`) or `{@code}` / `{@link}`.
 - `@param`, `@return`, and `@throws` tags still work inside `///` when needed; leave untouched `/** ... */` comments as-is unless already editing them.
 
+### What an API doc may promise
+
+Javadoc on a public API type or member is user-facing: treat every sentence in it as something a caller may rely on and a future implementation must keep. Write it accordingly.
+
+- **Promise less, not more.** If a detail is incidental—the walk happens to descend in a fixed order, a cache happens to fill on first use, a collection happens to come back sorted—either leave it out or say explicitly that there's no promise on it. A published guarantee costs every later implementation and is hard to withdraw; omitting it costs the reader nothing as long as the observable behaviour is stated.
+- **Do not name internals.** Never link or mention a class, field, or method that exists only to implement the API (package-private helpers, walkers, caches, sentinels). A doc reference reads as an invitation to use it, and it freezes the implementation shape into the contract. Package-private types document their own mechanism instead—that is what they are for.
+- **Describe what a caller observes, not how it is achieved.** "The same instance is visited only once" is behaviour—keep it. "The visited set is shared across the walk" is implementation—drop it.
+- **Keep implementation notes out of the contract.** Ordering, threading, laziness, and allocation belong in a code comment on the implementing class, or—when the note has to sit next to the contract—in an `@implNote` paragraph, which Javadoc marks as non-contract. Neither belongs in the description a caller reads as a promise.
+
 ## Logging, i18n, and diagnostic codes
 
 Prefer i18n whenever the target surface supports localization (`Component.translatable` / `TextValue.translatable` backed by `assets/nekojs/lang/{en_us,zh_cn}.json` for player chat, command feedback, and in-game UI); otherwise write messages in **English** (developer logs, Java exceptions, CLI output, and standalone compile-time/annotation-processor diagnostics)—never hardcode Chinese text in Java code.
@@ -77,7 +86,24 @@ Every developer-facing runtime problem log or exception needs a stable `[NEKO-nn
 
 ## Verification
 
-Full CI commands and the active node matrix live in [ci-build.yml](../../.github/workflows/ci-build.yml) and [package.json](../../package.json). On Windows, use `gradlew.bat` (or `./gradlew.bat` in PowerShell). CI gate CLI:
+[NekoJS CI Build](../../.github/workflows/ci-build.yml) runs when you open a PR against `main` or `master` and whenever you push new commits to that PR. No local verification command or Git hook is required.
+
+Open the PR's **Checks** tab for the latest commit:
+
+- **Behavior change:** Check `Common checks and Probe` for engine failures or the affected `Build node` job, such as `Build node (26.4.0-fabric)`.
+- **New stable event:** The common job checks the [portable contract](../../common/src/main/java/com/tkisor/nekojs/api/event/CommonStableEvents.java). Node builds run registration, dispatch and [declaration tests](../../src/test/java/com/tkisor/nekojs/platform/DeclaredEventSurfaceGoldenTest.java) on both loaders.
+- **New named builder:** Node builds run named creation tests and compare [builder snapshots](../../src/test/java/com/tkisor/nekojs/wrapper/registry/gen/RegistryBuilderSurfaceGoldenTest.java) from the [production registrations](../../src/main/java/com/tkisor/nekojs/wrapper/registry/gen/NekoRegistryPointsPlugin.java).
+
+Wait for the full run, including `Package artifacts and CI gates`, before merging.
+
+<details>
+<summary>Optional: reproduce a failure locally or update a snapshot</summary>
+
+For an intentional node snapshot change, follow the linked test's update instructions and review the diff. `:common:regenerateGoldens` updates only common snapshots.
+
+### Checks by change area
+
+For exact tasks and node names, see the workflow above and [package.json](../../package.json). On Windows, use `gradlew.bat` (or `./gradlew.bat` in PowerShell). CI gate CLI:
 
 ```bash
 python3 tools/nekojs-ci-gates.py <all|subsets|processor|declaration|nodes|selftest>
@@ -94,3 +120,15 @@ python3 tools/nekojs-ci-gates.py source-roots --node <node>
 | Script API, declarations, or Probe | `ApiManifestGoldenTest`, relevant surface tests, and `npm run test:probe-types` (after `:common:check`); add `npm run test:probe-recipe-filter` (after `:1.21.1:nativeRecipeProbeTest`) or `npm run test:probe-native-jsx` when touching those surfaces. For intentional golden updates, run `./gradlew :common:regenerateGoldens`, review the diff, and rerun `:common:check`. |
 | Runtime reload, state, persistence, or threading | Targeted lifecycle/state/reload tests under `:common:check`; add `:26.1.2:runGameTestServer` when crossing into Minecraft. |
 | Loader startup, Mixin, GUI/chat, or game behavior | Affected `:<node>:build`, Fabric `:<node>:runServer` smoke, and `./gradlew :26.1.2:runGameTestServer` (check `All <N> required tests passed` in `versions/26.1.2/run/logs/`). |
+
+### Optional TypeScript 7 comparison
+
+```bash
+./gradlew :common:typescript7Oracle -Ptsc7=/absolute/path/to/lib/tsc
+```
+
+Use the **native** executable, not a Node wrapper. The task checks its SHA-256 before launch and requires exactly 7.0.2. The default pin is for `@typescript/typescript-linux-x64@7.0.2`; on other platforms pass `-Ptsc7Sha256=<lowercase-hex>` for the executable from an independently verified 7.0.2 release, not the package archive.
+
+The oracle compares emitted bindings, calls and enum assignments in isolated ESNext modules, plus diagnostics for malformed numbers. It uses `noCheck` and never runs the JavaScript. Normal `:common:test` and `:common:check` do not run the oracle. The oracle never downloads TypeScript or searches `PATH` for it.
+
+</details>

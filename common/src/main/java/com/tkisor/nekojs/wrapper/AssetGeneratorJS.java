@@ -21,18 +21,8 @@ import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 import java.nio.file.AtomicMoveNotSupportedException;
 
-/**
- * Typed asset generation binding (bound name {@code Assets}).
- *
- * <p>Provides KubeJS-style {@code blockState} / {@code blockModel} / {@code itemModel} /
- * {@code texture} shortcuts, writing models/block states/textures to the NekoJS disk resource pack directory
- * {@code <gameDir>/nekojs/assets} (same directory as {@link DataGeneratorJS} for the {@code generateAssets} event),
- * registered by {@code NekoJSPackLoader} as a resource pack. Lazy reading ensures
- * correct reload timing; files written during script loading take effect on the next resource reload.
- *
- * <p>JSON writing reuses {@link DataGeneratorJS} (path containment check + capacity limits + atomic write);
- * binary writing (PNG) follows the same {@link DataGeneratorJS#resolve} check without bypassing any validations.
- */
+/// The `Assets` binding writes block states, models and textures to `<gameDir>/nekojs/assets`.
+/// Files generated during script loading take effect on the next resource reload.
 @Doc("Typed asset generators (Assets.blockState/blockModel/itemModel/texture) writing into NekoJS's assets pack.")
 public final class AssetGeneratorJS {
     /** Valid characters for the resource ID namespace (consistent with vanilla resource locations: lowercase letters/numbers/underscores/dots/hyphens). */
@@ -115,16 +105,8 @@ public final class AssetGeneratorJS {
         writeModel(id, model, "item");
     }
 
-    /**
-     * Writes a 16x16 magenta placeholder texture PNG to
-     * {@code assets/<ns>/textures/<kind>/<path>.png}.
-     *
-     * <p>If the id path already contains {@code /} (for example {@code mymod:block/my_block}), the
-     * file lands at {@code textures/<path>.png} as is; otherwise {@code block/} is added as the
-     * default prefix. Use {@link #texture(String, String)} to pick the kind explicitly. The
-     * placeholder only makes sure a model reference has a texture; replace it with a resource pack
-     * or a later overwrite for the real look.
-     */
+    /// Writes a 16x16 magenta PNG under `assets/<ns>/textures/`. A path with no `/`
+    /// defaults to `block/`; use [#texture(String, String)] to select the directory.
     @Doc("Writes a 16x16 magenta placeholder PNG for the texture id.")
     @Param(name = "id", value = "texture id; a path containing '/' (e.g. 'mymod:block/my_block') is used as-is under textures/, otherwise it defaults to textures/block/")
     public void texture(String id) {
@@ -211,11 +193,8 @@ public final class AssetGeneratorJS {
     }
 
     private static JsonElement toJsonElement(Value value, String what) {
-        // The parameter is a Value rather than an Object: GraalJS passes Value arguments through as they
-        // are, so objects, arrays and strings are unambiguous. An Object parameter is turned into
-        // "[object Object]" early on some mapping paths (reproduced in a gametest on a real instance).
+        // Keep the Graal Value so a JS object cannot be coerced to "[object Object]" before conversion.
         if (value.isHostObject() && value.asHostObject() instanceof JsonElement element) {
-            // A Java-side call (Value.asValue(JsonObject)) passes straight through
             return element;
         }
         if (value.isString()) {
@@ -272,13 +251,10 @@ public final class AssetGeneratorJS {
         return new ParsedId(namespace, path);
     }
 
-    /* ================= Binary writes (same validation as DataGeneratorJS) ================= */
+    // Binary writes
 
-    /**
-     * Writes binary data. Path validation reuses the composed {@link DataGeneratorJS#resolve} (the
-     * same NekoJSPaths containment check), and the write uses a sibling temp file plus an atomic
-     * move, with the same per-file size limit.
-     */
+    /// Applies the per-file size limit and [DataGeneratorJS#resolve] path checks to PNGs.
+    /// Replaces the target atomically when the filesystem supports it.
     private void writeBytes(String path, byte[] bytes) {
         if (bytes.length > DataGeneratorJS.MAX_GENERATED_FILE_BYTES) {
             throw new IllegalStateException(

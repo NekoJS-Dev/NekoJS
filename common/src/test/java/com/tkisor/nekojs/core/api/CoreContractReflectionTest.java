@@ -42,7 +42,7 @@ class CoreContractReflectionTest {
     @Test
     void receiverDualOutputProducesDataTypeSymbols() {
         Set<String> ids = symbolIds();
-        // produced from the facade receivers, which emit both the facade and the data-type member
+        // A receiver exposes both a facade member and a member on its data type.
         assertTrue(ids.contains("member:NekoId.namespace"), "NekoId.namespace via IdFacade receiver-dual");
         assertTrue(ids.contains("member:NekoId.path"), "NekoId.path via IdFacade receiver-dual");
         assertTrue(ids.contains("member:NekoId.asString"), "NekoId.asString via IdFacade receiver-dual");
@@ -50,8 +50,6 @@ class CoreContractReflectionTest {
         assertTrue(ids.contains("member:JsonValue.toPrettyString"), "JsonValue.toPrettyString via JsonFacade receiver-dual");
         assertTrue(ids.contains("member:NbtValue.kind"), "NbtValue.kind via NbtFacade receiver-dual");
         assertTrue(ids.contains("member:NbtValue.toSnbt"), "NbtValue.toSnbt via NbtFacade receiver-dual");
-        // TextValue style methods (the receiver produces both members; isEmpty is not
-        // one of them, it is a TextValue method of its own)
         assertTrue(ids.contains("member:TextValue.bold"), "TextValue.bold via TextFacade receiver-dual");
         assertTrue(ids.contains("member:TextValue.color"), "TextValue.color via TextFacade receiver-dual");
         assertTrue(ids.contains("member:TextValue.black"), "TextValue.black via TextFacade receiver-dual");
@@ -74,20 +72,15 @@ class CoreContractReflectionTest {
     @Test
     void reflectDataTypeCoversOwnMethodsAndRecordAccessors() {
         Set<String> ids = symbolIds();
-        // TextValue's own instance methods (the receivers' dual output does not cover them)
         assertTrue(ids.contains("member:TextValue.isEmpty"), "TextValue.isEmpty via reflectDataType");
-        // RegistryView's own methods
         assertTrue(ids.contains("member:RegistryView.exists"), "RegistryView.exists via reflectDataType");
         assertTrue(ids.contains("member:RegistryView.all"), "RegistryView.all via reflectDataType");
         assertTrue(ids.contains("member:RegistryView.dataMapIds"), "RegistryView.dataMapIds via reflectDataType");
-        // NbtEntry record accessors
         assertTrue(ids.contains("member:NbtEntry.key"), "NbtEntry.key via reflectDataType (record component)");
         assertTrue(ids.contains("member:NbtEntry.value"), "NbtEntry.value via reflectDataType (record component)");
-        // ModInfo record accessors (contract name ModInfo, class name ModInfoValue)
         assertTrue(ids.contains("member:ModInfo.id"), "ModInfo.id via reflectDataType (contract name override)");
         assertTrue(ids.contains("member:ModInfo.name"), "ModInfo.name via reflectDataType (contract name override)");
         assertTrue(ids.contains("member:ModInfo.version"), "ModInfo.version via reflectDataType (contract name override)");
-        // PerfTimer instance methods (contract name PerfTimer, class name PerfTimerValue)
         assertTrue(ids.contains("member:PerfTimer.mark"), "PerfTimer.mark via reflectDataType (contract name override)");
         assertTrue(ids.contains("member:PerfTimer.end"), "PerfTimer.end via reflectDataType (contract name override)");
         assertTrue(ids.contains("member:PerfTimer.report"), "PerfTimer.report via reflectDataType (contract name override)");
@@ -97,7 +90,6 @@ class CoreContractReflectionTest {
     @Test
     void nbtCompoundSymbolReflectedAfterFacadeAddition() {
         Set<String> ids = symbolIds();
-        // NbtFacade.compound() exists, so reflection emits it automatically
         assertTrue(ids.contains("member:NBT.compound"), "NBT.compound via NbtFacade reflection");
     }
 
@@ -112,8 +104,7 @@ class CoreContractReflectionTest {
 
     @Test
     void contractNameOverridesPropagateToTypeReferences() {
-        // PlatformFacade.getInfo returns ModInfoValue -> UNION(type:ModInfo, null)
-        // (contract name ModInfo, not the class name ModInfoValue; nullable because it returns null on failure)
+        // Nullable results must reference the script contract name rather than the Java class name.
         ApiSymbol getInfo = findSymbol("member:Platform.getInfo");
         assertNotNull(getInfo);
         ApiTypeRef getInfoReturn = getInfo.signatures().getFirst().returnType();
@@ -121,7 +112,6 @@ class CoreContractReflectionTest {
         assertTrue(containsSymbolRef(getInfoReturn, "type:ModInfo"),
                 "Platform.getInfo return UNION must contain type:ModInfo, got " + getInfoReturn.name());
 
-        // PerformanceFacade.start returns PerfTimerValue -> UNION(type:PerfTimer, null)
         ApiSymbol start = findSymbol("member:Performance.start");
         assertNotNull(start);
         ApiTypeRef startReturn = start.signatures().getFirst().returnType();
@@ -131,15 +121,13 @@ class CoreContractReflectionTest {
 
     @Test
     void jsonValueAndNbtValueReturnAsSymbolButParamsAsPrimitive() {
-        // JsonIO.parse returns JsonValue -> UNION(type:JsonValue, null)
-        // (wrapped in a proxy, so .toString() still works; nullable because it returns null on failure)
+        // JSON results expose methods, while parameters accept plain JSON values.
         ApiSymbol parse = findSymbol("member:JsonIO.parse");
         assertNotNull(parse);
         ApiTypeRef parseReturn = parse.signatures().getFirst().returnType();
         assertTrue(containsSymbolRef(parseReturn, "type:JsonValue"),
                 "JsonIO.parse return must contain type:JsonValue");
 
-        // JsonIO.toString takes JsonValue -> PRIMITIVE json (the value passes through)
         ApiSymbol toString = findSymbol("member:JsonIO.toString");
         assertNotNull(toString);
         assertEquals("json", toString.signatures().getFirst().parameters().getFirst().type().name(),
@@ -154,7 +142,6 @@ class CoreContractReflectionTest {
 
     @Test
     void symbolCountReasonable() {
-        // The original baseline listed 110 symbols; reflection must produce at least 110.
         int count = buildSymbols().size();
         assertTrue(count >= 110, "reflected symbol count should be >= 110, got " + count);
     }

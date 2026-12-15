@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class NativeTypeWrapperValidatorTest {
     @Test
     void exposesExactOriginalValidatorAndKeyBindJsRegistryDescriptors() throws Exception {
-        // A reflective lookup makes missing production ABI a runtime RED instead of a test compile failure.
+        // Reflection lets a missing validator fail the ABI test rather than test compilation.
         Class<?> validator = Class.forName("dev.latvian.mods.rhino.util.wrap.TypeWrapperValidator");
         assertTrue(validator.isInterface());
         assertTrue(validator.isAnnotationPresent(FunctionalInterface.class));

@@ -12,7 +12,7 @@
 [![Graal](https://img.shields.io/badge/Graal-required-orange.svg)](https://www.curseforge.com/minecraft/mc-mods/graal)
 [![QQ Group](https://img.shields.io/badge/QQ%20Group-1158525822-brightgreen.svg)](https://qm.qq.com/q/rbryak0K6k)
 
-[Docs](wiki/home_us.md) · [Quick Start](wiki/quick-start_us.md) · [Download](https://github.com/NekoJS-Dev/NekoJS/releases) · [Issues](https://github.com/NekoJS-Dev/NekoJS/issues) · [中文文档](wiki/home_cn.md)
+[Docs](wiki/home_us.md) · [Quick Start](wiki/quick-start_us.md) · [Releases](https://github.com/NekoJS-Dev/NekoJS/releases) · [Issues](https://github.com/NekoJS-Dev/NekoJS/issues) · [中文文档](wiki/home_cn.md)
 
 English | [简体中文](README.zh-CN.md)
 
@@ -42,19 +42,19 @@ If you've used KubeJS or CraftTweaker, here's what you might be looking for:
 | Save data and sync it to clients | Any | [Data and State](wiki/data-and-state_us.md) |
 | Call Java classes and other mods' APIs | Any | [Module System](wiki/module-system_us.md) |
 
-## Supported versions
+## Build targets and downloads
 
 | Loader | Minecraft | Java | Status |
 |---|---|---|---|
 | NeoForge | 1.21.1 | 21 | Supported |
 | NeoForge | 26.1.2, 26.2.0, 26.3.0, 26.4.0 | 25 | Supported, most complete |
-| Fabric | 26.1.2, 26.2, 26.3, 26.4 | 25 | Supported, some features not yet ported |
+| Fabric | 26.1.2, 26.2, 26.3, 26.4 | 25 | CI builds only; some features not yet ported |
 
 Every version requires the [Graal](https://www.curseforge.com/minecraft/mc-mods/graal) library mod: **GraalMC 25.5.0 or later for both Fabric and NeoForge**; use the [loader-specific downloads](wiki/quick-start_us.md#wiki-section-2). For per-platform differences, see [Platform Compatibility](wiki/platform-compatibility_us.md).
 
 ## Quick start
 
-**1. Install.** Download the NekoJS build for your Minecraft version and loader from [Releases](https://github.com/NekoJS-Dev/NekoJS/releases), put it in `mods/` together with Graal, and launch the game.
+**1. Install.** For NeoForge, choose the JAR for your Minecraft version from [Releases](https://github.com/NekoJS-Dev/NekoJS/releases). Not every release covers every version above. For Fabric, use the [matching CI build](wiki/quick-start_us.md#wiki-section-2). Put the selected JAR and Graal in `mods/` and launch the game.
 
 > One NekoJS jar per Minecraft version and loader is used on both client and server; there is no separate `-server` artifact. NekoJS does not bundle ICU4J; the GraalMC 25.5.0 builds for both loaders supply their own relocated ICU.
 

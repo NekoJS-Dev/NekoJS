@@ -1,14 +1,3 @@
-// Fabric copy of the shared tree's ServerEvents interface, which is guarded file-wide by
-// `//? if neoforge` (lifecycle, tick and similar buses pass straight through to the native
-// NeoForge events). Fabric already has FabricServerEventBindings supplying a neutral subset under
-// the same group name; this copy only adds the recipe-side buses and the villager trade
-// declaration buses. Both use the group name SERVER_EVENTS, so EventGroupRegistry merges them
-// into one ServerEvents group for scripts.
-//
-// Villager trades: the payloads use the same common classes from the shared tree (each bus has a
-// single payload type across nodes, written the same way as ItemEvents.modification). Fabric wires
-// the shared 26.x VillagerTradeDomainOwner so declarations preflight and commit against the
-// server's reloadable VILLAGER_TRADE / TRADE_SET registries.
 package com.tkisor.nekojs.bindings.event;
 
 import com.tkisor.nekojs.api.ScriptType;
@@ -27,8 +16,8 @@ import com.tkisor.nekojs.wrapper.event.server.TagEventJS;
 import net.minecraft.resources.Identifier;
 import com.tkisor.nekojs.fabric.event.FabricServerEventBindings;
 
-/// Server script events (SERVER side): bus names match `ServerEvents` on NeoForge so scripts look
-/// the same on both loaders.
+/// The registry merges this group with [FabricServerEventBindings] by name so scripts
+/// see a single `ServerEvents` group on both loaders.
 public interface ServerEvents {
     static boolean hasStableLootTableLoadListeners() {
         return FabricServerEventBindings.LOOT_TABLE_LOAD.hasStableModuleListeners(ScriptType.SERVER);
@@ -37,31 +26,13 @@ public interface ServerEvents {
     EventGroup GROUP = EventGroup.of("ServerEvents");
 
     /// Dispatches tag events by registry id (for example `minecraft:item`).
-    DispatchKey<TagEventJS, Identifier> TAG_REGISTRY_KEY = new DispatchKey<>() {
-        @Override
-        public Class<Identifier> keyType() {
-            return Identifier.class;
-        }
-
-        @Override
-        public Identifier eventToKey(TagEventJS event) {
-            return event.getRegistry();
-        }
-    };
+    DispatchKey<TagEventJS, Identifier> TAG_REGISTRY_KEY =
+            DispatchKey.of(Identifier.class, TagEventJS::getRegistry);
 
     /// Data generation stage key: scripts dispatch on it with
     /// `ServerEvents.generateData('after_mods', ...)`.
-    DispatchKey<DataGeneratorJS, String> STAGE_KEY = new DispatchKey<>() {
-        @Override
-        public Class<String> keyType() {
-            return String.class;
-        }
-
-        @Override
-        public String eventToKey(DataGeneratorJS event) {
-            return event.getStage();
-        }
-    };
+    DispatchKey<DataGeneratorJS, String> STAGE_KEY =
+            DispatchKey.of(String.class, DataGeneratorJS::getStage);
 
     EventBusJS<RecipeEventJS, Void> RECIPES = GROUP.server("recipes", RecipeEventJS.class, api -> {
         api.versioned();

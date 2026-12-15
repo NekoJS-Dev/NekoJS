@@ -1,5 +1,4 @@
 //? if neoforge {
-// fabric: no implementation yet; keep the whole-file guard until the port is done, then remove it
 package com.tkisor.nekojs.wrapper.registry.gen;
 
 import com.tkisor.nekojs.api.annotation.ScriptNullable;
@@ -28,24 +27,13 @@ import net.minecraft.world.level.material.FlowingFluid;
 import net.minecraft.world.level.material.Fluid;
 import net.neoforged.neoforge.fluids.BaseFlowingFluid;
 
-/**
- * Fluid builder: one {@code event.fluid(id, cb)} call registers four side objects.
- * <ul>
- *   <li>FluidType ({@code neoforge:fluid_types}, GameData order after FLUID)</li>
- *   <li>source ({@code id}) and flowing ({@code flowing_<id>}) (FLUID registry)</li>
- *   <li>LiquidBlock (BLOCK, id = fluid id), suppressed by {@code noBlock()}</li>
- *   <li>BucketItem (ITEM, {@code <id>_bucket}), suppressed by {@code noBucket()}</li>
- * </ul>
- * This relies on the fixed GameData order FLUID -> BLOCK -> ITEM -> (modded alphabetical tail)
- * FLUID_TYPES: all four go through {@link #handleAdditionalObjects} into passes after FLUID. The
- * reference cycles (fluid to bucket and block, block to fluid, bucket to fluid) are resolved lazily
- * through each child builder's {@code Supplier} ({@link RegistryObjectBuilder#get()}), so draining
- * never builds them against each other.
- *
- * <pre>
- * event.fluid('mymod:molten_iron', b =&gt; { b.density = 3000; b.lightLevel = 15; b.noBucket() })
- * </pre>
- */
+/// Builds a NeoForge fluid with an optional liquid block and bucket item.
+/// Use [#noBlock()] or [#noBucket()] to suppress either registration.
+///
+/// From 26.4 onward, source and flowing states share one fluid ID. Earlier versions
+/// add the flowing variant in the same `FLUID` pass and register a separate
+/// `FluidType`. Deferred references allow the fluid and its children to
+/// refer to each other during registration.
 public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements TaggableBuilder<FluidBuilder> {
 
     private String displayName = null;
@@ -53,7 +41,7 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
     private int temperature = 300;
     private int viscosity = 1000;
     private int lightLevel = 0;
-    /** Whether the fluid can create source blocks endlessly (vanilla water defaults to off in 1.21). */
+    /// Whether the fluid can form new source blocks.
     private boolean canConvertToSource = false;
 
     //? if >=26.4 {
@@ -147,11 +135,7 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
         return id;
     }
 
-    /**
-     * A fluid tag is applied to both the source and the flowing fluid, matching vanilla's
-     * {@code minecraft:water} tag, which contains both {@code water} and {@code flowing_water};
-     * flow checks often land on the flowing variant.
-     */
+    /// Tags the single fluid ID in 26.4+ and both source and flowing IDs on earlier versions.
     @Override
     public List<Identifier> getTagTargets() {
         //? if >=26.4 {
@@ -163,8 +147,7 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
 
     // ---- Data properties: the explicit setter and the JavaBean property write through the same path ----
 
-    /** Display name. Normalized: blank means undeclared, which follows the same branch at build time
-     * anyway. */
+    /// Returns `null` for an omitted or blank display name.
     @ScriptNullable
     public String getDisplayName() {
         return displayName;

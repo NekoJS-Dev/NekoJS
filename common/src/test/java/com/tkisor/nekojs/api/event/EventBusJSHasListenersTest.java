@@ -9,62 +9,71 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.function.Consumer;
+import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/**
- * Covers the fallback branch of {@link EventBusJS#hasListeners()}.
- *
- * <p>{@code hasListeners()} first checks the {@code tokensByType} mirror, which holds the
- * listeners registered from JS through {@link EventBusJS#execute}. To stay in sync with direct
- * Java registrations that bypass {@code execute} (tests, bridge code), it then falls back to the
- * underlying bus ({@code EventBusBase.isEmpty()}). This test registers a Java listener through
- * {@link EventBusJS#bus()} directly; on that path {@code tokensByType} stays empty, which is
- * exactly the fallback branch this test covers.
- *
- * <p>{@link EventBusJS} keeps listeners in buckets per {@code ScriptType}. The registration and
- * cleanup paths touch {@code ScriptType.<clinit>}, which needs {@code Platform} to be
- * initialized, so {@code @BeforeAll} initializes the platform fixture first (the same way
- * {@code TypeScriptNoopIrGoldenTest} does) and the test does not depend on execution order.
- */
+/// [EventBusJS#hasListeners()] must detect Java listeners registered directly through
+/// [EventBusJS#bus()], even when they bypass [EventBusJS#execute] and the script token list.
 class EventBusJSHasListenersTest {
 
     @BeforeAll
     static void initPlatform() {
+        // Listener registration initializes ScriptType, which needs a platform.
         TestPlatformInit.ensureInitialized();
     }
 
-    /** No listeners at all (mirror and underlying bus both empty) returns false. */
     @Test
     void hasListenersIsFalseWithoutAnyListener() {
         EventBusJS<String, Void> bus = EventBusJS.of(String.class);
         assertFalse(bus.hasListeners());
     }
 
-    /**
-     * Registers a Java listener directly through {@code bus().listen(Consumer)}, bypassing
-     * {@code execute()}, so the {@code tokensByType} mirror stays empty. The
-     * {@code EventBusBase.isEmpty()} fallback must still report true.
-     */
-    @Test
-    void hasListenersIsTrueForDirectJavaListener() {
-        EventBusJS<String, Void> bus = EventBusJS.of(String.class);
-        Consumer<String> listener = ignored -> { };
-        bus.bus().listen(listener);
-        assertTrue(bus.hasListeners(), "Java 直接注册的监听器应被 isEmpty() 兜底分支发现");
-    }
-
-    /** The fallback branch follows the underlying bus: after unregistering it reports false again. */
     @Test
     void hasListenersReturnsFalseAfterDirectListenerUnregistered() {
         EventBusJS<String, Void> bus = EventBusJS.of(String.class);
         EventListenerToken<String> token = bus.bus().listen(ignored -> { });
-        assertTrue(bus.hasListeners());
+        assertTrue(bus.hasListeners(), "Java 直接注册的监听器应被 isEmpty() 兜底分支发现");
         assertTrue(bus.bus().unregister(token), "unregister 应成功");
         assertFalse(bus.hasListeners());
+    }
+
+    @Test
+    void selectiveCommitKeepsUnrelatedOwnersAndNewTokensAfterCleanup() {
+        EventBusJS<String, String> bus = EventBusJS.of(String.class, false, DispatchKey.string());
+        try (Context old = Context.create("js"); Context next = Context.create("js")) {
+            ScriptContextRegistry.bind(old, ScriptType.SERVER);
+            ScriptContextRegistry.bind(next, ScriptType.SERVER);
+            try {
+                Value oldCallback = old.eval("js", "event => {}");
+                Value nextCallback = next.eval("js", "event => {}");
+                new EventBusJS.PendingListener(bus, (byte) 0, oldCallback, old.asValue("old"),
+                        ScriptType.SERVER, "pack/a.js").activate();
+                var replacement = new EventBusJS.PendingListener(bus, (byte) 0, nextCallback, next.asValue("next"),
+                        ScriptType.SERVER, "pack/a.js");
+                replacement.prepareForActivation();
+                var first = bus.preparePendingListeners(ScriptType.SERVER, List.of(replacement), owner -> {
+                    bus.clearTokensByPrefix(ScriptType.SERVER, "pack/");
+                    return true;
+                });
+                first.finish();
+                assertEquals(Set.of("next"), bus.registeredKeys());
+
+                new EventBusJS.PendingListener(bus, (byte) 0, oldCallback, old.asValue("other"),
+                        ScriptType.SERVER, "pack-two/b.js").activate();
+                var second = bus.preparePendingListeners(ScriptType.SERVER, List.of(), oldCallback.getContext()::equals);
+                second.finish();
+                assertEquals(Set.of("next"), bus.registeredKeys());
+                bus.clearTokens(ScriptType.SERVER, "pack/a.js");
+                assertFalse(bus.hasListeners());
+            } finally {
+                ScriptContextRegistry.unbind(old);
+                ScriptContextRegistry.unbind(next);
+            }
+        }
     }
 
     @Test

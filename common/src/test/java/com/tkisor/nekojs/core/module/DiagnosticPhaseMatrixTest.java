@@ -242,10 +242,6 @@ class DiagnosticPhaseMatrixTest {
 
     @Test
     void preparedCacheRevisionIsRetainedOnMappedDiagnostics() throws Exception {
-        // Python is the transpiled language whose compiler emits a real source map, so the
-        // prepared cache key is registered together with the mapping. (TS/TSX/JSX erasure
-        // preserves authored lines by construction and ships no separate map; their authored
-        // identity arrives through the staged module error instead.)
         write("rev-boom.py", "# authored python source\ndef boom():\n    raise RuntimeError('rev-boom')\n\nboom()\n");
         IOException failure = assertThrowsIOException(() -> host.loadEntry("./server_scripts/src/rev-boom.py"));
         record(failure);
@@ -274,8 +270,6 @@ class DiagnosticPhaseMatrixTest {
         assertEquals("server_scripts/src/erasure-boom.ts", record.sourcePath().replace('\\', '/'),
                 "erasure keeps authored positions by construction: " + record.describe());
         assertEquals(2, record.line(), record.describe());
-        // Erasure ships its (identity) map through the same registry, so the prepared cache
-        // revision is retained for TS as well — no invented revision, a real lookup.
         assertNotNull(record.cacheRevision(), record.describe());
     }
 

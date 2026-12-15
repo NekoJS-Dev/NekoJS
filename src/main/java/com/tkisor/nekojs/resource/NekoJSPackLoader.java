@@ -18,6 +18,7 @@ import net.neoforged.neoforge.event.AddPackFindersEvent;
 import org.jspecify.annotations.NonNull;
 
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 //? if >=26.3 {
 /*import java.util.stream.Stream;
 *///?}
@@ -30,6 +31,25 @@ import com.tkisor.nekojs.wrapper.RegisteredItemAssets;
 *///?}
 )
 public class NekoJSPackLoader {
+    private static volatile Runnable clientOpenFullHook = () -> {};
+
+    public static void setClientOpenFullHook(Runnable generate) {
+        clientOpenFullHook = generate;
+    }
+
+    /// One supplier represents one repository scan. Metadata probes and repeated full opens
+    /// must not replay scripts before the resource manager enumerates namespaces.
+    static Runnable prepareOnce(PackType type, Runnable generate) {
+        if (type != PackType.CLIENT_RESOURCES) return () -> {};
+        var prepared = new AtomicBoolean();
+        return () -> {
+            if (prepared.compareAndSet(false, true)) {
+                prepareItemAssets(type);
+                generate.run();
+            }
+        };
+    }
+
 
     /** Runs before resource enumeration and model parsing, including the initial load. */
     public static void prepareItemAssets(PackType type) {
@@ -56,6 +76,8 @@ public class NekoJSPackLoader {
                                 Optional.empty()
                         ),
                         new Pack.ResourcesSupplier() {
+                            private final Runnable prepare = prepareOnce(event.getPackType(), clientOpenFullHook);
+
 //? if >=26.3 {
 /*                            @Override
                             public @NonNull PackMetadataResources openMetadata(PackLocationInfo location) {
@@ -64,7 +86,7 @@ public class NekoJSPackLoader {
 
                             @Override
                             public @NonNull Stream<PackResources> openResources(@NonNull PackLocationInfo location, Pack.@NonNull Metadata metadata) {
-                                prepareItemAssets(event.getPackType());
+                                prepare.run();
                                 return Stream.of(new NekoJSPathPackResources(location.id(), NekoJSPaths.get().root(), event.getPackType()));
                             }
 *///?} else {
@@ -75,7 +97,7 @@ public class NekoJSPackLoader {
 
                             @Override
                             public @NonNull PackResources openFull(@NonNull PackLocationInfo location, Pack.@NonNull Metadata metadata) {
-                                prepareItemAssets(event.getPackType());
+                                prepare.run();
                                 return openPrimary(location);
                             }
 //?}

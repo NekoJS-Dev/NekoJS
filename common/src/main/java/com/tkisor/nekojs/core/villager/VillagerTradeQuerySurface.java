@@ -8,21 +8,16 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * Read-only, generation-bound query result of the {@code VillagerTrades.query()} binding.
- *
- * <p>It is a snapshot of what the last commit published plus the domain bookkeeping records. It
- * is never a live registry view, never a mutable manager and never a writable object. A token
- * read from a generation that is no longer the active one reports {@link Status#STALE} and gives
- * deterministic empty/zero answers for every member instead of stale data.
- */
+/// Read-only snapshot of committed trades and retained or retired listings.
+/// Queries from inactive generations or without a usable snapshot return
+/// [Status#STALE] with empty lists and zero counts.
 @ScriptTypeView(VillagerTradeQuery.class)
 public final class VillagerTradeQuerySurface implements VillagerTradeQuery {
 
     public enum Status {
-        /** The reading generation is the active SERVER generation: values are the last commit's. */
+        /// The active server generation can read the committed snapshot.
         ACTIVE,
-        /** The reading generation is not active any more (superseded, candidate, closed, unregistered). */
+        /// The generation is inactive or no committed snapshot is available.
         STALE
     }
 
@@ -67,7 +62,7 @@ public final class VillagerTradeQuerySurface implements VillagerTradeQuery {
                 List.of(), Map.of(), List.of(), List.of());
     }
 
-    /** {@code ACTIVE} when the calling generation still is the active one, {@code STALE} otherwise. */
+    /// Whether this query could read a committed snapshot for its generation.
     public Status getStatus() {
         return status;
     }
@@ -77,7 +72,7 @@ public final class VillagerTradeQuerySurface implements VillagerTradeQuery {
         return reason;
     }
 
-    /** Committed generation number this snapshot belongs to ({@code -1} for stale tokens). */
+    /// The querying generation, or `-1` if unknown. A stale query may still have a generation.
     public long getGeneration() {
         return generation;
     }

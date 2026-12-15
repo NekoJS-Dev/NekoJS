@@ -10,18 +10,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Regression test for duplicate registration: registering a second binding with the same name is
- * rejected (returns false, the first binding stays, first one wins), while a differently named
- * binding is registered and returns true. A rejection logs a warning under the logger
- * "nekojs.bootstrap", but this test does not capture logs and asserts only the registration result.
- */
+/// The first binding registered under a name wins. A duplicate returns `false` without replacing it.
 class BindingRegistryDuplicateTest {
 
     @BeforeAll
     static void initPlatform() {
-        // Initializing the ScriptType enum constants needs NekoJSPaths -> Platform, so the test platform
-        // must be set up first
+        // Install the platform fixture before exercising the registry.
         TestPlatformInit.ensureInitialized();
     }
 

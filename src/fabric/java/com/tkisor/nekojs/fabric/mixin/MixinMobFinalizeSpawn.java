@@ -50,28 +50,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Fabric hook for {@code EntityEvents.finalizeSpawn}: the TAIL of {@code Mob#finalizeSpawn}.
- *
- * <p>Checked with javap (minecraft-merged-deobf-26.1.2.jar):
- * <ul>
- *   <li>{@code public net.minecraft.world.entity.SpawnGroupData finalizeSpawn(
- *       net.minecraft.world.level.ServerLevelAccessor, net.minecraft.world.DifficultyInstance,
- *       net.minecraft.world.entity.EntitySpawnReason, net.minecraft.world.entity.SpawnGroupData)}
- *       has the 26.x signature with <b>no</b> 1.21.x {@code CompoundTag} parameter
- *       ({@code SpawnGroupData} is passed in and returned unchanged). It is a public concrete
- *       method on the abstract Mob class, so TAIL is valid.</li>
- *   <li>Coverage: both {@code NaturalSpawner} call sites (bytecode 441 for natural spawning
- *       NATURAL, 502 for CHUNK_GENERATION), plus spawners and event spawning, use the same entry.
- *       A subclass that overrides {@code finalizeSpawn} without calling {@code super} does not
- *       trigger this hook.</li>
- *   <li><b>Why it cannot cancel or change the result</b>: neither {@code NaturalSpawner} call site
- *       <b>checks the return value</b> (441 goes straight on to
- *       {@code addFreshEntityWithPassengers}, and 502 does the same), so even a RETURN injection
- *       that returned null would not prevent the spawn. Fabric has no mechanism like the NeoForge
- *       patch of the spawn chain, so this bus only notifies.</li>
- * </ul>
- */
+/// Bridges `EntityEvents.finalizeSpawn` on Fabric through wrapped call sites and a
+/// fallback at the start of `Mob.finalizeSpawn`. Skipping finalization alone does
+/// not stop callers that ignore its return value from spawning the mob.
 public final class MixinMobFinalizeSpawn {
 
     private static final String FINALIZE_SPAWN = "finalizeSpawn(Lnet/minecraft/world/level/ServerLevelAccessor;"

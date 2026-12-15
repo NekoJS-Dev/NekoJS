@@ -2,14 +2,12 @@ package com.tkisor.nekojs.api.surface;
 
 import java.util.Objects;
 
-/**
- * One parameter of an API signature: name, type, optional flag and varargs flag.
- *
- * @param name     parameter name, must not be {@code null}
- * @param type     parameter type, must not be {@code null}
- * @param optional whether the parameter is optional
- * @param varargs  whether this is a varargs parameter (must come last)
- */
+/// One parameter in an API signature.
+///
+/// @param name non-null parameter name
+/// @param type non-null parameter type
+/// @param optional whether callers may omit this argument
+/// @param varargs whether this parameter accepts trailing arguments; if so, it must be last
 public record ApiParameter(String name, ApiTypeRef type, boolean optional, boolean varargs) {
     public ApiParameter {
         Objects.requireNonNull(name, "name");

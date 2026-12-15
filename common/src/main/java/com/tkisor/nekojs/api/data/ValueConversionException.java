@@ -1,13 +1,8 @@
 package com.tkisor.nekojs.api.data;
 
-/**
- * Thrown when a type adapter ({@link com.tkisor.nekojs.api.JSTypeAdapter}) fails to convert a
- * value. Carries the target type, the expected input shape and the original input so the script
- * can locate the problem. Every failing adapter {@code apply} throws this instead of returning
- * {@code null}, because a {@code null} return causes an NPE downstream. It extends
- * {@link RuntimeException}, which matches how GraalJS propagates exceptions from an adapter used
- * as a {@code Function} through {@code targetTypeMapping}.
- */
+/// A [com.tkisor.nekojs.api.JSTypeAdapter] throws this instead of returning `null`
+/// on conversion failure. The exception records the target type and expected shape;
+/// the message describes the input.
 public class ValueConversionException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;

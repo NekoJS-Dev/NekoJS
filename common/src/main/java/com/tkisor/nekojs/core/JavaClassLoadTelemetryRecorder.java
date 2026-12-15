@@ -9,32 +9,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * Bounded, repeatable {@link JavaClassLoadTelemetrySink} implementation.
- *
- * <p>Privacy and size bounds, covering what this recorder collects and what it never collects:
- * <ul>
- *   <li><b>Includes</b>: the script type, the script id (engine-internal authored path
- *       identity such as {@code server_scripts/foo.js}, never an absolute filesystem path),
- *       the engine-side Java class name, and whether the class access was allowed;</li>
- *   <li><b>Excludes</b>: script contents, absolute user paths, system properties and any
- *       other environment information;</li>
- *   <li><b>Size bounds</b>: at most {@link #MAX_ENTRIES} distinct entries are kept; once the
- *       bound is reached, the oldest entries are evicted (the collection degrades instead of
- *       growing unbounded). Repeated observations of the same entry are counted, not
- *       re-appended.</li>
- * </ul>
- *
- * <p>Repeatable collection: {@link #snapshot()} returns the currently retained entries in
- * recording order and can be called any number of times with the same result until new
- * observations arrive. Telemetry stays disable-able and degradable: without a sink
- * (see {@link JavaClassLoadTelemetry#setSink}) nothing is recorded at all, and installing this
- * recorder can be undone by installing {@code null} at any time.
- *
- * <p>Thread safety: {@code recordAttempt}/{@code recordLoad} may be called from any thread
- * (the telemetry scope is thread-local); {@link #snapshot()} may race with concurrent
- * recording and returns a consistent point-in-time copy.
- */
+/// Thread-safe [JavaClassLoadTelemetrySink] for [JavaClassLoadTelemetry#setSink].
+/// Counts observations by script type, relative script ID, Java class name, and
+/// access decision. Telemetry excludes script contents, absolute paths, and environment data.
+///
+/// At capacity (default [#MAX_ENTRIES]), a new key evicts the oldest key.
+/// Repeated observations increment the count without changing insertion order.
+/// [#snapshot()] returns a consistent copy in that order, even during recording.
 public final class JavaClassLoadTelemetryRecorder implements JavaClassLoadTelemetrySink {
     /** Upper bound on retained distinct entries; oldest entries are evicted beyond it. */
     public static final int MAX_ENTRIES = 8192;
@@ -59,7 +40,6 @@ public final class JavaClassLoadTelemetryRecorder implements JavaClassLoadTeleme
         this(MAX_ENTRIES);
     }
 
-    /** Smaller bound used by tests to exercise eviction without producing 8192 entries. */
     JavaClassLoadTelemetryRecorder(int maxEntries) {
         if (maxEntries <= 0) {
             throw new IllegalArgumentException("maxEntries must be positive: " + maxEntries);

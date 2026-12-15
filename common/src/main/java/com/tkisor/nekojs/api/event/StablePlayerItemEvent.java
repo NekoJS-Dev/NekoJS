@@ -53,11 +53,7 @@ public final class StablePlayerItemEvent {
         this.player = player;
     }
 
-    /**
-     * Returns the player who picked up, crafted, or smelted the item.
-     *
-     * @return acting player, or null if unavailable
-     */
+    /// @return the player who picked up, crafted or smelted the item, or `null` if unavailable
     @Doc("Returns the player who picked up, crafted, or smelted the item.")
     @Return("acting player, or null if unavailable")
     @ScriptNullable
@@ -65,55 +61,35 @@ public final class StablePlayerItemEvent {
         return player;
     }
 
-    /**
-     * Returns the player name.
-     *
-     * @return non-null player name
-     */
+    /// @return the player name, or an empty string if none was supplied
     @Doc("Returns the player name.")
     @Return("non-null player name")
     public String getPlayerName() {
         return playerName;
     }
 
-    /**
-     * Returns the canonical player UUID string.
-     *
-     * @return non-null player UUID string
-     */
+    /// @return the canonical player UUID string, or an empty string if none was supplied
     @Doc("Returns the canonical player UUID string.")
     @Return("non-null player UUID string")
     public String getPlayerUuid() {
         return playerUuid;
     }
 
-    /**
-     * Returns the namespaced item id.
-     *
-     * @return non-null item id
-     */
+    /// @return the namespaced item ID, or an empty string if none was supplied
     @Doc("Returns the namespaced item id.")
     @Return("non-null item id")
     public String getItemId() {
         return itemId;
     }
 
-    /**
-     * Returns the item stack count.
-     *
-     * @return item stack count
-     */
+    /// @return the number of items in the stack
     @Doc("Returns the item stack count.")
     @Return("item stack count")
     public int getCount() {
         return count;
     }
 
-    /**
-     * Returns the stage handle for this player.
-     *
-     * @return non-null player stage handle
-     */
+    /// @return the player's non-null stage handle, or [StageHandle#EMPTY] if the UUID is blank
     @Doc("Returns the stage handle for this player.")
     @Return("non-null player stage handle")
     public StageHandle getStages() {

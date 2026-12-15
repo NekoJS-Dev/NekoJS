@@ -4,7 +4,7 @@ import java.util.Objects;
 import java.util.function.BiConsumer;
 import net.minecraft.resources.ResourceLocation;
 
-/** Explicit borrowed data-map sink; it never claims to generate a datapack itself. */
+/// Writes data-map entries to a caller-provided sink.
 public class VirtualDataMapFile<DT, RT> implements BiConsumer<ResourceLocation, DT> {
     private final BiConsumer<ResourceLocation, DT> sink;
     public VirtualDataMapFile(BiConsumer<ResourceLocation, DT> sink) { this.sink = Objects.requireNonNull(sink); }

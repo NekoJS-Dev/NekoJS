@@ -15,13 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * NekoCommonBuiltinPlugin holds the common-only registrations that the three platform
- * NekoJSCorePlugins used to duplicate word for word: the TS/JSX language plugins, the four
- * built-in ScriptProperties, and the NodeModuleTypeDocs built-in declarations. The platform core
- * plugins no longer register them, and this test shows that the common plugin alone puts them
- * in place.
- */
+/// The common plugin alone registers built-in languages, script properties and module declarations.
 class NekoCommonBuiltinPluginTest {
 
     @BeforeAll

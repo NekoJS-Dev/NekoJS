@@ -12,12 +12,8 @@ import com.sun.management.OperatingSystemMXBean;
 public final class NekoNodeProcess {
     private final NekoNodeFS fs;
 
-    /**
-     * Environment variable name patterns that look like secrets (case-insensitive, substring match).
-     * process.env must not leak sensitive values such as AWS/TOKEN/SECRET to scripts on a shared
-     * server. Ordinary variables (OS, TEMP, JAVA_HOME and so on) are kept, so modpack scripts that
-     * depend on env vars keep working.
-     */
+    /// Case-insensitive substrings used to filter `process.env` by variable name.
+    /// The filter does not inspect values and can miss secrets.
     private static final List<String> SECRET_ENV_PATTERNS = List.of(
             "password", "passwd", "secret", "token", "credential",
             "api_key", "apikey", "private_key", "access_key", "client_key");
@@ -68,9 +64,9 @@ public final class NekoNodeProcess {
         long free = rt.freeMemory();
         long used = total - free;
         return new MemoryUsage(
-                used,       // rss (approx heap used)
+                used,       // rss uses heap usage, not the process resident set size.
                 total,      // heapTotal
-                used,       // heapUsed (same as rss for simplicity)
+                used,       // heapUsed
                 0,          // external
                 0           // arrayBuffers
         );

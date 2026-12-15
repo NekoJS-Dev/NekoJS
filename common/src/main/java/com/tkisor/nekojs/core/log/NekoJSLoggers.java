@@ -32,11 +32,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.apache.logging.log4j.Level.INFO;
 
-/**
- * Manages NekoJS loggers.
- * Includes log collapsing so a script loop or a high-frequency trigger cannot flood the log and
- * crash the game.
- */
+/// Manages script loggers and collapses repeated messages to limit log volume.
 public final class NekoJSLoggers {
 
     private static final ConcurrentHashMap<String, Logger> CACHE = new ConcurrentHashMap<>();
@@ -50,36 +46,20 @@ public final class NekoJSLoggers {
     private static final List<CollapsingAppender> APPENDERS = new CopyOnWriteArrayList<>();
 
     static {
-        // Flush in batches every 1000 milliseconds.
-        FLUSHER.scheduleAtFixedRate(() -> {
-            for (CollapsingAppender appender : APPENDERS) {
-                appender.flush();
-            }
-        }, 1000, 1000, TimeUnit.MILLISECONDS);
+        FLUSHER.scheduleAtFixedRate(NekoJSLoggers::flush, 1, 1, TimeUnit.SECONDS);
+    }
 
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            for (CollapsingAppender appender : APPENDERS) {
-                appender.flush();
-            }
-            FLUSHER.shutdown();
-        }));
+    /// Publish pending messages before the game detaches its console.
+    public static void flush() {
+        for (CollapsingAppender appender : APPENDERS) appender.flush();
     }
 
     public static Logger get(String name) {
         return CACHE.computeIfAbsent(name, NekoJSLoggers::createLogger);
     }
 
-    /**
-     * Creates the script logger and registers its Log4j appenders on first use.
-     *
-     * <p>This method is {@code synchronized} because it is a check-then-act sequence that
-     * mutates the shared Log4j {@link Configuration}: concurrent first calls for the same
-     * logger name must not register duplicate FileAppender / AsyncAppender /
-     * CollapsingAppender instances or duplicate {@link #APPENDERS} entries.
-     * {@link #get(String)} also reaches this method through
-     * {@link ConcurrentHashMap#computeIfAbsent}, which is atomic per key; synchronizing here
-     * serializes both registration paths under the same lock.</p>
-     */
+    /// Registers the logger's appenders on first use. Direct calls and [#get(String)]
+    /// share a lock so concurrent callers cannot install duplicates in the same [Configuration].
     public static synchronized Logger createLogger(String name) {
         LoggerContext ctx = (LoggerContext) LogManager.getContext(false);
         Configuration cfg = ctx.getConfiguration();
@@ -138,7 +118,14 @@ public final class NekoJSLoggers {
         cfg.addAppender(collapsingAppender);
         APPENDERS.add(collapsingAppender);
 
-        LoggerConfig loggerConfig = new LoggerConfig(loggerName, INFO, false);
+        LoggerConfig loggerConfig = new LoggerConfig(loggerName, INFO, false) {
+            /// Log4j stops logger configs before async appenders. Drain the last group in that order.
+            @Override
+            public boolean stop(long timeout, TimeUnit unit) {
+                collapsingAppender.stop(timeout, unit);
+                return super.stop(timeout, unit);
+            }
+        };
 
         loggerConfig.addAppender(collapsingAppender, null, null);
 
@@ -166,7 +153,15 @@ public final class NekoJSLoggers {
         }
 
         @Override
+        public synchronized boolean stop(long timeout, TimeUnit unit) {
+            APPENDERS.remove(this);
+            flush();
+            return super.stop(timeout, unit);
+        }
+
+        @Override
         public synchronized void append(LogEvent event) {
+            if (isStopped()) return;
             String currentMsg = event.getMessage().getFormattedMessage();
             Throwable t = event.getThrown();
 

@@ -69,11 +69,12 @@ public final class RecipeReflectionUtil {
         return false;
     }
 
-    /// Rejects mismatched arity before resolving generic types and fills missing trailing optionals.
-    /// Returns null on argument mismatch; context and guest conversion failures propagate.
+    /// Converts arguments, filling missing trailing optionals. Returns `null` on an arity
+    /// or type mismatch; context and guest conversion failures propagate.
     public static Object[] convertArgs(Method m, Value[] args, int totalParams) {
-        if (args.length < requiredParamCount(m) || args.length > totalParams) return null;
+        if (args.length > totalParams) return null;
         Class<?>[] paramTypes = m.getParameterTypes();
+        if (args.length < requiredParamCount(paramTypes)) return null;
         Type[] genericTypes = m.getGenericParameterTypes();
         Object[] converted = new Object[totalParams];
         for (int i = 0; i < totalParams; i++) {
@@ -182,9 +183,12 @@ public final class RecipeReflectionUtil {
         }
     }
 
-    /** Only a suffix consisting entirely of Optional parameters may be omitted. */
+    /// Only a suffix consisting entirely of Optional parameters may be omitted.
     public static int requiredParamCount(Method m) {
-        Class<?>[] parameters = m.getParameterTypes();
+        return requiredParamCount(m.getParameterTypes());
+    }
+
+    private static int requiredParamCount(Class<?>[] parameters) {
         int required = parameters.length;
         while (required > 0 && parameters[required - 1] == Optional.class) required--;
         return required;

@@ -21,26 +21,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Lifecycle fixture for GUI and render resources (26.x version-tree test tree): world render
- * registration and presentation, plus the {@code ClientEvents.screenRender}/
- * {@code ClientEvents.hud} listener surface, follow the same candidate generation lifecycle as
- * renderer registration. They are invisible to the production route while the candidate builds,
- * swapped exactly once at the commit point, and when a candidate fails or is cancelled the old
- * active keeps serving while the candidate resources are released <b>at failure time</b>.
- *
- * <p>Assertions only use public behavior: the {@code List} probes of
- * {@link Ticket26ClientInputHudHarness#dispatchHud(String)} and this class'
- * {@link #dispatchWorldProbe()} (render-context probes returning the renderer ids actually
- * invoked this frame), the public {@code hasListeners()} surface of
- * {@link ClientEvents#SCREEN_RENDER}/{@link ClientEvents#HUD}, and the read-only
- * {@link ClientRenderRegistry#pendingCandidateRegistrations()} count. They never use private
- * registry snapshots, callback object identity, or unpublished platform collections.
- *
- * <p>Reuses {@link Ticket26ClientInputHudHarness} (real root, real Graal pipeline,
- * production-parity {@code ClientRenderDomainOwner} assembly); this class builds no second
- * assembly.
- */class Ticket27ClientGuiRenderLifecycleTest {
+/// Candidate renderers and listeners stay hidden until a single switch at commit.
+/// Failure or cancellation must release pending registrations immediately and
+/// leave the previous generation active.
+///
+/// @see Ticket26ClientInputHudHarness#dispatchHud(String)
+/// @see #dispatchWorldProbe()
+/// @see #screenRenderBus()
+/// @see #hudBus()
+/// @see ClientRenderRegistry#pendingCandidateRegistrations()
+class Ticket27ClientGuiRenderLifecycleTest {
 
     private Ticket26ClientInputHudHarness harness;
 
@@ -112,11 +102,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         return calls;
     }
 
-    /**
-     * Peer collector: rejects the whole candidate batch once at the STATE_PLAN joint preflight
-     * (the rejection happens exactly once so the recovery path stays testable), same shape as
-     * {@code Ticket26ClientInputHudLifecycleTest}.
-     */
+    /// Rejects one batch during joint preflight so the next reload can exercise recovery.
     private void rejectNextCandidateOnce() {
         boolean[] rejected = {false};
         harness.root.registerDomainCollector(new CandidateDomainCollector() {
@@ -185,8 +171,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         harness.loadClientScripts();
         assertEquals(List.of("first"), Ticket26ClientInputHudHarness.dispatchHud("normal"));
 
-        // Register first so cancellation must discard a real pending renderer batch. The helper
-        // closes the creator-owned Context; no production execution budget or infinite loop is needed.
+        // Register before cancelling so the candidate has a pending batch to discard.
         harness.writeClientScript("hud.js", hudScript("second") + "Recorder.cancelContext();\n");
         assertThrows(NekoReloadException.class, harness::reloadClientScripts);
 
@@ -266,10 +251,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
             }
         });
 
-        // Reloading with the same listeners: while the candidate builds, the production route still
-        // serves the old generation and the new listeners stay pending. After the commit the new
-        // generation takes over, and the production listener surface neither duplicates nor loses
-        // a listener.
+        // The previous listeners must remain visible while their replacements are pending.
         harness.writeClientScript("listeners.js", listenerScript());
         harness.reloadClientScripts();
         assertEquals(List.of(true), screenDuringCandidate,

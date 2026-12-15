@@ -18,18 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Fixture for {@code ServerEvents.recipes} (registry-light, the same bare-JUnit shape
- * as {@code RecipeEventJSGeneratedIdTest}): representative script inputs generate or modify the
- * expected recipe JSON through the existing {@code recipes} event object. Value conversion
- * (primitive / object / passthrough JSON), nested setPath, id rebinding and filter-free
- * query/remove semantics are pinned on the JSON map the lifecycle later commits; no private
- * state is asserted.
- *
- * <p>Registry-dependent behaviors (filters applied through {@code Recipe.CODEC}, ingredient
- * serialization, {@code MinecraftRecipeHandler} overloads) are covered by the guarded tests
- * noted in this batch's report.
- */
+/// Checks recipe JSON creation, editing, queries and removal through `ServerEvents.recipes`.
+/// Registry lookups and codec behavior are outside this test's scope.
 class RecipeEventJSJsonContractTest {
 
     private static RecipeEventJS event(Map<String, String> recipes) {

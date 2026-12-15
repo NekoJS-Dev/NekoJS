@@ -33,27 +33,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * How {@link ItemModificationJS} writes the food, tool, attackDamage and attackSpeed properties into
- * data components. A JS object literal arrives as a {@code Map<String, Object>} under GraalJS's
- * default conversion.
- *
- * <p>The tests drive the <b>production apply path</b>: view, normalised declaration, then the
- * component write of {@code ModificationDomainOwner}, which is the Adapter's real code. Every apply
- * layers onto a builder built from the item's original component base plus {@code addAll(base)},
- * which is the component half of the commit point that restores the baseline first and then applies
- * declarations in order.
- *
- * <p>Bare JUnit has no FML bootstrap, so the block registry is empty. The tool's "applies to all
- * blocks" {@code HolderSet} can only be checked structurally there (rule count and field values);
- * in-game verification covers the catch-all matching every block.
- */
+/// Applies normalized item declarations to component maps. The tool checks cover
+/// rule structure, not matching against every block in a running game's registry.
 class ItemModificationComponentsTest {
 
     @BeforeAll
     static void requireVanillaRegistries() {
-        // DataComponents/Attributes class initialisation needs BuiltInRegistries, so a bare JUnit run
-        // without the FML Loader is skipped
+        // Component constants require initialized vanilla registries.
         Assumptions.assumeTrue(
                 VanillaRegistryProbe.available(),
                 "component constants need vanilla registries (no FML loader in bare JUnit)");
@@ -234,8 +220,6 @@ class ItemModificationComponentsTest {
 
         Tool tool = apply(mod, emptyBase()).get(DataComponents.TOOL);
 
-        // A single catch-all rule: speed plus drops with the correct tool (with an empty registry
-        // the matching scope cannot be asserted, see the class comment)
         assertEquals(1, tool.rules().size());
         Tool.Rule rule = tool.rules().getFirst();
         assertEquals(6.0F, rule.speed().orElseThrow().floatValue());
@@ -283,10 +267,7 @@ class ItemModificationComponentsTest {
         DataComponentMap afterFirst = apply(first, pristine);
         assertEquals(8, afterFirst.get(DataComponents.FOOD).nutrition());
 
-        // Reload: the script changed its mind (only stack size left), so the event returns to the
-        // snapshot first and then stacks on top. The first round's food and attackDamage
-        // modifications leave nothing behind, and the original components come back as they were
-        // (food with nutrition 4, damage 3.0)
+        // Start from the pristine baseline so omitted overrides do not survive reload.
         ItemModificationJS second = new ItemModificationJS();
         second.setMaxStackSize(16);
         DataComponentMap afterSecond = apply(second, pristine);
@@ -299,10 +280,6 @@ class ItemModificationComponentsTest {
 
     // -------------------------------------------------------------- helpers
 
-    /**
-     * The production application path: view -> normalized declaration -> component writes in
-     * {@code ModificationDomainOwner}. It covers the Adapter's real application code directly.
-     */
     private static DataComponentMap apply(ItemModificationJS mod, DataComponentMap base) {
         DataComponentMap.Builder builder = DataComponentMap.builder().addAll(base);
         new ModificationDomainOwner().applyItemProperties(builder, base, mod.normalizedProperties());

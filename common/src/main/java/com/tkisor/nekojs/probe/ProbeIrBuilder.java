@@ -23,35 +23,16 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import com.tkisor.nekojs.core.error.Diagnostics;
 
-/**
- * Builds the shared IR and fires the probe.* override events. This is the package-private
- * component that {@link ProbeCoordinator} calls; it is stateless and fully static.
- *
- * <p>Fixed order: apply {@code probe.assign_type} (global type redirection, which marks the
- * affected classes mutated), then fire {@code probe.modify_type} (parameter-level edits). A slot
- * that {@code modify_type} sets explicitly is not overwritten a second time by
- * {@code assign_type} ({@code ProbeCoordinatorHardeningTest#assignTypeAppliedBeforeModifyTypeExplicitEdit}
- * guards this).
- */
+/// Builds the shared IR for {@link ProbeCoordinator}. Global `probe.assign_type` mappings
+/// run before `probe.modify_type`, so explicit parameter edits take precedence.
 final class ProbeIrBuilder {
 
     private ProbeIrBuilder() {
     }
 
-    /**
-     * Builds the shared IR by reflecting every collected class with TypeReflector, then applies
-     * {@code probe.assign_type} (global type redirection, which marks the affected classes
-     * mutated) and fires {@code probe.modify_type} (parameter-level edits). Classes that fail to
-     * reflect are skipped. Returns an immutable IR list that already contains the edits. When
-     * {@code assignMap} is empty the apply step is skipped. When an event listener throws, the
-     * build continues (best-effort) but writes the risk of a partial application into
-     * {@code warnings} for the caller.
-     *
-     * <p>Reflection runs in parallel (one task per class on the shared pool). The results are then
-     * collected into a LinkedHashMap in the original collection order (BFS order), so
-     * {@code List.copyOf(ir.values())} keeps the same order as the serial version. assign_type
-     * and modify_type still run serially once the map is built, so event firing order is unchanged.
-     */
+    /// Reflects classes in parallel, then applies overrides serially in collection order.
+    /// Ordinary reflection failures omit the class; listener failures can leave partial edits.
+    /// Both produce warnings. Returns an unmodifiable list.
     static List<TypeDecl> buildAndMutateIr(Collection<Class<?>> collected, Map<String, ApiTypeRef> assignMap,
                                             ExecutorService pool, List<String> warnings) {
         List<Class<?>> ordered = new ArrayList<>(collected);
@@ -59,22 +40,16 @@ final class ProbeIrBuilder {
 
         Map<String, TypeDecl> ir = new LinkedHashMap<>();
         {
-            // One reflection task per class. TypeReflector has no instance state, so each task
-            // creates its own instance and stays independent within its thread.
             List<Future<TypeDecl>> futures = new ArrayList<>(ordered.size());
             for (Class<?> c : ordered) {
                 futures.add(pool.submit(() -> new TypeReflector().reflect(c)));
             }
-            // Collect in the original collection order: LinkedHashMap insertion order is the
-            // collectClasses BFS order, so the later List.copyOf is stable.
             for (int i = 0; i < futures.size(); i++) {
                 String fqn = ordered.get(i).getName();
                 try {
                     ir.put(fqn, futures.get(i).get());
                 } catch (InterruptedException e) {
-                    // An interrupt must not be swallowed as a reflection failure: restore the
-                    // interrupt flag and rethrow so the probe stops at once. Carrying a half-built
-                    // IR on into rendering would commit incomplete artifacts to disk.
+                    // Abort on interruption rather than publishing an incomplete IR.
                     Thread.currentThread().interrupt();
                     futures.forEach(pending -> pending.cancel(true));
                     throw new IllegalStateException("Interrupted while building shared probe IR", e);
@@ -92,13 +67,10 @@ final class ProbeIrBuilder {
                 }
             }
         }
-        // 1. assign_type: redirect the reflected types first and mark the affected classes
-        // mutated, so TS renders them again.
+        // Global redirections mark affected types for rendering.
         if (assignMap != null && !assignMap.isEmpty()) {
             for (TypeDecl d : ir.values()) ProbeAssignTypeEventJS.applyTo(d, assignMap);
         }
-        // 2. modify_type: parameter-level edits, applied after assign. A type that modify_type sets
-        // explicitly is not overwritten a second time by assign.
         if (!ir.isEmpty() && ProbeEvents.MODIFY_TYPE.hasListeners()) {
             try {
                 ProbeEvents.MODIFY_TYPE.post(new ProbeModifyTypeEventJS(ir));
