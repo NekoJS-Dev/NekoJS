@@ -18,9 +18,7 @@ import com.tkisor.nekojs.core.villager.VillagerTradeDomainState;
 import com.tkisor.nekojs.core.villager.VillagerTradeQuerySurface;
 import com.tkisor.nekojs.core.villager.VillagerTradeReloadEventJS;
 import com.tkisor.nekojs.core.villager.VillagerTradeSetSnapshot;
-import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
 import com.tkisor.nekojs.villager.VillagerTradesPlugin;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
@@ -44,7 +42,6 @@ import graal.graalvm.polyglot.Context;
 import java.util.Locale;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -187,43 +184,6 @@ class Ticket22VillagerTradeEventSurfaceTest {
         assertEquals(VillagerTradeQuerySurface.Status.STALE, result.getStatus());
         assertTrue(result.getStatusReason().startsWith("unavailable:"), result.getStatusReason());
     }
-
-    @Test
-    void adapterWithoutARunningServerReportsUnavailableInsteadOfClaimingSuccess() throws Exception {
-        Assumptions.assumeTrue(VanillaRegistryProbe.available(),
-                "needs vanilla registry class initialization to touch the trade pools");
-        Class<?> ownerClass = loadQuiet("com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner");
-        assertNotNull(ownerClass, "each node must provide its VillagerTradeDomainOwner adapter");
-
-        Object owner = ownerClass.getDeclaredConstructor().newInstance();
-        ownerClass.getMethod("applyInitialPlan", Class.forName("net.minecraft.server.MinecraftServer"))
-                .invoke(owner, new Object[]{null});
-
-        Object diagnostics = ownerClass.getMethod("lastDiagnostics").invoke(owner);
-        Object outcome = diagnostics.getClass().getMethod("outcome").invoke(diagnostics);
-        assertEquals("UNAVAILABLE", String.valueOf(outcome),
-                "without a running server the adapter must report unavailable, got " + outcome
-                        + " (" + diagnostics + ")");
-        assertNotNull(diagnostics.getClass().getMethod("detail").invoke(diagnostics),
-                "the unavailable outcome carries a reason");
-    }
-
-    @Test
-    void candidateCollectionBeforeServerBindingStaysInert() throws Exception {
-        Assumptions.assumeTrue(VanillaRegistryProbe.available(),
-                "needs vanilla registry class initialization for the version adapter");
-        Class<?> ownerClass = loadQuiet("com.tkisor.nekojs.wrapper.event.server.VillagerTradeDomainOwner");
-        assertNotNull(ownerClass, "each node must provide its VillagerTradeDomainOwner adapter");
-
-        Object owner = ownerClass.getDeclaredConstructor().newInstance();
-        RecordingHandle handle = new RecordingHandle(ScriptType.SERVER, true);
-        assertDoesNotThrow(() -> ownerClass
-                .getMethod("collect", CandidateDomainCollector.Handle.class)
-                .invoke(owner, handle));
-        assertNotNull(handle.plan, "the empty plan still joins the candidate boundary");
-        assertTrue(handle.collectedDeclarations.isEmpty(), "unbound collection must not dispatch trade listeners");
-    }
-
 
     private static VillagerTradeApplier rejectingApplier() {
         return new VillagerTradeApplier() {

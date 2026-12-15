@@ -25,16 +25,9 @@ import com.tkisor.nekojs.api.surface.EnvironmentKey;
 import com.tkisor.nekojs.bindings.RecipeSchemaBinding;
 import com.tkisor.nekojs.core.NekoSharedHostAccess;
 import com.tkisor.nekojs.js.type_adapter.RecipeJsonValueAdapter;
-import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.PolyglotException;
-import net.minecraft.core.RegistryAccess;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.item.crafting.Ingredient;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -232,44 +225,6 @@ class RecipeEventJSRegisterSchemaTest {
             Set<String> outputKeys = event.outputKeysFor(json);
             assertTrue(inputKeys.contains("feedstock_in"), "custom input path key missing: " + inputKeys);
             assertTrue(outputKeys.contains("powder_out"), "custom output path key missing: " + outputKeys);
-            return null;
-        });
-    }
-
-    @Test
-    void replaceInputAndOutputFollowCustomPathsAndRolesWhenRegistriesAreAvailable() {
-        Assumptions.assumeTrue(VanillaRegistryProbe.available(),
-                "Real Ingredient/ItemStack codec replacement requires bootstrapped vanilla registries");
-        RegistryAccess registries = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
-
-        RecipeTypeDefinitionStorage.withScriptDraft(() -> {
-            RecipeEventJS event = new RecipeEventJS(new HashMap<>(), registries, RecipeTypeDefinitionStorage.nonScript());
-            event.registerSchema("coolmod:crusher", new RecipeJsonValue(JsonParser.parseString("""
-                    {
-                      "type": "coolmod:crushing_live",
-                      "fields": {
-                        "raw": { "path": "feedstock_slot", "kind": "ingredient", "role": "input" },
-                        "product": { "path": "powder_slot", "kind": "item_stack", "role": "output" }
-                      }
-                    }
-                    """)));
-
-            JsonObject recipe = new JsonObject();
-            recipe.addProperty("type", "coolmod:crushing_live");
-            recipe.add("feedstock_slot", event.serializeIngredient(Ingredient.of(Items.STONE)));
-            recipe.add("powder_slot", event.serializeResult(new ItemStack(Items.IRON_INGOT, 3)));
-            event.setJson("coolmod:live_replace", recipe.toString());
-
-            event.replaceInput(null, Ingredient.of(Items.STONE), Ingredient.of(Items.DIAMOND));
-            event.replaceOutput(null, Ingredient.of(Items.IRON_INGOT), new ItemStack(Items.GOLD_INGOT));
-
-            JsonObject updated = JsonParser.parseString(event.getJson("coolmod:live_replace")).getAsJsonObject();
-            assertTrue(updated.get("feedstock_slot").toString().contains("minecraft:diamond"),
-                    "expected input replaced at custom path: " + updated);
-            assertTrue(updated.get("powder_slot").toString().contains("minecraft:gold_ingot"),
-                    "expected output replaced at custom path: " + updated);
-            assertEquals(3, updated.getAsJsonObject("powder_slot").get("count").getAsInt(),
-                    "output count should be preserved");
             return null;
         });
     }

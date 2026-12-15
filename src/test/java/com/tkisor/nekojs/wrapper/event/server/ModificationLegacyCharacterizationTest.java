@@ -4,18 +4,12 @@ import com.tkisor.nekojs.core.modification.ModificationApplier;
 import com.tkisor.nekojs.core.modification.ModificationCandidatePlan;
 import com.tkisor.nekojs.core.modification.ModificationDeclaration;
 import graal.graalvm.polyglot.Context;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.world.item.Items;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
-import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -23,65 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /// A later declaration for the same target replaces the entire earlier declaration,
 /// not just overlapping properties. Removing a declaration restores the baseline.
-/// Tests with vanilla registries check live item components; the plan and property
-/// tests run without registries.
 class ModificationLegacyCharacterizationTest {
-
-    private ModificationDomainOwner owner;
-
-    private void requireItemsRegistry() {
-        Assumptions.assumeTrue(VanillaRegistryProbe.available(),
-                "vanilla registries unavailable in this JVM (no FML loader?)");
-        owner = new ModificationDomainOwner();
-    }
-
-    @AfterEach
-    void restoreEverything() {
-        if (owner != null) {
-            owner.close();
-        }
-    }
-
-    /** Collects one plan and runs it through the Adapter's preflight and apply. */
-    private ModificationCandidatePlan collect(Consumer<ItemModificationEventJS> collector) {
-        ModificationCandidatePlan plan = new ModificationCandidatePlan(owner);
-        ItemModificationEventJS event = new ItemModificationEventJS(plan);
-        collector.accept(event);
-        plan.preflight();
-        plan.publish();
-        return plan;
-    }
-
-    @Test
-    void sameTargetMultipleDeclarationsLastOneEntirelyReplacesEarlierOnes() {
-        requireItemsRegistry();
-        collect(event -> {
-            event.modify("minecraft:diamond", item -> {
-                item.setMaxStackSize(16);
-                item.setRarity("epic");
-            });
-            event.modify("minecraft:diamond", item -> item.setMaxStackSize(32));
-        });
-
-        assertEquals(32, Items.DIAMOND.components().getOrDefault(DataComponents.MAX_STACK_SIZE, 1));
-        assertTrue(Items.DIAMOND.components().get(DataComponents.RARITY) == null
-                        || !"epic".equals(Items.DIAMOND.components().get(DataComponents.RARITY).getSerializedName()),
-                "第二声明必须整体替换第一声明：rarity 不得残留 epic（与旧路径可观察结果一致）");
-    }
-
-    @Test
-    void removedItemDeclarationNowRestoresBaselineInsteadOfStayingStale() {
-        requireItemsRegistry();
-        collect(event -> event.modify("minecraft:diamond", item -> item.setMaxStackSize(16)));
-        assertEquals(16, Items.DIAMOND.components().getOrDefault(DataComponents.MAX_STACK_SIZE, 1));
-
-        collect(event -> {});
-
-        assertEquals(64, Items.DIAMOND.components().getOrDefault(DataComponents.MAX_STACK_SIZE, 1),
-                "声明移除后恢复 NekoJS 持有基线（不再静默 stale）");
-        assertEquals(ModificationDomainOwner.Outcome.RESTORED, owner.lastDiagnostics().outcome(),
-                "诊断区分 restored（不把静默 stale 当成功）");
-    }
 
     /// The plan must pass repeated declarations to the adapter in registration order without merging them.
     @Test

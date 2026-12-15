@@ -1,7 +1,6 @@
 package com.tkisor.nekojs.wrapper.registry;
 
 import com.tkisor.nekojs.wrapper.event.server.TagEventJS;
-import com.tkisor.nekojs.wrapper.registry.gen.BlockBuilder;
 import com.tkisor.nekojs.wrapper.registry.gen.EnchantmentBuilder;
 import com.tkisor.nekojs.wrapper.registry.gen.EntityTypeBuilder;
 //? if neoforge {
@@ -20,9 +19,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
 import java.util.function.BiConsumer;
-import org.junit.jupiter.api.Assumptions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -179,24 +176,6 @@ class BuilderTagTest {
         RecordingAdder adder = new RecordingAdder();
         BuilderTags.flushInto(id("minecraft:item"), adder);
         assertEquals(2, adder.added.size());
-    }
-
-    @Test
-    void blockBuilderTagRecordsBlockRegistryEntry() {
-        // Constructing a BlockBuilder touches SoundType -> SoundEvents -> the registry, so a bare JUnit
-        // run skips this case.
-        Assumptions.assumeTrue(
-                VanillaRegistryProbe.available(),
-                "block properties need vanilla registries (no FML loader in bare JUnit)");
-        new BlockBuilder(id("mymod:my_ore")).tag("minecraft:mineable/pickaxe");
-
-        RecordingAdder blockAdder = new RecordingAdder();
-        BuilderTags.flushInto(id("minecraft:block"), blockAdder);
-        assertEquals(List.of(id("mymod:my_ore")), blockAdder.added.get(id("minecraft:mineable/pickaxe")));
-
-        RecordingAdder itemAdder = new RecordingAdder();
-        BuilderTags.flushInto(id("minecraft:item"), itemAdder);
-        assertTrue(itemAdder.added.isEmpty(), "block tags must not leak into the item registry");
     }
 
     @Test

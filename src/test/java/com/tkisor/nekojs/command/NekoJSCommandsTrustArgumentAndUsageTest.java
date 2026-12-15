@@ -20,8 +20,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /// Checks the `/nekojs` usage fallback and `host:port` trust argument. Command registration
 /// requires bootstrapped vanilla registries; {@link AddressArgumentTest} covers parsing without them.
-///
-/// @see NekoJSCommandsEditorRemovalTest
 class NekoJSCommandsTrustArgumentAndUsageTest {
 
     private static boolean commandsClassInitializable() {

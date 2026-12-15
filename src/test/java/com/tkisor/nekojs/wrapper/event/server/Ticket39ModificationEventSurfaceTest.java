@@ -29,8 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /// Checks the catalog metadata and script-visible payload methods of
-/// `ItemEvents.modification` and `BlockEvents.modification`. For runtime behavior, see
-/// `Ticket39ModificationScriptE2ETest` and `Ticket39BlockModificationScriptE2ETest`.
+/// `ItemEvents.modification` and `BlockEvents.modification`.
 class Ticket39ModificationEventSurfaceTest {
 
     private static IPluginRuntime runtimeWith(Map<String, EventGroup> groups) {
