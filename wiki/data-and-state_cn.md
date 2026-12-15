@@ -89,6 +89,24 @@ PlayerEvents.loggedIn(event => {
   - 读取：`getInt`、`getLong`、`getDouble`、`getString`、`getBoolean`、`getCompound` 等。键不存在时默认返回 `0`、`''` 或 `false`；需要区分“没存过”还是“值恰好为 0”时，先调 `data.contains(key)`。
   - 写入与清理：`putInt`、`putString`、`putBoolean`、`putCompound`、`remove(key)`、`clear()`。注意 `getCompound` 拿到的是副本，改完里面内容后要 `putCompound` 写回。
   - 事务批处理：`data.edit(tag => { tag.putInt('a', 1); tag.putString('b', 'x') })`——若回调中途抛错，整批修改自动作废。
+
+**保存对象和列表**
+
+玩家、实体和物品栈都支持以下写法。`put(key, value)` 递归地把普通对象转成 `CompoundTag`，把数组转成 `ListTag`。`putList(key, array)` 要求顶层为数组或原生 `ListTag`。
+
+```javascript
+const data = player.pdata()
+data.putList('example:items', [{id: 'a', count: 1}, {id: 'b', count: 1}])
+const items = data.getList('example:items')
+items[0].count++
+data.putList('example:items', items)
+data.put('example:bag', {name: 'tools', items})
+```
+
+`getList(key)` 返回独立的 JS 数组，嵌套的对象和数组也会复制。键不存在或类型不符时返回空数组。修改后用 `putList` 写回。需要保留原生 NBT 数值类型时用 `get(key)` 取标签副本。
+
+同一个列表里的元素必须具有相同的 NBT 类型。布尔值按字节保存，读回为 0 或 1。混合类型列表、空值、循环引用或超出限制的结构会报 `NEKO-5368`，原值保持不变。
+
 - **自动存盘与同步机制**：
   - 在服务端写入后，NekoJS 会**自动同步给周围能看到该实体的客户端**（一般无需手动调 `markDirty()` 或 `sync()`；仅当你不想等下一个 tick、要求当前帧立刻发包时才调 `sync()`）。
   - 玩家死亡重生或从末地传送门返回主世界时，身上的 PData 会**自动继承**到新玩家实体上。

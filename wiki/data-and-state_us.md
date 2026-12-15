@@ -106,6 +106,23 @@ Common methods:
 
 `getCompound` returns a copy. Write it back with `putCompound` after changing it.
 
+**Saving objects and lists**
+
+Players, entities and item stacks support the same operations. `put(key, value)` recursively converts plain objects to `CompoundTag` and arrays to `ListTag`. `putList(key, array)` requires an array or a native `ListTag` at the top level.
+
+```javascript
+const data = player.pdata()
+data.putList('example:items', [{id: 'a', count: 1}, {id: 'b', count: 1}])
+const items = data.getList('example:items')
+items[0].count++
+data.putList('example:items', items)
+data.put('example:bag', {name: 'tools', items})
+```
+
+`getList(key)` returns a detached JS array, including copies of nested objects and arrays. A missing key or a different tag type yields an empty array. Write changes back with `putList`. Use `get(key)` for a native list copy that preserves exact NBT number types.
+
+Each list must contain a single NBT element type. Booleans are stored as bytes and read back as 0 or 1. Mixed lists, nulls, cycles and structures over the limits raise `NEKO-5368` without replacing the previous value.
+
 How the data is saved and synced:
 
 - After a write on the server, NekoJS syncs the data to players who can see the entity. You do not need to do anything else.

@@ -290,6 +290,7 @@ NekoJS 不会因为脚本运行太久而中断它。死循环或永远不会完�
 | `NEKO-5365` | expected a resource identifier | 需要资源标识符 |
 | `NEKO-5366` | wrapped list size is outside bounds | 转换后的列表长度越界 |
 | `NEKO-5367` | structured conversion requires the caller active Graal context | 结构化转换需要调用方已进入的 Graal 上下文 |
+| `NEKO-5368` | invalid PData value or list | 检查列表元素类型、空值、循环引用及嵌套深度和节点数量 |
 
 NekuJS 还会用到 `NEKO-4190`–`NEKO-4287` 和 `NEKO-5280`–`NEKO-5305`，这些消息都是自带说明的英文。
 

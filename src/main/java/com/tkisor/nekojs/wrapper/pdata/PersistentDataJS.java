@@ -14,6 +14,7 @@ import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.LongArrayTag;
 import net.minecraft.nbt.Tag;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -82,6 +83,18 @@ public class PersistentDataJS {
     public PersistentDataJS putLongArray(String key, long[] value) { return mutate(tag -> tag.putLongArray(key, Arrays.copyOf(value, value.length))); }
     public PersistentDataJS putCompound(String key, CompoundTag value) { return mutate(tag -> tag.put(key, value.copy())); }
 
+    public PersistentDataJS put(String key, Object value) {
+        return mutate(tag -> tag.put(key, PDataValues.encode(value, false)));
+    }
+
+    public PersistentDataJS putList(String key, Object value) {
+        return mutate(tag -> tag.put(key, PDataValues.encode(value, true)));
+    }
+
+    public List<?> getList(String key) {
+        return PDataValues.readList(getTag().get(key));
+    }
+
     public CompoundTag copyTag() {
         return getTag().copy();
     }
@@ -126,7 +139,14 @@ public class PersistentDataJS {
     }
 
     public Object get(String key) {
-        Tag element = getTag().get(key);
+        return unpack(getTag().get(key));
+    }
+
+    static Iterable<String> keys(CompoundTag tag) {
+        return tag.keySet();
+    }
+
+    static Object unpack(Tag element) {
         if (element instanceof LongTag l) return l.longValue();
         if (element instanceof IntTag i) return i.intValue();
         if (element instanceof ByteTag b) return b.byteValue();

@@ -290,6 +290,7 @@ The codes below come from the NekuJS addon. They appear only when it is installe
 | `NEKO-5365` | expected a resource identifier | — |
 | `NEKO-5366` | wrapped list size is outside bounds | — |
 | `NEKO-5367` | structured conversion requires the caller active Graal context | — |
+| `NEKO-5368` | invalid PData value or list | Check list element types, nulls, cycles, depth and node count |
 
 NekuJS also uses `NEKO-4190`–`NEKO-4287` and `NEKO-5280`–`NEKO-5305`; those messages are self-explanatory English.
 

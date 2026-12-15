@@ -1,5 +1,8 @@
 package com.tkisor.nekojs.wrapper.pdata;
 
+import com.tkisor.nekojs.core.NekoSharedHostAccess;
+import graal.graalvm.polyglot.Context;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.ByteArrayTag;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntArrayTag;
@@ -10,6 +13,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
@@ -29,6 +33,8 @@ class PersistentDataJSTest {
         CompoundTag child = new CompoundTag();
         child.putInt("value", 1);
         return List.of(
+                p -> p.put("key", Map.of("nested", List.of(1))),
+                p -> p.putList("key", List.of("a", "b")),
                 p -> p.remove("key"),
                 p -> p.putByte("key", (byte) 1),
                 p -> p.putShort("key", (short) 1),
@@ -43,6 +49,58 @@ class PersistentDataJSTest {
                 p -> p.putLongArray("key", new long[] {1}),
                 p -> p.putCompound("key", child),
                 p -> p.merge(child));
+    }
+
+    @Test
+    void scriptListsRoundTripAsDetachedArraysOfRecords() {
+        AtomicReference<CompoundTag> stored = new AtomicReference<>(new CompoundTag());
+        PersistentDataJS data = new PersistentDataJS(stored::get, stored::set);
+        try (Context js = Context.newBuilder("js")
+                .allowHostAccess(new NekoSharedHostAccess(List.of()).get()).build()) {
+            js.getBindings("js").putMember("data", data);
+            js.eval("js", """
+                    const loop = []; loop.push(loop);
+                    for (const invalid of [loop, null, undefined, () => {}, [1, 'two'], {x:null}]) {
+                        let rejected = false;
+                        try { data.put('bad', invalid); } catch (_) { rejected = true; }
+                        if (!rejected || data.contains('bad')) throw Error('invalid input accepted: ' + typeof invalid);
+                    }
+                    """);
+            assertEquals("a,b", js.eval("js", """
+                    const items = [{id:'a', count:1, meta:{tags:['red','blue']}}, {id:'b', count:1}];
+                    data.putList('items', items).put('copy', items).put('box', {items, enabled:true});
+                    const result = data.getList('items');
+                    if (!Array.isArray(result) || !Array.isArray(result[0].meta.tags)) throw Error('array');
+                    result[0].meta.tags.push('local');
+                    result[0].count++;
+                    if (data.getList('items')[0].meta.tags.length !== 2) throw Error('alias');
+                    if (data.getList('missing').length || data.getList('box').length) throw Error('fallback');
+                    data.putList('updated', result);
+                    result.map(item => item.id).join(',');
+                    """).asString());
+            assertEquals(2, js.eval("js", "data.getList('updated')[0].count").asInt());
+            assertEquals(1, js.eval("js", "data.getList('items')[0].count").asInt());
+        }
+        ListTag items = (ListTag) stored.get().get("items");
+        assertEquals(items, stored.get().get("copy"));
+        assertEquals(items, data.getCompound("box").get("items"));
+        assertEquals(net.minecraft.nbt.IntTag.valueOf(1), ((CompoundTag) items.get(0)).get("count"));
+    }
+
+    @Test
+    void invalidTreesNeverReplaceExistingValuesOrMarkDirty() {
+        CompoundTag tag = new CompoundTag();
+        AtomicInteger dirty = new AtomicInteger();
+        PersistentDataJS data = new PersistentDataJS(() -> tag, t -> {}, dirty::incrementAndGet, () -> {});
+        List<Object> cycle = new ArrayList<>();
+        cycle.add(cycle);
+        data.put("items", List.of(Map.of("count", 1)));
+        assertThrows(IllegalArgumentException.class, () -> data.putList("items", "wrong"));
+        assertThrows(IllegalArgumentException.class, () -> data.put("items", List.of("x", 1)));
+        assertThrows(IllegalArgumentException.class, () -> data.put("items", cycle));
+        assertThrows(IllegalArgumentException.class, () -> data.put("items", null));
+        assertEquals(List.of(Map.of("count", 1)), data.getList("items"));
+        assertEquals(1, dirty.get());
     }
 
     @ParameterizedTest
