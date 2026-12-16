@@ -5,7 +5,7 @@ Use the standalone MCP stdio JAR when you want offline API queries (including wh
 ## Prerequisites
 
 1. **Java 21+** on the host running the helper (independent of which Java version Minecraft itself uses).
-2. **Matching helper JAR**: `nekojs-1.1.0-preview3-authoring-stdio.jar` from the same NekoJS release/build as the installed mod (in a source build, `./gradlew :common:authoringStdioJar` outputs `common/build/libs/nekojs-1.1.0-preview3-authoring-stdio.jar`).
+2. **Matching helper JAR**: `nekojs-1.2.0-beta-1-authoring-stdio.jar` from the same NekoJS release/build as the installed mod (in a source build, `./gradlew :common:authoringStdioJar` outputs `common/build/libs/nekojs-1.2.0-beta-1-authoring-stdio.jar`).
 3. **Exported environment and snapshot**: start the game at least once so NekoJS writes `environment.json` under the AI output directory (default `.github/neko_ai`), and run `/nekojs probe` (TypeScript) to publish an API snapshot. You can close the game afterward.
 
 ## Client configuration
@@ -13,7 +13,7 @@ Use the standalone MCP stdio JAR when you want offline API queries (including wh
 Launch command:
 
 ```sh
-java -jar /absolute/path/nekojs-1.1.0-preview3-authoring-stdio.jar --game-dir /absolute/game/directory
+java -jar /absolute/path/nekojs-1.2.0-beta-1-authoring-stdio.jar --game-dir /absolute/game/directory
 ```
 
 For MCP clients that use an `mcpServers` config object:
@@ -25,7 +25,7 @@ For MCP clients that use an `mcpServers` config object:
       "command": "java",
       "args": [
         "-jar",
-        "/absolute/path/nekojs-1.1.0-preview3-authoring-stdio.jar",
+        "/absolute/path/nekojs-1.2.0-beta-1-authoring-stdio.jar",
         "--game-dir",
         "/absolute/game/directory"
       ]

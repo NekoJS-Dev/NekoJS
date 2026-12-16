@@ -34,6 +34,7 @@ Never guess APIs from KubeJS, browser JavaScript, or another Minecraft version. 
 - **Import Event Groups**: Java and built-in Event Groups are not globals. Import them from `nekojs:event/versioned` or `nekojs:event/stable` (append `/<owner>` for plugins; see `handbook/api-modules.md`).
 - **Follow NekoJS patterns**: call helpers through named Bindings, pass Builder options in a trailing `build => {}` callback, and use Bean properties only where declared.
 - **Stay scoped**: edit only the scripts needed for the task. Never edit exported bundle files or signed server-cache packs directly.
+- For entity PData, set visibility on the server before writing private fields. See `handbook/bindings-and-adapters.md` for list conversion, read-only client mirrors and automatic sync.
 
 ## 5. Validate and handle live controls
 

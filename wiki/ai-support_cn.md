@@ -97,7 +97,7 @@ NekoJS 通过两套机制解决这个问题：
       "command": "java",
       "args": [
         "-jar",
-        "D:/Tools/nekojs-1.1.0-preview3-authoring-stdio.jar",
+        "D:/Tools/nekojs-1.2.0-beta-1-authoring-stdio.jar",
         "--game-dir",
         "D:/Games/MyModpackInstance"
       ]

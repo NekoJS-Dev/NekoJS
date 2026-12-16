@@ -85,13 +85,13 @@ A standalone stdio helper reads the documentation and snapshot from the game's l
 You need:
 
 - **Java 21 or newer**.
-- The `nekojs-1.1.0-preview3-authoring-stdio.jar` matching your NekoJS version. It is not a mod; do not put it in `mods/`. In a source build, `:common:authoringStdioJar` produces it in `common/build/libs/`.
+- The `nekojs-1.2.0-beta-1-authoring-stdio.jar` matching your NekoJS version. It is not a mod; do not put it in `mods/`. In a source build, `:common:authoringStdioJar` produces it in `common/build/libs/`.
 - To have started the game at least once and run `/nekojs probe` successfully.
 
 The launch command:
 
 ```sh
-java -jar /absolute/path/nekojs-1.1.0-preview3-authoring-stdio.jar --game-dir /absolute/game/directory
+java -jar /absolute/path/nekojs-1.2.0-beta-1-authoring-stdio.jar --game-dir /absolute/game/directory
 ```
 
 In your AI tool's `mcpServers` settings:
@@ -101,7 +101,7 @@ In your AI tool's `mcpServers` settings:
   "mcpServers": {
     "nekojs": {
       "command": "java",
-      "args": ["-jar", "/absolute/path/nekojs-1.1.0-preview3-authoring-stdio.jar", "--game-dir", "/absolute/game/directory"]
+      "args": ["-jar", "/absolute/path/nekojs-1.2.0-beta-1-authoring-stdio.jar", "--game-dir", "/absolute/game/directory"]
     }
   }
 }

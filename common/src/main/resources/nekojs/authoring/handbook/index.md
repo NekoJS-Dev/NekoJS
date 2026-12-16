@@ -15,6 +15,7 @@ Offline reference bundled with NekoJS. Use it together with the current instance
 | Prepare experimental native hooks and bind callbacks | [MixinJS](mixinjs.md) |
 | Import stable/version helpers or plugin module exports | [API modules](api-modules.md) |
 | Call helpers or pass item strings | [Bindings and adapters](bindings-and-adapters.md) |
+| Save nested PData and control entity sync | [Persistent data](bindings-and-adapters.md#persistent-data-pdata) |
 | Change recipes or tags | [Recipes and tags](recipes-and-tags.md) |
 | Register content | [Registry builders](registry-builders.md) |
 | Work in a script pack | [Script packs](script-packs.md) |
