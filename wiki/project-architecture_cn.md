@@ -186,7 +186,7 @@ public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompile
 
 - **`RecipeTypeDefinition`**：配方类型的 schema（namespace、type、字段、构造方式）。
 - **`RecipeTypeDefinitionStorage`**：把四层定义合并，优先级从低到高：自动发现 < 插件覆盖（`registerRecipeSchemas`）< 数据包 JSON < 脚本注册（`event.registerSchema`）。
-- **`RecipeSchemaAutoDiscovery` + 各版本的 `MinecraftRecipeSchemaScanner`**：反射 `RecipeSerializer.codec()` 自动生成 schema。
+- `RecipeSchemaAutoDiscovery` 将扫描结果转换成 schema。NeoForge 使用 `MinecraftRecipeSchemaScanner`。Fabric 在首次绑定服务端资源时通过 `FabricRecipeSchemaScanner` 扫描已注册的序列化器，复用原版合成字段的编码器，并通过 `MapCodec.keys` 读取其他配方的字段名。
 - **`RecipeNamespaceProxy` / `SchemaRecipeBuilder` / `FallbackNamespaceProxy`**：脚本侧 `event.recipes.<ns>.<type>(...)` 的代理层。依次尝试 handler 方法、schema，最后用原始 JSON 兜底。
 - **`RecipeManagerMixin`**：缓存原始配方 JSON，并把脚本配方应用进去。
 

@@ -1,8 +1,34 @@
 import { ServerEvents } from "nekojs:event/versioned"
 
 const schemaRecipeId = "fabric_ci:schema_smelting_result"
+const discoveredRecipeId = "fabric_ci:discovered_smelting_result"
 
 ServerEvents.recipes(event => {
+  // The native shaped handler alone exposes handlerFields, but leaves fields empty.
+  const shaped = RecipeSchema.describe("minecraft", "crafting_shaped")
+  if (!shaped.exists || !Array.from(shaped.fields).some(field =>
+    field.name === "pattern" && field.kind === "STRING" && field.array)) {
+    throw new Error("Fabric did not discover the shaped recipe pattern field")
+  }
+  // The fixture supplies no minecraft:smelting schema. Raw JSON cannot accept four arguments.
+  const discovered = event.recipes.minecraft.smelting("minecraft:stone", "minecraft:diorite", 0.25, 97)
+    .id(discoveredRecipeId)
+  const discoveredJson = JSON.parse(discovered.json().toString())
+  if (discoveredJson.type !== "minecraft:smelting" || discoveredJson.experience !== 0.25 ||
+      discoveredJson.cookingtime !== 97) {
+    throw new Error("Fabric auto-discovered smelting schema did not encode its positional fields")
+  }
+  discovered.validate()
+
+  // A previously valid one-object call can contain keys beyond the inferred contract.
+  const raw = event.recipes.minecraft.smelting({
+    ingredient: "minecraft:granite", result: { id: "minecraft:stone" }, group: "fabric_ci"
+  }).id("fabric_ci:raw_smelting")
+  if (JSON.parse(raw.json().toString()).group !== "fabric_ci") {
+    throw new Error("Fabric schema discovery discarded an extra raw recipe field")
+  }
+  raw.validate()
+
   const recipe = event.recipes.fabric_ci.schema_smelting("minecraft:smooth_stone", "minecraft:andesite")
     .id(schemaRecipeId)
   const json = JSON.parse(recipe.json().toString())
@@ -11,7 +37,7 @@ ServerEvents.recipes(event => {
   }
   recipe.validate()
 
-  event.registerSchema("fabric_ci:script_smelting", {
+  const override = {
     type: "minecraft:smelting",
     idPrefix: "fabric_script_smelting",
     fields: {
@@ -20,7 +46,15 @@ ServerEvents.recipes(event => {
       time: { path: "cookingtime", kind: "int", optional: true, default: 45 }
     },
     constructors: [["output", "input"]]
-  })
+  }
+  event.registerSchema("fabric_ci:script_smelting", override)
+  event.registerSchema("minecraft:smelting", override)
+  const overridden = event.recipes.minecraft.smelting("minecraft:stone", "minecraft:tuff")
+    .id("fabric_ci:overridden_smelting")
+  if (JSON.parse(overridden.json().toString()).cookingtime !== 45) {
+    throw new Error("A script schema did not override the discovered smelting schema")
+  }
+  overridden.validate()
   if (!event.recipes.hasType("fabric_ci", "script_smelting")) {
     throw new Error("Fabric event.registerSchema did not expose the registered schema on event.recipes")
   }
@@ -31,6 +65,12 @@ ServerEvents.recipes(event => {
 })
 
 ServerEvents.afterRecipes(event => {
+  if (event.count({ id: discoveredRecipeId }) !== 1 ||
+      event.count({ id: "fabric_ci:overridden_smelting" }) !== 1 ||
+      event.count({ id: "fabric_ci:raw_smelting" }) !== 1) {
+    throw new Error("Fabric did not load the recipe created through the auto-discovered schema")
+  }
+  console.info("FABRIC-CI-SMOKE: recipe schema discovery ok")
   if (event.count({ id: schemaRecipeId }) !== 1) {
     throw new Error("Fabric did not load the recipe created through the JSON schema")
   }

@@ -323,7 +323,11 @@ schema 描述一种配方有哪些字段。NeoForge 以及四个 Fabric 版本�
 
 有了 schema，就可以按位置传参、检查必填字段，`replaceInput` / `replaceOutput` 能认出这些字段，`/nekojs probe` 也能给出补全。
 
-只有 NeoForge 会自动扫描已安装的配方类型并生成 schema。在任一加载器上，都可以用 JSON 文件新增或覆盖已有的 schema。
+NeoForge 和 1.2.0-beta-1 之后的 Fabric 开发版会自动扫描已注册的配方序列化器。两个加载器都允许用 JSON 文件新增或覆盖 schema。使用已发布的 Fabric 1.2.0-beta-1 时，没有原生处理方法的配方仍需手写 schema 或传入完整的配方 JSON。
+
+在 Fabric 开发版的 `ServerEvents.recipes` 回调中，可以用 `RecipeSchema.describe("minecraft", "smelting")` 查看字段和参数顺序。例如，`event.recipes.minecraft.smelting("minecraft:stone", "minecraft:diorite", 0.25, 97)` 用闪长岩烧出石头，经验值为 0.25，耗时 97 tick。
+
+Fabric 为原版有序合成、无序合成、熔炼、高炉、烟熏、营火烹饪和切石提供带类型的字段。其他序列化器如果能列出简单字段名，就会生成可选的 JSON 字段。实际必填项和格式由对应模组校验。只传一个对象给自动发现的配方时，Fabric 会把它当作完整的原始 JSON，保留额外字段和自定义原料的格式。要使用类型转换，请按位置传参。需要指定参数类型、默认值或嵌套路径时，请手写 schema。
 
 <a id="wiki-section-14"></a>
 ### 文件位置和示例
@@ -393,7 +397,7 @@ schema 描述一种配方有哪些字段。NeoForge 以及四个 Fabric 版本�
 
 同一种配方可能有多个 schema 来源，后面的覆盖前面的：
 
-1. 自动扫描生成的 schema（仅 NeoForge）。
+1. 自动扫描生成的 schema（NeoForge 和 beta-1 之后的 Fabric 开发版）。
 2. 插件注册的 schema。
 3. 你写的 `recipe_types/*.json`。
 4. 在本轮配方事件中通过 `event.registerSchema(...)` 注册的 schema。
@@ -442,10 +446,10 @@ NekuJS 是一个单独下载的插件，可以让 NekoJS 使用原本为 KubeJS 
 | 流体字段（`.fluid(...)` 等） | ✅ | ✅ | ❌ |
 | 合成后保留或损耗原料 | ✅ | ❌ | ✅ |
 | `recipe_types` JSON schema | ✅ | ✅ | ✅ |
-| 自动扫描生成 schema | ✅ | ✅ | ❌ |
+| 自动扫描生成 schema | ✅ | ✅ | ✅ 开发版，beta-1 不支持 |
 | NekuJS 兼容插件 | ❌ | ✅ | ❌ |
 
-在 Fabric 上，既没有注册 schema、也没有原生处理方法的配方类型，仍需传入一个包含全部配方字段的 JSON 对象。`event.recipes.minecraft.crafting_shaped` 和 `event.recipes.minecraft.crafting_shapeless` 等原生处理方法不受影响。
+在 Fabric 上，没有可用 schema 和原生处理方法的配方类型，仍需传入一个包含全部配方字段的 JSON 对象。`event.recipes.minecraft.crafting_shaped` 和 `event.recipes.minecraft.crafting_shapeless` 等原生处理方法不受影响。
 
 <a id="wiki-section-23"></a>
 ## 下一步

@@ -26,7 +26,7 @@ Both NeoForge and Fabric load custom JSON recipe schemas from `nekojs/data/<name
 
 - `fields` maps named parameters to recipe JSON paths, `constructors` defines positional argument lists, and optional `type` overrides the target serializer ID.
 - After adding or editing a schema, run vanilla `/reload` and then `/nekojs probe` to regenerate `.d.ts` completions.
-- **Loader differences**: NeoForge also auto-discovers unregistered serializer schemas; on Fabric, pass a raw recipe JSON object when a serializer has no registered schema or handler (`fluid_stack`, `fluid_ingredient`, and `sized_fluid_ingredient` schema fields are NeoForge-only).
+- Both loaders discover recipe schemas from registered serializers. On Fabric, inspect `RecipeSchema.describe(namespace, type)` in a recipe event before assuming a positional signature. Modded fields inferred from serializer keys accept JSON values. A single object passed to a discovered Fabric recipe is raw JSON. Use positional arguments for typed conversion. Pass a complete recipe object if no schema or native handler is available. Typed `fluid_stack`, `fluid_ingredient` and `sized_fluid_ingredient` fields remain NeoForge-only.
 
 ## NekuJS addon (NeoForge 1.21.1) and `.d.ts` signatures
 

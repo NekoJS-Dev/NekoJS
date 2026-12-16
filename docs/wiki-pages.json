@@ -51,8 +51,8 @@
       "us": "Platforms and compatibility",
       "legacy": "平台与兼容性.md",
       "legacyDigest": "b697e861f3ba37e7fc14b880530feb5e0a731bfc5c29a7932ec26faafc79a702",
-      "sourceDigest": "535adcd07a718da463bb19ea38533b753bb28febd0384cb152d46d10f2362434",
-      "translationDigest": "f3876ca84e7a7f88154b74bda312327e51d550da257ec2fef0b16d32e84883c4",
+      "sourceDigest": "5571d0647272b4ca939a83131533231ac38f3a9ef4879be83dfeee5acdd88e18",
+      "translationDigest": "6085c91c2bb9336aad6482b4c05fd99d5454f4581744d47e370b55819fff54f4",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -212,8 +212,8 @@
       "legacy": "en_us/Error-Reference.md",
       "sourceLocale": "us",
       "legacyDigest": "d655593a3910daa974f0cc8410ad608cb0fb8c8850922ee4fc61314b1ee57e3c",
-      "sourceDigest": "e37c1db43a43aa9291adead4633052fa50de81b7b4d7ff685b2bb2f878d49a9a",
-      "translationDigest": "0a94f7be1133ec8410dcdd8473cd461cbb3aedcd0122dd0c6efcd3fc45621bb5",
+      "sourceDigest": "eb94b98855f4bfac4271adcd2bd029d2ab90e1a865bbb2b2af85b7bf833b9a6f",
+      "translationDigest": "2f118d3eeb9575f111b3376a712d3c32b1b110c7f448fe1d391b37a0870879c9",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -235,8 +235,8 @@
       "us": "Recipe system",
       "legacy": "配方系统.md",
       "legacyDigest": "0b2b7b0b0a0ba172772be0500acb67de680f2b31aec02b079cbc417da267cd70",
-      "sourceDigest": "ddaa8bae76a91c76a0e2100fb7dcc2d4d6c2b3f44b289618b377febfc1797d71",
-      "translationDigest": "46bdc04cbbf19d4dcb26026e947e4174ed95556bebac0c51f4dfcf22baff8fef",
+      "sourceDigest": "e5ef1050b7e27d30755a9e23ee45766e77166a8ef3b0c3b44c4b692d1ad31e2d",
+      "translationDigest": "7213bd8c5f94f43df9d8ae18b8839c58f31d7e4f661f24789e8e7a3ab1c2d25d",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -375,8 +375,8 @@
       "us": "Project architecture",
       "legacy": "项目架构.md",
       "legacyDigest": "d80a5b1aa46ea88a728ed973d2e313333c61b639cbb830a5aae90492d365fb6d",
-      "sourceDigest": "2eb5fe9f61f487dee05fec0cdc8b091505501349d7f5921c5985fc162ffbb559",
-      "translationDigest": "b174de02d0698e17d18aef1cc46633802f91800c3a949abb77a9e5643200d8ff",
+      "sourceDigest": "5f14ec191ea17829212cfd648a82e967129bb48c4b12007215820a6e316cada3",
+      "translationDigest": "660c7a53344205ba4649c1b84edaffcc9b70a711dde0b5e2e1bc495c8ecd054b",
       "translationStatus": "draft",
       "humanReview": "pending"
     },

@@ -110,6 +110,29 @@ class RecipeInvocationContractTest {
     }
 
     @Test
+    void inferredSingleObjectKeepsRawDispatchUntilAnExplicitOverride() {
+        var field = new RecipeFieldDefinition("value", "value", RecipeFieldKind.JSON,
+                false, false, null, RecipeFieldRole.OTHER);
+        var inferred = new RecipeTypeDefinition("test", "press", "test:press", "auto",
+                List.of(List.of("value")), Map.of("value", field), List.of());
+        var current = new AtomicReference<>(RecipeTypeDefinitionRegistry.builder().add(inferred).build());
+        var host = new RecordingHost();
+        var namespace = new RecipeNamespaceProxy(host, "test", null, current::get, def -> def == inferred);
+        try (var context = Context.newBuilder("js").build()) {
+            Value raw = context.eval("js", "({value: {custom: true}})");
+            assertInstanceOf(JsonObject.class, call(namespace, "press", raw));
+            assertInstanceOf(JsonObject.class, call(namespace, "press", context.eval("js", "({value: 1, extra: 2})")));
+            assertInstanceOf(SchemaRecipeBuilder.class, call(namespace, "press", context.asValue(3)));
+            var override = new RecipeTypeDefinition("test", "press", "test:press", "script",
+                    List.of(List.of("value")), Map.of("value", field), List.of());
+            current.set(RecipeTypeDefinitionRegistry.builder().add(override).build());
+            assertInstanceOf(SchemaRecipeBuilder.class, call(namespace, "press", raw));
+            assertEquals(2, host.rawCalls);
+            assertEquals(2, host.schemaCalls);
+        }
+    }
+
+    @Test
     void onlyGenuineMismatchPermitsSchemaOrRawFallback() {
         try (Context context = Context.newBuilder("js").build()) {
             Overloads delegate = new Overloads();
