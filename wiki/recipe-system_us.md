@@ -327,7 +327,11 @@ NeoForge and Fabric development builds after 1.2.0-beta-1 scan registered recipe
 
 In a Fabric development build, call `RecipeSchema.describe("minecraft", "smelting")` inside `ServerEvents.recipes` to inspect fields and argument order. For example, `event.recipes.minecraft.smelting("minecraft:stone", "minecraft:diorite", 0.25, 97)` smelts diorite into stone in 97 ticks and awards 0.25 experience. Passing only the result and ingredient uses the smelting defaults of 0.1 experience and 200 ticks.
 
-Fabric provides typed fields for vanilla shaped and shapeless crafting, smelting, blasting, smoking, campfire cooking and stonecutting. Other serializers that expose simple field names get optional JSON fields. The mod validates the actual requirements and formats. For automatically discovered recipes, Fabric treats a single object as raw recipe JSON, preserving extra fields and custom ingredient formats. Use positional arguments for typed conversion. Write a schema to specify argument types, defaults or nested paths.
+In this development version both loaders share field definitions for vanilla shaped and shapeless crafting, smelting, blasting, smoking, campfire cooking and stonecutting. Other recipes use field names from the serializer. For standard `RecordCodecBuilder` recipes, the scanner can identify required and optional fields, primitives, lists, ingredients and item stacks. On NeoForge it also recognizes built-in fluid codecs.
+
+Suppose a mod defines `example:mill` with two string fields, `feedstock` and `result`, using `fieldOf`, and an energy cost using `Codec.INT.optionalFieldOf("cost", 10)`. Outputs come first, so `event.recipes.example.mill("flour", "grain")` lets the mod apply its default cost of 10. Pass a third argument to override the cost. Check `RecipeSchema.describe("example", "mill").constructors` for the available signatures and run `/nekojs probe` to update editor completions.
+
+Pass JSON for fields with unknown types. The mod validates conflicting fields and requirements that the scanner cannot infer. If the serializer cannot safely list its fields, use the full recipe JSON. For automatically discovered recipes, Fabric treats a single object as raw JSON, preserving extra fields and custom ingredient formats. Use positional arguments for typed conversion. Write a schema to specify argument types, defaults or nested paths.
 
 <a id="wiki-section-14"></a>
 ### File location and example

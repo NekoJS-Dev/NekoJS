@@ -327,7 +327,11 @@ NeoForge 和 1.2.0-beta-1 之后的 Fabric 开发版会自动扫描已注册的�
 
 在 Fabric 开发版的 `ServerEvents.recipes` 回调中，可以用 `RecipeSchema.describe("minecraft", "smelting")` 查看字段和参数顺序。例如，`event.recipes.minecraft.smelting("minecraft:stone", "minecraft:diorite", 0.25, 97)` 用闪长岩烧出石头，经验值为 0.25，耗时 97 tick。若只传产物和原料，熔炼默认给 0.1 经验，耗时 200 tick。
 
-Fabric 为原版有序合成、无序合成、熔炼、高炉、烟熏、营火烹饪和切石提供带类型的字段。其他序列化器如果能列出简单字段名，就会生成可选的 JSON 字段。实际必填项和格式由对应模组校验。只传一个对象给自动发现的配方时，Fabric 会把它当作完整的原始 JSON，保留额外字段和自定义原料的格式。要使用类型转换，请按位置传参。需要指定参数类型、默认值或嵌套路径时，请手写 schema。
+在这版开发代码中，两个加载器共用原版有序合成、无序合成、熔炼、高炉、烟熏、营火烹饪和切石的字段定义。其他配方会读取序列化器列出的字段名。对于标准的 `RecordCodecBuilder`，扫描器可以识别必填字段、可选字段、基础类型、列表、原料和物品堆。NeoForge 还可以识别内置的流体字段。
+
+例如，模组的 `example:mill` 用 `fieldOf` 声明了字符串 `feedstock` 和 `result`，并用 `Codec.INT.optionalFieldOf("cost", 10)` 声明能耗。输出参数排在前面，因此可以写 `event.recipes.example.mill("flour", "grain")`，由模组补上默认能耗 10。也可以传入第三个参数覆盖能耗。用 `RecipeSchema.describe("example", "mill").constructors` 查看实际支持的参数组合，再运行 `/nekojs probe` 更新编辑器补全。
+
+无法确定类型的字段按 JSON 传入。字段名冲突或无法确认是否必填时，由模组校验。无法安全列出字段时仍可用完整配方 JSON。Fabric 对自动发现的配方保留单对象原始 JSON 调用，以保留额外字段和自定义原料的格式。要使用类型转换，请按位置传参。需要指定参数类型、默认值或嵌套路径时，请手写 schema。
 
 <a id="wiki-section-14"></a>
 ### 文件位置和示例

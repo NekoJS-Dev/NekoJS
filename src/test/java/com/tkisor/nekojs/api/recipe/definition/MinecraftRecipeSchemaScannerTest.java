@@ -92,6 +92,21 @@ class MinecraftRecipeSchemaScannerTest {
     }
 
     @Test
+    void registeredCodecsIdentifyIngredientsAndStacksWithoutConventionalFieldNames() {
+        var inputs = RecipeCodecIntrospector.inspectRegistered(Ingredient.CODEC.listOf().fieldOf("feedstock"));
+        assertEquals(1, inputs.size());
+        assertEquals(RecipeFieldKind.INGREDIENT, inputs.getFirst().kind());
+        assertTrue(inputs.getFirst().isList());
+        assertFalse(inputs.getFirst().optional());
+
+        var output = RecipeCodecIntrospector.inspectRegistered(ItemStack.CODEC.optionalFieldOf("byproduct"));
+        assertEquals(1, output.size());
+        assertEquals(RecipeFieldKind.ITEM_STACK, output.getFirst().kind());
+        assertFalse(output.getFirst().isList());
+        assertTrue(output.getFirst().optional());
+    }
+
+    @Test
     void registeredSerializerIdentityWinsOverMisleadingNames() {
         var shapeless = BuiltInRegistries.RECIPE_SERIALIZER.stream().filter(serializer ->
                 BuiltInRegistries.RECIPE_SERIALIZER.getKey(serializer).getPath().equals("crafting_shapeless"))

@@ -2,7 +2,7 @@ package com.tkisor.nekojs.wrapper;
 
 import com.tkisor.nekojs.api.recipe.NekoRecipeNamespaces;
 //? if fabric {
-/*import com.tkisor.nekojs.api.recipe.definition.FabricRecipeSchemaScanner;
+/*import com.tkisor.nekojs.api.recipe.definition.MinecraftRecipeSchemaScanner;
 *///?}
 import static com.tkisor.nekojs.api.recipe.RecipeRegistryKeys.*;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionRegistry;
@@ -105,7 +105,7 @@ public class RecipeRegistryProxy implements ProxyObject {
         return new RecipeNamespaceProxy(new RecipeEventSchemaHost(event), namespace,
                 NekoRecipeNamespaces.createHandler(namespace, event),
 //? if fabric {
-/*                event::getRecipeTypeDefinitions, FabricRecipeSchemaScanner::isDiscovered);
+/*                event::getRecipeTypeDefinitions, MinecraftRecipeSchemaScanner::isDiscovered);
 *///?} else {
                 event::getRecipeTypeDefinitions);
 //?}

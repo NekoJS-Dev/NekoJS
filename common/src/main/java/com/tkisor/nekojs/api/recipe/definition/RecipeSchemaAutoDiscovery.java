@@ -72,25 +72,12 @@ public final class RecipeSchemaAutoDiscovery {
     }
 
     private static List<List<String>> buildConstructors(List<String> orderedKeys, List<DiscoveredRecipeKey> keyInfos) {
-        List<List<String>> constructors = new ArrayList<>();
-
-        int requiredCount = 0;
-        for (DiscoveredRecipeKey key : keyInfos) {
-            if (!key.optional()) requiredCount++;
-        }
-
-        if (requiredCount == 0) {
-            constructors.add(List.copyOf(orderedKeys));
-            return constructors;
-        }
-
-        constructors.add(List.copyOf(orderedKeys));
-        // The shorter signature takes a prefix, so optional keys must come last.
-        if (requiredCount < orderedKeys.size()) {
-            constructors.add(List.copyOf(orderedKeys.subList(0, requiredCount)));
-        }
-
-        return constructors;
+        // Role sorting can place optional fields before required ones. Only trim the optional suffix.
+        int prefix = keyInfos.size();
+        while (prefix > 0 && keyInfos.get(prefix - 1).optional()) prefix--;
+        var full = List.copyOf(orderedKeys);
+        if (prefix == 0 || prefix == full.size()) return List.of(full);
+        return List.of(full, full.subList(0, prefix));
     }
 
     /**
