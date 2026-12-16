@@ -33,7 +33,7 @@ The NeoForge column applies to 1.21.1 and all four NeoForge 26.x nodes; the Fabr
 |---|---|---|
 | Changing recipes (`ServerEvents.recipes`) | ✅ | ✅ |
 | [JSON recipe schemas](recipe-system_us#wiki-recipe-schema-json) (`recipe_types`) and `event.registerSchema` | ✅ | ✅ |
-| Automatic recipe schema discovery | ✅ | ❌ |
+| Automatic recipe schema discovery | ✅ | ❌ in beta-1. Available in [later development builds](recipe-system_us#wiki-recipe-schema-json) |
 | Startup registration of items, blocks and entities (`StartupEvents.registry`) | ✅ | ✅ Core builders; excludes NeoForge-only types/members |
 | Changing tags (`ServerEvents.tags`) and builder tags | ✅ | ✅ |
 | Changing existing item and block properties (`ItemEvents.modification`, `BlockEvents.modification`) | ✅ | ✅ |
@@ -55,7 +55,7 @@ The NeoForge column applies to 1.21.1 and all four NeoForge 26.x nodes; the Fabr
 | Error panel (`/nekojs view_all_errors`) | ✅ Graphical (players) | ✅ Graphical (players) |
 | Runtime dynamic registration (former `/nekojs registry`) | ❌ Removed | ❌ Removed |
 
-Both loaders provide core features such as script loading, modules, reload, Probe, and custom network channels. On both, `Platform.capabilities()` reports flags including `recipe-schema-aware`, `recipe-hot-reload`, `tags`, `resource-packs`, `client-screens`, `client-renderers`, `nbt-binary-io` and `capabilities`. A flag does not guarantee every native method or third-party integration: Fabric JSON schemas do not imply automatic discovery, and JEI Stage integration does not imply `RecipeViewerEvents`.
+Both loaders provide core features such as script loading, modules, reload, Probe, and custom network channels. On both, `Platform.capabilities()` reports flags including `recipe-schema-aware`, `recipe-hot-reload`, `tags`, `resource-packs`, `client-screens`, `client-renderers`, `nbt-binary-io` and `capabilities`. A flag does not guarantee every native method or third-party integration: Fabric 1.2.0-beta-1 supports JSON schemas without automatic discovery, and JEI Stage integration does not imply `RecipeViewerEvents`.
 
 <a id="wiki-section-4"></a>
 ## Differences to watch for

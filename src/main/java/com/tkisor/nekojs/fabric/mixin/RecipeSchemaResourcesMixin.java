@@ -1,6 +1,7 @@
 //? if fabric {
 /*package com.tkisor.nekojs.fabric.mixin;
 
+import com.tkisor.nekojs.api.recipe.definition.MinecraftRecipeSchemaScanner;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionRegistry;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionStorage;
 import com.tkisor.nekojs.resource.RecipeTypeDefinitionResources;
@@ -46,6 +47,7 @@ public abstract class RecipeSchemaResourcesMixin implements RecipeTypeDefinition
     @Unique
     @Override
     public void nekojs$publishDataPackSchemas() {
+        MinecraftRecipeSchemaScanner.install();
         RecipeTypeDefinitionStorage.replace(this.nekojs$dataPackSchemas);
     }
 }

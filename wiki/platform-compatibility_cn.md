@@ -33,7 +33,7 @@ NeoForge 列适用于 1.21.1 和全部四个 26.x NeoForge 节点；Fabric 列�
 |---|---|---|
 | 修改配方（`ServerEvents.recipes`） | ✅ | ✅ |
 | [JSON 配方 schema](recipe-system_cn#wiki-recipe-schema-json)（`recipe_types`）及 `event.registerSchema` | ✅ | ✅ |
-| 自动扫描生成配方 schema | ✅ | ❌ |
+| 自动扫描生成配方 schema | ✅ | ❌ beta-1，后续[开发版已支持](recipe-system_cn#wiki-recipe-schema-json) |
 | 启动时注册物品、方块、实体（`StartupEvents.registry`） | ✅ | ✅ 核心 builder；不含 NeoForge 专属类型/成员 |
 | 修改标签（`ServerEvents.tags`）及 builder 标签 | ✅ | ✅ |
 | 修改已有物品、方块属性（`ItemEvents.modification`、`BlockEvents.modification`） | ✅ | ✅ |
@@ -55,7 +55,7 @@ NeoForge 列适用于 1.21.1 和全部四个 26.x NeoForge 节点；Fabric 列�
 | 错误面板（`/nekojs view_all_errors`） | ✅ 图形界面（玩家） | ✅ 图形界面（玩家） |
 | 运行中动态注册（旧 `/nekojs registry`） | ❌ 已移除 | ❌ 已移除 |
 
-两个加载器都提供脚本加载、模块、reload、Probe、网络自定义通道等核心功能。两边的 `Platform.capabilities()` 均报告 `recipe-schema-aware`、`recipe-hot-reload`、`tags`、`resource-packs`、`client-screens`、`client-renderers`、`nbt-binary-io` 和 `capabilities` 等能力标志。能力标志并不保证所有原生方法或第三方集成都可用，例如 Fabric 的 JSON schema 支持不包含自动扫描，JEI Stage 集成也不代表支持 `RecipeViewerEvents`。
+两个加载器都提供脚本加载、模块、reload、Probe、网络自定义通道等核心功能。两边的 `Platform.capabilities()` 均报告 `recipe-schema-aware`、`recipe-hot-reload`、`tags`、`resource-packs`、`client-screens`、`client-renderers`、`nbt-binary-io` 和 `capabilities` 等能力标志。能力标志并不保证所有原生方法或第三方集成都可用，例如 Fabric 1.2.0-beta-1 支持 JSON schema，但不支持自动扫描，JEI Stage 集成也不代表支持 `RecipeViewerEvents`。
 
 <a id="wiki-section-4"></a>
 ## 需要注意的差异

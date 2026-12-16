@@ -548,6 +548,7 @@ jobs:
             fi
             if grep -Rqs 'FABRIC-CI-SMOKE: server started$' "${smoke_logs[@]}" \
                 && grep -Rqs 'FABRIC-CI-SMOKE: spawnLightning ok' "${smoke_logs[@]}" \
+                && grep -Rqs 'FABRIC-CI-SMOKE: recipe schema discovery ok$' "${smoke_logs[@]}" \
                 && grep -Rqs 'FABRIC-CI-SMOKE: recipe JSON schema ok$' "${smoke_logs[@]}"; then
               found=1
               kill -TERM "$server_pid" 2>/dev/null || true
@@ -560,7 +561,7 @@ jobs:
           done
           wait "$server_pid" 2>/dev/null || true
           if [[ "$found" != 1 ]]; then
-            echo 'Fabric runtime smoke did not confirm server startup, spawnLightning, and recipe JSON schema.' >&2
+            echo 'Fabric runtime smoke did not confirm server startup, spawnLightning, schema discovery, and recipe JSON schema.' >&2
             cat "$log_file"
             exit 1
           fi

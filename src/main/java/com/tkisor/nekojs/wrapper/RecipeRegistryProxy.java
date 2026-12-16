@@ -1,6 +1,9 @@
 package com.tkisor.nekojs.wrapper;
 
 import com.tkisor.nekojs.api.recipe.NekoRecipeNamespaces;
+//? if fabric {
+/*import com.tkisor.nekojs.api.recipe.definition.MinecraftRecipeSchemaScanner;
+*///?}
 import static com.tkisor.nekojs.api.recipe.RecipeRegistryKeys.*;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionRegistry;
 import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
@@ -101,7 +104,11 @@ public class RecipeRegistryProxy implements ProxyObject {
     private Object namespaceMember(String namespace) {
         return new RecipeNamespaceProxy(new RecipeEventSchemaHost(event), namespace,
                 NekoRecipeNamespaces.createHandler(namespace, event),
+//? if fabric {
+/*                event::getRecipeTypeDefinitions, MinecraftRecipeSchemaScanner::isDiscovered);
+*///?} else {
                 event::getRecipeTypeDefinitions);
+//?}
     }
 
     private static String stringArgument(Value[] arguments, int index, String name) {

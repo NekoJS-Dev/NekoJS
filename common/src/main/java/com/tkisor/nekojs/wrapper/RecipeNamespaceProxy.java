@@ -20,6 +20,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /// Resolves recipe types within a namespace. An explicitly unsupported profile takes
@@ -34,6 +35,7 @@ final class RecipeNamespaceProxy implements ProxyObject {
     private final Object handler;
     private final Map<String, List<Method>> handlerMethods;
     private final Supplier<RecipeTypeDefinitionRegistry> definitionsSupplier;
+    private final Predicate<RecipeTypeDefinition> preserveRawJson;
 
     RecipeNamespaceProxy(RecipeSchemaHost host, String namespace, Object handler,
                          RecipeTypeDefinitionRegistry definitions) {
@@ -44,6 +46,13 @@ final class RecipeNamespaceProxy implements ProxyObject {
     /// so schemas registered later in the same recipe event are immediately visible through cached proxies.
     public RecipeNamespaceProxy(RecipeSchemaHost host, String namespace, Object handler,
                                 Supplier<RecipeTypeDefinitionRegistry> definitionsSupplier) {
+        this(host, namespace, handler, definitionsSupplier, ignored -> false);
+    }
+
+    RecipeNamespaceProxy(RecipeSchemaHost host, String namespace, Object handler,
+                         Supplier<RecipeTypeDefinitionRegistry> definitionsSupplier,
+                         Predicate<RecipeTypeDefinition> preserveRawJson) {
+        this.preserveRawJson = preserveRawJson;
         this.host = host;
         this.namespace = namespace;
         this.handler = handler;
@@ -129,6 +138,12 @@ final class RecipeNamespaceProxy implements ProxyObject {
             if (def.unsupportedReason() != null) {
                 throw new UnsupportedOperationException("[NEKO-5211] Recipe profile " + def.key()
                         + " is unsupported: " + def.unsupportedReason());
+            }
+            // Keep existing one-object recipes intact, including custom ingredient encodings,
+            // extension fields and their original generated ID prefix.
+            if (args.length == 1 && preserveRawJson.test(def)
+                    && args[0].hasMembers() && !args[0].hasArrayElements()) {
+                return fallbackExecutable(def.name()).execute(args);
             }
             ResolvedArgs resolved = resolveArgs(def, args);
             if (def.requiresPreparedFields()) {

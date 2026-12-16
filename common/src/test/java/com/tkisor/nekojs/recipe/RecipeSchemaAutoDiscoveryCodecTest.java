@@ -7,6 +7,7 @@ import com.tkisor.nekojs.api.AdapterInputShape;
 import com.tkisor.nekojs.api.recipe.RecipeBuilder;
 import com.tkisor.nekojs.api.recipe.RecipeSchemaHost;
 import com.tkisor.nekojs.api.recipe.definition.*;
+import com.tkisor.nekojs.api.recipe.definition.RecipeSchemaAutoDiscovery.DiscoveredRecipeKey;
 import com.tkisor.nekojs.api.surface.ApiSymbolId;
 import com.tkisor.nekojs.api.surface.ApiTypeRef;
 import graal.graalvm.polyglot.Value;
@@ -23,6 +24,17 @@ class RecipeSchemaAutoDiscoveryCodecTest {
         var definition = discover(key);
         assertNull(definition.fields().get("result").valueCodec());
         assertEquals(List.of(List.of("result")), definition.constructors());
+    }
+
+    @Test
+    void shortConstructorKeepsEveryPositionThroughTheLastRequiredFieldAfterRoleSorting() {
+        var input = DiscoveredRecipeKey.required("input", RecipeFieldKind.INGREDIENT);
+        var result = DiscoveredRecipeKey.optional("result", RecipeFieldKind.ITEM_STACK);
+        var cost = DiscoveredRecipeKey.optional("cost", RecipeFieldKind.INT);
+        assertEquals(List.of(List.of("result", "input")), discover(input, result).constructors());
+        assertEquals(List.of(List.of("result", "input", "cost"), List.of("result", "input")),
+                discover(input, result, cost).constructors());
+        assertEquals(List.of(List.of("result", "cost")), discover(result, cost).constructors());
     }
 
     @Test
@@ -61,8 +73,8 @@ class RecipeSchemaAutoDiscoveryCodecTest {
         assertSame(codec, field.valueCodec());
     }
 
-    private static RecipeTypeDefinition discover(RecipeSchemaAutoDiscovery.DiscoveredRecipeKey key) {
+    private static RecipeTypeDefinition discover(DiscoveredRecipeKey... keys) {
         return RecipeSchemaAutoDiscovery.discover(() -> RecipeSchemaAutoDiscovery.DiscoveredRecipeTypes.of(
-                Map.of("test:recipe", List.of(key)))).get("test", "recipe");
+                Map.of("test:recipe", List.of(keys)))).get("test", "recipe");
     }
 }

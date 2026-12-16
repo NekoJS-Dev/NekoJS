@@ -186,7 +186,7 @@ To add your own events, see [Event extensions](event-extensions_us).
 
 - **`RecipeTypeDefinition`**: the schema of a recipe type (namespace, type, fields, constructors).
 - **`RecipeTypeDefinitionStorage`**: merges four layers of definitions, from lowest to highest priority: auto-discovered < plugin overrides (`registerRecipeSchemas`) < data pack JSON < script-registered (`event.registerSchema`).
-- **`RecipeSchemaAutoDiscovery` + the per-version `MinecraftRecipeSchemaScanner`**: reflect on `RecipeSerializer.codec()` to generate schemas automatically.
+- Both loaders use `MinecraftRecipeSchemaScanner` to scan registered recipe serializers. Fabric starts the scan at the first server resource bind. `RecipeCodecIntrospector` reads field names and order from `MapCodec.keys` and checks known DFU decoders for types and optionality. `RecipeSchemaAutoDiscovery` builds constructors in field role order. Explicit schemas take precedence over the cached results.
 - **`RecipeNamespaceProxy` / `SchemaRecipeBuilder` / `FallbackNamespaceProxy`**: the proxy layer behind `event.recipes.<ns>.<type>(...)` in scripts. It tries handler methods, then the schema, and falls back to raw JSON.
 - **`RecipeManagerMixin`**: caches raw recipe JSON and applies script recipes.
 

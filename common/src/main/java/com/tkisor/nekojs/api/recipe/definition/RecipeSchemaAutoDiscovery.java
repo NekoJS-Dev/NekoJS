@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.api.recipe.definition;
 
+import com.google.gson.JsonElement;
 import com.tkisor.nekojs.api.recipe.RecipeFieldRoles;
 
 import java.util.ArrayList;
@@ -15,6 +16,12 @@ public final class RecipeSchemaAutoDiscovery {
 
     /// Skips recipe types without a namespace separator.
     public static RecipeTypeDefinitionRegistry discover(Supplier<DiscoveredRecipeTypes> scanner) {
+        return discover(scanner, Map.of());
+    }
+
+    /// Platform defaults fill omitted optional arguments when the serializer requires explicit JSON.
+    static RecipeTypeDefinitionRegistry discover(Supplier<DiscoveredRecipeTypes> scanner,
+                                                  Map<String, Map<String, JsonElement>> defaults) {
         DiscoveredRecipeTypes discovered = scanner.get();
         RecipeTypeDefinitionRegistry.Builder builder = RecipeTypeDefinitionRegistry.builder();
 
@@ -34,10 +41,14 @@ public final class RecipeSchemaAutoDiscovery {
             Map<String, RecipeFieldDefinition> fields = new LinkedHashMap<>();
             List<String> orderedKeys = new ArrayList<>();
 
+            var fieldDefaults = defaults.getOrDefault(fullType, Map.of());
             for (DiscoveredRecipeKey key : sortedKeys) {
+                // Only write explicit platform defaults. Other inferred fields use detached
+                // preparation so conversion errors cannot leave half-built recipes behind.
+                JsonElement defaultValue = key.optional() ? fieldDefaults.get(key.name()) : null;
                 RecipeFieldDefinition field = new RecipeFieldDefinition(
-                        key.name(), key.name(), key.kind(), key.isList(), key.optional(), null,
-                        RecipeFieldRoles.roleOfName(key.name()), key.valueCodec(), true
+                        key.name(), key.name(), key.kind(), key.isList(), key.optional(), defaultValue,
+                        RecipeFieldRoles.roleOfName(key.name()), key.valueCodec(), defaultValue != null
                 );
                 fields.put(key.name(), field);
                 orderedKeys.add(key.name());
@@ -63,25 +74,12 @@ public final class RecipeSchemaAutoDiscovery {
     }
 
     private static List<List<String>> buildConstructors(List<String> orderedKeys, List<DiscoveredRecipeKey> keyInfos) {
-        List<List<String>> constructors = new ArrayList<>();
-
-        int requiredCount = 0;
-        for (DiscoveredRecipeKey key : keyInfos) {
-            if (!key.optional()) requiredCount++;
-        }
-
-        if (requiredCount == 0) {
-            constructors.add(List.copyOf(orderedKeys));
-            return constructors;
-        }
-
-        constructors.add(List.copyOf(orderedKeys));
-        // The shorter signature takes a prefix, so optional keys must come last.
-        if (requiredCount < orderedKeys.size()) {
-            constructors.add(List.copyOf(orderedKeys.subList(0, requiredCount)));
-        }
-
-        return constructors;
+        // Role sorting can place optional fields before required ones. Only trim the optional suffix.
+        int prefix = keyInfos.size();
+        while (prefix > 0 && keyInfos.get(prefix - 1).optional()) prefix--;
+        var full = List.copyOf(orderedKeys);
+        if (prefix == 0 || prefix == full.size()) return List.of(full);
+        return List.of(full, full.subList(0, prefix));
     }
 
     /**

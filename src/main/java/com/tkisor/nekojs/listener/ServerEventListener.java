@@ -4,7 +4,6 @@ package com.tkisor.nekojs.listener;
 
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.recipe.definition.MinecraftRecipeSchemaScanner;
-import com.tkisor.nekojs.api.recipe.definition.RecipeSchemaAutoDiscovery;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionStorage;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.bindings.event.ServerEvents;
@@ -248,8 +247,7 @@ public class ServerEventListener {
     public static void onServerResourceReload(AddServerReloadListenersEvent event) {
         if (!schemaAutoDiscovered) {
             try {
-                RecipeSchemaAutoDiscovery.DiscoveredRecipeTypes discovered = MinecraftRecipeSchemaScanner.scan();
-                RecipeTypeDefinitionStorage.setAutoDiscovered(RecipeSchemaAutoDiscovery.discover(() -> discovered));
+                MinecraftRecipeSchemaScanner.install();
             } catch (Exception e) {
                 NekoJS.LOGGER.warn("Failed to auto-discover recipe schemas: {}", e.getMessage());
             }

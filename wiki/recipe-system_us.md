@@ -182,7 +182,7 @@ ServerEvents.recipes(event => {
 
   event.recipes.minecraft.smelting({
     ingredient: 'minecraft:gold_ore',
-    result: 'minecraft:gold_ingot',
+    result: { id: 'minecraft:gold_ingot' },
     experience: 1.0,
     cookingtime: 200
   }).id('mypack:smelt_gold')
@@ -323,7 +323,15 @@ A schema describes the fields of a recipe type. Data-pack JSON schemas work on N
 
 A schema lets you pass positional arguments, checks required fields, lets `replaceInput` / `replaceOutput` recognize the fields, and gives `/nekojs probe` the information for completion.
 
-Only NeoForge automatically discovers schemas from installed recipe types. On either loader, a JSON file can add a schema or override an existing definition.
+NeoForge and Fabric development builds after 1.2.0-beta-1 scan registered recipe serializers automatically. A JSON file can add or override a schema on either loader. On the released Fabric 1.2.0-beta-1 build, supply a schema or a full recipe JSON object for types without a native handler.
+
+In a Fabric development build, call `RecipeSchema.describe("minecraft", "smelting")` inside `ServerEvents.recipes` to inspect fields and argument order. For example, `event.recipes.minecraft.smelting("minecraft:stone", "minecraft:diorite", 0.25, 97)` smelts diorite into stone in 97 ticks and awards 0.25 experience. Passing only the result and ingredient uses the smelting defaults of 0.1 experience and 200 ticks.
+
+In this development version both loaders share field definitions for vanilla shaped and shapeless crafting, smelting, blasting, smoking, campfire cooking and stonecutting. Other recipes use field names from the serializer. For standard `RecordCodecBuilder` recipes, the scanner can identify required and optional fields, primitives, lists, ingredients and item stacks. On NeoForge it also recognizes built-in fluid codecs.
+
+Suppose a mod defines `example:mill` with two string fields, `feedstock` and `result`, using `fieldOf`, and an energy cost using `Codec.INT.optionalFieldOf("cost", 10)`. Outputs come first, so `event.recipes.example.mill("flour", "grain")` lets the mod apply its default cost of 10. Pass a third argument to override the cost. Check `RecipeSchema.describe("example", "mill").constructors` for the available signatures and run `/nekojs probe` to update editor completions.
+
+Pass JSON for fields with unknown types. The mod validates conflicting fields and requirements that the scanner cannot infer. If the serializer cannot safely list its fields, use the full recipe JSON. For automatically discovered recipes, Fabric treats a single object as raw JSON, preserving extra fields and custom ingredient formats. Use positional arguments for typed conversion. Write a schema to specify argument types, defaults or nested paths.
 
 <a id="wiki-section-14"></a>
 ### File location and example
@@ -393,7 +401,7 @@ The field name determines the role only when `role` is omitted or `null`. A miss
 
 A recipe type can get schemas from several places. Later ones override earlier ones:
 
-1. Schemas built by the automatic scan (NeoForge only).
+1. Automatically discovered schemas (NeoForge and Fabric development builds after beta-1).
 2. Schemas registered by plugins.
 3. Your `recipe_types/*.json` files.
 4. Schemas registered with `event.registerSchema(...)` during this recipe event.
@@ -442,10 +450,10 @@ NekuJS is a separate download that lets NekoJS use recipe extensions written for
 | Fluid fields (`.fluid(...)` and friends) | ✅ | ✅ | ❌ |
 | Keeping or damaging ingredients after crafting | ✅ | ❌ | ✅ |
 | `recipe_types` JSON schemas | ✅ | ✅ | ✅ |
-| Automatic schema discovery | ✅ | ✅ | ❌ |
+| Automatic schema discovery | ✅ | ✅ | ✅ Development builds after beta-1 |
 | NekuJS compatibility addon | ❌ | ✅ | ❌ |
 
-On Fabric, a recipe type without a registered schema or native handler still takes one JSON object with all recipe fields. Native handlers such as `event.recipes.minecraft.crafting_shaped` and `event.recipes.minecraft.crafting_shapeless` still work.
+On Fabric, a recipe type without a schema or a native handler still takes one JSON object with all recipe fields. Native handlers such as `event.recipes.minecraft.crafting_shaped` and `event.recipes.minecraft.crafting_shapeless` still work.
 
 <a id="wiki-section-23"></a>
 ## Next steps
