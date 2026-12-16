@@ -1,0 +1,120 @@
+name: Backfill Fabric for v1.2.0-beta-1
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/fabric-beta-backfill.yml]
+
+permissions:
+  contents: read
+
+env:
+  TAG: v1.2.0-beta-1
+  SOURCE: c58b33fdbb29a1dad1476f4105196aff9fbe4f84
+
+jobs:
+  build:
+    if: github.repository == 'NekoJS-Dev/NekoJS' && github.event.before == 'c58b33fdbb29a1dad1476f4105196aff9fbe4f84'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [26.1.2-fabric, 26.2.0-fabric, 26.3.0-fabric, 26.4.0-fabric]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Build and test original Fabric source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          grep -Fx 'mod_version=1.2.0-beta-1' gradle.properties
+          node="${{ matrix.node }}"
+          bash gradlew ":${node}:build" --console=plain -Dorg.gradle.jvmargs=-Xmx4g
+          mc=$(sed -n 's/^deps.minecraft=//p' "versions/$node/gradle.properties")
+          jar="versions/$node/build/libs/nekojs-fabric-$mc-1.2.0-beta-1.jar"
+          unzip -p "$jar" fabric.mod.json | jq -e --arg mc "~$mc" '.id == "nekojs" and .version == "1.2.0-beta-1" and .depends.minecraft == $mc'
+          mkdir -p ready
+          cp "$jar" ready/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backfill-${{ matrix.node }}
+          path: ready/*.jar
+          if-no-files-found: error
+          retention-days: 3
+
+  attach:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: backfill-*
+          merge-multiple: true
+          path: ready
+      - name: Append to the existing GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE"
+          gh api "repos/$GH_REPO/releases/tags/$TAG" > release.json
+          jq -e '.id == 484095208 and .prerelease and (.draft | not)' release.json
+          for mc in 26.1.2 26.2 26.3 26.4; do
+            file="nekojs-fabric-$mc-1.2.0-beta-1.jar"
+            test -s "ready/$file"
+            if jq -e --arg f "$file" '.assets[] | select(.name == $f)' release.json >/dev/null; then
+              gh release download "$TAG" --pattern "$file" --dir existing
+              cmp "existing/$file" "ready/$file"
+            else
+              gh release upload "$TAG" "ready/$file"
+            fi
+          done
+
+  curseforge:
+    needs: attach
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        mc: ['26.1.2', '26.2', '26.3', '26.4']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Get the exact published Fabric file
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --pattern "nekojs-fabric-${{ matrix.mc }}-1.2.0-beta-1.jar" --dir ready
+      - name: Publish Fabric beta to CurseForge
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          curseforge-id: '1518701'
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          files: ready/nekojs-fabric-${{ matrix.mc }}-1.2.0-beta-1.jar
+          name: NekoJS 1.2.0-beta-1 (Fabric ${{ matrix.mc }})
+          version: 1.2.0-beta-1
+          version-type: beta
+          loaders: fabric
+          game-versions: ${{ matrix.mc }}
+          changelog: |
+            Fabric build of NekoJS 1.2.0-beta-1 for Minecraft ${{ matrix.mc }}.
+            Requires Java 25, Fabric API and the Fabric build of GraalMC.
+            https://github.com/NekoJS-Dev/NekoJS/releases/tag/v1.2.0-beta-1
