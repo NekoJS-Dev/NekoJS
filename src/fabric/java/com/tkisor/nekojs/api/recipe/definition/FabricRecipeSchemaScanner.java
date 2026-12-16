@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.api.recipe.definition;
 
 import com.google.gson.JsonElement;
+import com.google.gson.JsonPrimitive;
 import com.mojang.serialization.JsonOps;
 import com.mojang.serialization.MapCodec;
 import com.tkisor.nekojs.NekoJS;
@@ -9,6 +10,7 @@ import com.tkisor.nekojs.api.recipe.definition.RecipeSchemaAutoDiscovery.Discove
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -17,15 +19,29 @@ import net.minecraft.resources.Identifier;
 /// Discovers recipe schemas after Fabric finishes registering serializers.
 public final class FabricRecipeSchemaScanner {
     private static final Pattern SIMPLE_NAME = Pattern.compile("[a-zA-Z_][a-zA-Z0-9_]*");
+    // Match the public RecipeEventJS shortcuts even where cookingtime has no codec default.
+    private static final Map<String, Map<String, JsonElement>> COOKING_DEFAULTS = Map.of(
+            "minecraft:smelting", cookingDefaults(200),
+            "minecraft:blasting", cookingDefaults(100),
+            "minecraft:smoking", cookingDefaults(100),
+            "minecraft:campfire_cooking", cookingDefaults(600));
     private static volatile RecipeTypeDefinitionRegistry discovered;
 
     private FabricRecipeSchemaScanner() {}
+
+    private static Map<String, JsonElement> cookingDefaults(int ticks) {
+        return Map.of("experience", new JsonPrimitive(0.1F), "cookingtime", new JsonPrimitive(ticks));
+    }
+
+    static RecipeTypeDefinitionRegistry definitions(DiscoveredRecipeTypes types) {
+        return RecipeSchemaAutoDiscovery.discover(() -> types, COOKING_DEFAULTS);
+    }
 
     /// The built-in serializer registry is frozen by the first resource bind. Data packs can
     /// change independently on subsequent reloads and remain in their own higher-priority layer.
     public static synchronized void install() {
         if (discovered == null) {
-            discovered = RecipeSchemaAutoDiscovery.discover(FabricRecipeSchemaScanner::scan);
+            discovered = definitions(scan());
         }
         RecipeTypeDefinitionStorage.setAutoDiscovered(discovered);
     }
@@ -51,17 +67,15 @@ public final class FabricRecipeSchemaScanner {
             if (id.getNamespace().equals("minecraft")) {
                 var crafting = VanillaCraftingSchemaKeys.forPath(id.getPath());
                 if (!crafting.isEmpty()) return crafting;
-                switch (id.getPath()) {
-                    case "smelting", "blasting", "smoking", "campfire_cooking" -> {
-                        return List.of(DiscoveredRecipeKey.required("result", RecipeFieldKind.ITEM_STACK),
-                                DiscoveredRecipeKey.required("ingredient", RecipeFieldKind.INGREDIENT),
-                                DiscoveredRecipeKey.optional("experience", RecipeFieldKind.NUMBER),
-                                DiscoveredRecipeKey.optional("cookingtime", RecipeFieldKind.INT));
-                    }
-                    case "stonecutting" -> {
-                        return List.of(DiscoveredRecipeKey.required("result", RecipeFieldKind.ITEM_STACK),
-                                DiscoveredRecipeKey.required("ingredient", RecipeFieldKind.INGREDIENT));
-                    }
+                if (COOKING_DEFAULTS.containsKey(id.toString())) {
+                    return List.of(DiscoveredRecipeKey.required("result", RecipeFieldKind.ITEM_STACK),
+                            DiscoveredRecipeKey.required("ingredient", RecipeFieldKind.INGREDIENT),
+                            DiscoveredRecipeKey.optional("experience", RecipeFieldKind.NUMBER),
+                            DiscoveredRecipeKey.optional("cookingtime", RecipeFieldKind.INT));
+                }
+                if (id.getPath().equals("stonecutting")) {
+                    return List.of(DiscoveredRecipeKey.required("result", RecipeFieldKind.ITEM_STACK),
+                            DiscoveredRecipeKey.required("ingredient", RecipeFieldKind.INGREDIENT));
                 }
             }
 

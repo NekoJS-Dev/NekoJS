@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.api.recipe.definition;
 
+import com.google.gson.JsonElement;
 import com.tkisor.nekojs.api.recipe.RecipeFieldRoles;
 
 import java.util.ArrayList;
@@ -15,6 +16,12 @@ public final class RecipeSchemaAutoDiscovery {
 
     /// Skips recipe types without a namespace separator.
     public static RecipeTypeDefinitionRegistry discover(Supplier<DiscoveredRecipeTypes> scanner) {
+        return discover(scanner, Map.of());
+    }
+
+    /// Platform defaults fill omitted optional arguments when the serializer requires explicit JSON.
+    static RecipeTypeDefinitionRegistry discover(Supplier<DiscoveredRecipeTypes> scanner,
+                                                  Map<String, Map<String, JsonElement>> defaults) {
         DiscoveredRecipeTypes discovered = scanner.get();
         RecipeTypeDefinitionRegistry.Builder builder = RecipeTypeDefinitionRegistry.builder();
 
@@ -34,9 +41,11 @@ public final class RecipeSchemaAutoDiscovery {
             Map<String, RecipeFieldDefinition> fields = new LinkedHashMap<>();
             List<String> orderedKeys = new ArrayList<>();
 
+            var fieldDefaults = defaults.getOrDefault(fullType, Map.of());
             for (DiscoveredRecipeKey key : sortedKeys) {
                 RecipeFieldDefinition field = new RecipeFieldDefinition(
-                        key.name(), key.name(), key.kind(), key.isList(), key.optional(), null,
+                        key.name(), key.name(), key.kind(), key.isList(), key.optional(),
+                        key.optional() ? fieldDefaults.get(key.name()) : null,
                         RecipeFieldRoles.roleOfName(key.name()), key.valueCodec(), true
                 );
                 fields.put(key.name(), field);

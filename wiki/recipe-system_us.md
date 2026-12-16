@@ -182,7 +182,7 @@ ServerEvents.recipes(event => {
 
   event.recipes.minecraft.smelting({
     ingredient: 'minecraft:gold_ore',
-    result: 'minecraft:gold_ingot',
+    result: { id: 'minecraft:gold_ingot' },
     experience: 1.0,
     cookingtime: 200
   }).id('mypack:smelt_gold')
@@ -325,7 +325,7 @@ A schema lets you pass positional arguments, checks required fields, lets `repla
 
 NeoForge and Fabric development builds after 1.2.0-beta-1 scan registered recipe serializers automatically. A JSON file can add or override a schema on either loader. On the released Fabric 1.2.0-beta-1 build, supply a schema or a full recipe JSON object for types without a native handler.
 
-In a Fabric development build, call `RecipeSchema.describe("minecraft", "smelting")` inside `ServerEvents.recipes` to inspect fields and argument order. For example, `event.recipes.minecraft.smelting("minecraft:stone", "minecraft:diorite", 0.25, 97)` smelts diorite into stone in 97 ticks and awards 0.25 experience.
+In a Fabric development build, call `RecipeSchema.describe("minecraft", "smelting")` inside `ServerEvents.recipes` to inspect fields and argument order. For example, `event.recipes.minecraft.smelting("minecraft:stone", "minecraft:diorite", 0.25, 97)` smelts diorite into stone in 97 ticks and awards 0.25 experience. Passing only the result and ingredient uses the smelting defaults of 0.1 experience and 200 ticks.
 
 Fabric provides typed fields for vanilla shaped and shapeless crafting, smelting, blasting, smoking, campfire cooking and stonecutting. Other serializers that expose simple field names get optional JSON fields. The mod validates the actual requirements and formats. For automatically discovered recipes, Fabric treats a single object as raw recipe JSON, preserving extra fields and custom ingredient formats. Use positional arguments for typed conversion. Write a schema to specify argument types, defaults or nested paths.
 

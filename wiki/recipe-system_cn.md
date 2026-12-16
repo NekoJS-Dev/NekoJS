@@ -182,7 +182,7 @@ ServerEvents.recipes(event => {
 
   event.recipes.minecraft.smelting({
     ingredient: 'minecraft:gold_ore',
-    result: 'minecraft:gold_ingot',
+    result: { id: 'minecraft:gold_ingot' },
     experience: 1.0,
     cookingtime: 200
   }).id('mypack:smelt_gold')
@@ -325,7 +325,7 @@ schema 描述一种配方有哪些字段。NeoForge 以及四个 Fabric 版本�
 
 NeoForge 和 1.2.0-beta-1 之后的 Fabric 开发版会自动扫描已注册的配方序列化器。两个加载器都允许用 JSON 文件新增或覆盖 schema。使用已发布的 Fabric 1.2.0-beta-1 时，没有原生处理方法的配方仍需手写 schema 或传入完整的配方 JSON。
 
-在 Fabric 开发版的 `ServerEvents.recipes` 回调中，可以用 `RecipeSchema.describe("minecraft", "smelting")` 查看字段和参数顺序。例如，`event.recipes.minecraft.smelting("minecraft:stone", "minecraft:diorite", 0.25, 97)` 用闪长岩烧出石头，经验值为 0.25，耗时 97 tick。
+在 Fabric 开发版的 `ServerEvents.recipes` 回调中，可以用 `RecipeSchema.describe("minecraft", "smelting")` 查看字段和参数顺序。例如，`event.recipes.minecraft.smelting("minecraft:stone", "minecraft:diorite", 0.25, 97)` 用闪长岩烧出石头，经验值为 0.25，耗时 97 tick。若只传产物和原料，熔炼默认给 0.1 经验，耗时 200 tick。
 
 Fabric 为原版有序合成、无序合成、熔炼、高炉、烟熏、营火烹饪和切石提供带类型的字段。其他序列化器如果能列出简单字段名，就会生成可选的 JSON 字段。实际必填项和格式由对应模组校验。只传一个对象给自动发现的配方时，Fabric 会把它当作完整的原始 JSON，保留额外字段和自定义原料的格式。要使用类型转换，请按位置传参。需要指定参数类型、默认值或嵌套路径时，请手写 schema。
 

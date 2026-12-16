@@ -20,9 +20,18 @@ ServerEvents.recipes(event => {
   }
   discovered.validate()
 
+  const shortRecipe = event.recipes.minecraft.smelting("minecraft:stone", "minecraft:calcite")
+    .id("fabric_ci:short_smelting")
+  const shortJson = JSON.parse(shortRecipe.json().toString())
+  if (shortJson.cookingtime !== 200 || shortJson.experience !== 0.1) {
+    throw new Error("Fabric two-argument smelting did not use the existing shortcut defaults")
+  }
+  shortRecipe.validate()
+
   // A previously valid one-object call can contain keys beyond the inferred contract.
   const raw = event.recipes.minecraft.smelting({
-    ingredient: "minecraft:granite", result: { id: "minecraft:stone" }, group: "fabric_ci"
+    ingredient: "minecraft:granite", result: { id: "minecraft:stone" },
+    group: "fabric_ci", experience: 0.25, cookingtime: 131
   }).id("fabric_ci:raw_smelting")
   if (JSON.parse(raw.json().toString()).group !== "fabric_ci") {
     throw new Error("Fabric schema discovery discarded an extra raw recipe field")
@@ -66,6 +75,7 @@ ServerEvents.recipes(event => {
 
 ServerEvents.afterRecipes(event => {
   if (event.count({ id: discoveredRecipeId }) !== 1 ||
+      event.count({ id: "fabric_ci:short_smelting" }) !== 1 ||
       event.count({ id: "fabric_ci:overridden_smelting" }) !== 1 ||
       event.count({ id: "fabric_ci:raw_smelting" }) !== 1) {
     throw new Error("Fabric did not load the recipe created through the auto-discovered schema")

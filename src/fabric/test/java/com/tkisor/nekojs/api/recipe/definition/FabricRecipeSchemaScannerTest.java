@@ -27,21 +27,25 @@ class FabricRecipeSchemaScannerTest {
         var keys = FabricRecipeSchemaScanner.keysFor(id, () -> Mill.CODEC);
         assertEquals(List.of("feedstock", "result", "cost"), keys.stream().map(DiscoveredRecipeKey::name).toList());
         assertTrue(keys.stream().allMatch(key -> key.kind() == RecipeFieldKind.JSON && key.optional()));
-        var schema = RecipeSchemaAutoDiscovery.discover(() ->
+        var schema = FabricRecipeSchemaScanner.definitions(
                 DiscoveredRecipeTypes.of(Map.of(id.toString(), keys))).get("example", "smelting");
         assertEquals(List.of(List.of("result", "feedstock", "cost")), schema.constructors());
         assertEquals(RecipeFieldRole.OUTPUT, schema.fields().get("result").role());
+        assertTrue(schema.fields().values().stream().allMatch(field -> field.defaultValue() == null));
     }
 
     @Test
     void cookingHasShortAndFullConstructorsWithOutputFirst() {
-        for (String path : List.of("smelting", "blasting", "smoking", "campfire_cooking")) {
+        var durations = Map.of("smelting", 200, "blasting", 100, "smoking", 100, "campfire_cooking", 600);
+        for (String path : durations.keySet()) {
             var id = Identifier.fromNamespaceAndPath("minecraft", path);
             var keys = FabricRecipeSchemaScanner.keysFor(id, () -> fail("Vanilla contracts are explicit"));
-            var schema = RecipeSchemaAutoDiscovery.discover(() ->
+            var schema = FabricRecipeSchemaScanner.definitions(
                     DiscoveredRecipeTypes.of(Map.of(id.toString(), keys))).get("minecraft", path);
             assertEquals(List.of(List.of("result", "ingredient", "experience", "cookingtime"),
                     List.of("result", "ingredient")), schema.constructors());
+            assertEquals(durations.get(path).intValue(), schema.fields().get("cookingtime").defaultValue().getAsInt());
+            assertEquals(0.1F, schema.fields().get("experience").defaultValue().getAsFloat());
             assertEquals(RecipeFieldKind.ITEM_STACK, schema.fields().get("result").kind());
             assertEquals(RecipeFieldKind.INGREDIENT, schema.fields().get("ingredient").kind());
         }
