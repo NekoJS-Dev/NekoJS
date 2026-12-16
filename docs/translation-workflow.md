@@ -47,7 +47,15 @@ node --test scripts/wiki-docs.test.mjs
 node scripts/wiki-docs.mjs check --strict
 ```
 
-Preserve unrelated working changes and do not commit or push unless asked. GitHub Wiki publishing is a separate step; after publishing, spot-check language links, sidebar, and anchors on the live Wiki.
+Preserve unrelated working changes and do not commit or push unless asked. GitHub Wiki publishing is automated separately from the main build; after publishing, spot-check language links, sidebar, and anchors on the live Wiki.
+
+## 6. Publish to GitHub Wiki
+
+The **Publish GitHub Wiki** Actions workflow publishes the committed `main/wiki/` tree to the repository's separate GitHub Wiki. It runs when `wiki/`, the manifest, or its publishing configuration changes on `main`; maintainers can also run it manually from Actions.
+
+- Edit `main/wiki/` as the source of truth. Direct edits to corresponding live Wiki pages will be overwritten by the next sync.
+- The workflow reports the normal documentation check as advisory, but refuses to publish if any canonical language pair or shared navigation file is missing. Continue to run the strict checks when reviewing documentation.
+- The publisher retains destination-only pages and never force-pushes or deletes them. It confirms the new remote Wiki commit after publication; consult the Actions log to verify the sync.
 
 ## Legacy pages
 

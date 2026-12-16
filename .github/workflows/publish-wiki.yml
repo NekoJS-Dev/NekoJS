@@ -1,0 +1,41 @@
+name: Publish GitHub Wiki
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'wiki/**'
+      - 'docs/wiki-pages.json'
+      - 'scripts/publish-wiki.sh'
+      - '.github/workflows/publish-wiki.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-wiki-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # Always publish the latest main, even when an older run was queued first.
+      - name: Checkout canonical Wiki
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Check Wiki documentation (advisory)
+        run: node scripts/wiki-docs.mjs check
+
+      - name: Publish and verify remote Wiki
+        env:
+          WIKI_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-wiki.sh "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.wiki.git"
