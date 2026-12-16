@@ -43,6 +43,12 @@ class RecipeCodecIntrospectorTest {
     }
 
     @Test
+    void aMissingValueHandledByTheOuterCodecDoesNotBecomeRequired() {
+        var codec = Codec.INT.fieldOf("cost").orElse(9);
+        assertEquals(List.of(optional("cost", RecipeFieldKind.JSON)), RecipeCodecIntrospector.inspect(codec));
+    }
+
+    @Test
     void incompatibleUsesOfTheSameWireKeyCannotClaimAScalarType() {
         record Conflict(String text, int amount) {}
         MapCodec<Conflict> codec = RecordCodecBuilder.mapCodec(instance -> instance.group(
@@ -55,7 +61,7 @@ class RecipeCodecIntrospectorTest {
     @Test
     void aReservedOrUnsafeKeyRejectsTheWholeSignature() {
         record Unsafe(String label, int value) {}
-        for (String key : List.of("type", "nested.cost", "cost[0]", "1st")) {
+        for (String key : List.of("type", "constructor", "__proto__", "nested.cost", "cost[0]", "1st")) {
             MapCodec<Unsafe> codec = RecordCodecBuilder.mapCodec(instance -> instance.group(
                     Codec.STRING.fieldOf("label").forGetter(Unsafe::label),
                     Codec.INT.fieldOf(key).forGetter(Unsafe::value)

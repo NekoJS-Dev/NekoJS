@@ -7,6 +7,11 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.tkisor.nekojs.api.recipe.definition.RecipeSchemaAutoDiscovery.DiscoveredRecipeKey;
 import com.tkisor.nekojs.api.recipe.definition.RecipeSchemaAutoDiscovery.DiscoveredRecipeTypes;
+import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.catalog.RecipeNamespaceCatalogEntry;
+import com.tkisor.nekojs.api.catalog.RecipeSchemaTypeEntry;
+import com.tkisor.nekojs.probe.backend.typescript.RecipeEventDeclarationGenerator;
+import com.tkisor.nekojs.probe.types.TypeAliasRegistry;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.resources.Identifier;
@@ -40,6 +45,19 @@ class FabricRecipeSchemaScannerTest {
                 {"feedstock":"grain","result":"flour"}
                 """);
         assertEquals(new Mill("grain", "flour", 10), Mill.CODEC.codec().parse(JsonOps.INSTANCE, shortRecipe).getOrThrow());
+    }
+
+    @Test
+    void probeGeneratesTypedPositionalArgumentsAndAChainableSetterFromTheRecord() {
+        var keys = MinecraftRecipeSchemaScanner.keysFor(Identifier.fromNamespaceAndPath("example", "mill"), () -> Mill.CODEC);
+        var schema = MinecraftRecipeSchemaScanner.definitions(
+                DiscoveredRecipeTypes.of(Map.of("example:mill", keys))).get("example", "mill");
+        var entry = new RecipeNamespaceCatalogEntry("example", null, List.of("mill"), true,
+                List.of(), List.of(), List.of(RecipeSchemaTypeEntry.from(schema)));
+        String declarations = new RecipeEventDeclarationGenerator(new TypeAliasRegistry())
+                .generate(List.of(entry), ScriptType.SERVER);
+        assertTrue(declarations.contains("mill(result: string, feedstock: string, cost?: number)"), declarations);
+        assertTrue(declarations.contains("cost(cost: number): this;"), declarations);
     }
 
     @Test

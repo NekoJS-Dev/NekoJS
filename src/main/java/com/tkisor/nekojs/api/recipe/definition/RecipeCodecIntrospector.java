@@ -67,7 +67,8 @@ final class RecipeCodecIntrospector {
                 if (!key.isJsonPrimitive() || !key.getAsJsonPrimitive().isString()) return List.of();
                 String name = key.getAsString();
                 // A dotted key is a literal codec key but a nested path in the schema API.
-                if (name.equals("type") || !simpleName(name)) return List.of();
+                if (name.equals("type") || name.equals("constructor") || name.equals("__proto__")
+                        || !simpleName(name)) return List.of();
                 result.putIfAbsent(name, DiscoveredRecipeKey.optional(name, RecipeFieldKind.JSON));
             }
         }
@@ -127,7 +128,11 @@ final class RecipeCodecIntrospector {
 //? if neoforge {
         if (codec == FluidStack.CODEC) return RecipeFieldKind.FLUID_STACK;
         if (codec == FluidIngredient.CODEC) return RecipeFieldKind.FLUID_INGREDIENT;
+//? if >=26 {
         if (codec == SizedFluidIngredient.CODEC) return RecipeFieldKind.SIZED_FLUID_INGREDIENT;
+//?} else {
+        //if (codec == SizedFluidIngredient.NESTED_CODEC) return RecipeFieldKind.SIZED_FLUID_INGREDIENT;
+//?}
 //?}
         return null;
     }
@@ -162,7 +167,11 @@ final class RecipeCodecIntrospector {
             return true;
         }
         var owner = type.getEnclosingClass();
-        if (owner == RecordCodecBuilder.class || owner == RecordCodecBuilder.Instance.class) return true;
+        if (owner == RecordCodecBuilder.Instance.class) return true;
+        if (owner == RecordCodecBuilder.class) {
+            var method = type.getEnclosingMethod();
+            return method != null && method.getName().equals("build");
+        }
         if (owner != MapCodec.class && owner != MapDecoder.class && owner != Codec.class && owner != Decoder.class) {
             return false;
         }

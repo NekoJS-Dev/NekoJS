@@ -43,10 +43,12 @@ public final class RecipeSchemaAutoDiscovery {
 
             var fieldDefaults = defaults.getOrDefault(fullType, Map.of());
             for (DiscoveredRecipeKey key : sortedKeys) {
+                // Only write explicit platform defaults. Other inferred fields use detached
+                // preparation so conversion errors cannot leave half-built recipes behind.
+                JsonElement defaultValue = key.optional() ? fieldDefaults.get(key.name()) : null;
                 RecipeFieldDefinition field = new RecipeFieldDefinition(
-                        key.name(), key.name(), key.kind(), key.isList(), key.optional(),
-                        key.optional() ? fieldDefaults.get(key.name()) : null,
-                        RecipeFieldRoles.roleOfName(key.name()), key.valueCodec(), true
+                        key.name(), key.name(), key.kind(), key.isList(), key.optional(), defaultValue,
+                        RecipeFieldRoles.roleOfName(key.name()), key.valueCodec(), defaultValue != null
                 );
                 fields.put(key.name(), field);
                 orderedKeys.add(key.name());

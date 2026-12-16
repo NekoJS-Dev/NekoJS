@@ -11,6 +11,8 @@ import com.tkisor.nekojs.api.recipe.definition.RecipeFieldDefinition;
 import com.tkisor.nekojs.api.recipe.definition.RecipeFieldKind;
 import com.tkisor.nekojs.api.recipe.definition.RecipeFieldRole;
 import com.tkisor.nekojs.api.recipe.definition.RecipeFieldValueCodec;
+import com.tkisor.nekojs.api.recipe.definition.RecipeSchemaAutoDiscovery;
+import com.tkisor.nekojs.api.recipe.definition.RecipeSchemaAutoDiscovery.DiscoveredRecipeKey;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinition;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionRegistry;
 import graal.graalvm.polyglot.Context;
@@ -114,6 +116,30 @@ class RecipeCompatibilitySchemaTest {
         var registry = RecipeTypeDefinitionRegistry.builder().add(definition).build();
         return (ProxyExecutable) new RecipeNamespaceProxy(host, definition.namespace(), null, registry)
                 .getMember(definition.name());
+    }
+
+    @Test
+    void discoveredConstructorValidatesBeforePublicationAndAllowsFluentOverrides() {
+        var keys = List.of(DiscoveredRecipeKey.required("count", RecipeFieldKind.INT),
+                DiscoveredRecipeKey.optional("cost", RecipeFieldKind.INT));
+        var definition = RecipeSchemaAutoDiscovery.discover(() ->
+                RecipeSchemaAutoDiscovery.DiscoveredRecipeTypes.of(Map.of("example:mill", keys))).get("example", "mill");
+        Host host = new Host() {
+            @Override public JsonElement encodeField(RecipeFieldKind kind, Value value) {
+                if (!value.fitsInInt()) throw new IllegalArgumentException("Expected an integer");
+                return super.encodeField(kind, value);
+            }
+        };
+        var mill = executable(host, definition);
+        assertThrows(IllegalArgumentException.class, () -> mill.execute(value(3), value("invalid")));
+        assertThrows(IllegalArgumentException.class, () -> mill.execute(named(Map.of("cost", 10))));
+        assertEquals(0, host.publications);
+
+        ProxyObject builder = (ProxyObject) mill.execute(value(3));
+        assertEquals(1, host.publications);
+        assertFalse(host.json.has("cost"));
+        assertSame(builder, ((ProxyExecutable) builder.getMember("cost")).execute(value(21)));
+        assertEquals(21, host.json.get("cost").getAsInt());
     }
 
     @Test
