@@ -22,7 +22,7 @@ NekoJS supports two loaders: NeoForge and Fabric. NeoForge has the most complete
 | Fabric | 26.3 | 25 | Some features missing; see the table below |
 | Fabric | 26.4 | 25 | Some features missing; see the table below |
 
-The table lists build targets. Check [Releases](https://github.com/NekoJS-Dev/NekoJS/releases) for published NeoForge builds. Fabric is available only as a CI build. Both loaders require the matching [Graal](https://www.curseforge.com/minecraft/mc-mods/graal) dependency. See [Quick start](quick-start_us) for downloads.
+Starting with `1.2.0-beta-1`, you can download both NeoForge and Fabric builds from [GitHub Releases](https://github.com/NekoJS-Dev/NekoJS/releases) or [CurseForge](https://www.curseforge.com/minecraft/mc-mods/nekojs). Both loaders require [Graal](https://www.curseforge.com/minecraft/mc-mods/graal). Fabric also requires [Fabric API](https://www.curseforge.com/minecraft/mc-mods/fabric-api). See [Quick start](quick-start_us) for installation instructions.
 
 <a id="wiki-section-3"></a>
 ## Feature comparison

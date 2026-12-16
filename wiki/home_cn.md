@@ -26,7 +26,7 @@ NekoJS 是一个 Minecraft 脚本模组：用 JavaScript（也可以用 TypeScri
 <a id="wiki-section-3"></a>
 ## 一分钟体验
 
-1. 把 NekoJS 和前置模组 [Graal](https://www.curseforge.com/minecraft/mc-mods/graal)（[按加载器选择所需版本](quick-start_cn#wiki-section-2)）放进 `mods/`，启动游戏。
+1. 将 NekoJS 和 Graal 放进 `mods/`，使用 Fabric 时还需放入 Fabric API，然后启动游戏。所需版本见[安装说明](quick-start_cn#wiki-section-2)。
 2. 游戏目录下会出现 `nekojs/` 文件夹。新建 `nekojs/server_scripts/hello.js`：
 
 ```javascript
@@ -59,7 +59,7 @@ console.info('Hello, NekoJS!')
 | NeoForge | 26.1.2、26.2.0、26.3.0、26.4.0 | 25 |
 | Fabric | 26.1.2、26.2、26.3、26.4 | 25 |
 
-上表列出开发目标。NeoForge 已发布的版本见 [Releases](https://github.com/NekoJS-Dev/NekoJS/releases)。Fabric 仅提供 [CI 测试包](quick-start_cn#wiki-section-2)，部分功能尚未移植，详见 [平台与兼容性](platform-compatibility_cn)。
+从 `1.2.0-beta-1` 起，NeoForge 和 Fabric 版都可以从 [GitHub Releases](https://github.com/NekoJS-Dev/NekoJS/releases) 或 [CurseForge](https://www.curseforge.com/minecraft/mc-mods/nekojs) 下载。Fabric 版的部分功能尚未移植，详见[平台与兼容性](platform-compatibility_cn)。
 
 <!-- wiki-nav -->
 

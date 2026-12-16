@@ -26,7 +26,7 @@ If something goes wrong, check the [FAQ](faq_us). If you see a `NEKO-xxxx` code,
 <a id="wiki-section-3"></a>
 ## Try it in one minute
 
-1. Put NekoJS and its dependency [Graal](https://www.curseforge.com/minecraft/mc-mods/graal) ([version requirements by loader](quick-start_us#wiki-section-2)) in `mods/` and start the game.
+1. Put NekoJS, Graal and (on Fabric) Fabric API in `mods/` and start the game. See [installation instructions](quick-start_us#wiki-section-2) for the required versions.
 2. A `nekojs/` folder appears in your game folder. Create `nekojs/server_scripts/hello.js`:
 
 ```javascript
@@ -59,7 +59,7 @@ For the full walkthrough — changing a recipe, adding an item, and turning on c
 | NeoForge | 26.1.2, 26.2.0, 26.3.0, 26.4.0 | 25 |
 | Fabric | 26.1.2, 26.2, 26.3, 26.4 | 25 |
 
-The table lists build targets. Check [Releases](https://github.com/NekoJS-Dev/NekoJS/releases) for published NeoForge builds. Fabric is available only as a [CI build](quick-start_us#wiki-section-2) and lacks some features. See [Platforms and compatibility](platform-compatibility_us).
+Starting with `1.2.0-beta-1`, you can download both NeoForge and Fabric builds from [GitHub Releases](https://github.com/NekoJS-Dev/NekoJS/releases) or [CurseForge](https://www.curseforge.com/minecraft/mc-mods/nekojs). Some features are still missing on Fabric. See [Platforms and compatibility](platform-compatibility_us).
 
 <!-- wiki-nav -->
 

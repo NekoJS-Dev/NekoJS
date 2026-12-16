@@ -1,4 +1,4 @@
-"""Checks source-root probe arguments and failure reporting without launching Gradle."""
+"""Checks CI coverage, source-root probe arguments and failure reporting without launching Gradle."""
 
 import contextlib
 import importlib.util
@@ -110,10 +110,38 @@ class ActiveNodeMatrixGateTest(unittest.TestCase):
         ]
         node_ids = [node["id"] for node in gates.parse_nodes()]
         self.assertEqual(expected, node_ids)
+        self.assertEqual(expected, gates.SUBSET_SPEC["release-publish"]["expect"])
+        self.assertEqual([], gates.SUBSET_SPEC["release-publish"]["skip"])
         subset_gate = gates.gate_subsets()
         self.assertEqual([], subset_gate.failures)
         processor_gate = gates.gate_processor()
         self.assertEqual([], processor_gate.failures)
+
+    def test_fabric_release_requires_one_active_upload_with_matching_metadata(self):
+        node = next(node for node in gates.parse_nodes() if node["id"] == "26.2.0-fabric")
+        workflow = """  release:
+    steps:
+      - name: Create GitHub release
+        with:
+          files: artifacts/*.jar
+  curseforge:
+    steps:
+"""
+        step = """      - name: Publish Fabric 26.2 file
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          curseforge-id: '1518701'
+          files: artifacts/nekojs-fabric-26.2-*.jar
+          loaders: fabric
+          game-versions: 26.2
+"""
+        for broken in ("", step * 2, step.replace("files:", "# files:"),
+                       step.replace("loaders: fabric", "loaders: neoforge"),
+                       step.replace("game-versions: 26.2", "game-versions: 26.2.0")):
+            with self.subTest(step=broken):
+                gate = gates.Gate("ci-subset-consistency", "test", [])
+                gates.check_release_steps(gate, workflow + broken, [node])
+                self.assertEqual(["26.2.0-fabric"], [failure["node"] for failure in gate.failures])
 
 
 if __name__ == "__main__":

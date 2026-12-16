@@ -219,7 +219,7 @@ NekoJS 模组 jar 不内嵌 ICU4J。两个加载器均要求 GraalMC 25.5.0 或�
 | `update beta <版本>` | beta |
 | `update alpha <版本>` | alpha |
 
-发版会创建 GitHub Release 并发布到 CurseForge，前提是构建和 Fabric 冒烟都通过。Fabric jar 目前只作为 CI 产物，不随正式版发布。
+从 `1.2.0-beta-1` 起，构建和 Fabric 冒烟测试通过后，CI 会将 5 个 NeoForge JAR 和 4 个 Fabric JAR 发布到 GitHub Releases 和 CurseForge。
 
 <a id="wiki-section-14"></a>
 ## 已知边界

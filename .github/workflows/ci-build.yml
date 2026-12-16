@@ -357,29 +357,33 @@ jobs:
         shell: bash
         env:
           IS_RELEASE: ${{ needs.analyze.outputs.is_release }}
+          RELEASE_VERSION: ${{ needs.analyze.outputs.version }}
           SHORT_SHA: ${{ needs.analyze.outputs.short_sha }}
         run: |
           set -euo pipefail
           mkdir -p artifacts
 
-          while IFS= read -r jar; do
-            name="$(basename "$jar")"
-            case "$name" in
-              *-sources.jar|*-javadoc.jar|*-dev.jar|*-plain.jar|*-server.jar) continue ;;
-            esac
-
-            # Fabric builds are CI artifacts only until the runtime smoke gate and release plan are approved.
-            # Do not attach an unverified Fabric jar to a public GitHub release.
-            if [[ "$IS_RELEASE" == "true" && "$name" == nekojs-fabric-* ]]; then
-              continue
-            fi
-
-            if [[ "$IS_RELEASE" == "true" ]]; then
-              cp "$jar" "artifacts/$name"
-            else
+          if [[ "$IS_RELEASE" == "true" ]]; then
+            # Each verified node must supply its own loader, Minecraft and mod version.
+            # Fabric's Minecraft version can be shorter than the Stonecutter node ID.
+            for dir in downloaded-nodes/node-output-*; do
+              node="${dir##*/node-output-}"
+              props="versions/$node/gradle.properties"
+              loader="$(sed -n 's/^deps\.platform=//p' "$props")"
+              mc="$(sed -n 's/^deps\.minecraft=//p' "$props")"
+              name="nekojs-$loader-$mc-$RELEASE_VERSION.jar"
+              test -s "$dir/libs/$name" || { echo "::error::Missing release file for $node ($name)"; exit 1; }
+              cp "$dir/libs/$name" "artifacts/$name"
+            done
+          else
+            while IFS= read -r jar; do
+              name="$(basename "$jar")"
+              case "$name" in
+                *-sources.jar|*-javadoc.jar|*-dev.jar|*-plain.jar|*-server.jar) continue ;;
+              esac
               cp "$jar" "artifacts/${name%.jar}-dev-${SHORT_SHA}.jar"
-            fi
-          done < <(find versions -path '*/build/libs/*.jar' -type f | sort)
+            done < <(find versions -path '*/build/libs/*.jar' -type f | sort)
+          fi
 
           if ! compgen -G 'artifacts/*.jar' > /dev/null; then
             echo "No jar artifacts were produced" >&2
@@ -784,18 +788,53 @@ jobs:
           game-versions: 1.21.1
           changelog: ${{ steps.changelog.outputs.notes }}
 
-      # Fabric builds are excluded from this publishing job.
-      # - name: Publish Fabric 26.1.2 file
-      #   uses: Kir-Antipov/mc-publish@v3.3
-      #   with:
-      #     curseforge-id: '1518701'
-      #     curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
-      #     files: artifacts/nekojs-fabric-26.1.2-*.jar
-      #     name: NekoJS ${{ needs.analyze.outputs.version }} (Fabric 26.1.2)
-      #     version-type: ${{ needs.analyze.outputs.channel }}
-      #     loaders: fabric
-      #     game-versions: 26.1.2
-      #     changelog: ${{ steps.changelog.outputs.notes }}
+      - name: Publish Fabric 26.1.2 file
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          curseforge-id: '1518701'
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          files: artifacts/nekojs-fabric-26.1.2-*.jar
+          name: NekoJS ${{ needs.analyze.outputs.version }} (Fabric 26.1.2)
+          version-type: ${{ needs.analyze.outputs.channel }}
+          loaders: fabric
+          game-versions: 26.1.2
+          changelog: ${{ steps.changelog.outputs.notes }}
+
+      - name: Publish Fabric 26.2 file
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          curseforge-id: '1518701'
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          files: artifacts/nekojs-fabric-26.2-*.jar
+          name: NekoJS ${{ needs.analyze.outputs.version }} (Fabric 26.2)
+          version-type: ${{ needs.analyze.outputs.channel }}
+          loaders: fabric
+          game-versions: 26.2
+          changelog: ${{ steps.changelog.outputs.notes }}
+
+      - name: Publish Fabric 26.3 file
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          curseforge-id: '1518701'
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          files: artifacts/nekojs-fabric-26.3-*.jar
+          name: NekoJS ${{ needs.analyze.outputs.version }} (Fabric 26.3)
+          version-type: ${{ needs.analyze.outputs.channel }}
+          loaders: fabric
+          game-versions: 26.3
+          changelog: ${{ steps.changelog.outputs.notes }}
+
+      - name: Publish Fabric 26.4 file
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          curseforge-id: '1518701'
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          files: artifacts/nekojs-fabric-26.4-*.jar
+          name: NekoJS ${{ needs.analyze.outputs.version }} (Fabric 26.4)
+          version-type: ${{ needs.analyze.outputs.channel }}
+          loaders: fabric
+          game-versions: 26.4
+          changelog: ${{ steps.changelog.outputs.notes }}
 
       # Modrinth publishing requires both the project ID variable and the API token secret.
       - name: Publish to Modrinth

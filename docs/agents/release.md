@@ -9,3 +9,4 @@ Run through this before any version bump or release. Wiki updates do not replace
    ./gradlew :common:generateAuthoringManifest :common:authoringStdioJar :common:check
    ```
 4. **Trigger CI release** (when publishing): push to `main`/`master` with a commit title matching `update <version>`, `update beta <version>`, or `update alpha <version>` (see [ci-build.yml](../../.github/workflows/ci-build.yml)).
+5. **Verify both loaders** on GitHub Releases and CurseForge. Starting with `v1.2.0-beta-1`, expect five NeoForge JARs and four Fabric JARs. Check Fabric filenames and CurseForge game versions against `deps.minecraft` (`26.1.2`, `26.2`, `26.3`, `26.4`).

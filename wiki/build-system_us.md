@@ -219,7 +219,7 @@ A separate job runs `:common:check` again on JDK 21 to catch hidden dependencies
 | `update beta <version>` | beta |
 | `update alpha <version>` | alpha |
 
-A release creates a GitHub Release and publishes to CurseForge, once the build and the Fabric smoke tests pass. Fabric jars are currently CI artifacts only and are not attached to releases.
+Starting with `1.2.0-beta-1`, CI publishes five NeoForge JARs and four Fabric JARs to GitHub Releases and CurseForge once the build and Fabric smoke tests pass.
 
 <a id="wiki-section-14"></a>
 ## Known limits

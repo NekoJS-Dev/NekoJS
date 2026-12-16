@@ -10,12 +10,13 @@
 <a id="wiki-section-2"></a>
 ## 1. 安装
 
-你需要两个模组：
+请按 Minecraft 版本和加载器选择对应的文件。
 
-- **NekoJS**：NeoForge 版请按 Minecraft 版本从 [CurseForge](https://www.curseforge.com/minecraft/search?search=NekoJS) 或 [GitHub Releases](https://github.com/NekoJS-Dev/NekoJS/releases) 选择已发布的 JAR。Fabric 目前只有 CI 测试包：在 [GitHub Actions](https://github.com/NekoJS-Dev/NekoJS/actions/workflows/ci-build.yml?query=branch%3Amain+event%3Apush) 中打开 `main` 分支上一次成功的开发构建，下载 `NekoJS-Dev-Jars`，解压后选用对应的 Fabric JAR。
+- 从 [GitHub Releases](https://github.com/NekoJS-Dev/NekoJS/releases) 或 [CurseForge](https://www.curseforge.com/minecraft/mc-mods/nekojs) 下载 **NekoJS**。从 `1.2.0-beta-1` 起，Fabric 用户选用文件名以 `nekojs-fabric-` 开头的 JAR，NeoForge 用户选用以 `nekojs-neoforge-` 开头的 JAR。
 - **[Graal](https://www.curseforge.com/minecraft/mc-mods/graal)**：NekoJS 的前置，负责真正执行 JavaScript。两个加载器均要求 **GraalMC 25.5.0 或更高**。当前固定下载为 [Modrinth 上的 NeoForge 版本](https://modrinth.com/mod/bjcrgPcA/version/O8qtoV6d) 和 [CurseForge 上的 Fabric 版本（文件 9555615）](https://www.curseforge.com/minecraft/mc-mods/graal/files/9555615)。
+- 使用 Fabric 时还需要安装 **[Fabric API](https://www.curseforge.com/minecraft/mc-mods/fabric-api)**。
 
-两者都要选和你的 Minecraft 版本、加载器（NeoForge 或 Fabric）对应的文件。把它们放进 `mods/` 文件夹，启动游戏。
+将下载的 JAR 放进 `mods/` 文件夹，启动游戏。
 
 > 每个 Minecraft 版本与加载器组合只提供一个 NekoJS 模组 jar，客户端和专用服务器使用同一个文件，不再提供单独的 `-server` jar。
 

@@ -148,19 +148,16 @@ SUBSET_SPEC = {
         "intentionalSkip": [],
     },
     "release-publish": {
-        "purpose": "Release channel publishes NeoForge node artifacts; Fabric jars remain CI-only artifacts",
+        "purpose": "Publish NeoForge and Fabric jars to GitHub Releases and CurseForge",
         "owner": "release/CI-publish owner",
-        "expect": ["1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.4.0"],
-        "expectPlatform": "neoforge",
-        "skip": ["26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric", "26.4.0-fabric"],
+        "expect": ["1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.4.0",
+                   "26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric", "26.4.0-fabric"],
+        "expectPlatform": None,
+        "skip": [],
         "commands": [],
         "steps": ["Create GitHub release", "Publish to CurseForge"],
-        "workflow": ["artifacts/nekojs-neoforge-26.1.2-", "artifacts/nekojs-neoforge-26.2.0-",
-                     "artifacts/nekojs-neoforge-26.3.0-", "artifacts/nekojs-neoforge-26.4.0-",
-                     "artifacts/nekojs-neoforge-1.21.1-"],
-        "intentionalSkip": [
-            "Fabric artifacts do not enter public releases: CurseForge Fabric publish blocks remain "
-            "commented out by plan; Prepare artifacts skips nekojs-fabric-* on release builds"],
+        "workflow": [],
+        "intentionalSkip": [],
     },
 }
 
@@ -242,6 +239,39 @@ def iter_run_commands(text):
     return "\n".join(out)
 
 
+def workflow_job(workflow, job):
+    match = re.search(r"(?ms)^  " + re.escape(job) + r":\n(.*?)(?=^  [a-zA-Z0-9_-]+:\n|\Z)", workflow)
+    return match.group(1) if match else ""
+
+
+def check_release_steps(gate, workflow, nodes):
+    if not re.search(r"(?m)^ +files: +artifacts/\*\.jar *$", workflow_job(workflow, "release")):
+        gate.fail("release-publish", "github", WORKFLOW, "files: artifacts/*.jar",
+                  "GitHub release must include jars from both loaders")
+
+    # Match the file, loader and game version in the same active CurseForge step.
+    uploads = []
+    for step in re.split(r"(?m)^      - ", workflow_job(workflow, "curseforge"))[1:]:
+        if not re.search(r"(?mi)^ +uses: +Kir-Antipov/mc-publish@", step):
+            continue
+        inputs = {key: value.strip("'\"") for key, value in re.findall(
+            r"(?m)^ +(curseforge-id|files|loaders|game-versions): +([^ #\n]+)", step)}
+        if "curseforge-id" in inputs:
+            uploads.append(inputs)
+
+    for node in nodes:
+        # Fabric's 26.2.0-fabric node builds and publishes for Minecraft 26.2.
+        version = node["props"].get("deps.minecraft", "")
+        loader = node["platform"]
+        pattern = f"artifacts/nekojs-{loader}-{version}-*.jar"
+        matches = [(step.get("loaders"), step.get("game-versions"))
+                   for step in uploads if step.get("files") == pattern]
+        if matches != [(loader, version)]:
+            gate.fail("release-publish", node["id"], WORKFLOW,
+                      f"one CurseForge upload for {pattern} with loaders={loader} and game-versions={version}",
+                      f"Found {len(matches)} matching file steps with metadata {matches}")
+
+
 def gate_subsets(repo=REPO):
     gate = Gate("ci-subset-consistency", "build-convention/CI-build owner",
                 [WORKFLOW, "settings.gradle.kts", "versions/*/gradle.properties"])
@@ -298,8 +328,7 @@ def gate_subsets(repo=REPO):
             gate.row(node, "covered", purpose)
 
     # The all-node build matrix must match the Stonecutter node graph exactly.
-    matrix_match = re.search(r"(?ms)^  build-nodes:\n(.*?)(?=^  [a-zA-Z0-9_-]+:\n|\Z)", workflow)
-    build_nodes_block = matrix_match.group(1) if matrix_match else ""
+    build_nodes_block = workflow_job(workflow, "build-nodes")
     matrix_nodes = set(re.findall(r"^\s*-\s+node:\s*([^\s#]+)", build_nodes_block, flags=re.M))
     for node in ids:
         if node not in matrix_nodes:
@@ -310,6 +339,7 @@ def gate_subsets(repo=REPO):
         gate.fail("all-node-build", "matrix-build-cmd", WORKFLOW,
                   "build-nodes run command contains :${{ matrix.node }}:build",
                   "build-nodes job does not run :${{ matrix.node }}:build")
+    check_release_steps(gate, workflow, nodes)
     return gate
 
 
