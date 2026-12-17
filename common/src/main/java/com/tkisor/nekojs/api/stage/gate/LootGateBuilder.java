@@ -5,9 +5,8 @@ import com.tkisor.nekojs.api.annotation.HideFromJS;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
 import com.tkisor.nekojs.api.data.NekoId;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -103,7 +102,7 @@ public final class LootGateBuilder extends AbstractGateBuilder<LootGateBuilder> 
     @Doc("Replaces blocked loot stacks with the specified item (preserving stack count) instead of removing them.")
     @Param(name = "replacementItem", value = "Replacement item id, or null to remove blocked drops.")
     @Return("This builder for chaining.")
-    public LootGateBuilder replaceWith(@ScriptNullable @Nullable NekoId replacementItem) {
+    public LootGateBuilder replaceWith(@Nullable NekoId replacementItem) {
         this.replacementItem = replacementItem;
         return this;
     }
@@ -111,7 +110,7 @@ public final class LootGateBuilder extends AbstractGateBuilder<LootGateBuilder> 
     @Doc("Replaces blocked loot stacks with the specified item (preserving stack count) instead of removing them.")
     @Param(name = "replacementItem", value = "Replacement item id, or null to remove blocked drops.")
     @Return("This builder for chaining.")
-    public LootGateBuilder replacementItem(@ScriptNullable @Nullable NekoId replacementItem) {
+    public LootGateBuilder replacementItem(@Nullable NekoId replacementItem) {
         this.replacementItem = replacementItem;
         return this;
     }

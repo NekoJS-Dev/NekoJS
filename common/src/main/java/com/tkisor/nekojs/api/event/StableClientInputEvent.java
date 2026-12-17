@@ -4,9 +4,8 @@ import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
 import com.tkisor.nekojs.api.entity.StablePlayer;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 
@@ -59,7 +58,6 @@ public final class StableClientInputEvent {
      */
     @Doc("Returns the local player when the input occurred.")
     @Return("local player, or null if unavailable")
-    @ScriptNullable
     public @Nullable StablePlayer getPlayer() {
         return player;
     }
