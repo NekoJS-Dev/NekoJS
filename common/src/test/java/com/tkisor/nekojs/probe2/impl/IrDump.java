@@ -1,5 +1,6 @@
-package com.tkisor.nekojs.probe2.ir;
+package com.tkisor.nekojs.probe2.impl;
 
+import com.tkisor.nekojs.probe2.ir.*;
 import com.tkisor.nekojs.probe2.ir.type.AndType;
 import com.tkisor.nekojs.probe2.ir.type.ArrayType;
 import com.tkisor.nekojs.probe2.ir.type.ClassType;
@@ -56,7 +57,7 @@ public final class IrDump {
             .append("type ").append(decl.path.joinBy("."))
             .append(' ').append(decl.kind);
         if (decl.source != null) {
-            head.append(" source=").append(decl.source.getName());
+            head.append(" source=").append(decl.source.toGenericString());
         }
         if (decl.hidden) {
             head.append(" hidden");

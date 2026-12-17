@@ -1,5 +1,7 @@
 package com.tkisor.nekojs.probe2.ir.type;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.lang.reflect.Array;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -23,7 +25,7 @@ public final class ArrayType implements Type {
 
     /// @return the array class of the component's erasure, `null` when the component has none
     @Override
-    public Class<?> erasedClass() {
+    public @Nullable Class<?> erasedClass() {
         Class<?> element = component.erasedClass();
         return element == null ? null : Array.newInstance(element, 0).getClass();
     }

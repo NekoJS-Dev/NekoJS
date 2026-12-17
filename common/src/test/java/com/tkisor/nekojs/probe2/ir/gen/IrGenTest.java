@@ -3,13 +3,11 @@ package com.tkisor.nekojs.probe2.ir.gen;
 import com.tkisor.nekojs.api.annotation.HideFromJS;
 import com.tkisor.nekojs.api.annotation.RemapByPrefix;
 import com.tkisor.nekojs.api.annotation.ScriptNullable;
+import com.tkisor.nekojs.probe2.impl.IrDump;
 import com.tkisor.nekojs.probe2.ir.BeanDecl;
 import com.tkisor.nekojs.probe2.ir.ClassDecl;
 import com.tkisor.nekojs.probe2.ir.CodePath;
-import com.tkisor.nekojs.probe2.ir.ConstructorDecl;
 import com.tkisor.nekojs.probe2.ir.ExecutableDecl;
-import com.tkisor.nekojs.probe2.ir.FieldDecl;
-import com.tkisor.nekojs.probe2.ir.IrDump;
 import com.tkisor.nekojs.probe2.ir.MethodDecl;
 import com.tkisor.nekojs.probe2.ir.transform.IrTransformContext;
 import com.tkisor.nekojs.probe2.ir.transform.IrTransformer;
@@ -20,11 +18,8 @@ import com.tkisor.nekojs.probe2.ir.type.ParamType;
 import com.tkisor.nekojs.probe2.ir.type.VariableType;
 import com.tkisor.nekojs.probe2.ir.type.OrType;
 import com.tkisor.nekojs.probe2.ir.type.Type;
-import com.tkisor.nekojs.core.reflect.FunctionalInterfaceResolver;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -35,7 +30,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -57,17 +51,10 @@ class IrGenTest {
             .orElseThrow(() -> new AssertionError("no method " + name + " in " + IrDump.print(decl)));
     }
 
-    private static MethodDecl overloadWithParam(ClassDecl decl, String name, Type parameter) {
-        return decl.methods.stream()
-            .filter(candidate -> candidate.name.equals(name) && candidate.params.size() == 1
-                && candidate.params.getFirst().type.equals(parameter))
-            .findFirst()
-            .orElseThrow(() -> new AssertionError("no " + name + "(" + parameter + ") in " + IrDump.print(decl)));
-    }
-
     // ------------------------------------------------------------------ naming and hiding
 
     @RemapByPrefix("neko$")
+    @SuppressWarnings("unused")
     public static class Remapped {
         public String neko$data() {
             return "x";
@@ -102,6 +89,7 @@ class IrGenTest {
     /// Declared so that JVM declaration order is the reverse of the canonical one: ordering has to
     /// come from the key, not from reflection.
     @RemapByPrefix("neko$")
+    @SuppressWarnings("unused")
     public static class RemapCollision {
         public String value() {
             return "plain";
@@ -177,6 +165,7 @@ class IrGenTest {
 
     // ------------------------------------------------------------------ generic contracts
 
+    @SuppressWarnings("unused")
     public static class Data<T> {
     }
 
@@ -185,6 +174,7 @@ class IrGenTest {
     }
 
     @RemapByPrefix("neko$")
+    @SuppressWarnings("unused")
     public interface TypedContract<T> {
         Data<T> neko$data();
     }
@@ -207,6 +197,7 @@ class IrGenTest {
     }
 
     @RemapByPrefix("neko$")
+    @SuppressWarnings("unused")
     public interface ConflictingContract<T> {
         Data<T> neko$data();
     }

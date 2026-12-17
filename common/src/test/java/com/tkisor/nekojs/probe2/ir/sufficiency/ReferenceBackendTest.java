@@ -5,6 +5,7 @@ import com.tkisor.nekojs.api.ScriptInputShapeProvider;
 import com.tkisor.nekojs.api.annotation.ScriptInput;
 import com.tkisor.nekojs.api.annotation.ScriptNullable;
 import com.tkisor.nekojs.api.annotation.ScriptOutput;
+import com.tkisor.nekojs.probe2.impl.ReferenceBackend;
 import com.tkisor.nekojs.probe2.ir.gen.IrGen;
 import com.tkisor.nekojs.probe2.ir.gen.IrGenerationResult;
 import org.junit.jupiter.api.Test;
@@ -94,13 +95,13 @@ class ReferenceBackendTest {
     void rendersDeclarationsUsingOnlyTheDeclaredApi() {
         String rendered = render();
 
-        assertTrue(rendered.contains("Widget<T : java.lang.Number>"), rendered);
+        assertTrue(rendered.contains("ReferenceBackendTest$Widget<T extends (java.lang.Number)>"), rendered);
         assertTrue(rendered.contains("extends " + Base.class.getName()), rendered);
-        assertTrue(rendered.contains("fn shadowed(value : java.lang.String) : java.lang.String inherited from "
+        assertTrue(rendered.contains("fn shadowed(value: java.lang.String) : java.lang.String inherited from "
             + Base.class.getName()), "a re-emitted inherited overload reports where it came from: " + rendered);
-        assertTrue(rendered.contains("fn shadowed(value : int) : java.lang.String"),
+        assertTrue(rendered.contains("fn shadowed(value: int) : java.lang.String"),
             "the declared overload stays local: " + rendered);
-        assertTrue(rendered.contains("field LIMIT : int static final"), rendered);
+        assertTrue(rendered.contains("field LIMIT: int static final"), rendered);
         assertTrue(rendered.contains("get name from field name readable writable"), rendered);
         assertTrue(rendered.contains("set name from field name readable writable"), rendered);
         assertTrue(rendered.contains("fn baseMethod() : java.lang.String"),
@@ -113,9 +114,9 @@ class ReferenceBackendTest {
 
         assertTrue(rendered.contains("(java.lang.String | null)"),
             "@ScriptNullable widens the return into a union: " + rendered);
-        assertTrue(rendered.contains("values : java.lang.String..."),
-            "the declared type is the array and the flag carries the `...`; the backend unwraps: " + rendered);
-        assertTrue(rendered.contains("fn generic(value : A) : A"),
+        assertTrue(rendered.contains("values: ...java.lang.String[]"),
+            "the declared type is the array and the flag carries the `...`: " + rendered);
+        assertTrue(rendered.contains("fn generic(value: A) : A"),
             "a method type variable renders by symbol: " + rendered);
         assertTrue(rendered.contains("constant"), "enum constants are marked: " + rendered);
         assertFalse(rendered.contains("<unsupported"),

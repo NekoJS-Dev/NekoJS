@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.probe2.ir;
 
+import com.tkisor.nekojs.probe2.impl.IrDump;
 import com.tkisor.nekojs.probe2.ir.type.AndType;
 import com.tkisor.nekojs.probe2.ir.type.ClassType;
 import com.tkisor.nekojs.probe2.ir.type.LiteralType;
