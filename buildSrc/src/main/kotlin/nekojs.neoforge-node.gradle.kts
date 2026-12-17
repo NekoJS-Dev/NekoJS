@@ -173,7 +173,7 @@ dependencies {
     // 处理器在自己的 classloader 里加载 @PlatformAvailability，所以契约类型也要上处理器路径。
     // 契约类型现在住 :common，代价是处理器路径上多出 common 与 Graal（不影响编译/运行 classpath）。
     annotationProcessor(project(":common"))
-    compileOnly(libs.jspecify)
+    // compileOnly(libs.jspecify) // Minecraft 26.x supplies org.jspecify:jspecify transitively on compile/runtime classpath.
 
     // MC 节点用 JUnit 5：NeoForge 测试环境不兼容 JUnit 6（引擎模块走 BOM 6.0.0）
     testImplementation(libs.junit.jupiter.legacy)
@@ -186,6 +186,12 @@ dependencies {
     } else {
         runtimeOnly("com.ibm.icu:icu4j:73.2")
         "additionalRuntimeClasspath"("com.ibm.icu:icu4j:73.2")
+        // 1.21.1 does not ship JSpecify at runtime; expose it to compilation/dev runs/tests and embed it
+        // via NeoForge Jar-in-Jar so reflection can read @Nullable annotations.
+        compileOnly(libs.jspecify)
+        runtimeOnly(libs.jspecify)
+        "additionalRuntimeClasspath"(libs.jspecify)
+        add("jarJar", libs.jspecify)
     }
 }
 

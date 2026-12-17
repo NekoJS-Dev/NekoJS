@@ -85,7 +85,7 @@ dependencies {
     annotationProcessor(libs.lombok)
     annotationProcessor(project(":common-api-processor"))
     annotationProcessor(project(":common"))
-    compileOnly(libs.jspecify)
+    // compileOnly(libs.jspecify) // Minecraft 26.x supplies org.jspecify:jspecify transitively on compile/runtime classpath.
 
     // 共享测试树由 stonecutter 挂进本节点；MC 节点统一用 JUnit 5
     testImplementation(libs.junit.jupiter.legacy)

@@ -1,8 +1,7 @@
 package com.tkisor.nekojs.api.entity;
 
 import com.tkisor.nekojs.api.annotation.Doc;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 /** Live, portable view of an entity. Script access is scoped to the delivering callback. */
 @Doc("Live, portable view of an entity during a script callback.")
@@ -34,19 +33,16 @@ public interface StableEntity {
     @Doc("Returns whether the entity belongs to the logical client.")
     boolean isClientSide();
 
-    @ScriptNullable
     @Doc("Returns this entity as a living entity, or null if it is not one.")
     default @Nullable StableLivingEntity asLivingEntity() {
         return this instanceof StableLivingEntity living ? living : null;
     }
 
-    @ScriptNullable
     @Doc("Returns this entity as a player, or null if it is not one.")
     default @Nullable StablePlayer asPlayer() {
         return this instanceof StablePlayer player ? player : null;
     }
 
-    @ScriptNullable
     @Doc("Returns this entity as a server player, or null if it is not one.")
     default @Nullable StableServerPlayer asServerPlayer() {
         return this instanceof StableServerPlayer player ? player : null;

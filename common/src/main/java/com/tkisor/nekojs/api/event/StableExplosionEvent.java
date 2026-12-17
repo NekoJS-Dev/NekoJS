@@ -4,9 +4,8 @@ import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
 import com.tkisor.nekojs.api.entity.StableEntity;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 
@@ -73,7 +72,6 @@ public final class StableExplosionEvent {
     /// @return the entity that directly caused the explosion, or `null` if unavailable
     @Doc("Returns the entity that directly caused the explosion.")
     @Return("direct explosion source entity, or null if unavailable")
-    @ScriptNullable
     public @Nullable StableEntity getDirectSourceEntity() {
         return directSourceEntity;
     }
@@ -81,7 +79,6 @@ public final class StableExplosionEvent {
     /// @return the entity indirectly responsible for the explosion, or `null` if unavailable
     @Doc("Returns the entity indirectly responsible for the explosion.")
     @Return("indirect explosion source entity, or null if unavailable")
-    @ScriptNullable
     public @Nullable StableEntity getIndirectSourceEntity() {
         return indirectSourceEntity;
     }

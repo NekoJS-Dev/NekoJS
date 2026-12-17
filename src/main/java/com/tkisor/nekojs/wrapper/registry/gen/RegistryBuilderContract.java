@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import com.google.gson.Gson;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
+import org.jspecify.annotations.Nullable;
 import com.tkisor.nekojs.wrapper.registry.FoodBuilderJS;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
@@ -80,7 +80,7 @@ public final class RegistryBuilderContract {
         }
 
         private boolean nullable() {
-            return getter != null && getter.isAnnotationPresent(ScriptNullable.class);
+            return getter != null && getter.getAnnotatedReturnType().isAnnotationPresent(Nullable.class);
         }
     }
 

@@ -4,9 +4,8 @@ import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
 import com.tkisor.nekojs.api.entity.StableEntity;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 
@@ -69,7 +68,6 @@ public final class StableBlockEvent {
      */
     @Doc("Returns the entity responsible for the block interaction or modification.")
     @Return("acting entity, or null if unavailable")
-    @ScriptNullable
     public @Nullable StableEntity getActor() {
         return actor;
     }

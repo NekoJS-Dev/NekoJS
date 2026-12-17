@@ -195,7 +195,7 @@ public Map<String, Object> measure() { ... }
 
 | Annotation | Applies to | Effect |
 |---|---|---|
-| `@ScriptNullable` | Methods, parameters | A registry builder getter or setter parameter may be `null`; declarations add `\| null` |
+| `@Nullable` (`org.jspecify.annotations.Nullable`) | Return types, parameters | Marks a registry builder getter return value or setter parameter as nullable; declarations add `\| null`. Replaces the removed `@ScriptNullable` |
 | `@ScriptInternalConstructor` | Constructors | Leaves the constructor out of declarations, for objects only the engine creates. Does not change whether it can be called at runtime |
 | `@ScriptTypeView(Interface.class)` | Classes | Return values and event objects appear as the given public interface in declarations instead of the implementation class |
 | `@ScriptNativeBridge` | Classes | Lets a `stable()` API module expose Minecraft or loader types |

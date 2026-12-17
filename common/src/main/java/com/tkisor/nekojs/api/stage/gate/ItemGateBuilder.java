@@ -5,9 +5,8 @@ import com.tkisor.nekojs.api.annotation.HideFromJS;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
 import com.tkisor.nekojs.api.data.NekoId;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.LinkedHashSet;
 import java.util.Objects;
@@ -226,7 +225,7 @@ public final class ItemGateBuilder extends AbstractTaggedGateBuilder<ItemGateBui
     @Doc("Sets an obfuscated or replacement display name shown while the stage is locked.")
     @Param(name = "lockedName", value = "Display name when locked, or empty for default formatting.")
     @Return("This builder for chaining.")
-    public ItemGateBuilder lockedName(@ScriptNullable @Nullable String lockedName) {
+    public ItemGateBuilder lockedName(@Nullable String lockedName) {
         this.lockedName = Objects.requireNonNullElse(lockedName, "");
         return this;
     }
