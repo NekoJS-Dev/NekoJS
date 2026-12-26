@@ -1,7 +1,7 @@
 //? if neoforge {
 package com.tkisor.nekojs.wrapper.registry.gen;
 
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
+import org.jspecify.annotations.Nullable;
 //? if <26 {
 /*import com.tkisor.nekojs.client.ClientBlockRenderTypes;
 import com.tkisor.nekojs.platform.compat.McPlatformCompat;
@@ -148,12 +148,12 @@ public class FluidBuilder extends RegistryObjectBuilder<Fluid> implements Taggab
     // ---- Data properties: the explicit setter and the JavaBean property write through the same path ----
 
     /// Returns `null` for an omitted or blank display name.
-    @ScriptNullable
+    @Nullable
     public String getDisplayName() {
         return displayName;
     }
 
-    public void setDisplayName(@ScriptNullable String displayName) {
+    public void setDisplayName(@Nullable String displayName) {
         this.displayName = displayName == null || displayName.isBlank() ? null : displayName;
     }
 

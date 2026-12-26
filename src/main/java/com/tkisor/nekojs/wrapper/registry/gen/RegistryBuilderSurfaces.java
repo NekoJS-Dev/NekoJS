@@ -14,7 +14,7 @@ import java.util.List;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
 import com.tkisor.nekojs.api.annotation.HideFromJS;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
+import org.jspecify.annotations.Nullable;
 import com.tkisor.nekojs.wrapper.registry.FoodBuilderJS;
 import java.lang.reflect.ParameterizedType;
 import java.nio.charset.StandardCharsets;
@@ -194,7 +194,7 @@ public final class RegistryBuilderSurfaces {
             return ": " + RegistryBuilderContract.tsTypeOf(type.getComponentType()) + "[]";
         }
         return ": " + RegistryBuilderContract.tsTypeOf(param.getParameterizedType())
-                + (param.isAnnotationPresent(ScriptNullable.class) ? " | null" : "");
+                + (param.getAnnotatedType().isAnnotationPresent(Nullable.class) ? " | null" : "");
     }
 
     /** Renders the Python signature from the same reflected overload as TypeScript. */
@@ -233,7 +233,7 @@ public final class RegistryBuilderSurfaces {
             return ": list[" + RegistryBuilderContract.pyTypeOf(type.getComponentType()) + "]";
         }
         return ": " + RegistryBuilderContract.pyTypeOf(param.getParameterizedType())
-                + (param.isAnnotationPresent(ScriptNullable.class) ? " | None" : "");
+                + (param.getAnnotatedType().isAnnotationPresent(Nullable.class) ? " | None" : "");
     }
 
     private static String paramName(Parameter param, int index) {

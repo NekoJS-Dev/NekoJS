@@ -5,7 +5,7 @@ import com.tkisor.nekojs.api.JavaMemberIndex;
 import com.tkisor.nekojs.api.ScriptInputShapeProvider;
 import com.tkisor.nekojs.api.annotation.ScriptInput;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
+import org.jspecify.annotations.Nullable;
 import com.tkisor.nekojs.api.annotation.ScriptOutput;
 import com.tkisor.nekojs.api.surface.ApiTypeRef;
 import com.tkisor.nekojs.core.reflect.FunctionalInterfaceResolver;
@@ -511,7 +511,7 @@ public final class TypeReflector {
 
     private static TypeSlot outputSlot(Method method, Type type) {
         ApiTypeRef ref = outputRef(type);
-        if (!method.getReturnType().isPrimitive() && method.isAnnotationPresent(ScriptNullable.class)) {
+        if (!method.getReturnType().isPrimitive() && method.getAnnotatedReturnType().isAnnotationPresent(Nullable.class)) {
             ref = ApiTypeRef.union(List.of(ref, ApiTypeRef.primitive("null")));
         }
         return TypeSlot.of(type, ref);

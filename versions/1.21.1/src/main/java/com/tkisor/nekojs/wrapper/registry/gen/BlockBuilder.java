@@ -12,7 +12,7 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
+import org.jspecify.annotations.Nullable;
 import com.tkisor.nekojs.client.ClientBlockRenderTypes;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
@@ -109,17 +109,17 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
     }
 
     /// Returns the requested client render layer. Blank or omitted names become `null`.
-    @ScriptNullable
+    @Nullable
     public String getRenderType() {
         return renderType;
     }
 
-    public void setRenderType(@ScriptNullable String renderType) {
+    public void setRenderType(@Nullable String renderType) {
         this.renderType = renderType == null || renderType.isBlank() ? null : renderType;
     }
 
     /// Returns the child builder, or `null` after [#noItem()].
-    @ScriptNullable
+    @Nullable
     public ItemBuilder getItem() {
         return item;
     }
@@ -127,7 +127,7 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
     /// Before collection freezes the item definition, scripts can assign `null`
     /// to suppress the linked item. Customize the existing builder through
     /// `b.item` or [#item(Consumer)] rather than replacing it.
-    public void setItem(@ScriptNullable ItemBuilder item) {
+    public void setItem(@Nullable ItemBuilder item) {
         if (itemDefinitionFrozen) throw new IllegalStateException("[NEKO-4035] Block item definition is frozen after collection");
         if (item == this.item) {
             return;

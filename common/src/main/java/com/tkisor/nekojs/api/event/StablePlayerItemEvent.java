@@ -4,10 +4,9 @@ import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
 import com.tkisor.nekojs.api.entity.StablePlayer;
 import com.tkisor.nekojs.api.stage.StageHandle;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 
@@ -56,7 +55,6 @@ public final class StablePlayerItemEvent {
     /// @return the player who picked up, crafted or smelted the item, or `null` if unavailable
     @Doc("Returns the player who picked up, crafted, or smelted the item.")
     @Return("acting player, or null if unavailable")
-    @ScriptNullable
     public @Nullable StablePlayer getPlayer() {
         return player;
     }

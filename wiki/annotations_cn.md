@@ -195,7 +195,7 @@ public Map<String, Object> measure() { ... }
 
 | 注解 | 用在 | 作用 |
 |---|---|---|
-| `@ScriptNullable` | 方法、参数 | 注册表 builder 的 getter 或 setter 参数可以是 `null`，声明里加上 `\| null` |
+| `@Nullable`（`org.jspecify.annotations.Nullable`） | 返回类型、参数 | 标记注册表 builder 的 getter 返回值或 setter 参数可以为 `null`，声明里加上 `\| null`。用于替代已移除的 `@ScriptNullable` |
 | `@ScriptInternalConstructor` | 构造器 | 不在声明里输出这个构造器，用于只由引擎创建的对象。不改变运行时能否调用 |
 | `@ScriptTypeView(Interface.class)` | 类 | 返回值和事件对象在声明里显示为指定的公开接口，而不是实现类 |
 | `@ScriptNativeBridge` | 类 | 允许 `stable()` API 模块暴露 Minecraft 或加载器类型 |

@@ -16,7 +16,7 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
+import org.jspecify.annotations.Nullable;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.material.MapColor;
@@ -126,24 +126,24 @@ public class BlockBuilder extends RegistryObjectBuilder<Block> implements Taggab
     }
 
     /** Render layer (normalized: blank counts as undeclared, because build takes the same branch anyway). */
-    @ScriptNullable
+    @Nullable
     public String getRenderType() {
         return renderType;
     }
 
-    public void setRenderType(@ScriptNullable String renderType) {
+    public void setRenderType(@Nullable String renderType) {
         this.renderType = renderType == null || renderType.isBlank() ? null : renderType;
     }
 
     /** Pre-created BlockItem sub-builder (the script surface wraps it in {@link BuilderSurface}). */
-    @ScriptNullable
+    @Nullable
     public ItemBuilder getItem() {
         return item;
     }
 
     /// Setting `item` to `null` suppresses the bundled block item before the definition freezes.
     /// Customize the existing builder through [#getItem()] or [#item(Consumer)]; it cannot be replaced.
-    public void setItem(@ScriptNullable ItemBuilder item) {
+    public void setItem(@Nullable ItemBuilder item) {
         if (itemDefinitionFrozen) throw new IllegalStateException("[NEKO-4035] Block item definition is frozen after collection");
         if (item == this.item) {
             return;

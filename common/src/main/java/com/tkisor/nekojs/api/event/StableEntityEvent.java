@@ -4,9 +4,8 @@ import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
 import com.tkisor.nekojs.api.entity.StableEntity;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 
@@ -76,7 +75,6 @@ public final class StableEntityEvent {
     /// @return the subject of the event, or `null` if unavailable
     @Doc("Returns the entity this event is about.")
     @Return("event entity, or null if unavailable")
-    @ScriptNullable
     public @Nullable StableEntity getEntity() {
         return entity;
     }
@@ -84,7 +82,6 @@ public final class StableEntityEvent {
     /// @return the entity responsible for the damage, or `null` if unavailable
     @Doc("Returns the entity responsible for the damage.")
     @Return("damage source entity, or null if unavailable")
-    @ScriptNullable
     public @Nullable StableEntity getSourceEntity() {
         return sourceEntity;
     }
@@ -92,7 +89,6 @@ public final class StableEntityEvent {
     /// @return the entity that dealt the damage directly, or `null` if unavailable
     @Doc("Returns the entity that directly dealt the damage.")
     @Return("direct damage source entity, or null if unavailable")
-    @ScriptNullable
     public @Nullable StableEntity getDirectSourceEntity() {
         return directSourceEntity;
     }

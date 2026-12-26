@@ -5,13 +5,12 @@ import com.tkisor.nekojs.api.annotation.HideFromJS;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
 import com.tkisor.nekojs.api.entity.StableEntity;
 import com.tkisor.nekojs.api.entity.StablePlayer;
 import com.tkisor.nekojs.api.stage.StageHandle;
 import com.tkisor.nekojs.api.stage.StageHandleResolver;
 import com.tkisor.nekojs.api.stage.StagePlayerRef;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 
@@ -94,7 +93,6 @@ public final class StablePlayerEvent {
      */
     @Doc("Returns the player this event is about.")
     @Return("event player, or null if unavailable")
-    @ScriptNullable
     public @Nullable StablePlayer getPlayer() {
         return player;
     }
@@ -106,7 +104,6 @@ public final class StablePlayerEvent {
      */
     @Doc("Returns the previous player instance when a clone or respawn replaces it.")
     @Return("original player, or null if no different original player was supplied")
-    @ScriptNullable
     public @Nullable StablePlayer getOriginalPlayer() {
         return originalPlayer;
     }
@@ -118,7 +115,6 @@ public final class StablePlayerEvent {
      */
     @Doc("Returns the entity the player interacted with.")
     @Return("interaction target, or null if unavailable")
-    @ScriptNullable
     public @Nullable StableEntity getTarget() {
         return target;
     }

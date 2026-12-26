@@ -81,6 +81,7 @@ dependencies {
 
     // 测试运行时 stub：compiler/probe 链上的类引用 gson/log4j 等，游戏内由 MC/NeoForge 提供，
     // 但 common 独立测试时需要在 testRuntimeOnly 提供这些实现，否则 NoClassDefFoundError。
+    testRuntimeOnly libs.jspecify
     testRuntimeOnly libs.slf4j.api
     testRuntimeOnly libs.log4j.api
     testRuntimeOnly libs.log4j.core

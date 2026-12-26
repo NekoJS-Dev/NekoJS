@@ -4,9 +4,8 @@ import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.annotation.HideFromJS;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
 import com.tkisor.nekojs.api.data.NekoId;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.function.Consumer;
 
@@ -59,7 +58,7 @@ public final class StageDefinitionBuilder {
     @Doc("Sets the human-readable display name for this stage.")
     @Param(name = "displayName", value = "display name text")
     @Return("this builder")
-    public StageDefinitionBuilder displayName(@ScriptNullable @Nullable String displayName) {
+    public StageDefinitionBuilder displayName(@Nullable String displayName) {
         this.displayName = displayName;
         return this;
     }
@@ -73,7 +72,7 @@ public final class StageDefinitionBuilder {
     @Doc("Sets the description text for this stage.")
     @Param(name = "description", value = "description text")
     @Return("this builder")
-    public StageDefinitionBuilder description(@ScriptNullable @Nullable String description) {
+    public StageDefinitionBuilder description(@Nullable String description) {
         this.description = description;
         return this;
     }
@@ -87,7 +86,7 @@ public final class StageDefinitionBuilder {
     @Doc("Sets the optional icon identifier associated with this stage.")
     @Param(name = "icon", value = "resource identifier of the stage icon, or null to clear")
     @Return("this builder")
-    public StageDefinitionBuilder icon(@ScriptNullable @Nullable NekoId icon) {
+    public StageDefinitionBuilder icon(@Nullable NekoId icon) {
         this.icon = icon;
         return this;
     }
@@ -172,7 +171,7 @@ public final class StageDefinitionBuilder {
     @Doc("Sets the custom title or message displayed when this stage is granted.")
     @Param(name = "grantTitle", value = "custom grant title or message text")
     @Return("this builder")
-    public StageDefinitionBuilder grantTitle(@ScriptNullable @Nullable String grantTitle) {
+    public StageDefinitionBuilder grantTitle(@Nullable String grantTitle) {
         this.grantTitle = grantTitle;
         return this;
     }
@@ -186,55 +185,55 @@ public final class StageDefinitionBuilder {
     @Doc("Sets the custom message displayed when this stage is revoked.")
     @Param(name = "revokeMessage", value = "custom revoke message text")
     @Return("this builder")
-    public StageDefinitionBuilder revokeMessage(@ScriptNullable @Nullable String revokeMessage) {
+    public StageDefinitionBuilder revokeMessage(@Nullable String revokeMessage) {
         this.revokeMessage = revokeMessage;
         return this;
     }
 
     @Doc("Sets the grant subtitle template.")
-    public StageDefinitionBuilder grantSubtitle(@ScriptNullable @Nullable String template) {
+    public StageDefinitionBuilder grantSubtitle(@Nullable String template) {
         this.grantSubtitle = template;
         return this;
     }
 
     @Doc("Sets the grant chat message template.")
-    public StageDefinitionBuilder grantChat(@ScriptNullable @Nullable String template) {
+    public StageDefinitionBuilder grantChat(@Nullable String template) {
         this.grantChat = template;
         return this;
     }
 
     @Doc("Sets the grant action-bar message template.")
-    public StageDefinitionBuilder grantActionBar(@ScriptNullable @Nullable String template) {
+    public StageDefinitionBuilder grantActionBar(@Nullable String template) {
         this.grantActionBar = template;
         return this;
     }
 
     @Doc("Sets the revoke title template.")
-    public StageDefinitionBuilder revokeTitle(@ScriptNullable @Nullable String template) {
+    public StageDefinitionBuilder revokeTitle(@Nullable String template) {
         this.revokeTitle = template;
         return this;
     }
 
     @Doc("Sets the revoke subtitle template.")
-    public StageDefinitionBuilder revokeSubtitle(@ScriptNullable @Nullable String template) {
+    public StageDefinitionBuilder revokeSubtitle(@Nullable String template) {
         this.revokeSubtitle = template;
         return this;
     }
 
     @Doc("Sets the revoke chat message template.")
-    public StageDefinitionBuilder revokeChat(@ScriptNullable @Nullable String template) {
+    public StageDefinitionBuilder revokeChat(@Nullable String template) {
         this.revokeChat = template;
         return this;
     }
 
     @Doc("Sets the revoke action-bar message template.")
-    public StageDefinitionBuilder revokeActionBar(@ScriptNullable @Nullable String template) {
+    public StageDefinitionBuilder revokeActionBar(@Nullable String template) {
         this.revokeActionBar = template;
         return this;
     }
 
     @Doc("Sets the optional notification sound. Null restores the default behavior.")
-    public StageDefinitionBuilder sound(@ScriptNullable @Nullable NekoId sound) {
+    public StageDefinitionBuilder sound(@Nullable NekoId sound) {
         this.sound = sound;
         return this;
     }
@@ -248,7 +247,7 @@ public final class StageDefinitionBuilder {
     @Doc("Registers a callback invoked when this stage is granted.")
     @Param(name = "callback", value = "grant lifecycle callback")
     @Return("this builder")
-    public StageDefinitionBuilder whenGranted(@ScriptNullable @Nullable Consumer<StageTickContext> callback) {
+    public StageDefinitionBuilder whenGranted(@Nullable Consumer<StageTickContext> callback) {
         this.whenGranted = callback;
         return this;
     }
@@ -262,7 +261,7 @@ public final class StageDefinitionBuilder {
     @Doc("Registers a callback invoked every server tick while this stage remains active.")
     @Param(name = "callback", value = "per-tick lifecycle callback")
     @Return("this builder")
-    public StageDefinitionBuilder everyTick(@ScriptNullable @Nullable Consumer<StageTickContext> callback) {
+    public StageDefinitionBuilder everyTick(@Nullable Consumer<StageTickContext> callback) {
         this.everyTick = callback;
         return this;
     }
@@ -276,7 +275,7 @@ public final class StageDefinitionBuilder {
     @Doc("Registers a callback invoked when this temporary stage expires.")
     @Param(name = "callback", value = "expiration lifecycle callback")
     @Return("this builder")
-    public StageDefinitionBuilder whenExpired(@ScriptNullable @Nullable Consumer<StageTickContext> callback) {
+    public StageDefinitionBuilder whenExpired(@Nullable Consumer<StageTickContext> callback) {
         this.whenExpired = callback;
         return this;
     }

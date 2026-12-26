@@ -11,7 +11,7 @@ import net.minecraft.world.item.Rarity;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
-import com.tkisor.nekojs.api.annotation.ScriptNullable;
+import org.jspecify.annotations.Nullable;
 import com.tkisor.nekojs.core.registry.ItemAssetDefinition;
 import com.tkisor.nekojs.core.registry.ItemDefinitionConfig;
 import java.util.function.Supplier;
@@ -138,12 +138,12 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
 
     /** Creative tab id, already normalized: a blank value means no tab, which takes the same branch at
      * build time. */
-    @ScriptNullable
+    @Nullable
     public String getGroupTab() {
         return groupTab;
     }
 
-    public void setGroupTab(@ScriptNullable String groupTab) {
+    public void setGroupTab(@Nullable String groupTab) {
         definition.writable();
         this.groupTab = groupTab == null || groupTab.isBlank() ? null : groupTab;
     }
@@ -162,15 +162,15 @@ public class ItemBuilder extends RegistryObjectBuilder<Item> implements Taggable
     public void component(String id, Object value) { definition.component(id, value); }
     public Map<String, Object> getComponents() { return definition.components(); }
     public void setComponents(Map<String, Object> components) { definition.components(components); }
-    @ScriptNullable
+    @Nullable
     public String getJukeboxPlayable() { return definition.jukeboxPlayable(); }
-    public void setJukeboxPlayable(@ScriptNullable String song) { definition.jukeboxPlayable(song); }
-    @ScriptNullable
+    public void setJukeboxPlayable(@Nullable String song) { definition.jukeboxPlayable(song); }
+    @Nullable
     public String getTrimMaterial() { return definition.trimMaterial(); }
-    public void setTrimMaterial(@ScriptNullable String material) { definition.trimMaterial(material); }
-    @ScriptNullable
+    public void setTrimMaterial(@Nullable String material) { definition.trimMaterial(material); }
+    @Nullable
     public String getParentModel() { return definition.parentModel(); }
-    public void setParentModel(@ScriptNullable String parentModel) { definition.parentModel(parentModel); }
+    public void setParentModel(@Nullable String parentModel) { definition.parentModel(parentModel); }
     public Map<String, String> getTextures() { return definition.textures(); }
     public void setTextures(Map<String, String> textures) { definition.textures(textures); }
     public void texture(String textureId) { texture("layer0", textureId); }
