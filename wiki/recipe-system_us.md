@@ -84,8 +84,10 @@ Keep in mind:
 
 - `type` tells shaped and shapeless crafting apart. Old scripts that use `{ type: 'minecraft:crafting' }` should switch to `{ recipeType: 'minecraft:crafting' }`.
 - `input` and `output` ignore the count. To compare every item component as well, write `{ output: { match: Item.of(...), exact: true } }`.
-- `input` and `output` only understand vanilla shaped, shapeless, stonecutting and cooking recipes. Special recipes from mods may not match; use `id` or `mod` for those.
-- A broken recipe that the game cannot read never matches any filter.
+- Item filters cover vanilla shaped and shapeless crafting, stonecutting, cooking and smithing. For custom Fabric ingredients, you can filter by the items or tags they accept. Use `id` or `mod` if a modded recipe exposes no recognizable inputs or fixed output.
+- For vanilla smithing recipes, `input` matches the template, base and addition. Select upgrades by their fixed output, such as `{ output: 'minecraft:netherite_sword' }`. For armor trims, use the recipe ID or an input because the result depends on the armor you supply.
+- If the JSON is a valid object but the game cannot decode the recipe, you can still select it by `id` or `mod`. NeoForge 1.21.1 skips these datapack recipes if your script leaves them unchanged. Recipes you add or edit must still pass validation.
+- Datapack recipes whose load conditions fail stay out of recipe events. NekoJS also checks any `neoforge:conditions` or `fabric:load_conditions` that scripts add or change before applying the recipes.
 
 <a id="wiki-section-4"></a>
 ## Removing and replacing

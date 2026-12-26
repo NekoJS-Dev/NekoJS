@@ -178,6 +178,8 @@ NekoJS 不会因为脚本运行太久而中断它。死循环或永远不会完�
 | `NEKO-5003` | unknown recipe filter key | RecipeFilterAdapter: unknown key |
 | `NEKO-5004` | Skipped unreadable or invalid recipe type definition | 跳过无法读取或无效的配方类型定义。检查日志指出的 `recipe_types` 文件及其字段。 |
 | `NEKO-5005` | Skipped automatic recipe schema for serializer | 无法读取此序列化器的字段，已跳过该项。可传入完整配方 JSON 或提供自己的 schema。 |
+| `NEKO-5006` | Skipped custom ingredient that failed to match item | 自定义原料检查物品时抛出异常，输入筛选器已跳过这项原料。调试日志中有物品 ID 和异常原因。 |
+| `NEKO-5007` | Skipped recipe with invalid load conditions | 已跳过加载条件无效的数据包配方。检查日志中该配方的 `neoforge:conditions` 或 `fabric:load_conditions` 字段，并确认提供条件的模组已安装。 |
 | `NEKO-5200` | selected recipe method threw a checked exception; no overload or schema fallback | 所选配方方法抛出受检异常；保留原因，不再尝试其他重载 |
 | `NEKO-5201` | selected recipe method is inaccessible; invocation rejected | 已选配方方法不可访问，调用被拒绝 |
 | `NEKO-5202` | native type adapter acceptance or conversion failed; original cause preserved, not an overload mismatch | 原生类型适配器判断或转换失败；保留原始原因，不算作重载不匹配 |

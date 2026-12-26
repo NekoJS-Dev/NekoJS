@@ -212,8 +212,8 @@
       "legacy": "en_us/Error-Reference.md",
       "sourceLocale": "us",
       "legacyDigest": "d655593a3910daa974f0cc8410ad608cb0fb8c8850922ee4fc61314b1ee57e3c",
-      "sourceDigest": "91e65b3ea72a9d98ca4a8291b562c474f7a7e45af9ddedaffd35ba3f6290989c",
-      "translationDigest": "0627bdc923bf7d030eae05df916de8ddc82217567eb633ebd2b541ffcaaee71e",
+      "sourceDigest": "aaa091d49dade98ffb20604f28c08d262b91c480862cb8e0f572f943027841a6",
+      "translationDigest": "99a3304ee14126b397fe133064642cdde6a70ccec3ef3e58d0a805088b3993f9",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -235,8 +235,8 @@
       "us": "Recipe system",
       "legacy": "配方系统.md",
       "legacyDigest": "0b2b7b0b0a0ba172772be0500acb67de680f2b31aec02b079cbc417da267cd70",
-      "sourceDigest": "a82d95f48f025ae685dca1bd764f27823296b34813630efb525d9012c31accb0",
-      "translationDigest": "56eba24be70cedebc5608a3b31ddf8b6fa0cc85a499d059e0e040eb29a4dfba3",
+      "sourceDigest": "b8c00a7b237b2b1552a551b3bdc84b6c7824127d4028305aa7011e928af43a99",
+      "translationDigest": "5af1491b47dc2e92ddd41b12f7ce4ec8f25a9c935e5a920dc416cc8ccc60322a",
       "translationStatus": "draft",
       "humanReview": "pending"
     },

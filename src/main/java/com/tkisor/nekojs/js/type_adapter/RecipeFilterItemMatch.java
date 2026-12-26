@@ -3,6 +3,9 @@ package com.tkisor.nekojs.js.type_adapter;
 import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.api.data.ValueConversionException;
 import com.tkisor.nekojs.api.recipe.RecipeFilter;
+//? if fabric {
+/*import com.tkisor.nekojs.platform.compat.McRecipeCompat;
+*///?}
 import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
 import graal.graalvm.polyglot.Value;
 import net.minecraft.world.item.Item;
@@ -76,10 +79,18 @@ public final class RecipeFilterItemMatch {
         if (!input) {
             return (holder, registries) -> matches.test(RecipeEventJS.getRecipeOutputStack(holder.value(), registries));
         }
+//? if fabric {
+/*        var itemOnly = !exact && !expected.isEmpty() && expected.getComponentsPatch().isEmpty()
+                && plainStackSelector(value) ? expected.typeHolder() : null;
+*///?}
         return (holder, registries) -> {
             for (Ingredient ingredient : RecipeEventJS.getIngredients(holder.value())) {
                 // A supplied stack is a concrete witness; native ingredient predicates still decide acceptance.
                 if (matches.test(expected) && ingredient.test(expected)) return true;
+//? if fabric {
+/*                if (itemOnly != null && ingredient.getCustomIngredient() != null
+                        && McRecipeCompat.anyInputItem(ingredient, itemOnly::equals)) return true;
+*///?}
                 for (ItemStack candidate : RecipeEventJS.getIngredientStacks(ingredient)) {
                     if (matches.test(candidate) && ingredient.test(candidate)) return true;
                 }
@@ -88,6 +99,18 @@ public final class RecipeFilterItemMatch {
         };
     }
 
+//? if fabric {
+/*    // A component equal to the item's default can disappear from the normalized patch.
+    private static boolean plainStackSelector(Value value) {
+        if (value.isHostObject()) return true;
+        if (!value.isString()) {
+            if (value.hasMember("components")) return false;
+            value = value.getMember(value.hasMember("item") ? "item" : "id");
+        }
+        return !value.isString() || value.asString().indexOf('[') < 0;
+    }
+
+*///?}
     private static boolean matchesStack(ItemStack expected, ItemStack actual, boolean exact) {
         if (actual == null || expected.isEmpty() || actual.isEmpty() || expected.getItem() != actual.getItem()) return false;
         if (exact) return ItemStack.isSameItemSameComponents(expected, actual);
@@ -103,6 +126,11 @@ public final class RecipeFilterItemMatch {
     }
 
     public static boolean overlaps(Ingredient expected, Ingredient actual) {
+//? if fabric {
+/*        // A simple selector also matches candidates that require components on the recipe side.
+        if (!expected.requiresTesting() && actual.getCustomIngredient() != null
+                && McRecipeCompat.anyInputItem(actual, expected::acceptsItem)) return true;
+*///?}
         for (ItemStack candidate : RecipeEventJS.getIngredientStacks(expected)) {
             if (expected.test(candidate) && actual.test(candidate)) return true;
         }

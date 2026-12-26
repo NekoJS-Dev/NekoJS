@@ -2,8 +2,88 @@ import { ServerEvents } from "nekojs:event/versioned"
 
 const schemaRecipeId = "fabric_ci:schema_smelting_result"
 const discoveredRecipeId = "fabric_ci:discovered_smelting_result"
+const disabledRecipeId = "fabric_ci:condition_disabled"
 
 ServerEvents.recipes(event => {
+  if (event.getJson(disabledRecipeId) != null) {
+    throw new Error("Fabric exposed a disabled datapack recipe to scripts")
+  }
+  event.setJson(disabledRecipeId, JSON.stringify({
+    "fabric:load_conditions": { condition: "fabric:false" },
+    type: "fabric_ci:absent_serializer"
+  }))
+
+  const smithing = "minecraft:netherite_sword_smithing"
+  for (const smithingItem of ["minecraft:netherite_upgrade_smithing_template", "minecraft:diamond_sword",
+      "#minecraft:netherite_tool_materials", "minecraft:netherite_ingot"]) {
+    if (event.count({ id: smithing, input: smithingItem }) !== 1) {
+      throw new Error("Missing smithing transform input " + smithingItem)
+    }
+  }
+  const trim = "minecraft:coast_armor_trim_smithing_template_smithing_trim"
+  if (event.count({ id: trim, input: "#minecraft:trimmable_armor" }) !== 1) {
+    throw new Error("Missing smithing trim base")
+  }
+
+  const custom = "fabric_ci:ingredient_filter"
+  event.remove({ id: custom, input: "minecraft:stone" })
+  if (event.count({ id: custom }) !== 1 || event.count({ id: custom, input: "#fabric_ci:smoke_items" }) !== 0) {
+    throw new Error("A Fabric custom ingredient matched its stone placeholder")
+  }
+  for (const customItem of ["minecraft:diamond", "minecraft:emerald", "#minecraft:planks",
+      { id: "minecraft:oak_planks" }, { tag: "minecraft:planks" }, Ingredient.of("minecraft:oak_planks"),
+      { id: "minecraft:oak_planks", components: { "minecraft:rarity": "epic" } }]) {
+    if (event.count({ id: custom, input: customItem }) !== 1) {
+      throw new Error("Missing Fabric custom ingredient input " + customItem)
+    }
+  }
+  for (const rejectedInput of [{ id: "minecraft:stone" }, { tag: "c:stones" }, Ingredient.of("minecraft:stone"),
+      { id: "minecraft:oak_planks", components: { "minecraft:rarity": "rare" } },
+      'minecraft:oak_planks[minecraft:rarity="common"]',
+      { match: { id: "minecraft:oak_planks" }, exact: true }]) {
+    if (event.count({ id: custom, input: rejectedInput }) !== 0) {
+      throw new Error("Unexpected Fabric custom ingredient match for " + rejectedInput)
+    }
+  }
+  event.remove({ id: custom, input: "minecraft:oak_planks" })
+  if (event.count({ id: custom }) !== 0) {
+    throw new Error("The component ingredient did not match its base item ID")
+  }
+
+  const difference = "fabric_ci:ingredient_difference"
+  event.setJson(difference, JSON.stringify({
+    type: "minecraft:crafting_shapeless",
+    ingredients: [{
+      "fabric:type": "fabric:difference",
+      base: ["minecraft:oak_planks", "minecraft:emerald"],
+      subtracted: {
+        "fabric:type": "fabric:components",
+        base: "minecraft:oak_planks",
+        components: { "minecraft:rarity": "epic" }
+      }
+    }],
+    result: { id: "minecraft:stick" }
+  }))
+  if (event.count({ id: difference, input: "minecraft:oak_planks" }) !== 1) {
+    throw new Error("Subtracting epic oak planks excluded ordinary oak planks")
+  }
+  event.remove({ id: difference, input: "#minecraft:planks" })
+  if (event.count({ id: difference }) !== 0) {
+    throw new Error("The difference ingredient did not match the ordinary oak planks tag")
+  }
+
+  const intersection = "fabric_ci:ingredient_intersection"
+  event.remove({ id: intersection, input: "minecraft:stone" })
+  if (event.count({ id: intersection, input: "minecraft:oak_planks" }) !== 1
+      || event.count({ id: intersection, input: "#minecraft:planks" }) !== 1) {
+    throw new Error("Only epic oak planks satisfy both parts of the intersection")
+  }
+  event.remove({ id: intersection, input: Ingredient.of("minecraft:oak_planks") })
+  if (event.count({ id: intersection }) !== 0) {
+    throw new Error("The intersection did not match a component-bearing input")
+  }
+  console.info("FABRIC-CI-SMOKE: recipe input filters ok")
+
   // The native shaped handler alone exposes handlerFields, but leaves fields empty.
   const shaped = RecipeSchema.describe("minecraft", "crafting_shaped")
   if (!shaped.exists || !Array.from(shaped.fields).some(field =>
@@ -74,6 +154,9 @@ ServerEvents.recipes(event => {
 })
 
 ServerEvents.afterRecipes(event => {
+  if (event.getJson(disabledRecipeId) != null) {
+    throw new Error("Fabric committed a disabled script recipe")
+  }
   if (event.count({ id: discoveredRecipeId }) !== 1 ||
       event.count({ id: "fabric_ci:short_smelting" }) !== 1 ||
       event.count({ id: "fabric_ci:overridden_smelting" }) !== 1 ||

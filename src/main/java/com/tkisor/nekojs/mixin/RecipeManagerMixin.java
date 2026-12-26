@@ -25,6 +25,7 @@ import com.tkisor.nekojs.api.plugin.NekoRuntimeAccess;
 import com.tkisor.nekojs.api.recipe.IRecipeManagerExtension;
 import com.tkisor.nekojs.api.recipe.IngredientActionRegistry;
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.platform.compat.McRecipeConditions;
 import com.tkisor.nekojs.stage.CandidateRecipeReplay;
 import com.tkisor.nekojs.stage.StageDomainOwner;
 import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
@@ -47,17 +48,12 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
-//? if neoforge {
-import net.minecraft.util.Unit;
-//?}
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.RecipeMap;
 //? if neoforge {
-import net.neoforged.neoforge.common.conditions.ConditionalOps;
-import net.neoforged.neoforge.common.conditions.ICondition;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 //?}
 import org.spongepowered.asm.mixin.Final;
@@ -138,9 +134,6 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
     }
 //?}
 
-    @Unique
-    private final Map<Identifier, JsonElement> nekojs$rawJsons = new HashMap<>();
-
     /// Retain the unfiltered recipe map between data pack loads. Each script replay needs
     /// a fresh working map because condition checks remove entries.
     @Unique
@@ -202,19 +195,17 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
     @Unique
     private void nekojs$loadRawJsons(ResourceManager manager) {
         this.nekojs$sourceJsonsValid = true;
-        nekojs$rawJsons.clear();
+        this.nekojs$baseJsons.clear();
         FileToIdConverter converter = FileToIdConverter.registry(Registries.RECIPE);
         for (Map.Entry<Identifier, Resource> entry : converter.listMatchingResources(manager).entrySet()) {
             Identifier id = converter.fileToId(entry.getKey());
             try (Reader reader = entry.getValue().openAsReader()) {
-                nekojs$rawJsons.put(id, JsonParser.parseReader(reader));
+                this.nekojs$baseJsons.put(id, JsonParser.parseReader(reader));
             } catch (Exception e) {
                 this.nekojs$sourceJsonsValid = false;
                 NekoJS.LOGGER.warn("Failed to parse recipe JSON '{}'; it will be skipped", id, e);
             }
         }
-        nekojs$baseJsons.clear();
-        nekojs$baseJsons.putAll(nekojs$rawJsons);
     }
 
     @Unique
@@ -274,17 +265,14 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
         boolean[] successful = {this.nekojs$sourceJsonsValid};
         boolean replaySucceeded = false;
         try {
-            this.nekojs$rawJsons.clear();
-            this.nekojs$rawJsons.putAll(this.nekojs$baseJsons);
-            nekojs$filterRecipeConditions(this.nekojs$rawJsons);
-
-            RecipeEventJS eventJS = new RecipeEventJS(this.nekojs$rawJsons, nekojs$registries(), RecipeTypeDefinitionStorage.nonScript());
+            var sources = nekojs$enabledRecipeSources();
+            RecipeEventJS eventJS = new RecipeEventJS(sources, nekojs$registries(), RecipeTypeDefinitionStorage.nonScript());
             try {
                 // Rebuild the action table so removed scripts leave no actions behind.
                 IngredientActionRegistry.clear();
                 NekoRuntimeAccess.get().beforeRecipeLoading(eventJS);
                 if (!ServerEvents.RECIPES.postChecked(eventJS)) successful[0] = false;
-                eventJS.prepareRecipesForDecode();
+                nekojs$prepareForDecode(eventJS, sources, actions);
             } catch (PolyglotException e) {
                 successful[0] = false;
                 ScriptErrorReporter.recordEventError(ScriptType.SERVER, e);
@@ -319,7 +307,6 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
             nekojs$refreshInlineRecipeStages();
             throw t;
         } finally {
-            this.nekojs$rawJsons.clear();
             nekojs$recordScriptReplay(replaySucceeded);
         }
     }
@@ -335,9 +322,8 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
         return InlineRecipeStageRegistry.withDraft(inlineStages, () ->
                 IngredientActionRegistry.withDraft(ingredientActions, () ->
                         RecipeTypeDefinitionStorage.withScriptDraft(() -> {
-                            Map<Identifier, JsonElement> rawJsons = new HashMap<>(this.nekojs$baseJsons);
-                            nekojs$filterRecipeConditions(rawJsons);
-                            RecipeEventJS eventJS = new RecipeEventJS(rawJsons, nekojs$registries(), RecipeTypeDefinitionStorage.nonScript());
+                            var sources = nekojs$enabledRecipeSources();
+                            RecipeEventJS eventJS = new RecipeEventJS(sources, nekojs$registries(), RecipeTypeDefinitionStorage.nonScript());
                             var pluginRuntime = NekoRuntimeAccess.get();
                             if (pluginRuntime instanceof NekoPluginRuntime runtime) {
                                 for (var hook : runtime.beforeRecipeLoadingHooks()) hook.accept(eventJS);
@@ -345,7 +331,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
                                 pluginRuntime.beforeRecipeLoading(eventJS);
                             }
                             dispatch.accept(eventJS);
-                            eventJS.prepareRecipesForDecode();
+                            nekojs$prepareForDecode(eventJS, sources, ingredientActions);
                             Map<NekoId, JsonElement> acceptedJsons = new LinkedHashMap<>();
                             RecipeMap preparedRecipes = nekojs$decodeRecipes(eventJS, inlineStages, acceptedJsons, new boolean[]{true});
                             var acceptedTable = CandidateRecipeReplay.AcceptedTable.capture(acceptedJsons);
@@ -387,16 +373,19 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
     }
 
     @Unique
-    private void nekojs$filterRecipeConditions(Map<Identifier, JsonElement> jsons) {
-//? if neoforge {
-        int beforeCount = jsons.size();
-        // Reuse one conditional codec for the entire filtering pass.
-        var conditionalCodec = ConditionalOps.createConditionalCodec(Unit.CODEC);
-        jsons.entrySet().removeIf(entry -> ICondition.getWithConditionalCodec(conditionalCodec, JsonOps.INSTANCE, entry.getValue()).isEmpty());
+    private Map<Identifier, JsonElement> nekojs$enabledRecipeSources() {
+        var sources = new HashMap<>(this.nekojs$baseJsons);
+        McRecipeConditions.filter(sources, nekojs$registries(), null);
+        NekoJS.LOGGER.debug("Filtered out {} recipes that did not meet conditions", this.nekojs$baseJsons.size() - sources.size());
+        return sources;
+    }
 
-        int afterCount = jsons.size();
-        NekoJS.LOGGER.debug("Filtered out {} recipes that did not meet conditions", beforeCount - afterCount);
-//?}
+    @Unique
+    private void nekojs$prepareForDecode(RecipeEventJS eventJS, Map<Identifier, JsonElement> sources,
+                                         Map<Identifier, List<IngredientActionRegistry.Action>> actions) {
+        eventJS.prepareRecipesForDecode();
+        McRecipeConditions.filter(eventJS.getFinalJsons(), eventJS.registryAccess(), sources);
+        actions.keySet().retainAll(eventJS.getFinalJsons().keySet());
     }
 
     @Unique

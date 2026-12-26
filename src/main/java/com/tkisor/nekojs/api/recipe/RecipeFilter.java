@@ -36,11 +36,9 @@ public interface RecipeFilter {
 
     boolean test(RecipeHolder<?> holder, HolderLookup.Provider registries);
 
-    /**
-     * Evaluates this filter directly from the recipe id and raw JSON when possible, avoiding
-     * {@code Recipe.CODEC} parsing. Returns {@code null} when full recipe parsing is required.
-     */
-    default @Nullable Boolean testRaw(Identifier id, JsonObject json) {
+    /// Matches an ID and its raw JSON without decoding. A non-object recipe has only an ID
+    /// and supplies `null` for `json`. Return `null` if the available data cannot decide the match.
+    default @Nullable Boolean testRaw(Identifier id, @Nullable JsonObject json) {
         return null;
     }
 
@@ -52,7 +50,7 @@ public interface RecipeFilter {
         }
 
         @Override
-        public @Nullable Boolean testRaw(Identifier id, JsonObject json) {
+        public @Nullable Boolean testRaw(Identifier id, @Nullable JsonObject json) {
             boolean needsFullParse = false;
             for (RecipeFilter f : filters) {
                 Boolean raw = f.testRaw(id, json);
@@ -71,7 +69,7 @@ public interface RecipeFilter {
         }
 
         @Override
-        public @Nullable Boolean testRaw(Identifier id, JsonObject json) {
+        public @Nullable Boolean testRaw(Identifier id, @Nullable JsonObject json) {
             boolean needsFullParse = false;
             for (RecipeFilter f : filters) {
                 Boolean raw = f.testRaw(id, json);
@@ -89,7 +87,7 @@ public interface RecipeFilter {
         }
 
         @Override
-        public @Nullable Boolean testRaw(Identifier id, JsonObject json) {
+        public @Nullable Boolean testRaw(Identifier id, @Nullable JsonObject json) {
             Boolean raw = filter.testRaw(id, json);
             return raw == null ? null : !raw;
         }
@@ -146,7 +144,7 @@ public interface RecipeFilter {
         }
 
         @Override
-        public Boolean testRaw(Identifier id, JsonObject json) {
+        public Boolean testRaw(Identifier id, @Nullable JsonObject json) {
             return id.getNamespace().equals(modId);
         }
     }
@@ -170,7 +168,7 @@ public interface RecipeFilter {
         }
 
         @Override
-        public Boolean testRaw(Identifier id, JsonObject json) {
+        public Boolean testRaw(Identifier id, @Nullable JsonObject json) {
             return target != null && id.equals(target);
         }
     }
@@ -182,7 +180,7 @@ public interface RecipeFilter {
         }
 
         @Override
-        public Boolean testRaw(Identifier id, JsonObject json) {
+        public Boolean testRaw(Identifier id, @Nullable JsonObject json) {
             return id.toString().startsWith(prefix);
         }
     }
@@ -194,7 +192,7 @@ public interface RecipeFilter {
         }
 
         @Override
-        public Boolean testRaw(Identifier id, JsonObject json) {
+        public Boolean testRaw(Identifier id, @Nullable JsonObject json) {
             return id.toString().endsWith(suffix);
         }
     }
@@ -206,7 +204,7 @@ public interface RecipeFilter {
         }
 
         @Override
-        public Boolean testRaw(Identifier id, JsonObject json) {
+        public Boolean testRaw(Identifier id, @Nullable JsonObject json) {
             return id.toString().contains(text);
         }
     }
@@ -221,7 +219,7 @@ public interface RecipeFilter {
         }
 
         @Override
-        public @Nullable Boolean testRaw(Identifier id, JsonObject json) {
+        public @Nullable Boolean testRaw(Identifier id, @Nullable JsonObject json) {
             if (json == null) return null;
             JsonElement element = json.get("type");
             if (element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {

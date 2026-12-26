@@ -330,8 +330,10 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         if (filter == null) return;
         int before = jsons.size();
         InlineRecipeStageRegistry.current().runBatch(() -> jsons.entrySet().removeIf(entry -> {
-            if (!entry.getValue().isJsonObject()) return false;
-            boolean remove = passFilter(entry.getKey(), entry.getValue().getAsJsonObject(), filter);
+            // setJson can supply a non-object. Only a conclusive raw match can remove it.
+            boolean remove = entry.getValue() instanceof JsonObject json
+                    ? passFilter(entry.getKey(), json, filter)
+                    : Boolean.TRUE.equals(filter.testRaw(entry.getKey(), null));
             if (remove) {
                 contexts.remove(entry.getKey());
                 InlineRecipeStageRegistry.current().remove(
@@ -474,6 +476,8 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     }
 
     private boolean passFilter(ResourceLocation id, JsonObject jsonObj, RecipeFilter filter) {
+        Boolean raw = filter.testRaw(id, jsonObj);
+        if (raw != null) return raw;
         Recipe<?> recipe;
         try {
             recipe = Recipe.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), jsonObj).getOrThrow();
@@ -582,20 +586,27 @@ public class RecipeEventJS implements RecipeLifecycleContext {
     }
 
     public static String getRecipeOutputId(Recipe<?> recipe, HolderLookup.Provider registries) {
-        if (recipe instanceof ShapedRecipe shaped) return BuiltInRegistries.ITEM.getKey(shaped.getResultItem(registries).getItem()).toString();
-        if (recipe instanceof ShapelessRecipe shapeless) return BuiltInRegistries.ITEM.getKey(shapeless.getResultItem(registries).getItem()).toString();
-        if (recipe instanceof SingleItemRecipe single) return BuiltInRegistries.ITEM.getKey(single.getResultItem(registries).getItem()).toString();
-        if (recipe instanceof AbstractCookingRecipe cooking) return BuiltInRegistries.ITEM.getKey(cooking.getResultItem(registries).getItem()).toString();
-        return null;
+        if (!(recipe instanceof ShapedRecipe || recipe instanceof ShapelessRecipe || recipe instanceof SingleItemRecipe
+                || recipe instanceof AbstractCookingRecipe || recipe instanceof SmithingTransformRecipe)) return null;
+        ItemStack stack = getRecipeOutputStack(recipe, registries);
+        return stack.isEmpty() ? null : BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
     }
 
 
     public static List<Ingredient> getIngredients(Recipe<?> recipe) {
+        if (recipe instanceof SmithingTransformRecipe smithing) {
+            return List.of(smithing.template, smithing.base, smithing.addition);
+        }
+        if (recipe instanceof SmithingTrimRecipe trim) {
+            return List.of(trim.template, trim.base, trim.addition);
+        }
         return recipe.getIngredients();
     }
 
-    /** Reads the native result stack, including its components. */
+    /// Reads the native result stack, including its components.
     public static ItemStack getRecipeOutputStack(Recipe<?> recipe, HolderLookup.Provider registries) {
+        // Trimming preserves the supplied armor. Its preview iron chestplate is not a fixed result.
+        if (recipe instanceof SmithingTrimRecipe) return ItemStack.EMPTY;
         return recipe.getResultItem(registries);
     }
 

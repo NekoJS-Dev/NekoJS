@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "fabric:load_conditions": [
+    { "condition": "fabric:tags_populated", "registry": "minecraft:item", "values": ["minecraft:planks"] }
+  ],
+  "ingredients": [
+    {
+      "fabric:type": "fabric:any",
+      "ingredients": ["minecraft:diamond", "minecraft:emerald"]
+    },
+    {
+      "fabric:type": "fabric:components",
+      "base": "minecraft:oak_planks",
+      "components": { "minecraft:rarity": "epic" }
+    }
+  ],
+  "result": { "id": "minecraft:stick" }
+}

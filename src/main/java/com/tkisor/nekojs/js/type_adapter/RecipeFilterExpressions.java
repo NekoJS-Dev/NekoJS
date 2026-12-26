@@ -1,10 +1,16 @@
 package com.tkisor.nekojs.js.type_adapter;
 
+import com.google.gson.JsonObject;
 import com.tkisor.nekojs.api.data.ValueConversionException;
 import com.tkisor.nekojs.api.recipe.RecipeFilter;
 import com.tkisor.nekojs.api.recipe.RecipeMatchContext;
 import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
 import graal.graalvm.polyglot.Value;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import org.jetbrains.annotations.Nullable;
+
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -12,6 +18,18 @@ import java.util.regex.Pattern;
 /** Shared expression parsing for native recipe filters; guest values remain owned by their caller generation. */
 public final class RecipeFilterExpressions {
     private RecipeFilterExpressions() {}
+
+    private record IdExpression(Predicate<Identifier> matches) implements RecipeFilter {
+        @Override
+        public boolean test(RecipeHolder<?> holder, HolderLookup.Provider registries) {
+            return matches.test(RecipeEventJS.recipeHolderId(holder));
+        }
+
+        @Override
+        public Boolean testRaw(Identifier id, @Nullable JsonObject json) {
+            return matches.test(id);
+        }
+    }
 
     public static boolean isExpression(Value value) {
         return value != null && !value.isNull() && (nativeRegExp(value)
@@ -24,7 +42,7 @@ public final class RecipeFilterExpressions {
         if ("-".equals(raw)) return new RecipeFilter.Or(List.of());
         if (raw.startsWith("/")) {
             Pattern pattern = compileSlashRegex(raw, raw);
-            return (holder, registries) -> pattern.matcher(RecipeEventJS.recipeHolderId(holder).toString()).find();
+            return new IdExpression(id -> pattern.matcher(id.toString()).find());
         }
         return new RecipeFilter.ById(raw);
     }
@@ -32,7 +50,7 @@ public final class RecipeFilterExpressions {
     public static RecipeFilter forMod(String raw) {
         if (raw.startsWith("/")) {
             Pattern pattern = compileSlashRegex(raw, raw);
-            return (holder, registries) -> pattern.matcher(RecipeEventJS.recipeHolderId(holder).getNamespace()).find();
+            return new IdExpression(id -> pattern.matcher(id.getNamespace()).find());
         }
         return new RecipeFilter.ByMod(raw);
     }
@@ -57,13 +75,13 @@ public final class RecipeFilterExpressions {
             return new RecipeFilter.ById(id);
         }
         Predicate<String> expression = stringPredicate(value);
-        return (holder, registries) -> expression.test(RecipeEventJS.recipeHolderId(holder).toString());
+        return new IdExpression(id -> expression.test(id.toString()));
     }
 
     public static RecipeFilter forMod(Value value) {
         if (value != null && value.isString() && !isExpression(value)) return new RecipeFilter.ByMod(value.asString());
         Predicate<String> expression = stringPredicate(value);
-        return (holder, registries) -> expression.test(RecipeEventJS.recipeHolderId(holder).getNamespace());
+        return new IdExpression(id -> expression.test(id.getNamespace()));
     }
 
     public static RecipeFilter forGroup(Value value) {

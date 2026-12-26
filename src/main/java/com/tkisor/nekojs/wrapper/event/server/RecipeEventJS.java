@@ -20,11 +20,11 @@ import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionJsonLoader;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionRegistry;
 import com.tkisor.nekojs.api.stage.StageScope;
 import com.tkisor.nekojs.core.stage.gate.InlineRecipeStageRegistry;
+import com.tkisor.nekojs.platform.compat.McRecipeCompat;
 import com.tkisor.nekojs.wrapper.RecipeRegistryProxy;
 import com.tkisor.nekojs.wrapper.item.IngredientResolver;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -357,8 +357,10 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         if (filter == null) return;
         int before = jsons.size();
         InlineRecipeStageRegistry.current().runBatch(() -> jsons.entrySet().removeIf(entry -> {
-            if (!entry.getValue().isJsonObject()) return false;
-            boolean remove = passFilter(entry.getKey(), entry.getValue().getAsJsonObject(), filter);
+            // setJson can supply a non-object. Only a conclusive raw match can remove it.
+            boolean remove = entry.getValue() instanceof JsonObject json
+                    ? passFilter(entry.getKey(), json, filter)
+                    : Boolean.TRUE.equals(filter.testRaw(entry.getKey(), null));
             if (remove) {
                 contexts.remove(entry.getKey());
                 InlineRecipeStageRegistry.current().remove(
@@ -655,6 +657,13 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         if (recipe instanceof ShapelessRecipe shapeless) return shapeless.ingredients;
         if (recipe instanceof SingleItemRecipe single) return List.of(single.input());
         if (recipe instanceof AbstractCookingRecipe cooking) return List.of(cooking.input());
+        if (recipe instanceof SmithingRecipe smithing) {
+            List<Ingredient> inputs = new ArrayList<>(3);
+            smithing.templateIngredient().ifPresent(inputs::add);
+            inputs.add(smithing.baseIngredient());
+            smithing.additionIngredient().ifPresent(inputs::add);
+            return inputs;
+        }
         return List.of();
     }
 
@@ -709,57 +718,33 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         return recipe.group();
     }
 
-    /** Whether a single ingredient hits the tag/id filter: in 26.x an ingredient holds a HolderSet internally (isCustom / values / acceptsItem). */
+    /// Matches item IDs and tags against the ingredient's native item candidates.
+    @SuppressWarnings("deprecation")
     public static boolean ingredientMatches(Ingredient ingredient, @Nullable TagKey<Item> tagKey,
                                             @Nullable Identifier itemID, HolderLookup.Provider registries) {
-        var itemRegistry = registries.lookupOrThrow(Registries.ITEM);
         if (tagKey != null) {
-            boolean matches = ingredient.values.unwrap().map(
-                    key -> key.equals(tagKey),
-                    list -> {
-                        for (var h : list) {
-                            if (h.is(tagKey)) return true;
-                        }
-                        return false;
-                    }
-            );
-            if (matches) return true;
-        }
-        else if (itemID != null) {
-//? if neoforge {
-            if (!ingredient.isCustom()) {
-                if (isItemInHolderSet(ingredient.values, itemID, itemRegistry)) return true;
-            } else {
-                var itemHolder = itemRegistry.get(ResourceKey.create(Registries.ITEM, itemID));
-                if (itemHolder.isPresent()) {
-                    try {
-                        if (ingredient.acceptsItem(itemHolder.get())) return true;
-                    } catch (Exception ignored) {
-                        NekoJS.LOGGER.debug("RecipeFilter.ByInput: ingredient.acceptsItem check failed for " + itemID, ignored);
-                    }
-                }
+            // Only vanilla values describe the input. Fabric uses stone as a custom ingredient placeholder.
+            if (ingredient.getCustomIngredient() == null) {
+                var origin = ingredient.values.unwrapKey();
+                if (origin.isPresent()) return origin.get().equals(tagKey);
             }
-//?} else {
-/*            // fabric has no custom ingredient (isCustom is a NeoForge patch): everything goes through the values check
-            if (isItemInHolderSet(ingredient.values, itemID, itemRegistry)) return true;
-*///?}
+            if (McRecipeCompat.anyInputItem(ingredient, holder -> holder.is(tagKey))) return true;
+            // Subtracting one component variant can remove the entire item from the candidate list.
+            return McRecipeCompat.requiresStackTest(ingredient) && registries.get(tagKey).stream()
+                    .flatMap(tag -> tag.stream()).anyMatch(holder -> ingredient.test(new ItemStack(holder)));
         }
-        return false;
-    }
-
-    private static boolean isItemInHolderSet(HolderSet<Item> set, Identifier targetId, HolderLookup.RegistryLookup<Item> registry) {
-        return set.unwrap().map(
-                key -> {
-                    var targetHolder = registry.get(ResourceKey.create(Registries.ITEM, targetId));
-                    return targetHolder.isPresent() && targetHolder.get().is(key);
-                },
-                list -> {
-                    for (var h : list) {
-                        if (BuiltInRegistries.ITEM.getKey(h.value()).equals(targetId)) return true;
-                    }
-                    return false;
-                }
-        );
+        if (itemID == null) return false;
+        var itemHolder = registries.lookupOrThrow(Registries.ITEM).get(ResourceKey.create(Registries.ITEM, itemID));
+        if (itemHolder.isEmpty()) return false;
+        var item = itemHolder.get();
+        if (ingredient.getCustomIngredient() == null) return ingredient.acceptsItem(item);
+        try {
+            return McRecipeCompat.anyInputItem(ingredient, item::equals)
+                    || McRecipeCompat.requiresStackTest(ingredient) && ingredient.test(new ItemStack(item));
+        } catch (RuntimeException ignored) {
+            NekoJS.LOGGER.debug("[NEKO-5006] Skipped custom ingredient that failed to match item {}", itemID, ignored);
+            return false;
+        }
     }
 
     public RecipeRegistryProxy getRecipes() {

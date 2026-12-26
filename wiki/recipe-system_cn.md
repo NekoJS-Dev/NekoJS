@@ -84,8 +84,10 @@ ServerEvents.recipes(event => {
 
 - `type` 区分有序和无序合成。以前写 `{ type: 'minecraft:crafting' }` 的脚本，要改成 `{ recipeType: 'minecraft:crafting' }`。
 - `input` 和 `output` 不看数量。要连物品的组件一起完全比较，写 `{ output: { match: Item.of(...), exact: true } }`。
-- `input` 和 `output` 只认识原版的有序合成、无序合成、切石和烧炼类配方。模组的特殊配方可能选不到，可以改用 `id` 或 `mod`。
-- 本身就无法读取的损坏配方，任何过滤器都选不中。
+- 物品筛选适用于原版有序合成、无序合成、切石、烹饪和锻造。Fabric 自定义原料可以按实际接受的物品或标签筛选。如果模组配方没有提供可识别的输入或固定产物，可以用 `id` 或 `mod` 筛选。
+- 对于原版锻造配方，`input` 可以匹配锻造模板、基底和附加材料。锻造升级配方也可以按固定产物筛选，例如 `{ output: 'minecraft:netherite_sword' }`。盔甲纹饰的产物取决于放入的盔甲，建议按配方 ID 或输入筛选。
+- 如果配方 JSON 是有效的对象，但游戏无法把它读成配方，仍可用 `id` 或 `mod` 选中它。1.21.1 NeoForge 会跳过数据包中未被脚本修改的这类配方。脚本新增或修改的配方仍需通过校验。
+- 不满足加载条件的数据包配方不会出现在配方事件里。脚本新增或修改的 `neoforge:conditions` 或 `fabric:load_conditions` 也会在配方生效前检查。
 
 <a id="wiki-section-4"></a>
 ## 删除和替换
