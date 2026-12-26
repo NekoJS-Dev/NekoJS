@@ -14,6 +14,7 @@ import com.tkisor.nekojs.NekoJS;
 //? if fabric {
 /*import com.tkisor.nekojs.fabric.event.FabricServerEventBindings;
 *///?}
+import com.tkisor.nekojs.api.annotation.HideFromJS;
 import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.api.event.ScriptErrorReporter;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionStorage;
@@ -216,6 +217,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
 
     @Unique
     @Override
+    @HideFromJS
     public List<RecipeDescriptor> nekojs$recipeDescriptors() {
         return nekojs$describeRecipes(this.recipes.values());
     }
@@ -295,7 +297,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
             nekojs$refreshInlineRecipeStages();
 
             ScriptTypeEnv.logger(ScriptType.SERVER).debug("Script execution completed, total recipes: {}", this.recipes.values().size());
-            nekojs$broadcastReloadStatus(null);
+            nekojs$broadcastReloadStatus(null, successful[0]);
             replaySucceeded = successful[0];
             return replaySucceeded;
         } catch (Throwable t) {
@@ -313,6 +315,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
 
     @Unique
     @Override
+    @HideFromJS
     public CandidateRecipeReplay.Prepared nekojs$prepareScriptReplay(Consumer<RecipeEventJS> dispatch) {
         if (!this.nekojs$sourceJsonsValid) {
             throw new IllegalStateException("[NEKO-1008] Recipe replay requires valid datapack recipe JSON.");
@@ -346,7 +349,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
                                     successful = InlineRecipeStageRegistry.withDraft(inlineStages, () ->
                                             IngredientActionRegistry.withDraft(new HashMap<>(), () -> nekojs$runAfterRecipes(eventJS, true)));
                                     // Candidate errors are already published before finishPublishedPlans() runs afterCommit().
-                                    nekojs$broadcastReloadStatus(server);
+                                    nekojs$broadcastReloadStatus(server, successful);
                                 } finally {
                                     nekojs$recordScriptReplay(successful);
                                 }
@@ -356,6 +359,7 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
 
     @Unique
     @Override
+    @HideFromJS
     public void nekojs$restoreAcceptedTable(CandidateRecipeReplay.AcceptedTable table) {
         Map<NekoId, JsonElement> acceptedJsons = table.copyRecipes();
         RegistryOps<JsonElement> recipeOps = nekojs$registries().createSerializationContext(JsonOps.INSTANCE);
@@ -465,12 +469,10 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
     }
 
     @Unique
-    private void nekojs$broadcastReloadStatus(MinecraftServer server) {
+    private void nekojs$broadcastReloadStatus(MinecraftServer server, boolean succeeded) {
         MinecraftServer target = server != null && server.getPlayerList() != null ? server : nekojs$currentServer();
         if (target == null) return;
-        Component message = !ScriptErrorReporter.hasErrors()
-                ? NekoErrorUIHelper.getSuccessComponent()
-                : NekoErrorUIHelper.getErrorComponent(ScriptErrorReporter.errorCount());
+        Component message = NekoErrorUIHelper.recipeReplayStatus(succeeded, ScriptErrorReporter.errorCount());
         target.getPlayerList().getPlayers().forEach(player -> {
             if (player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) {
                 player.sendSystemMessage(message);

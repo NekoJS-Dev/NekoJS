@@ -9,6 +9,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
 import com.mojang.serialization.JsonOps;
 import com.tkisor.nekojs.NekoJS;
+import com.tkisor.nekojs.api.annotation.HideFromJS;
 import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.api.event.ScriptErrorReporter;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionStorage;
@@ -115,6 +116,7 @@ public abstract class RecipeManagerMixin extends ContextAwareReloadListener impl
 
     @Unique
     @Override
+    @HideFromJS
     public Prepared nekojs$prepareScriptReplay(Consumer<RecipeEventJS> dispatch) {
         InlineRecipeStageRegistry draft = new InlineRecipeStageRegistry();
         return InlineRecipeStageRegistry.withDraft(draft, () -> RecipeTypeDefinitionStorage.withScriptDraft(() -> {
@@ -139,7 +141,7 @@ public abstract class RecipeManagerMixin extends ContextAwareReloadListener impl
                     replaySucceeded = InlineRecipeStageRegistry.withDraft(draft,
                             () -> nekojs$runAfterRecipes(eventJS, true));
                     // Candidate errors are already published before finishPublishedPlans() runs afterCommit().
-                    nekojs$broadcastReloadStatus(server);
+                    nekojs$broadcastReloadStatus(server, replaySucceeded);
                 } finally {
                     nekojs$recordScriptReplay(replaySucceeded);
                 }
@@ -149,6 +151,7 @@ public abstract class RecipeManagerMixin extends ContextAwareReloadListener impl
 
     @Unique
     @Override
+    @HideFromJS
     public void nekojs$restoreAcceptedTable(AcceptedTable table) {
         Map<NekoId, JsonElement> acceptedJsons = table.copyRecipes();
         RegistryOps<JsonElement> recipeOps = this.registries.createSerializationContext(JsonOps.INSTANCE);
@@ -184,6 +187,7 @@ public abstract class RecipeManagerMixin extends ContextAwareReloadListener impl
 
     @Unique
     @Override
+    @HideFromJS
     public List<RecipeDescriptor> nekojs$recipeDescriptors() {
         return nekojs$describeRecipes(this.byName.values());
     }
@@ -256,7 +260,7 @@ public abstract class RecipeManagerMixin extends ContextAwareReloadListener impl
             nekojs$refreshInlineRecipeStages();
 
             ScriptTypeEnv.logger(ScriptType.SERVER).debug("Script execution completed, total recipes: {}", this.byName.size());
-            nekojs$broadcastReloadStatus(null);
+            nekojs$broadcastReloadStatus(null, successful[0]);
             replaySucceeded = successful[0];
             return replaySucceeded;
         } catch (Throwable t) {
@@ -359,12 +363,10 @@ public abstract class RecipeManagerMixin extends ContextAwareReloadListener impl
     }
 
     @Unique
-    private void nekojs$broadcastReloadStatus(MinecraftServer server) {
+    private void nekojs$broadcastReloadStatus(MinecraftServer server, boolean succeeded) {
         MinecraftServer target = server != null && server.getPlayerList() != null ? server : nekojs$currentServer();
         if (target == null) return;
-        Component message = !ScriptErrorReporter.hasErrors()
-                ? NekoErrorUIHelper.getSuccessComponent()
-                : NekoErrorUIHelper.getErrorComponent(ScriptErrorReporter.errorCount());
+        Component message = NekoErrorUIHelper.recipeReplayStatus(succeeded, ScriptErrorReporter.errorCount());
         target.getPlayerList().getPlayers().forEach(player -> {
             if (player.hasPermissions(2)) {
                 player.sendSystemMessage(message);
