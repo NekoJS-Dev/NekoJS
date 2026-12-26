@@ -175,7 +175,7 @@ Guard rules check only `src/**/*.java`; module boundary rules check `common/src/
 | `sandboxCheck` | `guardLint` + every node's `check` + `verifyExternalAddonIsolation` (makes sure the test addon fixture didn't end up in a production jar) |
 | `:<NeoForge node>:nbtSmokeTest` | JVM tests for NBT handling |
 
-All of these are JVM tests and artifact checks; none of them start the game. The Fabric `runServer` smoke test in CI only confirms that the server starts and startup scripts run. It is not full in-game acceptance.
+These JVM tests and artifact checks run without starting the game. CI also checks the test reports, including `platformGateTest` XML. A separate Fabric `runServer` smoke test exercises server scripts, NBT, recipes and a lightning bolt identified by its entity ID and UUID. CI checks the console, server logs, explicit shutdown and exit status. Client behavior still needs separate testing.
 
 <a id="wiki-section-11"></a>
 ## Separate addon: NekuJS
@@ -207,9 +207,9 @@ The main flow in `.github/workflows/ci-build.yml`:
 4. `npm run test:probe-types` (TypeScript type checks on generated declarations)
 5. `build` on all nine nodes
 6. Extra checks: native recipe probe, JSX declarations, per-node source override selection, and the build gate report (`tools/nekojs-ci-gates.py`)
-7. For each Fabric node: build and verify the node-local final artifact with `jar` (26.x needs no remapping), then run a development server smoke test. Normal Fabric Dev-Jars remain CI artifacts; no separate smoke jar artifact is uploaded.
+7. Each Fabric smoke job downloads the final JAR from the build job and verifies its structure. The runtime test uses the development server classpath, so this step does not demonstrate loading that JAR in a production installation.
 
-A separate job runs `:common:check` again on JDK 21 to catch hidden dependencies on the Gradle daemon's JDK version.
+The separate `common-jdk21` job runs `:common:check` and `:common-api-processor:test`. The Gradle daemon uses JDK 25, and `common` uses the Java 21 toolchain.
 
 **Releases** are triggered by the commit title:
 

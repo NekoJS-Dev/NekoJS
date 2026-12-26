@@ -149,6 +149,7 @@ public final class NekoCommonManualDeclarations {
                         + "putCompound(key: string, value: CompoundTag): PersistentDataJS; "
                         + "copyTag(): CompoundTag; replaceTag(tag: CompoundTag): PersistentDataJS; "
                         + "merge(tag: CompoundTag): PersistentDataJS; clear(): PersistentDataJS; "
+                        + "edit(editor: (tag: CompoundTag) => void): PersistentDataJS; "
                         + "setVisibility(key: string, visibility: 'public' | 'owner' | 'server'): PersistentDataJS; "
                         + "setSyncInterval(ticks: number): PersistentDataJS; "
                         + "markDirty(): PersistentDataJS; sync(): PersistentDataJS; "

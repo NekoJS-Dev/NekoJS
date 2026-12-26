@@ -22,16 +22,16 @@ from nekojs import *
 print('Hello from Python!')
 ```
 
-执行 `/nekojs reload`，然后打开 `logs/nekojs/server.log`，就能看到这行输出。`print` 的内容会写进对应脚本类型的日志。
+执行 `/nekojs reload server`，然后打开 `logs/nekojs/server.log`，就能看到这行输出。`print` 的内容会写进对应脚本类型的日志。
 
-四个脚本目录都可以放 `.py`，生效方式和 `.js` 一样：服务端脚本用 `/nekojs reload`，启动脚本要重启游戏。见 [脚本基础](script-basics_cn)。
+四个脚本目录都可以放 `.py`，生效方式和 `.js` 一样。服务端脚本用 `/nekojs reload server`，启动脚本要重启游戏。见 [脚本基础](script-basics_cn)。
 
 <a id="wiki-section-3"></a>
 ## 开启代码补全
 
 想在 VS Code 里得到补全，需要做三件事：
 
-1. 在游戏里执行 `/nekojs probe python`。它会在游戏目录下生成 `.neko_probe/python/`，里面是给编辑器看的类型声明。只执行 `/nekojs probe` 只会生成 TypeScript 的声明，不会生成 Python 的。`/nekojs probe all` 会同时生成两种。
+1. 在游戏里执行 `/nekojs probe python`。默认情况下，Probe 把供编辑器使用的 Python 声明文件写到游戏目录下的 `.neko_probe/python/`。单独执行 `/nekojs probe` 只会生成 TypeScript 声明。`/nekojs probe all` 会同时生成两种。
 2. 在每个 `.py` 文件顶部写 `from nekojs import *`。
 3. 在 VS Code 里装好 Python 扩展和 Pylance，然后打开游戏目录、`nekojs/` 或某个脚本目录作为工作区。
 
@@ -50,7 +50,7 @@ from nekojs import Item
 
 还是没有补全时，按顺序检查：
 
-- `.neko_probe/python/` 是否存在。不存在就重新执行 `/nekojs probe python`。
+- Python 输出目录是否存在。默认目录是 `.neko_probe/python/`。如果改过 `baseDir` 或 `languages.python.outputDir`，请检查实际输出目录。目录不存在时，重新执行 `/nekojs probe python`。
 - 文件顶部是否有上面那行导入。
 - VS Code 打开的是不是游戏目录、`nekojs/` 或脚本目录本身，而不是它们的上一级文件夹。probe 只在这些目录里写了 `pyrightconfig.json` 和 `.vscode/settings.json`。
 - 新建了放 `.py` 的子文件夹，或者加了新模组之后，再执行一次 `/nekojs probe python`。
@@ -60,16 +60,17 @@ from nekojs import Item
 <a id="wiki-section-4"></a>
 ## 一个实际的例子
 
-先创建 `server_scripts/event_bridge.js`。Python 点分导入只解析本地文件，不能表示 NekoJS 裸模块 ID；`from nekojs import ...` 会被删除，也不能加载它们。本地 JavaScript 模块可以通过真实模块导入重新导出事件组：
+先创建 `nekojs/server_scripts/event_bridge.js`。Python 的点分导入只能查找本地文件，所以需要这个 JavaScript 文件从 `nekojs:event/versioned` 导出事件组。
 
 ```javascript
-// server_scripts/event_bridge.js
+// nekojs/server_scripts/event_bridge.js
 export { ServerEvents } from "nekojs:event/versioned";
 ```
 
-再在 `server_scripts/recipes.py` 中改配方：
+再创建同一目录下的 `recipes.py`。第一条导入给编辑器提供补全，第二条导入在运行时加载事件组。
 
 ```python
+from nekojs import *
 from event_bridge import ServerEvents
 
 STICK_SOURCES = {
@@ -85,7 +86,7 @@ def add_recipes(event):
 ServerEvents.recipes(add_recipes)
 ```
 
-回调可以是普通的 `def` 函数，也可以是 `lambda`。写多行逻辑时用 `def` 更清楚。
+保存这两个文件，执行 `/nekojs reload server`。示例会移除原来的木棍配方，再添加圆石和竹子两种配方。回调可以是普通的 `def` 函数，也可以是 `lambda`。写多行逻辑时用 `def` 更清楚。
 
 <a id="wiki-section-5"></a>
 ## 常用写法
@@ -322,7 +323,11 @@ kit = make_kit('starter', ['minecraft:bread'])
 
 `strip()` 这类方法只支持不带参数的写法。其他没列出的方法会原样调用，对象本身有这个方法就能用。
 
-> **NekoJS 对象上的同名方法**：上表的转换按方法名进行，不看对象类型。如果 NekoJS 或模组提供的对象恰好有同名方法（比如配方事件的 `event.find(...)`、文本的 `.append(...)`），它会被错误地转换。这时改用方括号调用：`event['find']({'output': 'minecraft:stone'})`。
+`d.get(key(), fallback())` 先调用 `key()`，再调用 `fallback()`，各一次。即使键存在，也会调用 `fallback()`。如果只想在缺少键时计算默认值，先把键存到 `k`，再写 `d[k] if k in d else fallback()`。
+
+`xs += [2]` 会直接扩展列表。如果之前写过 `seen = xs`，那么 `seen` 也能看到新增的 `2`。想保留原列表时，用 `xs = xs + [2]`。
+
+> **同名方法可能被误判。** NekoJS 会按名称转换部分调用。如果配方事件的 `event.find(...)` 或文本的 `.append(...)` 被当成 Python 内置方法，请用方括号调用，例如 `event['find']({'output': 'minecraft:stone'})`。
 
 <a id="wiki-section-16"></a>
 ## 和标准 Python 不一样的地方
@@ -333,7 +338,8 @@ kit = make_kit('starter', ['minecraft:bread'])
 |---|---|---|
 | 字典的键 | 只能是字符串，数字键会变成字符串，不能用元组当键 | 用字符串做键 |
 | `list(d)`、`iter(d)`（`d` 是字典） | 会报错 | 用 `d.keys()` 或 `for k in d:` |
-| `==` 比较列表或字典 | 只判断是不是同一个对象，不比较内容 | 自己逐项比较 |
+| `==` 比较列表或字典 | 只判断是不是同一个对象。若 `xs = [1]`，`xs == [1] == tail()` 会跳过 `tail()` | 需要比较内容时逐项检查 |
+| 元组 `t` 的 `t += (2,)` | 元组和列表都用数组表示。`+=` 会修改原数组，指向它的其他变量也会看到变化 | 想保留原值时用 `t = t + (2,)` |
 | `xs[i]`，`i` 是负数变量 | 得到 `None`，不会从末尾取 | 写 `xs[len(xs) + i]`；直接写 `xs[-1]` 没问题 |
 | `round(2.5)`、`round(-1.5)` | 得到 `3` 和 `-1`，不是 Python 的 `2` 和 `-2` | 需要精确舍入时自己处理 |
 | 很大的整数 | 超过 2^53 会丢失精度 | 避免依赖大整数运算 |
@@ -378,7 +384,7 @@ Python 写错时，错误信息会写明文件和行列号：
 python transpile failed in server_scripts/foo.py: python parse error at line 12, col 5: ...
 ```
 
-排查方法和其他脚本一样：执行 `/nekojs error`，或者查看 `logs/nekojs/<类型>.log`。运行时报错的行号也会对应到 `.py` 源码。
+执行 `/nekojs error` 或查看 `logs/nekojs/<类型>.log`。运行时错误能映射回 `.py` 源码时，行列号指向出错语句的开头。例如，`raise` 前有八个空格时会指向第 9 列。同一条语句里的多个表达式可能指向同一位置。
 
 <a id="wiki-section-20"></a>
 ## 已知问题

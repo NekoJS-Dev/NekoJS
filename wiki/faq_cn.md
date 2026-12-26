@@ -21,7 +21,7 @@ Graal 版本太低或缺少正则语言 provider。安装满足[对应加载器�
 <a id="wiki-section-5"></a>
 ### 游戏目录里没有 nekojs 文件夹
 
-1. 检查 NekoJS 和 Graal 是否都在 `mods/` 里，并且启动日志里没有报错。
+1. 检查 NekoJS 和 Graal 是否都在 `mods/` 里，并且启动日志里没有报错。Fabric 还需安装 Fabric API。
 2. 检查游戏目录是否有写入权限。
 3. 进入世界后执行一次 `/nekojs probe`，它也会创建这个文件夹。
 
@@ -51,13 +51,14 @@ NeoForge 1.21.1、26.1.2、26.2.0、26.3.0、26.4.0，以及 Fabric 26.1.2、26.
 通常是以下原因之一：
 
 - **脚本放错了目录**。例如 `ServerEvents.recipes` 只能在 `server_scripts` 里用，`ClientEvents` 只能在 `client_scripts` 里用。
+- **缺少事件组导入**。例如配方脚本要先写 `import { ServerEvents } from "nekojs:event/versioned"`。事件组没有全局名称。
 - **名字拼错了**。去 [事件参考](event-reference_cn) 或 [全局绑定](global-bindings_cn) 核对。开启 [代码补全](#wiki-section-21) 能避免大部分拼写错误。
 - **当前平台没有这个功能**。部分事件和绑定只在 NeoForge 上有，见 [平台与兼容性](platform-compatibility_cn)。
 
 <a id="wiki-section-10"></a>
 ### reload 之后行为没有变化
 
-- 先执行 `/nekojs error`。如果新脚本有错误，这次 reload 会整体不生效，游戏继续使用旧脚本。修好错误再 reload。
+- 先执行 `/nekojs error`。重载整个类型时，入口脚本在提交前失败会保留旧脚本。如果命令提示新脚本已提交，但清理旧脚本或回放配方失败，新脚本已经生效。检查日志，修好错误再重载。
 - 改的是启动脚本？启动脚本必须重启游戏。
 - 改的是客户端脚本？要用 `/nekojs reload client`，单独的 `/nekojs reload` 只重载服务端脚本。
 
@@ -77,7 +78,7 @@ NeoForge 1.21.1、26.1.2、26.2.0、26.3.0、26.4.0，以及 Fabric 26.1.2、26.
 <a id="wiki-section-14"></a>
 ### 加了配方，但 JEI 里看不到
 
-`/nekojs reload` 之后，配方在服务端已经生效，可以直接去工作台验证。JEI、REI 等配方查看器有时不会自动刷新，重新进入世界即可。
+先确认 `/nekojs reload` 最终报告成功，再到工作台验证。若命令报告配方回放失败，请检查 `/nekojs error`。若合成正常，JEI、REI 等配方查看器可能尚未刷新，可尝试重新进入世界。
 
 <a id="wiki-section-15"></a>
 ### 怎么给配方指定 ID？
@@ -85,7 +86,7 @@ NeoForge 1.21.1、26.1.2、26.2.0、26.3.0、26.4.0，以及 Fabric 26.1.2、26.
 在配方后面加 `.id('命名空间:名字')`：
 
 ```javascript
-event.shaped('4x minecraft:stick', ['C'], { C: 'minecraft:cobblestone' })
+event.shaped(Item.of('minecraft:stick', 4), ['C'], { C: 'minecraft:cobblestone' })
   .id('mypack:cobble_to_sticks')
 ```
 
@@ -94,7 +95,7 @@ event.shaped('4x minecraft:stick', ['C'], { C: 'minecraft:cobblestone' })
 <a id="wiki-section-16"></a>
 ### 某个模组的配方类型调用不了，或者补全里显示 `never`
 
-NekoJS 会尽量自动识别其他模组的配方类型，但不是所有类型都能识别：
+NeoForge 支持自动扫描模组配方类型，Fabric 可以使用 `recipe_types` 下的 JSON 配方定义。部分类型需要手动提供完整配方。
 
 - **补全里找不到这个配方方法**：可以用 `event.custom({...})` 直接写这个配方的完整 JSON，格式参考该模组自己的数据包。
 - **补全里显示为 `never`**：NekoJS 识别出了这个配方类型，但确认无法安全支持它。查看日志里的 `NEKO-52xx` 错误码了解原因，并改用 `event.custom(...)`。
@@ -113,7 +114,7 @@ NekoJS 会尽量自动识别其他模组的配方类型，但不是所有类型�
 nekojs/assets/<命名空间>/textures/item/<名字>.png
 ```
 
-例如 `mymod:cool_gem` 的材质放在 `nekojs/assets/mymod/textures/item/cool_gem.png`。改完资源按 F3+T 刷新。详见 [注册新内容 - 资源与本地化](registering-new-content_cn#wiki-assets)。
+例如 `mymod:cool_gem` 的材质放在 `nekojs/assets/mymod/textures/item/cool_gem.png`。如果没有手写模型，在物品配置回调中加上 `build.texture('mymod:item/cool_gem')` 并重启游戏以生成模型。只改材质时按 F3+T 刷新。详见 [注册新内容 - 资源与本地化](registering-new-content_cn#wiki-assets)。
 
 <a id="wiki-section-19"></a>
 ### 物品名字显示成 `item.mymod.xxx`
@@ -135,7 +136,7 @@ nekojs/assets/<命名空间>/textures/item/<名字>.png
 <a id="wiki-section-22"></a>
 ### VS Code 里没有补全
 
-1. 在游戏里执行 `/nekojs probe`。
+1. 在游戏里执行 `/nekojs probe`，等待生成完成。
 2. 用 VS Code 打开 **`nekojs/server_scripts` 这个文件夹**（或者其他脚本目录），不要打开整个游戏目录。
 3. 确认游戏目录下有 `.neko_probe/` 文件夹（和 `nekojs/` 在同一层）。
 
@@ -154,7 +155,7 @@ nekojs/assets/<命名空间>/textures/item/<名字>.png
 from nekojs import *
 ```
 
-也可以只导入用到的名字，比如 `from nekojs import Item, ServerEvents`。这一行只给编辑器看，运行时会被自动去掉。不需要 pip 安装任何东西，也不要写成 `import nekojs`。
+也可以只导入用到的普通绑定，比如 `from nekojs import Item`。转译器会移除这行编辑器专用导入。无需 pip 安装，也不要写成 `import nekojs`。要使用 `ServerEvents` 等事件组，先在本地 JavaScript 文件中从事件模块重新导出，再从 Python 导入该文件中的事件组。
 
 3. 确认 VS Code 装了 Pylance 扩展。
 

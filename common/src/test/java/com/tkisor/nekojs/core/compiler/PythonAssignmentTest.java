@@ -40,12 +40,12 @@ class PythonAssignmentTest {
             String js = compile("get_obj()[index()] " + op + " rhs()");
             onceInOrder(js, "get_obj()", "index()", "rhs()");
             if (op.equals("+=")) {
-                assertTrue(Pattern.compile("(\\w+\\[\\w+]) = __nekoAdd\\(\\1, rhs\\(\\)\\);").matcher(js).find(), js);
+                assertTrue(Pattern.compile("(\\w+\\[\\w+]) = __nekoIAdd\\(\\1, rhs\\(\\)\\);").matcher(js).find(), js);
             }
         }
         String attr = compile("get_obj().field += rhs()");
         onceInOrder(attr, "get_obj()", "rhs()");
-        assertTrue(Pattern.compile("(\\w+\\.field) = __nekoAdd\\(\\1, rhs\\(\\)\\);").matcher(attr).find(), attr);
+        assertTrue(Pattern.compile("(\\w+\\.field) = __nekoIAdd\\(\\1, rhs\\(\\)\\);").matcher(attr).find(), attr);
     }
 
     @Test

@@ -57,15 +57,14 @@ public final class ModuleReloadCoordinator {
         moduleRevisions.clear();
     }
 
-    public void invalidateModules(List<String> moduleIds, boolean removeGraphNodes) {
+    /// Invalidating cached code must retain the importers of each module. The loader
+    /// replaces a module's outgoing dependencies when it evaluates that module again.
+    public void invalidateModules(List<String> moduleIds) {
         for (String moduleId : moduleIds) {
             bumpRevision(moduleId);
             moduleCache.remove(moduleId);
             esmRecordCache.removeAll(moduleId);
             esmLinkCache.removeAll(moduleId);
-            if (removeGraphNodes) {
-                dependencyGraph.removeModule(moduleId);
-            }
             virtualModules.invalidate(moduleId);
         }
     }

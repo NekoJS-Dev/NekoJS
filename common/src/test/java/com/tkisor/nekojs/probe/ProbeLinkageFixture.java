@@ -37,6 +37,7 @@ public final class ProbeLinkageFixture {
     }
 
     public interface ClientCallback {
+        Missing CLIENT_DEFAULT = null;
         Missing clientModel();
     }
 

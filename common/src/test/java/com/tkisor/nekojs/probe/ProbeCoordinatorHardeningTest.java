@@ -12,17 +12,24 @@ import com.tkisor.nekojs.probe.events.ProbeEvents;
 import com.tkisor.nekojs.probe.events.ProbeModifyTypeEventJS;
 import com.tkisor.nekojs.probe.ir.MethodDecl;
 import com.tkisor.nekojs.probe.ir.TypeDecl;
+import com.tkisor.nekojs.script.ScriptContextRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
+import graal.graalvm.polyglot.Context;
+import graal.graalvm.polyglot.proxy.ProxyExecutable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -132,9 +139,10 @@ class ProbeCoordinatorHardeningTest {
             public Map<String, String> render(ProbeContext ctx) {
                 entered.countDown();
                 try {
-                    release.await(10, TimeUnit.SECONDS);
+                    assertTrue(release.await(60, TimeUnit.SECONDS), "The test must release the backend");
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
+                    throw new AssertionError(e);
                 }
                 return Map.of();
             }
@@ -143,17 +151,18 @@ class ProbeCoordinatorHardeningTest {
         ProbeCoordinator c = new ProbeCoordinator(paths, ProbeExternalArtifacts.NONE);
         Thread first = new Thread(() -> firstSucceeded.set(c.runProbe(emptySnapshot(), List.of(blocker)).get(0).success()));
         first.start();
-        assertTrue(entered.await(5, TimeUnit.SECONDS), "首个 run 应已进入 backend render");
-
-        List<ProbeBackend.GenerateResult> rejected = c.runProbe(emptySnapshot(), List.of(blocker));
-        assertEquals(1, rejected.size());
-        assertFalse(rejected.get(0).success());
-        assertEquals("probe already running", rejected.get(0).message());
-
-        release.countDown();
-        first.join(5_000);
-        assertFalse(first.isAlive());
-        assertTrue(firstSucceeded.get(), "首个 run 应正常完成且成功");
+        try {
+            assertTrue(entered.await(30, TimeUnit.SECONDS), "The first run must enter the backend");
+            List<ProbeBackend.GenerateResult> rejected = c.runProbe(emptySnapshot(), List.of(blocker));
+            assertEquals(1, rejected.size());
+            assertFalse(rejected.get(0).success());
+            assertEquals("probe already running", rejected.get(0).message());
+        } finally {
+            release.countDown();
+            first.join(30_000);
+        }
+        assertFalse(first.isAlive(), "The admitted run must finish after release");
+        assertTrue(firstSucceeded.get(), "The first run must succeed");
     }
 
     /* ================= 2. outputDir de-duplication ================= */
@@ -319,6 +328,158 @@ class ProbeCoordinatorHardeningTest {
                 .filter(m -> m.name.equals(name))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("方法 " + name + " 不在 " + host.fqn + " 的 IR 中"));
+    }
+
+    @Test
+    void asyncProbeUsesLiveGuestCallbacksOnTheOwnerAndRendersOffThread(@TempDir Path tmp) throws Exception {
+        var coordinator = new ProbeCoordinator(NekoJSPaths.fromGameDir(tmp), ProbeExternalArtifacts.NONE);
+        var owner = Thread.currentThread();
+        var pending = new LinkedBlockingQueue<Runnable>();
+        var seen = new ArrayList<String>();
+        var callbackThreads = new ArrayList<Thread>();
+        var renderer = new AtomicReference<Thread>();
+        var globals = new AtomicReference<List<String>>();
+        var backend = new FakeBackend("capture", "events", true, context -> {
+            renderer.set(Thread.currentThread());
+            globals.set(context.overrides().globals().stream().map(global -> global.name()).toList());
+            return Map.of();
+        }, null);
+        var request = new ProbeCoordinator.Request(List.of(backend), ProbeConfig.defaultConfig(), Map.of(), null);
+        try (var startup = Context.newBuilder("js").allowAllAccess(true).build();
+             var server = Context.newBuilder("js").allowAllAccess(true).build()) {
+            ScriptContextRegistry.bind(startup, ScriptType.STARTUP);
+            ScriptContextRegistry.bind(server, ScriptType.SERVER);
+            try {
+                for (var context : List.of(startup, server)) {
+                    context.getBindings("js").putMember("recordCall", (ProxyExecutable) args -> {
+                        callbackThreads.add(Thread.currentThread());
+                        seen.add(args[0].asString());
+                        return null;
+                    });
+                }
+                ProbeEvents.ASSIGN_TYPE.execute(server.eval("js", "e => recordCall('assign')"));
+                ProbeEvents.MODIFY_TYPE.execute(server.eval("js", "e => recordCall('modify')"));
+                ProbeEvents.ADD_GLOBAL.execute(startup.eval("js", "e => { recordCall('A'); e.add('A', 'boolean'); }"));
+                ProbeEvents.ADD_GLOBAL.execute(server.eval("js", "e => { recordCall('B'); e.add('B', 'boolean'); }"));
+                ProbeEvents.SNIPPETS.execute(server.eval("js", "e => recordCall('snippets')"));
+                var result = coordinator.runProbeAsync(snapshotWithBinding(OrderHost.class), request, pending::add, () -> true);
+                var dispatch = pending.poll(30, TimeUnit.SECONDS);
+                assertNotNull(dispatch);
+                assertTrue(seen.isEmpty(), "Workers must not enter either guest context");
+                ProbeEvents.ADD_GLOBAL.clearTokens(ScriptType.SERVER);
+                ProbeEvents.ADD_GLOBAL.execute(server.eval("js", "e => { recordCall('C'); e.add('C', 'boolean'); }"));
+                dispatch.run();
+                var generated = result.get(30, TimeUnit.SECONDS).getFirst();
+                assertTrue(generated.success(), generated.message());
+                assertEquals(List.of("assign", "modify", "A", "C", "snippets"), seen);
+                assertTrue(callbackThreads.stream().allMatch(thread -> thread == owner));
+                assertEquals(List.of("A", "C"), globals.get());
+                assertNotSame(owner, renderer.get());
+            } finally {
+                ProbeEvents.ASSIGN_TYPE.clearTokens(ScriptType.SERVER);
+                ProbeEvents.MODIFY_TYPE.clearTokens(ScriptType.SERVER);
+                ProbeEvents.SNIPPETS.clearTokens(ScriptType.SERVER);
+                ProbeEvents.ADD_GLOBAL.clearTokens(ScriptType.STARTUP);
+                ProbeEvents.ADD_GLOBAL.clearTokens(ScriptType.SERVER);
+                ScriptContextRegistry.unbind(server);
+                ScriptContextRegistry.unbind(startup);
+            }
+        }
+    }
+
+    @Test
+    void asyncProbePreservesTheGameClassLoaderForRenderingAndNestedTasks(@TempDir Path tmp) throws Exception {
+        var coordinator = new ProbeCoordinator(NekoJSPaths.fromGameDir(tmp), ProbeExternalArtifacts.NONE);
+        var pending = new LinkedBlockingQueue<Runnable>();
+        var renderer = new AtomicReference<ClassLoader>();
+        var worker = new AtomicReference<ClassLoader>();
+        var backend = new FakeBackend("typescript", "loader", true, ctx -> {
+            renderer.set(Thread.currentThread().getContextClassLoader());
+            worker.set(CompletableFuture.supplyAsync(
+                    () -> Thread.currentThread().getContextClassLoader(), ctx.sharedPool()).join());
+            return Map.of("marker.d.ts", "export {}");
+        }, null);
+        var request = new ProbeCoordinator.Request(List.of(backend), coordinator.readConfig(), Map.of(), null);
+        var caller = Thread.currentThread();
+        ClassLoader previous = caller.getContextClassLoader();
+        ClassLoader game = new ClassLoader(previous) {};
+        CompletableFuture<List<ProbeBackend.GenerateResult>> result;
+        try {
+            caller.setContextClassLoader(game);
+            result = coordinator.runProbeAsync(snapshotWithBinding(OrderHost.class), request, pending::add, () -> true);
+        } finally {
+            caller.setContextClassLoader(previous);
+        }
+        Runnable events = pending.poll(30, TimeUnit.SECONDS);
+        assertNotNull(events);
+        events.run();
+        assertTrue(result.get(30, TimeUnit.SECONDS).get(0).success());
+        assertSame(game, renderer.get());
+        assertSame(game, worker.get());
+        assertSame(previous, caller.getContextClassLoader());
+    }
+
+    @Test
+    void editorResetSharesAdmissionAndOwnerValidationWithGeneration(@TempDir Path tmp) throws Exception {
+        var coordinator = new ProbeCoordinator(NekoJSPaths.fromGameDir(tmp), ProbeExternalArtifacts.NONE);
+        var owner = Thread.currentThread();
+        var resets = new ArrayList<Thread>();
+        var resetTarget = new ProbeBackend() {
+            @Override public String languageId() { return "fixture"; }
+            @Override public String name() { return "reset"; }
+            @Override public boolean requiresIr() { return false; }
+            @Override public Map<String, String> render(ProbeContext ctx) { return Map.of(); }
+            @Override public void resetEditorConfig(NekoJSPaths paths) { resets.add(Thread.currentThread()); }
+        };
+        var writer = markerBackend("capture", "writer", "marker.txt", "generated");
+        var request = new ProbeCoordinator.Request(List.of(writer), ProbeConfig.defaultConfig(), Map.of(), null,
+                List.of(resetTarget));
+        var pending = new LinkedBlockingQueue<Runnable>();
+        var active = new AtomicBoolean(true);
+        var first = coordinator.runProbeAsync(emptySnapshot(), request, pending::add, active::get);
+        var stopped = pending.poll(30, TimeUnit.SECONDS);
+        assertNotNull(stopped);
+        assertEquals("probe already running", coordinator.runProbe(emptySnapshot(), request).getFirst().message());
+        assertTrue(assertThrows(IllegalStateException.class, coordinator::resetEditorConfigsInternal)
+                .getMessage().contains("NEKO-4068"));
+        active.set(false);
+        assertThrows(ExecutionException.class, () -> first.get(10, TimeUnit.SECONDS));
+        stopped.run();
+        assertTrue(resets.isEmpty(), "Neither a rejected request nor abandoned work may reset editor files");
+
+        var accepted = coordinator.runProbeAsync(emptySnapshot(), request, pending::add, () -> true);
+        var run = pending.poll(30, TimeUnit.SECONDS);
+        assertNotNull(run);
+        run.run();
+        assertTrue(accepted.get(30, TimeUnit.SECONDS).getFirst().success());
+        assertEquals(List.of(owner), resets);
+    }
+
+    @Test
+    void stoppedServerAbandonsQueuedEventsAndReleasesTheProbePermit(@TempDir Path tmp) throws Exception {
+        var coordinator = new ProbeCoordinator(NekoJSPaths.fromGameDir(tmp), ProbeExternalArtifacts.NONE);
+        var pending = new LinkedBlockingQueue<Runnable>();
+        var active = new AtomicBoolean(true);
+        var rendered = new AtomicBoolean();
+        var backend = new FakeBackend("capture", "shutdown", false, context -> {
+            rendered.set(true);
+            return Map.of();
+        }, null);
+        var request = new ProbeCoordinator.Request(List.of(backend), ProbeConfig.defaultConfig(), Map.of(), null);
+        var result = coordinator.runProbeAsync(emptySnapshot(), request, pending::add, active::get);
+        var dispatch = pending.poll(30, TimeUnit.SECONDS);
+        assertNotNull(dispatch);
+        active.set(false);
+        var failure = assertThrows(ExecutionException.class, () -> result.get(10, TimeUnit.SECONDS));
+        assertTrue(failure.getCause().getMessage().contains("[NEKO-4069]"));
+        dispatch.run();
+        assertFalse(rendered.get());
+        var inline = coordinator.runProbeAsync(emptySnapshot(), request, Runnable::run, () -> true);
+        var wrongThread = assertThrows(ExecutionException.class, () -> inline.get(10, TimeUnit.SECONDS));
+        assertTrue(wrongThread.getCause().getMessage().contains("[NEKO-4069]"));
+        assertFalse(rendered.get());
+        assertTrue(coordinator.runProbe(emptySnapshot(), request).getFirst().success());
+        assertTrue(rendered.get());
     }
 
     /* ================= Helpers ================= */

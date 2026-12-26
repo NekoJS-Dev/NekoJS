@@ -55,7 +55,7 @@ AI 查询服务返回的 `CONTROL_DISABLED`、`INDEX_UNAVAILABLE` 等返回码�
 | `NEKO-1019` | Authoring bundle, configuration, snapshot or local service setup failed | AI 文档包、配置、API 快照或本地服务初始化失败；游戏照常运行 |
 | `NEKO-1020` | admitted authoring owner callback failed | AI 实时操作的回调执行失败，不会自动重试 |
 | `NEKO-1021` | authoring command rejected inside an active command context | 已有命令正在执行，AI 命令被拒绝，避免它排队后延迟执行 |
-| `NEKO-1022` | authoring SERVER committed but postprocessing failed | SERVER 脚本已生效，但配方、脚本包或资源的后续处理失败 |
+| `NEKO-1022` | A command, authoring action or script pack committed, but follow-up work failed | 新脚本可能已经生效。请查看日志中报错的阶段，检查配方和资源后再重试。 |
 | `NEKO-1023` | authoring live control requires server owner thread | 实时 AI 操作没有在正确的线程上执行，被拒绝 |
 | `NEKO-1024` | authoring live server runtime is no longer current | 服务器或客户端已停止或更换，旧操作不会在新世界里继续执行 |
 | `NEKO-1025` | script property rejected; previous value or default retained | 脚本开头的属性注释无效；沿用之前的有效值或默认值。警告里有文件、行号和原因 |
@@ -154,6 +154,8 @@ NekoJS 不会因为脚本运行太久而中断它。死循环或永远不会完�
 | `NEKO-4065` | Script output view rejected | 输出视图必须是真正实现了的、公开的非泛型接口 |
 | `NEKO-4066` | Probe declaration retained with incomplete public members | 缺少可选的公共签名，无法反射完整的方法列表。其他成员仍保留；详见 `incompleteMembers` |
 | `NEKO-4067` | 原生实体转换或访问被拒绝 | 在同步回调中使用原生实体或由它包装的稳定视图 |
+| `NEKO-4068` | Probe could not merge or reset editor settings | 正在生成时请等本轮结束。合并失败会保留原有 `jsconfig.json`。检查 JSON 格式、注释、非字符串路径、符号链接和写入权限，再运行 `/nekojs probe` |
+| `NEKO-4069` | Probe could not dispatch on the owner thread or a declaration editor expired | 请在回调内同步完成修改，不要将事件或编辑器留给定时器。若服务器已停止，请在重新启动后运行 `/nekojs probe` |
 | `NEKO-4070` | Stage identifier, player reference or handle mutation rejected | 阶段名、玩家 UUID 或通知选项为空或无效，或在只读的客户端阶段句柄上调用了修改方法 |
 | `NEKO-4071` | Stage customization or gate declaration rejected | 阶段定制或门禁规则 ID 重复、临时阶段 tick 非正数、作用域或目标未知、目标集合为空、区域/生长阶段/等级范围无效，或构建器已关闭 |
 | `NEKO-4072` | Stage persistence read or write failed | `<world>/nekojs/stages/` 下的阶段存档 JSON 损坏、结构无效或读写失败 |

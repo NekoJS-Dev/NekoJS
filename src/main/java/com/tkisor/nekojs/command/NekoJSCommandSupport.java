@@ -26,6 +26,7 @@ import com.tkisor.nekojs.api.catalog.NekoScriptCatalogSnapshot;
 import com.tkisor.nekojs.api.plugin.NekoRuntimeAccess;
 import com.tkisor.nekojs.api.recipe.IRecipeManagerExtension;
 import com.tkisor.nekojs.bindings.event.StableCommandBridge;
+import com.tkisor.nekojs.command.ReloadChatFeedback.PostReloadStage;
 import com.tkisor.nekojs.core.ScriptLocator;
 import com.tkisor.nekojs.core.error.NekoErrorUIHelper;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
@@ -45,6 +46,7 @@ import com.tkisor.nekojs.probe.ProbeBackend;
 import com.tkisor.nekojs.probe.ProbeBackendRegistry;
 import com.tkisor.nekojs.probe.ProbeBackendSelector;
 import com.tkisor.nekojs.probe.ProbeCoordinator;
+import com.tkisor.nekojs.resource.RecipeReplayMonitor;
 import com.tkisor.nekojs.resource.ScriptPackDataManager;
 import com.tkisor.nekojs.stage.StageCommandsHelper;
 import net.minecraft.commands.CommandSourceStack;
@@ -346,35 +348,39 @@ public final class NekoJSCommandSupport {
         if (type == ScriptType.CLIENT) {
             clientExecutor.accept(() -> {
                 var result = root.reloadPack(type, selector);
-                source.getServer().execute(() -> reportPackReload(source, result));
+                source.getServer().execute(() -> reportPackReload(source, result, true));
             });
             return 1;
         }
         IRecipeManagerExtension.ReplayObservation replay = type == ScriptType.SERVER
-                ? observeRecipeReplay(source) : () -> false;
+                ? RecipeReplayMonitor.observe(source.getServer()::getRecipeManager) : () -> true;
         var result = root.reloadPack(type, selector);
-        int outcome = reportPackReload(source, result);
-        if (result.success() && type == ScriptType.SERVER && !result.affected().isEmpty() && !replay.succeeded()) {
-            source.sendFailure(Component.translatable("nekojs.command.packs.post_reload_failed", "Recipe replay did not complete."));
-            return 0;
-        }
-        return outcome;
+        return reportPackReload(source, result, !result.success() || result.affected().isEmpty() || replay.succeeded());
     }
 
-    private static int reportPackReload(CommandSourceStack source, PackActivationCoordinator.Result result) {
+    private static int reportPackReload(CommandSourceStack source, PackActivationCoordinator.Result result,
+                                        boolean replaySucceeded) {
         if (!result.success()) {
-            source.sendFailure(Component.translatable("nekojs.command.packs.reload_failed", result.failure()));
+            source.sendFailure(Component.translatableWithFallback("nekojs.command.packs.reload_failed",
+                    "Package replacement rejected: %s", result.failure()));
             return 0;
         }
-        source.sendSystemMessage(Component.translatable("nekojs.command.packs.reload_success",
-                result.type().name, result.affected().size()));
+        if (replaySucceeded) {
+            source.sendSystemMessage(Component.translatableWithFallback("nekojs.command.packs.reload_success",
+                    "Package replacement committed for %s. Affected packages: %s", result.type().name, result.affected().size()));
+        } else {
+            source.sendFailure(ReloadChatFeedback.packReplayFailure());
+        }
         result.affected().forEach((selector, reason) ->
-                source.sendSystemMessage(Component.translatable("nekojs.command.packs.affected", selector, reason)));
+                source.sendSystemMessage(Component.translatableWithFallback("nekojs.command.packs.affected",
+                        "%s included: %s", selector, reason)));
         result.waiting().forEach((selector, reason) ->
-                source.sendSystemMessage(Component.translatable("nekojs.command.packs.blocked", selector, reason)));
+                source.sendSystemMessage(Component.translatableWithFallback("nekojs.command.packs.blocked",
+                        "Pack %s is blocked: %s", selector, reason)));
         result.cleanupFailures().forEach(failure ->
-                source.sendFailure(Component.translatable("nekojs.command.packs.cleanup_failed", failure)));
-        return 1;
+                source.sendFailure(Component.translatableWithFallback("nekojs.command.packs.cleanup_failed",
+                        "Replacement committed, but resource release failed: %s", failure)));
+        return replaySucceeded ? 1 : 0;
     }
 
     private static int showPackExecution(CommandSourceStack source, NekoRuntimeRoot root, ScriptType type, boolean plan) {
@@ -538,7 +544,7 @@ public final class NekoJSCommandSupport {
                 return scheduleClientReload(source, type, root, null, clientExecutor);
             }
             IRecipeManagerExtension.ReplayObservation replay = type == ScriptType.SERVER
-                    ? observeRecipeReplay(source) : () -> false;
+                    ? RecipeReplayMonitor.observe(source.getServer()::getRecipeManager) : () -> false;
             NekoRuntimeRoot.ReloadResult reloadResult = root.reload(type);
             boolean recipeBroadcast = false;
             if (type == ScriptType.SERVER && reloadResult.success()) {
@@ -551,27 +557,33 @@ public final class NekoJSCommandSupport {
                     var packs = ScriptPackRegistry.get().allPacks();
                     var selection = ScriptPackDataManager.activateForServerChecked(server, packs);
                     if (!selection.success()) {
-                        return reportPostReloadFailure(source, root, reloadResult, "pack data selection", null);
+                        return reportPostReloadFailure(source, root, reloadResult, PostReloadStage.PACK_SELECTION, null);
                     }
                     boolean dataPacksReloaded = selection.reloadRequired();
                     if (!dataPacksReloaded) {
                         postReloadSucceeded = postServerReload.test(server);
                     } else {
+                        // Native resource completion can hide a rejected candidate or a failing afterRecipes hook.
+                        var resourceReplay = RecipeReplayMonitor.observe(server::getRecipeManager);
                         postReloadSucceeded = ScriptPackDataManager.reloadServerResources(server);
+                        if (postReloadSucceeded && !resourceReplay.succeeded()) {
+                            recipeBroadcast = false;
+                        }
                     }
                 } catch (Exception postReloadFailure) {
                     return reportPostReloadFailure(source, root, reloadResult,
-                            "recipe/pack processing", postReloadFailure);
+                            PostReloadStage.PROCESSING, postReloadFailure);
                 }
                 if (!recipeBroadcast) {
-                    return reportPostReloadFailure(source, root, reloadResult, "recipe replay", null);
+                    return reportPostReloadFailure(source, root, reloadResult, PostReloadStage.RECIPE_REPLAY, null);
                 }
                 if (!postReloadSucceeded) {
-                    return reportPostReloadFailure(source, root, reloadResult, "post-reload processing", null);
+                    return reportPostReloadFailure(source, root, reloadResult, PostReloadStage.PROCESSING, null);
                 }
+                reloadResult = ReloadChatFeedback.afterResourceReload(reloadResult, root.packRuntimeView(type).generation());
             }
             // Recipe reload has its own broadcast; report the committed generation as well.
-            if (recipeBroadcast && source.getEntity() instanceof ServerPlayer) {
+            if (recipeBroadcast && source.getEntity() instanceof ServerPlayer && reloadResult.cleanupFailures().isEmpty()) {
                 refreshOpenErrorDashboard(source, root.errors());
                 source.sendSystemMessage(Component.literal(
                         RuntimeCommandResultFormatter.reloadResult(reloadResult, root.isActiveFailed(type))));
@@ -659,10 +671,16 @@ public final class NekoJSCommandSupport {
 
     private static int reportPostReloadFailure(CommandSourceStack source, NekoRuntimeRoot root,
                                                NekoRuntimeRoot.ReloadResult result,
-                                               String stage, Exception failure) {
-        reportReloadResult(source, root, result);
-        source.sendFailure(Component.literal(
-                RuntimeCommandResultFormatter.postReloadFailure(result, stage, failure)));
+                                               PostReloadStage stage, Exception failure) {
+        result = ReloadChatFeedback.afterResourceReload(result, root.packRuntimeView(result.type()).generation());
+        refreshOpenErrorDashboard(source, root.errors());
+        if (failure != null) {
+            NekoJS.LOGGER.warn("[NEKO-1022] SERVER generation {} committed but {} failed",
+                    result.generation(), stage.description, failure);
+        }
+        source.sendFailure(source.getEntity() instanceof ServerPlayer
+                ? ReloadChatFeedback.postFailure(result, stage)
+                : Component.literal(RuntimeCommandResultFormatter.postReloadFailure(result, stage.description, failure)));
         return 0;
     }
 
@@ -674,17 +692,14 @@ public final class NekoJSCommandSupport {
             source.sendFailure(Component.literal(message));
             return 0;
         }
+        if (!result.cleanupFailures().isEmpty()) {
+            refreshOpenErrorDashboard(source, root.errors());
+            source.sendSystemMessage(source.getEntity() instanceof ServerPlayer
+                    ? ReloadChatFeedback.cleanupWarning(result) : Component.literal(message));
+            return 1;
+        }
         sendReloadResult(source, root, message);
         return 1;
-    }
-
-    /// Observes recipe script replays performed during a SERVER script reload.
-    private static IRecipeManagerExtension.ReplayObservation observeRecipeReplay(CommandSourceStack source) {
-        MinecraftServer server = source.getServer();
-        if (server != null && server.getRecipeManager() instanceof IRecipeManagerExtension extension) {
-            return extension.nekojs$observeScriptReplays();
-        }
-        return () -> false;
     }
 
     private static int reloadFile(CommandSourceStack source, ScriptType type, String filePath,
@@ -793,7 +808,7 @@ public final class NekoJSCommandSupport {
         // shared .vscode/settings.json and user content, rebuilds factory defaults, and immediately runs probe.
         probe.then(literal("reset_config")
                 .executes(context -> runSelectedProbe(context.getSource(), rootProvider,
-                        backends -> ProbeCoordinator.select(backends, null, null), true)));
+                        backends -> ProbeCoordinator.select(backends, null, null).withEditorReset())));
         probe.then(literal("enable")
                 .executes(context -> enableProbe(context.getSource())));
         probe.then(literal("disable")
@@ -820,28 +835,15 @@ public final class NekoJSCommandSupport {
     private static int runSelectedProbe(CommandSourceStack source,
                                         Supplier<NekoRuntimeRoot> rootProvider,
                                         Function<ProbeBackendSelector, ProbeCoordinator.Request> requestBuilder) {
-        return runSelectedProbe(source, rootProvider, requestBuilder, false);
-    }
-
-    private static int runSelectedProbe(CommandSourceStack source,
-                                        Supplier<NekoRuntimeRoot> rootProvider,
-                                        Function<ProbeBackendSelector, ProbeCoordinator.Request> requestBuilder,
-                                        boolean resetConfigs) {
         NekoRuntimeRoot root = rootProvider.get();
         if (root == null) {
             source.sendFailure(Component.literal("NekoJS runtime is not available."));
             return 0;
         }
-        ProbeCoordinator.Request request = requestBuilder.apply(root.probeBackends());
-        if (resetConfigs && request.problem() == null) {
-            int backends = ProbeCoordinator.resetEditorConfigs();
-            source.sendSystemMessage(Component.literal(
-                    "Editor configs reset (" + backends + " backend(s)); regenerating probe..."));
-        }
-        return runProbe(source, request);
+        return runProbe(source, root, requestBuilder.apply(root.probeBackends()));
     }
 
-    private static int runProbe(CommandSourceStack source, ProbeCoordinator.Request request) {
+    private static int runProbe(CommandSourceStack source, NekoRuntimeRoot root, ProbeCoordinator.Request request) {
         String problem = request.problem();
         if (problem != null) {
             source.sendFailure(Component.literal(problem));
@@ -877,8 +879,10 @@ public final class NekoJSCommandSupport {
             }
         }
 
-        CompletableFuture.supplyAsync(() -> ProbeCoordinator.run(snapshot, request))
+        ProbeCoordinator.runAsync(snapshot, request, server::execute,
+                        () -> !server.isStopped() && !root.globalState().isClosed())
                 .whenComplete((results, error) -> server.execute(() -> {
+                    if (!server.isSameThread() || server.isStopped() || root.globalState().isClosed()) return;
                     if (error != null) {
                         Throwable cause = error instanceof CompletionException ce && ce.getCause() != null
                                 ? ce.getCause() : error;

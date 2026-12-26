@@ -22,16 +22,16 @@ from nekojs import *
 print('Hello from Python!')
 ```
 
-Run `/nekojs reload`, then open `logs/nekojs/server.log` to see the line. Output from `print` goes to the log for that script type.
+Run `/nekojs reload server`, then open `logs/nekojs/server.log` to see the line. Output from `print` goes to the log for that script type.
 
-You can put `.py` files in any of the four script folders. They take effect the same way as `.js` files: `/nekojs reload` for server scripts, a game restart for startup scripts. See [Script basics](script-basics_us).
+You can put `.py` files in any of the four script folders. They take effect the same way as `.js` files. Use `/nekojs reload server` for server scripts and restart the game for startup scripts. See [Script basics](script-basics_us).
 
 <a id="wiki-section-3"></a>
 ## Setting up code completion
 
 To get completion in VS Code, do three things:
 
-1. Run `/nekojs probe python` in game. It creates `.neko_probe/python/` in the game folder, which holds type declarations for your editor. Plain `/nekojs probe` only generates TypeScript declarations, not Python ones. `/nekojs probe all` generates both.
+1. Run `/nekojs probe python` in game. By default, Probe writes Python declaration files for your editor to `.neko_probe/python/` in the game folder. Plain `/nekojs probe` only generates TypeScript declarations. `/nekojs probe all` generates both.
 2. Add `from nekojs import *` at the top of every `.py` file.
 3. Install the Python extension and Pylance in VS Code, then open the game folder, `nekojs/`, or one of the script folders as your workspace.
 
@@ -50,7 +50,7 @@ Don't write `import nekojs`, and don't rename with `as` (for example `from nekoj
 
 If completion still doesn't work, check these in order:
 
-- Does `.neko_probe/python/` exist? If not, run `/nekojs probe python` again.
+- Does the Python output folder exist? The default is `.neko_probe/python/`. If you changed `baseDir` or `languages.python.outputDir`, check the configured folder. If it is missing, run `/nekojs probe python` again.
 - Is the import line at the top of the file?
 - Is VS Code open on the game folder, `nekojs/`, or a script folder itself, rather than a folder above them? Probe writes `pyrightconfig.json` and `.vscode/settings.json` only into those folders.
 - After adding a new subfolder with `.py` files, or installing new mods, run `/nekojs probe python` again.
@@ -60,16 +60,17 @@ For configuration details, see [Probe type generation](probe-type-generation_us)
 <a id="wiki-section-4"></a>
 ## A practical example
 
-Create `server_scripts/event_bridge.js` first. Python dotted imports resolve local files, not bare NekoJS event module IDs; `from nekojs import ...` is erased and cannot load them. A local JavaScript module can re-export the group using the real module import:
+Create `nekojs/server_scripts/event_bridge.js` first. Python dotted imports resolve only local files, so this JavaScript file re-exports the Event Group from `nekojs:event/versioned`.
 
 ```javascript
-// server_scripts/event_bridge.js
+// nekojs/server_scripts/event_bridge.js
 export { ServerEvents } from "nekojs:event/versioned";
 ```
 
-Then change recipes in `server_scripts/recipes.py`:
+Then create `recipes.py` in the same folder. The first import helps your editor with code completion. The second loads the Event Group at runtime.
 
 ```python
+from nekojs import *
 from event_bridge import ServerEvents
 
 STICK_SOURCES = {
@@ -85,7 +86,7 @@ def add_recipes(event):
 ServerEvents.recipes(add_recipes)
 ```
 
-A callback can be a normal `def` function or a `lambda`. Use `def` when the logic spans several lines.
+Save both files and run `/nekojs reload server`. This example removes the existing stick recipes and adds one for cobblestone and one for bamboo. A callback can be a normal `def` function or a `lambda`. Use `def` when the logic spans several lines.
 
 <a id="wiki-section-5"></a>
 ## Common patterns
@@ -322,7 +323,11 @@ These common methods are converted to their JavaScript equivalents automatically
 
 Methods like `strip()` work only without arguments. Methods not listed are called as written, so they work if the object really has that method.
 
-> **Same-named methods on NekoJS objects**: the conversion above goes by method name, not by object type. If an object from NekoJS or a mod has a method with the same name (such as the recipe event's `event.find(...)` or a text value's `.append(...)`), the call is converted by mistake. Call it with brackets instead: `event['find']({'output': 'minecraft:stone'})`.
+`d.get(key(), fallback())` calls `key()` and then `fallback()` once each, even when the key exists. To compute a default only for a missing key, save the key as `k` and use `d[k] if k in d else fallback()`.
+
+`xs += [2]` extends the list in place. If you assigned `seen = xs` earlier, `seen` also contains the new `2`. Use `xs = xs + [2]` to keep the original list unchanged.
+
+> **Some method names can cause unintended conversions.** If NekoJS treats a recipe event's `event.find(...)` or a text value's `.append(...)` as a Python built-in, use brackets to call the method, as in `event['find']({'output': 'minecraft:stone'})`.
 
 <a id="wiki-section-16"></a>
 ## Differences from standard Python
@@ -333,7 +338,8 @@ The code finally runs as JavaScript, so these cases give different results from 
 |---|---|---|
 | Dict keys | Keys can only be strings. Number keys become strings, and tuples can't be keys | Use string keys |
 | `list(d)`, `iter(d)` where `d` is a dict | Error | Use `d.keys()` or `for k in d:` |
-| `==` on lists or dicts | Checks whether both are the same object, not whether the contents match | Compare items yourself |
+| `==` on lists or dicts | Checks object identity. With `xs = [1]`, `xs == [1] == tail()` skips `tail()` | Compare items individually to check the contents |
+| `t += (2,)` on a tuple | Tuples and lists both use arrays. `+=` changes the original array, so other variables referring to it see the change | Use `t = t + (2,)` to keep the original value |
 | `xs[i]` where `i` is a negative variable | Gives `None` instead of counting from the end | Write `xs[len(xs) + i]`; a literal `xs[-1]` is fine |
 | `round(2.5)`, `round(-1.5)` | Gives `3` and `-1`, not Python's `2` and `-2` | Handle rounding yourself when it matters |
 | Very large integers | Precision is lost above 2^53 | Don't rely on big-integer math |
@@ -378,7 +384,7 @@ When your Python code has a mistake, the error shows the file, line and column:
 python transpile failed in server_scripts/foo.py: python parse error at line 12, col 5: ...
 ```
 
-Troubleshoot the same way as other scripts: run `/nekojs error` or check `logs/nekojs/<type>.log`. Line numbers in runtime errors also point to your `.py` source.
+Run `/nekojs error` or check `logs/nekojs/<type>.log`. When NekoJS maps a runtime error back to your `.py` file, the line and column point to the start of the statement. For example, a `raise` after eight spaces starts at column 9. Several expressions in one statement can share that location.
 
 <a id="wiki-section-20"></a>
 ## Known issues

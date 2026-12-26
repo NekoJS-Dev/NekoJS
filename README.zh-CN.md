@@ -73,6 +73,8 @@ nekojs/
 **3. 写一个脚本。** 新建 `nekojs/server_scripts/welcome.js`：
 
 ```javascript
+import { PlayerEvents } from 'nekojs:event/versioned'
+
 PlayerEvents.loggedIn(event => {
   // NeoForge 上玩家是 event.entity，Fabric 上是 event.player
   const player = event.entity ?? event.player
@@ -118,7 +120,7 @@ StartupEvents.registry('creative_mode_tab', event => {
 <details>
 <summary><b>用 TypeScript 拆分模块</b></summary>
 
-脚本目录里的每个文件都会被加载，所以 `lib/` 里只放导出的函数和常量。
+脚本扫描也会加载 `lib/` 内支持的源文件，所以辅助模块应避免在顶层执行有副作用的操作。扫描时会跳过声明文件（`.d.ts`）和 `node_modules/` 下的文件。
 
 
 ```typescript
@@ -126,6 +128,7 @@ StartupEvents.registry('creative_mode_tab', event => {
 export const ORES: string[] = ['minecraft:iron_ore', 'minecraft:gold_ore']
 
 // nekojs/server_scripts/recipes.ts
+import { ServerEvents } from 'nekojs:event/versioned'
 import { ORES } from './lib/ores.ts'
 
 ServerEvents.recipes(event => {
@@ -155,9 +158,15 @@ console.info(list.size())
 <details>
 <summary><b>用 Python 写配方</b></summary>
 
+```javascript
+// nekojs/server_scripts/event_bridge.js
+export { ServerEvents } from 'nekojs:event/versioned'
+```
+
 ```python
 # nekojs/server_scripts/recipes.py
 from nekojs import *
+from event_bridge import ServerEvents
 
 def on_recipes(event):
     event.remove({'output': 'minecraft:stick'})

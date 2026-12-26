@@ -7,7 +7,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 /// Renders the catalog collected by [ProbeCoordinator] for one target language.
@@ -79,9 +78,12 @@ public interface ProbeBackend {
      * different layout.
      */
     default Path outputDir(NekoJSPaths paths, ProbeConfig config) {
-        String dir = config.language(languageId())
-                .flatMap(l -> Optional.ofNullable(l.outputDir()))
-                .orElse(languageId());
+        return configuredOutputDir(paths, config, languageId());
+    }
+
+    /// Resolves the standard layout for workspace creation before a backend has run.
+    static Path configuredOutputDir(NekoJSPaths paths, ProbeConfig config, String languageId) {
+        String dir = config.language(languageId).map(ProbeConfig.LanguageConfig::outputDir).orElse(languageId);
         return paths.gameDir().resolve(config.baseDir()).resolve(dir);
     }
 

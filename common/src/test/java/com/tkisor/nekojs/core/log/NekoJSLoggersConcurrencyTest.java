@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 /// at test runtime but not on the test compile classpath.
 class NekoJSLoggersConcurrencyTest {
 
-    private static final Path GAME_DIR = Path.of(System.getProperty("java.io.tmpdir"), "nekojs-test-gamedir");
+    private static final Path GAME_DIR = TestPlatformInit.defaultGameDir();
     private static final Field CACHE_FIELD = field(NekoJSLoggers.class, "CACHE");
     private static final Field APPENDERS_FIELD = field(NekoJSLoggers.class, "APPENDERS");
 

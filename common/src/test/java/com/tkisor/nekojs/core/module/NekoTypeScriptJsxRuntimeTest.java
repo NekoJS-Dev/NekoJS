@@ -370,6 +370,62 @@ class NekoTypeScriptJsxRuntimeTest {
                 "automatic fragment must use the Fragment identity");
     }
 
+    @Test
+    void automaticRuntimeCommitsOptionalAndNestedChildrenInOrder() throws Exception {
+        boot(new SandboxConfig(false, false, false, false, true, true, true, true,
+                SandboxConfig.PACK_SYNC_OFF, false, false));
+        write("children.tsx", """
+                import { UI } from 'nekojs/jsx-runtime';
+                let commits = 0, tree, phase;
+                const host = {
+                    isOwnerThread: () => true, enqueue: () => false, supportsPrimitive: () => true,
+                    measureText: text => ({ width: text.length * 6, height: 9 }),
+                    reportDiagnostic: diagnostic => { phase = diagnostic.phase; },
+                    layout: nodes => { tree = nodes; },
+                    begin: () => ({
+                        create: () => ({}), update() {}, order() {}, remove() {},
+                        commit() { commits++; }, rollback() {}
+                    })
+                };
+                const root = UI.createRoot(() => <>
+                    <column>{undefined}</column>
+                    <label>A{false}</label>
+                    <button>A{null}</button>
+                    <label>A{['B', [undefined, false, true, 0]]}</label>
+                    {UI.element('column', { children: undefined })}
+                </>, host);
+                export const nodes = tree;
+                function failure(action) {
+                    try { action(); } catch (error) { return error.message; }
+                    return '';
+                }
+                const cycle = [];
+                cycle.push(cycle);
+                export const invalid = failure(() => UI.createRoot(() => <label>A<row /></label>, host));
+                export const result = { commits, phase };
+                export const cycleError = failure(() => UI.element('column', { children: cycle }));
+                export const propError = failure(() => UI.element('row', { gap: undefined }));
+                root.close();
+                """);
+        Value proof = asValue(host.loadEntry("./server_scripts/src/children.tsx"));
+        Value nodes = proof.getMember("nodes");
+        assertEquals(5, nodes.getArraySize());
+        List<String> types = List.of("column", "label", "button", "label", "column");
+        for (int index = 0; index < types.size(); index++) {
+            Value node = nodes.getArrayElement(index);
+            assertEquals(types.get(index), node.getMember("type").asString());
+            assertEquals(0, node.getMember("children").getArraySize());
+        }
+        assertEquals("A", nodes.getArrayElement(1).getMember("props").getMember("text").asString());
+        assertEquals("A", nodes.getArrayElement(2).getMember("props").getMember("text").asString());
+        assertEquals("AB0", nodes.getArrayElement(3).getMember("props").getMember("text").asString());
+        assertEquals(1, proof.getMember("result").getMember("commits").asInt());
+        assertEquals("layout", proof.getMember("result").getMember("phase").asString());
+        assertEquals("label children must be text", proof.getMember("invalid").asString());
+        assertEquals("VNode props cannot contain cycles", proof.getMember("cycleError").asString());
+        assertEquals("VNode values must be script data or callbacks", proof.getMember("propError").asString());
+    }
+
     // ---- Execution-time errors map back to authored TS/JSX/TSX positions ----
 
     @Test

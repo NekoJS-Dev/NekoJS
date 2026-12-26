@@ -6,6 +6,7 @@ import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
 import com.tkisor.nekojs.api.data.Binding;
 import com.tkisor.nekojs.api.event.EventGroup;
+import com.tkisor.nekojs.api.plugin.BootstrapRollback;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
 import com.tkisor.nekojs.api.plugin.NekoRuntimeAccess;
 import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
@@ -21,6 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /// Checks that events reach the currently installed runtime, including after replacement.
 class NekoRuntimeAccessTest {
@@ -50,9 +52,17 @@ class NekoRuntimeAccessTest {
 
     @Test
     void accessSlotRoutesEventsToTheSingleProcessRuntime() {
-        // Restore the shared runtime after the test.
-        IPluginRuntime previous = NekoRuntimeAccess.get();
-        try {
+        // Roll back both publications even when no previous runtime was installed.
+        var failure = new IllegalStateException("Simulated bootstrap failure after runtime replacement");
+        var thrown = assertThrows(IllegalStateException.class, () -> BootstrapRollback.run(() -> {
+            verifyRuntimeReplacement();
+            throw failure;
+        }));
+        assertSame(failure, thrown);
+        assertEquals(0, thrown.getSuppressed().length, "Runtime restoration must succeed");
+    }
+
+    private static void verifyRuntimeReplacement() {
         CountingRuntime first = new CountingRuntime();
         NekoRuntimeAccess.set(first);
 
@@ -72,8 +82,5 @@ class NekoRuntimeAccessTest {
         NekoRuntimeAccess.get().fireInit();
         assertEquals(1, second.init.get());
         assertEquals(1, first.init.get(), "replaced runtime must not receive further events");
-        } finally {
-            NekoRuntimeAccess.set(previous);
-        }
     }
 }

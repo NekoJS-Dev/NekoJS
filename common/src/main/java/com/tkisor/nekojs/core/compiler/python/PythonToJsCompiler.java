@@ -31,7 +31,7 @@ public final class PythonToJsCompiler implements IScriptCompiler {
             List<PythonToken> tokens = new PythonLexer(sourceCode).tokenize();
             PythonParser parser = new PythonParser(tokens);
             PythonNode ast = parser.parseModule();
-            PythonEmitter emitter = new PythonEmitter(parser.srcLines());
+            PythonEmitter emitter = new PythonEmitter(parser.srcLines(), parser.srcColumns());
             String js = emitter.emit((PythonNode.Module) ast);
             int totalLines = countLines(js);
             // A basename alone would resolve relative to the generated module, not the original script.

@@ -5,9 +5,14 @@ const row = <row gap={4} onClick={() => {}}>{label}</row>;
 const Component = (props: { title: string }) => <label text={props.title} />;
 const custom = <Component title="ok" />;
 const grouped = <Fragment>{row}{custom}</Fragment>;
+const emptyColumn = <column>{undefined}</column>;
+const optionalLabel = <label>A{false}</label>;
+const optionalButton = <button>A{null}</button>;
+const nestedText = <label>A{["B", [undefined, false, 0]]}</label>;
 
 UI.element("label", { text: "ok" });
 UI.element("row", { children: label });
+UI.element("column", { children: undefined });
 UI.element(Component, { title: "ok" });
 UI.element(Fragment, { children: grouped });
 jsx("label", { text: "ok" });
@@ -23,6 +28,8 @@ jsx("row", { text: "bad" });
 jsxs("row", { text: "bad" });
 // @ts-expect-error row has no text prop
 const invalid = <row text="bad" />;
+// @ts-expect-error child arrays cannot contain arbitrary objects
+const invalidChild = <column>{[undefined, { content: "bad" }]}</column>;
 // @ts-expect-error label has no scrollOffset prop
 const invalidLabel = <label scrollOffset={1} />;
 

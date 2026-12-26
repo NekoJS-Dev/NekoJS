@@ -52,6 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -358,6 +359,110 @@ class Ticket10GlobalStateTest {
             harness.writeScript(ScriptType.SERVER, "entry.js", "global.keep = 'v3'");
             harness.reload(ScriptType.SERVER);
             assertEquals("v3", harness.stores.storeFor(ScriptType.SERVER).get("keep"));
+        }
+    }
+
+    @Test
+    void awaitedTimerRejectionPrecedesStatePlanningWhileResolutionStillChecksConflicts() throws Exception {
+        try (Harness harness = new Harness()) {
+            var type = ScriptType.SERVER;
+            harness.writeScript(type, "entry.mjs", "global.k = 'old'");
+            harness.load(type);
+            var manager = harness.managerOf(type);
+            var old = manager.activeContextForPackOwner();
+            long generation = manager.generationId();
+            harness.writeScript(type, "values.mjs", "export const value = 7");
+            for (boolean reject : List.of(true, false)) {
+                harness.marker.hits.clear();
+                harness.writeScript(type, "entry.mjs", """
+                        Marker.hit('A')
+                        const { value } = await import('./values.mjs')
+                        Marker.hit('B:' + value)
+                        global.k = 'candidate'
+                        shared.backstopKey = 'candidate'
+                        State.plan('awaited', 'other-writer-preflight')
+                        const result = await new Promise((resolve, reject) => {
+                            setTimeout(() => {
+                                Marker.hit('C')
+                                %s
+                            }, 0)
+                        })
+                        Marker.hit('D:' + result)
+                        """.formatted(reject ? "reject(new Error('explicit rejection'))" : "resolve(value + 1)"));
+                var failure = assertThrows(NekoReloadException.class, () -> harness.reload(type));
+                var report = failure.report();
+                if (reject) {
+                    assertEquals(ReloadPhase.EXECUTION, report.phase(), report::describe);
+                    assertTrue(report.describe().contains("explicit rejection"), report::describe);
+                    assertEquals(List.of("A", "B:7", "C"), harness.marker.hits, report::describe);
+                    assertNull(harness.stores.sharedStore().get("backstopKey"));
+                } else {
+                    assertEquals("global-write-conflict", report.domain(), report::describe);
+                    assertEquals(List.of("A", "B:7", "C", "D:8"), harness.marker.hits, report::describe);
+                    assertEquals("other-writer", harness.stores.sharedStore().get("backstopKey"));
+                }
+                assertSame(old, manager.activeContextForPackOwner());
+                assertEquals(generation, manager.generationId());
+                assertEquals("old", old.eval("js", "global.k").asString());
+            }
+        }
+    }
+
+    @Test
+    void failedCandidateDiscardsReplacementsButRetainsInPlaceChangesToSharedReferences() throws Exception {
+        try (Harness harness = new Harness()) {
+            var type = ScriptType.SERVER;
+            var store = harness.stores.storeFor(type);
+            var host = new java.util.LinkedHashMap<>(Map.of("v", "a"));
+            store.put("host", host);
+            harness.writeScript(type, "entry.js", "global.box = {v: 'a'}; global.replaced = {v: 'a'}");
+            harness.load(type);
+            var old = harness.managerOf(type).activeContextForPackOwner();
+            Object guest = store.get("box");
+            long version = store.keyVersion("box");
+            harness.writeScript(type, "entry.js", """
+                    global.box.v = 'c'
+                    global.host.v = 'c'
+                    global.replaced = {v: 'b'}
+                    Marker.hit([global.box.v, global.host.v, global.replaced.v].join(','))
+                    State.plan('r5', 'fail-preflight')
+                    """);
+            var report = assertThrows(NekoReloadException.class, () -> harness.reload(type)).report();
+            assertEquals(ReloadPhase.STATE_PLAN, report.phase(), report::describe);
+            assertEquals("state-plan-preflight:r5", report.domain(), report::describe);
+            assertEquals(List.of("c,c,b"), harness.marker.hits);
+            assertSame(old, harness.managerOf(type).activeContextForPackOwner());
+            assertSame(guest, store.get("box"));
+            assertEquals(version, store.keyVersion("box"));
+            assertEquals("c", host.get("v"));
+            assertEquals("c,c,a", old.eval("js", "[global.box.v, global.host.v, global.replaced.v].join(',')").asString());
+        }
+    }
+
+    @Test
+    void writesThroughAnOlderViewConflictOnlyAfterCapturingTheCandidatesBaseline() throws Exception {
+        for (boolean candidateFirst : List.of(true, false)) {
+            try (Harness harness = new Harness()) {
+                var type = ScriptType.SERVER;
+                harness.writeScript(type, "entry.js", "global.x = 'a'; shared.ref = global");
+                harness.load(type);
+                var old = harness.managerOf(type).activeContextForPackOwner();
+                var store = harness.stores.storeFor(type);
+                assertSame(old.eval("js", "global").asHostObject(), harness.stores.sharedStore().get("ref"));
+                long version = store.keyVersion("x");
+                harness.writeScript(type, "entry.js", """
+                        %s
+                        Marker.hit(global.x + ',' + shared.ref.x)
+                        State.plan('r5', 'fail-preflight')
+                        """.formatted(candidateFirst ? "global.x = 'b'; shared.ref.x = 'c'" : "shared.ref.x = 'c'; global.x = 'b'"));
+                var report = assertThrows(NekoReloadException.class, () -> harness.reload(type)).report();
+                assertEquals(ReloadPhase.STATE_PLAN, report.phase(), report::describe);
+                assertEquals(candidateFirst ? "global-write-conflict" : "state-plan-preflight:r5",
+                        report.domain(), report::describe);
+                assertEquals(List.of("b,c"), harness.marker.hits);
+                assertEquals(version + 1, store.keyVersion("x"));
+                assertEquals("c", old.eval("js", "global.x").asString());
+            }
         }
     }
 

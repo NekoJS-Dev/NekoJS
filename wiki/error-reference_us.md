@@ -55,7 +55,7 @@ Codes such as `CONTROL_DISABLED` and `INDEX_UNAVAILABLE` returned by the AI quer
 | `NEKO-1019` | Authoring bundle, configuration, snapshot or local service setup failed | The game itself keeps running |
 | `NEKO-1020` | admitted authoring owner callback failed | Not retried automatically |
 | `NEKO-1021` | authoring command rejected inside an active command context | Rejected so it does not run late after queueing |
-| `NEKO-1022` | authoring SERVER committed but postprocessing failed | — |
+| `NEKO-1022` | A command, authoring action or script pack committed, but follow-up work failed | The new scripts may already be active. Check the reported stage and verify recipes and resources before retrying. |
 | `NEKO-1023` | authoring live control requires server owner thread | The live AI action did not run on the right thread |
 | `NEKO-1024` | authoring live server runtime is no longer current | The server or client stopped or changed; the old action does not continue in the new world |
 | `NEKO-1025` | script property rejected; previous value or default retained | The warning gives the file, line and reason |
@@ -154,6 +154,8 @@ NekoJS does not stop a script for running too long. An infinite loop or an `awai
 | `NEKO-4065` | Script output view rejected | The view must be an implemented public non-generic interface |
 | `NEKO-4066` | Probe declaration retained with incomplete public members | A missing optional public signature prevents reflecting the full method list. Other members stay; see `incompleteMembers` |
 | `NEKO-4067` | Native entity conversion or access rejected | Use a native entity or a native-backed stable view in its synchronous callback |
+| `NEKO-4068` | Probe could not merge or reset editor settings | Wait for any current run to finish. A failed merge preserves the old `jsconfig.json`. Check for invalid JSON, comments, non-string paths, symbolic links or write errors, then rerun `/nekojs probe` |
+| `NEKO-4069` | Probe could not dispatch on the owner thread or a declaration editor expired | Make edits synchronously inside the callback. Do not pass the event or editor to a timer. If the server stopped, rerun `/nekojs probe` after startup |
 | `NEKO-4070` | Stage identifier, player reference or handle mutation rejected | Blank or invalid stage name, player UUID or notification option, or a write was called on a read-only client stage handle |
 | `NEKO-4071` | Stage customization or gate declaration rejected | Duplicate customization or gate rule ID, non-positive temporary ticks, unknown scope or target, empty target set, invalid region/age/level bounds, or a closed builder |
 | `NEKO-4072` | Stage persistence read or write failed | Corrupt JSON, invalid stage file schema or I/O failure under `<world>/nekojs/stages/` |

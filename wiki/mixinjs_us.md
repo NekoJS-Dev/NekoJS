@@ -5,7 +5,7 @@
 <a id="wiki-section-1"></a>
 # MixinJS (experimental)
 
-MixinJS lets a script run code at the start or the return of a Minecraft Java method. It can read the arguments, change the return value or cancel the call. It has two parts:
+MixinJS runs script callbacks inside Minecraft Java methods. A callback can read or change arguments, replace a constant, redirect a call, change a return value or cancel a call. Constructors (`<init>`) support only non-cancellable hooks at the end of the method or at a return. There are two parts:
 
 1. An **injection declaration** that says which method to inject into. The loader applies it at game startup, so changing it needs a game restart.
 2. A **callback** in an ordinary script that decides what happens at the injection point. You can change callbacks at any time with `/nekojs reload`.
@@ -58,20 +58,31 @@ Mixin.target("net.minecraft.world.entity.LivingEntity", target => {
 });
 ```
 
-- The first argument is the **method name plus its full JVM descriptor**: `getMaxHealth()F` means no arguments, returns float; `tick()V` means no arguments, returns void.
+- The first argument is the **method name and full JVM descriptor**. For example, `getMaxHealth()F` takes no arguments and returns a float. `tick()V` takes none and returns void. `<init>()V` is a no-argument constructor. Constructors must be non-static and return void. Use a non-cancellable `target.inject` at `TAIL` or `RETURN` only.
 - The second argument is the Hook ID, in the form `namespace:path`. It may only contain lowercase letters, digits, `_`, `.`, `-` and `/`. It must be unique across all loaded declarations.
 - Class and method names must be the **names the running game actually uses**. They can differ between Minecraft versions and loaders. NekoJS does not translate mappings for you.
 
-Fields you can set:
+Fields for `target.inject`:
 
 | Field | Values | Default |
 |---|---|---|
-| `at` | `HEAD` (start of the method), `RETURN` (when it returns) | `HEAD` |
+| `at` | `HEAD` (method entry), `TAIL` (last return), `RETURN` (return), `INVOKE` (method call), `FIELD` (field access) | `HEAD` |
+| `target` | `Lowner;name(args)ret` for `INVOKE`, `Lowner;field:desc` for `FIELD` | `""` |
+| `shift` | Optional for `INVOKE` and `FIELD`. Choose `BEFORE` or `AFTER` | `""` |
+| `opcode` | Required for `FIELD`. Choose `GETFIELD`, `PUTFIELD`, `GETSTATIC` or `PUTSTATIC` | `""` |
+| `ordinal` | Zero-based match number for `RETURN`, `INVOKE` or `FIELD`. Use `-1` to match all | `-1` |
 | `cancellable` | Must be `true` to cancel the call or change the return value | `false` |
 | `scriptType` | `SERVER`, `CLIENT` | `SERVER` |
 | `thread` | Must match `scriptType`: `SERVER_MAIN` or `CLIENT_MAIN` | `SERVER_MAIN` |
 | `require` | Only `1` | `1` |
 | `staticMethod` | `true` when the target is a static method; must match the real method | `false` |
+| `priority` | Non-negative integer for the Mixin priority | `1000` |
+
+Other hook types accept an optional `priority` and do not allow `cancellable`.
+
+- `target.modifyArg(selector, id, build => { ... })` changes one argument. Choose `HEAD` or `INVOKE` and set `index` to the zero-based argument position. For `INVOKE`, set `target` and optionally `ordinal`. This hook does not support `shift`.
+- `target.modifyConstant(selector, id, build => { ... })` changes a literal. Specify exactly one of `intValue`, `longValue`, `floatValue`, `doubleValue` or `stringValue`. You can set `ordinal`.
+- `target.redirect(selector, id, build => { ... })` intercepts a nested method call. Set `target` to `Lowner;name(args)ret`. Constructor calls are excluded. Optional fields are `ordinal`, `invokeStatic` and `invokeInterface`.
 
 Note that the injection only applies to the method in the class you name. If a subclass overrides the method and does not call the parent version, calls on that subclass skip your injection.
 
@@ -135,6 +146,22 @@ MixinEvents.inject("demo:max_health", event => {
 
 Run `/nekojs reload`. Every mob's maximum health is now 40.
 
+The following callbacks are separate examples. Register each one only after declaring its Hook ID with matching types. These examples change a numeric argument, replace an integer constant and redirect a call whose first argument and return value are both `long`.
+
+```javascript
+MixinEvents.modifyArg("demo:scale_damage", event => {
+    event.value = event.value * 2;
+});
+
+MixinEvents.modifyConstant("demo:max_stack", event => {
+    event.value = 99;
+});
+
+MixinEvents.redirect("demo:redirect_scale", event => {
+    event.returnValue = event.args[0] * 2n;
+});
+```
+
 **The callback must not return a value.** Do not write `event => event.returnValue = 40`: that returns 40, and the change for that call is thrown away. The callback cannot be an `async` function or return a Promise either.
 
 - Put the callback in the folder that matches the declaration's `scriptType`: `SERVER` in `server_scripts`, `CLIENT` in `client_scripts`. Startup and test scripts cannot use it.
@@ -149,9 +176,11 @@ Run `/nekojs reload`. Every mob's maximum health is now 40.
 | Member | Meaning |
 |---|---|
 | `self` | The object the method was called on; `null` for a static method |
-| `args` | The method's arguments, read-only |
-| `returnValue` | At `RETURN`, the original return value; at `HEAD`, nothing yet. You can only change it when `cancellable = true` and the method returns a value |
-| `cancel()` | Cancels the call. Only for a method with `cancellable = true` and `at = "HEAD"` that returns void |
+| `target` | For `redirect`, the receiver of the intercepted call. It is `null` when `invokeStatic = true` |
+| `args` | Read-only arguments of the method (`inject`) or intercepted call (`redirect`) |
+| `returnValue` | For non-void `inject`, the original result at `RETURN` or `TAIL` and `null` elsewhere. Writing it requires `cancellable = true`. For non-void `redirect`, assign a replacement result to skip the original call |
+| `cancel()` | For `inject`, cancels a void method at `HEAD`, `INVOKE` or `FIELD` with `cancellable = true`. For `redirect`, skips an intercepted void call |
+| `value` | For `modifyArg` or `modifyConstant`, read the current argument or constant and assign its replacement |
 
 - If you leave `returnValue` alone, the method returns its original result.
 - If the callback throws, writes a value that is not allowed, or returns a value, **every change for that call is discarded** and the method runs as normal. Anything else the callback already did (such as changing a block in the world) is not undone.
@@ -168,17 +197,16 @@ A wrong-thread call or a failed callback logs a `NEKO-4092` warning once.
 <a id="wiki-section-8"></a>
 ## 5. Supported types and limits
 
-Arguments and return values can be: boolean, char (a single character), byte / short / int (range-checked), float / double (must be finite), and Java objects and arrays (the type must match; `null` is allowed). A method that returns String accepts a JavaScript string. A plain JavaScript object or array cannot stand in for a Java object.
+Arguments and return values can be: boolean, char (a single character), byte / short / int (range-checked), `long` (use a JavaScript `BigInt` such as `20n`, and Java `long[]` arrays are supported too), float / double (must be finite), and Java objects and arrays (the type must match; `null` is allowed). A method that returns String accepts a JavaScript string. A plain JavaScript object or array cannot stand in for a Java object.
 
 Not supported yet:
 
-- methods with `long` (including `long[]`) in their arguments or return value;
-- constructors and static initializers;
+- static initializers (`<clinit>`) and constructor hooks other than non-cancellable `TAIL` or `RETURN` injections
 - abstract, native, synthetic and bridge methods;
-- injection points other than `HEAD` and `RETURN`;
+- injection points beyond those listed above, including redirecting a constructor call
 - adding or changing injections while the game is running.
 
-**Code completion:** declaration files always get completion for `nekojs/mixin`. When MixinJS is on and the injection is loaded, running [`/nekojs probe`](probe-type-generation_us) makes `MixinEvents.inject` suggest the types of `self`, the arguments and the return value for each Hook ID. If there are no suggestions, first check that the switch is on, then check that the injection really loaded.
+**Code completion:** declaration files always get completion for `nekojs/mixin`, including method and constructor descriptors. When MixinJS is on and the injection is loaded, running [`/nekojs probe`](probe-type-generation_us) provides completion for `MixinEvents.inject`, `MixinEvents.modifyArg`, `MixinEvents.modifyConstant` and `MixinEvents.redirect`. Each Hook ID determines the types of `self`, `target`, arguments, return values or `value`. If there are no suggestions, first check that the switch is on, then check that the injection really loaded.
 
 <a id="wiki-mixinjs-troubleshooting"></a>
 <a id="wiki-section-9"></a>

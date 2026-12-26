@@ -21,7 +21,7 @@ Graal is too old or lacks the regex language provider. Install a build that meet
 <a id="wiki-section-5"></a>
 ### There is no nekojs folder in the game folder
 
-1. Check that both NekoJS and Graal are in `mods/` and the startup log shows no errors.
+1. Check that both NekoJS and Graal are in `mods/` and the startup log shows no errors. Fabric also requires Fabric API.
 2. Check that the game folder is writable.
 3. Enter a world and run `/nekojs probe` once; it also creates the folder.
 
@@ -51,13 +51,14 @@ Check these in order:
 Usually one of these:
 
 - **The script is in the wrong folder.** For example, `ServerEvents.recipes` only works in `server_scripts`, and `ClientEvents` only works in `client_scripts`.
+- **An Event Group import is missing.** For example, begin a recipe script with `import { ServerEvents } from "nekojs:event/versioned"`. Event Groups have no global names.
 - **A name is misspelled.** Check the [Event reference](event-reference_us) or [Global bindings](global-bindings_us). Turning on [code completion](#wiki-section-21) prevents most typos.
 - **The feature is not available on this platform.** Some events and bindings exist only on NeoForge; see [Platforms and compatibility](platform-compatibility_us).
 
 <a id="wiki-section-10"></a>
 ### Nothing changed after a reload
 
-- Run `/nekojs error` first. If a new script has an error, the whole reload is discarded and the game keeps the old scripts. Fix the error and reload.
+- Run `/nekojs error` first. When reloading an entire Script Type, a failure in an entry script before the switch leaves the previous scripts active. If the command reports that the new scripts were committed but cleanup or recipe replay failed, the new scripts are already active. Check the logs, fix the error and reload.
 - Did you change a startup script? Those need a game restart.
 - Did you change a client script? Use `/nekojs reload client`; plain `/nekojs reload` only reloads server scripts.
 
@@ -77,7 +78,7 @@ A script may contain an infinite loop or `await` a Promise that never completes.
 <a id="wiki-section-14"></a>
 ### I added a recipe but JEI does not show it
 
-After `/nekojs reload`, the recipe already works on the server; try it in a crafting table. Recipe viewers such as JEI or REI sometimes do not refresh on their own; re-enter the world.
+Wait for `/nekojs reload` to report success, then try the recipe in a crafting table. Check `/nekojs error` if recipe replay failed. If crafting works, a recipe viewer such as JEI or REI may need a refresh. Try re-entering the world.
 
 <a id="wiki-section-15"></a>
 ### How do I give a recipe an ID?
@@ -85,7 +86,7 @@ After `/nekojs reload`, the recipe already works on the server; try it in a craf
 Add `.id('namespace:name')` after the recipe:
 
 ```javascript
-event.shaped('4x minecraft:stick', ['C'], { C: 'minecraft:cobblestone' })
+event.shaped(Item.of('minecraft:stick', 4), ['C'], { C: 'minecraft:cobblestone' })
   .id('mypack:cobble_to_sticks')
 ```
 
@@ -94,7 +95,7 @@ Without it, an ID starting with `nekojs:` is generated. To remove a recipe by ID
 <a id="wiki-section-16"></a>
 ### A mod's recipe type cannot be called, or completion shows `never`
 
-NekoJS tries to recognize recipe types from other mods automatically, but it cannot recognize all of them:
+NeoForge supports automatic scanning of mod recipe types. Fabric can use JSON recipe definitions under `recipe_types`. Some types require a complete recipe written by hand.
 
 - **The recipe method is missing from completion**: use `event.custom({...})` and write the recipe's full JSON, following the format of that mod's own data pack.
 - **Completion shows it as `never`**: NekoJS recognized the recipe type but determined it cannot support it safely. Look up the `NEKO-52xx` code in the log for the reason, and use `event.custom(...)` instead.
@@ -113,7 +114,7 @@ The texture or model is missing. Put the texture PNG at:
 nekojs/assets/<namespace>/textures/item/<name>.png
 ```
 
-For example, the texture for `mymod:cool_gem` goes in `nekojs/assets/mymod/textures/item/cool_gem.png`. Press F3+T after changing resources. See [Registering new content - Resources and localization](registering-new-content_us#wiki-assets).
+For example, the texture for `mymod:cool_gem` goes in `nekojs/assets/mymod/textures/item/cool_gem.png`. If you have no item model, add `build.texture('mymod:item/cool_gem')` to the item configuration callback and restart the game to generate one. Press F3+T when only the texture changes. See [Registering new content - Resources and localization](registering-new-content_us#wiki-assets).
 
 <a id="wiki-section-19"></a>
 ### The item name shows as `item.mymod.xxx`
@@ -135,7 +136,7 @@ Startup scripts run once while the game starts, so you must restart the game. `/
 <a id="wiki-section-22"></a>
 ### VS Code shows no completion
 
-1. Run `/nekojs probe` in game.
+1. Run `/nekojs probe` in game and wait for generation to finish.
 2. In VS Code, open **the `nekojs/server_scripts` folder** (or another script folder), not the whole game folder.
 3. Check that the game folder has a `.neko_probe/` folder (next to `nekojs/`).
 
@@ -154,7 +155,7 @@ Completion reflects the moment you ran `/nekojs probe`. Run it again after addin
 from nekojs import *
 ```
 
-You can also import only what you use, such as `from nekojs import Item, ServerEvents`. This line is only for the editor and is removed automatically when the script runs. There is nothing to install with pip, and do not write `import nekojs` instead.
+You can also import individual Bindings, for example `from nekojs import Item`. The transpiler removes this editor-only import. There is nothing to install with pip. Avoid `import nekojs`. To use Event Groups such as `ServerEvents`, re-export them from the event module in a local JavaScript file and import those names from that file in Python.
 
 3. Make sure the Pylance extension is installed in VS Code.
 

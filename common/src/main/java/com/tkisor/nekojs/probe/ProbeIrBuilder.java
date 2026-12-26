@@ -6,7 +6,6 @@ import com.tkisor.nekojs.probe.events.GlobalDecl;
 import com.tkisor.nekojs.probe.events.ProbeAddGlobalEventJS;
 import com.tkisor.nekojs.probe.events.ProbeAssignTypeEventJS;
 import com.tkisor.nekojs.probe.events.ProbeEvents;
-import com.tkisor.nekojs.probe.events.ProbeModifyTypeEventJS;
 import com.tkisor.nekojs.probe.events.ProbeOverrides;
 import com.tkisor.nekojs.probe.events.ProbeSnippetEventJS;
 import com.tkisor.nekojs.probe.events.Snippet;
@@ -30,13 +29,11 @@ final class ProbeIrBuilder {
     private ProbeIrBuilder() {
     }
 
-    /// Reflects classes in parallel, then applies overrides serially in collection order.
-    /// Ordinary reflection failures omit the class; listener failures can leave partial edits.
-    /// Both produce warnings. Returns an unmodifiable list.
-    static List<TypeDecl> buildAndMutateIr(Collection<Class<?>> collected, Map<String, ApiTypeRef> assignMap,
-                                            ExecutorService pool, List<String> warnings) {
+    /// Reflects classes in parallel and preserves collection order. No script callbacks run here.
+    static Map<String, TypeDecl> reflectTypes(Collection<Class<?>> collected,
+                                              ExecutorService pool, List<String> warnings) {
         List<Class<?>> ordered = new ArrayList<>(collected);
-        if (ordered.isEmpty()) return List.of();
+        if (ordered.isEmpty()) return Map.of();
 
         Map<String, TypeDecl> ir = new LinkedHashMap<>();
         {
@@ -67,26 +64,32 @@ final class ProbeIrBuilder {
                 }
             }
         }
-        // Global redirections mark affected types for rendering.
-        if (assignMap != null && !assignMap.isEmpty()) {
+        return ir;
+    }
+
+    /// Dispatch all live listeners in one owner-thread turn, before any backend renders the IR.
+    static ProbeOverrides collectOverrides(Map<String, TypeDecl> ir, List<String> warnings) {
+        Map<String, ApiTypeRef> assignMap = ProbeEvents.ASSIGN_TYPE.hasListeners()
+                ? fireAssignType(warnings) : Map.of();
+        if (!assignMap.isEmpty()) {
             for (TypeDecl d : ir.values()) ProbeAssignTypeEventJS.applyTo(d, assignMap);
         }
         if (!ir.isEmpty() && ProbeEvents.MODIFY_TYPE.hasListeners()) {
             try {
-                ProbeEvents.MODIFY_TYPE.post(new ProbeModifyTypeEventJS(ir));
+                ProbeEvents.postModifyType(ir);
             } catch (Exception t) {
                 NekoJS.LOGGER.error("probe.modify_type event threw; edits may be incomplete", t);
                 warnings.add("probe.modify_type event threw; edits may be incomplete (" + t + ")");
             }
         }
-        return List.copyOf(ir.values());
+        return fireOverrides(warnings);
     }
 
     /**
      * Fires {@code probe.assign_type} once and returns the collected mapping from Java FQN to
      * custom type.
      */
-    static Map<String, ApiTypeRef> fireAssignType(List<String> warnings) {
+    private static Map<String, ApiTypeRef> fireAssignType(List<String> warnings) {
         ProbeAssignTypeEventJS ev = new ProbeAssignTypeEventJS();
         try {
             ProbeEvents.ASSIGN_TYPE.post(ev);
@@ -94,14 +97,15 @@ final class ProbeIrBuilder {
             NekoJS.LOGGER.error("probe.assign_type event threw; assignments may be incomplete", t);
             warnings.add("probe.assign_type event threw; assignments may be incomplete (" + t + ")");
         }
-        return ev.assignments();
+        // Keep the event's mutable map separate from the assignments applied to the IR.
+        return new LinkedHashMap<>(ev.assignments());
     }
 
     /**
      * Fires {@code probe.add_global} and {@code probe.snippets}, each only when it has listeners,
      * and returns the combined result.
      */
-    static ProbeOverrides fireOverrides(List<String> warnings) {
+    private static ProbeOverrides fireOverrides(List<String> warnings) {
         List<GlobalDecl> globals = List.of();
         List<Snippet> snippets = List.of();
         if (ProbeEvents.ADD_GLOBAL.hasListeners()) {

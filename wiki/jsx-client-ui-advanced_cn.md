@@ -7,7 +7,7 @@
 
 本页承接 [JSX 客户端 UI](jsx-client-ui_cn)，介绍 NekoJS 内置的高阶交互组件（开关、滑块、选择列表、页签、表单校验、模态弹窗）、多窗口桌面工作区（Workspace），以及面向 Java 插件开发者的界面嵌入接口。
 
-> 以下所有示例均为客户端脚本（放在 `nekojs/client_scripts/` 下，仅支持 NeoForge 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0）。测试新示例前，建议先删掉或注释掉其他会自动弹窗的示例脚本，以免多个界面抢着打开。
+> 以下所有示例均为客户端脚本（放在 `nekojs/client_scripts/` 下，仅支持 NeoForge 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0）。先按入门页设置 `jsxAutomaticRuntime = true` 并重启游戏。每次只启用一个会自动打开界面的示例，保存后执行 `/nekojs reload client`。
 
 <a id="wiki-section-2"></a>
 ## 1. 常用受控组件（Toggle / Slider / Select）
@@ -22,18 +22,18 @@
 | 组件 | 必填属性 | 可选属性与说明 |
 |---|---|---|
 | `<Toggle>` | `id`、`checked`、`onChange(boolean)` | `label`（开关旁边的文字）、`disabled`、`appearance` |
-| `<Slider>` | `id`、`value`、`onChange(number)` | `min`（默认 `0`）、`max`（默认 `100`）、`step`（默认 `1`）、`disabled`、`appearance`。<br>⚠️ 不同于小写 `<slider>` 返回字符串，大写 `<Slider>` 的 `onChange` **直接返回数字**。 |
+| `<Slider>` | `id`、`value`、`onChange(number)` | `min`（默认 `0`）、`max`（默认 `100`）、`step`（默认 `1`）、`disabled`、`appearance`。<br>⚠️ 不同于小写 `<slider>` 返回字符串，大写 `<Slider>` 的 `onChange` **直接收到数字**。 |
 | `<Select>` | `id`、`value`、`options`、`expanded`、`onExpandedChange(boolean)`、`onChange(string)` | `options` 格式为 `[{ value, label, disabled? }]`，`value` 不可重复且必须包含当前选中值。<br>展开后会在原位置向下展开列表（最多显示 6 行，超出可滚动），不是悬浮下拉层。 |
 
 > **细节点提示**：
-> - **输入框（`<input>`）**：仅支持单行文本，不支持输入法候选框（IME）。支持 `Ctrl+A` 全选、`Shift+方向键` 选区、`Ctrl+C/X/V` 复制剪切粘贴（macOS 为 `Cmd`），粘贴时会自动过滤换行与制表符。
-> - **滑块校验**：必须满足 `min < max`、`step > 0` 且 `value` 在范围内，否则报 `NEKO-7011`。支持鼠标拖拽或聚焦后按方向键、`Home`、`End` 调节。
-> - **派生 ID 占用**：高阶组件内部会生成带后缀的子元素 ID（例如 `id="quality"` 的 `Select` 会占用 `quality:root`、`quality:options` 等），给其他元素起 `id` 时请避开这种命名。
+> - **输入框（`<input>`）**：仅支持单行文本，`maxLength` 按字符限制长度，不支持输入法候选框（IME）。支持 `Ctrl+A` 全选、`Shift+方向键` 选区、`Ctrl+C/X/V` 复制剪切粘贴（macOS 为 `Cmd`），粘贴时会自动过滤换行与制表符。
+> - **滑块校验**：必须满足 `min < max`、`step > 0` 且 `value` 在范围内，否则报 `NEKO-7011`。拖动按 `step` 吸附。聚焦后用方向键调节，拖到两端或按 `Home`、`End` 可准确落在 `min`、`max`。
+> - **派生 ID 占用**：高阶组件内部会生成带后缀的子元素 ID（例如 `id="quality"` 的 `Select` 会占用 `quality:root`、`quality:options` 和 `quality:option:...`），给其他元素起 `id` 时请避开这种命名。
 
 <details>
 <summary>📄 点击展开：完整可运行的控件示例（<code>client_scripts/controls.tsx</code>）</summary>
 
-保存后执行 `/nekojs reload client`，你可以测试开关联动禁用滑块、键盘微调滑块、展开选择列表以及文本框复制粘贴：
+初始摘要为 `enabled=true; volume=40; quality=balanced`。关闭 Enable volume 后滑块应禁用，重新启用后可用键盘微调。选择 Fast 后摘要变为 `quality=fast`，Unavailable 仍然禁用。试试在输入框中选中、复制和粘贴文本，关闭界面后重新加载客户端脚本即可重置示例。
 
 ```tsx
 import { UI, Toggle, Slider, Select } from "nekojs/jsx-runtime";
@@ -106,6 +106,8 @@ host.open();
 <a id="wiki-section-5"></a>
 ### 页签（`<Tabs>`）
 
+`Tabs` 需要 `id`、当前选项 `value`、`tabs` 和 `onChange`。每个页签使用 `{ value, label, disabled?, render }`。
+
 ```tsx
 const currentTab = UI.createSignal("profile");
 const tabs = [
@@ -151,6 +153,8 @@ if (!result.valid) {
 
 <a id="wiki-section-7"></a>
 ### 模态对话框（`<Dialog>`）
+
+`Dialog` 需要 `id`、`open` 和 `onOpenChange`。`title` 可选，`width`、`height` 默认为 `80%`。`closeOnEscape` 与 `closeOnBackdrop` 默认开启。内容可能超出高度时，在内部加一层 `<scroll>`。
 
 ```tsx
 <Dialog id="confirm-dialog" open={dialogOpen.get()} title="确认提交"
@@ -255,6 +259,15 @@ const root = UI.createRoot(() => (
 host.bindRoot(root);
 host.open();
 ```
+
+这个示例只修改当前界面状态。可以按以下步骤验证。
+
+1. 留空名字后点击 Review，应显示错误且不弹窗。
+2. 将数量改为 `0`、`65`、`abc` 或 `1.5`，均应被拒绝。
+3. 输入 `Alex` 和 `3`，点击 Review。点击 Cancel、按 Esc 或点击遮罩层都应关闭弹窗且状态不变。
+4. 再次点击 Review 后确认，状态应变为 `Confirmed Alex x3`。
+5. 弹窗打开期间，后面的 Background action 按钮无法点击。
+6. Preview 显示钻石图标，Locked 不可选。返回 Profile 时保留刚才的输入。
 </details>
 
 <a id="wiki-section-8"></a>
@@ -266,7 +279,7 @@ host.open();
 ### 基本用法与规则
 
 1. **接管 Root**：`createWorkspace(host, options)` 会自己创建并绑定 `root`，你**不要**再去调用 `UI.createRoot` 或 `host.bindRoot`。
-2. **添加子窗口**：调用 `workspace.add(窗口ID, render函数, 窗口配置)`。
+2. **添加子窗口**：调用 `workspace.add(窗口ID, render函数, 窗口配置)`。在渲染函数外创建 `Signal`，隐藏或最小化窗口也会继续更新状态，且不会自动保存数据。
 3. **ID 作用域**：不同子窗口内部的元素可以使用相同的 `id`，只要在同一个子窗口内不重复即可。
 4. **打开桌面**：配置完所有窗口后，调用 `workspace.open()`。
 
@@ -288,7 +301,7 @@ host.open();
 | `snapshot()` | 读取当前所有子窗口的状态快照 |
 
 `workspace.add(id, render, config)` 的 `config` 支持以下配置：
-- **基础外观**：`title`（标题文字）、`titlebarHeight`（标题栏高度，默认 `20`；设为 `0` 会连同按钮一起隐藏）、`titlebarButtonWidth`（标题栏按钮宽度，默认 `20`）、`titlebarTitle`（布尔值，设为 `false` 仅隐藏标题文字）。
+- **基础外观**：`title`（标题文字）、`titlebarHeight`（标题栏高度，默认 `20`；设为 `0` 会连同按钮一起隐藏）、`titlebarButtonWidth`（标题栏按钮宽度，默认 `20`）、`titlebarTitle`（布尔值，设为 `false` 仅隐藏标题文字）。若标题栏高度为 `0`，请另外提供还原窗口的入口。
 - **位置与尺寸**：`rect`（初始位置大小，默认 `{ x: 16, y: 16, width: 240, height: 160 }`）、`minWidth` / `minHeight`（最小限制，不低于 `40 × 20`）、`maxWidth` / `maxHeight`。
 - **响应式初始位置**：`responsiveRect`，支持数字、相对工作区的百分比或 `{ base, profiles }`（一旦玩家手动拖动或缩放过该窗口，响应式位置自动解除，固定在玩家调整后的位置）。
 - **窗口能力开关**：`resizable`（允许拖拽缩放）、`minimizable`（允许最小化）、`maximizable`（允许最大化），默认均为 `false`。
@@ -298,7 +311,7 @@ host.open();
 
 创建工作区时，可以通过 `createWorkspace(host, { minimizedPresentation: ... })` 决定窗口最小化后去哪里：
 - `"none"`（默认）：最小化后直接隐藏，需要你自己写按钮调用 `workspace.restore(id)` 还原。
-- `"taskbar"`：在屏幕底部常驻一条任务栏（高度由 `taskbarHeight` 控制，默认 `28`）。
+- `"taskbar"`：在屏幕底部常驻一条任务栏（高度由 `taskbarHeight` 控制，默认 `28`，没有最小化窗口时也占用这块空间）。
 - `"floating"`：在左下角显示一个紧凑的浮动还原面板，不挤占工作区高度。
 - **自定义渲染函数**：传入 `context => <panel ...>...</panel>`，自行绘制还原面板。
 
@@ -377,7 +390,15 @@ workspace.add("preview", () => (
 workspace.open();
 ```
 
-如果想自定义最小化还原栏，只需把上面的 `createWorkspace` 替换为函数形式（函数收到 `{ windows, restore, activate }`，必须返回带 `width`、`height`、`anchor` 的 `<panel>` 或 `null`）：
+试着拖动标题栏、边缘或角落，修改 Notes 中的内容后最小化，再从底部任务栏还原，输入应保留。最大化后再还原，关闭一个窗口时其他窗口应保持打开。
+
+若要改用浮动还原面板，替换上面的 `const workspace = createWorkspace(...)` 定义，同一个宿主只创建一次工作区。
+
+```tsx
+const workspace = createWorkspace(host, { minimizedPresentation: "floating" });
+```
+
+也可以用自定义函数替换该定义。函数收到 `{ windows, restore, activate }`，其中 `windows` 是已最小化的窗口。必须返回带 `width`、`height`、`anchor` 的 `<panel>` 或 `null`。还原按钮的 `id` 也要避开已有的元素 ID。
 
 ```tsx
 const workspace = createWorkspace(host, {
@@ -401,7 +422,7 @@ const workspace = createWorkspace(host, {
 <a id="wiki-section-12"></a>
 ## 4. 嵌入已有界面（面向 Java / 自定义 Screen 开发者）
 
-如果你在写 Java 插件或自定义原版 `Screen`，想把一块 JSX 界面作为局部区域嵌进去，可以用 `ClientUI.region(x, y, width, height)` 创建宿主：
+如果你在写 Java 插件或自定义原版 `Screen`，想把一块 JSX 界面作为局部区域嵌进去，可以用 `ClientUI.region(x, y, width, height)` 创建宿主，宽高应为正整数，单位为 GUI 像素。
 
 ```tsx
 import { UI } from "nekojs/jsx-runtime";

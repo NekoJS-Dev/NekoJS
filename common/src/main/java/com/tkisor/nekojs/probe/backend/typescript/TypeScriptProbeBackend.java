@@ -2,7 +2,8 @@ package com.tkisor.nekojs.probe.backend.typescript;
 
 import com.tkisor.nekojs.probe.EditorConfigContributor;
 import com.tkisor.nekojs.probe.EventPayloadDeclarations;
-import com.tkisor.nekojs.probe.FileEditorConfigContributor;
+import com.tkisor.nekojs.api.workspace.JSConfigModel;
+import com.tkisor.nekojs.script.WorkspaceGenerator;
 import com.tkisor.nekojs.probe.ProbeBackend;
 import com.tkisor.nekojs.probe.ProbeConfig;
 import com.tkisor.nekojs.probe.ProbeConfigLoader;
@@ -378,12 +379,12 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
     @Override
     public void contributeEditorConfig(EditorConfigContributor contributor, ProbeContext ctx) {
         NekoJSPaths paths = ctx.paths();
-        Path tsOut = ctx.languageDir(); // .neko_probe/typescript
-        contributeScriptDirJsconfig(contributor, paths.startupScripts(), ScriptType.STARTUP, tsOut);
-        contributeScriptDirJsconfig(contributor, paths.serverScripts(), ScriptType.SERVER, tsOut);
-        contributeScriptDirJsconfig(contributor, paths.clientScripts(), ScriptType.CLIENT, tsOut);
-        contributeScriptDirJsconfig(contributor, paths.testScripts(), ScriptType.TEST, tsOut);
-        contributeProbeDirJsconfig(contributor, paths.probeDir(), tsOut);
+        Path tsOut = ctx.languageDir();
+        WorkspaceGenerator.forEachScriptDirectory(paths, (type, dir) ->
+                contributor.mergeJsConfig(dir.resolve("jsconfig.json"),
+                        WorkspaceGenerator.buildConfigForEnv(type, dir, tsOut)));
+        contributor.mergeJsConfig(paths.probeDir().resolve("jsconfig.json"),
+                WorkspaceGenerator.buildProbeConfig(paths.probeDir(), tsOut));
         contributeMixinDirJsconfig(contributor, paths.root().resolve("mixins"), tsOut);
 
         List<Snippet> snippets = ctx.overrides().snippets();
@@ -392,58 +393,15 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
         }
     }
 
-    private static void contributeScriptDirJsconfig(EditorConfigContributor c, Path scriptDir,
-                                                    ScriptType env, Path tsOut) {
-        String rel = FileEditorConfigContributor.relativePosix(scriptDir, tsOut);
-        Map<String, List<String>> aliases = new LinkedHashMap<>();
-        aliases.put("java:*", List.of(rel + "/@package/*"));
-        String sideBase = rel + "/@side-only/" + env.name;
-        aliases.put("@side-only/" + env.name, List.of(sideBase));
-        aliases.put("@side-only/" + env.name + "/*", List.of(sideBase + "/*"));
-        aliases.put("@special", List.of(rel + "/@special"));
-        aliases.put("@special/*", List.of(rel + "/@special/*"));
-        c.mergeJsConfigPaths(scriptDir.resolve("jsconfig.json"), aliases);
-
-        // Editor completion requires both the scripts and their declarations in the same project.
-        List<String> includes = new ArrayList<>(List.of(
-                "./**/*.js", "./**/*.mjs", "./**/*.cjs",
-                "./**/*.ts", "./**/*.jsx", "./**/*.tsx"));
-        includes.addAll(List.of(
-                rel + "/@package/**/*.d.ts",
-                rel + "/@manual/**/*.d.ts",
-                sideBase + "/**/*.d.ts",
-                rel + "/@nekojs/managed/" + env.name + "/**/*.d.ts"));
-        List<String> typeRoots = List.of(rel + "/@package", "../node_modules/@types");
-        c.mergeJsConfigIncludes(scriptDir.resolve("jsconfig.json"), includes);
-        c.mergeJsConfigTypeRoots(scriptDir.resolve("jsconfig.json"), typeRoots);
-        c.mergeJsConfigTypeAcquisition(scriptDir.resolve("jsconfig.json"), false);
-    }
-
     private static void contributeMixinDirJsconfig(EditorConfigContributor c, Path mixinDir, Path tsOut) {
-        String rel = FileEditorConfigContributor.relativePosix(mixinDir, tsOut);
-        Path config = mixinDir.resolve("jsconfig.json");
+        String rel = WorkspaceGenerator.relativeOutput(mixinDir, tsOut);
+        JSConfigModel model = new JSConfigModel();
         // The declaration sandbox has no Java access, ordinary globals, or runtime event subscriptions.
-        c.mergeJsConfigPaths(config, Map.of("nekojs/mixin", List.of(rel + "/@mixin/index.d.ts")));
-        c.mergeJsConfigIncludes(config, List.of("./**/*.js", "./**/*.mjs", "./**/*.cjs", "./**/*.ts",
-                rel + "/@mixin/**/*.d.ts"));
-        c.mergeJsConfigTypeRoots(config, List.of(rel + "/@mixin"));
-        c.mergeJsConfigTypeAcquisition(config, false);
-    }
-
-    private static void contributeProbeDirJsconfig(EditorConfigContributor c, Path probeDir, Path tsOut) {
-        // When baseUrl is not set, paths mapping values must be relative (./ prefix)—TS 4.1+ relative to tsconfig location
-        String rel = "./" + FileEditorConfigContributor.relativePosix(probeDir, tsOut); // "./typescript"
-        Map<String, List<String>> aliases = new LinkedHashMap<>();
-        aliases.put("java:*", List.of(rel + "/@package/*"));
-        for (ScriptType st : ScriptType.values()) {
-            String sideBase = rel + "/@side-only/" + st.name;
-            aliases.put("@side-only/" + st.name, List.of(sideBase));
-            aliases.put("@side-only/" + st.name + "/*", List.of(sideBase + "/*"));
-        }
-        aliases.put("@special", List.of(rel + "/@special"));
-        aliases.put("@special/*", List.of(rel + "/@special/*"));
-        c.mergeJsConfigPaths(probeDir.resolve("jsconfig.json"), aliases);
-        c.mergeJsConfigTypeAcquisition(probeDir.resolve("jsconfig.json"), false);
+        model.compilerOptions.paths.put("nekojs/mixin", List.of(rel + "/@mixin/index.d.ts"));
+        model.include = List.of("./**/*.js", "./**/*.mjs", "./**/*.cjs", "./**/*.ts",
+                rel + "/@mixin/**/*.d.ts");
+        model.compilerOptions.typeRoots = List.of(rel + "/@mixin");
+        c.mergeJsConfig(mixinDir.resolve("jsconfig.json"), model);
     }
 
     /**
@@ -540,6 +498,9 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
         // Generate recipe declarations only for server scripts
         files.put("@side-only/server/events/recipes/index.d.ts",
                 recipeEventGenerator.generate(namespaces, ScriptType.SERVER));
+        // Recipes are available even when no script-defined events created the parent module.
+        files.merge("@side-only/server/events/index.d.ts",
+                "export * as recipes from \"@side-only/server/events/recipes\";\n", String::concat);
     }
 
     private static List<BindingCatalogEntry> allBindings(NekoScriptCatalogSnapshot snapshot) {
@@ -598,8 +559,8 @@ public final class TypeScriptProbeBackend implements ProbeBackend {
             }
         }
         for (String side : sides) {
-            boolean hasEvents = files.keySet().stream().anyMatch(k -> k.startsWith("@side-only/" + side + "/events"));
-            boolean hasBindings = files.keySet().stream().anyMatch(k -> k.startsWith("@side-only/" + side + "/bindings"));
+            boolean hasEvents = files.containsKey("@side-only/" + side + "/events/index.d.ts");
+            boolean hasBindings = files.containsKey("@side-only/" + side + "/bindings/index.d.ts");
             if (!hasEvents && !hasBindings) continue;
 
             StringBuilder sb = new StringBuilder();

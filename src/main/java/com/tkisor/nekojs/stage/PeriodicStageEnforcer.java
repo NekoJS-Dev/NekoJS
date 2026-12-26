@@ -22,6 +22,7 @@ import net.minecraft.world.level.GameType;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.function.Consumer;
 
 /// Performs periodic server-side enforcement of inventory, equipment, active mob effect, and
 /// spatial region gates for survival and adventure players.
@@ -98,22 +99,15 @@ final class PeriodicStageEnforcer {
                 }
                 ItemGate deniedStore = currentSnapshot.deniedItemRule(
                         itemId, playerView, serverView, ItemGate::allowInventoryStorage);
-                if (deniedStore != null) {
-                    player.setItemSlot(slot, ItemStack.EMPTY);
-                    dropAndNotifyLockedItem(player, equipped, itemId, deniedStore);
-                    inventoryChanged = true;
-                } else {
-                    ItemGate deniedEquip = currentSnapshot.deniedItemRule(
-                            itemId, playerView, serverView, ItemGate::allowEquip);
-                    if (deniedEquip != null) {
-                        player.setItemSlot(slot, ItemStack.EMPTY);
-                        if (!inventory.add(equipped) || !equipped.isEmpty()) {
-                            dropLockedItem(player, equipped);
-                        }
-                        StageFeedbackThrottler.notifyLockedRule(player, deniedEquip, "item_equip:" + itemId);
-                        inventoryChanged = true;
-                    }
-                }
+                ItemGate denied = deniedStore != null ? deniedStore : currentSnapshot.deniedItemRule(
+                        itemId, playerView, serverView, ItemGate::allowEquip);
+                if (denied == null) continue;
+                boolean canDrop = currentSnapshot.deniedItemRule(
+                        itemId, playerView, serverView, ItemGate::allowDrop) == null;
+                inventoryChanged |= relocateEquipment(equipped, deniedStore == null, canDrop,
+                        item -> player.setItemSlot(slot, item), inventory::add, item -> dropLockedItem(player, item));
+                StageFeedbackThrottler.notifyLockedRule(player, denied,
+                        (deniedStore != null ? "item_inv:" : "item_equip:") + itemId);
             }
 
             // 1b. Enforce main inventory slots (hotbar + main inventory).
@@ -129,9 +123,12 @@ final class PeriodicStageEnforcer {
                 ItemGate deniedStore = currentSnapshot.deniedItemRule(
                         itemId, playerView, serverView, ItemGate::allowInventoryStorage);
                 if (deniedStore != null) {
-                    inventory.setItem(i, ItemStack.EMPTY);
-                    dropAndNotifyLockedItem(player, stack, itemId, deniedStore);
-                    inventoryChanged = true;
+                    if (currentSnapshot.deniedItemRule(itemId, playerView, serverView, ItemGate::allowDrop) == null) {
+                        inventory.setItem(i, ItemStack.EMPTY);
+                        dropLockedItem(player, stack);
+                        inventoryChanged = true;
+                    }
+                    StageFeedbackThrottler.notifyLockedRule(player, deniedStore, "item_inv:" + itemId);
                 }
             }
 
@@ -173,14 +170,24 @@ final class PeriodicStageEnforcer {
         }
     }
 
-    private static void dropAndNotifyLockedItem(
-            ServerPlayer player,
-            ItemStack stack,
-            NekoId itemId,
-            ItemGate deniedRule
+    /// Keep an item in its original slot when no legal destination is available. Inventory.add
+    /// mutates the supplied stack and may leave a remainder even after accepting some items.
+    static boolean relocateEquipment(
+            ItemStack equipped, boolean canStore, boolean canDrop,
+            Consumer<ItemStack> setSlot, Consumer<ItemStack> store, Consumer<ItemStack> drop
     ) {
-        dropLockedItem(player, stack);
-        StageFeedbackThrottler.notifyLockedRule(player, deniedRule, "item_inv:" + itemId);
+        if (equipped.isEmpty() || (!canStore && !canDrop)) return false;
+        int originalCount = equipped.getCount();
+        // Remove first so inventory insertion cannot merge an offhand stack into itself.
+        setSlot.accept(ItemStack.EMPTY);
+        if (canStore) store.accept(equipped);
+        if (equipped.isEmpty()) return true;
+        if (canDrop) {
+            drop.accept(equipped);
+            return true;
+        }
+        setSlot.accept(equipped);
+        return equipped.getCount() != originalCount;
     }
 
     private static void dropLockedItem(ServerPlayer player, ItemStack stack) {

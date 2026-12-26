@@ -12,6 +12,7 @@ import com.tkisor.nekojs.api.data.Binding;
 import com.tkisor.nekojs.api.event.ContractEvent;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.ManagedCallbackSchemaRegistry;
+import com.tkisor.nekojs.api.plugin.BootstrapRollback;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
 import com.tkisor.nekojs.api.plugin.NekoRuntimeAccess;
 import com.tkisor.nekojs.api.plugin.OwnedPlugin;
@@ -50,7 +51,7 @@ import java.util.HashMap;
 /// Construction publishes recipe schema overrides; runtime publication installs the
 /// script compilers and managed callback schemas.
 public final class NekoPluginRuntime implements IPluginRuntime {
-    private static NekoPluginRuntime current;
+    private static volatile NekoPluginRuntime current;
 
     private final Map<String, Object> extensionProducts;
     private final ApiRuntimeProvider apiRuntimeProvider;
@@ -136,6 +137,12 @@ public final class NekoPluginRuntime implements IPluginRuntime {
     }
 
     private static void publish(NekoPluginRuntime runtime) {
+        var previous = current;
+        var compilers = ScriptCompilerRegistry.current();
+        BootstrapRollback.onFailure(() -> {
+            if (current == runtime) current = previous;
+            if (ScriptCompilerRegistry.current() == runtime.scriptCompilers()) ScriptCompilerRegistry.useRuntime(compilers);
+        });
         current = runtime;
         NekoRuntimeAccess.set(runtime);
         ScriptCompilerRegistry.useRuntime(runtime.scriptCompilers());
@@ -161,9 +168,8 @@ public final class NekoPluginRuntime implements IPluginRuntime {
                 snapshots.put(type, envSnap.surfaceSnapshot());
             }
         }
-        if (!snapshots.isEmpty()) {
-            ManagedCallbackSchemaRegistry.install(snapshots);
-        }
+        // Contract events must never mutate a previous runtime's schema in place.
+        ManagedCallbackSchemaRegistry.install(snapshots);
         // Derive callback fields from the payload types of the registered event buses.
         List<ContractEvent> contractEvents = EventContractReflector.extractEvents(runtime.eventGroups().values());
         ManagedCallbackSchemaRegistry.installContractEvents(contractEvents);

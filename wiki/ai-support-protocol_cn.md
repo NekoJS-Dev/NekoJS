@@ -5,16 +5,16 @@
 <a id="wiki-section-1"></a>
 # AI 查询协议与底层接口参考
 
-本页面向**第三方工具作者、IDE 插件开发者或需要手动调试 MCP / HTTP 报文的开发者**。如果你只是想用 Cursor、Claude Code、Copilot 辅助写整合包脚本，直接看 [AI 辅助脚本编写](ai-support_cn) 即可，主流 AI 客户端会自动构造以下全部请求。
+本页面向编辑器插件、MCP 客户端和命令行工具的开发者。一般的 AI 工具会自动构造请求。接入步骤和实时控制示例见 [AI 辅助脚本编写](ai-support_cn)。
 
 <a id="wiki-section-2"></a>
 ## 1. API 检索工具与请求载荷
 
-无论通过游戏内 MCP、离线 `authoring-stdio.jar` 还是纯 HTTP 接口，底层都共享同一套只读检索模型。客户端通常先调用 `nekojs_context`、`nekojs_capabilities`、`nekojs_schema` 获取当前实例的 `environmentId`、`snapshotId` 与可查询字段定义，再调用以下四个核心检索工具：
+游戏内 MCP、离线 `authoring-stdio.jar` 和普通 HTTP 接口共享一套只读查询。先调用 `nekojs_context`，确认 `indexState` 为 `ready`，取出 `environmentId` 和 `snapshotId`。用 `nekojs_capabilities` 和 `nekojs_schema` 核对支持的操作和字段，再调用下表中的工具。表中的 HTTP 路径均相对于 `/api/v1/authoring`。
 
 | 工具名 | HTTP 端点 | 用途 |
 |---|---|---|
-| `nekojs_resolve` | `POST /resolve` | 按名称精确或模糊查找全局符号（如绑定 `Item` 或类） |
+| `nekojs_resolve` | `POST /resolve` | 按名称查找符号，如绑定 `Item` 或同名类。默认精确匹配 `exact`，也支持前缀匹配 `prefix` |
 | `nekojs_members` | `POST /members` | 根据 `ownerSymbolId` 列出某个符号下的方法、属性及各重载签名 |
 | `nekojs_query` | `POST /query` | 使用组合条件树（`all` / `any` / `not` / `some`）筛选符号、成员或事件 |
 | `nekojs_batch` | `POST /batch` | 在同一个 `scope` 下一次性批量提交 1～10 个子查询 |
@@ -22,13 +22,13 @@
 <a id="wiki-section-3"></a>
 ### 典型调用链：`resolve` → `members`
 
-第一步，用 `resolve` 查找名为 `Item` 的绑定（注意同名绑定和类可能同时存在，需根据 `kind` 区分；`scriptType` 必须大写，`language` 目前固定为 `"typescript"`）：
+先用 `resolve` 查找名为 `Item` 的绑定。绑定和类可能同名，请核对 `kind`。`scope` 中填写当前 `environmentId`、大写的 `scriptType`（`STARTUP`、`SERVER`、`CLIENT` 或 `TEST`）和 `language: "typescript"`。首次查询可省略 `snapshotId`，之后建议固定同一快照。`memberView` 目前只支持 `declared`。
 
 ```json
 {
   "scope": {
-    "environmentId": "<从 nekojs_context 获取>",
-    "snapshotId": "<从 nekojs_context 获取>",
+    "environmentId": "<environmentId>",
+    "snapshotId": "<snapshotId>",
     "scriptType": "SERVER",
     "language": "typescript",
     "memberView": "declared"
@@ -41,7 +41,7 @@
 }
 ```
 
-第二步，取出目标结果的 `symbolId`（注意不能直接填名字字符串），填入 `scope.ownerSymbolId` 查询它接收 1 个参数的 `of` 方法重载（`arity` 会自动计入可选参数与变长参数，每个重载独立返回一行）：
+再把选定结果的 `symbolId` 填入 `scope.ownerSymbolId`，查询接受一个实参的 `of` 方法。这里需要 ID，不能用名称代替。`arity` 按可接受的实参数量匹配，会考虑可选参数和变长参数。每个重载单独返回一条记录。
 
 ```json
 {
@@ -51,7 +51,7 @@
     "scriptType": "SERVER",
     "language": "typescript",
     "memberView": "declared",
-    "ownerSymbolId": "<上一步拿到的 symbolId>"
+    "ownerSymbolId": "<ownerSymbolId>"
   },
   "name": "of",
   "kind": "method",
@@ -64,7 +64,7 @@
 <a id="wiki-section-4"></a>
 ### 高级条件筛选：`query` 与 `batch`
 
-`query` 支持对 `symbols`、`members`、`events`、`inputAdapters`、`declarations` 五张逻辑表做结构化过滤（具体支持的字段和操作符以 `nekojs_schema` 返回值为准，写错字段名会直接报错拒绝）。当需要限定**同一个参数对象**同时满足多个条件时，使用 `some`：
+`query` 支持查询 `symbols`、`members`、`events`、`inputAdapters` 和 `declarations`。可用字段和操作符以 `nekojs_schema` 为准，拼错会报错。用 `some` 可以要求同一个参数满足多个条件。下例查找第一个参数显示类型为 `string` 的 `of` 重载。
 
 ```json
 {
@@ -98,7 +98,7 @@
 }
 ```
 
-如果需要一次执行多条查询，使用 `batch` 共享外层 `scope`（返回后需逐条检查每个子结果的 `status`）：
+用 `batch` 一次执行多条查询。子查询共用外层 `scope`，不能各自指定。收到响应后，逐条检查子结果的 `status`。
 
 ```json
 {
@@ -119,30 +119,33 @@
 <a id="wiki-section-5"></a>
 ### 配额、分页与覆盖率契约
 
-- **分页游标**：默认每页 20 条，最大 100 条。翻页时将响应中的 `page.nextCursor` 原样填入下一次请求的 `page.cursor`，其余过滤条件保持不变（游标闲置 15 分钟后过期）。
-- **体积与字段限制**：`select` 最多选 32 个字段；`batch` 单次允许 1～10 条子查询；单次请求体与响应体上限均为 **64 KiB**。
-- **能力边界**：仅提供只读索引查询（目前仅索引 TypeScript 视图，不含 Python 成员视图），不提供任意代码执行、文件写入或任意 Java 反射。
-- **覆盖率（`coverage`）判定**：HTTP 200 或调用成功不代表索引 100% 完整。手写 `.d.ts` 声明、部分继承链与特殊事件签名可能未被完全索引；当 `coverage` 指示不完整时，空结果不代表该 API 不存在，客户端应回退读取磁盘上的 `.d.ts` 文件。
+- 默认每页 20 条，最多 100 条。将响应中的 `page.nextCursor` 原样填入下次请求的 `page.cursor`，其余查询条件保持不变。游标自签发起 15 分钟后过期。
+- `select` 最多选 32 个字段。`batch` 每次接受 1～10 条查询。单次请求和响应各限 64 KiB。若超限，请减少字段或缩小分页。
+- 索引查询只读，目前仅覆盖 TypeScript 声明。无法查询 Python 成员、执行脚本、写入文件或任意反射 Java 类。
+- 手写声明、继承成员和特殊事件签名可能未被完整索引。即使返回 HTTP 200，也请检查 `coverage`。覆盖不完整时，空结果不能证明 API 不存在，请查看本地生成的 `.d.ts` 声明文件。
 
 <a id="wiki-section-6"></a>
 ## 2. 离线 `authoring-stdio.jar` 进程契约
 
-自行集成离线 stdio 进程时，注意以下进程级约定：
+用 Java 21 或更高版本运行与模组版本一致的独立程序。启动示例见 [AI 辅助脚本编写](ai-support_cn)。
 
-- **标准流隔离**：`stdout` 专用于 JSON-RPC 协议帧输出，切勿在包装脚本中向 `stdout` 打印任何额外日志。
-- **启动参数与退出码**：默认读取 `--game-dir` 下 `nekojs/config/ai.toml` 中的 `[output].directory` 定位快照；如需覆盖可显式传 `--ai-dir <游戏目录内相对路径>`（传 `--help` 打印用法）。若参数非法或找不到导出目录，进程会以 **退出码 2** 终止并将原因写入 `stderr`。
+- 使用 UTF-8，每行一个 JSON-RPC 对象，每帧不超过 64 KiB。初始化流程与下文 MCP 示例相同，省去 HTTP 请求头。不要发送批量数组，也不要在包装脚本中向 `stdout` 写日志。
+- `--game-dir` 指向游戏根目录。程序优先使用 `--ai-dir` 指定的游戏内相对路径，其次读取 `nekojs/config/ai.toml` 的 `[output].directory`。没有配置时先查 `.github/neko_ai/environment.json`，缺失时才尝试旧路径 `nekojs/ai/environment.json`。
+- `--help` 将用法写入 `stderr`，退出码为 0。启动参数非法或导出的 `environment.json` 缺失、无效时，程序将原因写入 `stderr`，退出码为 2。仅缺少快照时仍可读取手册和上下文，索引状态为 `not-ready`。
 
 <a id="wiki-section-7"></a>
 ## 3. 纯 HTTP JSON 接口
 
-在 `nekojs/config/ai.toml` 中设 `[http].enabled = true` 并重启游戏后，可通过普通 HTTP 客户端直接访问 `/api/v1/authoring/*`（与 MCP 共用 `[mcp].port`，所有请求均须携带 `Authorization: Bearer <ai.token>`，不支持实时控制操作）：
+在 `nekojs/config/ai.toml` 中设置 `[http].enabled = true` 并重启游戏。普通 HTTP 接口使用 `[mcp].port`，只提供查询，不能执行实时控制操作。每次请求都要携带 `Authorization: Bearer <token>`。
 
 | 请求方式 | 路径（相对于 `/api/v1/authoring/`） |
 |---|---|
 | `GET` | `context`、`capabilities`、`schema` |
 | `POST`（`Content-Type: application/json`） | `resolve`、`members`、`query`、`batch`、`errors`、`operation_status` |
 
-> 所有筛选参数必须放在 POST 的 JSON 请求体中，服务端不解析 URL Query 参数。
+> 服务端拒绝 URL 查询参数，请把筛选条件放在 POST 的 JSON 请求体中。
+
+在游戏目录中使用 POSIX shell。先查询当前实例和快照 ID，替换上文 `resolve` 示例里的占位符并保存为 `request.json`，再发送最后一个请求。
 
 ```sh
 TOKEN="$(tr -d '\r\n' < nekojs/config/ai.token)"
@@ -160,9 +163,9 @@ unset TOKEN
 <a id="wiki-section-8"></a>
 ## 4. 手动调试 Streamable HTTP MCP 握手
 
-游戏内 MCP 端点遵循 **MCP 2025-11-25** 规范（Streamable HTTP 纯 JSON 响应模式；不支持旧版 SSE、不支持 `GET /mcp` 事件流——会返回 `405`，也不支持 `prompts` 与资源订阅）。手动调试流程如下：
+游戏内 MCP 使用 **MCP 2025-11-25** 和 Streamable HTTP，返回 JSON。服务不支持旧版 SSE、`prompts` 或资源订阅。`GET /mcp` 返回 `405`。
 
-1. **发送 `initialize`**：向 `http://127.0.0.1:8767/mcp` 发送 `POST`，请求头带上 `Authorization: Bearer <密钥>`、`Content-Type: application/json` 及 `Accept: application/json, text/event-stream`：
+1. 向 `http://127.0.0.1:8767/mcp` 发送 `POST` 请求，调用 `initialize`。每次 POST 都要带上 `Authorization: Bearer <token>`、`Content-Type: application/json` 和 `Accept: application/json, text/event-stream`。
    ```json
    {
      "jsonrpc": "2.0",
@@ -175,8 +178,8 @@ unset TOKEN
      }
    }
    ```
-2. **保存会话头**：记录响应头返回的 `Mcp-Session-Id`。后续每一个请求都必须同时携带 `Mcp-Session-Id` 和 `MCP-Protocol-Version: 2025-11-25`。
-3. **确认初始化完成**：发送 `{"jsonrpc":"2.0","method":"notifications/initialized"}`，收到 `HTTP 202` 后即可调用工具或读取 `resources/list` 中列出的文档资源：
+2. 保存响应头中的 `Mcp-Session-Id`，后续每次请求都带上它和 `MCP-Protocol-Version: 2025-11-25`。
+3. 发送 `{"jsonrpc":"2.0","method":"notifications/initialized"}`。收到 `HTTP 202` 后可用 `tools/list` 查看工具，或按下例调用工具。
    ```json
    {
      "jsonrpc": "2.0",
@@ -185,8 +188,8 @@ unset TOKEN
      "params": { "name": "nekojs_context", "arguments": {} }
    }
    ```
-   > 判断工具执行结果请检查响应载荷中的 `structuredContent` 与 `isError`，不要只看外层 HTTP 状态码。
-4. **关闭会话**：调试完毕后向 `/mcp` 发送 `DELETE` 释放会话（服务端最多同时保留 32 个会话，闲置 30 分钟自动过期）。
+   > 检查 `isError` 和可用的 `structuredContent`。错误详情也可能在 `content` 中。用 `resources/read` 读取手册时，请使用 `resources/list` 返回的 `nekojs://docs/<bundleId>/<path>`。
+4. 调试结束后，带上认证、会话和协议版本请求头向 `/mcp` 发送 `DELETE`。成功时返回 `204`。服务端最多保留 32 个会话，闲置 30 分钟后自动过期。
 
 <!-- wiki-nav -->
 

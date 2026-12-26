@@ -202,7 +202,7 @@ class ScriptReloadRegressionTest {
     static void initPlatform() {
         // Keep logs outside JUnit's temporary directory: the appender can hold server.log
         // open until JVM exit, preventing directory cleanup on Windows.
-        Path gameDir = Path.of(System.getProperty("java.io.tmpdir"), "nekojs-test-gamedir");
+        Path gameDir = TestPlatformInit.defaultGameDir();
         TestPlatformInit.ensureInitialized(gameDir);
     }
 

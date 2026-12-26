@@ -131,8 +131,11 @@ class RuntimeCommandLifecycleSourceTraceTest {
         assertTrue(reloadCommit >= 0, supportFile + " must reload through the runtime root");
         int packActivation = source.indexOf("ScriptPackDataManager.activateForServerChecked(server, packs)", reloadCommit);
         int packReload = source.indexOf("postReloadSucceeded = ScriptPackDataManager.reloadServerResources(server)", packActivation);
-        assertTrue(packActivation > reloadCommit && packReload > packActivation,
-                supportFile + " must reload server script pack data after a committed SERVER reload on every loader");
+        int observeResourceReplay = source.indexOf("RecipeReplayMonitor.observe(server::getRecipeManager)", packActivation);
+        int checkResourceReplay = source.indexOf("!resourceReplay.succeeded()", packReload);
+        assertTrue(packActivation > reloadCommit && observeResourceReplay > packActivation
+                        && packReload > observeResourceReplay && checkResourceReplay > packReload,
+                supportFile + " must independently observe the resource replay after a committed SERVER reload");
         int postFailureCatch = source.indexOf("catch (Exception postReloadFailure)", reloadCommit);
         int catchReport = source.indexOf(
                 "return reportPostReloadFailure(source, root, reloadResult,", postFailureCatch);
@@ -140,14 +143,16 @@ class RuntimeCommandLifecycleSourceTraceTest {
                 supportFile + " must catch recipe or pack exceptions and report the committed reload result");
         int replayFailure = source.indexOf("if (!recipeBroadcast)", postFailureCatch);
         int replayReport = source.indexOf(
-                "return reportPostReloadFailure(source, root, reloadResult, \"recipe replay\", null);", replayFailure);
-        assertTrue(replayFailure > postFailureCatch && replayReport > replayFailure,
+                "return reportPostReloadFailure(source, root, reloadResult, PostReloadStage.RECIPE_REPLAY, null);", replayFailure);
+        assertTrue(checkResourceReplay < postFailureCatch && replayFailure > postFailureCatch && replayReport > replayFailure,
                 supportFile + " must report a failed recipe replay with the committed SERVER result");
         int postFailureReporter = source.indexOf("private static int reportPostReloadFailure");
-        int committedResult = source.indexOf("reportReloadResult(source, root, result)", postFailureReporter);
+        int committedResult = source.indexOf("ReloadChatFeedback.postFailure(result, stage)", postFailureReporter);
         int followUpFailure = source.indexOf("RuntimeCommandResultFormatter.postReloadFailure(", postFailureReporter);
         assertTrue(postFailureReporter >= 0 && committedResult > postFailureReporter && followUpFailure > committedResult,
-                supportFile + " must report the committed reload result before its follow-up failure");
+                supportFile + " must include the commit in both player and console failure messages");
+        assertFalse(source.substring(postFailureReporter, followUpFailure).contains("reportReloadResult("),
+                "A failed follow-up must not send a success message before the failure.");
         assertTrue(source.contains("STARTUP scripts cannot be reloaded from a runtime command"),
                 supportFile + " must explicitly refuse command-thread STARTUP reload");
 

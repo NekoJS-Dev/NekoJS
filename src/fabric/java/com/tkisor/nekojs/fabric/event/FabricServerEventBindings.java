@@ -63,6 +63,7 @@ import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
 import com.tkisor.nekojs.core.log.NekoJSLoggers;
 import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
+import com.tkisor.nekojs.resource.RecipeReplayMonitor;
 import com.tkisor.nekojs.resource.ScriptPackDataManager;
 import com.tkisor.nekojs.fabric.FabricClientReloadExecutor;
 import com.tkisor.nekojs.platform.Platform;
@@ -690,9 +691,7 @@ public final class FabricServerEventBindings {
     /// hook-triggered server resource reload (including its recipe replay) completed cleanly.
     public static boolean refreshGeneratedDataForReload(MinecraftServer server) {
         Objects.requireNonNull(server, "server");
-        var previousRecipeManager = server.getRecipeManager();
-        IRecipeManagerExtension.ReplayObservation replay = previousRecipeManager instanceof IRecipeManagerExtension extension
-                ? extension.nekojs$observeScriptReplays() : () -> false;
+        var replay = RecipeReplayMonitor.observe(server::getRecipeManager);
         AtomicReference<CompletableFuture<Void>> reloadFuture = new AtomicReference<>();
         DataGenerationBatch.PublishResult result = refreshGeneratedData(NekoJSPaths.get().data(), () -> {
             List<String> selectedIds = List.copyOf(server.getPackRepository().getSelectedIds());
@@ -704,11 +703,7 @@ public final class FabricServerEventBindings {
                 server.managedBlock(future::isDone);
             }
             future.join();
-            var currentRecipeManager = server.getRecipeManager();
-            boolean replaySucceeded = currentRecipeManager == previousRecipeManager ? replay.succeeded()
-                    : currentRecipeManager instanceof IRecipeManagerExtension extension
-                    && extension.nekojs$scriptReplaysSucceededSinceCreation();
-            return result != null && replaySucceeded;
+            return result != null && replay.succeeded();
         }
         FabricCommandEventBindings.postInstalledRegistration(server);
         return result != null;

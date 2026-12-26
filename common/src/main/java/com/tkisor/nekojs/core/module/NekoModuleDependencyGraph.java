@@ -32,9 +32,14 @@ public final class NekoModuleDependencyGraph {
     }
 
     public void clearDependencies(String parentId) {
-        if (parentId == null || parentId.isBlank()) return;
+        detachDependencies(parentId);
+    }
+
+    /// Returns just the previous direct dependencies so a failed execution can retry them.
+    Set<String> detachDependencies(String parentId) {
+        if (parentId == null || parentId.isBlank()) return Set.of();
         Set<String> children = dependenciesByParent.remove(parentId);
-        if (children == null) return;
+        if (children == null) return Set.of();
         for (String child : children) {
             Set<String> parents = parentsByDependency.get(child);
             if (parents != null) {
@@ -44,6 +49,7 @@ public final class NekoModuleDependencyGraph {
                 }
             }
         }
+        return children;
     }
 
     public List<String> affectedEntries(String moduleId) {

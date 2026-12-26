@@ -7,7 +7,7 @@
 
 NekoJS 是一个 Minecraft 脚本模组：用 JavaScript（也可以用 TypeScript 或 Python）写脚本，就能修改配方、监听游戏事件、添加新物品和方块，不需要写 Java，也不需要重新编译模组。
 
-如果你用过 KubeJS，会觉得很熟悉：脚本放在游戏目录里，改完执行一条命令就能生效。
+如果你用过 KubeJS，会觉得很熟悉。脚本放在游戏目录里，服务端和客户端脚本改完可用命令重载，启动脚本改完要重启游戏或专用服务器。
 
 <a id="wiki-section-2"></a>
 ## 我该从哪里开始？
@@ -40,13 +40,15 @@ console.info('Hello, NekoJS!')
 <a id="wiki-section-4"></a>
 ## NekoJS 能做什么
 
+下表的事件组需要从事件模块导入，例如 `import { ServerEvents } from "nekojs:event/versioned"`。各加载器提供的事件及成员可能不同。
+
 | 想做的事 | 用什么 | 详细说明 |
 |---|---|---|
 | 添加、删除、修改配方 | `ServerEvents.recipes` | [配方系统](recipe-system_cn) |
-| 添加新物品、方块、实体 | `StartupEvents.registry`（启动脚本） | [注册新内容](registering-new-content_cn) |
+| 添加新物品、方块、实体 | `StartupEvents.registry`（启动脚本，Fabric 部分支持） | [注册新内容](registering-new-content_cn) |
 | 在玩家行为、方块破坏等时机执行代码 | `PlayerEvents`、`BlockEvents` 等事件 | [事件参考](event-reference_cn) |
 | 添加自定义命令 | `CommandEvents.register` | [事件参考](event-reference_cn#wiki-command-events) |
-| 在屏幕上画 HUD、做界面 | `ClientEvents`、JSX 界面 | [客户端绘制](client-rendering_cn)、[JSX 客户端 UI](jsx-client-ui_cn) |
+| 在屏幕上画 HUD、做界面 | `ClientEvents.hud`、JSX 界面（仅 NeoForge 26.x） | [客户端绘制](client-rendering_cn)、[JSX 客户端 UI](jsx-client-ui_cn) |
 | 在编辑器里获得代码补全 | `/nekojs probe` 生成类型声明 | [Probe 类型生成](probe-type-generation_cn) |
 | 引用 npm 上的纯 JS 库 | `import` / `require` | [模块系统](module-system_cn) |
 

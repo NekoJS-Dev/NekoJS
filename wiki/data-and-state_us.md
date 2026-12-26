@@ -48,7 +48,7 @@ console.info('Server scripts loaded ' + global.loads + ' times')
 
 After a reload, JavaScript objects, arrays and functions stored **by the previous load** are removed. Only numbers, strings and booleans remain. To keep complex data across reloads, store it as a JSON string or rebuild it on every load.
 
-When a reload fails, its `global.xxx = ...` assignments are discarded. But if it changed the contents of an existing object (for example `global.box.v = 2`), that change stays.
+If a whole-type reload fails before commit, the candidate's top-level assignments to `global` and `shared` are discarded. Mutating an existing object in place (for example `global.box.v = 2`) still affects the previous scripts. To make a change reversible, build a new object and assign it to the top-level key.
 
 <a id="wiki-section-5"></a>
 ## JsonIO: saving to a file
@@ -102,7 +102,7 @@ Common methods:
 
 - Read: `getInt`, `getLong`, `getDouble`, `getString`, `getBoolean`, `getCompound` and so on. A missing key returns 0, `''` or `false`. When "missing" must differ from "zero", check `contains(key)` first.
 - Write: `putInt`, `putString`, `putBoolean`, `putCompound` and so on, plus `remove(key)` and `clear()`.
-- Change several values at once: `data.edit(tag => { tag.putInt('a', 1); tag.putString('b', 'x') })`. If the callback throws, none of the batch is saved.
+- Use `data.edit(tag => { tag.putInt('a', 1); tag.putString('b', 'x') })` to change several values together. The callback edits a copy. Writes through `data` itself or a nested edit on other keys survive the merge, including distinct keys in the same compound tag. Lists merge as a single value. On a conflict the outer edit wins for the key it changed. If the callback throws, its copy is discarded and any separately committed writes remain.
 
 `getCompound` returns a copy. Write it back with `putCompound` after changing it.
 

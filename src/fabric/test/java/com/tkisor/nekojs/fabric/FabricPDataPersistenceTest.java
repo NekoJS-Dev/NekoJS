@@ -110,6 +110,29 @@ class FabricPDataPersistenceTest {
     }
 
     @Test
+    void freshWrapperWritesDuringAnEditSurvivePersistenceAndTrackingSync() throws Exception {
+        FixtureEntity entity = entity(22);
+        var data = entity.neko$pdata();
+        data.putInt("a", 1).putInt("b", 2);
+        data.edit(draft -> {
+            draft.putInt("a", 10);
+            entity.neko$pdata().putInt("b", 20);
+            assertEquals(20, data.getInt("b"));
+        });
+
+        var expected = new CompoundTag();
+        expected.putInt("a", 10);
+        expected.putInt("b", 20);
+        assertEquals(expected, data.copyTag());
+        FixtureEntity reloaded = entity(23);
+        load(reloaded, save(entity));
+        assertEquals(expected, reloaded.neko$pdata().copyTag());
+        PDataSyncService.flush(null);
+        assertEquals(1, sent.size());
+        assertEquals(expected, sent.getFirst().data());
+    }
+
+    @Test
     void scriptWritesAndClearRetainUnrelatedPersistenceFields() throws Exception {
         CompoundTag payload = new CompoundTag();
         payload.putInt("mana", 3);

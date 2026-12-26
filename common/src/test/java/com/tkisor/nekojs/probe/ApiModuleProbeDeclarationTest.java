@@ -44,10 +44,19 @@ class ApiModuleProbeDeclarationTest {
         var chat = new ModuleEventCatalogEntry("nekojs:event/stable", "nekojs", BindingExposure.Category.STABLE,
                 ScriptType.SERVER, EventCatalogEntry.of("PlayerEvents", "chat", ScriptTypePredicate.exact(ScriptType.SERVER),
                         StablePlayerChatEvent.class, null, true, false));
+        var keyed = new ModuleEventCatalogEntry("nekojs:event/versioned", "nekojs", BindingExposure.Category.VERSION,
+                ScriptType.SERVER, EventCatalogEntry.of("TestEvents", "channel", ScriptType.SERVER,
+                        NekoId.class, String.class, false, true));
+        var indexed = new ModuleEventCatalogEntry("nekojs:event/versioned", "nekojs", BindingExposure.Category.VERSION,
+                ScriptType.SERVER, EventCatalogEntry.of("TestEvents", "indexed", ScriptType.SERVER,
+                        NekoId.class, int.class, false, true));
+        var selected = new ModuleEventCatalogEntry("nekojs:event/versioned", "nekojs", BindingExposure.Category.VERSION,
+                ScriptType.SERVER, EventCatalogEntry.of("TestEvents", "selected", ScriptType.SERVER,
+                        NekoId.class, int.class, false, true).requiringSelector());
         var snapshot = new NekoScriptCatalogSnapshot(List.of(ScriptType.SERVER), List.of(), List.of(tick.event(), chat.event(),
                 EventCatalogEntry.ofScriptEvent("CustomEvents", "changed", ScriptType.SERVER)), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of(),
-                List.of(), List.of(), List.of(binding, pluginBinding), List.of(event, tick, chat));
+                List.of(), List.of(), List.of(binding, pluginBinding), List.of(event, tick, chat, keyed, indexed, selected));
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("com.tkisor.nekojs.api"), List.of(), List.of(), List.of(), 1, "SMART"));
         var reflector = new TypeReflector();
@@ -58,7 +67,7 @@ class ApiModuleProbeDeclarationTest {
                 "typescript", output, types.stream().map(reflector::reflect).toList());
         Map<String, String> files = new TypeScriptProbeBackend().render(context);
         var baseline = ApiModuleBaseline.fromJson(files.get("@special/api-modules.json"));
-        assertEquals(5, baseline.exports().size());
+        assertEquals(8, baseline.exports().size());
         assertTrue(baseline.exports().get("SERVER:nekojs:event/stable:PlayerEvents.chat").facets().stream()
                 .anyMatch(facet -> facet.equals("payload.read:player:" + StablePlayer.class.getName())));
         assertTrue(baseline.exports().containsKey("SERVER:nekojs/plugins/events/api/stable:ID"));
@@ -80,7 +89,7 @@ class ApiModuleProbeDeclarationTest {
             Files.writeString(target, file.getValue());
         }
         Files.writeString(output.resolve("tsconfig.json"), """
-                {"compilerOptions":{"strict":true,"noEmit":true,"skipLibCheck":false,"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","types":[],"baseUrl":".","paths":{"java:*": ["@package/*"]}},"include":["@package/**/*.d.ts","@side-only/server/bindings/index.d.ts","exercise.ts"]}
+                {"compilerOptions":{"strict":true,"noEmit":true,"skipLibCheck":false,"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","types":[],"baseUrl":".","paths":{"java:*": ["@package/*"]}},"include":["@package/**/*.d.ts","@side-only/server/bindings/index.d.ts","@side-only/server/events/index.d.ts","exercise.ts"]}
                 """);
         Files.writeString(output.resolve("exercise.ts"), """
                 import { ID } from 'nekojs/api/stable';
@@ -90,6 +99,7 @@ class ApiModuleProbeDeclarationTest {
                 // @ts-expect-error Plugin Binding modules do not aggregate official event groups.
                 import { ServerEvents as PluginBindingEvents } from 'nekojs/plugins/events/api/stable';
                 import { PlayerEvents, ServerEvents } from 'nekojs:event/stable';
+                import { TestEvents } from 'nekojs:event/versioned';
                 import type { $StableEntity, $StablePlayer, $StableServerPlayer } from 'java:com/tkisor/nekojs/api/entity';
                 import { ServerEvents as AddonEvents } from 'nekojs:event/stable/addon';
                 // @ts-expect-error Events are not part of the Binding aggregate.
@@ -103,6 +113,37 @@ class ApiModuleProbeDeclarationTest {
                     // @ts-expect-error No native server leaks into stable payloads.
                     event.server;
                 });
+                ServerEvents.tickPre("HIGH", event => { const n: number = event.tick; });
+                ServerEvents.tickPre("  hiGhEsT\\t", event => { const n: number = event.tick; });
+                require("nekojs:event/stable").ServerEvents.tickPre("low", event => {
+                    // @ts-expect-error Priority overloads retain the stable event type.
+                    event.server;
+                });
+                // @ts-expect-error Only recognized priorities may precede the callback on an unkeyed bus.
+                ServerEvents.tickPre("higher", () => {});
+                // @ts-expect-error An unkeyed bus cannot receive a separate selector.
+                ServerEvents.tickPre("HIGH", "key", () => {});
+                TestEvents.channel("HIGH", e => e.asString());
+                TestEvents.channel("normal", "HIGH", e => e.asString());
+                TestEvents.indexed(e => e.asString());
+                TestEvents.indexed(7, e => e.asString());
+                TestEvents.indexed("LOWEST", 7, e => e.asString());
+                // @ts-expect-error Two arguments always mean a key and a handler, even for HIGH.
+                TestEvents.indexed("HIGH", () => {});
+                // @ts-expect-error Priorities cannot weaken the selector type.
+                TestEvents.indexed("HIGH", "seven", () => {});
+                // @ts-expect-error The first of three arguments must be a valid priority.
+                TestEvents.channel("unknown", "HIGH", () => {});
+                TestEvents.selected(2, e => e.asString());
+                TestEvents.selected("LoW", 2, e => e.asString());
+                // @ts-expect-error Required selectors cannot be omitted.
+                TestEvents.selected(() => {});
+                // @ts-expect-error A priority cannot replace the required numeric selector.
+                TestEvents.selected("HIGH", () => {});
+                CustomEvents.changed("HIGH", value => { void value; });
+                CustomEvents.changed.post("sample");
+                // @ts-expect-error Script-created events use the same priority names.
+                CustomEvents.changed("urgent", () => {});
                 PlayerEvents.chat(event => {
                     // @ts-expect-error The player role is nullable.
                     const required: $StablePlayer = event.player;

@@ -27,7 +27,7 @@
 <a id="wiki-section-3"></a>
 ## 2. 认识 nekojs 文件夹
 
-第一次启动后，游戏目录下会多出一个 `nekojs/` 文件夹。你最常用的是这四个目录：
+第一次启动后，游戏目录下会多出一个 `nekojs/` 文件夹。前四个目录分别对应四种脚本类型。
 
 ```text
 nekojs/
@@ -62,7 +62,7 @@ console.info('Hello, NekoJS!')
 
 然后打开游戏目录下的 `logs/nekojs/server.log`，可以看到 `Hello, NekoJS!`。每种脚本都有自己的日志文件：`startup.log`、`server.log`、`client.log`、`test.log`。
 
-> 保存文件不会自动生效，每次改完都要执行一次 reload。
+> 保存服务端脚本后，执行 `/nekojs reload` 并等到命令报告最终结果。
 
 <a id="wiki-section-5"></a>
 ## 4. 改一个配方
@@ -77,7 +77,7 @@ ServerEvents.recipes(event => {
   event.remove({ output: 'minecraft:stick' })
 
   // 新增：1 个圆石合成 4 根木棍
-  event.shaped('4x minecraft:stick', [
+  event.shaped(Item.of('minecraft:stick', 4), [
     'C'
   ], {
     C: 'minecraft:cobblestone'
@@ -85,9 +85,9 @@ ServerEvents.recipes(event => {
 })
 ```
 
-执行 `/nekojs reload`，在工作台里放一个圆石，就能合成出 4 根木棍，原来的木棍配方都没了。
+执行 `/nekojs reload`，等待配方重载成功。在工作台里放一个圆石，就能合成出 4 根木棍，原来的木棍配方都没了。
 
-如果 JEI 之类的配方查看器还显示旧配方，重新进入世界即可，合成本身已经生效。想恢复原样，删掉这个文件再 reload 一次。
+如果命令报告配方回放失败，请查看 `/nekojs error`，修复后再重载。如果合成正常而 JEI 之类的配方查看器仍显示旧配方，可尝试重新进入世界。想恢复原样，删掉这个文件再重载一次。
 
 更多写法见 [配方系统](recipe-system_cn)。
 
@@ -103,13 +103,14 @@ StartupEvents.registry('item', event => {
   event.create('mymod:cool_gem', build => {
     build.maxStackSize = 16
     build.rarity = 'rare'
+    build.texture('mymod:item/cool_gem')
   })
 })
 ```
 
 **重启游戏**（启动脚本不能 reload），然后执行 `/give @s mymod:cool_gem`。
 
-这时物品还是紫黑格子、名字显示成 `item.mymod.cool_gem`，因为还没有材质和名称：
+`build.texture(...)` 会让 NekoJS 生成物品模型。还需要自己提供材质和名称，否则会看到紫黑格子和翻译键 `item.mymod.cool_gem`。
 
 - 材质：放一张 PNG 到 `nekojs/assets/mymod/textures/item/cool_gem.png`
 - 名称：在 `nekojs/assets/mymod/lang/zh_cn.json` 写入 `{ "item.mymod.cool_gem": "酷炫宝石" }`
@@ -123,13 +124,13 @@ StartupEvents.registry('item', event => {
 
 NekoJS 能根据你当前的游戏（包括装了哪些模组）生成类型声明，让 VS Code 提示有哪些事件、方法和物品 ID。
 
-1. 在游戏里执行 `/nekojs probe`。
+1. 在游戏里执行 `/nekojs probe`，等待 TypeScript 声明生成完成。
 2. 用 VS Code **打开 `nekojs/server_scripts` 这个文件夹**（不是整个游戏目录）。
-3. 输入 `ServerEvents.` 就能看到提示了。
+3. 打开上面的 `recipes.js`，保留 `import { ServerEvents } from "nekojs:event/versioned"`，再输入 `ServerEvents.` 查看补全。
 
 加了新模组或注册了新内容之后，再执行一次 `/nekojs probe` 刷新。
 
-用 Python 写脚本的话，执行 `/nekojs probe python`，并在每个 `.py` 文件顶部写 `from nekojs import *`。详见 [Python 脚本](python-scripts_cn)。
+用 Python 时，请执行 `/nekojs probe python` 生成 Python 声明，单独的 `/nekojs probe` 只生成 TypeScript 声明。在每个 `.py` 文件顶部写 `from nekojs import *` 供编辑器补全，转译器会移除这行。事件组需通过本地 JavaScript 模块导入，详见 [Python 脚本](python-scripts_cn)。
 
 <a id="wiki-section-8"></a>
 ## 7. 接下来

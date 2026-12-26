@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.probe;
 
+import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.catalog.BindingCatalogEntry;
 import com.tkisor.nekojs.api.catalog.EventCatalogEntry;
@@ -57,6 +58,11 @@ class ProbeUnavailableTypeTest {
     @Test
     void missingGenericSignatureKeepsAvailableOutputAndReportsBothBackendWarnings(@TempDir Path directory) throws Exception {
         assertAvailableOutputWithWarning(directory, MissingType.ABSENT, true);
+    }
+
+    @Test
+    void loaderRejectedGenericSignatureRetainsTheReferencedType(@TempDir Path directory) throws Exception {
+        assertAvailableOutputWithWarning(directory, MissingType.REJECTED, true);
     }
 
     @Test
@@ -158,9 +164,9 @@ class ProbeUnavailableTypeTest {
             }
         };
         try {
-            assertThrows(OutOfMemoryError.class, () -> ProbeIrBuilder.buildAndMutateIr(
+            assertThrows(OutOfMemoryError.class, () -> ProbeIrBuilder.reflectTypes(
                     List.of(extension, ProbeLinkageFixture.Host.class, ProbeLinkageFixture.GenericHost.class),
-                    Map.of(), pool, new ArrayList<>()));
+                    pool, new ArrayList<>()));
             assertEquals(3, submitted.size());
             assertTrue(submitted.subList(1, submitted.size()).stream().allMatch(Future::isCancelled),
                     "Fatal reflection must cancel the other submitted types before returning");
@@ -183,8 +189,12 @@ class ProbeUnavailableTypeTest {
         Class<?> extension = loader.loadClass((callback ? ProbeLinkageFixture.ClientCallback.class
                 : generic ? ProbeLinkageFixture.GenericExtension.class : ProbeLinkageFixture.Extension.class).getName());
         if (generic) {
-            assertThrows(TypeNotPresentException.class,
-                    () -> extension.getDeclaredMethod("clientModels").getGenericReturnType());
+            var method = extension.getDeclaredMethod("clientModels");
+            if (missingType == MissingType.REJECTED) {
+                assertThrows(IllegalStateException.class, method::getGenericReturnType);
+            } else {
+                assertThrows(TypeNotPresentException.class, method::getGenericReturnType);
+            }
         } else if (missingType == MissingType.REJECTED) {
             assertThrows(IllegalStateException.class, extension::getDeclaredMethods);
         } else {
@@ -205,7 +215,22 @@ class ProbeUnavailableTypeTest {
                         && warning.replace('/', '.').contains(ProbeLinkageFixture.Missing.class.getName())), result.warnings()::toString);
             }
             Path ts = directory.resolve(".neko_probe/typescript/@package/com/tkisor/nekojs/probe/index.d.ts");
-            assertTrue(Files.readString(ts).contains("status"));
+            String source = Files.readString(ts);
+            assertTrue(source.contains("status"));
+            String symbol = "$" + extension.getName().substring(extension.getPackageName().length() + 1);
+            assertTrue(source.contains("export class " + symbol) || source.contains("export interface " + symbol),
+                    () -> "Missing referenced type " + symbol + " in " + source);
+            var report = JsonParser.parseString(Files.readString(
+                    directory.resolve(".neko_probe/typescript/@special/dependencies.json"))).getAsJsonObject();
+            assertFalse(report.get("complete").getAsBoolean(), report::toString);
+            assertFalse(report.getAsJsonObject("unavailable").has(extension.getName()), report::toString);
+            var omissions = report.getAsJsonObject("incompleteMembers");
+            assertTrue(omissions.has(extension.getName()), report::toString);
+            if (callback) {
+                assertTrue(omissions.get(extension.getName()).toString().contains("field set unavailable"),
+                        report::toString);
+                assertFalse(source.contains("CLIENT_DEFAULT"));
+            }
             try (var stubs = Files.walk(directory.resolve(".neko_probe/python"))) {
                 assertTrue(stubs.filter(path -> path.toString().endsWith(".pyi"))
                         .anyMatch(ProbeUnavailableTypeTest::containsStatus));

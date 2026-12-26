@@ -13,6 +13,8 @@ public final class NekoRuntimeAccess {
     private NekoRuntimeAccess() {}
 
     public static void set(IPluginRuntime rt) {
+        var previous = runtime;
+        BootstrapRollback.onFailure(() -> { if (runtime == rt) runtime = previous; });
         runtime = Objects.requireNonNull(rt, "rt");
     }
 

@@ -65,6 +65,24 @@ class TagEventJSApplyContractTest {
     }
 
     @Test
+    void removalWinsOverLaterAdditionsButLeavesSameNamedTagReferencesIntact() {
+        var map = sourceMap();
+        var tag = id("nekojs:existing");
+        var stone = id("minecraft:stone");
+        var reference = new TagLoader.EntryWithSource(TagEntry.tag(stone), "test");
+        map.put(tag, new ArrayList<>(List.of(
+                new TagLoader.EntryWithSource(TagEntry.element(stone), "vanilla"),
+                new TagLoader.EntryWithSource(TagEntry.optionalElement(stone), "other"),
+                reference)));
+        var event = new TagEventJS(id("minecraft:item"), map);
+        event.remove(tag, stone);
+        event.add(tag, stone);
+        event.apply();
+        assertEquals(List.of(reference), map.get(tag));
+        assertTrue(map.get(tag).getFirst().entry().tag);
+    }
+
+    @Test
     void addCreatesTagsThatDidNotExistAndRemoveAllDeletesWholeTags() {
         Map<Identifier, List<TagLoader.EntryWithSource>> sourceMap = sourceMap();
         TagEventJS event = new TagEventJS(id("minecraft:item"), sourceMap);

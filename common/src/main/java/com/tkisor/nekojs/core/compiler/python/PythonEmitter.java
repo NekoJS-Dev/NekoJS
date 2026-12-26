@@ -167,7 +167,7 @@ public final class PythonEmitter {
             + " if (typeof __b === 'string' && typeof __a === 'number') return __a > 0 ? __b.repeat(Math.trunc(__a)) : '';"
             + " return __a * __b; };";
 
-    /// For `+` and `+=`, concatenate two arrays or two strings. A string paired with
+    /// For `+`, concatenate two arrays or two strings. A string paired with
     /// a non-string raises Python's `TypeError`; other pairs use JavaScript addition.
     private static final String ADD_HELPER =
             "const __nekoAdd = function (__a, __b) {"
@@ -425,9 +425,12 @@ public final class PythonEmitter {
     private final Set<String> userNames = new HashSet<>();
     private String itemIndex;
     private String unpack;
+    private String inPlaceAdd;
+    private String dictGet;
     private int jsLine = 0;   // 0-based number of the next line to be emitted
-    private final List<int[]> mappings = new ArrayList<>();   // {generatedJsLine, originalPythonLine0}
+    private final List<int[]> mappings = new ArrayList<>();
     private final IdentityHashMap<PythonNode, Integer> srcLines;
+    private final IdentityHashMap<PythonNode, Integer> srcColumns;
     private boolean constructorBody;
     private PythonModuleBindings bindings;
     private boolean rewriteSelf = false;   // true inside a class method body (self → this)
@@ -460,8 +463,8 @@ public final class PythonEmitter {
     private boolean needsExc = false;
     private boolean needsTypes = false;
     private boolean needsPyStr = false;
-    /** Python source line of the statement being emitted (1-based, maintained by emitStmt from srcLines), attached to {@link #err}. */
-    private int curLine = -1;
+    /// The active statement owns its entire expansion, including temporary declarations and writeback.
+    private PythonNode currentStatement;
     /// Sentinel pushed onto `loopFlags` for loops that do not have an `else` clause.
     private static final String NO_LOOP_FLAG = "";
     private static final String[] EMPTY_STRINGS = new String[0];
@@ -472,7 +475,12 @@ public final class PythonEmitter {
     private final Deque<String> loopFlags = new ArrayDeque<>();
 
     public PythonEmitter(IdentityHashMap<PythonNode, Integer> srcLines) {
+        this(srcLines, new IdentityHashMap<>());
+    }
+
+    PythonEmitter(IdentityHashMap<PythonNode, Integer> srcLines, IdentityHashMap<PythonNode, Integer> srcColumns) {
         this.srcLines = srcLines;
+        this.srcColumns = srcColumns;
     }
 
     public String emit(PythonNode.Module module) {
@@ -494,16 +502,17 @@ public final class PythonEmitter {
             if (stmt instanceof PythonNode.Import imp) {
                 for (var spec : imp.specs()) {
                     if (!bindings.emits(spec)) continue;
-                    recordMapping(stmt);
+                    currentStatement = stmt;
                     line(esmNamespaceImport(spec));
                 }
             } else if (stmt instanceof PythonNode.ImportFrom from) {
                 var specs = from.specs().stream().filter(bindings::emits).toList();
                 if (specs.isEmpty()) continue;
-                recordMapping(stmt);
+                currentStatement = stmt;
                 line(esmNamedImport(from.module(), specs));
             }
         }
+        currentStatement = null;
         // Pass 3: runtime helpers (only the ones this module needs), then the remaining statements.
         emitRuntimeHelpers();
         emitAssignmentHelpers();
@@ -532,6 +541,15 @@ public final class PythonEmitter {
         if (needsZfill) line0(ZFILL_HELPER);
         if (needsIn) line0(IN_HELPER);
         if (needsIter) line0(ITER_HELPER);
+        if (dictGet != null) {
+            // Resolve the receiver before evaluating the arguments, preserving method arity and this.
+            dictGet = availableName(dictGet);
+            line0("const " + dictGet + " = (obj, dispatch) => {"
+                    + " const method = dispatch && obj.get;"
+                    + " if (typeof method === 'function') return method.bind(obj);"
+                    + " return (key, fallback = null) => Object.prototype.hasOwnProperty.call(obj, key)"
+                    + " ? obj[key] : fallback; };");
+        }
         if (needsLen) line0(LEN_HELPER);
         if (needsRange || needsSlice) INDEX_HELPER.lines().forEach(this::line0);
         if (needsRange) RANGE_HELPER.lines().forEach(this::line0);
@@ -542,7 +560,7 @@ public final class PythonEmitter {
         if (needsExc || needsMod || needsDiv || needsAdd) { for (String l : EXC_PRELUDE) line0(l); line0(EXCIS_HELPER); }
     }
 
-    /** (generatedJsLine, originalPythonLine0Based) pairs, one per statement's first emitted line. */
+    /// Zero-based generated line, authored line and authored column for each statement line.
     public List<int[]> mappings() {
         return mappings;
     }
@@ -550,12 +568,8 @@ public final class PythonEmitter {
     // ---- statements ----
 
     private void emitStmt(PythonNode node) {
-        // Record a statement-level mapping (the line about to be emitted ← its Python source line).
-        if (!(node instanceof PythonNode.Pass)) recordMapping(node);
-        // Record the source line of the current statement (err() attaches it); nested statements save and restore it in the recursive emitStmt.
-        Integer ln = srcLines.get(node);
-        int prevLine = curLine;
-        if (ln != null) curLine = ln;
+        PythonNode previous = currentStatement;
+        currentStatement = node;
         switch (node) {
             case PythonNode.Module m -> throw err("nested module");
             case PythonNode.FunctionDef f -> {
@@ -564,7 +578,7 @@ public final class PythonEmitter {
                     line("function" + (f.isGenerator() ? "* " : " ") + jsName(f.name()) + "() {");
                     emitKwPrologue(f.params(), false);
                     emitFunctionBody(f.body(), false);
-                    line("}");
+                    syntheticLine("}");
                 } else if (rewriteSelf && !f.isGenerator()) {
                     // Nested def inside a method body: a Python nested function reaches the outer self through the closure,
                     // so it becomes an arrow function (lexical this = the method's this) and the self -> this rewrite reaches
@@ -572,11 +586,11 @@ public final class PythonEmitter {
                     // generators (an arrow cannot be a generator) and **kwargs (the prologue relies on arguments) stay function.
                     line("var " + jsName(f.name()) + " = (" + emitParams(f.params()) + ") => {");
                     emitFunctionBody(f.body(), false);
-                    line("};");
+                    syntheticLine("};");
                 } else {
                     line("function" + (f.isGenerator() ? "* " : " ") + jsName(f.name()) + "(" + emitParams(f.params()) + ") {");
                     emitFunctionBody(f.body(), false);
-                    line("}");
+                    syntheticLine("}");
                 }
                 applyDecorators(jsName(f.name()), f.decorators());
             }
@@ -633,13 +647,13 @@ public final class PythonEmitter {
                             isFirst = false;
                         }
                         if (hasBare) {
-                            line("}");
+                            syntheticLine("}");
                         } else {
                             line("} else {");
                             indent++;
                             line("throw __nekoErr;");
                             indent--;
-                            line("}");
+                            syntheticLine("}");
                         }
                         indent--;
                         errStack.pop();
@@ -649,11 +663,11 @@ public final class PythonEmitter {
                     line("} finally {");
                     block(t.finallyBody());
                 }
-                line("}");
+                syntheticLine("}");
                 if (hasElse) {
                     line("if (" + elseFlag + ") {");
                     block(t.elseBody());
-                    line("}");
+                    syntheticLine("}");
                 }
                 if (outerWrap) {
                     indent--;
@@ -661,7 +675,7 @@ public final class PythonEmitter {
                     indent++;
                     block(t.finallyBody());
                     indent--;
-                    line("}");
+                    syntheticLine("}");
                 }
             }
             case PythonNode.If i -> writeIf(i, true);
@@ -673,11 +687,11 @@ public final class PythonEmitter {
                 loopFlags.push(flag != null ? flag : NO_LOOP_FLAG);
                 block(f.body());
                 loopFlags.pop();
-                line("}");
+                syntheticLine("}");
                 if (flag != null) {
                     line("if (" + flag + ") {");
                     block(f.elseBody());
-                    line("}");
+                    syntheticLine("}");
                 }
             }
             case PythonNode.While w -> {
@@ -687,11 +701,11 @@ public final class PythonEmitter {
                 loopFlags.push(flag != null ? flag : NO_LOOP_FLAG);
                 block(w.body());
                 loopFlags.pop();
-                line("}");
+                syntheticLine("}");
                 if (flag != null) {
                     line("if (" + flag + ") {");
                     block(w.elseBody());
-                    line("}");
+                    syntheticLine("}");
                 }
             }
             case PythonNode.Return r -> {
@@ -751,12 +765,7 @@ public final class PythonEmitter {
                     "python 'from ... import' is only supported at module top level");
             default -> throw err("unsupported statement: " + node.getClass().getSimpleName());
         }
-        curLine = prevLine;
-    }
-
-    private void recordMapping(PythonNode node) {
-        Integer py = srcLines.get(node);
-        if (py != null) mappings.add(new int[]{jsLine, py - 1});
+        currentStatement = previous;
     }
 
     /** Collects top-level binding names (def/class/assign targets) for the module export block. */
@@ -1290,6 +1299,7 @@ public final class PythonEmitter {
         } else if (node instanceof PythonNode.Call call && call.func() instanceof PythonNode.Attribute attr
                 && !bindings.isNamespace(attr.obj())) {
             switch (attr.attr()) {
+                case "get" -> dictGet = "__nekoDictGet";
                 case "replace" -> needsReplace = true;
                 case "count" -> needsStrCount = true;
                 case "zfill" -> needsZfill = true;
@@ -1319,7 +1329,10 @@ public final class PythonEmitter {
             scanAssignmentTarget(ag.target());
             if ("%=".equals(ag.op())) needsMod = true;
             else if ("*=".equals(ag.op())) needsMul = true;
-            else if ("+=".equals(ag.op())) needsAdd = true;
+            else if ("+=".equals(ag.op())) {
+                needsAdd = needsIter = true;
+                inPlaceAdd = "__nekoIAdd";
+            }
             else if ("/=".equals(ag.op()) || "//=".equals(ag.op())) needsDiv = true;
         } else if (node instanceof PythonNode.Compare cmp) {
             for (var step : cmp.steps()) {
@@ -1549,6 +1562,16 @@ public final class PythonEmitter {
     }
 
     private void emitAssignmentHelpers() {
+        if (inPlaceAdd != null) {
+            // Self-extension must iterate only the original elements.
+            inPlaceAdd = availableName(inPlaceAdd);
+            line0("const " + inPlaceAdd + " = (left, right) => {"
+                    + " if (!Array.isArray(left)) return __nekoAdd(left, right);"
+                    + " if (left === right) {"
+                    + " for (let i = 0, n = left.length; i < n; i++) left.push(left[i]);"
+                    + " } else { for (const item of __nekoIter(right)) left.push(item); }"
+                    + " return left; };");
+        }
         if (itemIndex != null) {
             itemIndex = availableName(itemIndex);
             line0("const " + itemIndex + " = (obj, key) => {"
@@ -1637,7 +1660,7 @@ public final class PythonEmitter {
             case "/=" -> "__nekoDiv";
             case "%=" -> "__nekoMod";
             case "*=" -> "__nekoMul";
-            case "+=" -> "__nekoAdd";
+            case "+=" -> inPlaceAdd;
             case "@=" -> throw err("python matmul '@=' is not supported");
             default -> null;
         };
@@ -1653,14 +1676,16 @@ public final class PythonEmitter {
         line(header.toString());
         indent++;
         for (PythonNode member : c.body()) {
+            currentStatement = member;
             if (member instanceof PythonNode.FunctionDef m) emitMethod(m);
             else if (member instanceof PythonNode.Assign a) emitClassField(a);
             else if (member instanceof PythonNode.ExprStmt e && e.expr() instanceof PythonNode.StrLit doc)
-                emitClassDocstring(e, doc);
+                emitClassDocstring(doc);
             else emitStmt(member);
         }
+        currentStatement = c;
         indent--;
-        line("}");
+        syntheticLine("}");
         applyDecorators(jsName(c.name()), c.decorators());
     }
 
@@ -1671,7 +1696,6 @@ public final class PythonEmitter {
             throw err(
                     "python class-body assignments support only a single name target");
         }
-        recordMapping(a);
         // Computed property names preserve reserved identifiers without renaming the field.
         String fieldName = JS_RESERVED_IDENTIFIERS.contains(n.id())
                 ? "[" + jsString(n.id()) + "]"
@@ -1680,8 +1704,7 @@ public final class PythonEmitter {
     }
 
     /// A class docstring becomes a source-mapped comment because JavaScript class bodies cannot contain bare strings.
-    private void emitClassDocstring(PythonNode.ExprStmt e, PythonNode.StrLit doc) {
-        recordMapping(e);
+    private void emitClassDocstring(PythonNode.StrLit doc) {
         line("// docstring: " + doc.value().replace('\n', ' ').replace('\r', ' '));
     }
 
@@ -1717,7 +1740,7 @@ public final class PythonEmitter {
             if (isClass) line("var cls = this;");
         }
         emitFunctionBody(m.body(), name.equals("constructor") && prefix.isEmpty());
-        line("}");
+        syntheticLine("}");
         rewriteSelf = prev;
     }
 
@@ -1976,13 +1999,8 @@ public final class PythonEmitter {
                     throw err("python '.get()' needs a key argument (get(key[, default]))");
                 }
                 if (args.size() > 2) yield null;
-                // A missing key defaults to None (null), not JavaScript's undefined.
-                String e0 = emitArgAt(args, argCache, 0);
-                String e1 = args.size() > 1 ? emitArgAt(args, argCache, 1) : null;
-                String fb = (e1 != null)
-                        ? "(" + obj + "[" + e0 + "] !== undefined ? " + obj + "[" + e0 + "] : " + e1 + ")"
-                        : "(" + obj + "[" + e0 + "] !== undefined ? " + obj + "[" + e0 + "] : null)";
-                yield plainReceiver ? rtDispatch(obj, m, obj + ".get(" + joinArgs(args, argCache) + ")", fb) : fb;
+                // The key and optional default are ordinary eager call arguments, even on a hit.
+                yield dictGet + "(" + obj + ", " + plainReceiver + ")(" + joinArgs(args, argCache) + ")";
             }
             // set
             case "discard" -> args.size() == 1 ? obj + ".delete(" + emitArgAt(args, argCache, 0) + ")" : null;
@@ -2049,7 +2067,7 @@ public final class PythonEmitter {
         indent++;
         line("if (" + ctxVar + " != null && typeof " + ctxVar + ".__exit__ === \"function\") " + ctxVar + ".__exit__();");
         indent--;
-        line("}");
+        syntheticLine("}");
     }
 
     /// Only the outer iterator is acquired eagerly. Each nested loop and guard
@@ -2101,9 +2119,9 @@ public final class PythonEmitter {
             line(matched + " = true;");
             for (PythonNode s : mc.body()) emitStmt(s);
             indent--;
-            line("}");
+            syntheticLine("}");
             indent--;
-            line("}");
+            syntheticLine("}");
         }
     }
 
@@ -2155,26 +2173,12 @@ public final class PythonEmitter {
     }
 
     private void writeIf(PythonNode.If i, boolean leadIndent) {
-        if (!leadIndent) {
-            // An inlined nested if (the elif rewrite, or the single if under else:) does not go through
-            // emitStmt, so its own recorded source line sets curLine and the source map here. Then an
-            // emit-time error in an elif condition reports the elif line instead of the outer if line,
-            // and the generated `} else if` line maps back to the Python source. emitStmt restores
-            // curLine when the outer statement ends, so nothing is saved or restored here.
-            Integer ln = srcLines.get(i);
-            if (ln != null) {
-                curLine = ln;
-                recordMapping(i);
-            }
-        }
+        // Inlined elif headers bypass emitStmt and need their own authored position.
+        currentStatement = i;
         if (leadIndent) out.append(ind());
-        // The condition is tested with Python truthiness, so an empty container is false. The condition
-        // text may contain a multi-line expression (a comprehension or a generator expression), and its
-        // embedded newlines must advance jsLine the way line() accounts for them, or the source map drifts.
         String cond = emitExpr(i.cond());
-        jsLine += countNewlines(cond);
         out.append("if (__nekoTruthy(").append(cond).append(")) {");
-        br();
+        br(countNewlines(cond));
         block(i.thenBody());
         List<PythonNode> els = i.elseBody();
         if (els.isEmpty()) {
@@ -2720,7 +2724,7 @@ public final class PythonEmitter {
             for (PythonNode statement : body) emitStmt(statement);
             if (!constructor && (body.isEmpty()
                     || !(body.getLast() instanceof PythonNode.Return || body.getLast() instanceof PythonNode.Raise))) {
-                line("return null;");
+                syntheticLine("return null;");
             }
         } finally {
             indent--;
@@ -2736,22 +2740,36 @@ public final class PythonEmitter {
 
     private void line(String s) {
         out.append(ind()).append(s);
-        // s may embed a multi-line expression string (a comprehension or a generator expression); its newlines
-        // advance the generated-line count too, otherwise every later source-map mapping is off (br() adds only 1).
-        jsLine += countNewlines(s);
-        br();
+        br(countNewlines(s));
     }
 
-    /** Emits one line without indentation (for runtime helpers / prelude; no source-map line). */
+    /// Closing delimiters and implicit fallthrough returns have no authored statement.
+    private void syntheticLine(String s) {
+        line0(ind() + s);
+    }
+
+    /// Emits one line without indentation or an authored location.
     private void line0(String s) {
         out.append(s);
         br();
     }
 
-    /** Appends a line terminator and advances the generated-line counter (single point of truth for jsLine). */
     private void br() {
         out.append('\n');
         jsLine++;
+    }
+
+    /// Multiline expressions can generate several lines from one statement. Helpers and the
+    /// synthetic module export have no active statement and stay unmapped.
+    private void br(int embeddedNewlines) {
+        out.append('\n');
+        int end = jsLine + embeddedNewlines + 1;
+        Integer line = srcLines.get(currentStatement);
+        if (line != null) {
+            int column = srcColumns.getOrDefault(currentStatement, 1);
+            for (int i = jsLine; i < end; i++) mappings.add(new int[]{i, line - 1, column - 1});
+        }
+        jsLine = end;
     }
 
     private static int countNewlines(String s) {
@@ -2760,11 +2778,12 @@ public final class PythonEmitter {
         return n;
     }
 
-    /// Expression errors use the enclosing statement's line ([#curLine]) and column 1.
-    /// Without a statement location, only the message is available.
+    /// Expression errors use the enclosing statement's start position when available.
     private IllegalArgumentException err(String msg) {
-        return curLine > 0
-                ? new NekoCompileException(msg + " (python source line " + curLine + ")", curLine, 1)
+        int line = srcLines.getOrDefault(currentStatement, -1);
+        return line > 0
+                ? new NekoCompileException(msg + " (python source line " + line + ")", line,
+                        srcColumns.getOrDefault(currentStatement, 1))
                 : new IllegalArgumentException(msg);
     }
 

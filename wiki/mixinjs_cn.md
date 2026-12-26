@@ -5,7 +5,7 @@
 <a id="wiki-section-1"></a>
 # MixinJS（实验性）
 
-MixinJS 让脚本在 Minecraft 的某个 Java 方法或构造器（`<init>`）的开头、末尾、返回、方法调用点（`INVOKE`）或字段访问点（`FIELD`）插一段代码，读取或修改参数（`modifyArg`）、替换常量（`modifyConstant`）、重定向方法调用（`redirect`）、改返回值或取消调用。用法分两部分：
+MixinJS 让脚本在 Minecraft 的 Java 方法中插入回调。你可以读取或修改参数、替换常量、重定向方法调用、改返回值或取消调用。构造器（`<init>`）仅支持在末尾或返回时执行不可取消的回调。用法分两部分：
 
 1. 写一个**注入声明**，说明要注入哪个方法。它在游戏启动时由加载器生效，改了必须重启游戏。
 2. 在普通脚本里写**回调**，决定注入点要做什么。回调可以用 `/nekojs reload` 随时修改。
@@ -58,7 +58,7 @@ Mixin.target("net.minecraft.world.entity.LivingEntity", target => {
 });
 ```
 
-- 第一个参数是**方法名（或构造器 `<init>`）加完整的 JVM 描述符**：`getMaxHealth()F` 表示没有参数、返回 float；`tick()V` 表示没有参数、返回 void；`<init>()V` 表示无参构造器（构造器不能使用 `HEAD`，请改用 `TAIL`、`RETURN`、`INVOKE` 或 `FIELD`）。
+- 第一个参数是**方法名（或构造器 `<init>`）加完整的 JVM 描述符**：`getMaxHealth()F` 表示没有参数、返回 float；`tick()V` 表示没有参数、返回 void；`<init>()V` 表示无参构造器。构造器必须是非静态方法，返回 void，只能使用不可取消的 `target.inject`，注入点为 `TAIL` 或 `RETURN`。
 - 第二个参数是 Hook ID，格式是 `命名空间:路径`，只能用小写字母、数字和 `_`、`.`、`-`、`/`。所有已加载的声明里不能重名。
 - 类名和方法名必须是**当前游戏运行时实际使用的名字**。不同 Minecraft 版本和加载器的名字可能不同，NekoJS 不会帮你转换映射。
 
@@ -80,8 +80,8 @@ Mixin.target("net.minecraft.world.entity.LivingEntity", target => {
 
 其他 Hook 类型：
 
-- `target.modifyArg(selector, id, build => { ... })`：修改单个参数。支持 `at`（`HEAD` 或 `INVOKE`）、`index`（从 `0` 开始的参数下标）、`priority`，`INVOKE` 时同样配置 `target` 和 `ordinal`，其余字段与 `inject` 相同，不支持 `cancellable`。
-- `target.modifyConstant(selector, id, build => { ... })`：修改方法内的字面量常量。通过 `intValue`、`longValue`、`floatValue`、`doubleValue` 或 `stringValue` 指定目标常量，可选 `ordinal` 和 `priority`，不支持 `cancellable`。
+- `target.modifyArg(selector, id, build => { ... })`：修改单个参数。支持 `at`（`HEAD` 或 `INVOKE`）、`index`（从 `0` 开始的参数下标）、`priority`，`INVOKE` 时同样配置 `target` 和 `ordinal`，不支持 `shift` 或 `cancellable`。
+- `target.modifyConstant(selector, id, build => { ... })`：修改方法内的字面量常量。通过 `intValue`、`longValue`、`floatValue`、`doubleValue` 或 `stringValue` 中的一个字段指定目标常量，可选 `ordinal` 和 `priority`，不支持 `cancellable`。
 - `target.redirect(selector, id, build => { ... })`：重定向方法内的指定调用。必填 `target`（`Lowner;name(args)ret`，不支持 `<init>`），可选 `ordinal`、`invokeStatic`、`invokeInterface` 和 `priority`，声明中不支持 `cancellable`（由回调接管返回值或调用 `cancel()`）。
 
 注意：注入只作用于你指定的那个类里的方法。如果子类重写了这个方法，又没有调用父类的版本，对子类对象的调用就不会经过你的注入。
@@ -142,7 +142,13 @@ Mixin.target("net.minecraft.world.entity.LivingEntity", target => {
 MixinEvents.inject("demo:max_health", event => {
     event.returnValue = 40;
 });
+```
 
+执行 `/nekojs reload`，生物的最大生命值就变成 40 了。
+
+下面是其他 Hook 的独立示例。只注册你已声明且类型匹配的 Hook。示例假设前两项分别修改数值参数和整数常量，第三项重定向一个首个参数和返回值均为 `long` 的调用。
+
+```javascript
 MixinEvents.modifyArg("demo:scale_damage", event => {
     event.value = event.value * 2;
 });
@@ -155,8 +161,6 @@ MixinEvents.redirect("demo:redirect_scale", event => {
     event.returnValue = event.args[0] * 2n;
 });
 ```
-
-执行 `/nekojs reload`，生物的最大生命值就变成 40 了。
 
 **回调不能有返回值。** 不要写成 `event => event.returnValue = 40`，这样会返回 40，这次的修改会被丢弃。回调也不能是 `async` 函数，不能返回 Promise。
 
@@ -197,7 +201,7 @@ MixinEvents.redirect("demo:redirect_scale", event => {
 
 目前不支持：
 
-- 静态初始化块（`<clinit>`），以及构造器的 `HEAD` 注入点；
+- 静态初始化块（`<clinit>`）。构造器只支持不可取消的 `TAIL` 或 `RETURN` 注入；
 - abstract、native、synthetic、bridge 方法；
 - 上述之外的注入位置（`inject` 支持 `HEAD`/`TAIL`/`RETURN`/`INVOKE`/`FIELD`，`modifyArg` 支持 `HEAD`/`INVOKE`，`redirect` 不支持 `<init>` 调用）；
 - 在游戏运行时添加或修改注入。

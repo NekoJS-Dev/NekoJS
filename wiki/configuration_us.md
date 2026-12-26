@@ -18,7 +18,7 @@ All NekoJS configuration files live in `nekojs/config/` inside the game director
 
 `engine.toml` and `probe.toml` are created on first launch. Missing keys are added later automatically, each with a short comment.
 
-The `.neko_probe/` folder in the game directory and the `jsconfig.json` files in script folders are generated, not configuration. Manual edits are overwritten the next time they are generated.
+By default, Probe writes declaration files to `.neko_probe/` in the game directory. Regenerating them overwrites manual edits to those files. In each script folder's `jsconfig.json`, Probe updates the settings it manages and keeps other custom settings. If it cannot merge the changes safely, it leaves the file unchanged and reports `NEKO-4068`.
 
 <a id="wiki-section-3"></a>
 ## Default engine.toml
@@ -37,9 +37,6 @@ scriptMemberValidation = true
 mode = "off"
 allowUnsigned = false
 
-[dynamicRegistry]
-enabled = false
-
 [mixinjs]
 enabled = false
 ```
@@ -56,7 +53,6 @@ enabled = false
 | `scriptMemberValidation` | `true` | Runs preflight checks. It is not full type checking. Turning it off does not bypass pipeline configuration validation, compilation, authorization or sandbox checks. |
 | `packSync.mode` | `"off"` | Set both sides to `all` to load [server packs](script-packs_us). In `hashOnly` mode a server sends only hashes and a client never runs remote scripts. |
 | `packSync.allowUnsigned` | `false` | Servers skip unsigned packs and clients reject them unless both opt in. Invalid signatures always fail. |
-| `dynamicRegistry.enabled` | `false` | Experimental: lets scripts register new content after the server has started. Not every platform or registry supports it. See [Registering new content](registering-new-content_us). |
 | `mixinjs.enabled` | `false` | Enables MixinJS. See [MixinJS](mixinjs_us). |
 
 <a id="wiki-section-4"></a>
@@ -117,6 +113,8 @@ The frontend and backend must share an authoring capability. Multiple extensions
 ## Old configuration
 
 **Old file location.** Early versions kept the engine settings in `config/nekojs-engine.toml`. NekoJS reads that file only when `nekojs/config/engine.toml` does not exist, and logs a reminder to migrate. The old file is read-only and is never moved or changed. Copy its contents to `nekojs/config/engine.toml` yourself, then delete the old file.
+
+**Removed dynamic registration.** The `dynamicRegistry.enabled` setting is retired. When the engine writes the configuration back, it removes the entire `[dynamicRegistry]` table. Register content with [StartupEvents.registry](registering-new-content_us) in startup scripts and fully restart the game or dedicated server.
 
 **Removed keys.** `scriptEvaluationTimeoutSeconds`, `scriptStatementLimit`, `scriptRunawayTimeoutSeconds`, `prependRequirePatch`, `useNekoScriptLoader` and `useNativeEsmLoader` are no longer used and are deleted from the file at startup. Scripts now have no execution timeout: an endless loop in a script freezes the game, so avoid writing one.
 

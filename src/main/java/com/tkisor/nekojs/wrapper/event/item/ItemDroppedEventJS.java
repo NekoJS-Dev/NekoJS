@@ -9,7 +9,7 @@ import net.minecraft.world.item.ItemStack;
 /// Scripts can cancel the spawn by returning `true`. This payload exposes the player and
 /// stack, not the item entity supplied by NeoForge's cancellable `ItemTossEvent`.
 /// Cancelling the spawn does not itself restore the stack to the inventory.
-@Doc("Fired when a player tosses an item from their inventory (ItemEvents.dropped). Not cancellable on fabric.")
+@Doc("Fired when a player tosses an item from their inventory. Return true to cancel the spawn. Cancellation does not return the stack.")
 @Doc("Members: player / item (ItemStack).")
 @Getter
 public class ItemDroppedEventJS {

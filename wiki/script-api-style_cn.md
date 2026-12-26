@@ -20,7 +20,7 @@ NekoJS 的脚本 API 只有几种固定写法。认识这几种写法之后，�
 <a id="wiki-section-3"></a>
 ## 事件组：订阅事件
 
-事件按用途分组，比如 `ServerEvents`、`PlayerEvents`、`ClientEvents`。在组名后面加事件名，再传入回调函数：
+事件按用途分组，比如 `ServerEvents`、`PlayerEvents`、`ClientEvents`。事件组需要显式导入。原生事件使用 `nekojs:event/versioned`，跨平台事件视图使用 `nekojs:event/stable`，插件事件模块在路径末尾加 `/<owner>`。下面的登录示例适用于 NeoForge。
 
 ```javascript
 import { PlayerEvents } from "nekojs:event/versioned";
@@ -35,9 +35,9 @@ PlayerEvents.loggedIn(event => {
 
 有些事件可以按 ID 过滤，过滤条件写在回调前面：`PlayerEvents.inventoryChanged('minecraft:diamond', event => { ... })`。
 
-可以取消的事件，在回调里 `return true` 就会取消。没有通用的 `event.cancel()`。
+支持布尔取消的事件可以在回调里 `return true`。有些原生事件需要设置事件对象上的结果，具体取决于加载器。没有通用的 `event.cancel()`。
 
-同名事件在不同加载器上，事件对象的成员可能不一样。上面的登录事件在 NeoForge 上用 `event.entity`，在 Fabric 上要改成 `event.player`。每个事件在哪种脚本里能用、能不能取消、有哪些成员，查 [事件参考](event-reference_cn)。
+同名事件在不同加载器上，事件对象的成员可能不一样。上面的登录事件在 NeoForge 上用 `event.entity`，在 Fabric 上要改成 `event.player`。只需要记录玩家名时，两端都能从 `nekojs:event/stable` 导入 `PlayerEvents`，在登录回调中读取 `event.playerName`。每个事件在哪种脚本里能用、能不能取消、有哪些成员，查 [事件参考](event-reference_cn)。
 
 <a id="wiki-section-4"></a>
 ## 绑定：通用工具
@@ -82,7 +82,7 @@ Java 对象上的 `getXxx()` / `setXxx(value)` 在脚本里可以写成属性：
 <a id="wiki-section-7"></a>
 ## 什么时候传对象
 
-有些 API 接收一个普通对象 `{ ... }`。这些对象只是数据，不是另一种写法：
+有些 API 接收一个普通对象 `{ ... }` 作为数据。下表中的绘制选项和 `Network.sendToServer` 用于客户端脚本，`ClientEvents` 从 `nekojs:event/versioned` 导入。
 
 | 写法 | 例子 | 对象里是什么 |
 |---|---|---|

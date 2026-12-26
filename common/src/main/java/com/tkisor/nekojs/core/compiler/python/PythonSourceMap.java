@@ -13,7 +13,7 @@ final class PythonSourceMap {
 
     /// @param file       the source file name (also used as the lone `sources` entry)
     /// @param source     the original Python source (included verbatim as `sourcesContent`)
-    /// @param mappings   `{generatedJsLine0Based, originalPythonLine0Based}` pairs
+    /// @param mappings   zero-based `{generatedJsLine, originalPythonLine, originalPythonColumn}` positions
     /// @param totalLines number of generated (JS) lines
     static String build(String file, String source, List<int[]> mappings, int totalLines) {
         return NekoSourceMapBuilder.fromLineMappings(file, source, mappings, totalLines);

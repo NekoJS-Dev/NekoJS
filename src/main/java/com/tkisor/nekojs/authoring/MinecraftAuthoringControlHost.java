@@ -10,6 +10,7 @@ import com.tkisor.nekojs.command.NekoJSCommandSupport;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
 import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
 import com.tkisor.nekojs.mixin.accessor.CommandsAccessor;
+import com.tkisor.nekojs.resource.RecipeReplayMonitor;
 import com.tkisor.nekojs.resource.ScriptPackDataManager;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.Commands;
@@ -226,7 +227,7 @@ public final class MinecraftAuthoringControlHost implements AuthoringControlHost
         NekoRuntimeRoot.ReloadResult candidate;
         IRecipeManagerExtension.ReplayObservation scriptReplay;
         try {
-            scriptReplay = observeRecipes(server);
+            scriptReplay = RecipeReplayMonitor.observe(server::getRecipeManager);
             candidate = root.reload(ScriptType.SERVER);
         } catch (RuntimeException failure) {
             NekoJS.LOGGER.warn("[NEKO-1008] SERVER candidate did not commit", failure);
@@ -263,20 +264,11 @@ public final class MinecraftAuthoringControlHost implements AuthoringControlHost
             }
             BooleanSupplier stillCurrent = () -> isCurrent(server, expectedEpoch);
             // A resource reload replays recipes again; its future alone does not report swallowed script failures.
-            var previousRecipeManager = server.getRecipeManager();
-            IRecipeManagerExtension.ReplayObservation replay = previousRecipeManager instanceof IRecipeManagerExtension extension
-                    ? extension.nekojs$observeScriptReplays() : () -> false;
+            var replay = RecipeReplayMonitor.observe(server::getRecipeManager);
             return ScriptPackDataManager.reloadServerResourcesAsync(server, stillCurrent)
                     .handle((reloaded, failure) -> {
                         boolean completed = failure == null && Boolean.TRUE.equals(reloaded)
-                                && stillCurrent.getAsBoolean();
-                        if (completed) {
-                            // Successful resource completion runs on the owner and may have installed a new manager.
-                            var currentRecipeManager = server.getRecipeManager();
-                            completed = currentRecipeManager == previousRecipeManager ? replay.succeeded()
-                                    : currentRecipeManager instanceof IRecipeManagerExtension extension
-                                    && extension.nekojs$scriptReplaysSucceededSinceCreation();
-                        }
+                                && stillCurrent.getAsBoolean() && replay.succeeded();
                         if (!completed) {
                             output.accept("[NEKO-1022] SERVER committed, but resource follow-up did not complete.");
                         }
@@ -287,13 +279,6 @@ public final class MinecraftAuthoringControlHost implements AuthoringControlHost
             output.accept("[NEKO-1022] SERVER committed, but postprocessing failed; inspect local server diagnostics.");
             return CompletableFuture.completedFuture(new ReloadResult(true, false));
         }
-    }
-
-    private static IRecipeManagerExtension.ReplayObservation observeRecipes(MinecraftServer server) {
-        if (server.getRecipeManager() instanceof IRecipeManagerExtension extension) {
-            return extension.nekojs$observeScriptReplays();
-        }
-        return () -> false;
     }
 
     private MinecraftServer requireOwnerServer(boolean ownerRequired) {

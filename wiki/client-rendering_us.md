@@ -51,18 +51,23 @@ Colors are `0xAARRGGBB`; the first two digits are the alpha. The `screenRender` 
 <a id="wiki-section-4"></a>
 ### What Painter can draw
 
-| Method | What it does |
-|---|---|
-| `text(text, x, y[, color])` / `centerText(...)` | Draw text / draw text centered on x |
-| `rect(x, y, w, h[, color])` / `outline(...)` | Filled rectangle / rectangle outline |
-| `gradient(x, y, w, h, top, bottom)` / `gradientH(...)` | Vertical / horizontal gradient |
-| `item(stack, x, y)` | Draw an item icon |
-| `texture(id, x, y, w, h, ...)` / `textureFull(...)` | Draw part of a texture / a whole texture |
-| `push()` / `translate(x, y)` / `pop()` | Save, offset and restore the coordinates |
-| `scissor(x, y, w, h)` / `resetScissor()` | Draw only inside an area / remove the limit |
-| `textWidth(text)` / `wrapText(text, maxWidth)` / `lineHeight()` | Measure and wrap text |
-
-You can also read `painter.width` and `painter.height` (the screen size) and `painter.partialTick`.
+| Group | Method or property | What it does |
+|---|---|---|
+| **Canvas** | `width` / `height` (or `getWidth()` / `getHeight()`) | Read the GUI width and height of the current screen |
+| | `partialTick` (or `getPartialTick()`) | Read the fraction of a tick for interpolation between frames |
+| | `getWorldTime()` | Read the client world's tick count for repeating effects |
+| **Shapes and color** | `rect(x, y, w, h[, color])` | Draw a filled rectangle |
+| | `outline(x, y, w, h[, color])` | Draw a rectangle with a one-pixel border |
+| | `gradient(x, y, w, h, topColor, bottomColor)` | Draw a vertical gradient |
+| | `gradientH(x, y, w, h, leftColor, rightColor)` | Draw a horizontal gradient. Wide gradients cost more to render. |
+| | `color(argb)` / `resetColor()` | Set or reset the color used when you omit the color argument |
+| **Text** | `text(str, x, y[, color])` / `centerText(str, x, y[, color])` | Draw left-aligned text or center it on x |
+| | `textWidth(str)` / `lineHeight()` / `wrapText(str, maxW)` | Measure text width and line height, or wrap text at a maximum width |
+| **Textures and items** | `item(stack, x, y)` | Draw an item icon, for example `Item.of('minecraft:diamond')` |
+| | `textureFull(id, x, y, w, h)` | Scale the entire texture to the requested rectangle |
+| | `texture(id, x, y, w, h)`<br>`texture(id, x, y, u, v, w, h[, texW, texH])` | Draw a region of a texture. The source dimensions default to 256 × 256. |
+| **Coordinates and clipping** | `push()` / `translate(x, y)` / `pop()` | Save, shift and restore the coordinates. Pair each `push()` with `pop()`. |
+| | `scissor(x, y, w, h)` / `resetScissor()` | Clip drawing to a rectangle. Call `resetScissor()` when done. |
 
 > `painter` is only valid during the current callback. Do not keep it in `global` or a timer for later.
 

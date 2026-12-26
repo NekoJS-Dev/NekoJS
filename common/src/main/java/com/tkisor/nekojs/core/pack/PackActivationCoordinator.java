@@ -35,6 +35,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Root-owned owner-thread batch; sources supply content and never activate contexts themselves. */
 public final class PackActivationCoordinator implements AutoCloseable {
@@ -45,6 +46,7 @@ public final class PackActivationCoordinator implements AutoCloseable {
     private final IPluginRuntime plugins;
     private final List<CandidateDomainCollector> collectors;
     private final EnumMap<ScriptType, TypeState> types = new EnumMap<>(ScriptType.class);
+    private final Set<ScriptType> managedTypes = ConcurrentHashMap.newKeySet();
     private final AtomicLong sourceEpoch = new AtomicLong();
     private final Object commitLock = new Object();
     private volatile boolean closing;
@@ -95,8 +97,13 @@ public final class PackActivationCoordinator implements AutoCloseable {
 
     public synchronized boolean handles(ScriptType type) {
         ScriptPackRegistry.get().refreshLocalPacks();
-        return types.containsKey(type) || ScriptPackRegistry.get().allPacks().stream()
+        return managesListeners(type) || ScriptPackRegistry.get().allPacks().stream()
                 .anyMatch(pack -> pack.manifest().descriptor() != null && pack.manifest().descriptor().entries().containsKey(type));
+    }
+
+    /// Whether listener replacement must retain the other package owners of this type.
+    public boolean managesListeners(ScriptType type) {
+        return managedTypes.contains(type);
     }
 
     /** A legacy STARTUP boot also counts as the one loader initialization. */
@@ -160,6 +167,8 @@ public final class PackActivationCoordinator implements AutoCloseable {
                     "selector is missing or ambiguous: " + selector));
             affected.put(matches.getFirst(), "requested package");
         }
+        // A rejected selector must not switch a flat runtime to package routing.
+        managedTypes.add(type);
         Map<String, List<String>> edges = new LinkedHashMap<>(state.dependencies);
         plan.dependencies().forEach((key, values) -> {
             var joined = new LinkedHashSet<>(edges.getOrDefault(key, List.of()));

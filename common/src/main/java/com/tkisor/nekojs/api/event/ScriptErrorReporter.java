@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.api.event;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.plugin.BootstrapRollback;
 import graal.graalvm.polyglot.PolyglotException;
 import graal.graalvm.polyglot.Context;
 
@@ -43,7 +44,10 @@ public final class ScriptErrorReporter {
     }
 
     public static void set(Reporter reporter) {
-        instance = reporter == null ? Reporter.NOOP : reporter;
+        var previous = instance;
+        var next = reporter == null ? Reporter.NOOP : reporter;
+        BootstrapRollback.onFailure(() -> { if (instance == next) instance = previous; });
+        instance = next;
     }
 
     public static void recordCallbackError(ScriptType type, String callbackKind, Throwable throwable) {

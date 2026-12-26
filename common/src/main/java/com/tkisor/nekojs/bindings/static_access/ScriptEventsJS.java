@@ -9,6 +9,7 @@ import com.tkisor.nekojs.api.event.ScriptEventDefinition;
 import com.tkisor.nekojs.api.event.ScriptEventRegistrar;
 import com.tkisor.nekojs.api.event.ScriptEventRegistry;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
+import com.tkisor.nekojs.api.plugin.BootstrapRollback;
 
 /**
  * Registration side of {@code ScriptEvents}, platform independent: a STARTUP script declares
@@ -37,6 +38,8 @@ public class ScriptEventsJS implements ScriptEventRegistrar {
         if (pluginRuntime == null) {
             throw new IllegalArgumentException("pluginRuntime == null");
         }
+        var previous = this.pluginRuntime;
+        BootstrapRollback.onFailure(() -> { if (this.pluginRuntime == pluginRuntime) this.pluginRuntime = previous; });
         this.pluginRuntime = pluginRuntime;
     }
 

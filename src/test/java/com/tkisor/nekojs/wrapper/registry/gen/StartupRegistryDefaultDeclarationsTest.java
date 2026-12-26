@@ -234,12 +234,13 @@ class StartupRegistryDefaultDeclarationsTest {
         String tsFlat = tsEvents.replaceAll("\\s+", " ");
         String pyFlat = pyEvents.replaceAll("\\s+", " ");
         assertTrue(tsFlat.contains("selector: \"item\" | \"minecraft:item\", handler: ((event: StartupRegistryEvent_item) => void)"), tsEvents);
-        assertTrue(tsFlat.contains("priority: \"HIGHEST\" | \"HIGH\" | \"NORMAL\" | \"LOW\" | \"LOWEST\", selector: \"item\" | \"minecraft:item\""), tsEvents);
+        assertTrue(tsFlat.contains("type $NekoPriorityName = \"HIGHEST\" | \"HIGH\" | \"NORMAL\" | \"LOW\" | \"LOWEST\""), tsEvents);
+        assertTrue(tsFlat.contains("priority: $NekoEventPriority<P>, selector: \"item\" | \"minecraft:item\", handler: ((event: StartupRegistryEvent_item) => void)"), tsEvents);
         assertFalse(tsFlat.matches(".*function registry\\(\\s*handler:.*"), tsEvents);
         assertFalse(tsFlat.contains("selector: string"), tsEvents);
         assertTrue(tsFlat.contains("selector: \"startup-test-addon:builderless\", handler: ((event: " + builderless.typeName() + ") => void)"), tsEvents);
         assertFalse(tsEvents.contains("startup-test-addon:metadata_only"), tsEvents);
-        assertTrue(tsFlat.contains("interface " + builderless.typeName()
+        assertTrue(tsFlat.contains("export interface " + builderless.typeName()
                 + " { createCustom(id: string, supplier: () => unknown): any; }"), tsEvents);
         assertTrue(tsEvents.contains("create(id: string, build: (build: NekoStartupBuilders.ItemBuilder) => void): NekoStartupBuilders.ItemBuilder;"), tsEvents);
         assertTrue(tsEvents.contains("create(id: string, typeName: \"basic\", build: (build: NekoStartupBuilders.ItemBuilder) => void)"), tsEvents);

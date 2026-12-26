@@ -1,5 +1,7 @@
 package com.tkisor.nekojs.api.recipe.definition;
 
+import com.tkisor.nekojs.api.plugin.BootstrapRollback;
+
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
@@ -70,7 +72,10 @@ public final class RecipeTypeDefinitionStorage {
     }
 
     public static void setPluginOverrides(RecipeTypeDefinitionRegistry registry) {
-        pluginOverrides = registry == null ? RecipeTypeDefinitionRegistry.EMPTY : registry;
+        var previous = pluginOverrides;
+        var next = registry == null ? RecipeTypeDefinitionRegistry.EMPTY : registry;
+        BootstrapRollback.onFailure(() -> { if (pluginOverrides == next) pluginOverrides = previous; });
+        pluginOverrides = next;
     }
 
     /// Sets script-registered definitions (`event.registerSchema`). Replaced wholesale per committed recipe run.

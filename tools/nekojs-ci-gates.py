@@ -16,6 +16,7 @@ buildSrc convention）、规范 spec 声明、编译产物与声明基线，输�
 """
 
 import argparse
+from collections import Counter
 import contextlib
 import hashlib
 import json
@@ -24,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -72,6 +74,17 @@ NODE_FABRIC_RE = re.compile(
     r'^\s*version\("(?P<id>[^"]+)",\s*"(?P<mc>[^"]+)"\)\.buildscript\s*=\s*"(?P<script>[^"]+)"', re.M)
 
 
+def gradle_properties(path):
+    props = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                props[key.strip()] = value.strip()
+    return props
+
+
 def parse_nodes(repo=REPO):
     """节点图唯一事实源 = settings.gradle.kts 的 stonecutter DSL（票 33 AC4/AC5）。"""
     text = (repo / "settings.gradle.kts").read_text(encoding="utf-8")
@@ -84,14 +97,7 @@ def parse_nodes(repo=REPO):
     for m in NODE_FABRIC_RE.finditer(text):
         nodes.append({"id": m.group("id"), "script": m.group("script")})
     for node in nodes:
-        props = {}
-        prop_file = repo / "versions" / node["id"] / "gradle.properties"
-        if prop_file.is_file():
-            for line in prop_file.read_text(encoding="utf-8").splitlines():
-                line = line.strip()
-                if line and not line.startswith("#") and "=" in line:
-                    k, v = line.split("=", 1)
-                    props[k.strip()] = v.strip()
+        props = gradle_properties(repo / "versions" / node["id"] / "gradle.properties")
         node["props"] = props
         node["platform"] = props.get("deps.platform", "")
         node["project"] = ":" + node["id"]
@@ -103,6 +109,7 @@ def parse_nodes(repo=REPO):
 # Each subset declares its purpose, required checks and intentional exclusions against the node graph.
 SUBSET_SPEC = {
     "neoforge-nbt": {
+        "job": "build-nodes",
         "purpose": "NeoForge-only portable binary NBT smoke (Fabric conventions do not register nbtSmokeTest)",
         "owner": "neoforge-nbt/CI-build owner",
         "expect": ["1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.4.0"],
@@ -112,28 +119,28 @@ SUBSET_SPEC = {
         "steps": ["Build version nodes"],
         "workflow": ["node: 1.21.1", "node: 26.1.2", "node: 26.2.0", "node: 26.3.0", "node: 26.4.0"],
         "intentionalSkip": [
-            "Fabric nodes are excluded from this subset: Fabric conventions do not register nbtSmokeTest "
-            "(NBT codecs are provided by NeoForge platform adapters; Fabric uses IPlatform default unsupported semantics)"],
+            "Fabric conventions do not register nbtSmokeTest. The Fabric server smoke fixture checks "
+            "the platform codec with an NBT binary round trip."],
     },
     "fabric-artifact-smoke": {
+        "job": "fabric-runtime-smoke",
         "purpose": "Fabric artifact entrypoint/NeoForge leak verification + development runtime smoke",
         "owner": "fabric-artifact/CI-build owner",
         "expect": ["26.1.2-fabric", "26.2.0-fabric", "26.3.0-fabric", "26.4.0-fabric"],
         "expectPlatform": "fabric",
         "skip": ["1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.4.0"],
-        "commands": [":${{ matrix.node }}:jar"],
-        "steps": ["Build Fabric smoke artifact", "Verify packaged Fabric artifact",
+        "commands": [":${{ matrix.node }}:classes", 'bash tools/fabric-runtime-smoke.sh "${{ matrix.node }}"'],
+        "steps": ["Download packaged Fabric artifacts", "Verify packaged Fabric artifact",
                   "Run Fabric development runtime smoke"],
         "workflow": ["- 26.1.2-fabric", "- 26.2.0-fabric", "- 26.3.0-fabric", "- 26.4.0-fabric",
-                     'find "versions/$node/build/libs"'],
+                     'find "artifacts"'],
         "intentionalSkip": [
-            "Each Fabric matrix job builds its own jar without publishing an intermediate "
-            "artifact. Gradle checks the local assembly; the smoke job checks its node-local final "
-            "jar and development runtime. Uploaded-byte identity is no longer claimed.",
+            "Each Fabric matrix job inspects the packaged CI jar and starts a separate development server.",
             "NeoForge nodes are excluded from this subset: their artifact surface is covered by release-publish",
         ],
     },
     "all-node-build": {
+        "job": "build-nodes",
         "purpose": "All-node build (compileJava -> test -> check, including isolation gates / "
                    "verifyDevModSourceSets / artifact verification)",
         "owner": "build-convention/CI-build owner",
@@ -244,14 +251,23 @@ def workflow_job(workflow, job):
     return match.group(1) if match else ""
 
 
+def required_steps(job):
+    # Release and smoke jobs require these steps to run and propagate failures.
+    for step in re.split(r"(?m)^      - ", job)[1:]:
+        if not re.search(r"(?m)^(?:        )?(?:if:|continue-on-error:(?! +false\b))", step):
+            yield step
+
+
 def check_release_steps(gate, workflow, nodes):
-    if not re.search(r"(?m)^ +files: +artifacts/\*\.jar *$", workflow_job(workflow, "release")):
+    if not any(re.search(r"(?mi)^ +uses: +softprops/action-gh-release@", step)
+               and re.search(r"(?m)^ +files: +artifacts/\*\.jar *$", step)
+               for step in required_steps(workflow_job(workflow, "release"))):
         gate.fail("release-publish", "github", WORKFLOW, "files: artifacts/*.jar",
                   "GitHub release must include jars from both loaders")
 
     # Match the file, loader and game version in the same active CurseForge step.
     uploads = []
-    for step in re.split(r"(?m)^      - ", workflow_job(workflow, "curseforge"))[1:]:
+    for step in required_steps(workflow_job(workflow, "curseforge")):
         if not re.search(r"(?mi)^ +uses: +Kir-Antipov/mc-publish@", step):
             continue
         inputs = {key: value.strip("'\"") for key, value in re.findall(
@@ -278,10 +294,12 @@ def gate_subsets(repo=REPO):
     nodes = parse_nodes(repo)
     ids = [n["id"] for n in nodes]
     workflow = (repo / WORKFLOW).read_text(encoding="utf-8")
-    commands = iter_run_commands(workflow)
 
     for name, spec in SUBSET_SPEC.items():
         expected = spec["expect"]
+        job = workflow_job(workflow, spec["job"]) if "job" in spec else workflow
+        steps = "\n".join(required_steps(job)) if "job" in spec else job
+        commands = iter_run_commands(steps)
         gate.row(name, "purpose", spec["purpose"])
         for node in expected:
             if node not in ids:
@@ -293,11 +311,11 @@ def gate_subsets(repo=REPO):
                 gate.fail(name, token, WORKFLOW, "run 命令块含 " + token,
                           "子集缺少期望的节点任务（节点 " + str(owner_node) + "）")
         for token in spec["steps"]:
-            if token not in workflow:
-                gate.fail(name, token, WORKFLOW, "workflow 含步骤 " + token,
-                          "子集缺少期望的步骤")
+            if f"name: {token}\n" not in steps:
+                gate.fail(name, token, WORKFLOW, f"required workflow step {token}",
+                          "missing or conditional step")
         for token in spec["workflow"]:
-            if token not in workflow:
+            if token not in job:
                 owner_node = next((n for n in expected if n in token), None)
                 gate.fail(name, token, WORKFLOW, "workflow 含 " + token,
                           "子集缺少期望的制品路径（节点 " + str(owner_node) + "）")
@@ -329,16 +347,31 @@ def gate_subsets(repo=REPO):
 
     # The all-node build matrix must match the Stonecutter node graph exactly.
     build_nodes_block = workflow_job(workflow, "build-nodes")
-    matrix_nodes = set(re.findall(r"^\s*-\s+node:\s*([^\s#]+)", build_nodes_block, flags=re.M))
-    for node in ids:
-        if node not in matrix_nodes:
-            gate.fail("all-node-build", node, WORKFLOW,
-                      "build-nodes matrix includes node: " + node,
-                      "build-nodes matrix omits a node (source of truth: " + ",".join(ids) + ")")
-    if ":${{ matrix.node }}:build" not in commands:
-        gate.fail("all-node-build", "matrix-build-cmd", WORKFLOW,
-                  "build-nodes run command contains :${{ matrix.node }}:build",
-                  "build-nodes job does not run :${{ matrix.node }}:build")
+    matrix_nodes = re.findall(r"^\s*-\s+node:\s*([^\s#]+)", build_nodes_block, flags=re.M)
+    if sorted(matrix_nodes) != sorted(ids):
+        gate.fail("all-node-build", "build-nodes", WORKFLOW, f"one build per node in {ids}",
+                  f"found build nodes {matrix_nodes}")
+    smoke_block = workflow_job(workflow, "fabric-runtime-smoke")
+    fabric = sorted(node["id"] for node in nodes if node["platform"] == "fabric")
+    smoke_nodes = re.findall(r"^          - ([\w.-]+)\s*$", smoke_block, flags=re.M)
+    if sorted(smoke_nodes) != fabric:
+        gate.fail("fabric-artifact-smoke", "fabric-runtime-smoke", WORKFLOW,
+                  f"one smoke per Fabric node in {fabric}", f"found smoke nodes {smoke_nodes}")
+    for job, required in (
+            ("build", {"analyze", "common", "build-nodes", "source-overrides"}),
+            ("fabric-runtime-smoke", {"analyze", "build"}),
+            ("release", {"analyze", "build", "fabric-runtime-smoke"}),
+            ("curseforge", {"analyze", "build", "fabric-runtime-smoke"})):
+        header = workflow_job(workflow, job).split("    steps:", 1)[0]
+        conditions = re.findall(r"(?m)^    if: +([^\n]+)", header)
+        expected = (["github.event_name == 'push' && needs.analyze.outputs.is_release == 'true'"]
+                    if job in ("release", "curseforge") else [])
+        if conditions != expected:
+            gate.fail(job, "if", WORKFLOW, f"job conditions {expected}", f"found {conditions}")
+        needs = re.search(r"(?m)^    needs:\n((?:      - [\w-]+ *\n)+)", header)
+        dependencies = set(re.findall(r"- ([\w-]+)", needs[1])) if needs else set()
+        for missing in sorted(required - dependencies):
+            gate.fail(job, missing, WORKFLOW, f"{job} needs {missing}", "missing CI dependency")
     check_release_steps(gate, workflow, nodes)
     return gate
 
@@ -416,6 +449,95 @@ def gate_processor(repo=REPO):
     return gate
 
 
+# ---------------------------------------------------------------- JSON report validation
+
+def read_report(path):
+    def unique_fields(pairs):
+        fields = {}
+        for key, value in pairs:
+            if key in fields:
+                raise ValueError(f"duplicate JSON field {key!r}")
+            fields[key] = value
+        return fields
+
+    data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    if not isinstance(data, dict):
+        raise ValueError("expected a JSON object")
+    return data
+
+
+def require_strings(data, field, *, allow_empty=False):
+    values = data.get(field)
+    if not isinstance(values, list) or not all(isinstance(item, str) and item.strip() for item in values):
+        raise ValueError(f"{field} must be an array of nonblank strings")
+    if not values and not allow_empty:
+        raise ValueError(f"{field} is empty")
+    return values
+
+
+def require_identity(data, **expected):
+    for key, value in expected.items():
+        if data.get(key) != value:
+            raise ValueError(f"expected {key}={value!r}, got {data.get(key)!r}")
+
+
+def read_source_roots(path, node_id):
+    data = read_report(path)
+    require_identity(data, node=node_id)
+    return require_strings(data, "java"), require_strings(data, "resources")
+
+
+def check_coverage_report(gate, repo, path, name, node=None):
+    """Read the exact schemas emitted by the common and platform test tasks."""
+    node_id = node["id"] if node else None
+    subject = node_id or "declaration"
+    relative = path.relative_to(repo).as_posix()
+    try:
+        data = read_report(path)
+        # DeclaredEventSurfaceGoldenTest writes counts, then compares the goldens.
+        declared = name == "declared-event-surface"
+        if not declared or "failures" in data:
+            failures = require_strings(data, "failures", allow_empty=True)
+            for index, failure in enumerate(failures, start=1):
+                gate.fail(subject, node_id, relative, f"{name} gate 0 failures",
+                          f"failure[{index}/{len(failures)}] {failure}")
+        require_identity(data, check=name)
+        if node:
+            require_identity(data, node=node_id)
+            if name == "spec-coverage" or "loader" in data:
+                require_identity(data, loader=node["platform"])
+            if name == "spec-coverage" or "mcVersion" in data:
+                require_identity(data, mcVersion=node["props"]["deps.minecraft"])
+        if declared:
+            groups = require_strings(data, "groups")
+            registered = data.get("registeredInScope")
+            if type(registered) is not int or len(groups) != len(set(groups)) or registered != len(groups):
+                raise ValueError("registeredInScope must match the unique declared groups")
+            members = [data.get(side + "Members") for side in ("startup", "server", "client")]
+            if any(type(value) is not int or value < 0 for value in members) or not sum(members):
+                raise ValueError("expected side member counts with at least one declared member")
+            gate.row(node_id, name, f"{len(groups)} groups / {sum(members)} members")
+        else:
+            rows = require_strings(data, "rows")
+            if node:
+                summary = f"{len(rows)} rows"
+                if name == "event-surface":
+                    # A not-verified domain is also a row. Only registered domains count as present.
+                    if any(f" node={node_id} " not in row for row in rows):
+                        raise ValueError(f"event row missing node={node_id}")
+                    domains = sum(row.startswith("domain=") and " state=present " in row for row in rows)
+                    if not domains or type(data.get("domains")) is not int or data["domains"] != domains:
+                        raise ValueError(f"expected {domains} registered event domains from the rows")
+                    summary += f" / registered domains={domains}"
+                gate.row(node_id, name, f"{summary} / {len(failures)} failures")
+            else:
+                for row in rows:
+                    gate.row(subject, "derived", row)
+    except (OSError, ValueError, KeyError) as error:
+        gate.fail(subject, node_id, relative, f"complete {name} report",
+                  f"{name} not verified: {error}")
+
+
 # ---------------------------------------------------------------- gate: declaration
 
 def gate_declaration(repo=REPO):
@@ -444,11 +566,7 @@ def gate_declaration(repo=REPO):
                   "缺少 declaration gate 报告：not verified（跑 :common:test --tests "
                   "com.tkisor.nekojs.core.api.ManagedDeclarationCoverageGateTest）")
         return gate
-    data = json.loads(report.read_text(encoding="utf-8"))
-    for row in data.get("rows", []):
-        gate.row("declaration", "derived", row)
-    for failure in data.get("failures", []):
-        gate.fail("declaration", None, report_rel, "0 declaration gaps", failure)
+    check_coverage_report(gate, repo, report, "declaration-parity")
     return gate
 
 
@@ -464,17 +582,104 @@ def sha256_prefix(path, length=16):
     return digest.hexdigest()[:length]
 
 
-def gate_nodes(repo=REPO):
-    """五节点 check/artifact/source trace 进同一报告（票 33 AC6）。
+PLATFORM_SUITES = {
+    "com.tkisor.nekojs.platform.DeclaredEventSurfaceGoldenTest",
+    "com.tkisor.nekojs.platform.EventSurfaceDomainGateTest",
+    "com.tkisor.nekojs.platform.PlatformSpecContractGateTest",
+}
 
-    输入 = 各节点 check 结果（Test XML）、制品（名字 + 大小 + sha256）、source trace
-    （build/nekojs-gates/source-roots.json）与两个节点内 gate 报告。任何一项缺失 =
-    not verified 并逐条列出，绝不静默省略（尤其 Fabric artifact 与已声明能力 smoke）。
-    """
+
+def junit_suites(path):
+    """Read the Gradle JUnit dialect, including files wrapping several suites."""
+    root = ET.parse(path).getroot()
+    if root.tag == "testsuite":
+        suites = [root]
+    elif root.tag == "testsuites":
+        suites = root.findall("testsuite")
+    else:
+        raise ValueError(f"unexpected JUnit root <{root.tag}>")
+    if not suites or len(suites) != len(list(root.iter("testsuite"))):
+        raise ValueError("expected a nonempty list of flat JUnit test suites")
+    if root.tag == "testsuites" and any(child.tag != "testsuite" for child in root):
+        raise ValueError("expected only <testsuite> children in <testsuites>")
+
+    outcomes = {"failure": "failures", "error": "errors", "skipped": "skipped"}
+    totals = Counter()
+    for suite in suites:
+        name = suite.get("name", "<unnamed>")
+        cases = suite.findall("testcase")
+        counts = Counter(tests=len(cases))
+        issues = []
+        for case in cases:
+            statuses = [key for tag, key in outcomes.items() if case.find(tag) is not None]
+            if len(statuses) > 1:
+                issues.append(f"conflicting testcase outcomes {statuses}")
+            counts.update(statuses)
+        if any(suite.find(tag) is not None for tag in outcomes):
+            issues.append("outcome outside <testcase>")
+        for field in ("tests", "failures", "errors", "skipped"):
+            value = suite.get(field, "0" if field in ("skipped", "errors") else "")
+            if not re.fullmatch(r"[0-9]+", value) or int(value) != counts[field]:
+                issues.append(f"{field}={value!r} disagrees with {counts[field]} testcase results")
+        if not cases:
+            issues.append("empty test suite")
+        totals.update(counts)
+        yield name, counts, issues
+    if root.tag == "testsuites":
+        for field in ("tests", "failures", "errors", "skipped"):
+            if field in root.attrib and root.get(field) != str(totals[field]):
+                raise ValueError(f"aggregate {field} count disagrees with the test suites")
+
+
+def check_test_reports(gate, repo, node_id, task):
+    base = repo / "versions" / node_id / "build/test-results" / task
+    results = sorted(base.glob("TEST-*.xml"))
+    if not results:
+        gate.fail(node_id, node_id, base.relative_to(repo).as_posix(), "JUnit XML reports",
+                  f"{task}: no test reports, not verified")
+        return
+
+    total = Counter()
+    required = PLATFORM_SUITES.copy() if task == PLATFORM_GATE_TASK else set()
+    for xml in results:
+        invalid = False
+        try:
+            for name, counts, issues in junit_suites(xml):
+                total.update(counts)
+                total["suites"] += 1
+                if issues:
+                    invalid = True
+                    gate.fail(node_id, node_id, xml.relative_to(repo).as_posix(), "complete JUnit XML",
+                              f"{name}: {'; '.join(issues)}")
+                if counts["failures"] or counts["errors"]:
+                    gate.fail(node_id, node_id, xml.relative_to(repo).as_posix(), "all executed tests pass",
+                              f"{name}: {counts['failures']} failures, {counts['errors']} errors")
+                if counts["tests"] > counts["skipped"]:
+                    required.discard(name)
+        except (ET.ParseError, OSError, ValueError, LookupError) as error:
+            invalid = True
+            gate.fail(node_id, node_id, xml.relative_to(repo).as_posix(), "complete JUnit XML",
+                      f"{task}: invalid test report, not verified: {error}")
+        if invalid:
+            total["invalid"] += 1
+
+    executed = total["tests"] - total["skipped"]
+    if not executed or required:
+        gate.fail(node_id, node_id, base.relative_to(repo).as_posix(), "required tests executed",
+                  f"{task}: missing or skipped suites {sorted(required)}" if required else f"{task}: no tests executed")
+    summary = (f"{total['suites']} suites / {executed} executed / {total['skipped']} skipped / "
+               f"{total['failures']} failed / {total['errors']} errors")
+    if total["invalid"]:
+        summary += f" / {total['invalid']} invalid reports"
+    gate.row(node_id, "check" if task == "test" else task, summary)
+
+
+def gate_nodes(repo=REPO):
+    """Validate every node's restored test, artifact, source-root and coverage evidence."""
     gate = Gate("node-report", "build-convention owner",
                 ["versions/<node>/build/test-results/", "versions/<node>/build/libs/",
                  "versions/<node>/build/nekojs-gates/"])
-    artifact_prefix = {"neoforge": "nekojs-neoforge-", "fabric": "nekojs-fabric-"}
+    mod_version = gradle_properties(repo / "gradle.properties").get("mod_version")
 
     for node in parse_nodes(repo):
         node_id = node["id"]
@@ -485,71 +690,31 @@ def gate_nodes(repo=REPO):
                       "build 目录不存在：本报告对该节点是 not verified，不做任何通过推断")
             continue
 
-        # Count only the test task here. The platform gate reports its own results separately.
-        results = sorted((build / "test-results" / "test").glob("TEST-*.xml")) \
-            if (build / "test-results" / "test").is_dir() else []
-        tests = failures = 0
-        for xml in results:
-            head = xml.read_text(encoding="utf-8", errors="replace")[:400]
-            m = re.search(r'tests="(\d+)".*?failures="(\d+)"', head)
-            if m:
-                tests += int(m.group(1))
-                failures += int(m.group(2))
-        if not results:
-            gate.fail(node_id, node_id, "versions/" + node_id + "/build/test-results",
-                      "节点 check 结果可观测",
-                      "没有 test-results XML：该节点 check 结果 not verified")
-        elif failures:
-            gate.fail(node_id, node_id, "versions/" + node_id + "/build/test-results",
-                      "0 failing tests", "%d failing of %d executed" % (failures, tests))
-        else:
-            gate.row(node_id, "check", "%d suites / %d tests / 0 failed" % (len(results), tests))
+        # Gate JSON is written before the Java golden assertions. Check their final result too.
+        for task in ("test", PLATFORM_GATE_TASK):
+            check_test_reports(gate, repo, node_id, task)
 
-        jars = sorted((build / "libs").glob("*.jar")) if (build / "libs").is_dir() else []
-        jars = [j for j in jars if not re.search(r"-(sources|javadoc|dev|plain|server)\.jar$", j.name)]
-        prefix = artifact_prefix.get(node["platform"], "?")
-        matched = [j for j in jars if j.name.startswith(prefix)]
-        if not matched:
-            gate.fail(node_id, node_id, "versions/" + node_id + "/build/libs",
-                      prefix + "*.jar",
-                      "节点制品缺失：artifact 验证对该节点 not verified"
-                      + ("（Fabric artifact 验证不得静默省略）" if node["platform"] == "fabric"
-                         else ""))
+        version = node["props"].get("deps.minecraft")
+        jar = build / "libs" / f"nekojs-{node['platform']}-{version}-{mod_version}.jar"
+        if not mod_version or not version or not jar.is_file() or not jar.stat().st_size:
+            gate.fail(node_id, node_id, jar.relative_to(repo).as_posix(),
+                      "nonempty jar for the configured loader, Minecraft and mod version",
+                      "artifact not verified: missing version or packaged jar")
         else:
-            jar = matched[0]
             gate.row(node_id, "artifact", "%s size=%d sha256=%s"
                      % (jar.name, jar.stat().st_size, sha256_prefix(jar)))
 
         trace = build / "nekojs-gates" / ("source-roots-%s.json" % node_id)
-        if trace.is_file():
-            data = json.loads(trace.read_text(encoding="utf-8"))
-            gate.row(node_id, "source-trace", "java=%d resources=%d"
-                     % (len(data.get("java", [])), len(data.get("resources", []))))
-        else:
-            gate.fail(node_id, node_id,
-                      "versions/" + node_id + "/build/nekojs-gates/source-roots-%s.json" % node_id,
-                      "source trace 已记录",
-                      "缺少 source-roots 探针输出：source trace not verified（跑 "
-                      "tools/nekojs-ci-gates.py source-roots --node " + node_id + "）")
+        try:
+            java, resources = read_source_roots(trace, node_id)
+            gate.row(node_id, "source-trace", f"java={len(java)} resources={len(resources)}")
+        except (OSError, ValueError) as error:
+            gate.fail(node_id, node_id, trace.relative_to(repo).as_posix(), "Java and resource roots",
+                      f"source trace not verified: {error}")
 
-        for name in ("spec-coverage", "event-surface"):
+        for name in ("spec-coverage", "event-surface", "declared-event-surface"):
             report = build / "nekojs-gates" / ("%s-%s.json" % (name, node_id))
-            if not report.is_file():
-                gate.fail(node_id, node_id, str(report.relative_to(repo)),
-                          name + " gate 已运行", "缺少 " + name + " gate 报告：not verified")
-                continue
-            data = json.loads(report.read_text(encoding="utf-8"))
-            failures = data.get("failures") or []
-            if failures:
-                gate.row(node_id, name, "%d rows / %d failures" % (len(data.get("rows", [])),
-                                                                   len(failures)))
-                # Preserve each failure with its node, input, expectation and owner.
-                for index, failure in enumerate(failures, start=1):
-                    gate.fail(node_id, node_id, str(report.relative_to(repo)),
-                              "%s gate 0 failure" % name,
-                              "failure[%d/%d] %s" % (index, len(failures), failure))
-            else:
-                gate.row(node_id, name, "%d rows / 0 failures" % len(data.get("rows", [])))
+            check_coverage_report(gate, repo, report, name, node)
     return gate
 
 
@@ -594,11 +759,16 @@ def source_roots(repo, node):
               % (node, node, "tools/nekojs-source-roots.init.gradle", node, out.returncode,
                  out.stdout[-400:], out.stderr[-400:]))
         return 1
-    data = json.loads(target.read_text(encoding="utf-8"))
-    print("source-roots: %s java=%d resources=%d" % (node, len(data["java"]), len(data["resources"])))
-    for path in data["java"]:
+    try:
+        java, resources = read_source_roots(target, node)
+    except (OSError, ValueError) as error:
+        print(f"FAIL source-roots subject={node} node={node} input={target} "
+              f"expected=Java/resources owner=build-convention owner :: {error}")
+        return 1
+    print("source-roots: %s java=%d resources=%d" % (node, len(java), len(resources)))
+    for path in java:
         print("  java      " + path)
-    for path in data["resources"]:
+    for path in resources:
         print("  resources " + path)
     return 0
 
@@ -610,8 +780,39 @@ def _selftest_copy(repo):
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "repo"
         shutil.copytree(repo, copy, symlinks=True, ignore=shutil.ignore_patterns(
-            ".git", "build", ".gradle", "node_modules"))
+            ".git", "build", ".gradle", "node_modules", "run", "run-server", ".lwjgl", "logs"))
         yield copy
+
+
+def _lay_node_evidence(repo, failures=None, omit=None):
+    """Build a small valid Fabric handoff for the failure injection tests."""
+    node = "26.2.0-fabric"
+    build = repo / "versions" / node / "build"
+    mod = gradle_properties(repo / "gradle.properties")["mod_version"]
+    (build / "libs").mkdir(parents=True, exist_ok=True)
+    (build / "libs" / f"nekojs-fabric-26.2-{mod}.jar").write_bytes(b"x")
+    for task, suites in (("test", ["Stub"]), (PLATFORM_GATE_TASK, sorted(PLATFORM_SUITES))):
+        folder = build / "test-results" / task
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in suites:
+            (folder / f"TEST-{name}.xml").write_text(
+                f'<testsuite name="{name}" tests="1" failures="0"><testcase/></testsuite>', encoding="utf-8")
+    reports = build / "nekojs-gates"
+    reports.mkdir(parents=True, exist_ok=True)
+    payloads = {
+        "source-roots": {"java": ["src/main/java"], "resources": ["src/main/resources"]},
+        "event-surface": {"check": "event-surface", "domains": 1,
+                          "rows": [f"domain=ServerEvents node={node} state=present channel=server buses=started"],
+                          "failures": failures or []},
+        "spec-coverage": {"check": "spec-coverage", "loader": "fabric", "mcVersion": "26.2",
+                          "rows": ["BlockSpec"], "failures": []},
+        "declared-event-surface": {"check": "declared-event-surface", "groups": ["ServerEvents"],
+                                   "registeredInScope": 1, "startupMembers": 2, "serverMembers": 2, "clientMembers": 0},
+    }
+    for name, payload in payloads.items():
+        if name != omit:
+            (reports / f"{name}-{node}.json").write_text(json.dumps(dict(payload, node=node)), encoding="utf-8")
+    return build
 
 
 def selftest(repo=REPO):
@@ -707,32 +908,9 @@ def selftest(repo=REPO):
         target.write_text(text.replace('"-Anekojs.loader=neoforge",',
                                        '// "-Anekojs.loader=neoforge",'), encoding="utf-8")
 
-    def lay_node_evidence(copy, node, prefix, failures=None, omit=None):
-        """给某节点铺设最小 gate + check + artifact 证据。"""
-        build = copy / "versions" / node / "build"
-        (build / "test-results/test").mkdir(parents=True, exist_ok=True)
-        (build / "test-results/test/TEST-Stub.xml").write_text(
-            '<testsuite name="Stub" tests="1" failures="0" errors="0"/>', encoding="utf-8")
-        (build / "libs").mkdir(parents=True, exist_ok=True)
-        (build / "libs" / ("%s0.jar" % prefix)).write_bytes(b"x")
-        gates = build / "nekojs-gates"
-        gates.mkdir(parents=True, exist_ok=True)
-        if omit != "source-roots":
-            (gates / ("source-roots-%s.json" % node)).write_text(
-                json.dumps({"node": node, "java": ["src/main/java"], "resources": []}),
-                encoding="utf-8")
-        if omit != "event-surface":
-            (gates / ("event-surface-%s.json" % node)).write_text(
-                json.dumps({"node": node, "rows": [], "failures": failures or []},
-                           ensure_ascii=False), encoding="utf-8")
-        if omit != "spec-coverage":
-            (gates / ("spec-coverage-%s.json" % node)).write_text(
-                json.dumps({"node": node, "rows": [], "failures": []}, ensure_ascii=False),
-                encoding="utf-8")
-
     def break_multi_failure(copy):
         """F2：单节点报告带多条 failure，必须逐条出现在同一报告里。"""
-        lay_node_evidence(copy, "26.2.0-fabric", "nekojs-fabric-26.2-", failures=[
+        _lay_node_evidence(copy, failures=[
             "missing-binding domain=A node=26.2.0-fabric",
             "missing-binding domain=B node=26.2.0-fabric",
             "member-drift domain=C node=26.2.0-fabric",
@@ -740,13 +918,13 @@ def selftest(repo=REPO):
 
     def break_nodes_missing(copy):
         """AC3/AC6：节点看起来已构建，但没有 source trace -> 必须记 not verified。"""
-        lay_node_evidence(copy, "26.2.0-fabric", "nekojs-fabric-26.2-", omit="source-roots")
+        _lay_node_evidence(copy, omit="source-roots")
 
     def break_declaration_gap(copy):
         target = copy / "common/build/nekojs-gates"
         target.mkdir(parents=True, exist_ok=True)
         (target / "declaration-parity.json").write_text(json.dumps(
-            {"rows": ["members=141"],
+            {"check": "declaration-parity", "rows": ["members=141"],
              "failures": ["missing-member owner=Text member=of owner_ref=Managed Surface/Probe owner"]}),
             encoding="utf-8")
 

@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.probe;
 
+import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import com.tkisor.nekojs.probe.backend.typescript.RecipeEventDeclarationGenerator;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.catalog.RecipeHandlerMethodEntry;
@@ -36,7 +37,7 @@ class RecipeEventDeclarationGeneratorTest {
         @Override public boolean isClient() { return false; }
         @Override public boolean isDevelopment() { return true; }
         @Override public String getMcVersion() { return "0.0.0"; }
-        @Override public Path getGameDir() { return Path.of(System.getProperty("java.io.tmpdir"), "nekojs-test-gamedir"); }
+        @Override public Path getGameDir() { return TestPlatformInit.defaultGameDir(); }
         @Override public Map<String, IModInfo> getMods() { return Map.of(); }
         @Override public IModInfo getInfo(String modID) { return null; }
         @Override public String getLoaderId() { return "test"; }

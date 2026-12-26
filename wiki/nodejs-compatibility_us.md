@@ -89,7 +89,7 @@ How they differ from Node.js:
 
 - Callbacks run during a game tick, so timing is not exact to the millisecond.
 - `setTimeout` returns a number. There is no `.ref()` or `.unref()`. Cancel it with `clearTimeout(id)`.
-- **Startup scripts cannot use `setInterval` or a `setTimeout` with a delay above 0**; it throws an error. `setTimeout` with a delay of 0 and `setImmediate` are fine.
+- **Startup scripts reject `setInterval` and positive `setTimeout` delays**. Zero-delay timeouts and `setImmediate` queue work for startup. NekoJS drains a bounded batch before dispatching `ScriptEvents.server` and `ScriptEvents.client`, then another after both events. Startup scripts have no regular tick, so use server or client scripts for recurring work.
 - At most 1024 timers can be pending at once. Clear the ones you no longer need.
 - When scripts reload, the old scripts' timers are cancelled.
 

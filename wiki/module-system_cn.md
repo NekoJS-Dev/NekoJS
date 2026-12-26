@@ -52,7 +52,7 @@ ServerEvents.recipes(event => {
 
 - 相对路径（`./`、`../`）从**当前文件所在的目录**算起。
 - 写完整的文件名，带上扩展名，例如 `./lib/constants.js`。
-- 脚本目录里的**每个文件都会被当作脚本加载**，`lib/` 里的也一样。所以辅助文件里只放导出的函数和常量，不要在顶层注册事件，也不要做只该做一次的事。
+- 扫描入口时，`lib/` 里的**受支持源文件**也会被加载，`.d.ts` 声明文件和名为 `node_modules` 的目录会被跳过。辅助文件里只放导出的函数和常量，不要在顶层注册事件或执行只该做一次的操作。
 
 还支持默认导出、`import * as ns`、循环依赖、`import.meta`、顶层 `await` 和动态 `import()`。JSON 文件也能直接导入：
 
@@ -227,7 +227,7 @@ if (config.enableExtras) {
 - 保存文件不会自动生效，要执行 `/nekojs reload`（或对应脚本类型的重载命令）。
 - 重载时，所有模块都会重新运行，模块里的变量回到初始值。
 - 想在重载之间保留数据，用 `global`，见 [脚本基础](script-basics_cn)。不要把旧模块导出的对象存起来，重载后它们就过时了。
-- 只重载一个文件时（例如 `/nekojs reload server main.js`），它引用的、改动过的模块也会一起重新加载。
+- 只重载一个文件时（例如 `/nekojs reload server main.js`），引用它的脚本和它依赖的模块也可能重新执行。子目录和脚本类型或脚本目录同名时，用 `./` 保留子目录名。例如 `/nekojs reload server ./server/main.js` 选中的是 `server_scripts/server/main.js`。
 
 <a id="wiki-section-11"></a>
 ## 安全限制

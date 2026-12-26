@@ -462,41 +462,23 @@ StartupEvents.registry('item', event => {
 - The generation record lives in `nekojs/.nekojs-item-assets/`. Keep it together with your resources.
 
 <a id="wiki-section-19"></a>
-## Registering while the server runs (experimental)
+## Migrating from dynamic registration
 
-This experimental feature, available only on NeoForge 26.x, adds a small set of content without restarting the game. First enable it in `nekojs/config/engine.toml` on the server and on every client, then restart:
-
-```toml
-[dynamicRegistry]
-enabled = true
-```
-
-Then write this in `server_scripts`:
+Move item definitions to `nekojs/startup_scripts/content.js`. Choose a builder supported by the registry, such as the item builder below.
 
 ```javascript
-import { DynamicRegistryEvents } from "nekojs:event/versioned";
+import { StartupEvents } from "nekojs:event/versioned";
 
-DynamicRegistryEvents.dynamicRegistry(event => {
-  event.item('mymod:ruby', item => {
+StartupEvents.registry('item', event => {
+  event.create('mymod:ruby', item => {
     item.maxStackSize = 64
     item.rarity = 'epic'
     item.fireResistant = true
   })
-  event.soundEvent('mymod:boom', sound => { sound.fixedRange = 16 })
-  event.mobEffect('mymod:wither_touch', effect => {
-    effect.category = 'harmful'
-    effect.color = 0x8B0000
-  })
 })
 ```
 
-Limits:
-
-- Only `item`, `soundEvent` and `mobEffect` exist, with only the properties shown above.
-- Content is never removed once added. If you delete it from the script, it is marked stale but stays. `/nekojs registry` shows the status and `/nekojs registry stale` lists stale entries.
-- If any definition is invalid, the whole batch is skipped and the previous content stays as it was.
-- The server and clients must use the same setting and the same scripts.
-- Experiment with new IDs in a throwaway test world.
+Remove the old server registration listener. Fully restart the game or dedicated server after adding, editing or removing entries. Keep client and server startup scripts in sync.
 
 <a id="wiki-section-20"></a>
 ## Migrating from the old style

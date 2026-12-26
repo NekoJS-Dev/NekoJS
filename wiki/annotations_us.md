@@ -214,7 +214,7 @@ NekoJS uses Spec interfaces to describe "a set of script methods every platform 
 ```java
 // Spec: the cross-platform script surface
 @RemapByPrefix("neko$")
-@PlatformAvailability(PlatformAvailability.Scope.ALL)
+@PlatformAvailability
 public interface EntitySpec {
     String neko$getId();
     void neko$kill();
@@ -231,23 +231,17 @@ public interface EntityExtension extends EntitySpec {
 }
 ```
 
-`Scope` values:
+The parameters of `@PlatformAvailability` select the nodes that require an interface. Method annotations document where an individual operation is available.
 
-| Value | Meaning |
+| Parameter | Meaning |
 |---|---|
-| `ALL` | Every platform must implement it |
-| `NF_ONLY` | NeoForge only (1.21.1 and 26.x) |
-| `NF26_ONLY` | NeoForge 26.x only |
-| `CR_ONLY` | Old Cleanroom marker; there is currently no supported build for it |
+| `loaders` | Array of case-insensitive loader IDs. An empty array selects all loaders |
+| `minMc` | Inclusive minimum Minecraft version. An empty string leaves the lower bound open |
+| `maxMc` | Inclusive maximum Minecraft version. An empty string leaves the upper bound open |
 
-Check Fabric support separately; `@PlatformAvailability` itself does not implement anything.
+For example, `@PlatformAvailability(loaders = {"neoforge"}, minMc = "26.1")` selects NeoForge starting with Minecraft 26.1.
 
-**Compile-time checks**: NekoJS's own NeoForge build runs the `common-api-processor` annotation processor, which checks that:
-
-- An Extension interface that directly extends a Spec implements every `neko$` method of that Spec itself; a missing one is a compile error.
-- When compiled with `-Anekojs.platform=nf26` or `nf121` (`cr` is also accepted), every Spec the current platform requires has an Extension. The old value `nf` is an error.
-
-NekoJS's Fabric build does not run this processor yet, and third-party plugins usually do not either. Without it, Spec interfaces are just a convention: the `neko$` prefix and renaming still help, but nothing is checked at compile time.
+Both NeoForge and Fabric builds run `common-api-processor`. The build scripts pass `-Anekojs.loader` and `-Anekojs.mc` so the processor can check the required Specs and their Extension implementations for the current node. Third-party plugins need to configure the processor to get the same compile-time checks.
 
 <a id="wiki-section-17"></a>
 ## @CalledByDynamicCode

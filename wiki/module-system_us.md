@@ -52,7 +52,7 @@ Keep these points in mind:
 
 - Relative paths (`./`, `../`) start from **the folder of the current file**.
 - Write the full file name, including the extension, for example `./lib/constants.js`.
-- **Every file in a script folder is loaded as a script**, including files in `lib/`. Helper files should only export functions and constants. Do not register events or do one-time work at their top level.
+- Discovery picks up **supported source files** even in `lib/`. It skips `.d.ts` declarations and directories named `node_modules`. Keep helper files free of top-level event registrations and other one-time work.
 
 Default exports, `import * as ns`, circular imports, `import.meta`, top-level `await` and dynamic `import()` also work. You can import JSON files too:
 
@@ -227,7 +227,7 @@ An ES module that uses top-level `await` cannot be loaded with `require`. You ge
 - Saving a file does not apply it. Run `/nekojs reload` (or the reload command for that script type).
 - A reload runs every module again, so module variables start from their initial values.
 - To keep data across reloads, use `global`; see [Script basics](script-basics_us). Do not store objects exported by an old module. They are stale after a reload.
-- When you reload a single file (for example `/nekojs reload server main.js`), changed modules that it imports are reloaded too.
+- Reloading a single file (for example `/nekojs reload server main.js`) can also rerun its importers and reevaluate its dependencies. Use `./` to keep a directory name that matches a script type or its folder. For example, `/nekojs reload server ./server/main.js` selects `server_scripts/server/main.js`.
 
 <a id="wiki-section-11"></a>
 ## Security limits

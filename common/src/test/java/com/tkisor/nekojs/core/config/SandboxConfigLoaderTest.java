@@ -56,7 +56,11 @@ class SandboxConfigLoaderTest {
         assertFalse(loaded.mixinJsEnabled());
         assertTrue(loaded.languagePipelines().isEmpty());
         assertFalse(Files.exists(paths.legacyEngineConfig()));
-        assertNoRetiredKeys(Files.readString(engineConfig, StandardCharsets.UTF_8));
+        String generated = Files.readString(engineConfig, StandardCharsets.UTF_8);
+        assertNoRetiredKeys(generated);
+        assertTrue(generated.contains("built-in 'nekojs/jsx-runtime'"));
+        assertFalse(generated.contains("node_modules/nekojs/jsx-runtime.js"));
+        assertFalse(generated.contains("Fragment()"));
     }
 
     @Test

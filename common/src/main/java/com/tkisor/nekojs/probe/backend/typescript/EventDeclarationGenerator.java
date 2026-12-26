@@ -21,6 +21,17 @@ import java.util.stream.Collectors;
 /// Renders [EventCatalogEntry] signatures as global event groups or module exports.
 /// Global groups follow catalog order; module namespaces and their events are sorted by name.
 public final class EventDeclarationGenerator {
+    // Keep the canonical names available for completion while accepting mixed-case script literals.
+    private static final String PRIORITY_TYPES = """
+             type $NekoPriorityName = "HIGHEST" | "HIGH" | "NORMAL" | "LOW" | "LOWEST";
+             type $NekoPrioritySpace = " " | "\\t" | "\\n" | "\\r" | "\\f" | "\\v";
+             type $NekoPriorityTrim<P extends string> =
+                 P extends `${$NekoPrioritySpace}${infer Rest}` ? $NekoPriorityTrim<Rest> :
+                 P extends `${infer Rest}${$NekoPrioritySpace}` ? $NekoPriorityTrim<Rest> : P;
+             type $NekoEventPriority<P extends string> =
+                 $NekoPriorityName | (P & (Uppercase<$NekoPriorityTrim<P>> extends $NekoPriorityName ? unknown : never));
+             """;
+
     private final TypeAliasRegistry aliasRegistry;
     private final AdapterAliasGenerator adapterAliasGenerator;
 
@@ -86,7 +97,8 @@ public final class EventDeclarationGenerator {
             sb.append("\n");
         }
 
-        appendPayloadInterfaces(sb, payloads, "\n");
+        appendPayloadInterfaces(sb, payloads, false);
+        if (usesPriorities(events)) sb.append(PRIORITY_TYPES).append('\n');
 
         sb.append("declare module \"@side-only/").append(scriptType.name).append("/events\" {\n");
         sb.append("}\n\n");
@@ -132,7 +144,12 @@ public final class EventDeclarationGenerator {
                 .anyMatch(AdapterAliasGenerator.RenderedShape::usesRegistry)) {
             output.append("    import type { RegistryTypes } from \"@special/types\";\n");
         }
-        appendPayloadInterfaces(output, payloads, "");
+        appendPayloadInterfaces(output, payloads, true);
+        if (usesPriorities(events)) {
+            // An explicit export list keeps helper aliases private when multiple script sides merge this module.
+            output.append("    export {};\n");
+            output.append(PRIORITY_TYPES.indent(4));
+        }
         Map<String, List<EventCatalogEntry>> groups = events.stream().collect(Collectors.groupingBy(
                 EventCatalogEntry::group, TreeMap::new, Collectors.toList()));
         groups.forEach((name, entries) -> {
@@ -145,22 +162,21 @@ public final class EventDeclarationGenerator {
     }
 
     private static void appendPayloadInterfaces(StringBuilder output, Map<Class<?>, EventPayload> payloads,
-                                                String separator) {
+                                                boolean module) {
         for (EventPayload payload : payloads.values()) {
             if (payload.selectorScoped()) {
                 for (EventVariant variant : payload.variants()) {
-                    appendPayloadInterface(output, variant.typeName(), variant.members());
-                    output.append(separator);
+                    appendPayloadInterface(output, variant.typeName(), variant.members(), module);
                 }
             } else {
-                appendPayloadInterface(output, payload.name(), payload.members());
-                output.append(separator);
+                appendPayloadInterface(output, payload.name(), payload.members(), module);
             }
         }
     }
 
     private static void appendPayloadInterface(StringBuilder output, String name,
-                                               List<RegistryBuilderSurfaceEntry.Member> members) {
+                                               List<RegistryBuilderSurfaceEntry.Member> members, boolean module) {
+        if (module) output.append("export ");
         output.append("interface ").append(name).append(" {\n");
         for (RegistryBuilderSurfaceEntry.Member member : members) {
             output.append("    ");
@@ -171,15 +187,24 @@ public final class EventDeclarationGenerator {
             }
             output.append(";\n");
         }
-        output.append("}\n");
+        output.append(module ? "}\n" : "}\n\n");
+    }
+
+    private static boolean usesPriorities(List<EventCatalogEntry> events) {
+        return events.stream().anyMatch(event -> event.scriptDefined() || event.callSignatures().isEmpty());
+    }
+
+    private static void appendSubscription(StringBuilder sb, String name, String key, String handler) {
+        String function = "function " + name;
+        String priority = "priority: $NekoEventPriority<P>";
+        TypeScriptDeclarationFormatter.appendCallable(sb, 8, function + "<P extends string>",
+                key == null ? List.of(priority, handler) : List.of(priority, key, handler), ": void;");
+        TypeScriptDeclarationFormatter.appendCallable(sb, 8, function,
+                key == null ? List.of(handler) : List.of(key, handler), ": void;");
     }
 
     private static void appendRequiredSelector(StringBuilder sb, String name, String keyType, String eventType) {
-        String key = "selector: " + keyType;
-        String handler = "handler: ((event: " + eventType + ") => void)";
-        String priority = "priority: \"HIGHEST\" | \"HIGH\" | \"NORMAL\" | \"LOW\" | \"LOWEST\"";
-        TypeScriptDeclarationFormatter.appendCallable(sb, 8, "function " + name, List.of(key, handler), ": void;");
-        TypeScriptDeclarationFormatter.appendCallable(sb, 8, "function " + name, List.of(priority, key, handler), ": void;");
+        appendSubscription(sb, name, "selector: " + keyType, "handler: ((event: " + eventType + ") => void)");
     }
 
     private String generateEventMethod(EventCatalogEntry event, EventPayload payload, TypeAliasRegistry moduleAliases) {
@@ -190,8 +215,7 @@ public final class EventDeclarationGenerator {
             sb.append("        namespace ").append(event.name()).append(" {\n");
             TypeScriptDeclarationFormatter.appendCallable(sb, 12, "function post", List.of("payload?: any"), ": void;");
             sb.append("        }\n");
-            TypeScriptDeclarationFormatter.appendCallable(sb, 8, "function " + event.name(),
-                    List.of("handler: ((payload: any) => void)"), ": void;");
+            appendSubscription(sb, event.name(), null, "handler: ((payload: any) => void)");
             return sb.toString();
         }
 
@@ -249,13 +273,14 @@ public final class EventDeclarationGenerator {
             return sb.toString();
         }
 
-        TypeScriptDeclarationFormatter.appendCallable(sb, 8, "function " + event.name(),
-                List.of("handler: ((event: " + eventType + ") => void)"), ": void;");
-
-        if (event.dispatchable() && event.dispatchKeyType() != null) {
-            String keyType = renderKeyType(event, moduleAliases);
-            TypeScriptDeclarationFormatter.appendCallable(sb, 8, "function " + event.name(),
-                    List.of("extra: " + keyType, "handler: ((event: " + eventType + ") => void)"), ": void;");
+        String handler = "handler: ((event: " + eventType + ") => void)";
+        if (event.dispatchable()) {
+            // A two-argument subscription always treats the first argument as a key, even for "HIGH".
+            TypeScriptDeclarationFormatter.appendCallable(sb, 8, "function " + event.name(), List.of(handler), ": void;");
+            String keyType = event.dispatchKeyType() == null ? "unknown" : renderKeyType(event, moduleAliases);
+            appendSubscription(sb, event.name(), "extra: " + keyType, handler);
+        } else {
+            appendSubscription(sb, event.name(), null, handler);
         }
 
         return sb.toString();

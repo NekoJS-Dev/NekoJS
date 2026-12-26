@@ -13,6 +13,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -125,6 +127,40 @@ class NekoNodeTimersTest {
         assertThrows(IllegalStateException.class, () -> timers.setInterval(null, 1L));
         assertDoesNotThrow(timers::flushReadyCallbacks);
         assertDoesNotThrow(timers::close);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void intervalBacklogHonorsCancellationByTheFirstCallback(boolean cancelInside) throws Exception {
+        try (Context context = Context.newBuilder("js").build()) {
+            ScriptContextRegistry.bind(context, ScriptType.SERVER);
+            try {
+                List<String> calls = new ArrayList<>();
+                int[] id = new int[1];
+                context.getBindings("js").putMember("tick", (ProxyExecutable) args -> {
+                    calls.add(ScriptContextRegistry.currentScriptId());
+                    if (cancelInside) timers.clearInterval(id[0]);
+                    return null;
+                });
+                ScriptContextRegistry.switchCurrentScriptId(context, "interval.js");
+                id[0] = timers.setInterval(context.eval("js", "() => tick()"), 5);
+                ScriptContextRegistry.restoreCurrentScriptId(context, null);
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (timers.readyCallbackCount() < 3 && System.nanoTime() < deadline) Thread.sleep(1);
+                assertTrue(timers.readyCallbackCount() >= 3, "At least three ticks must be queued before flushing");
+                timers.flushReadyCallbacks();
+                if (cancelInside) assertEquals(List.of("interval.js"), calls);
+                else {
+                    assertTrue(calls.size() >= 3 && calls.size() <= 256, "A tick must drain a bounded batch");
+                    assertTrue(calls.stream().allMatch("interval.js"::equals));
+                    timers.clearInterval(id[0]);
+                }
+                assertFalse(timers.hasPendingCallbacks());
+                assertNull(ScriptContextRegistry.currentScriptIdOf(context));
+            } finally {
+                ScriptContextRegistry.unbind(context);
+            }
+        }
     }
 
     @Test

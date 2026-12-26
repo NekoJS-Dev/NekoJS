@@ -1,6 +1,8 @@
 package com.tkisor.nekojs.stage;
 
 import com.google.gson.JsonElement;
+import com.tkisor.nekojs.api.annotation.HideFromJS;
+import com.tkisor.nekojs.api.annotation.ScriptInternalConstructor;
 import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.core.stage.gate.InlineRecipeStageRegistry;
 import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
@@ -13,6 +15,7 @@ import java.util.Map;
 import com.tkisor.nekojs.core.stage.gate.StageRegistryAccess.RecipeDescriptor;
 import java.util.function.Consumer;
 
+@HideFromJS
 public interface CandidateRecipeReplay {
     Prepared nekojs$prepareScriptReplay(Consumer<RecipeEventJS> dispatch);
 
@@ -42,8 +45,10 @@ public interface CandidateRecipeReplay {
         }
     }
 
+    @HideFromJS
     record Prepared(Map<NekoId, InlineRecipeStageRegistry.InlineEntry> stages, List<RecipeDescriptor> descriptors,
                     AcceptedTable table, Runnable publish, Consumer<MinecraftServer> afterCommit) {
+        @ScriptInternalConstructor
         public Prepared {
             stages = Map.copyOf(stages);
             descriptors = List.copyOf(descriptors);

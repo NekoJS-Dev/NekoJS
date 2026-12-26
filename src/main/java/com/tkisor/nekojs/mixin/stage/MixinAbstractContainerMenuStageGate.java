@@ -3,6 +3,9 @@ package com.tkisor.nekojs.mixin.stage;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
+//? if fabric {
+//import com.tkisor.nekojs.fabric.event.FabricItemEventBindingsV2;
+//?}
 import com.tkisor.nekojs.stage.StageGateEnforcer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
@@ -49,6 +52,16 @@ public abstract class MixinAbstractContainerMenuStageGate {
             return;
         }
 
+//? if fabric {
+/*        // Vanilla clears the cursor after a whole-stack drop, even if the drop was rejected.
+        ItemStack drop = FabricItemEventBindingsV2.menuDropSource(
+                slotId, button, clickType, self.getCarried(), self.slots);
+        if (!drop.isEmpty() && !player.isDeadOrDying() && !StageGateEnforcer.allowDropItem(player, drop)) {
+            self.sendAllDataToRemote();
+            ci.cancel();
+            return;
+        }
+*///?}
         if (slotId >= 0 && slotId < self.slots.size()) {
             Slot slot = self.slots.get(slotId);
             boolean isContainerSlot = slot.container != player.getInventory();

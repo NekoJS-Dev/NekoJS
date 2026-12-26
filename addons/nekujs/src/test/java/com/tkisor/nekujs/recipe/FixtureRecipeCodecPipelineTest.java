@@ -35,6 +35,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.common.crafting.SizedIngredient;
 import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
 import org.junit.jupiter.api.BeforeAll;
@@ -222,11 +223,16 @@ class FixtureRecipeCodecPipelineTest {
                     assertEquals(fluidJson, filling.getAsJsonObject().getAsJsonArray("ingredients").get(0));
                     assertEquals(fluidJson, roundTrip(fluid, registries.json(),
                             filling.getAsJsonObject().getAsJsonArray("ingredients").get(0)));
-                    JsonElement crushing = JsonParser.parseString(event.getJson("nekujs:fixture_crushing"));
-                    assertEquals(2, ItemStack.CODEC.parse(registries.json(), crushing.getAsJsonObject().get("output"))
-                            .getOrThrow().getCount());
-                    assertEquals(3, SizedIngredient.FLAT_CODEC.parse(registries.json(), crushing.getAsJsonObject().get("input"))
-                            .getOrThrow().count());
+                    var crushing = JsonParser.parseString(event.getJson("nekujs:fixture_crushing")).getAsJsonObject();
+                    assertEquals("mekanism:crushing", crushing.get("type").getAsString());
+                    var product = ItemStack.CODEC.parse(registries.json(), crushing.get("output")).getOrThrow();
+                    assertSame(Items.GRAVEL, product.getItem());
+                    assertEquals(2, product.getCount());
+                    var input = SizedIngredient.FLAT_CODEC.parse(registries.json(), crushing.get("input")).getOrThrow();
+                    assertEquals(3, input.count());
+                    assertTrue(input.test(new ItemStack(Items.COBBLESTONE, 3)));
+                    assertFalse(input.test(new ItemStack(Items.COBBLESTONE, 2)));
+                    assertFalse(input.test(new ItemStack(Items.STONE, 3)));
 
                     // Detached semantic conversion rejects these before allocating another recipe.
                     for (String script : List.of(

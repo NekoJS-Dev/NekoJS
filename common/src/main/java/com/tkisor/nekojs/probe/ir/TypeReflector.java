@@ -206,8 +206,18 @@ public final class TypeReflector {
         for (var ctor : declarationConstructors(cls)) {
             decl.constructors.add(reflectConstructor(ctor));
         }
-        // Fields
-        Field[] fields = declaredFields != null ? declaredFields : cls.getDeclaredFields();
+        // A partially visible class may also have fields with rejected types. Keep its name,
+        // type parameters and any accessible constructors even when both scans fail.
+        Field[] fields = declaredFields;
+        if (fields == null) {
+            try {
+                fields = cls.getDeclaredFields();
+            } catch (NoClassDefFoundError | RuntimeException unavailable) {
+                if (decl.memberOmissions.isEmpty()) throw unavailable;
+                decl.memberOmissions.add("Declared field set unavailable: " + unavailable);
+                return;
+            }
+        }
         for (var field : fields) {
             if (!Modifier.isPublic(field.getModifiers())) continue;
             boolean isStatic = Modifier.isStatic(field.getModifiers());
@@ -322,35 +332,48 @@ public final class TypeReflector {
     /** Enumerates native methods; a missing signature hides the owner's whole method set and records why. */
     public record MethodScan(List<Method> methods, String omission) {}
 
-    /** Scans {@code cls} for script-visible methods and remapped/overloaded declarations. */
+    /// Uses the same public signature boundary for dependency traversal and declaration rendering.
     public static MethodScan scanDeclarationMethods(Class<?> cls) {
-        try {
-            return new MethodScan(declarationMethods(cls), null);
-        } catch (NoClassDefFoundError unavailable) {
-            // Enum renderers assume a fixed method set, so an incomplete scan must fail.
-            if (cls.isEnum()) throw unavailable;
-            return new MethodScan(List.of(), "Public method set and method-bearing heritage unavailable: " + unavailable);
-        }
+        DeclarationScan scan = scanDeclarations(cls);
+        return new MethodScan(scan.methods(), scan.omission());
     }
 
     private static DeclarationScan scanDeclarations(Class<?> cls) {
+        Method[] visible;
+        try {
+            // A distribution-specific loader can reject a signature with a runtime exception.
+            // Generic signatures link lazily, sometimes only when sorting overloads. Keep this
+            // recovery local to VM reflection so a failure in the renderer still propagates.
+            visible = cls.getMethods();
+            for (Method method : visible) {
+                if (method.getDeclaringClass() != cls || method.isSynthetic()) continue;
+                method.getGenericParameterTypes();
+                method.getGenericReturnType();
+            }
+        } catch (NoClassDefFoundError | RuntimeException unavailable) {
+            if (cls.isEnum()) throw unavailable;
+            return unavailableMethods(unavailable);
+        }
         Field[][] fieldsOut = new Field[1][];
         try {
-            return new DeclarationScan(declarationMethods(cls, fieldsOut), null, fieldsOut[0]);
+            return new DeclarationScan(declarationMethods(cls, visible, fieldsOut), null, fieldsOut[0]);
         } catch (NoClassDefFoundError unavailable) {
             if (cls.isEnum()) throw unavailable;
-            return new DeclarationScan(List.of(), "Public method set and method-bearing heritage unavailable: " + unavailable, null);
+            return unavailableMethods(unavailable);
         }
     }
 
-    /** Returns public candidates without linking private implementation signatures. */
-    public static List<Method> declarationMethods(Class<?> cls) {
-        return declarationMethods(cls, null);
+    private static DeclarationScan unavailableMethods(Throwable unavailable) {
+        return new DeclarationScan(List.of(),
+                "Public method set and method-bearing heritage unavailable: " + unavailable, null);
     }
 
-    private static List<Method> declarationMethods(Class<?> cls, Field[][] fieldsOut) {
-        // Public-only VM enumeration filters private signatures before resolving their optional types.
-        Method[] visible = cls.getMethods();
+    /// Returns public candidates without linking private implementation signatures.
+    public static List<Method> declarationMethods(Class<?> cls) {
+        return declarationMethods(cls, cls.getMethods(), null);
+    }
+
+    private static List<Method> declarationMethods(Class<?> cls, Method[] visible, Field[][] fieldsOut) {
         List<Method> methods = new ArrayList<>(Arrays.stream(visible)
                 .filter(method -> method.getDeclaringClass() == cls).toList());
         methods.sort(TypeReflector::compareCandidates);

@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.compiler;
 
 import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
+import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -1351,6 +1352,20 @@ class PythonToJsCompilerTest {
     }
 
     @Test
+    void comparisonChainsReuseTheMiddleValueAndShortCircuitOnListIdentity() throws Exception {
+        assertEquals("[False, True, [1, 3, 4]]", evalString("""
+                calls = []
+                def mark(number, value):
+                    calls.append(number)
+                    return value
+                xs = [1]
+                miss = xs == mark(1, [1]) == mark(2, xs)
+                hit = xs == mark(3, xs) == mark(4, xs)
+                str([miss, hit, calls])
+                """));
+    }
+
+    @Test
     void chainedMembershipRoutesThroughNekoIn() throws Exception {
         // a in b in c becomes (a in b) && (b in c). The second membership test in the chain must go through
         // __nekoIn too: a bare JS `in` throws TypeError for a string or dict right operand at runtime
@@ -1532,8 +1547,7 @@ class PythonToJsCompilerTest {
     @Test
     void listConcatenation() throws Exception {
         // [1,2] + [3] gives [1,2,3]. JS + silently joins two arrays into "1,23", so concatenation must go
-        // through __nekoAdd; xs += ys uses the same helper, and [0]*2 + [1] mixes repetition with the
-        // concatenation helper in one chain.
+        // through __nekoAdd. The expression [0]*2 + [1] mixes repetition and concatenation.
         assertEquals("[1, 2, 3]", evalString("str([1, 2] + [3])"));
         String aug = """
                 xs = [1, 2]
@@ -1545,6 +1559,29 @@ class PythonToJsCompilerTest {
         assertEquals("[0, 0, 1]", evalString("str([0] * 2 + [1])"));
         String js = py("[1, 2] + [3]");
         assertTrue(js.contains("__nekoAdd([1, 2], [3])"), "+ must route through __nekoAdd: " + js);
+    }
+
+    @Test
+    void listAugmentedAdditionPreservesAliasesAndEvaluatesTheSlotOnce() throws Exception {
+        assertEquals("[True, [1, 2], [1, 2, 3]]", evalString("""
+                calls = []
+                rows = [[1]]
+                seen = rows[0]
+                def mark(number, value):
+                    calls.append(number)
+                    return value
+                mark(1, rows)[mark(2, 0)] += mark(3, [2])
+                str([rows[0] is seen, seen, calls])
+                """));
+        assertEquals("[[1, 2, 1, 2], [1, 2, 1, 2, 3], False]", evalString("""
+                values = [1, 2]
+                seen = values
+                values += values
+                values = values + [3]
+                str([seen, values, seen is values])
+                """));
+        assertEquals("[1, 2, 3]", evalString("xs = [1]\nxs += range(2, 4)\nstr(xs)"));
+        assertEquals("ab", evalString("s = 'a'\ns += 'b'\ns"));
     }
 
     @Test
@@ -1982,6 +2019,43 @@ class PythonToJsCompilerTest {
         assertEquals(0, genToOrig.get(0), "the function header line must map to Python line 1");
     }
 
+    @Test
+    void sourceMapCoversExpandedWritesAndDistinctStatementsOnOneLine() throws Exception {
+        String source = """
+                rows = [[1]]
+                if True:
+                    rows[0] += [2]
+                    value = 1; raise ValueError('marker')
+                """;
+        var result = compiler.compileDetailed(Path.of("test.py"), source);
+        var maps = new SourceMapRegistry(Path.of("."));
+        maps.register("test.py", result.sourceMap());
+        int writes = 0;
+        int raises = 0;
+        String[] generated = result.code().split("\n");
+        for (int i = 0; i < generated.length; i++) {
+            String line = generated[i];
+            var location = maps.getMappedPosition("test.py", i + 1, 1);
+            if (line.contains("__neko_py_t")) {
+                assertEquals("test.py", location.path, line);
+                assertEquals(3, location.line, line);
+                assertEquals(5, location.column, line);
+                writes++;
+            } else if (line.contains("marker")) {
+                for (String token : List.of("throw", "ValueError")) {
+                    var mapped = maps.getMappedPosition("test.py", i + 1, line.indexOf(token) + 1);
+                    assertEquals(4, mapped.line, line);
+                    assertEquals(source.lines().toList().get(3).indexOf("raise") + 1, mapped.column, line);
+                }
+                raises++;
+            } else if (line.startsWith("const __nekoIter") || line.startsWith("export {")) {
+                assertNull(location.path, line);
+            }
+        }
+        assertEquals(3, writes, "The receiver, index and writeback must all map to the assignment");
+        assertEquals(1, raises);
+    }
+
     /** Minimal v3 source-map mappings decoder → generated line (0-based) → original line (0-based). */
     private static Map<Integer, Integer> decodeMappings(String mappings) {
         Map<Integer, Integer> out = new HashMap<>();
@@ -2354,6 +2428,38 @@ class PythonToJsCompilerTest {
         assertEquals("True", evalString("d = {'a': 1}\nstr(d.get('missing') is None)"));
         assertEquals("False", evalString("d = {'a': 1}\nstr(d.get('a') is None)"));
         assertEquals("fallback", evalString("d = {}\nstr(d.get('k', 'fallback'))"));
+    }
+
+    @Test
+    void dictionaryGetEvaluatesReceiverKeyAndDefaultOnceInOrder() throws Exception {
+        String lookup = """
+                d = {'a': 1, 'b': 2}
+                keys = ['b', '%s']
+                backup = [0]
+                result = 0 < d.get(keys.pop(), backup.pop()) < 2
+                str([result, len(keys), len(backup)])
+                """;
+        assertEquals("[True, 1, 0]", evalString(lookup.formatted("a")));
+        assertEquals("[False, 1, 0]", evalString(lookup.formatted("z")));
+        assertEquals("[None, [1, 2, 3]]", evalString("""
+                calls = []
+                def mark(number, value):
+                    calls.append(number)
+                    return value
+                rows = [{'a': None}]
+                result = rows[mark(1, 0)].get(mark(2, 'a'), mark(3, 7))
+                str([result, calls])
+                """));
+        assertEquals(9, evalInt("{'a': 1}.get('toString', 9)"));
+        assertEquals(42, evalInt("""
+                class Lookup:
+                    def __init__(self):
+                        self.base = 40
+                    def get(self, key):
+                        return self.base + key
+                lookup = Lookup()
+                lookup.get(2)
+                """));
     }
 
     @Test

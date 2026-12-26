@@ -6,6 +6,7 @@ import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
 import com.tkisor.nekojs.api.data.BindingRegistry;
+import com.tkisor.nekojs.api.plugin.NekoRuntimeAccess;
 import com.tkisor.nekojs.api.plugin.OwnedPlugin;
 import com.tkisor.nekojs.api.plugin.PluginIdentity;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight;
@@ -13,11 +14,15 @@ import com.tkisor.nekojs.api.preflight.ScriptPreflightRegistry;
 import com.tkisor.nekojs.api.testing.TestRunReport;
 import com.tkisor.nekojs.bindings.static_access.TestJS;
 import com.tkisor.nekojs.core.ScriptEventBridge;
+import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.EngineConfigException;
+import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
+import com.tkisor.nekojs.core.plugin.NekoPluginRuntime;
 import com.tkisor.nekojs.core.preflight.ScriptPreflightRunner.ProviderFailure;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
+import com.tkisor.nekojs.probe.ProbeBackendRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.proxy.ProxyExecutable;
 import org.junit.jupiter.api.Test;
@@ -75,6 +80,11 @@ class NekoRuntimePipelineLifecycleTest {
     }
 
     @Test
+    void failedWiringCanRetryWithTheSamePropertyRegistryInTheSameProcess() throws Exception {
+        runIsolated("retry-wiring", Files.createDirectory(directory.resolve("retry-wiring")));
+    }
+
+    @Test
     void reloadKeepsTheFrozenPipelineAndFailedCandidateUntilRuntimeRestart() throws Exception {
         Path gameDir = Files.createDirectory(directory.resolve("game"));
         runIsolated("reload", gameDir);
@@ -125,10 +135,56 @@ class NekoRuntimePipelineLifecycleTest {
                 case "malformed", "invalid" -> assertStartupRejected(paths, plugin, args[0]);
                 case "explicit-tests" -> assertExplicitTests(paths, plugin);
                 case "failed-startup" -> assertFailedStartupClosesWorker(paths, plugin);
+                case "retry-wiring" -> assertWiringRetry(plugin);
                 case "invalid-probe" -> assertMissingProbeStopsStartup(paths, plugin);
                 case "reload" -> assertFrozenReloadAndRollback(paths, plugin);
                 case "restart" -> assertRestartPicksUpdatedSettings(plugin);
                 default -> throw new AssertionError("Unknown scenario: " + args[0]);
+            }
+        }
+
+        private static void assertWiringRetry(PipelineFixture plugin) throws Exception {
+            var properties = new ScriptPropertyRegistry.Impl();
+            var plugins = List.of(owned("nekojs", new NekoCommonBuiltinPlugin()), owned("fixture", plugin));
+            var before = ScriptCompilerRegistry.current();
+            var originalConfig = ClassFilter.INSTANCE.config();
+            var published = new ArrayList<NekoPluginRuntime>();
+            var rejection = new IllegalStateException("wiring fixture");
+            var failure = assertThrows(IllegalStateException.class, () ->
+                    NekoRuntimeAssembly.assemble(ScriptEventBridge.EMPTY, properties, plugins, runtime -> {
+                        assertSame(runtime, NekoPluginRuntime.current());
+                        assertSame(runtime, NekoRuntimeAccess.get());
+                        published.add(runtime);
+                        throw rejection;
+                    }));
+            assertSame(rejection, failure);
+            assertThrows(IllegalStateException.class, NekoPluginRuntime::current);
+            assertThrows(IllegalStateException.class, NekoRuntimeAccess::get);
+            assertThrows(IllegalStateException.class, ProbeBackendRegistry::get);
+            assertSame(before, ScriptCompilerRegistry.current());
+            assertSame(originalConfig, ClassFilter.INSTANCE.config());
+            assertTrue(properties.view().isEmpty());
+            try (var root = NekoRuntimeAssembly.assemble(ScriptEventBridge.EMPTY, properties, plugins, published::add).root()) {
+                assertEquals(2, published.size());
+                var active = published.getLast();
+                assertSame(active, NekoPluginRuntime.current());
+                assertSame(active, NekoRuntimeAccess.get());
+                assertSame(active.scriptCompilers(), ScriptCompilerRegistry.current());
+                assertFalse(properties.view().isEmpty());
+                assertThrows(IllegalStateException.class, () -> properties.register(properties.view().values().iterator().next()));
+                assertTrue(root.reload(ScriptType.SERVER).success());
+
+                var backends = ProbeBackendRegistry.get();
+                var activeConfig = ClassFilter.INSTANCE.config();
+                var next = new ScriptPropertyRegistry.Impl();
+                assertSame(rejection, assertThrows(IllegalStateException.class, () ->
+                        NekoRuntimeAssembly.assemble(ScriptEventBridge.EMPTY, next, plugins, runtime -> { throw rejection; })));
+                assertSame(active, NekoPluginRuntime.current());
+                assertSame(active, NekoRuntimeAccess.get());
+                assertSame(active.scriptCompilers(), ScriptCompilerRegistry.current());
+                assertSame(backends, ProbeBackendRegistry.get());
+                assertSame(activeConfig, ClassFilter.INSTANCE.config());
+                assertTrue(next.view().isEmpty());
             }
         }
 
@@ -235,6 +291,8 @@ class NekoRuntimePipelineLifecycleTest {
             assertEquals(List.of(GUARD + "/nekojs:javascript"), plugin.fullChecks);
             assertEquals(List.of(GUARD), plugin.openedWorkers);
             assertEquals(List.of(GUARD), plugin.closedWorkers);
+            assertThrows(IllegalStateException.class, NekoPluginRuntime::current);
+            assertThrows(IllegalStateException.class, NekoRuntimeAccess::get);
         }
 
         private static void assertFrozenReloadAndRollback(NekoJSPaths paths, PipelineFixture plugin) throws Exception {

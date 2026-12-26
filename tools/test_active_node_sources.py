@@ -16,7 +16,7 @@ spec.loader.exec_module(driver)
 
 
 class ActiveNodeSourceDriverTest(unittest.TestCase):
-    def run_driver(self, root, fail_check=None, fail_restore=False):
+    def run_driver(self, root, fail_check=None, fail_restore=False, override=None):
         def gradle(command, **kwargs):
             if command[1] == "switchVersion":
                 active = command[2].split("=", 1)[1]
@@ -29,7 +29,16 @@ class ActiveNodeSourceDriverTest(unittest.TestCase):
                     raise fail_check
                 report = root / "versions/node/build/node-source-selection.json"
                 report.parent.mkdir(parents=True, exist_ok=True)
-                report.write_text(json.dumps({"node": "node", "checks": [], "failures": []}), encoding="utf-8")
+                checks = []
+                for source_set in ("main", "test"):
+                    for kind in ("java", "resources"):
+                        folder = root / "versions/node/src" / source_set / kind
+                        checks.extend({"sourceSet": source_set, "kind": kind,
+                                       "path": path.relative_to(folder).as_posix(), "localSelected": True,
+                                       "sharedSelected": []} for path in folder.rglob("*") if path.is_file())
+                request = next(arg.split("=", 1)[1] for arg in command if arg.startswith("-Pnekojs.selectionRequest="))
+                data = {"node": "node", "checks": checks, "failures": [], "requestId": request}
+                report.write_text(json.dumps({**data, **(override or {})}), encoding="utf-8")
             return SimpleNamespace(returncode=0)
 
         with patch.object(driver, "ROOT", root), patch.object(driver, "NODES", ("node",)), \
@@ -68,6 +77,17 @@ class ActiveNodeSourceDriverTest(unittest.TestCase):
             self.assertEqual(b"original bytes\r\n", (root / "src/original.txt").read_bytes())
             self.assertFalse(list(root.rglob("NodeSourceOverride*Probe.java")))
             self.assertEqual([], json.loads((root / "reports/summary.json").read_text()))
+
+    def test_successful_gradle_exit_cannot_publish_stale_or_failed_evidence(self):
+        for override in ({"requestId": "stale"}, {"node": "another"}, {"failures": ["shadowed"]},
+                         {"checks": []}, {"checks": [{"localSelected": False, "sharedSelected": []}]}):
+            with self.subTest(override=override), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                self.checkout(root)
+                with self.assertRaises(RuntimeError):
+                    self.run_driver(root, override=override)
+                self.assertEqual([], json.loads((root / "reports/summary.json").read_text()))
+                self.assertEqual(b"original bytes\r\n", (root / "src/original.txt").read_bytes())
 
     def test_existing_probe_path_is_never_overwritten_or_removed(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -38,6 +38,7 @@ const PROBE_SCRIPTS = [
   'test:probe-method-bounds',
   'test:probe-inherited-bean',
   'test:probe-event-imports',
+  'test:probe-workspaces',
   'test:probe-owner-generics',
   'test:probe-method-selectors',
   'test:probe-mixed-quote-import',

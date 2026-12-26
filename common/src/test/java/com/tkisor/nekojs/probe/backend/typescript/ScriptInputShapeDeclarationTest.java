@@ -47,6 +47,14 @@ class ScriptInputShapeDeclarationTest {
         String expected = """
                 import { $EventTypes$Payload } from "java:othermod/events";
 
+                type $NekoPriorityName = "HIGHEST" | "HIGH" | "NORMAL" | "LOW" | "LOWEST";
+                type $NekoPrioritySpace = " " | "\\t" | "\\n" | "\\r" | "\\f" | "\\v";
+                type $NekoPriorityTrim<P extends string> =
+                    P extends `${$NekoPrioritySpace}${infer Rest}` ? $NekoPriorityTrim<Rest> :
+                    P extends `${infer Rest}${$NekoPrioritySpace}` ? $NekoPriorityTrim<Rest> : P;
+                type $NekoEventPriority<P extends string> =
+                    $NekoPriorityName | (P & (Uppercase<$NekoPriorityTrim<P>> extends $NekoPriorityName ? unknown : never));
+
                 declare module "@side-only/server/events" {
                 }
 
@@ -54,6 +62,10 @@ class ScriptInputShapeDeclarationTest {
 
                 declare global {
                     namespace OrdinaryEvents {
+                        function visit<P extends string>(
+                            priority: $NekoEventPriority<P>,
+                            handler: ((event: $EventTypes$Payload) => void)
+                        ): void;
                         function visit(handler: ((event: $EventTypes$Payload) => void)): void;
                     }
 
@@ -117,6 +129,9 @@ class ScriptInputShapeDeclarationTest {
                 // @ts-expect-error Literal fields preserve their declared domain.
                 TypedEvents.paint('demo', { format: 'other' }, (key, payload) => {});
                 TypedEvents.ordinary(event => { const count: number = event.count; });
+                TypedEvents.ordinary("high", event => { const count: number = event.count; });
+                // @ts-expect-error Explicit callable shapes do not acquire event bus overloads.
+                TypedEvents.paint("HIGH", () => {});
                 """);
     }
 

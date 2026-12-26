@@ -48,7 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class PlatformConcurrencyTest {
 
-    private static final Path GAME_DIR = Path.of(System.getProperty("java.io.tmpdir"), "nekojs-test-gamedir");
+    private static final Path GAME_DIR = TestPlatformInit.defaultGameDir();
     private static final Field PLATFORM_INSTANCE = field(Platform.class, "INSTANCE");
     private static final Field NEKOJS_PATHS_INSTANCE = field(NekoJSPaths.class, "INSTANCE");
     private static final Field NEKO_ID_COMPAT_ADAPTER = field(NekoIdCompat.class, "ADAPTER");

@@ -47,6 +47,7 @@ final class ScriptReloadCoordinator {
                 if (scriptType == ScriptType.STARTUP) {
                     manager.flushReadyNodeTimers();
                     ScriptEvents.post(manager.scriptEventBridge.scriptEventRegistrar());
+                    manager.flushReadyNodeTimers();
                 }
             } finally {
                 manager.pluginRuntime.fireAfterScriptsLoaded(scriptType);
@@ -60,8 +61,12 @@ final class ScriptReloadCoordinator {
     }
 
     void reload() {
+        reload(failure -> { throw failure; });
+    }
+
+    void reload(Consumer<RuntimeException> onCleanupFailure) {
         if (scriptType != ScriptType.STARTUP) {
-            reloadTransactional();
+            reloadTransactional(onCleanupFailure);
             return;
         }
         ReloadProgressTracker.begin(scriptType.name, 3);
@@ -89,7 +94,7 @@ final class ScriptReloadCoordinator {
     }
 
     /// A failed candidate must leave the active generation and its shared bindings intact.
-    private void reloadTransactional() {
+    private void reloadTransactional(Consumer<RuntimeException> onCleanupFailure) {
         ReloadProgressTracker.begin(scriptType.name, 7);
         boolean success = false;
         long generation = manager.generationId() + 1;
@@ -127,6 +132,15 @@ final class ScriptReloadCoordinator {
             manager.commitGeneration(generation, candidate, scripts, previous);
             step("committed");
             success = true;
+            // The candidate owns routing now. Old scope failures cannot undo the switch
+            // or prevent the new generation from running its post-commit work.
+            try {
+                manager.retirePrevious(previous);
+            } catch (RuntimeException cleanup) {
+                onCleanupFailure.accept(cleanup);
+            } finally {
+                candidate.globals().finishPublishedPlans();
+            }
             ScriptTypeEnv.logger(scriptType).info("Finished reloading {} scripts", scriptType.name());
         } catch (NekoReloadException failure) {
             // A close hook from the previous generation can fail after the candidate is already active.
@@ -212,7 +226,7 @@ final class ScriptReloadCoordinator {
     void runTests() {
         ScriptTypeEnv.logger(scriptType).info("Running TEST scripts");
 
-        reloadTransactional();
+        reload();
         flushTestTimers();
 
         ScriptTypeEnv.logger(scriptType).info("Finished running TEST scripts");

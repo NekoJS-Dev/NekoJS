@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.command;
 
 import com.tkisor.nekojs.core.fs.ScriptPathProvider;
+import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
 import com.tkisor.nekojs.core.lifecycle.ReloadFailureReport;
 import com.tkisor.nekojs.core.module.NekoModuleError;
 import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
@@ -11,6 +12,56 @@ import java.util.concurrent.CancellationException;
 
 final class ReloadChatFeedback {
     private ReloadChatFeedback() {}
+
+    enum PostReloadStage {
+        PACK_SELECTION("pack data selection", "nekojs.command.reload.pack_selection_failed"),
+        RECIPE_REPLAY("recipe replay", "nekojs.command.reload.recipe_replay_failed"),
+        PROCESSING("recipe/pack processing", "nekojs.command.reload.processing_failed");
+
+        final String description;
+        private final String key;
+
+        PostReloadStage(String description, String key) {
+            this.description = description;
+            this.key = key;
+        }
+
+        Component reason() {
+            return Component.translatable(key);
+        }
+    }
+
+    /// A native resource reload can commit another SERVER generation before its callbacks finish.
+    /// Preserve warnings from the initial commit when reporting the final active generation.
+    static NekoRuntimeRoot.ReloadResult afterResourceReload(NekoRuntimeRoot.ReloadResult initial, long activeGeneration) {
+        if (activeGeneration <= initial.generation()) return initial;
+        return new NekoRuntimeRoot.ReloadResult(initial.type(), initial.success(), initial.error(), activeGeneration,
+                initial.phase(), initial.sourceLocation(), initial.fileResult(), initial.cleanupFailures());
+    }
+
+    static Component packReplayFailure() {
+        return Component.translatableWithFallback("nekojs.command.packs.post_reload_failed",
+                "Packages committed, but post-reload application failed: %s",
+                Component.translatableWithFallback(PostReloadStage.RECIPE_REPLAY.key, "Recipe replay failed or did not run."));
+    }
+
+    static Component postFailure(NekoRuntimeRoot.ReloadResult result, PostReloadStage stage) {
+        Component reason = stage.reason();
+        if (!result.cleanupFailures().isEmpty()) {
+            reason = reason.copy().append(" ").append(cleanupReason(result));
+        }
+        return Component.translatable("nekojs.command.reload.committed_with_failure",
+                result.type().name, result.generation(), reason);
+    }
+
+    static Component cleanupWarning(NekoRuntimeRoot.ReloadResult result) {
+        return Component.translatable("nekojs.command.reload.committed_with_failure",
+                result.type().name, result.generation(), cleanupReason(result));
+    }
+
+    private static Component cleanupReason(NekoRuntimeRoot.ReloadResult result) {
+        return Component.translatable("nekojs.command.reload.cleanup_failed", result.cleanupFailures().size());
+    }
 
     /// Use authored coordinates only. Exception messages can contain absolute paths.
     static Component failure(ReloadFailureReport report, boolean isolated) {

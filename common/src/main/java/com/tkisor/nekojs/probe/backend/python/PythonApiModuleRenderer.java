@@ -310,13 +310,8 @@ final class PythonApiModuleRenderer {
             String className = groupClassNames.get(group);
             sb.append("\nclass ").append(className).append(":\n");
             for (EventInfo info : groupEntry.getValue()) {
-                EventPayload payload = payloads.get(info.entry().eventType());
-                if (info.entry().selectorRequired() || (payload != null && payload.selectorScoped())) {
-                    PythonEventRenderer.appendRequiredSelectors(sb, info.entry(), payload,
-                            info.eventType(), info.keyType(), false);
-                } else {
-                    appendEventMethods(sb, info);
-                }
+                PythonEventRenderer.appendEventMethods(sb, info.entry(), payloads.get(info.entry().eventType()),
+                        info.eventType(), info.keyType(), false);
             }
         }
 
@@ -342,41 +337,6 @@ final class PythonApiModuleRenderer {
         }
         sb.append("]\n");
         return sb.toString();
-    }
-
-    private static void appendEventMethods(StringBuilder sb, EventInfo info) {
-        String name = PythonClassRenderer.pyIdent(info.entry().name());
-        if (info.entry().scriptDefined()) {
-            sb.append("    class ").append(name).append(":\n");
-            sb.append("        @overload\n");
-            sb.append("        def __call__(self, handler: Callable[[Any], None]) -> None: ...\n");
-            sb.append("        @overload\n");
-            sb.append("        def __call__(self, priority: _EventPriority, handler: Callable[[Any], None]) -> None: ...\n");
-            sb.append("        def post(self, payload: Any = ...) -> None: ...\n");
-            sb.append("    ").append(name).append(": ").append(name).append('\n');
-            return;
-        }
-
-        String callbackReturn = info.entry().cancellable() ? "bool | None" : "None";
-        String handlerType = "Callable[[" + info.eventType() + "], " + callbackReturn + "]";
-
-        sb.append("    @overload\n");
-        sb.append("    def ").append(name)
-                .append("(self, handler: ").append(handlerType).append(") -> None: ...\n");
-        sb.append("    @overload\n");
-        sb.append("    def ").append(name)
-                .append("(self, priority: _EventPriority, handler: ").append(handlerType).append(") -> None: ...\n");
-
-        if (info.keyType() != null) {
-            sb.append("    @overload\n");
-            sb.append("    def ").append(name)
-                    .append("(self, extra: ").append(info.keyType())
-                    .append(", handler: ").append(handlerType).append(") -> None: ...\n");
-            sb.append("    @overload\n");
-            sb.append("    def ").append(name)
-                    .append("(self, priority: _EventPriority, extra: ").append(info.keyType())
-                    .append(", handler: ").append(handlerType).append(") -> None: ...\n");
-        }
     }
 
     private static String resolveBindingType(BindingCatalogEntry b,

@@ -21,8 +21,9 @@ public final class PythonParser {
     /** Per-function generator flag (top of stack = innermost function). Set when a yield is parsed. */
     private final Deque<boolean[]> fnGen = new ArrayDeque<>();
 
-    /** Node identity → 1-based Python source line, for statement-granularity source maps. */
+    /// The first token's one-based position distinguishes inline suites and semicolon-separated statements.
     private final IdentityHashMap<PythonNode, Integer> srcLines = new IdentityHashMap<>();
+    private final IdentityHashMap<PythonNode, Integer> srcColumns = new IdentityHashMap<>();
 
     public PythonParser(List<PythonToken> tokens) {
         this.tokens = tokens;
@@ -31,6 +32,15 @@ public final class PythonParser {
     /** Statement nodes → their Python source line (1-based). Populated during {@link #parseModule()}. */
     public IdentityHashMap<PythonNode, Integer> srcLines() {
         return srcLines;
+    }
+
+    IdentityHashMap<PythonNode, Integer> srcColumns() {
+        return srcColumns;
+    }
+
+    private void recordStart(PythonNode node, PythonToken start) {
+        srcLines.put(node, start.line());
+        srcColumns.put(node, start.col());
     }
 
     public PythonNode parseModule() {
@@ -45,18 +55,18 @@ public final class PythonParser {
         List<PythonNode> out = new ArrayList<>();
         skipNewlines();
         while (!at(PythonToken.Type.EOF) && !at(PythonToken.Type.DEDENT)) {
-            int stmtLine = peek().line();
+            PythonToken start = peek();
             if (atOp("@")) {
                 List<String> decorators = parseDecorators();
                 if (!peek().isKw("def") && !peek().isKw("class")) {
                     throw error("decorator must precede 'def' or 'class' but found '" + peek().text() + "'");
                 }
                 PythonNode n = parseCompound(decorators);
-                srcLines.put(n, stmtLine);
+                recordStart(n, start);
                 out.add(n);
             } else if (isCompoundKw()) {
                 PythonNode n = parseCompound(List.of());
-                srcLines.put(n, stmtLine);
+                recordStart(n, start);
                 out.add(n);
             } else {
                 out.addAll(parseSimpleList());
@@ -144,7 +154,7 @@ public final class PythonParser {
             tokens.set(pos, new PythonToken(PythonToken.Type.NAME, "if", elif.line(), elif.col()));
             PythonNode nested = parseIf();
             // The synthetic nested `if` bypasses parseStatements, so map it to the `elif` line here.
-            srcLines.put(nested, elif.line());
+            recordStart(nested, elif);
             elseBody.add(nested);
         } else if (matchKw("else")) {
             expectOp(":");
@@ -398,9 +408,9 @@ public final class PythonParser {
     private List<PythonNode> parseSimpleList() {
         List<PythonNode> out = new ArrayList<>();
         do {
-            int line = peek().line();
+            PythonToken start = peek();
             PythonNode statement = parseSimple();
-            srcLines.put(statement, line);
+            recordStart(statement, start);
             out.add(statement);
         } while (matchOp(";") && !atNewlineOrEnd());
         if (!at(PythonToken.Type.EOF)) expect(PythonToken.Type.NEWLINE, "NEWLINE");

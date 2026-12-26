@@ -222,7 +222,7 @@ class Ticket07RuntimeThreadsTest {
 
     @BeforeAll
     static void initPlatform() {
-        Path gameDir = Path.of(System.getProperty("java.io.tmpdir"), "nekojs-test-gamedir");
+        Path gameDir = TestPlatformInit.defaultGameDir();
         TestPlatformInit.ensureInitialized(gameDir);
     }
 

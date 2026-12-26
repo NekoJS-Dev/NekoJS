@@ -62,7 +62,8 @@ public final class EventGroup {
         }
     }
 
-    /** Collection only: native ScriptManager generations own all callback resources. */
+    /// Publishes supported legacy events under the plugin owner's versioned module.
+    /// Native script generations retain ownership of the original buses and listeners.
     public void register(EventGroupRegistry registry, boolean client) {
         Objects.requireNonNull(registry, "registry");
         frozen = true;
@@ -70,7 +71,13 @@ public final class EventGroup {
         boolean populated = false;
         for (EventHandler handler : handlers.values()) {
             if ((handler.phase() == ScriptType.CLIENT) == client) {
-                nativeGroup.add(handler.name, handler.phase().nativeType(), handler.nativeBus());
+                if (handler.target == null) {
+                    nativeGroup.add(handler.name, handler.phase().nativeType(), handler.nativeBus(),
+                            publication -> publication.versioned());
+                } else {
+                    // Targeted legacy subscriptions are unsupported and must not appear in Probe.
+                    nativeGroup.add(handler.name, handler.phase().nativeType(), handler.nativeBus());
+                }
                 populated = true;
             }
         }

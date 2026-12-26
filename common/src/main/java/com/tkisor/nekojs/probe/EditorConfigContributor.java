@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.probe;
 
+import com.tkisor.nekojs.api.workspace.JSConfigModel;
 import com.tkisor.nekojs.probe.events.Snippet;
 
 import java.util.List;
@@ -8,6 +9,16 @@ import java.nio.file.Path;
 
 /// Collects editor settings and snippets from Probe backends for merging into workspace files.
 public interface EditorConfigContributor {
+
+    /// Refreshes related settings together so a contributor can identify entries from the prior output.
+    default void mergeJsConfig(Path jsconfigFile, JSConfigModel model) {
+        mergeJsConfigPaths(jsconfigFile, model.compilerOptions.paths);
+        mergeJsConfigIncludes(jsconfigFile, model.include);
+        if (model.compilerOptions.typeRoots != null) {
+            mergeJsConfigTypeRoots(jsconfigFile, model.compilerOptions.typeRoots);
+        }
+        mergeJsConfigTypeAcquisition(jsconfigFile, model.typeAcquisition.enable);
+    }
 
     /**
      * Merges path aliases into {@code compilerOptions.paths} of the given {@code jsconfig.json}.

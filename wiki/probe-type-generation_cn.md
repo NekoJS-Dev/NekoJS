@@ -14,9 +14,9 @@ Probe 是 NekoJS 内置的类型声明生成器，作用相当于 ProbeJS。它�
 
 1. 进入世界，执行 `/nekojs probe`。
 2. 用 VS Code 打开一个脚本目录，例如 `nekojs/server_scripts`。
-3. 打开一个 `.js` 或 `.ts` 文件，输入 `ServerEvents.`，应该能看到补全列表。
+3. 在服务端脚本目录中打开一个 `.js` 或 `.ts` 文件，写入 `import { ServerEvents } from "nekojs:event/versioned"`。在下一行输入 `ServerEvents.`，应该能看到补全列表。
 
-生成的文件在游戏目录下的 `.neko_probe/`，和 `nekojs/` 在同一层。不要手动修改它们，下次生成会覆盖。
+默认输出目录是游戏目录下的 `.neko_probe/`，与 `nekojs/` 同级。如果设置了 `baseDir` 或语言的 `outputDir`，请按配置查找对应的输出目录。下次生成会覆盖文件中的手动修改。
 
 装了新模组、注册了新物品之后，再执行一次 `/nekojs probe`。声明只反映执行命令那一刻的游戏状态。
 
@@ -51,7 +51,7 @@ NeoForge 在 Probe 已启用、`runAtStartup = true` 且扫描模式不是 `NONE
 
 Probe 会自动维护每个脚本目录下的 `jsconfig.json`，你不需要手写。它会：
 
-- 把 `java:*`、`@side-only/...`、`@special` 等模块名映射到 `.neko_probe/typescript/`；
+- 把 `java:*`、`@side-only/...`、`@special` 等模块名映射到 TypeScript 输出目录（默认为 `.neko_probe/typescript/`）。
 - 让每种脚本只看到自己能用的事件和绑定，例如 `server_scripts` 里看不到客户端事件；
 - 保留你自己加的配置。你手动加的 `include`、`typeRoots` 或其他选项不会被覆盖。
 
@@ -74,7 +74,7 @@ from nekojs import *
 3. 在 VS Code 里装 Pylance 扩展。
 4. 用 VS Code 直接打开游戏目录、`nekojs/` 或某个脚本目录，不要打开它们的上层文件夹。Pylance 只读取工作区根目录的配置。
 
-Probe 会在这些目录写入 `pyrightconfig.json` 和 `.vscode/settings.json`，把 `.neko_probe/python` 加进搜索路径。如果你没有自己设置 `python.languageServer`，它会被设为 `"Pylance"`。
+Probe 会在这些目录写入 `pyrightconfig.json` 和 `.vscode/settings.json`，将 Python 输出目录（默认为 `.neko_probe/python`）加入搜索路径。如果你没有自己设置 `python.languageServer`，它会被设为 `"Pylance"`。
 
 Python 声明比 TypeScript 粗略：泛型都变成 `Any`，复杂的对象形状变成 `dict[str, Any]`。日常补全够用。详见 [Python 脚本](python-scripts_cn)。
 
@@ -116,7 +116,7 @@ const id: RegistryTypes.Item = 'minecraft:diamond'
 | `scan.mode` | `"SMART"` | `SMART`：只扫描白名单里的包；`FULL`：不限白名单，只看排除列表和深度；`NONE`：不扫描，probe 会失败 |
 | `scan.extraIncludePackages` | `[]` | 在默认白名单之外**追加**要扫描的包 |
 | `scan.includePackages` | `[]` | 非空时**替换**整个默认白名单。一般用 `extraIncludePackages` |
-| `scan.excludePackages` | 内置列表 | 不扫描的包，任何模式下都生效 |
+| `scan.excludePackages` | 内置列表 | 指定该项会替换整份默认排除列表，所有扫描模式都遵守它 |
 | `scan.forceScanMods` | `["minecraft"]` | 强制扫描的模组 ID 或包名 |
 | `scan.maxDepth` | `5` | 从事件和绑定出发，最多沿类型引用走几层 |
 | `languages.<语言>.outputDir` | 语言名 | 该语言在 `baseDir` 下的子目录 |
@@ -127,9 +127,10 @@ const id: RegistryTypes.Item = 'minecraft:diamond'
 ```toml
 [scan]
 extraIncludePackages = ["com.example.mymod", "com.mojang"]
-excludePackages = ["com.example.mymod.debug"]
 maxDepth = 6
 ```
+
+Probe 只从 `nekojs/config/probe.toml` 读取配置。引擎的旧路径回退规则不适用于此文件。默认输出根目录 `.neko_probe` 与 `nekojs` 同级。例如，在顶层设 `baseDir = "types"`，在 `[languages.typescript]` 下设 `outputDir = "ts"`，声明会写到游戏目录下的 `types/ts`。
 
 关于包规则：
 
@@ -146,9 +147,9 @@ maxDepth = 6
 <a id="wiki-section-10"></a>
 ### 没有补全
 
-1. 确认执行过 `/nekojs probe`，游戏目录下有 `.neko_probe/typescript/`。
+1. 运行 `/nekojs probe`，确认 TypeScript 输出目录存在。默认路径是游戏目录下的 `.neko_probe/typescript/`。自定义了 `baseDir` 或 `outputDir` 时，检查实际输出位置。
 2. 用 VS Code 打开脚本目录，而不是游戏目录的上层文件夹。
-3. 如果 `jsconfig.json` 被你改坏了，执行 `/nekojs probe reset_config`。
+3. 如果 `jsconfig.json` 有语法错误，先备份。散装脚本目录可以用 `/nekojs probe reset_config` 重建配置。脚本包中的文件请手动修复，或移走后重新运行 `/nekojs probe`。
 4. Python 见上文“Python”一节的四个步骤。
 
 <a id="wiki-section-11"></a>
@@ -161,7 +162,7 @@ maxDepth = 6
 <a id="wiki-section-12"></a>
 ### 日志里出现 NEKO-4048
 
-`NEKO-4048` 表示有些声明引用的类型没法生成，例如被排除、被隐藏或无法读取。缺了哪些写在 `.neko_probe/typescript/@special/dependencies.json`。声明文件已经生成，只是编辑器里可能有个别类型显示为找不到。可以检查是不是把需要的包排除了。
+`NEKO-4048` 表示有些声明引用的类型无法生成，例如被排除、被隐藏或无法读取。缺失清单在 TypeScript 输出目录下的 `@special/dependencies.json`。声明文件已经生成，编辑器里可能有个别类型显示为找不到。请检查是否排除了需要的包。
 
 <a id="wiki-section-13"></a>
 ### 方法要写成 `vector["x()"]()`
@@ -184,7 +185,7 @@ maxDepth = 6
 <a id="wiki-section-16"></a>
 ## 用脚本调整声明：ProbeEvents
 
-生成的声明不对或者不够好时，可以在 `server_scripts` 里用 `ProbeEvents` 修改它们，而不是手改生成的文件。这些事件只在执行 `/nekojs probe` 时触发，监听器要写在脚本顶层。
+在 NeoForge 上，从 `nekojs:event/versioned` 导入 `ProbeEvents`，在启动脚本或服务端脚本的顶层注册监听器。这些监听器会在生成声明时生效，包括开服时自动生成的情况。手动执行命令时，服务端线程负责运行脚本回调，工作线程负责反射和生成文件。Fabric 内置插件支持 Probe 命令，但没有发布这个事件组。
 
 | 事件 | 作用 |
 |---|---|
@@ -217,7 +218,7 @@ ProbeEvents.modifyType(event => {
 })
 ```
 
-- `event.forClass(类名)` 返回这个类的编辑器。类不在本次扫描范围内时返回 `null`，所以要判空。`event.hasClass(类名)` 可以先检查。
+- `event.forClass(类名)` 返回这个类的编辑器。类不在本次扫描范围内时返回 `null`，所以要判空。`event.hasClass(类名)` 可以先检查。请在 `modifyType` 回调内同步完成编辑。不要把事件或编辑器留到定时器、异步任务里使用。
 - `event.type(...)`、`event.array(类型)`、`event.union(a, b, ...)` 用来构造复杂类型。
 - 按名字操作的方法会作用于**所有同名重载**。找不到成员时什么也不做，不报错。
 
@@ -304,12 +305,12 @@ ProbeEvents.snippets(event => {
 
 4. 写入工作区基础配置（WorkspaceGenerator）
 
-5. 依次运行每个选中的 backend
+5. 运行选中的 backend，多个 backend 可以并行执行
    render() 在内存中产出 “相对路径 → 文本”
    ProbeOutputCommitter 逐文件同步到输出目录：
    内容相同跳过，有变化覆盖，本次没产出的删除
 
-6. 各 backend 贡献编辑器配置（jsconfig / pyrightconfig / settings.json / snippets）
+6. 串行合并成功的 backend 提供的编辑器配置（jsconfig / pyrightconfig / settings.json / snippets）
 ```
 
 需要注意：
@@ -367,16 +368,16 @@ Binding 和事件 API 模块声明写在 `@side-only/<side>/bindings/api-modules
 每次 probe 只更新自己管理的条目，其他内容原样保留：
 
 - `compilerOptions.paths`：`java:*`、`@side-only/<side>`、`@side-only/<side>/*`、`@special`、`@special/*`；
-- `include`：指向 `.neko_probe/typescript/` 下 `@package`、`@manual`、`@side-only/<side>`、`@nekojs/managed/<side>` 的条目，以及标准脚本文件的 glob；
+- `include` 包括配置的输出目录下的 `@package`、`@manual`、`@side-only/<side>`、`@nekojs/managed/<side>`，以及标准脚本文件的 glob。
 - `typeRoots`：`<输出目录>/@package` 和 `../node_modules/@types`；
 - `typeAcquisition.enable = false`；
 - JSX 相关的键，跟随 `engine.toml` 的 `jsxAutomaticRuntime`，见 [TypeScript 与 JSX](typescript-and-jsx_cn)。
 
-相对路径按脚本目录和输出目录的位置自动计算。`.neko_probe/jsconfig.json` 也会生成一份。
+相对路径从脚本目录算到当前选定的 TypeScript 输出目录，已启用且未签名的本地 GLOBAL 和 WORLD 脚本包也遵循这条规则。独立 Probe 项目同样使用该输出位置。无法安全合并已有的 `jsconfig.json` 时，Probe 会保留原文件并报告 `NEKO-4068`。使用 `reset_config` 前，请先备份自定义设置。
 
 Python 的 `extraPaths` 写进游戏目录、`nekojs/`、各脚本目录，以及脚本目录下包含 `.py` 文件的子目录（最多 8 层，跳过依赖、构建和缓存目录）。
 
-`reset_config` 会删除各 backend 整个拥有的配置文件（jsconfig、pyrightconfig、snippets），保留与用户共享的 `.vscode/settings.json`，然后重建默认配置并重新运行 TypeScript probe。
+`reset_config` 会删除各后端独立管理的配置文件（jsconfig、pyrightconfig、snippets），然后重新生成配置和声明。TypeScript 后端只重置四种散装脚本目录、Mixin 和独立 Probe 项目的配置，保留 GLOBAL 和 WORLD 脚本包中的配置以及共享的 `.vscode/settings.json`。重新生成时仍会补齐包内缺失的配置，并尝试合并已有文件。若已有一轮生成正在运行，重置请求会被拒绝，现有文件保持不变。
 
 <a id="wiki-section-24"></a>
 ### 关键类

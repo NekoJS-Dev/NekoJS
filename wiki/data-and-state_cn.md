@@ -34,13 +34,19 @@ shared.mode = 'cooperative'
 console.info('服务端脚本已加载次数：' + global.loads)
 ```
 
-- **作用域区别**：`global` 按脚本类型隔离（服务端脚本和客户端脚本各用各的 `global`）；`shared` 跨类型互通，但**仅在单人游戏（同一 JVM 进程）有效**——多人服务器和玩家客户端分别跑在两台电脑上，绝对读不到对方的 `shared`。
-- **生命周期与大坑**：
-  - **退出当前存档、进另一个存档时不会清空**！千万别把“某个存档独有的玩家进度”只放进 `global`，否则切档会串数据。
-  - **reload 时的清理规则**：每次重载成功后，上一次脚本存进 `global` 的**复杂 JS 对象、数组和函数会被自动剔除**，只有数字、字符串、布尔值这类基础原始值会留下来。如果要跨 reload 保存结构化数据，请转成 JSON 字符串存，或在每次脚本加载时重新初始化。
-  - **reload 失败时**：顶层新的 `global.xxx = ...` 赋值不会生效；但如果报错前已经原地修改了旧对象的内部属性（如 `global.box.v = 2`），该原地修改会留下。
+- `global` 按脚本类型隔离。同一类脚本共享一份，服务端和客户端脚本各有一份。
+- `shared` 供同一游戏进程内的不同脚本类型使用。单人游戏的客户端和服务端在同一个进程内，多人游戏的服务端和每个客户端各有独立的 `shared`。
 
 <a id="wiki-section-4"></a>
+### 何时清空数据
+
+- 成功重载后保留数字、字符串和布尔值等基本值。上例中每次执行 `/nekojs reload` 都会让 `global.loads` 增加 1。上一代脚本创建的 JS 对象、数组和函数会被清除。需要跨重载保留的复杂数据可以先转成 JSON 字符串。
+- 切换存档时，仍在同一运行时中的值会保留。请勿用 `global` 保存单个世界的进度。
+- 关闭游戏后会清空内存数据。需要持久化时使用 `JsonIO` 或 PData。
+
+整类重载在提交前失败时，候选脚本对 `global` 和 `shared` 顶层键的赋值会被丢弃。直接修改已有对象的内部属性（例如 `global.box.v = 2`）仍会影响旧脚本。需要回滚时，先创建新对象，再给顶层键赋值。
+
+<a id="wiki-section-5"></a>
 ## 3. `JsonIO`：读写本地 JSON 文件
 
 如果你想保存重启游戏后依然存在的全局配置或统计记录，用 `JsonIO` 把数据写进 `nekojs/data/` 目录：
@@ -62,12 +68,12 @@ JsonIO.write('example_store/visits.json', { visits: visits + 1 })
 3. **跨存档共用**：这里的文件跟着游戏实例走，**不按世界存档隔离**。需要区分存档时，请自己在文件名里拼上世界标识。
 4. **体积上限**：嵌套最多 64 层、最多 10,000 个节点、文本总长约 100 万字符；超限、包含函数或循环引用都会直接报错。
 
-<a id="wiki-section-5"></a>
-## 4. `PData`：跟随意体与物品进存档
+<a id="wiki-section-6"></a>
+## 4. `PData` 随实体与物品存档
 
 `PData` 是附加在实体（玩家、生物）或物品栈上的一块专属 NBT 数据，由游戏存档自动持久化。键名强烈建议带上你自己的命名空间前缀（如 `'mymod:mana'`），防止与其他脚本或模组撞名。
 
-<a id="wiki-section-6"></a>
+<a id="wiki-section-7"></a>
 ### 玩家与生物实体（`entity.pdata()`）
 
 ```javascript
@@ -88,7 +94,7 @@ PlayerEvents.loggedIn(event => {
 - **常用读写方法**：
   - 读取：`getInt`、`getLong`、`getDouble`、`getString`、`getBoolean`、`getCompound` 等。键不存在时默认返回 `0`、`''` 或 `false`；需要区分“没存过”还是“值恰好为 0”时，先调 `data.contains(key)`。
   - 写入与清理：`putInt`、`putString`、`putBoolean`、`putCompound`、`remove(key)`、`clear()`。注意 `getCompound` 拿到的是副本，改完里面内容后要 `putCompound` 写回。
-  - 事务批处理：`data.edit(tag => { tag.putInt('a', 1); tag.putString('b', 'x') })`——若回调中途抛错，整批修改自动作废。
+  - 用 `data.edit(tag => { tag.putInt('a', 1); tag.putString('b', 'x') })` 批量修改。回调编辑的是副本。直接通过 `data` 或嵌套编辑写入的其他键会保留，包括同一个复合标签内不同的子键。列表按整体处理。同一个键发生冲突时，以外层编辑对该键的改动为准。如果回调抛错，副本会被丢弃，已经单独提交的修改仍然保留。
 
 **保存对象和列表**
 
@@ -127,9 +133,7 @@ data.putInt('example:roll', 42)
 - 按每个接收范围分别计算完整快照的二进制大小。超过 **32,768 字节** 时记录 `NEKO-3010` 并清除该范围的客户端副本。服务端保留原数据，数据缩小后下次同步会恢复。
 - 实体客户端副本只读，写入会报 `NEKO-4013`。物品栈走原版组件同步，不能设置上述规则。联机时请同时更新客户端和服务端。
 
-> **旧版 Fabric 存档兼容提示**：极早期 Fabric 版本曾把实体 PData 多包了一层存进 `NekoJSPersistentData` 同名子复合标签下。新版不会强行改写旧档结构；若升级后发现读不到老存档数据，可先检查 `data.getCompound('NekoJSPersistentData')`，备份存档后再做迁移。
-
-<a id="wiki-section-7"></a>
+<a id="wiki-section-8"></a>
 ### 物品栈（`stack.pdata()`）
 
 ```javascript
@@ -141,11 +145,8 @@ stack.pdata().putString('example:owner', 'Steve')
 - **慎用 `clear()`**：其他模组或原版数据包也可能往 `minecraft:custom_data` 里写字段。平时删除自己的数据请用 `remove('mymod:key')`；调用 `clear()` 会把整个 `custom_data` 组件连同别人的数据一锅端掉！
 - 修改物品数据请始终在**服务端脚本**进行，客户端改物品不会同步回服务端真实背包。
 
-<a id="wiki-section-8"></a>
-## 5. 联机通信：`ClientData` 与 `Network`
-
 <a id="wiki-section-9"></a>
-### `ClientData`：服务端向客户端单向推状态
+## 5. `ClientData` 从服务端向客户端推送状态
 
 最适合“服务端算好数值（如自定义法力值、副本倒计时、全局阶段），推给客户端画 HUD 或 JSX 界面”：
 
@@ -172,7 +173,7 @@ function readStatus() {
 - 客户端脚本 reload 不会丢失 `clientData`，但**玩家退出世界或断线重连时会全部清空**——所以记得在 `PlayerEvents.loggedIn` 里给刚进服的玩家补发一次初始状态。
 
 <a id="wiki-section-10"></a>
-### `Network` + `NetworkEvents`：双端收发自定义消息
+## 6. `Network` 和 `NetworkEvents` 收发自定义消息
 
 当需要“客户端按下某按钮通知服务端办事”或“服务端触发客户端播放一次性特效”这类动作型通信时，按频道名（最长 64 字符）收发网络包：
 
@@ -194,6 +195,13 @@ NetworkEvents.server('example:refresh', event => {
 - **发送端**：客户端调 `Network.sendToServer(channel, data)`；服务端调 `Network.sendToPlayer(player, channel, data)` 或 `Network.sendToAll(channel, data)`（`data` 可传普通 JS 对象或 `null`）。
 - **接收端**：服务端用 `NetworkEvents.server(channel, cb)`，客户端用 `NetworkEvents.client(channel, cb)`。
 - ⚠️ **服务端防作弊铁律**：任何来自客户端的消息都可能被外挂伪造！服务端处理 `NetworkEvents.server` 时，**永远以 `event.player` 判定是谁发的包**（别信 `event.data` 里写的玩家名），并务必校验该玩家当前是否有权限、发包频率是否异常、数值是否越界。
+
+<a id="wiki-section-11"></a>
+## 7. 注意事项
+
+- 修改后的数据会自动同步，一般无需手动调用 `markDirty()` 或 `sync()`。`sync()` 可立即请求同步。这两种方法都不会将数据写入磁盘。
+- 注册新内容后需要重启游戏。详见[脚本基础](script-basics_cn)。
+- **旧版 Fabric 存档兼容提示**：极早期 Fabric 版本曾把实体 PData 多包了一层存进 `NekoJSPersistentData` 同名子复合标签下。新版不会强行改写旧档结构；若升级后发现读不到老存档数据，可先检查 `data.getCompound('NekoJSPersistentData')`，备份存档后再做迁移。
 
 <!-- wiki-nav -->
 

@@ -20,7 +20,7 @@ The NekoJS script API uses only a few fixed patterns. Once you know them, you ca
 <a id="wiki-section-3"></a>
 ## Event Groups: subscribing to events
 
-Events are grouped by purpose, such as `ServerEvents`, `PlayerEvents` and `ClientEvents`. Add the event name after the group and pass a callback:
+Events are grouped by purpose, such as `ServerEvents`, `PlayerEvents` and `ClientEvents`. Import each Event Group explicitly. Use `nekojs:event/versioned` for native events or `nekojs:event/stable` for portable event views. Append `/<owner>` for plugin event modules. This login example uses NeoForge.
 
 ```javascript
 import { PlayerEvents } from "nekojs:event/versioned";
@@ -35,9 +35,9 @@ The `event` your callback receives is the Event Object. Everything about this oc
 
 Some events can be filtered by ID. The filter goes before the callback: `PlayerEvents.inventoryChanged('minecraft:diamond', event => { ... })`.
 
-To cancel a cancellable event, `return true` from the callback. There is no general `event.cancel()`.
+For events that support boolean cancellation, `return true` from the callback. Some native events require setting a result on the Event Object, depending on the loader. There is no general `event.cancel()`.
 
-The same event can have different members on different loaders. The login event above uses `event.entity` on NeoForge; on Fabric, use `event.player` instead. For each event's script type, cancellability and members, see the [Event reference](event-reference_us).
+The same event can have different members on different loaders. The login event above uses `event.entity` on NeoForge and `event.player` on Fabric. If you only need to log the player's name, import `PlayerEvents` from `nekojs:event/stable` on either loader and read `event.playerName` in the login callback. See the [Event reference](event-reference_us) for each event's Script Type, cancellation behavior and members.
 
 <a id="wiki-section-4"></a>
 ## Bindings: general helpers
@@ -82,7 +82,7 @@ When you are not sure whether a property is writable or what it is called, run `
 <a id="wiki-section-7"></a>
 ## When to pass an object
 
-Some APIs take a plain object `{ ... }`. These objects are just data, not another pattern:
+Some APIs accept a plain object `{ ... }` as data. Use the render options and `Network.sendToServer` in this table from client scripts. Import `ClientEvents` from `nekojs:event/versioned`.
 
 | Use | Example | What the object holds |
 |---|---|---|

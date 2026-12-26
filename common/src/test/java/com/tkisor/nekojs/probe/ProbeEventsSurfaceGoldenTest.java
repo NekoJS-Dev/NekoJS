@@ -40,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// Checks that each Probe event is declared once on the server and excluded from the client.
+/// Checks that each server Probe event has one subscription per supported signature and stays off the client.
 class ProbeEventsSurfaceGoldenTest {
 
     private static final Set<String> PROBE_ONLY_MEMBERS =
@@ -106,7 +106,9 @@ class ProbeEventsSurfaceGoldenTest {
 
         for (String member : PROBE_ONLY_MEMBERS) {
             assertEquals(1, count("function " + member + "(", actual),
-                    member + " must be declared exactly once");
+                    member + " must have one handler-only overload");
+            assertEquals(1, count("function " + member + "<P extends string>(", actual),
+                    member + " must have one priority overload");
         }
         assertFalse(actual.contains("payload?: any"), "probe events are not script-defined events");
     }
@@ -129,7 +131,7 @@ class ProbeEventsSurfaceGoldenTest {
     }
 
     @Test
-    void probeEventsPythonDeclarationRendersEachMemberOnce() {
+    void probeEventsPythonDeclarationRendersEachSubscriptionOnce() {
         EventGroupRegistry registry = new EventGroupRegistry.Impl().scopedTo("nekojs");
         registry.register(ProbeEvents.GROUP);
         List<EventCatalogEntry> serverEntries = NekoScriptCatalog.events(
@@ -139,8 +141,11 @@ class ProbeEventsSurfaceGoldenTest {
                 .render(ScriptType.SERVER, serverEntries, null);
         assertEquals(1, count("class ProbeEventsType:", py), "one group class");
         for (String member : PROBE_ONLY_MEMBERS) {
-            assertEquals(1, count("def " + member + "(", py),
-                    member + " must render exactly once in the Python declaration");
+            String method = "def " + member + "(";
+            String overload = "    @staticmethod\n    @overload\n    " + method;
+            assertEquals(2, count(method, py), member + " must have exactly two subscription overloads");
+            assertEquals(1, count(overload + "handler: Callable[[", py), py);
+            assertEquals(1, count(overload + "priority: _EventPriority, handler: Callable[[", py), py);
         }
     }
 

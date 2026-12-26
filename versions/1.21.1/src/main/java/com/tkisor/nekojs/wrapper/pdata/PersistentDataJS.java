@@ -154,16 +154,11 @@ public class PersistentDataJS {
         return this;
     }
 
-    /**
-     * Runs several edits as one transaction: they all apply to a single copy, which is written
-     * back once at the end, so consecutive {@code putXxx} calls do not copy and save each time.
-     * Script example: {@code entity.pdata.edit(tag => { tag.putInt("a",1); tag.putString("b","x"); })}
-     */
+    /// Saves the draft's changes once when the callback returns normally. Separate wrapper writes
+    /// commit independently. If both change a value, the draft is applied last.
     public PersistentDataJS edit(Consumer<CompoundTag> editor) {
         ensureWritable();
-        CompoundTag tag = getTag().copy();
-        editor.accept(tag);
-        saveTag(tag);
+        saveTag(PDataEdit.prepare(getter, editor));
         return this;
     }
 

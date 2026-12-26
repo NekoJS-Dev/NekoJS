@@ -13,6 +13,13 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 class NekoSourceMapBuilderTest {
     @Test
+    void lineMappingsKeepPairsAtColumnZeroAndSupportAuthoredColumns() {
+        String map = NekoSourceMapBuilder.fromLineMappings("source.py", "if True:\n    x = 1\ny = 2",
+                List.of(new int[]{0, 0}, new int[]{1, 1, 4}, new int[]{2, 2}), 3);
+        assertEquals("AAAA;AACI;AACJ", JsonParser.parseString(map).getAsJsonObject().get("mappings").getAsString());
+    }
+
+    @Test
     void exactIdentityPreservesTrailingLineAndUtf16Columns() {
         String source = "abc\nxy\n";
         JsonObject map = JsonParser.parseString(

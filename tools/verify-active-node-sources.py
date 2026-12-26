@@ -7,10 +7,28 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from uuid import uuid4
 
 
 ROOT = Path(__file__).resolve().parents[1]
 NODES = tuple(sorted(path.parent.name for path in (ROOT / "versions").glob("*/gradle.properties")))
+
+
+def read_selection(node, request_id, probes):
+    path = ROOT / "versions" / node / "build/node-source-selection.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("node") != node or data.pop("requestId", None) != request_id:
+        raise RuntimeError(f"Missing or stale source selection for {node}: {path}")
+    if data.get("failures") != [] or not isinstance(data.get("checks"), list):
+        raise RuntimeError(f"Invalid source selection for {node}: {data.get('failures')}")
+    selected = set()
+    for check in data["checks"]:
+        if not isinstance(check, dict) or check.get("localSelected") is not True or check.get("sharedSelected") != []:
+            raise RuntimeError(f"Unexpected source selection for {node}: {check}")
+        selected.add((check.get("sourceSet"), check.get("kind"), check.get("path")))
+    if probes - selected:
+        raise RuntimeError(f"Missing source probes for {node}: {sorted(probes - selected)}")
+    return data
 
 
 def main():
@@ -34,6 +52,7 @@ def main():
     results = []
     (args.target / "summary.json").write_text("[]\n", encoding="utf-8")
     fixtures = []
+    probes = set()
     created_directories = set()
     failure = None
 
@@ -64,6 +83,8 @@ def main():
             name = "NodeSourceOverride" + source_set.title() + "Probe"
             java_path = Path("com/tkisor/nekojs/buildfixture") / f"{name}.java"
             resource_path = Path("node-source-selection") / f"{source_set}-override.txt"
+            probes.add((source_set, "java", java_path.as_posix()))
+            probes.add((source_set, "resources", resource_path.as_posix()))
             roots = [ROOT / "src" / source_set, *(ROOT / "versions" / node / "src" / source_set for node in NODES)]
             if source_set == "main":
                 roots.append(ROOT / "src/fabric")
@@ -76,12 +97,15 @@ def main():
         for active in NODES:
             print(f"Switching active node to {active}", flush=True)
             gradle(["switchVersion", f"-Pnode={active}"], f"{active}-switch.txt")
+            if f'stonecutter active "{active}"' not in controller.read_text(encoding="utf-8").splitlines():
+                raise RuntimeError(f"Stonecutter did not activate {active}")
             tasks = ["verifySwitchTaskModel", *[f":{node}:verifyNodeSourceSelection" for node in NODES]]
             if args.compile:
                 tasks.extend(task for node in NODES for task in (f":{node}:classes", f":{node}:testClasses"))
-            gradle(["-I", "tools/verify-node-source-selection.init.gradle", *tasks], f"{active}-check.txt")
-            reports = [json.loads((ROOT / "versions" / node / "build/node-source-selection.json").read_text(encoding="utf-8"))
-                       for node in NODES]
+            request_id = uuid4().hex
+            gradle(["-I", "tools/verify-node-source-selection.init.gradle",
+                    f"-Pnekojs.selectionRequest={request_id}", *tasks], f"{active}-check.txt")
+            reports = [read_selection(node, request_id, probes) for node in NODES]
             results.append({"active": active, "compiled": args.compile, "nodes": reports})
             (args.target / "summary.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
             print(f"PASS {active}: all {len(NODES)} node selections" + (" and compilations" if args.compile else ""), flush=True)

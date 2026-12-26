@@ -1,28 +1,30 @@
 package com.tkisor.nekojs.probe;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
-import com.tkisor.nekojs.NekoJS;
-import com.tkisor.nekojs.core.fs.ClassFilter;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import com.tkisor.nekojs.api.workspace.JSConfigModel;
+import com.tkisor.nekojs.core.error.Diagnostics;
+import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.util.AtomicFiles;
 import com.tkisor.nekojs.probe.events.Snippet;
 
 import java.io.IOException;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
-import com.google.gson.JsonParseException;
-import com.tkisor.nekojs.core.error.Diagnostics;
-import java.util.function.Predicate;
 
 /// A file-backed [EditorConfigContributor]. Repeated runs refresh probe-managed settings
 /// while preserving unrelated user settings in valid JSON objects.
@@ -34,70 +36,74 @@ public final class FileEditorConfigContributor implements EditorConfigContributo
             new GsonBuilder().setPrettyPrinting().create();
 
     @Override
-    public void mergeJsConfigPaths(Path jsconfigFile, Map<String, List<String>> pathAliases) {
-        if (pathAliases == null || pathAliases.isEmpty()) return;
+    public void mergeJsConfig(Path file, JSConfigModel model) {
+        updateJsConfig(file, model.compilerOptions.paths, model.include,
+                model.compilerOptions.typeRoots, model.typeAcquisition.enable);
+    }
+
+    @Override
+    public void mergeJsConfigPaths(Path file, Map<String, List<String>> aliases) {
+        if (aliases != null && !aliases.isEmpty()) updateJsConfig(file, aliases, null, null, null);
+    }
+
+    @Override
+    public void mergeJsConfigIncludes(Path file, List<String> includes) {
+        if (includes != null && !includes.isEmpty()) updateJsConfig(file, Map.of(), includes, null, null);
+    }
+
+    @Override
+    public void mergeJsConfigTypeRoots(Path file, List<String> typeRoots) {
+        if (typeRoots != null && !typeRoots.isEmpty()) updateJsConfig(file, Map.of(), null, typeRoots, null);
+    }
+
+    @Override
+    public void mergeJsConfigTypeAcquisition(Path file, boolean enable) {
+        updateJsConfig(file, Map.of(), null, null, enable);
+    }
+
+    /// Read the old aliases before replacing them and publish all changes in a single write.
+    private static void updateJsConfig(Path file, Map<String, List<String>> aliases,
+                                       List<String> includes, List<String> typeRoots, Boolean acquire) {
         try {
-            JsonObject root = readJsonOrEmpty(jsconfigFile);
-            JsonObject compilerOptions = asObject(root, "compilerOptions");
-            JsonObject paths = compilerOptions.has("paths") ? asObject(compilerOptions, "paths") : new JsonObject();
-            for (var e : pathAliases.entrySet()) {
-                paths.add(e.getKey(), GSON.toJsonTree(e.getValue()));
+            if (Files.isSymbolicLink(file)) {
+                throw new IOException("[NEKO-4068] Cannot replace a linked jsconfig.json");
             }
-            compilerOptions.add("paths", paths);
-            reconcileJsxRuntime(compilerOptions);
-            root.add("compilerOptions", compilerOptions);
-            writeJson(jsconfigFile, root);
+            String previous = Files.notExists(file) ? null : Files.readString(file);
+            JsonObject root = previous == null ? new JsonObject() : parseJsConfig(previous);
+            if (previous == null && includes != null && !aliases.isEmpty()) {
+                root.add("compilerOptions", GSON.toJsonTree(new JSConfigModel.CompilerOptions()));
+            }
+            JsonObject options = asObject(root, "compilerOptions");
+            JsonObject paths = aliases.isEmpty() ? new JsonObject() : asObject(options, "paths");
+            if (includes != null) {
+                refreshManagedEntries(root, "include", includes, priorEntries(paths, aliases, includes));
+            }
+            if (typeRoots != null) {
+                refreshManagedEntries(options, "typeRoots", typeRoots, priorEntries(paths, aliases, typeRoots));
+            }
+            aliases.forEach((name, targets) -> paths.add(name, GSON.toJsonTree(targets)));
+            if (acquire != null) {
+                root.add("typeAcquisition", GSON.toJsonTree(Map.of("enable", acquire)));
+            }
+            reconcileJsxRuntime(options);
+            String updated = GSON.toJson(root);
+            if (!updated.equals(previous)) {
+                AtomicFiles.writeBytes(file, updated.getBytes(StandardCharsets.UTF_8), "jsconfig-", false);
+            }
         } catch (Exception ex) {
             Diagnostics.report("probe-editor-config", Diagnostics.Severity.WARN,
-                    "jsconfig 合并失败（" + jsconfigFile + "）：编辑器可能读不到 probe 生成的类型配置", ex);
+                    "[NEKO-4068] Could not merge Probe editor settings. Configuration left unchanged at " + file, ex);
         }
     }
 
-    @Override
-    public void mergeJsConfigIncludes(Path jsconfigFile, List<String> includeGlobs) {
-        if (includeGlobs == null || includeGlobs.isEmpty()) return;
-        try {
-            JsonObject root = readJsonOrEmpty(jsconfigFile);
-            root.add("include", GSON.toJsonTree(refreshManagedEntries(
-                    existingStrings(root, "include"), includeGlobs, FileEditorConfigContributor::isProbeManagedInclude)));
-            reconcileJsxRuntime(asObject(root, "compilerOptions"));
-            writeJson(jsconfigFile, root);
-        } catch (Exception ex) {
-            Diagnostics.report("probe-editor-config", Diagnostics.Severity.WARN,
-                    "jsconfig include 合并失败（" + jsconfigFile + "）：编辑器可能不扫描 probe 输出目录", ex);
-        }
-    }
-
-    @Override
-    public void mergeJsConfigTypeRoots(Path jsconfigFile, List<String> typeRoots) {
-        if (typeRoots == null || typeRoots.isEmpty()) return;
-        try {
-            JsonObject root = readJsonOrEmpty(jsconfigFile);
-            JsonObject compilerOptions = asObject(root, "compilerOptions");
-            compilerOptions.add("typeRoots", GSON.toJsonTree(refreshManagedEntries(
-                    existingStrings(compilerOptions, "typeRoots"), typeRoots, FileEditorConfigContributor::isProbeManagedTypeRoot)));
-            reconcileJsxRuntime(compilerOptions);
-            root.add("compilerOptions", compilerOptions);
-            writeJson(jsconfigFile, root);
-        } catch (Exception ex) {
-            Diagnostics.report("probe-editor-config", Diagnostics.Severity.WARN,
-                    "jsconfig typeRoots 合并失败（" + jsconfigFile + "）", ex);
-        }
-    }
-
-    @Override
-    public void mergeJsConfigTypeAcquisition(Path jsconfigFile, boolean enable) {
-        try {
-            JsonObject root = readJsonOrEmpty(jsconfigFile);
-            JsonObject typeAcquisition = new JsonObject();
-            typeAcquisition.addProperty("enable", enable);
-            // Probe replaces the entire top-level typeAcquisition object.
-            root.add("typeAcquisition", typeAcquisition);
-            reconcileJsxRuntime(asObject(root, "compilerOptions"));
-            writeJson(jsconfigFile, root);
-        } catch (Exception ex) {
-            Diagnostics.report("probe-editor-config", Diagnostics.Severity.WARN,
-                    "jsconfig typeAcquisition 合并失败（" + jsconfigFile + "）：ATA 可能重新联网拉 @types", ex);
+    private static JsonObject parseJsConfig(String content) throws IOException {
+        // Avoid lenient parsing that would silently discard comments or repair a half-written file.
+        try (JsonReader reader = new JsonReader(new StringReader(content))) {
+            JsonElement element = GSON.getAdapter(JsonElement.class).read(reader);
+            if (!element.isJsonObject() || reader.peek() != JsonToken.END_DOCUMENT) {
+                throw new JsonParseException("[NEKO-4068] Expected one JSON object in jsconfig.json");
+            }
+            return element.getAsJsonObject();
         }
     }
 
@@ -271,45 +277,64 @@ public final class FileEditorConfigContributor implements EditorConfigContributo
 
     // -------------------- Internals --------------------
 
-    /** Standard script file globs for jsconfig include. probe contributes (refreshes) them on
-     * every run, and {@link #isProbeManagedInclude} recognises them together with the d.ts globs. */
-    private static final Set<String> SCRIPT_FILE_GLOBS = Set.of(
-            "./**/*.js", "./**/*.mjs", "./**/*.cjs",
-            "./**/*.ts", "./**/*.jsx", "./**/*.tsx");
+    private static final Set<String> SCRIPT_FILE_GLOBS = Set.copyOf(new JSConfigModel().include);
 
-    /// Places current contributions first, then appends distinct unmanaged entries in their original order.
-    private static List<String> refreshManagedEntries(List<String> existing, List<String> contributed,
-                                                      Predicate<String> managed) {
-        List<String> out = new ArrayList<>(contributed);
-        for (String entry : existing) {
-            if (managed.test(entry) || out.contains(entry)) continue;
-            out.add(entry);
+    /// The old alias identifies the exact output prefix, including custom base directories.
+    /// Only replace entries corresponding to the globs or roots this project contributes now.
+    private static Set<String> priorEntries(JsonObject paths, Map<String, List<String>> aliases,
+                                             List<String> contributed) {
+        boolean mixin = aliases.containsKey("nekojs/mixin");
+        String key = mixin ? "nekojs/mixin" : "java:*";
+        String suffix = mixin ? "/@mixin/index.d.ts" : "/@package/*";
+        JsonElement old = paths.get(key);
+        List<String> targets = aliases.get(key);
+        if (old == null || !old.isJsonArray() || old.getAsJsonArray().size() != 1
+                || targets == null || targets.size() != 1) return Set.of();
+        String before = old.getAsJsonArray().get(0).getAsString();
+        String after = targets.getFirst();
+        if (!before.endsWith(suffix) || !after.endsWith(suffix)) return Set.of();
+
+        String previous = before.substring(0, before.length() - suffix.length());
+        String current = after.substring(0, after.length() - suffix.length());
+        Set<String> stale = new LinkedHashSet<>();
+        for (String entry : contributed) {
+            if (entry.startsWith(current + "/")) stale.add(previous + entry.substring(current.length()));
         }
-        return out;
-    }
-
-    /** probe-managed entry in include: every glob that points into {@code .neko_probe/}, including
-     * the stale path shapes written before, plus the standard script globs. */
-    private static boolean isProbeManagedInclude(String entry) {
-        return entry.contains(".neko_probe/") || SCRIPT_FILE_GLOBS.contains(entry);
-    }
-
-    /** probe-managed entry in typeRoots: output directories under {@code .neko_probe/} and the
-     * node_modules/@types that probe ships by default. */
-    private static boolean isProbeManagedTypeRoot(String entry) {
-        return entry.contains(".neko_probe/") || entry.endsWith("node_modules/@types");
-    }
-
-    /** Reads the string array under one key of a JSON object; a missing key or a non-array value
-     * returns an empty list (other shapes the user writes are not reinterpreted). */
-    private static List<String> existingStrings(JsonObject parent, String key) {
-        JsonElement el = parent.get(key);
-        if (el == null || !el.isJsonArray()) return new ArrayList<>();
-        List<String> out = new ArrayList<>();
-        for (JsonElement e : el.getAsJsonArray()) {
-            if (e.isJsonPrimitive()) out.add(e.getAsString());
+        // The original all-sides project scanned the whole Probe directory.
+        if (aliases.containsKey("@side-only/client") && aliases.containsKey("@side-only/server")) {
+            stale.add("./**/*.d.ts");
         }
-        return out;
+        return stale;
+    }
+
+    /// Places current contributions first, then appends distinct user entries in their original order.
+    private static void refreshManagedEntries(JsonObject parent, String key, List<String> contributed,
+                                              Set<String> prior) {
+        Set<String> entries = new LinkedHashSet<>(contributed);
+        JsonElement existing = parent.get(key);
+        if (existing != null) {
+            if (!existing.isJsonArray()) throw invalidStringArray(key);
+            for (JsonElement element : existing.getAsJsonArray()) {
+                if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()) throw invalidStringArray(key);
+                String entry = element.getAsString();
+                if (prior.contains(entry) || isLegacyEntry(key, entry)) continue;
+                entries.add(entry);
+            }
+        }
+        parent.add(key, GSON.toJsonTree(entries));
+    }
+
+    private static boolean isLegacyEntry(String key, String entry) {
+        if (key.equals("include") && SCRIPT_FILE_GLOBS.contains(entry)) return true;
+        String path = entry;
+        while (path.startsWith("../")) path = path.substring(3);
+        if (path.startsWith("./")) path = path.substring(2);
+        if (!path.startsWith(".neko_probe/")) return false;
+        return key.equals("include") || path.endsWith("/@package") || path.endsWith("/@mixin");
+    }
+
+    private static JsonParseException invalidStringArray(String key) {
+        return new JsonParseException("[NEKO-4068] Expected a string array for " + key);
     }
 
     /// Applies the [JSConfigModel] settings for the JSX mode selected by [ClassFilter#INSTANCE]
@@ -334,6 +359,7 @@ public final class FileEditorConfigContributor implements EditorConfigContributo
     private static JsonObject asObject(JsonObject parent, String key) {
         JsonElement el = parent.get(key);
         if (el != null && el.isJsonObject()) return el.getAsJsonObject();
+        if (el != null) throw new JsonParseException("[NEKO-4068] Expected a JSON object for " + key);
         JsonObject obj = new JsonObject();
         parent.add(key, obj);
         return obj;

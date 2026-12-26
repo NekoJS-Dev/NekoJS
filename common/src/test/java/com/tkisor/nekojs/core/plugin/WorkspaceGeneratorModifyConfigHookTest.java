@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
 import com.tkisor.nekojs.api.catalog.NekoCatalogPlatformProvider;
 import com.tkisor.nekojs.api.catalog.NekoScriptCatalog;
+import com.tkisor.nekojs.api.catalog.NekoScriptCatalogSnapshot;
 import com.tkisor.nekojs.api.catalog.TypeOutputLayout;
 import com.tkisor.nekojs.core.NekoJSBasePluginManager;
 import com.tkisor.nekojs.api.workspace.JSConfigModel;
@@ -11,6 +12,10 @@ import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
 import com.tkisor.nekojs.core.pack.sync.PackHasher;
 import com.tkisor.nekojs.core.pack.sync.SyncedPack;
+import com.tkisor.nekojs.probe.FileEditorConfigContributor;
+import com.tkisor.nekojs.probe.ProbeConfig;
+import com.tkisor.nekojs.probe.ProbeContext;
+import com.tkisor.nekojs.probe.backend.typescript.TypeScriptProbeBackend;
 import com.tkisor.nekojs.script.WorkspaceGenerator;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.AfterEach;
@@ -24,6 +29,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -129,8 +135,10 @@ class WorkspaceGeneratorModifyConfigHookTest {
             Path packs = NekoJSPaths.get().root().resolve("packs");
             Path signed = packs.resolve("signed");
             Path local = packs.resolve("local");
+            Path save = gameDir.resolve("saves/world");
+            Path world = save.resolve("nekojs_packs/local");
             Path cached = gameDir.resolve("owned-cache").resolve(SyncedPack.encodeSyncId("packs:cached"));
-            for (Path pack : List.of(signed, local, cached)) {
+            for (Path pack : List.of(signed, local, world, cached)) {
                 Files.createDirectories(pack.resolve("client_scripts"));
                 Files.writeString(pack.resolve("client_scripts/proof.js"), "console.info('PACK-FIXTURE');\n");
                 Files.writeString(pack.resolve("manifest.json"),
@@ -146,9 +154,35 @@ class WorkspaceGeneratorModifyConfigHookTest {
             String cachedHash = PackHasher.hashPackDir(cached);
             registry.refreshGlobalPacks(packs);
             registry.activateServerCachePacks(cached.getParent());
+            registry.activateWorldPacks(save);
 
             WorkspaceGenerator.createWorkspaceConfigs();
             WorkspaceGenerator.createWorkspaceConfigs();
+            NekoJSPaths paths = NekoJSPaths.get();
+            for (Path pack : List.of(local, world)) {
+                Path dir = pack.resolve("client_scripts");
+                String initial = Files.readString(dir.resolve("jsconfig.json"));
+                String rel = WorkspaceGenerator.relativeOutput(dir, paths.probeDir().resolve("typescript"));
+                assertTrue(initial.contains(rel + "/@package/*"), initial);
+                assertTrue(initial.contains(rel + "/@side-only/client/**/*.d.ts"), initial);
+                assertTrue(initial.contains(RecordingWorkspacePlugin.MARKER_INCLUDE), initial);
+            }
+
+            var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(), List.of(), List.of(), List.of(),
+                    List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                    null, Map.of());
+            Path output = paths.gameDir().resolve("custom/other-ts");
+            var ctx = new ProbeContext.Of(snapshot, List.of(), ProbeConfig.defaultConfig(), paths, "typescript", output);
+            new TypeScriptProbeBackend().contributeEditorConfig(new FileEditorConfigContributor(), ctx);
+            for (Path pack : List.of(local, world)) {
+                Path dir = pack.resolve("client_scripts");
+                String refreshed = Files.readString(dir.resolve("jsconfig.json"));
+                String rel = WorkspaceGenerator.relativeOutput(dir, output);
+                assertTrue(refreshed.contains(rel + "/@package/*"), refreshed);
+                assertTrue(refreshed.contains(rel + "/@side-only/client/**/*.d.ts"), refreshed);
+                assertTrue(refreshed.contains(RecordingWorkspacePlugin.MARKER_INCLUDE), refreshed);
+                assertFalse(refreshed.contains(".neko_probe/"), refreshed);
+            }
 
             assertEquals(signedHash, PackHasher.hashPackDir(signed),
                     "workspace generation must not invalidate a signed content hash");
@@ -162,6 +196,7 @@ class WorkspaceGeneratorModifyConfigHookTest {
             assertTrue(Files.isRegularFile(NekoJSPaths.get().clientScripts().resolve("jsconfig.json")),
                     "the root-owned workspace is still generated");
         } finally {
+            registry.deactivateWorldPacks();
             for (int i = 0; i < fields.size(); i++) fields.get(i).set(registry, previous.get(i));
         }
     }

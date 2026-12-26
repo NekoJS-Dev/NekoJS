@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.script.prop;
 
 import org.jetbrains.annotations.ApiStatus;
+import com.tkisor.nekojs.api.plugin.BootstrapRollback;
 
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -50,11 +51,18 @@ public interface ScriptPropertyRegistry {
                 throw new IllegalArgumentException(String.format("property '%s' already registered", property.name));
             }
             int index = all.size();
+            BootstrapRollback.onFailure(() -> {
+                synchronized (this) {
+                    all.remove(property.name, property);
+                    ordinals.remove(property);
+                }
+            });
             all.put(property.name, property);
             ordinals.put(property, index);
         }
 
         public synchronized void freeze() {
+            if (!frozen) BootstrapRollback.onFailure(() -> frozen = false);
             frozen = true;
         }
 

@@ -220,13 +220,13 @@ class ScriptReloadGenerationTest {
 
     @BeforeAll
     static void initPlatform() {
-        Path gameDir = Path.of(System.getProperty("java.io.tmpdir"), "nekojs-test-gamedir");
+        Path gameDir = TestPlatformInit.defaultGameDir();
         TestPlatformInit.ensureInitialized(gameDir);
     }
 
     @BeforeEach
     void cleanScriptDir() throws Exception {
-        for (ScriptType type : List.of(ScriptType.SERVER, ScriptType.TEST)) {
+        for (ScriptType type : List.of(ScriptType.SERVER, ScriptType.CLIENT, ScriptType.TEST)) {
             Path dir = ScriptTypeEnv.scriptsDir(type);
             if (dir == null) continue;
             Files.createDirectories(dir);

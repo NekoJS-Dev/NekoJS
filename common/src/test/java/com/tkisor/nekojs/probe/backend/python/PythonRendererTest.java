@@ -94,8 +94,11 @@ class PythonRendererTest {
         String output = new PythonEventRenderer(new ApiTypeRefPyRenderer(Set.of()), Set.of())
                 .render(ScriptType.STARTUP, List.of(event), Map.of(), List.of(builder));
         assertEquals(2, countOccurrences(output, "    @overload\n    def item("), output);
-        assertFalse(output.contains("    @overload\n    def register("), output);
-        assertTrue(output.contains("from typing import Any, Callable, overload, Protocol"), output);
+        // The payload method and the event subscription share a name. Only the latter has priority overloads.
+        assertEquals(1, countOccurrences(output, "    def register(self, registry: str,"), output);
+        assertFalse(output.contains("    @overload\n    def register(self,"), output);
+        assertEquals(2, countOccurrences(output, "    @staticmethod\n    @overload\n    def register("), output);
+        assertTrue(output.contains("from typing import Any, Callable, overload, Literal, Protocol"), output);
         assertTrue(output.contains("typeName: str, build: Callable[[FixtureBuilder], None]"), output);
     }
 

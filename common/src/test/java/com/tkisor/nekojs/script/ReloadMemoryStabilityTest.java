@@ -84,7 +84,7 @@ class ReloadMemoryStabilityTest {
     static void initPlatform() {
         // A fixed, non-temporary gameDir: FileAppender holds the log file handle until the JVM exits, so
         // cleanup of @TempDir fails
-        Path gameDir = Path.of(System.getProperty("java.io.tmpdir"), "nekojs-test-gamedir");
+        Path gameDir = TestPlatformInit.defaultGameDir();
         TestPlatformInit.ensureInitialized(gameDir);
     }
 

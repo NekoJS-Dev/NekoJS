@@ -230,13 +230,30 @@ ServerEvents.started(event => {
     throw new Error("Fabric NBT binary round-trip mismatch: " + roundtrip.toSnbt())
   }
   console.info("FABRIC-CI-SMOKE: NBT binary round-trip ok")
-  // Exercise the cross-version call in game and surface any failure to CI.
+})
+
+// A loaded chunk is not necessarily tracking entities yet. Pin chunk (0, 0) and wait for it to tick.
+let ticks = 0
+let forced = false
+ServerEvents.tickPost(event => {
+  const level = event.server.overworld()
+  if (++ticks === 1) forced = level.setChunkForced(0, 0, true)
+  if (ticks < 400 && !level.isPositionTickingWithEntitiesLoaded(0)) return
   try {
-    const level = event.server.overworld()
+    if (ticks >= 400) throw new Error("Timed out waiting for the lightning test chunk")
     const bolt = level.spawnLightning(0.5, 100.0, 0.5)
-    console.info("FABRIC-CI-SMOKE: spawnLightning ok, bolt=" + (bolt != null))
+    const spawned = bolt == null ? null : level.getEntity(bolt.getId())
+    if (spawned == null || String(spawned.getUUID()) !== String(bolt.getUUID())) {
+      throw new Error("The lightning bolt was not found in the server level")
+    }
+    console.info("FABRIC-CI-SMOKE: spawnLightning ok, bolt=true")
   } catch (e) {
     console.info("FABRIC-CI-SMOKE: spawnLightning rejected: " + e)
     throw e
+  } finally {
+    if (forced) level.setChunkForced(0, 0, false)
+    // Let Gradle observe a normal server shutdown and propagate failures during teardown.
+    event.server.halt(false)
+    console.info("FABRIC-CI-SMOKE: shutdown requested")
   }
 })

@@ -18,21 +18,38 @@ import java.util.Set;
 /// descriptor is an [ApiTypeRef] or a nonblank string: a dot indicates a fully
 /// qualified Java name; other strings name primitives.
 public final class ProbeModifyTypeEventJS {
-    private final Map<String, TypeDecl> decls;
+    private final Thread owner;
+    private Map<String, TypeDecl> decls;
 
     public ProbeModifyTypeEventJS(Map<String, TypeDecl> decls) {
+        this(decls, null);
+    }
+
+    ProbeModifyTypeEventJS(Map<String, TypeDecl> decls, Thread owner) {
         this.decls = decls;
+        this.owner = owner;
+    }
+
+    void finishDispatch() {
+        // A retained event or editor must not keep the whole declaration graph alive.
+        decls = null;
+    }
+
+    private TypeDecl lookup(String fqn) {
+        if ((owner != null && owner != Thread.currentThread()) || decls == null) {
+            throw new IllegalStateException("[NEKO-4069] Probe type editors are only valid during modifyType dispatch on the owner thread");
+        }
+        return decls.get(fqn);
     }
 
     /** Whether this probe run collected the given class (which makes it editable). */
     public boolean hasClass(String fqn) {
-        return decls.containsKey(fqn);
+        return lookup(fqn) != null;
     }
 
-    /// Returns an editor, or `null` if this run did not collect the class.
+    /// Returns an editor valid for this dispatch, or `null` if this run did not collect the class.
     public ClassEditor forClass(String fqn) {
-        TypeDecl d = decls.get(fqn);
-        return d == null ? null : new ClassEditor(d);
+        return hasClass(fqn) ? new ClassEditor(() -> lookup(fqn)) : null;
     }
 
     // ------------------------------------------------------------------

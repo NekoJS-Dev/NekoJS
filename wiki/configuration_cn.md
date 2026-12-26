@@ -18,7 +18,7 @@ NekoJS 的配置文件都在游戏目录下的 `nekojs/config/` 里。大多数�
 
 `engine.toml` 和 `probe.toml` 在第一次启动时自动创建。以后缺少的键也会自动补上，并附带英文说明注释。
 
-游戏目录下的 `.neko_probe/` 和脚本目录里的 `jsconfig.json` 是自动生成的文件，不是配置。手动修改会被下一次生成覆盖。
+Probe 默认把声明文件写到游戏目录下的 `.neko_probe/`。重新生成会覆盖对声明文件的手动修改。对于脚本目录里的 `jsconfig.json`，Probe 会更新它管理的配置项并保留其他自定义设置。如果无法安全合并，Probe 会保留原文件并报告 `NEKO-4068`。
 
 <a id="wiki-section-3"></a>
 ## engine.toml 的默认内容
@@ -37,9 +37,6 @@ scriptMemberValidation = true
 mode = "off"
 allowUnsigned = false
 
-[dynamicRegistry]
-enabled = false
-
 [mixinjs]
 enabled = false
 ```
@@ -56,7 +53,6 @@ enabled = false
 | `scriptMemberValidation` | `true` | 执行预检查，但不是完整的类型检查。关闭不会绕过流水线配置校验、编译、授权或沙箱检查。 |
 | `packSync.mode` | `"off"` | 默认关闭。两端均设为 `all` 才会加载[服务器脚本包](script-packs_cn)。服务端设为 `hashOnly` 时只发哈希，客户端设为该值时不运行远端脚本 |
 | `packSync.allowUnsigned` | `false` | 默认由服务端跳过未签名包，客户端也会拒收。双方都允许时才可使用未签名包。签名无效的包始终被拒绝 |
-| `dynamicRegistry.enabled` | `false` | 实验功能：允许服务器启动之后再注册新内容。不是所有平台和注册表都支持。见 [注册新内容](registering-new-content_cn)。 |
 | `mixinjs.enabled` | `false` | 启用 MixinJS。见 [MixinJS](mixinjs_cn)。 |
 
 <a id="wiki-section-4"></a>
@@ -117,6 +113,8 @@ probe = { language = "typescript", backend = "builtin" }
 ## 旧版配置
 
 **旧文件位置。** 早期版本把引擎配置放在 `config/nekojs-engine.toml`。只有 `nekojs/config/engine.toml` 不存在时，NekoJS 才会读取旧文件，并在日志里提示迁移。旧文件只读，不会被自动移动或修改。请手动把内容搬到 `nekojs/config/engine.toml`，然后删掉旧文件。
+
+**已移除的动态注册。** `dynamicRegistry.enabled` 已退役。引擎正常写回配置时会移除整个 `[dynamicRegistry]` 表。请在启动脚本中用 [StartupEvents.registry](registering-new-content_cn) 注册内容，然后完整重启游戏或专用服务器。
 
 **已删除的键。** `scriptEvaluationTimeoutSeconds`、`scriptStatementLimit`、`scriptRunawayTimeoutSeconds`、`prependRequirePatch`、`useNekoScriptLoader`、`useNativeEsmLoader` 已经不再使用，启动时会自动从文件里删掉。现在脚本没有执行超时：脚本里的死循环会让游戏卡住，需要自己避免。
 

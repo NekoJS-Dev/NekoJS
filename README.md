@@ -73,6 +73,8 @@ nekojs/
 **3. Write a script.** Create `nekojs/server_scripts/welcome.js`:
 
 ```javascript
+import { PlayerEvents } from 'nekojs:event/versioned'
+
 PlayerEvents.loggedIn(event => {
   // The player is event.entity on NeoForge and event.player on Fabric
   const player = event.entity ?? event.player
@@ -118,7 +120,7 @@ Takes effect after a game restart. Put the texture at `nekojs/assets/mymod/textu
 <details>
 <summary><b>Split code into TypeScript modules</b></summary>
 
-Every file in a script folder gets loaded, so keep only exported functions and constants in `lib/`.
+Script discovery also picks up supported source files in `lib/`. Keep helpers free of top-level side effects. Declaration files (`.d.ts`) and files under `node_modules/` are skipped during discovery.
 
 
 ```typescript
@@ -126,6 +128,7 @@ Every file in a script folder gets loaded, so keep only exported functions and c
 export const ORES: string[] = ['minecraft:iron_ore', 'minecraft:gold_ore']
 
 // nekojs/server_scripts/recipes.ts
+import { ServerEvents } from 'nekojs:event/versioned'
 import { ORES } from './lib/ores.ts'
 
 ServerEvents.recipes(event => {
@@ -155,9 +158,15 @@ Some high-risk Java classes are blocked by default. See [Module System](wiki/mod
 <details>
 <summary><b>Write recipes in Python</b></summary>
 
+```javascript
+// nekojs/server_scripts/event_bridge.js
+export { ServerEvents } from 'nekojs:event/versioned'
+```
+
 ```python
 # nekojs/server_scripts/recipes.py
 from nekojs import *
+from event_bridge import ServerEvents
 
 def on_recipes(event):
     event.remove({'output': 'minecraft:stick'})

@@ -156,16 +156,11 @@ public class PersistentDataJS {
         return this;
     }
 
-    /**
-     * Batch edit transaction: runs several modifications on one copy and writes back once at the end, avoiding the
-     * copy and write-back of a run of {@code putXxx} calls. Script example:
-     * {@code entity.pdata.edit(tag => { tag.putInt("a",1); tag.putString("b","x"); })}
-     */
+    /// Saves the draft's changes once when the callback returns normally. Separate wrapper writes
+    /// commit independently. If both change a value, the draft is applied last.
     public PersistentDataJS edit(Consumer<CompoundTag> editor) {
         ensureWritable();
-        CompoundTag tag = getTag().copy();
-        editor.accept(tag);
-        saveTag(tag);
+        saveTag(PDataEdit.prepare(getter, editor));
         return this;
     }
 

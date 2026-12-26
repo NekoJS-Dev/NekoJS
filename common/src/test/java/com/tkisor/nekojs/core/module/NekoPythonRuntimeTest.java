@@ -183,7 +183,7 @@ class NekoPythonRuntimeTest {
         assertEquals(4, staged.sourceLine(),
                 "the raise must be reported at its authored Python line, not at a generated prelude line: "
                         + staged.detail());
-        assertTrue(staged.sourceColumn() > 0, staged.detail());
+        assertEquals(9, staged.sourceColumn(), staged.detail());
         assertInstanceOf(PolyglotException.class, staged.getCause(),
                 "the guest cause must remain available for diagnostics");
     }
@@ -204,7 +204,19 @@ class NekoPythonRuntimeTest {
         assertEquals("server_scripts/src/cjs-mode.py", staged.sourcePath().replace('\\', '/'));
         assertEquals(3, staged.sourceLine(),
                 "generated helper lines must not be reported as the authored Python line: " + staged.detail());
-        assertTrue(staged.sourceColumn() > 0, staged.detail());
+        assertEquals(1, staged.sourceColumn(), staged.detail());
+    }
+
+    @Test
+    void failureInExpandedAugmentedAssignmentReportsTheIndentedWrite() throws Exception {
+        write("writeback.py", "rows = [[1]]\nif True:\n    rows[0] += 42\n");
+        IOException failure = assertThrows(IOException.class,
+                () -> host.loadEntry("./server_scripts/src/writeback.py"));
+        NekoModuleError staged = NekoModulePipelinePrepareTest.assertStaged(
+                failure, NekoModuleError.Stage.EXECUTE, NekoModuleError.OWNER_EXECUTION);
+        assertEquals("server_scripts/src/writeback.py", staged.sourcePath().replace('\\', '/'));
+        assertEquals(3, staged.sourceLine(), staged.detail());
+        assertEquals(5, staged.sourceColumn(), staged.detail());
     }
 
     /** Python source parse errors report the authored position during preparation, like lexer and

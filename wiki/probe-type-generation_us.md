@@ -14,9 +14,9 @@ The first half of this page is for script authors: commands, configuration, edit
 
 1. Enter a world and run `/nekojs probe`.
 2. Open a script folder in VS Code, for example `nekojs/server_scripts`.
-3. Open a `.js` or `.ts` file and type `ServerEvents.`. A completion list should appear.
+3. Open a `.js` or `.ts` file in the server script folder and add `import { ServerEvents } from "nekojs:event/versioned"`. Type `ServerEvents.` on the next line to see the completion list.
 
-The generated files are in `.neko_probe/` in the game directory, next to `nekojs/`. Do not edit them; the next run overwrites them.
+By default, Probe writes files to `.neko_probe/` in the game directory, next to `nekojs/`. If you set `baseDir` or a language's `outputDir`, look in the configured output directory. The next run overwrites manual edits.
 
 After adding mods or registering new items, run `/nekojs probe` again. Declarations reflect the game at the moment you ran the command.
 
@@ -51,7 +51,7 @@ NeoForge can generate the same TypeScript target on startup when Probe is enable
 
 Probe maintains the `jsconfig.json` in each script folder for you. It:
 
-- maps module names like `java:*`, `@side-only/...` and `@special` to `.neko_probe/typescript/`;
+- maps module names like `java:*`, `@side-only/...` and `@special` to the TypeScript output directory (by default, `.neko_probe/typescript/`).
 - shows each script type only what it can use, so `server_scripts` does not see client events;
 - keeps your own settings. Extra `include`, `typeRoots` or other options you add are not overwritten.
 
@@ -74,7 +74,7 @@ This line is only for the editor. NekoJS removes it when it runs the script.
 3. Install the Pylance extension in VS Code.
 4. Open the game directory, `nekojs/` or a script folder directly in VS Code, not a folder above them. Pylance reads configuration only from the workspace root.
 
-Probe writes `pyrightconfig.json` and `.vscode/settings.json` in those folders to add `.neko_probe/python` to the search path. If you have not set `python.languageServer` yourself, it is set to `"Pylance"`.
+Probe writes `pyrightconfig.json` and `.vscode/settings.json` in those folders to add the Python output directory (by default, `.neko_probe/python`) to the search path. If you have not set `python.languageServer` yourself, it is set to `"Pylance"`.
 
 Python declarations are coarser than TypeScript: generics become `Any` and complex object shapes become `dict[str, Any]`. They are good enough for everyday completion. See [Python scripts](python-scripts_us).
 
@@ -116,7 +116,7 @@ The configuration file is `nekojs/config/probe.toml`. It is created with comment
 | `scan.mode` | `"SMART"` | `SMART`: scan only allowlisted packages. `FULL`: ignore the allowlist; only exclusions and depth apply. `NONE`: no scanning; probe fails |
 | `scan.extraIncludePackages` | `[]` | **Adds** packages to the default allowlist |
 | `scan.includePackages` | `[]` | When not empty, **replaces** the whole default allowlist. Usually use `extraIncludePackages` |
-| `scan.excludePackages` | Built-in list | Packages never scanned, in every mode |
+| `scan.excludePackages` | Built-in list | Setting this key replaces the entire default exclusion list. Exclusions apply in every scan mode |
 | `scan.forceScanMods` | `["minecraft"]` | Mod IDs or packages always scanned |
 | `scan.maxDepth` | `5` | How many type references to follow from events and bindings |
 | `languages.<language>.outputDir` | The language name | Subfolder of `baseDir` for that language |
@@ -127,9 +127,10 @@ For example, to get completion for a mod's classes:
 ```toml
 [scan]
 extraIncludePackages = ["com.example.mymod", "com.mojang"]
-excludePackages = ["com.example.mymod.debug"]
 maxDepth = 6
 ```
+
+Probe reads settings from `nekojs/config/probe.toml` only. The old engine configuration path does not apply. The default output root, `.neko_probe`, sits next to `nekojs`. For example, setting `baseDir = "types"` at the top level and `outputDir = "ts"` under `[languages.typescript]` writes declarations to `types/ts` under the game directory.
 
 About package rules:
 
@@ -146,9 +147,9 @@ A wider scan means slower generation and more files.
 <a id="wiki-section-10"></a>
 ### No completion
 
-1. Make sure you ran `/nekojs probe` and `.neko_probe/typescript/` exists in the game directory.
+1. Run `/nekojs probe` and check that the TypeScript output directory exists. The default is `.neko_probe/typescript/` in the game directory. If you set `baseDir` or `outputDir`, check the configured location.
 2. Open a script folder in VS Code, not a folder above the game directory.
-3. If you broke `jsconfig.json`, run `/nekojs probe reset_config`.
+3. Back up a malformed `jsconfig.json` first. For loose scripts, run `/nekojs probe reset_config` to recreate it. Inside a script pack, repair the file by hand or move it aside and run `/nekojs probe` again.
 4. For Python, follow the four steps under "Python" above.
 
 <a id="wiki-section-11"></a>
@@ -161,7 +162,7 @@ If classes are still missing, the mod's packages may be outside the scan. Add th
 <a id="wiki-section-12"></a>
 ### NEKO-4048 in the log
 
-`NEKO-4048` means some declarations refer to types that could not be generated, for example because they are excluded, hidden or unreadable. The missing ones are listed in `.neko_probe/typescript/@special/dependencies.json`. The declarations were still written; a few types may show as not found in the editor. Check whether you excluded a package you need.
+`NEKO-4048` means some declarations refer to types that could not be generated, for example because they are excluded, hidden or unreadable. The missing types are listed in `@special/dependencies.json` under the TypeScript output directory. Probe still writes the declarations. If your editor cannot find a type, check whether you excluded a package you need.
 
 <a id="wiki-section-13"></a>
 ### Methods written as `vector["x()"]()`
@@ -184,7 +185,7 @@ A recipe member typed as `never` means NekoJS explicitly rejected that recipe ty
 <a id="wiki-section-16"></a>
 ## Adjusting declarations from scripts: ProbeEvents
 
-When generated declarations are wrong or incomplete, fix them with `ProbeEvents` in `server_scripts` instead of editing generated files. These events fire only when `/nekojs probe` runs. Register the listeners at the top level of a script.
+On NeoForge, import `ProbeEvents` from `nekojs:event/versioned` and register listeners at the top level of a startup or server script. These listeners customize declarations during generation, including automatic generation at startup. The command runs live callbacks on the server thread and leaves reflection and file generation to workers. The built-in Fabric plugin supports the Probe command but does not publish this event group.
 
 | Event | What it does |
 |---|---|
@@ -217,7 +218,7 @@ ProbeEvents.modifyType(event => {
 })
 ```
 
-- `event.forClass(name)` returns an editor for that class. It returns `null` when the class was not scanned this run, so check for it. `event.hasClass(name)` checks first.
+- `event.forClass(name)` returns an editor for that class. It returns `null` when the class was not scanned this run, so check for it. `event.hasClass(name)` checks first. Finish editing synchronously inside the `modifyType` callback. Do not retain the event or editor for timers or asynchronous work.
 - `event.type(...)`, `event.array(type)` and `event.union(a, b, ...)` build complex types.
 - Methods that work by name affect **every overload** with that name. A missing member is silently ignored.
 
@@ -304,12 +305,12 @@ From here on, the page is for plugin authors and contributors.
 
 4. Write the base workspace config (WorkspaceGenerator)
 
-5. Run each selected backend in turn
+5. Run selected backends, possibly in parallel
    render() produces "relative path -> text" in memory
    ProbeOutputCommitter syncs each file into the output folder:
    unchanged files are skipped, changed ones overwritten, ones no longer produced deleted
 
-6. Each backend contributes editor config (jsconfig / pyrightconfig / settings.json / snippets)
+6. Merge editor settings from successful backends one at a time (jsconfig / pyrightconfig / settings.json / snippets)
 ```
 
 Keep in mind:
@@ -367,16 +368,16 @@ Binding and event API module declarations go to `@side-only/<side>/bindings/api-
 Each run updates only the entries probe manages and leaves everything else alone:
 
 - `compilerOptions.paths`: `java:*`, `@side-only/<side>`, `@side-only/<side>/*`, `@special`, `@special/*`;
-- `include`: entries pointing at `@package`, `@manual`, `@side-only/<side>` and `@nekojs/managed/<side>` under `.neko_probe/typescript/`, plus globs for the standard script file types;
+- `include` covers `@package`, `@manual`, `@side-only/<side>` and `@nekojs/managed/<side>` in the configured output folder, plus the standard script file types.
 - `typeRoots`: `<output folder>/@package` and `../node_modules/@types`;
 - `typeAcquisition.enable = false`;
 - JSX keys, which follow `jsxAutomaticRuntime` in `engine.toml`. See [TypeScript and JSX](typescript-and-jsx_us).
 
-Relative paths are computed from the script folder and output folder. A `.neko_probe/jsconfig.json` is written as well.
+Relative paths are computed from the script folder to the selected TypeScript output, including for enabled, unsigned local GLOBAL and WORLD packs. The standalone Probe project also follows that output. If Probe cannot safely merge an existing `jsconfig.json`, it preserves the file and reports `NEKO-4068`. Back up any custom settings before using `reset_config`.
 
 Python `extraPaths` are written to the game directory, `nekojs/`, every script folder, and subfolders of script folders that contain `.py` files (up to 8 levels deep, skipping dependency, build and cache folders).
 
-`reset_config` deletes the config files each backend fully owns (jsconfig, pyrightconfig, snippets) and keeps the shared `.vscode/settings.json`. It then rebuilds the default config and runs the TypeScript probe again.
+`reset_config` deletes config files each backend fully owns (jsconfig, pyrightconfig, snippets) and regenerates the configuration and declarations. The TypeScript backend resets project files only for the four loose script folders, Mixin and the standalone Probe project. It leaves GLOBAL and WORLD pack configs and the shared `.vscode/settings.json` in place. Generation still creates missing pack configs and attempts to merge existing ones. If a generation is already running, Probe rejects the reset request and leaves existing files untouched.
 
 <a id="wiki-section-24"></a>
 ### Key classes

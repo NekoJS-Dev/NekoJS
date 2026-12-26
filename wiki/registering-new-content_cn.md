@@ -462,41 +462,23 @@ StartupEvents.registry('item', event => {
 - 生成记录保存在 `nekojs/.nekojs-item-assets/`，请和资源一起保留。
 
 <a id="wiki-section-19"></a>
-## 服务器运行中注册（实验性）
+## 从旧版动态注册迁移
 
-这是仅 NeoForge 26.x 可用的实验功能，可以不重启游戏就添加少量内容。先在服务器和每个客户端的 `nekojs/config/engine.toml` 中开启，然后重启：
-
-```toml
-[dynamicRegistry]
-enabled = true
-```
-
-然后在 `server_scripts` 里写：
+把物品定义移到 `nekojs/startup_scripts/content.js`。使用当前注册表支持的构建器，例如下面的物品构建器。
 
 ```javascript
-import { DynamicRegistryEvents } from "nekojs:event/versioned";
+import { StartupEvents } from "nekojs:event/versioned";
 
-DynamicRegistryEvents.dynamicRegistry(event => {
-  event.item('mymod:ruby', item => {
+StartupEvents.registry('item', event => {
+  event.create('mymod:ruby', item => {
     item.maxStackSize = 64
     item.rarity = 'epic'
     item.fireResistant = true
   })
-  event.soundEvent('mymod:boom', sound => { sound.fixedRange = 16 })
-  event.mobEffect('mymod:wither_touch', effect => {
-    effect.category = 'harmful'
-    effect.color = 0x8B0000
-  })
 })
 ```
 
-限制：
-
-- 只有 `item`、`soundEvent`、`mobEffect` 三种，属性也只有上面这些。
-- 内容一旦加入就不会被删掉。从脚本里删掉后，它会被标记为过期，但仍然存在。`/nekojs registry` 可以查看状态，`/nekojs registry stale` 列出过期的条目。
-- 有一项定义无效时，这一批都不生效，之前的内容保持不变。
-- 服务器和客户端要开启同样的配置、使用同样的脚本。
-- 请用新的 ID 和可以丢弃的测试世界来尝试。
+移除旧的服务端注册监听器。添加、修改或删除条目后，请完整重启游戏或专用服务器，并保持客户端和服务器的启动脚本一致。
 
 <a id="wiki-section-20"></a>
 ## 从旧写法迁移

@@ -36,7 +36,7 @@
 | `/nekojs reload startup` | **不支持**。启动脚本改了要重启游戏 |
 | `/nekojs reload server recipes.js` | 只重跑一个文件。路径相对于 `server_scripts`，按 TAB 可补全 |
 
-重载整个类型时，只要有一个脚本报错，这次重载就整体不生效，游戏继续使用上一次正常的脚本。修好错误后再 reload 一次即可。
+重载整个类型时，如果入口脚本在提交前执行失败，游戏会继续使用上一版脚本。如果提示旧脚本清理失败，新脚本已经生效。请查看日志，确认哪项清理工作失败。
 
 只重跑一个文件时没有这层保护，而且可能连带重跑引用了它的其他文件。日常开发建议重载整个类型。
 
@@ -48,10 +48,10 @@
 | 操作 | 重新加载的内容 |
 |---|---|
 | `/nekojs reload` | NekoJS 服务端脚本，以及脚本修改过的配方 |
-| 原版 `/reload` | 数据包；在 NeoForge 上也会顺带重载服务端脚本 |
-| F3+T | 客户端资源（材质、模型、语言）；在 NeoForge 上也会顺带重载客户端脚本 |
+| 原版 `/reload` | 数据包。两种加载器都可能在加载资源时准备服务端脚本，具体取决于重载路径 |
+| F3+T | 客户端资源（材质、模型、语言）；在 NeoForge 和 Fabric 上通常也会重载客户端脚本 |
 
-改了脚本请用 `/nekojs reload`。只改了 `nekojs/data` 下的数据包文件，用原版 `/reload`；只改了 `nekojs/assets` 下的资源，按 F3+T。
+改了服务端脚本请用 `/nekojs reload server`，改了客户端脚本请用 `/nekojs reload client`。只改了 `nekojs/data` 下的数据包文件时用原版 `/reload`，只改了 `nekojs/assets` 下的资源时按 F3+T。
 
 <a id="wiki-section-6"></a>
 ### /nekojs test
@@ -117,11 +117,11 @@
 | `/nekojs probe` | 生成 TypeScript 类型声明，供 VS Code 补全 |
 | `/nekojs probe python` | 生成 Python 类型声明 |
 | `/nekojs probe all` | 生成所有语言的类型声明 |
-| `/nekojs probe reset_config` | 编辑器配置被改乱时，恢复成默认值 |
+| `/nekojs probe reset_config` | 重置 Probe 管理的编辑器配置，再按 `/nekojs probe` 的规则生成声明。请先备份自定义设置 |
 
-生成的文件在游戏目录下的 `.neko_probe/`。装了新模组或注册了新内容后，重新执行一次 `/nekojs probe`。
+默认输出目录是游戏目录下的 `.neko_probe/`。装了新模组或注册了新内容后，重新执行一次 `/nekojs probe`。
 
-想每次开服都自动生成，在 `nekojs/config/probe.toml` 里设置 `runAtStartup = true`。
+在 NeoForge 上，要让服务器启动时自动生成 TypeScript 声明，请在 `nekojs/config/probe.toml` 中设置 `runAtStartup = true`，并确保 Probe 已启用且 `scan.mode` 不是 `NONE`。Fabric 上请手动执行 `/nekojs probe`。
 
 其他子命令（`list`、`reload`、`enable`、`disable`、按名称指定生成器等）和完整配置见 [Probe 类型生成](probe-type-generation_cn)。
 
@@ -148,8 +148,6 @@
 
 | 命令 | 作用 |
 |---|---|
-| `/nekojs registry` | 查看脚本动态注册的内容（实验功能，仅 NeoForge 26.x 有内容） |
-| `/nekojs registry stale` | 列出上次 reload 后已不再注册的内容 |
 
 <a id="wiki-section-15"></a>
 ## 在脚本里添加命令

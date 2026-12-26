@@ -85,21 +85,23 @@ public final class ScriptLocator {
 
     public static List<String> suggestScriptFiles(ScriptType type, String input, ScriptFilePolicy filePolicy) {
         String normalizedInput = input == null ? "" : input.replace('\\', '/');
+        boolean explicitRelative = normalizedInput.startsWith("./");
+        if (explicitRelative) normalizedInput = normalizedInput.substring(2);
         int slash = normalizedInput.lastIndexOf('/');
         String directoryPrefix = slash < 0 ? "" : normalizedInput.substring(0, slash + 1);
+        Path scripts = ScriptTypeEnv.scriptsDir(type);
         Set<String> suggestions = new LinkedHashSet<>();
         for (Path path : discoverScriptFiles(type, filePolicy)) {
-            String relative = ScriptTypeEnv.scriptsDir(type).relativize(path).toString().replace('\\', '/');
+            String relative = scripts.relativize(path).toString().replace('\\', '/');
             if (!relative.startsWith(directoryPrefix)) {
                 continue;
             }
             String remainder = relative.substring(directoryPrefix.length());
             int nextSlash = remainder.indexOf('/');
-            if (nextSlash >= 0) {
-                suggestions.add(directoryPrefix + remainder.substring(0, nextSlash + 1));
-            } else {
-                suggestions.add(relative);
-            }
+            String suggestion = nextSlash < 0 ? relative : directoryPrefix + remainder.substring(0, nextSlash + 1);
+            // An explicit relative path keeps a real subdirectory from being parsed as a reload alias.
+            boolean alias = suggestion.startsWith(type.name + "/") || suggestion.startsWith(scripts.getFileName() + "/");
+            suggestions.add(explicitRelative || alias ? "./" + suggestion : suggestion);
         }
         return List.copyOf(suggestions);
     }

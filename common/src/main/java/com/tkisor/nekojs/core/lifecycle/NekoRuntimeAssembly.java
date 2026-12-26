@@ -2,6 +2,7 @@ package com.tkisor.nekojs.core.lifecycle;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.event.ScriptErrorReporter;
+import com.tkisor.nekojs.api.plugin.BootstrapRollback;
 import com.tkisor.nekojs.api.plugin.NekoRuntimeAccess;
 import com.tkisor.nekojs.api.plugin.OwnedPlugin;
 import com.tkisor.nekojs.core.NekoCoreContext;
@@ -77,7 +78,18 @@ public final class NekoRuntimeAssembly {
         if (trustContext == null) {
             throw new NullPointerException("trustContext");
         }
+        return BootstrapRollback.run(() -> assembleRuntime(
+                eventBridge, scriptProperties, ownedPlugins, pluginWiring, trustContext));
+    }
+
+    private static Assembled assembleRuntime(ScriptEventBridge eventBridge, ScriptPropertyRegistry scriptProperties,
+                                            List<OwnedPlugin> ownedPlugins, PluginWiring pluginWiring,
+                                            NekoTrustContext trustContext) {
+        var previousConfig = ClassFilter.INSTANCE.config();
         var settings = ClassFilter.loadEngineSettings(NekoJSPaths.get());
+        BootstrapRollback.onFailure(() -> {
+            if (ClassFilter.INSTANCE.config() == settings.config()) ClassFilter.INSTANCE.updateConfig(previousConfig);
+        });
         NekoPluginRuntime pluginRuntime = NekoPluginRuntime.bootstrapOwned(ownedPlugins, scriptProperties);
         var compilers = pluginRuntime.scriptCompilers();
         SandboxConfig sandboxConfig = settings.config();
@@ -109,6 +121,8 @@ public final class NekoRuntimeAssembly {
         NekoModulePipelineCache modulePreparationCache = new NekoModulePipelineCache(
                 new NekoModulePipeline(compilers, sandboxConfig, pipelines),
                 sourceMaps, virtualModules, trustContext);
+        // Until root construction completes, the assembly owns the preparation cache.
+        BootstrapRollback.onFailure(modulePreparationCache::close);
         NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, NekoJSPaths.get(), compilers, pluginRuntime, modulePreparationCache);
         NekoRuntimeRoot root = new NekoRuntimeRoot(
                 core,
@@ -121,25 +135,15 @@ public final class NekoRuntimeAssembly {
                 probeBackends
         );
 
-        try {
-            ScriptPackRegistry.get().discoverLoadedModPacks();
-            for (ScriptType type : ScriptType.all()) {
-                var manager = root.createScriptManager(type);
-                if (ScriptType.autoLoadTypes().contains(type)) manager.discoverScripts();
-            }
-
-            root.load(ScriptType.STARTUP);
-            NekoRuntimeAccess.get().fireInitStartup();
-            root.initializeAuthoring();
-            return new Assembled(root);
-        } catch (RuntimeException | Error startupFailure) {
-            // The loader does not own the root until assembly returns.
-            try {
-                root.close();
-            } catch (RuntimeException | Error cleanupFailure) {
-                if (cleanupFailure != startupFailure) startupFailure.addSuppressed(cleanupFailure);
-            }
-            throw startupFailure;
+        BootstrapRollback.onFailure(root::close);
+        ScriptPackRegistry.get().discoverLoadedModPacks();
+        for (ScriptType type : ScriptType.all()) {
+            var manager = root.createScriptManager(type);
+            if (ScriptType.autoLoadTypes().contains(type)) manager.discoverScripts();
         }
+        root.load(ScriptType.STARTUP);
+        NekoRuntimeAccess.get().fireInitStartup();
+        root.initializeAuthoring();
+        return new Assembled(root);
     }
 }

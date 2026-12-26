@@ -1,5 +1,7 @@
 package com.tkisor.nekojs.api.event;
 
+import com.tkisor.nekojs.api.plugin.BootstrapRollback;
+
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.surface.ApiParameter;
 import com.tkisor.nekojs.api.surface.ApiSignature;
@@ -59,6 +61,8 @@ public final class ManagedCallbackSchemaRegistry {
             if (snapshot == null) continue;
             extractCallbackSchemas(snapshot, next);
         }
+        var previous = SCHEMA;
+        BootstrapRollback.onFailure(() -> { if (SCHEMA == next) SCHEMA = previous; });
         SCHEMA = next;
     }
 

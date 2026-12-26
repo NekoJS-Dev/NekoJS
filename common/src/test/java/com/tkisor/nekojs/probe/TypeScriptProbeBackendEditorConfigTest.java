@@ -76,7 +76,7 @@ class TypeScriptProbeBackendEditorConfigTest {
         assertEquals(List.of("../../.neko_probe/typescript/@package", "../node_modules/@types"),
                 serverTypeRootCall.getValue());
 
-        assertEquals(5, rec.includeCalls.size(), "includes cover runtime and declaration projects");
+        assertEquals(6, rec.includeCalls.size(), "includes cover runtime, Probe and declaration projects");
         assertEquals(5, rec.typeRootCalls.size(), "typeRoots cover runtime and declaration projects");
         var mixinAliases = rec.jsCalls.stream()
                 .filter(e -> posix(e.getKey()).endsWith("mixins/jsconfig.json")).findFirst().orElseThrow().getValue();
@@ -94,6 +94,8 @@ class TypeScriptProbeBackendEditorConfigTest {
                 .findFirst().orElseThrow();
         Map<String, List<String>> probeAliases = probeCall.getValue();
         assertEquals(List.of("./typescript/@package/*"), probeAliases.get("java:*"));
+        assertEquals(List.of("./typescript/**/*.d.ts"), rec.includeCalls.stream()
+                .filter(e -> e.getKey().equals(probeCall.getKey())).findFirst().orElseThrow().getValue());
         // Unlike a runtime project, the probe project includes all sides.
         assertNotNull(probeAliases.get("@side-only/server"));
         assertNotNull(probeAliases.get("@side-only/client"));

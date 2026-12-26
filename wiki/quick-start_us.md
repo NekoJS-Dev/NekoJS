@@ -27,7 +27,7 @@ Put the downloaded JARs in the `mods/` folder and start the game.
 <a id="wiki-section-3"></a>
 ## 2. The nekojs folder
 
-After the first launch, your game folder contains a new `nekojs/` folder. These are the folders you will use most:
+After the first launch, your game folder contains a new `nekojs/` folder. The first four directories correspond to the four Script Types.
 
 ```text
 nekojs/
@@ -62,7 +62,7 @@ Enter a world. If a world is already open, run:
 
 Then open `logs/nekojs/server.log` in your game folder and you will see `Hello, NekoJS!`. Each script type has its own log: `startup.log`, `server.log`, `client.log` and `test.log`.
 
-> Saving a file does not apply it. Run a reload after every change.
+> After saving a server script, run `/nekojs reload` and wait for the final result.
 
 <a id="wiki-section-5"></a>
 ## 4. Change a recipe
@@ -77,7 +77,7 @@ ServerEvents.recipes(event => {
   event.remove({ output: 'minecraft:stick' })
 
   // Add: 1 cobblestone makes 4 sticks
-  event.shaped('4x minecraft:stick', [
+  event.shaped(Item.of('minecraft:stick', 4), [
     'C'
   ], {
     C: 'minecraft:cobblestone'
@@ -85,9 +85,9 @@ ServerEvents.recipes(event => {
 })
 ```
 
-Run `/nekojs reload`, put one cobblestone in a crafting table, and you get 4 sticks. The original stick recipes are gone.
+Run `/nekojs reload` and wait for the recipe reload to succeed. Put one cobblestone in a crafting table and you get 4 sticks. The original stick recipes are gone.
 
-If a recipe viewer such as JEI still shows the old recipes, re-enter the world; crafting already uses the new ones. To undo the change, delete the file and reload again.
+If the command reports a recipe replay failure, check `/nekojs error`, fix the problem and reload again. If crafting works but a recipe viewer such as JEI still shows the old recipes, try re-entering the world. To undo the change, delete the file and reload again.
 
 See [Recipe system](recipe-system_us) for more.
 
@@ -103,13 +103,14 @@ StartupEvents.registry('item', event => {
   event.create('mymod:cool_gem', build => {
     build.maxStackSize = 16
     build.rarity = 'rare'
+    build.texture('mymod:item/cool_gem')
   })
 })
 ```
 
 **Restart the game** (startup scripts cannot be reloaded), then run `/give @s mymod:cool_gem`.
 
-The item shows a purple-and-black texture and the name `item.mymod.cool_gem` because it has no texture or name yet:
+`build.texture(...)` tells NekoJS to generate the item model. You still need to provide the texture and name. Until then the item shows a purple-and-black texture and the translation key `item.mymod.cool_gem`.
 
 - Texture: put a PNG at `nekojs/assets/mymod/textures/item/cool_gem.png`
 - Name: write `{ "item.mymod.cool_gem": "Cool Gem" }` to `nekojs/assets/mymod/lang/en_us.json`
@@ -123,13 +124,13 @@ See [Registering new content](registering-new-content_us) for more.
 
 NekoJS can generate type declarations from your current game, including the mods you have installed, so VS Code can suggest events, methods and item IDs.
 
-1. Run `/nekojs probe` in game.
+1. Run `/nekojs probe` in game and wait for the TypeScript declarations to finish generating.
 2. In VS Code, **open the `nekojs/server_scripts` folder** (not the whole game folder).
-3. Type `ServerEvents.` and the suggestions appear.
+3. Open `recipes.js` from the example above. Keep `import { ServerEvents } from "nekojs:event/versioned"` and type `ServerEvents.` to see suggestions.
 
 Run `/nekojs probe` again after adding mods or registering new content.
 
-For Python scripts, run `/nekojs probe python` and put `from nekojs import *` at the top of each `.py` file. See [Python scripts](python-scripts_us).
+Run `/nekojs probe python` to generate Python stubs. Plain `/nekojs probe` generates only TypeScript declarations. Put `from nekojs import *` at the top of each `.py` file for code completion. The transpiler removes that line. Import Event Groups through a local JavaScript module as shown in [Python scripts](python-scripts_us).
 
 <a id="wiki-section-8"></a>
 ## 7. Next steps

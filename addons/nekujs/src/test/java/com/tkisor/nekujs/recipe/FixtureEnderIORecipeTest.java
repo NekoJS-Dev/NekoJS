@@ -70,7 +70,7 @@ class FixtureEnderIORecipeTest {
             var plugin = (KubeJSPlugin) Class.forName("com.almostreliable.kubeio.KubePlugin", true, loader).getConstructor().newInstance();
             var groups = new ArrayList<EventGroup>();
             plugin.registerEvents(groups::add);
-            var nativeEvents = new EventGroupRegistry.Impl();
+            var nativeEvents = new EventGroupRegistry.Impl().scopedTo("nekujs");
             groups.forEach(group -> group.register(nativeEvents, false));
             assertFalse(EventContractReflector.extractEvents(nativeEvents.view().values()).isEmpty(),
                     "Original public payload signatures must survive the same bootstrap reflection used in game");

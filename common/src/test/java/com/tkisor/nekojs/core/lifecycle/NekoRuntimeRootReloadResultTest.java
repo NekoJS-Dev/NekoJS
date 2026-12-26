@@ -16,6 +16,7 @@ import com.tkisor.nekojs.core.NekoCoreContext;
 import com.tkisor.nekojs.core.NekoSharedEngine;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
 import com.tkisor.nekojs.core.ScriptEventBridge;
+import com.tkisor.nekojs.core.ScriptLocator;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -27,7 +28,9 @@ import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.module.NekoTrustContext;
 import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
 import com.tkisor.nekojs.core.pack.PackScriptView;
+import com.tkisor.nekojs.core.state.CandidateStatePlan;
 import com.tkisor.nekojs.script.FileReloadResult;
+import com.tkisor.nekojs.script.ScriptOwner;
 import com.tkisor.nekojs.script.ScriptTypeEnv;
 import com.tkisor.nekojs.script.prop.ScriptProperty;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
@@ -36,6 +39,8 @@ import graal.graalvm.polyglot.Value;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -89,7 +94,7 @@ class NekoRuntimeRootReloadResultTest {
 
     @BeforeAll
     static void initPlatform() {
-        Path gameDir = Path.of(System.getProperty("java.io.tmpdir"), "nekojs-test-gamedir");
+        Path gameDir = TestPlatformInit.defaultGameDir();
         TestPlatformInit.ensureInitialized(gameDir);
     }
 
@@ -549,6 +554,252 @@ class NekoRuntimeRootReloadResultTest {
             assertTrue(repaired.success());
             assertEquals(0, root.errors().count());
             assertEquals(partial.generation(), repaired.generation());
+        }
+    }
+
+    private static NekoRuntimeRoot recordingRoot(List<String> calls) {
+        ProxyExecutable record = args -> {
+            calls.add(args[0].asString());
+            return null;
+        };
+        return newRoot(ScriptEventBridge.EMPTY, SandboxConfig.defaultConfig(), new StubPluginRuntime() {
+            @Override public Map<String, Binding> bindings(ScriptType type) {
+                return Map.of("recordCall", Binding.of("recordCall", record));
+            }
+        });
+    }
+
+    @Test
+    void aMissingPackSelectorKeepsTheOriginalFlatListenerRoute() throws Exception {
+        var type = ScriptType.SERVER;
+        writeScript(type, "entry.js", "globalThis.value = 1;");
+        // This bridge supports flat listener replacement only.
+        var bridge = new ScriptEventBridge() {
+            @Override public void bindEvents(Value bindings, ScriptType scriptType) {}
+            @Override public void clearListeners(ScriptType scriptType) {}
+        };
+        try (var root = newRoot(bridge)) {
+            var manager = root.createScriptManager(type);
+            root.reload(type);
+            long generation = manager.generationId();
+            assertFalse(root.reloadPack(type, "missing").success());
+            assertEquals(generation, manager.generationId());
+            writeScript(type, "entry.js", "globalThis.value = 2;");
+            var result = root.reload(type);
+            assertTrue(result.success());
+            assertEquals(generation + 1, result.generation());
+            assertEquals(2, manager.activeContextForPackOwner().eval("js", "globalThis.value").asInt());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void retirementWarningsKeepTheNewGenerationAndItsPostCommitWork(boolean managed) throws Exception {
+        var type = ScriptType.SERVER;
+        writeScript(type, "entry.js", "globalThis.value = 1;");
+        var finished = new ArrayList<String>();
+        try (var root = newRoot(ScriptEventBridge.EMPTY)) {
+            var manager = root.createScriptManager(type);
+            if (managed) {
+                assertTrue(root.reloadPack(type, null).success());
+            } else {
+                assertTrue(root.reload(type).success());
+            }
+            long generation = manager.generationId();
+            var old = new ScriptOwner(type, manager.activeContextForPackOwner(), "nekojs:server/entry.js");
+            root.registerDomainCollector(new CandidateDomainCollector() {
+                @Override public String domain() { return "retirement"; }
+                @Override public ScriptType scriptType() { return type; }
+                @Override public void collect(Handle handle) {
+                    handle.registerPlan(new CandidateStatePlan() {
+                        @Override public String domain() { return "retirement"; }
+                        @Override public void preflight() {}
+                        @Override public void publish() {}
+                        @Override public void afterCommit() { finished.add("committed"); }
+                        @Override public void discard() {}
+                    });
+                }
+            });
+            old.scope().onClose(manager::reloadScripts);
+            writeScript(type, "entry.js", "globalThis.value = 2;");
+            var result = root.reload(type);
+            assertTrue(result.success());
+            assertEquals(generation + 1, result.generation());
+            assertFalse(old.isActive());
+            assertEquals(2, manager.activeContextForPackOwner().eval("js", "globalThis.value").asInt());
+            assertEquals(1, result.cleanupFailures().size());
+            assertTrue(result.cleanupFailures().getFirst().contains("REJECTED_REENTRANT"));
+            assertEquals(List.of("committed"), finished);
+            String message = RuntimeCommandResultFormatter.reloadResult(result, false);
+            assertTrue(message.contains("reload committed") && message.contains("cleanup failures: 1"), message);
+            if (!managed) assertEquals("server scripts ready", ReloadProgressTracker.snapshot().message());
+
+            var active = new ScriptOwner(type, manager.activeContextForPackOwner(), "nekojs:server/entry.js");
+            active.scope().onClose(() -> { throw new IllegalStateException("retirement fixture"); });
+            var second = root.reload(type);
+            assertTrue(second.success());
+            assertEquals(generation + 2, second.generation());
+            assertTrue(second.cleanupFailures().getFirst().contains("retirement fixture"));
+            assertTrue(root.reload(type).cleanupFailures().isEmpty(), "Warnings belong to one reload only");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"mjs", "cjs"})
+    void reloadingOneImporterKeepsSiblingEdgesAndTheSharedEntry(String extension) throws Exception {
+        var type = ScriptType.SERVER;
+        boolean esm = extension.equals("mjs");
+        String shared = "shared." + extension;
+        String entryA = "a." + extension;
+        String entryC = "c." + extension;
+        String export = esm ? "export const value = " : "exports.value = ";
+        String read = esm ? "import { value } from './shared.mjs';" : "const { value } = require('./shared.cjs');";
+        writeScript(type, shared, export + "1;");
+        writeScript(type, entryA, read + "recordCall('A' + value);");
+        writeScript(type, entryC, read + "recordCall('C' + value);");
+        writeScript(type, "unrelated.js", "recordCall('unrelated');");
+        var calls = new ArrayList<String>();
+        try (var root = recordingRoot(calls)) {
+            var manager = root.createScriptManager(type);
+            manager.discoverScripts();
+            manager.loadScripts();
+            assertEquals(List.of("A1", "C1", "unrelated"), calls);
+            long generation = manager.generationId();
+            calls.clear();
+            assertTrue(root.reloadFile(type, Path.of(entryA)).success());
+            assertEquals(List.of("A1"), calls);
+            for (int version = 2; version <= 3; version++) {
+                calls.clear();
+                writeScript(type, shared, export + version + ";");
+                var removed = new ArrayList<String>();
+                var result = root.reloadFile(type, Path.of(shared), removed::add);
+                assertTrue(result.success(), result::toString);
+                assertEquals(List.of("nekojs:server/" + entryA, "nekojs:server/" + entryC,
+                        "nekojs:server/" + shared), removed);
+                assertEquals(List.of("A" + version, "C" + version), calls);
+                assertEquals(generation, result.generation());
+            }
+
+            writeScript(type, entryA, "recordCall('independent');");
+            assertTrue(root.reloadFile(type, Path.of(entryA)).success());
+            calls.clear();
+            writeScript(type, shared, export + "4;");
+            assertTrue(root.reloadFile(type, Path.of(shared)).success());
+            assertEquals(List.of("C4"), calls, "The previous import must no longer select A");
+        }
+    }
+
+    @Test
+    void repairingAnExportRetriesEveryImporterAfterALinkFailure() throws Exception {
+        var type = ScriptType.SERVER;
+        Path shared = Path.of("shared.mjs");
+        writeScript(type, "shared.mjs", "export const value = 1;");
+        writeScript(type, "a.mjs", "import { value } from './shared.mjs'; recordCall('A' + value);");
+        writeScript(type, "c.mjs", "import { value } from './shared.mjs'; recordCall('C' + value);");
+        var calls = new ArrayList<String>();
+        try (var root = recordingRoot(calls)) {
+            var manager = root.createScriptManager(type);
+            manager.discoverScripts();
+            manager.loadScripts();
+            assertEquals(List.of("A1", "C1"), calls);
+            calls.clear();
+            writeScript(type, "shared.mjs", "export const renamed = 2;");
+            assertFalse(root.reloadFile(type, shared).success());
+            assertTrue(calls.isEmpty());
+            writeScript(type, "shared.mjs", "export const value = 3;");
+            var removed = new ArrayList<String>();
+            var fixed = root.reloadFile(type, shared, removed::add);
+            assertTrue(fixed.success(), fixed::toString);
+            assertEquals(List.of("nekojs:server/a.mjs", "nekojs:server/c.mjs", "nekojs:server/shared.mjs"), removed);
+            assertEquals(List.of("A3", "C3"), calls);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"mjs", "cjs"})
+    void restoringAMissingModuleRetriesTheImporterThatFailedToReload(String extension) throws Exception {
+        var type = ScriptType.SERVER;
+        String child = "shared." + extension;
+        boolean esm = extension.equals("mjs");
+        writeScript(type, child, esm ? "export const value = 1;" : "exports.value = 1;");
+        for (String name : List.of("a", "c")) {
+            writeScript(type, name + "." + extension, esm
+                    ? "import { value } from './shared.mjs'; recordCall('" + name + "' + value);"
+                    : "recordCall('" + name + "' + require('./shared.cjs').value);");
+        }
+        var calls = new ArrayList<String>();
+        try (var root = recordingRoot(calls)) {
+            var manager = root.createScriptManager(type);
+            manager.discoverScripts();
+            manager.loadScripts();
+            assertEquals(List.of("a1", "c1"), calls);
+            calls.clear();
+            Files.delete(ScriptTypeEnv.scriptsDir(type).resolve(child));
+            assertFalse(root.reloadFile(type, Path.of("a." + extension)).success());
+            assertTrue(calls.isEmpty());
+            writeScript(type, child, esm ? "export const value = 2;" : "exports.value = 2;");
+            var removed = new ArrayList<String>();
+            var fixed = root.reloadFile(type, Path.of(child), removed::add);
+            assertTrue(fixed.success(), fixed::toString);
+            assertEquals(List.of("nekojs:server/a." + extension, "nekojs:server/c." + extension,
+                    "nekojs:server/" + child), removed);
+            assertEquals(List.of("a2", "c2"), calls);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"mjs", "cjs"})
+    void replacingAnEntryDoesNotPrefetchItsDeletedDependency(String extension) throws Exception {
+        var type = ScriptType.SERVER;
+        String entry = "entry." + extension;
+        String child = "old." + extension;
+        boolean esm = extension.equals("mjs");
+        writeScript(type, child, esm ? "export const value = 1;" : "exports.value = 1;");
+        writeScript(type, entry, esm
+                ? "import { value } from './old.mjs'; recordCall('old' + value);"
+                : "recordCall('old' + require('./old.cjs').value);");
+        var calls = new ArrayList<String>();
+        try (var root = recordingRoot(calls)) {
+            var manager = root.createScriptManager(type);
+            manager.discoverScripts();
+            manager.loadScripts();
+            assertEquals(List.of("old1"), calls);
+            Files.delete(ScriptTypeEnv.scriptsDir(type).resolve(child));
+            writeScript(type, entry, "recordCall('independent');");
+            var replaced = root.reloadFile(type, Path.of(entry));
+            assertTrue(replaced.success(), replaced::toString);
+            assertEquals(List.of("old1", "independent"), calls);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"server", "server_scripts"})
+    void reloadCompletionRoundTripsWhenDirectoryLooksLikeAnAlias(String directory) throws Exception {
+        var type = ScriptType.SERVER;
+        Path nested = Files.createDirectories(ScriptTypeEnv.scriptsDir(type).resolve(directory));
+        try {
+            writeScript(type, "a.mjs", "recordCall('root');");
+            writeScript(type, directory + "/a.mjs", "recordCall('nested');");
+            var calls = new ArrayList<String>();
+            try (var root = recordingRoot(calls)) {
+                var manager = root.createScriptManager(type);
+                manager.discoverScripts();
+                manager.loadScripts();
+                calls.clear();
+                var removed = new ArrayList<String>();
+                var completion = ScriptLocator.suggestScriptFiles(type, directory + "/a").getFirst();
+                var result = root.reloadFile(type, Path.of(completion), removed::add);
+                assertTrue(result.success(), result::toString);
+                assertEquals(List.of("nekojs:server/" + directory + "/a.mjs"), removed);
+                assertEquals(List.of("nested"), calls);
+                assertTrue(ScriptLocator.suggestScriptFiles(type, "").contains("./" + directory + "/"));
+                assertEquals(List.of(completion), ScriptLocator.suggestScriptFiles(type, "./" + directory + "/"));
+                assertTrue(root.reloadFile(type, Path.of(directory + "/a.mjs")).success());
+                assertEquals(List.of("nested", "root"), calls, "Explicit aliases remain backwards compatible");
+            }
+        } finally {
+            Files.deleteIfExists(nested.resolve("a.mjs"));
+            Files.deleteIfExists(nested);
         }
     }
 

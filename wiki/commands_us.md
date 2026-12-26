@@ -36,7 +36,7 @@ All server commands start with `/nekojs`. Fabric uses `/nekojs-browse` for its l
 | `/nekojs reload startup` | **Not supported**. Restart the game after changing startup scripts |
 | `/nekojs reload server recipes.js` | Reruns one file. The path is relative to `server_scripts`; TAB completes it |
 
-When you reload a whole type and any script fails, the whole reload is discarded and the game keeps the last working scripts. Fix the error and reload again.
+If an entry fails before a whole type is committed, the previous scripts stay active. A warning about cleaning up old scripts comes after the switch. The new scripts are already active. Check the log for the failed cleanup.
 
 Rerunning a single file has no such protection, and it may also rerun other files that import it. For everyday work, reload the whole type.
 
@@ -48,10 +48,10 @@ Rerunning a single file has no such protection, and it may also rerun other file
 | Action | What it reloads |
 |---|---|
 | `/nekojs reload` | NekoJS server scripts and the recipes they change |
-| Vanilla `/reload` | Data packs; on NeoForge it also reloads server scripts |
-| F3+T | Client resources (textures, models, languages); on NeoForge it also reloads client scripts |
+| Vanilla `/reload` | Data packs. Resource loading can also prepare server scripts on both loaders, depending on the reload path |
+| F3+T | Client resources (textures, models, languages). Normally reloads client scripts on NeoForge and Fabric too |
 
-After changing scripts, use `/nekojs reload`. If you only changed data pack files under `nekojs/data`, use vanilla `/reload`; if you only changed resources under `nekojs/assets`, press F3+T.
+After changing server scripts, use `/nekojs reload server`. For client scripts use `/nekojs reload client`. Use vanilla `/reload` for data pack files under `nekojs/data` and F3+T for resources under `nekojs/assets`.
 
 <a id="wiki-section-6"></a>
 ### /nekojs test
@@ -117,11 +117,11 @@ The first argument is a registry (`minecraft:item`, `minecraft:block` and so on)
 | `/nekojs probe` | Generates TypeScript declarations for VS Code completion |
 | `/nekojs probe python` | Generates Python declarations |
 | `/nekojs probe all` | Generates declarations for every language |
-| `/nekojs probe reset_config` | Restores editor configuration to defaults if it gets messed up |
+| `/nekojs probe reset_config` | Resets the editor settings Probe manages and regenerates declarations using the same selection as `/nekojs probe`. Back up custom settings first |
 
-The generated files go to `.neko_probe/` in your game folder. Run `/nekojs probe` again after adding mods or registering new content.
+By default, generated files go to `.neko_probe/` in your game folder. Run `/nekojs probe` again after adding mods or registering new content.
 
-To generate them automatically every time the server starts, set `runAtStartup = true` in `nekojs/config/probe.toml`.
+On NeoForge, set `runAtStartup = true` in `nekojs/config/probe.toml` to generate TypeScript declarations when the server starts. Make sure Probe is enabled and `scan.mode` is set to a value other than `NONE`. On Fabric, run `/nekojs probe` manually.
 
 Other subcommands (`list`, `reload`, `enable`, `disable`, choosing a generator by name, and so on) and the full configuration are in [Probe type generation](probe-type-generation_us).
 
@@ -148,8 +148,6 @@ To create, package and distribute script packs in multiplayer, see [Script packs
 
 | Command | What it does |
 |---|---|
-| `/nekojs registry` | Shows content registered dynamically by scripts (experimental; only NeoForge 26.x has content) |
-| `/nekojs registry stale` | Lists entries that are no longer registered since the last reload |
 
 <a id="wiki-section-15"></a>
 ## Adding commands from scripts

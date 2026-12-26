@@ -52,7 +52,6 @@ import com.tkisor.nekojs.probe.ProbeCoordinator;
 import graal.graalvm.polyglot.Value;
 import java.io.IOException;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -86,7 +85,6 @@ public final class NekoRuntimeRoot implements AutoCloseable {
     private volatile boolean packClosePending;
     private volatile boolean closed;
     private final AtomicBoolean closeInProgress = new AtomicBoolean();
-    private final Set<ScriptType> packTypes = ConcurrentHashMap.newKeySet();
     /// One store per {@link ScriptType} plus an explicit shared store. They survive reloads,
     /// server stops and world changes until {@link #closeSilently()}. Closing a generation
     /// invalidates only its guest values.
@@ -331,13 +329,13 @@ public final class NekoRuntimeRoot implements AutoCloseable {
             public boolean requiresTransactionalLoad(ScriptType scriptType) { return eventBridge.requiresTransactionalLoad(scriptType); }
             public void bindEvents(Value bindings, ScriptType scriptType) { eventBridge.bindEvents(bindings, scriptType); }
             public void clearListeners(ScriptType scriptType) {
-                if (!packTypes.contains(scriptType)) { eventBridge.clearListeners(scriptType); return; }
+                if (!packs.managesListeners(scriptType)) { eventBridge.clearListeners(scriptType); return; }
                 var context = owner[0] == null ? null : owner[0].activeContextForPackOwner();
                 if (context != null) eventBridge.preparePackListeners(scriptType, List.of(), Set.of(context)).finish();
             }
             public ListenerBatch prepareCandidateListeners(ScriptType scriptType,
                     List<EventBusJS.PendingListener> pending) {
-                if (!packTypes.contains(scriptType)) return eventBridge.prepareCandidateListeners(scriptType, pending);
+                if (!packs.managesListeners(scriptType)) return eventBridge.prepareCandidateListeners(scriptType, pending);
                 var context = owner[0].activeContextForPackOwner();
                 return eventBridge.preparePackListeners(scriptType, pending, context == null ? Set.of() : Set.of(context));
             }
@@ -389,19 +387,18 @@ public final class NekoRuntimeRoot implements AutoCloseable {
                 if (type == ScriptType.STARTUP) {
                     flushReadyNodeTimers(type);
                     ScriptEvents.post(eventBridge.scriptEventRegistrar());
+                    flushReadyNodeTimers(type);
                 }
             } else scriptManagerOf(type).loadScripts();
         } finally { if (type == ScriptType.STARTUP) packs.sealStartup(); }
     }
 
     public PackActivationCoordinator.Result reloadPack(ScriptType type, String selector) {
-        packTypes.add(type);
         try { return packs.reload(type, selector); }
         finally { if (packClosePending) closeSilently(); }
     }
 
     public PackActivationCoordinator.PreparedReload prepareServerResourceScripts() {
-        packTypes.add(ScriptType.SERVER);
         try {
             return packs.prepareReload(ScriptType.SERVER, null);
         } finally {
@@ -488,18 +485,18 @@ public final class NekoRuntimeRoot implements AutoCloseable {
     /// {@link NekoReloadException#report()}.
     public ReloadResult reload(ScriptType type) {
         ScriptManager manager = scriptManagerOf(type);
+        List<String> cleanupFailures;
         if (packs.handles(type)) {
             var result = reloadPack(type, null);
             if (!result.success()) throw new NekoReloadException(result.report() != null ? result.report()
                     : new ReloadFailureReport(type, manager.generationId(), ReloadPhase.PREPARATION, null,
                             "PackActivation[" + type.name + "]", "package-operation", new IllegalStateException(result.failure())));
-            return type == ScriptType.STARTUP ? ReloadResult.successNonTransactional(type, manager.generationId(), ReloadPhase.STARTUP)
-                    : ReloadResult.success(type, manager.generationId());
+            cleanupFailures = result.cleanupFailures();
+        } else {
+            cleanupFailures = manager.reloadWithCleanupReport();
         }
-        manager.reloadScripts();
-        return type == ScriptType.STARTUP
-                ? ReloadResult.successNonTransactional(type, manager.generationId(), ReloadPhase.STARTUP)
-                : ReloadResult.success(type, manager.generationId());
+        return new ReloadResult(type, true, null, manager.generationId(),
+                type == ScriptType.STARTUP ? ReloadPhase.STARTUP : ReloadPhase.COMMIT, null, null, cleanupFailures);
     }
 
     /// Reloads a single non-pack script file in the active environment for the given type.
@@ -704,8 +701,19 @@ public final class NekoRuntimeRoot implements AutoCloseable {
 
     /// A file result preserves the requested path, the first original entry error and all completed
     /// entry views. Other reloads and requests rejected before evaluation have no file result.
+    /// A successful replacement can report failures retiring resources of the previous generation.
     public record ReloadResult(ScriptType type, boolean success, Throwable error, long generation,
-                               ReloadPhase phase, String sourceLocation, FileReloadResult fileResult) {
+                               ReloadPhase phase, String sourceLocation, FileReloadResult fileResult,
+                               List<String> cleanupFailures) {
+        public ReloadResult {
+            cleanupFailures = List.copyOf(cleanupFailures);
+        }
+
+        public ReloadResult(ScriptType type, boolean success, Throwable error, long generation,
+                            ReloadPhase phase, String sourceLocation, FileReloadResult fileResult) {
+            this(type, success, error, generation, phase, sourceLocation, fileResult, List.of());
+        }
+
         public ReloadResult(ScriptType type, boolean success, Throwable error, long generation,
                             ReloadPhase phase, String sourceLocation) {
             this(type, success, error, generation, phase, sourceLocation, null);

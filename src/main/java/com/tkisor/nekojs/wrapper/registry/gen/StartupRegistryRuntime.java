@@ -58,7 +58,7 @@ public final class StartupRegistryRuntime {
         void register(ResourceKey<? extends Registry<?>> registry, Identifier id, Supplier<?> supplier);
     }
 
-    /** A record of a successful registration observation. */
+    /// Describes one registration attempt. A platform may reject the entry or defer its supplier.
     public record RegistrationRecord(
             Identifier definition,
             ResourceKey<? extends Registry<?>> registry,
@@ -74,7 +74,8 @@ public final class StartupRegistryRuntime {
             String source,
             String message) {}
 
-    /** Drain result for a single pass (immutable snapshot). */
+    /// Snapshot of a registration pass. `registered` includes rejected attempts. Check `errors`
+    /// for failures observed during the pass and the native registry for the installed entries.
     public record DrainResult(List<RegistrationRecord> registered, List<ErrorRecord> errors) {
         public DrainResult(List<RegistrationRecord> registered, List<ErrorRecord> errors) {
             this.registered = List.copyOf(registered == null ? List.of() : registered);

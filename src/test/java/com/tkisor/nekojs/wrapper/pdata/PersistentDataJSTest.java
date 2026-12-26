@@ -20,6 +20,7 @@ import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -229,6 +230,95 @@ class PersistentDataJSTest {
         assertEquals(7, pdata.getInt("mana"));
         ((CompoundTag) pdata.get("child")).putInt("value", 99);
         assertEquals(12, new PersistentDataJS(() -> pdata.getCompound("child"), tag -> {}).getInt("value"));
+        assertEquals(1, dirty.get());
+    }
+
+    @Test
+    void independentWritesSurviveAnOuterEditThroughTheSameOrAFreshWrapper() {
+        var stored = new AtomicReference<>(new CompoundTag());
+        var dirty = new AtomicInteger();
+        var data = new PersistentDataJS(stored::get, stored::set, dirty::incrementAndGet, () -> {});
+        var other = new PersistentDataJS(stored::get, stored::set, dirty::incrementAndGet, () -> {});
+        data.putInt("a", 1).putInt("b", 2).putInt("remove", 3).putInt("otherRemove", 4);
+        dirty.set(0);
+        var retained = new AtomicReference<CompoundTag>();
+        assertSame(data, data.edit(draft -> {
+            retained.set(draft);
+            draft.putInt("a", 10);
+            draft.remove("remove");
+            data.putInt("b", 20);
+            other.edit(inner -> {
+                inner.putInt("new", 30);
+                inner.remove("otherRemove");
+            });
+            assertEquals(1, data.getInt("a"), "Readers must not see uncommitted draft changes.");
+            assertEquals(20, data.getInt("b"));
+        }));
+        retained.get().putInt("a", 999);
+        assertEquals(10, data.getInt("a"));
+        assertEquals(20, data.getInt("b"));
+        assertEquals(30, data.getInt("new"));
+        assertFalse(data.contains("remove"));
+        assertFalse(data.contains("otherRemove"));
+        assertEquals(3, dirty.get(), "Every independent commit marks the store dirty exactly once.");
+    }
+
+    @Test
+    void independentEditsCanCreateDifferentChildrenUnderTheSameNewCompound() {
+        var stored = new AtomicReference<>(new CompoundTag());
+        var outer = new PersistentDataJS(() -> stored.get().copy(), stored::set);
+        var inner = new PersistentDataJS(() -> stored.get().copy(), stored::set);
+        var draftStats = new CompoundTag();
+        draftStats.putInt("level", 10);
+        draftStats.putInt("shared", 3);
+        outer.edit(draft -> {
+            draft.put("stats", draftStats);
+            var innerStats = new CompoundTag();
+            innerStats.putInt("score", 20);
+            innerStats.putInt("shared", 2);
+            inner.putCompound("stats", innerStats);
+        });
+        draftStats.putInt("level", 999);
+        var expected = new CompoundTag();
+        expected.putInt("score", 20);
+        expected.putInt("level", 10);
+        expected.putInt("shared", 3);
+        assertEquals(expected, outer.getCompound("stats"));
+    }
+
+    @Test
+    void compoundEditsKeepUnrelatedChildrenAndTheLastCommitWinsOnConflict() {
+        var stored = new AtomicReference<>(new CompoundTag());
+        var data = new PersistentDataJS(() -> stored.get().copy(), stored::set);
+        var child = new CompoundTag();
+        child.putInt("score", 1);
+        child.putInt("level", 2);
+        data.putCompound("stats", child);
+        data.edit(draft -> {
+            ((CompoundTag) draft.get("stats")).putInt("score", 10);
+            data.edit(inner -> {
+                var stats = (CompoundTag) inner.get("stats");
+                stats.putInt("score", 9);
+                stats.putInt("level", 20);
+            });
+        });
+        var stats = new PersistentDataJS(() -> data.getCompound("stats"), ignored -> {});
+        assertEquals(10, stats.getInt("score"));
+        assertEquals(20, stats.getInt("level"));
+    }
+
+    @Test
+    void failedOuterEditDiscardsOnlyItsDraft() {
+        var stored = new AtomicReference<>(new CompoundTag());
+        var dirty = new AtomicInteger();
+        var data = new PersistentDataJS(() -> stored.get().copy(), stored::set, dirty::incrementAndGet, () -> {});
+        assertThrows(IllegalStateException.class, () -> data.edit(draft -> {
+            draft.putInt("a", 10);
+            data.putInt("b", 20);
+            throw new IllegalStateException("fixture rejection");
+        }));
+        assertFalse(data.contains("a"));
+        assertEquals(20, data.getInt("b"));
         assertEquals(1, dirty.get());
     }
 

@@ -12,6 +12,7 @@ import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
+import com.tkisor.nekojs.probe.ProbeCoordinator;
 import com.tkisor.nekojs.script.prop.ScriptProperty;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
@@ -33,6 +34,7 @@ import java.util.Map;
 import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
+import com.tkisor.nekojs.api.event.ScriptEvents;
 import com.tkisor.nekojs.core.DefaultScriptEventBridge;
 import com.tkisor.nekojs.core.lifecycle.CandidateDomainCollector;
 import com.tkisor.nekojs.core.state.CandidateStatePlan;
@@ -55,6 +57,21 @@ class PackActivationTest {
     // Platform log appenders retain a Windows handle until the test JVM exits.
     @TempDir(cleanup = CleanupMode.NEVER) Path temporary;
     @BeforeAll static void initialize() { TestPlatformInit.ensureInitialized(); }
+
+    @Test void probeSettingsFollowTheActiveGameWhenAPackWorkspaceCloses() throws Exception {
+        String previous = ProbeCoordinator.config().baseDir();
+        try (Fixture fixture = new Fixture(Files.createDirectory(temporary.resolve("pack-game")))) {
+            Path config = fixture.paths.probeConfig();
+            Files.createDirectories(config.getParent());
+            Files.writeString(config, "baseDir = \"pack-types\"\n");
+            ProbeCoordinator.reloadConfig();
+            assertEquals("pack-types", ProbeCoordinator.config().baseDir());
+            ProbeCoordinator.setEnabled(false);
+            assertFalse(ProbeCoordinator.isEnabled());
+            assertTrue(Files.readString(config).contains("enabled = false"));
+        }
+        assertEquals(previous, ProbeCoordinator.config().baseDir());
+    }
 
     @Test void isolatedContextsJointReplacementFailureAndDisabledConsumer() throws Exception {
         try (Fixture fixture = new Fixture(temporary)) {
@@ -538,6 +555,40 @@ class PackActivationTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void startupDrainsImmediateTasksBeforeAndAfterRegistrationEvents(boolean packed) throws Exception {
+        try (Fixture fixture = new Fixture(temporary)) {
+            Path entry;
+            if (packed) {
+                fixture.startupPack();
+                entry = fixture.paths.packsRoot().resolve("bootpack/startup_scripts/main.js");
+            } else {
+                entry = Files.createDirectories(fixture.paths.startupScripts()).resolve("main.js");
+            }
+            Files.writeString(entry, """
+                    import { ScriptEvents } from 'nekojs:event/versioned'
+                    setImmediate(() => Recorder.record('before'))
+                    clearImmediate(setImmediate(() => Recorder.record('cancelled')))
+                    ScriptEvents.server(() => {
+                        Recorder.record('server')
+                        setTimeout(() => Recorder.record('after-server'), 0)
+                    })
+                    ScriptEvents.client(() => {
+                        Recorder.record('client')
+                        setImmediate(() => Recorder.record('after-client'))
+                    })
+                    Recorder.record('entry')
+                    """);
+            fixture.root.createScriptManager(ScriptType.STARTUP).discoverScripts();
+            fixture.root.load(ScriptType.STARTUP);
+            assertEquals(List.of("entry", "before", "server", "client", "after-server", "after-client"),
+                    List.copyOf(fixture.recorder.counts.keySet()));
+            fixture.root.flushReadyNodeTimers(ScriptType.STARTUP);
+            assertTrue(fixture.recorder.counts.values().stream().allMatch(count -> count == 1));
+        }
+    }
+
     public static class Recorder {
         private final Map<String, Integer> counts = new LinkedHashMap<>();
         private final Map<String, Value> handles = new LinkedHashMap<>();
@@ -579,8 +630,9 @@ class PackActivationTest {
             paths = NekoJSPaths.fromGameDir(directory);
             Field field = NekoJSPaths.class.getDeclaredField("INSTANCE"); field.setAccessible(true); field.set(null, paths);
             ScriptPackRegistry.get().deactivateWorldPacks(); ScriptPackRegistry.get().refreshGlobalPacks();
-            var events = new EventGroupRegistry.Impl().scopedTo("pack-fixture");
-            events.register(group);
+            var events = new EventGroupRegistry.Impl();
+            events.scopedTo("pack-fixture").register(group);
+            events.scopedTo("nekojs").register(ScriptEvents.GROUP);
             IPluginRuntime plugins = (IPluginRuntime) Proxy.newProxyInstance(IPluginRuntime.class.getClassLoader(), new Class[]{IPluginRuntime.class},
                     (proxy, method, arguments) -> {
                         if (method.getName().equals("bindings")) return Map.of("Recorder", Binding.of("Recorder", recorder));

@@ -362,7 +362,7 @@ public class SpecCoverageProcessor extends AbstractProcessor {
     }
 
     /// Only a non-private instance method with a matching signature on a non-Spec
-    /// interface counts. A Spec's own declarations are skipped, but not its ancestors.
+    /// interface counts. A Spec's default can hide a matching declaration higher in the hierarchy.
     private boolean isCovered(TypeElement rootImpl, TypeElement iface, ExecutableElement specMethod, Set<String> visited) {
         if (!visited.add(iface.getQualifiedName().toString())) {
             return false;
@@ -373,7 +373,8 @@ public class SpecCoverageProcessor extends AbstractProcessor {
                 Set<Modifier> modifiers = method.getModifiers();
                 if (modifiers.contains(Modifier.STATIC) || modifiers.contains(Modifier.PRIVATE)) continue;
                 if (method.getSimpleName().contentEquals(specMethod.getSimpleName())
-                        && sameSignature(rootImpl, method, specMethod)) {
+                        && sameSignature(rootImpl, method, specMethod)
+                        && !(specMethod.isDefault() && elements.overrides(specMethod, method, rootImpl))) {
                     return true;
                 }
             }

@@ -233,7 +233,7 @@ public final class SandboxConfigLoader {
                 " Emits direct source-focused script errors by default. Set false to log full verbose diagnostics and stack traces for analysis.");
 
         changed |= setupConfigEntry(config, "jsxAutomaticRuntime", false,
-                " Uses the automatic JSX runtime for .jsx/.tsx scripts: emits jsx()/Fragment() calls and imports from 'nekojs/jsx-runtime' instead of the classic globalThis.__nekoJsxFactory. Requires a jsx-runtime module (place one at nekojs/node_modules/nekojs/jsx-runtime.js).");
+                " Enable for ClientUI. The compiler imports jsx, jsxs and Fragment as needed from the built-in 'nekojs/jsx-runtime' for .jsx/.tsx scripts. It passes Fragment as the element type. When disabled, scripts use the classic global factories.");
 
         changed |= setupConfigEntry(config, "scriptMemberValidation", true,
                 " Enables compile-time validation of global-binding and event-callback member accesses. Reports typos and missing members to the in-game error panel. Disable to skip all AST parsing overhead in production modpacks.");

@@ -140,7 +140,7 @@ public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompile
 | 运行时根 | 插件运行时、`ScriptManager`、共享 `Engine`、模块缓存 | 游戏关闭 |
 | 脚本代 | 某一次加载的 GraalJS Context、监听器、计时器等 | 被新的一代替换，或加载失败 |
 
-完整 reload 是事务式的：先建一套候选代，所有阶段通过后在拥有线程上一次性切换；任何一步失败，候选代的资源全部关闭，当前代保持不变。启动脚本不走这个流程。
+整类重载时，NekoJS 先准备候选代，再在所属线程上一次性提交切换。提交前失败会释放候选代的资源，当前代继续运行。提交后即使清理旧代或后续处理失败，新代也已生效。启动脚本不走这个流程。
 
 几个核心类：
 
@@ -208,7 +208,7 @@ public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompile
 
 `IPlatform.capabilities()` 返回 `PlatformCapability` 集合，目前有 11 个值：`TAGS`、`RESOURCE_PACKS`、`CLIENT_SCREENS`、`CLIENT_KEYBINDS`、`CLIENT_RENDERERS`、`RECIPE_HOT_RELOAD`、`RECIPE_SCHEMA_AWARE`、`NETWORK_CUSTOM_CHANNEL`、`NBT_BINARY_IO`、`RECIPE_VIEWER`、`CAPABILITIES`。脚本通过全局 `Platform.capabilities()` 读到的是小写、用连字符的字符串列表，例如 `"recipe-viewer"`。这些值只用于让脚本判断某个特性能不能用。引擎内部按 `IPlatform` 的默认方法裁剪功能（没实现的平台返回空或 `null`），不看这些标志。
 
-spec 的平台范围是另一套机制：用 `@PlatformAvailability(Scope)` 声明，取值 `ALL`、`NF_ONLY`（26.x 和 1.21.1）、`NF26_ONLY`、`CR_ONLY`（遗留值，不对应当前任何节点）。NeoForge 节点编译时接入 `SpecCoverageProcessor`，参数 `-Anekojs.platform=nf26|nf121`。Fabric 节点没有接这个注解处理器，改由 `platformGateTest` 检查覆盖。
+spec 用 `@PlatformAvailability` 的 `loaders`、`minMc` 和 `maxMc` 声明支持的加载器和 Minecraft 版本。NeoForge 和 Fabric 节点编译时都会运行 `SpecCoverageProcessor`，分别传入 `-Anekojs.loader=neoforge` 或 `-Anekojs.loader=fabric`，同时传入 `-Anekojs.mc=<version>`。各节点还会运行 `platformGateTest` 检查覆盖。
 
 <a id="wiki-section-14"></a>
 ## 给原版类加接口

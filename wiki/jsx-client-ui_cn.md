@@ -12,7 +12,7 @@
 <a id="wiki-section-2"></a>
 ## 1. 准备工作
 
-使用 JSX 前，先打开 `nekojs/config/engine.toml` 开启自动运行时：
+`ClientUI` 需要 automatic 模式。默认的 classic 模式可以编译 JSX，但它的片段 `<>...</>` 与界面运行时不兼容。先在 `nekojs/config/engine.toml` 中启用自动运行时。
 
 ```toml
 jsxAutomaticRuntime = true
@@ -20,7 +20,7 @@ jsxAutomaticRuntime = true
 
 保存后**重启游戏**，并在游戏内执行一次 `/nekojs probe`，这样 VS Code 就能获得 JSX 标签和属性的补全提示。
 
-> `nekojs/jsx-runtime` 是 NekoJS 内置模块，直接 `import` 即可，不需要安装任何 npm 包。
+> `nekojs/jsx-runtime` 是内置模块。编译器会按需导入 `jsx`、`jsxs` 和 `Fragment`。脚本只需导入用到的 `UI` 或组件，无需安装 npm 包。
 
 <a id="wiki-section-3"></a>
 ## 2. 第一个界面：计数器
@@ -65,10 +65,10 @@ host.open()
 JSX 在这里只是语法糖。你写的 `<panel>`、`<row>`、`<button>` 是 NekoJS 的原生 GUI 节点，**不是浏览器 DOM**：
 
 - **没有网页标签**：不能写 `<div>`、`<span>`、`<form>`。
-- **没有 CSS**：不支持 `className`、`style={{ ... }}`，也没有选择器、样式继承或 `margin`、`box-shadow`、`z-index` 等属性。传入不支持的属性会直接报 `Unsupported prop`。
+- **没有 CSS**：不支持 `className`、`style={{ ... }}`，也没有选择器、样式继承或 `margin`、`box-shadow`、`transform`、`z-index`、`font-weight` 等属性。传入不支持的属性会直接报 `Unsupported prop`。
 - **不能混用原版/Java 控件**：不能把 Java 类、Minecraft 原版 `Widget` 或 `GuiGraphics` 当作标签写进 JSX。
 
-想复用一套配色和间距，直接封装成普通的函数组件即可（见下文“组件拆分与列表”）。
+大写标签可以引用函数组件。想复用一套配色和间距，直接封装成普通的函数组件即可（见下文“组件拆分与列表”）。
 
 <a id="wiki-section-5"></a>
 ### 16 种内置基础标签
@@ -90,10 +90,10 @@ JSX 在这里只是语法糖。你写的 `<panel>`、`<row>`、`<button>` 是 Ne
 | **基础交互** | `button` | 按钮 | `text`、`disabled`、`tooltip`、`appearance` |
 | | `input` | 单行文本输入框 | `value`、`placeholder`、`maxLength`、`disabled`、`appearance` |
 | | `slider` | 基础数值滑块 | `value`、`min`、`max`、`step`、`disabled`、`appearance` |
-| **高阶容器** | `dialog` | 模态对话框底层节点 | 建议直接用封装好的 `<Dialog>` 组件 |
+| **高阶容器** | `dialog` | 模态对话框底层节点 | `title`、`closeOnEscape`、`closeOnBackdrop`，建议用封装好的 `<Dialog>` 组件 |
 | | `workspace` / `window` | 多窗口桌面与子窗口底层节点 | 由 `createWorkspace` 自动管理，详见 [高阶指南](jsx-client-ui-advanced_cn) |
 
-> `<label>` 和 `<button>` 的文字既可以写在标签内部（`<label>你好</label>`），也可以传给 `text` 属性。
+> `<label>` 和 `<button>` 的文字既可以写在标签内部（`<label>你好</label>`），也可以传给 `text` 属性。子项可以混排字符串、数字、片段和嵌套数组，`undefined`、`null` 和布尔值会被跳过。`<label>A{["B", [undefined, false, 0]]}</label>` 显示 `AB0`。这两个控件只接受展开后为文本的子项。
 
 <a id="wiki-section-6"></a>
 ## 4. 布局与响应式
@@ -105,7 +105,7 @@ JSX 在这里只是语法糖。你写的 `<panel>`、`<row>`、`<button>` 是 Ne
 - **对齐**：
   - `align`（交叉轴对齐）：`"start"` | `"center"` | `"end"` | `"stretch"`
   - `justify`（主轴对齐）：`"start"` | `"center"` | `"end"` | `"spaceBetween"` | `"spaceAround"`
-- **层叠定位**：在 `<stack>` 容器中，给子元素设置 `anchor`（如 `"topLeft"`、`"center"`、`"bottomRight"` 等九个位置），后面的子元素会盖在前面的上面。
+- **方向与层叠定位**：`direction` 支持 `"row"` 和 `"column"`。在 `<stack>` 容器中，给子元素设置 `anchor`（如 `"topLeft"`、`"center"`、`"bottomRight"` 等九个位置），后面的子元素会盖在前面的上面。
 - **显隐与标识**：`visible`（布尔值控制是否显示）、`id`（事件与焦点标识）、`key`（列表项唯一标识）。
 
 ```tsx
@@ -164,6 +164,7 @@ NekoJS 会根据当前界面的宽高（GUI 像素）算出一个 **1 到 6 的�
 | `@media` 媒体查询 | `{ base, profiles }` | 按 1～6 档窗口尺寸响应 |
 | `z-index` | `<stack>` 内的子元素顺序 | 后写的盖住先写的 |
 | `margin` | 父元素 `gap` / `padding` 或 `<spacer>` | 没有外边距属性 |
+| CSS Grid、动画、阴影、渐变 | 没有对应属性 | 可组合 `<row>` 与 `<column>` 排列网格 |
 </details>
 
 <a id="wiki-section-9"></a>
@@ -199,7 +200,7 @@ const COLORS = {
   text: '#E5E9F0'
 }
 
-function Card({ title, children }) {
+function Card({ title, children }: { title: string, children?: ReturnType<typeof UI.element> }) {
   return (
     <panel background={COLORS.surface} borderColor={COLORS.border} borderWidth={1} radius={4} padding={8} gap={4}>
       <label color={COLORS.text}>{title}</label>
@@ -296,6 +297,7 @@ console.log(form.get('name'), form.snapshot())
 - **必须有唯一 `id`**：没有 `id` 的元素收不到任何事件。
 - **返回值类型差异**：基础标签 `<input>` 和 `<slider>` 的 `onChange` 收到的是事件对象，且 `event.value` **永远是字符串**；而高阶组件 `<Slider>` 的 `onChange` 直接收到数字（见 [高阶指南](jsx-client-ui-advanced_cn)）。
 - **无事件冒泡**：没有 DOM 的事件冒泡机制，也没有 `preventDefault()` 或 `stopPropagation()`。
+- **禁用状态**：禁用的控件不会接收交互事件。
 - **错误隔离**：事件回调里如果抛错，只会记录一次报错日志，不会导致整个界面崩溃。
 
 <a id="wiki-section-17"></a>
@@ -304,7 +306,7 @@ console.log(form.get('name'), form.snapshot())
 界面变复杂后，可以拆分成普通的函数组件。**组件函数必须定义在 render 函数外面**，渲染列表时每一项都要传稳定且不重复的 `key`：
 
 ```tsx
-function ItemRow({ name, desc }) {
+function ItemRow({ name, desc }: { key?: string, name: string, desc: string }) {
   return (
     <panel background="#20252B" padding={8} gap={4}>
       <label color="#E5E9F0">{name}</label>
@@ -329,7 +331,7 @@ const root = UI.createRoot(() => (
 ), host)
 ```
 
-> 如果需要在纯代码里动态创建节点，也可以调用 `UI.element(组件或标签名, props, key)`，效果与写 JSX 完全一致。
+> 如果需要在纯代码里动态创建节点，也可以调用 `UI.element(组件或标签名, props, key)`，例如 `UI.element(Card, { title: "Diamond" }, "a")`。
 
 <a id="wiki-section-18"></a>
 ### 只读物品图标（`<item>`）
@@ -341,7 +343,7 @@ const root = UI.createRoot(() => (
 ```
 
 - `item` 传物品注册名字符串（不是 `ItemStack`），写错物品 ID 会报 `NEKO-6012`。
-- `count` 范围 `1`～`99`（默认 `1`）。
+- `count` 为 `1`～`99` 的整数（默认 `1`）。
 - `itemTooltip` 默认为 `true`（显示原版物品提示）；也可传 `tooltip="自定义提示"` 覆盖。
 - 注意：这只是纯展示图标，不是背包槽位，不能点击拿取物品。
 
@@ -361,11 +363,13 @@ if (I18n.has('mymod.title')) {
 }
 ```
 
+切换语言后，已经求值的字符串不会自动更新，重新打开界面时请重新获取翻译。服务端给玩家发消息时，请使用 `Text.translatable(...)`。
+
 <a id="wiki-section-21"></a>
 ### 关闭、重载与调试方法
 
-- **关闭界面**：玩家按 Esc 即可关闭（若不想让 Esc 关闭，在 `<screen>` 上设置 `closeOnEscape={false}`）；也可以在代码里主动调用 `host.close()`。
-- **热重载行为**：执行 `/nekojs reload client` 时，旧脚本打开的界面会自动关闭；如果新脚本报错，重载会回滚并保留上一次正常的版本。
+- **关闭界面**：玩家按 Esc 即可关闭（若不想让 Esc 关闭，在 `<screen>` 上设置 `closeOnEscape={false}`）；也可以在代码里主动调用 `host.close()`，关闭成功时返回 `true`。
+- **热重载行为**：仅在客户端脚本加载成功后才会打开新界面。`/nekojs reload client` 成功后自动关闭旧界面，重载失败时保留原有界面和脚本。
 
 <details>
 <summary>调试专用：<code>root</code> 对象上的底层方法（日常开发一般用不到）</summary>
@@ -381,7 +385,7 @@ if (I18n.has('mymod.title')) {
 <a id="wiki-section-22"></a>
 ### 常见报错速查
 
-渲染或布局出错时，界面会保持上一次正常渲染的样子，不会直接崩游戏。你可以用 `/nekojs error` 查看具体报错：
+渲染或布局出错时，界面会保持上一次正常渲染的样子，不会直接崩游戏。你可以用 `/nekojs error` 查看具体报错，完整列表见[错误与日志参考](error-reference_cn)。
 
 | 错误码 | 常见原因 | 解决办法 |
 |---|---|---|
@@ -416,7 +420,20 @@ JSX 适合做点击、输入类的面板；如果是做常驻 HUD 或世界内�
 | 在 3D 世界里画线框、路径、高亮块 | `ClientEvents.worldRender` | [客户端绘制与后处理](client-rendering_cn) |
 | 带真实物品槽位、服务端同步的机器容器 GUI | 编写 Java 模组/插件 | [插件开发](plugin-development_cn) |
 
-> **当前限制（暂不支持）**：Fabric 与 NeoForge 1.21.1 平台、真实容器槽位与背包物品同步、CSS/动画/阴影/渐变、React Hooks（`useState` 等）、拖放、虚拟列表、多行文本框以及输入法候选框（IME）。
+HUD 和世界绘制在每一帧执行，需要自己指定坐标，不提供 JSX 布局或焦点管理。从事件模块导入 `ClientEvents` 后即可绘制任务提示。
+
+```javascript
+import { ClientEvents } from "nekojs:event/versioned";
+
+ClientEvents.hud(painter => {
+  painter.rect(8, 8, 120, 18, 0xB020252B)
+  painter.text('Quest in progress', 14, 14, 0xFFFFFFFF)
+})
+```
+
+> **当前限制（暂不支持）**：Fabric 与 NeoForge 1.21.1 平台、真实容器槽位与背包物品同步、CSS、网格布局、动画、阴影、渐变、React Hooks（`useState` 等）、拖放、虚拟列表、多行文本框以及输入法候选框（IME）。
+
+继续阅读 [TypeScript 与 JSX](typescript-and-jsx_cn)、[客户端绘制与后处理](client-rendering_cn)、[事件参考](event-reference_cn) 与 [平台与兼容性](platform-compatibility_cn)。
 
 <!-- wiki-nav -->
 

@@ -11,6 +11,14 @@ import { $String } from "java:java/lang";
 import { $GuiGraphicsExtractor } from "java:net/minecraft/client/gui";
 import { $Item } from "java:net/minecraft/world/item";
 
+type $NekoPriorityName = "HIGHEST" | "HIGH" | "NORMAL" | "LOW" | "LOWEST";
+type $NekoPrioritySpace = " " | "\t" | "\n" | "\r" | "\f" | "\v";
+type $NekoPriorityTrim<P extends string> =
+    P extends `${$NekoPrioritySpace}${infer Rest}` ? $NekoPriorityTrim<Rest> :
+    P extends `${infer Rest}${$NekoPrioritySpace}` ? $NekoPriorityTrim<Rest> : P;
+type $NekoEventPriority<P extends string> =
+    $NekoPriorityName | (P & (Uppercase<$NekoPriorityTrim<P>> extends $NekoPriorityName ? unknown : never));
+
 declare module "@side-only/client/events" {
 }
 
@@ -18,15 +26,46 @@ export {};
 
 declare global {
     namespace ClientEvents {
+        function tickPre<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $ClientTickEventJS) => void)
+        ): void;
         function tickPre(handler: ((event: $ClientTickEventJS) => void)): void;
+        function tickPost<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $ClientTickEventJS) => void)
+        ): void;
         function tickPost(handler: ((event: $ClientTickEventJS) => void)): void;
+        function tick<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $ClientTickEventJS) => void)
+        ): void;
         function tick(handler: ((event: $ClientTickEventJS) => void)): void;
+        function hud<P extends string>(priority: $NekoEventPriority<P>, handler: ((event: $PainterJS) => void)): void;
         function hud(handler: ((event: $PainterJS) => void)): void;
+        function screenRender<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $ScreenRenderEventJS) => void)
+        ): void;
         function screenRender(handler: ((event: $ScreenRenderEventJS) => void)): void;
         function generateAssets(handler: ((event: $DataGeneratorJS) => void)): void;
+        function generateAssets<P extends string>(
+            priority: $NekoEventPriority<P>,
+            extra: string,
+            handler: ((event: $DataGeneratorJS) => void)
+        ): void;
         function generateAssets(extra: string, handler: ((event: $DataGeneratorJS) => void)): void;
         function lang(handler: ((event: $LangGeneratorJS) => void)): void;
+        function lang<P extends string>(
+            priority: $NekoEventPriority<P>,
+            extra: string,
+            handler: ((event: $LangGeneratorJS) => void)
+        ): void;
         function lang(extra: string, handler: ((event: $LangGeneratorJS) => void)): void;
+        function postEffects<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $PostEffectEventJS) => void)
+        ): void;
         function postEffects(handler: ((event: $PostEffectEventJS) => void)): void;
         function hudRender(
             id: string,
@@ -43,41 +82,128 @@ declare global {
             options: ({ layer?: ("early" | "normal" | "late"), priority?: number } | ("early" | "normal" | "late") | number),
             callback: (ctx: $WorldRenderContextJS) => void
         ): boolean;
+        function loggedIn<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $ClientPlayerNetworkEventJS) => void)
+        ): void;
         function loggedIn(handler: ((event: $ClientPlayerNetworkEventJS) => void)): void;
+        function loggedOut<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $ClientPlayerNetworkEventJS) => void)
+        ): void;
         function loggedOut(handler: ((event: $ClientPlayerNetworkEventJS) => void)): void;
+        function commandRegistry<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $ClientCommandRegistryEventJS) => void)
+        ): void;
         function commandRegistry(handler: ((event: $ClientCommandRegistryEventJS) => void)): void;
+        function playerTickPre<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $StablePlayerEvent) => void)
+        ): void;
         function playerTickPre(handler: ((event: $StablePlayerEvent) => void)): void;
+        function playerTickPost<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $StablePlayerEvent) => void)
+        ): void;
         function playerTickPost(handler: ((event: $StablePlayerEvent) => void)): void;
+        function interactionKey<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $StableClientInputEvent) => void)
+        ): void;
         function interactionKey(handler: ((event: $StableClientInputEvent) => void)): void;
+        function cloned<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $StablePlayerEvent) => void)
+        ): void;
         function cloned(handler: ((event: $StablePlayerEvent) => void)): void;
+        function registerKeyMappings<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $StableClientEvent) => void)
+        ): void;
         function registerKeyMappings(handler: ((event: $StableClientEvent) => void)): void;
+        function registerMenuScreens<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $StableClientEvent) => void)
+        ): void;
         function registerMenuScreens(handler: ((event: $StableClientEvent) => void)): void;
+        function registerRenderers<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $StableClientEvent) => void)
+        ): void;
         function registerRenderers(handler: ((event: $StableClientEvent) => void)): void;
+        function registerParticleProviders<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $StableClientEvent) => void)
+        ): void;
         function registerParticleProviders(handler: ((event: $StableClientEvent) => void)): void;
     }
 
     namespace ItemEvents {
         function tooltip(handler: ((event: $ItemTooltipEventJS) => void)): void;
+        function tooltip<P extends string>(
+            priority: $NekoEventPriority<P>,
+            extra: $Item,
+            handler: ((event: $ItemTooltipEventJS) => void)
+        ): void;
         function tooltip(extra: $Item, handler: ((event: $ItemTooltipEventJS) => void)): void;
     }
 
     namespace KeyBindEvents {
         function pressed(handler: ((event: $KeyBindEvents$KeyBindEventJS) => void)): void;
+        function pressed<P extends string>(
+            priority: $NekoEventPriority<P>,
+            extra: string,
+            handler: ((event: $KeyBindEvents$KeyBindEventJS) => void)
+        ): void;
         function pressed(extra: string, handler: ((event: $KeyBindEvents$KeyBindEventJS) => void)): void;
         function released(handler: ((event: $KeyBindEvents$KeyBindEventJS) => void)): void;
+        function released<P extends string>(
+            priority: $NekoEventPriority<P>,
+            extra: string,
+            handler: ((event: $KeyBindEvents$KeyBindEventJS) => void)
+        ): void;
         function released(extra: string, handler: ((event: $KeyBindEvents$KeyBindEventJS) => void)): void;
         function tick(handler: ((event: $KeyBindEvents$KeyBindEventJS) => void)): void;
+        function tick<P extends string>(
+            priority: $NekoEventPriority<P>,
+            extra: string,
+            handler: ((event: $KeyBindEvents$KeyBindEventJS) => void)
+        ): void;
         function tick(extra: string, handler: ((event: $KeyBindEvents$KeyBindEventJS) => void)): void;
+        function register<P extends string>(priority: $NekoEventPriority<P>, handler: ((event: $Object) => void)): void;
         function register(handler: ((event: $Object) => void)): void;
     }
 
     namespace RecipeViewerEvents {
         function addEntries(handler: ((event: $RecipeViewerEntryListJS) => void)): void;
+        function addEntries<P extends string>(
+            priority: $NekoEventPriority<P>,
+            extra: string,
+            handler: ((event: $RecipeViewerEntryListJS) => void)
+        ): void;
         function addEntries(extra: string, handler: ((event: $RecipeViewerEntryListJS) => void)): void;
         function removeEntries(handler: ((event: $RecipeViewerEntryListJS) => void)): void;
+        function removeEntries<P extends string>(
+            priority: $NekoEventPriority<P>,
+            extra: string,
+            handler: ((event: $RecipeViewerEntryListJS) => void)
+        ): void;
         function removeEntries(extra: string, handler: ((event: $RecipeViewerEntryListJS) => void)): void;
+        function removeRecipes<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $RecipeViewerRecipeListJS) => void)
+        ): void;
         function removeRecipes(handler: ((event: $RecipeViewerRecipeListJS) => void)): void;
+        function removeCategories<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $RecipeViewerCategoryListJS) => void)
+        ): void;
         function removeCategories(handler: ((event: $RecipeViewerCategoryListJS) => void)): void;
+        function addInformation<P extends string>(
+            priority: $NekoEventPriority<P>,
+            handler: ((event: $RecipeViewerInformationJS) => void)
+        ): void;
         function addInformation(handler: ((event: $RecipeViewerInformationJS) => void)): void;
     }
 

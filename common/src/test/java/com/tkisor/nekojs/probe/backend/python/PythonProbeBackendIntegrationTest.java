@@ -576,9 +576,12 @@ class PythonProbeBackendIntegrationTest {
         assertTrue(server.contains("def recipes(handler: Callable[[FakeProbeEvent], None]) -> None: ..."), server);
         assertTrue(server.contains("def recipes(extra: FakeProbeEvent_, handler: Callable[[FakeProbeEvent], None]) -> None: ..."),
                 "dispatch overload should widen key via adapter alias: " + server);
-        // Both signatures need @overload to remain visible together.
-        assertEquals(2, countOccurrences(server, "@overload"),
-                "dispatch event overloads must be declared with @overload: " + server);
+        assertTrue(server.contains("def recipes(priority: _EventPriority, extra: FakeProbeEvent_, handler: Callable[[FakeProbeEvent], None]) -> None: ..."), server);
+        assertFalse(server.contains("def recipes(priority: _EventPriority, handler:"), server);
+        assertTrue(server.contains("def __call__(self, priority: _EventPriority, handler: Callable[[Any], None]) -> None: ..."), server);
+        assertTrue(server.contains("changed: _changedEvent"), server);
+        assertEquals(5, countOccurrences(server, "@overload"),
+                "The keyed bus has three overloads and the custom bus has two: " + server);
         assertTrue(server.contains("from typing import Any, Callable, overload"),
                 "typing import must include overload: " + server);
         assertTrue(server.contains("from nekojs._java.com.tkisor.nekojs.probe.backend.python import FakeProbeEvent"), server);
@@ -587,8 +590,9 @@ class PythonProbeBackendIntegrationTest {
         String client = Files.readString(out.resolve("nekojs/_events/client/__init__.pyi"));
         assertTrue(client.contains("class ClientEventsType:"), client);
         assertTrue(client.contains("def tick(handler: Callable[[FakeProbeEvent], None]) -> None: ..."), client);
-        assertEquals(0, countOccurrences(client, "@overload"),
-                "non-dispatch events must not carry @overload: " + client);
+        assertTrue(client.contains("def tick(priority: _EventPriority, handler: Callable[[FakeProbeEvent], None]) -> None: ..."), client);
+        assertEquals(2, countOccurrences(client, "@overload"),
+                "A plain bus supports a handler with or without priority: " + client);
         assertTrue(Files.exists(out.resolve("nekojs/_events/__init__.pyi")), "_events marker missing");
 
         String init = Files.readString(out.resolve("nekojs/__init__.pyi"));
@@ -986,9 +990,7 @@ class PythonProbeBackendIntegrationTest {
                 "from nekojs._java.com.tkisor.nekojs.probe.backend.python import FakeProbeEvent"), eventVersioned);
         assertTrue(eventVersioned.contains(
                 "def recipes(self, handler: Callable[[FakeProbeEvent], bool | None]) -> None: ..."), eventVersioned);
-        assertTrue(eventVersioned.contains(
-                "def recipes(self, priority: _EventPriority, handler: Callable[[FakeProbeEvent], bool | None]) -> None: ..."),
-                eventVersioned);
+        assertFalse(eventVersioned.contains("def recipes(self, priority: _EventPriority, handler:"), eventVersioned);
         assertTrue(eventVersioned.contains(
                 "def recipes(self, extra: FakeProbeEnum_, handler: Callable[[FakeProbeEvent], bool | None]) -> None: ..."),
                 eventVersioned);

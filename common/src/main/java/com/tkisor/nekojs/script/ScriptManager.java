@@ -711,6 +711,16 @@ public final class ScriptManager implements AutoCloseable {
         }
     }
 
+    /// Returns retirement warnings separately from a rejected candidate. The original
+    /// failure is logged when releasing the old generation's resources.
+    public synchronized List<String> reloadWithCleanupReport() {
+        try (Permit ignored = lifecycle.enter(Action.RELOAD)) {
+            List<String> failures = new ArrayList<>();
+            reloads.reload(failure -> failures.add(failure.toString()));
+            return List.copyOf(failures);
+        }
+    }
+
     void installCandidateBindings(RuntimeEnvironment candidate) {
         environmentFactory.installEnvironmentBindings(candidate.context(), scriptType,
                 candidate.globals(), candidate.moduleSession());
@@ -863,11 +873,10 @@ public final class ScriptManager implements AutoCloseable {
             throw reloadFailure(candidateGeneration, ReloadPhase.COMMIT, null,
                     "candidate-commit", failure);
         }
-        // Retirement is outside the rollback path: the new generation already owns routing.
-        if (!oldEnvironment.isEmpty()) {
-            closeRuntimeResources(oldEnvironment);
-        }
-        candidateEnvironment.globals().finishPublishedPlans();
+    }
+
+    void retirePrevious(RuntimeEnvironment previous) {
+        if (!previous.isEmpty()) closeRuntimeResources(previous);
     }
 
     /// Discard candidate-owned resources without closing the active session or root bindings.

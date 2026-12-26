@@ -53,16 +53,14 @@ public final class NekoSourceMapBuilder {
         return builder.build();
     }
 
-    /**
-     * Builds a single-source v3 source-map JSON from statement-level {@code {generatedLine0, originalLine0}}
-     * pairs, padding empty lines up to {@code totalLines}.
-     */
+    /// Builds a single-source v3 map from zero-based `{generatedLine, originalLine[, originalColumn]}`
+    /// positions, padding empty lines up to `totalLines`. Pairs retain the original column of zero.
     public static String fromLineMappings(String file, String source, List<int[]> lineMappings, int totalLines) {
         List<Segment> segments = new ArrayList<>(lineMappings == null ? 0 : lineMappings.size());
         if (lineMappings != null) {
-            for (int[] pair : lineMappings) {
-                if (pair != null && pair.length >= 2) {
-                    segments.add(new Segment(pair[0], 0, 0, pair[1], 0, -1));
+            for (int[] point : lineMappings) {
+                if (point != null && point.length >= 2) {
+                    segments.add(new Segment(point[0], 0, 0, point[1], point.length >= 3 ? point[2] : 0, -1));
                 }
             }
         }

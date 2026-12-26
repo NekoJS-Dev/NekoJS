@@ -7,7 +7,6 @@ import com.tkisor.nekojs.api.catalog.NekoScriptCatalog;
 import com.tkisor.nekojs.api.catalog.NekoScriptCatalogSnapshot;
 import com.tkisor.nekojs.api.plugin.NekoRuntimeAccess;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
-import com.tkisor.nekojs.api.surface.ApiTypeRef;
 import com.tkisor.nekojs.probe.events.ProbeEvents;
 import com.tkisor.nekojs.probe.events.ProbeOverrides;
 import com.tkisor.nekojs.probe.ir.TypeDecl;
@@ -21,12 +20,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import com.tkisor.nekojs.script.WorkspaceGenerator;
 
 /// Coordinates one probe run at a time per instance. Backends in a run may render concurrently.
@@ -102,14 +107,16 @@ public final class ProbeCoordinator {
         return AuthoringPaths.resolve(paths.gameDir(), AuthoringPaths.DEFAULT_DIRECTORY);
     }
 
-    /** Lazily creates the default coordinator bound to the global {@link NekoJSPaths#get()}. */
+    /// Keep paths and cached settings together when the active game directory changes.
     private static ProbeCoordinator defaultCoordinator() {
+        NekoJSPaths current = NekoJSPaths.get();
         ProbeCoordinator d = DEFAULT;
-        if (d == null) {
+        if (d == null || d.paths != current) {
             synchronized (ProbeCoordinator.class) {
+                current = NekoJSPaths.get();
                 d = DEFAULT;
-                if (d == null) {
-                    d = new ProbeCoordinator(NekoJSPaths.get());
+                if (d == null || d.paths != current) {
+                    d = new ProbeCoordinator(current);
                     DEFAULT = d;
                 }
             }
@@ -138,31 +145,37 @@ public final class ProbeCoordinator {
         defaultCoordinator().applyEnabled(enabled);
     }
 
-    /** Static facade: Delegates to the global default coordinator to reset editor configuration ({@code /nekojs probe reset_config}). */
+    /// Resets backend-owned editor configuration without overlapping a running generation.
     public static int resetEditorConfigs() {
         return defaultCoordinator().resetEditorConfigsInternal();
     }
 
-    /**
-     * Resets all editor configuration files managed by backends: Deletes files owned by each backend individually
-     * (jsconfig/pyrightconfig/snippets, without touching shared {@code .vscode/settings.json}),
-     * followed by {@code WorkspaceGenerator.createWorkspaceConfigs()} rebuilding the base factory configuration.
-     * Configuration fragments (paths/include, etc.) are merged again by subsequent probe runs.
-     *
-     * @return Number of backends that successfully performed the reset
-     */
     int resetEditorConfigsInternal() {
+        if (!running.compareAndSet(false, true)) {
+            throw new IllegalStateException("[NEKO-4068] Cannot reset editor configurations while Probe is running");
+        }
+        try {
+            int count = resetBackends(ProbeBackendRegistry.get().allBackends(), new ArrayList<>());
+            WorkspaceGenerator.createWorkspaceConfigs();
+            return count;
+        } finally {
+            running.set(false);
+        }
+    }
+
+    private int resetBackends(List<ProbeBackend> targets, List<String> warnings) {
         int reset = 0;
-        for (ProbeBackend backend : ProbeBackendRegistry.get().allBackends()) {
+        for (ProbeBackend backend : targets) {
             try {
                 backend.resetEditorConfig(paths);
                 reset++;
             } catch (Exception e) {
-                NekoJS.LOGGER.error("Probe backend {}:{} editor-config reset failed",
-                        backend.languageId(), backend.name(), e);
+                String warning = "[NEKO-4068] Editor configuration reset failed for "
+                        + backend.languageId() + ":" + backend.name();
+                warnings.add(warning);
+                NekoJS.LOGGER.error(warning, e);
             }
         }
-        WorkspaceGenerator.createWorkspaceConfigs();
         return reset;
     }
 
@@ -179,13 +192,23 @@ public final class ProbeCoordinator {
         return ProbeClassCollector.collect(snapshot, cfg);
     }
 
-    /** Captures the selection, scan settings and validated explicit paths for one generation. */
+    /// Captures the selection, scan settings, validated paths and any requested editor resets.
     public record Request(List<ProbeBackend> backends, ProbeConfig config, Map<String, Path> configuredOutputs,
-                          String problem) {
+                          String problem, List<ProbeBackend> resetTargets) {
         public Request {
             backends = List.copyOf(backends);
             Objects.requireNonNull(config, "config");
             configuredOutputs = Map.copyOf(configuredOutputs);
+            resetTargets = List.copyOf(resetTargets);
+        }
+
+        public Request(List<ProbeBackend> backends, ProbeConfig config, Map<String, Path> configuredOutputs,
+                       String problem) {
+            this(backends, config, configuredOutputs, problem, List.of());
+        }
+
+        public Request withEditorReset() {
+            return new Request(backends, config, configuredOutputs, problem, ProbeBackendRegistry.get().allBackends());
         }
     }
 
@@ -224,6 +247,11 @@ public final class ProbeCoordinator {
     }
 
     List<ProbeBackend.GenerateResult> runProbe(NekoScriptCatalogSnapshot snapshot, Request request) {
+        return runProbe(snapshot, request, Supplier::get);
+    }
+
+    private List<ProbeBackend.GenerateResult> runProbe(NekoScriptCatalogSnapshot snapshot, Request request,
+            Function<Supplier<ProbeOverrides>, ProbeOverrides> dispatch) {
         if (request.problem() != null) return List.of(ProbeBackend.GenerateResult.failure(request.problem()));
         var backends = request.backends();
         if (backends.isEmpty()) {
@@ -235,13 +263,14 @@ public final class ProbeCoordinator {
                     .toList();
         }
         try {
-            return runProbeLocked(snapshot, request);
+            return runProbeLocked(snapshot, request, dispatch);
         } finally {
             running.set(false);
         }
     }
 
-    private List<ProbeBackend.GenerateResult> runProbeLocked(NekoScriptCatalogSnapshot snapshot, Request request) {
+    private List<ProbeBackend.GenerateResult> runProbeLocked(NekoScriptCatalogSnapshot snapshot, Request request,
+            Function<Supplier<ProbeOverrides>, ProbeOverrides> dispatch) {
         ProbeConfig cfg = request.config();
         var backends = request.backends();
         if (!cfg.enabled()) {
@@ -272,21 +301,19 @@ public final class ProbeCoordinator {
         boolean needIr = ProbeEvents.MODIFY_TYPE.hasListeners()
                 || ProbeEvents.ASSIGN_TYPE.hasListeners()
                 || backends.stream().anyMatch(ProbeBackend::requiresIr);
-        // Collection, reflection and event warnings are shared by all selected backends.
-        Map<String, ApiTypeRef> assignMap = ProbeEvents.ASSIGN_TYPE.hasListeners()
-                ? ProbeIrBuilder.fireAssignType(runWarnings)
-                : Map.of();
-
         // Reflection, backend generation and nested rendering tasks share this pool.
         int poolSize = Math.max(2, Runtime.getRuntime().availableProcessors());
         ExecutorService sharedPool = Executors.newFixedThreadPool(poolSize);
         try {
-            List<TypeDecl> sharedIr = needIr
-                    ? ProbeIrBuilder.buildAndMutateIr(collected, assignMap, sharedPool, runWarnings)
-                    : null;
-
-            // Collect global and snippet overrides once for all backends.
-            ProbeOverrides overrides = ProbeIrBuilder.fireOverrides(runWarnings);
+            Map<String, TypeDecl> declarations = needIr
+                    ? ProbeIrBuilder.reflectTypes(collected, sharedPool, runWarnings) : Map.of();
+            ProbeOverrides overrides = dispatch.apply(() -> {
+                // Reset only after admission and owner validation. A rejected or stopped
+                // generation must not delete files belonging to the current workspace.
+                resetBackends(request.resetTargets(), runWarnings);
+                return ProbeIrBuilder.collectOverrides(declarations, runWarnings);
+            });
+            List<TypeDecl> sharedIr = needIr ? List.copyOf(declarations.values()) : null;
 
             // Backend contributions merge into the base configuration created here.
             try {
@@ -421,6 +448,60 @@ public final class ProbeCoordinator {
 
     public static List<ProbeBackend.GenerateResult> run(NekoScriptCatalogSnapshot snapshot, Request request) {
         return defaultCoordinator().runProbe(snapshot, request);
+    }
+
+    /// Starts generation from the script owner thread. Only live Probe events return to that
+    /// thread. Reflection, rendering and file writes stay on workers.
+    public static CompletableFuture<List<ProbeBackend.GenerateResult>> runAsync(
+            NekoScriptCatalogSnapshot snapshot, Request request, Executor owner, BooleanSupplier active) {
+        return defaultCoordinator().runProbeAsync(snapshot, request, owner, active);
+    }
+
+    CompletableFuture<List<ProbeBackend.GenerateResult>> runProbeAsync(
+            NekoScriptCatalogSnapshot snapshot, Request request, Executor owner, BooleanSupplier active) {
+        Thread caller = Thread.currentThread();
+        // The common pool may see the raw game jars instead of the loader's transformed
+        // classes. Give this run and its reflection pool the caller's loader without
+        // copying server thread locals or changing any shared worker.
+        ClassLoader gameLoader = caller.getContextClassLoader();
+        return CompletableFuture.supplyAsync(() -> runProbe(snapshot, request,
+                events -> dispatchEvents(caller, owner, active, events)), task -> {
+            Thread worker = Thread.ofPlatform().name("NekoJS Probe").daemon()
+                    .inheritInheritableThreadLocals(false).unstarted(task);
+            worker.setContextClassLoader(gameLoader);
+            worker.start();
+        });
+    }
+
+    private static ProbeOverrides dispatchEvents(Thread caller, Executor owner, BooleanSupplier active,
+                                                Supplier<ProbeOverrides> events) {
+        // A stopped server can drop queued work or execute it inline on the submitting worker.
+        // Only cancel unclaimed work. Once started, callbacks own the IR until they return.
+        AtomicBoolean claimed = new AtomicBoolean();
+        var result = CompletableFuture.supplyAsync(() -> {
+            if (!claimed.compareAndSet(false, true) || Thread.currentThread() != caller || !active.getAsBoolean()) {
+                throw new IllegalStateException("[NEKO-4069] Probe events require the active script owner thread");
+            }
+            return events.get();
+        }, owner);
+        while (!claimed.get()) {
+            try {
+                return result.get(100, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException pending) {
+                if (!active.getAsBoolean() && claimed.compareAndSet(false, true)) {
+                    result.cancel(false);
+                    throw new IllegalStateException("[NEKO-4069] Server stopped before Probe events could run");
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                if (claimed.compareAndSet(false, true)) result.cancel(false);
+                else result.join();
+                throw new IllegalStateException("[NEKO-4069] Interrupted while waiting for Probe events", interrupted);
+            } catch (ExecutionException failed) {
+                break;
+            }
+        }
+        return result.join();
     }
 
     /// Runs the configured startup probe and logs the results. Requires `enabled`, `runAtStartup`

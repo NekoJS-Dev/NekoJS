@@ -62,7 +62,9 @@ gradle.projectsEvaluated {
                 }
                 def output = new File(node.layout.buildDirectory.get().asFile, 'node-source-selection.json')
                 output.parentFile.mkdirs()
-                output.text = JsonOutput.prettyPrint(JsonOutput.toJson([node: node.name, checks: checks, failures: failures])) + '\n'
+                def report = [node: node.name, requestId: node.findProperty('nekojs.selectionRequest'),
+                              checks: checks, failures: failures]
+                output.text = JsonOutput.prettyPrint(JsonOutput.toJson(report)) + '\n'
                 println("${node.path}: ${checks.size()} source overrides, ${failures.size()} failures")
                 if (!failures.isEmpty()) throw new GradleException(failures.join('\n'))
             }

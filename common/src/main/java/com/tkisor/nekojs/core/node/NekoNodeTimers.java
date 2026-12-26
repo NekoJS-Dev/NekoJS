@@ -14,16 +14,10 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 
-/**
- * Node-compatible timer backend: setTimeout, setInterval, setImmediate.
- *
- * <p>Uses a daemon-thread {@link ScheduledExecutorService}. Callbacks are queued
- * to a {@code ConcurrentLinkedQueue} and flushed synchronously on each tick
- * (server tick for server_scripts, client tick for client_scripts).
- *
- * <p>STARTUP scripts reject delayed timers and setInterval entirely.
- * Reload cancels all timers registered by the old script.
- */
+/// Node-compatible timer backend for setTimeout, setInterval and setImmediate.
+/// A worker queues callbacks for the owning tick. STARTUP has no tick, so its
+/// zero-delay callbacks enter the queue directly and run during startup drains.
+/// Reload cancels all timers registered by the old script.
 public final class NekoNodeTimers implements AutoCloseable {
     /**
      * Size limit of the ready queue. While the game thread is blocked, a 1ms interval piles up without
@@ -84,10 +78,15 @@ public final class NekoNodeTimers implements AutoCloseable {
         var cleanup = owner.scope().onClose(() -> cancel(id));
         try {
             if (!owner.isActive()) throw new IllegalStateException("[NEKO-1017] Timer registration rejected after scope close");
-            ScheduledFuture<?> future = repeating
-                    ? scheduler.scheduleAtFixedRate(enqueue, delay, delay, TimeUnit.MILLISECONDS)
-                    : scheduler.schedule(enqueue, delay, TimeUnit.MILLISECONDS);
-            tasks.put(id, new ScheduledTimer(owner, future, cleanup));
+            if (scriptType == ScriptType.STARTUP) {
+                tasks.put(id, new ScheduledTimer(owner, null, cleanup));
+                enqueueReady(timer);
+            } else {
+                ScheduledFuture<?> future = repeating
+                        ? scheduler.scheduleAtFixedRate(enqueue, delay, delay, TimeUnit.MILLISECONDS)
+                        : scheduler.schedule(enqueue, delay, TimeUnit.MILLISECONDS);
+                tasks.put(id, new ScheduledTimer(owner, future, cleanup));
+            }
         } catch (RuntimeException | Error failure) {
             cleanup.detach();
             throw failure;
@@ -156,7 +155,8 @@ public final class NekoNodeTimers implements AutoCloseable {
     public void flushReadyCallbacks() {
         TimerCallback callback;
         int executed = 0;
-        while (!closed && executed < MAX_CALLBACKS_PER_FLUSH && (callback = ready.poll()) != null) {
+        int limit = scriptType == ScriptType.STARTUP ? MAX_SCHEDULED_TIMERS : MAX_CALLBACKS_PER_FLUSH;
+        while (!closed && executed < limit && (callback = ready.poll()) != null) {
             // A one-shot frees its slot before invocation. Its queued callback still owns the entry id.
             ScheduledTimer timer = callback.repeating ? tasks.get(callback.id) : tasks.remove(callback.id);
             if (timer == null) continue;
@@ -172,7 +172,7 @@ public final class NekoNodeTimers implements AutoCloseable {
      */
     private synchronized void enqueueReady(TimerCallback callback) {
         if (closed || !tasks.containsKey(callback.id)) return;
-        if (ready.size() >= MAX_READY_QUEUE_SIZE) {
+        if (readyCallbackCount() >= MAX_READY_QUEUE_SIZE) {
             if (!callback.repeating) {
                 ScheduledTimer dropped = tasks.remove(callback.id);
                 if (dropped != null) dropped.cleanup.detach();
@@ -185,9 +185,12 @@ public final class NekoNodeTimers implements AutoCloseable {
         ready.add(callback);
     }
 
+    int readyCallbackCount() {
+        return ready.size();
+    }
+
     public boolean hasPendingCallbacks() {
-        return !closed && (!ready.isEmpty() || tasks.values().stream()
-                .anyMatch(timer -> !timer.future.isDone() && !timer.future.isCancelled()));
+        return !closed && (!ready.isEmpty() || !tasks.isEmpty());
     }
 
     @Override
@@ -235,7 +238,7 @@ public final class NekoNodeTimers implements AutoCloseable {
     private record ScheduledTimer(ScriptOwner owner, ScheduledFuture<?> future, ScriptScope.Registration cleanup) {
         void cancel() {
             cleanup.detach();
-            future.cancel(false);
+            if (future != null) future.cancel(false);
         }
     }
 

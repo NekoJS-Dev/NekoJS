@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /// Edits one [TypeDecl] in `probe.modify_type` via [ProbeModifyTypeEventJS#forClass(String)].
 /// A method name selects all matching method and constructor overloads. Missing members
@@ -19,28 +20,33 @@ import java.util.function.Predicate;
 /// Dotted strings name Java classes; other strings name primitive types. For composite
 /// types use [ProbeModifyTypeEventJS#array] or [ProbeModifyTypeEventJS#union].
 public final class ClassEditor {
-    private final TypeDecl decl;
+    private final Supplier<TypeDecl> target;
 
     ClassEditor(TypeDecl decl) {
-        this.decl = decl;
+        this(() -> decl);
     }
 
-    private void touched() {
+    ClassEditor(Supplier<TypeDecl> target) {
+        this.target = target;
+    }
+
+    private TypeDecl touched() {
+        TypeDecl decl = target.get();
         decl.mutated = true;
+        return decl;
     }
 
     // ==================== Class level ====================
 
     /** Hides the whole class (rendered as an empty declaration). */
     public ClassEditor hide() {
-        touched();
-        decl.hidden = true;
+        touched().hidden = true;
         return this;
     }
 
     /** Replaces the class documentation. */
     public ClassEditor setDoc(String doc) {
-        touched();
+        TypeDecl decl = touched();
         decl.docs.clear();
         if (doc != null) decl.docs.add(doc);
         return this;
@@ -48,14 +54,13 @@ public final class ClassEditor {
 
     /** Renames the class: the TS/Python output uses the new name, and an enum's self-references are renamed too. */
     public ClassEditor renameClass(String newName) {
-        touched();
-        decl.renameTo = newName;
+        touched().renameTo = newName;
         return this;
     }
 
     /** Changes the superclass type. */
     public ClassEditor changeSuper(Object type) {
-        touched();
+        TypeDecl decl = touched();
         decl.superType = ProbeModifyTypeEventJS.override(decl.superType, type);
         return this;
     }
@@ -155,7 +160,7 @@ public final class ClassEditor {
             if (p.optional || p.varargs) {
                 seenOptional = true;
             } else if (seenOptional) {
-                throw new IllegalStateException("probe.modify_type " + op + " on " + decl.fqn
+                throw new IllegalStateException("probe.modify_type " + op + " on " + target.get().fqn
                         + " would place required parameter '" + p.name + "' of method '" + m.name
                         + "' after an optional parameter; optional parameters must be trailing");
             }
@@ -177,7 +182,7 @@ public final class ClassEditor {
     }
 
     private ClassEditor addMethodInternal(String name, Object returnType, boolean isStatic, Object[] paramSpecs) {
-        touched();
+        TypeDecl decl = touched();
         MethodDecl m = new MethodDecl(name);
         m.isStatic = isStatic;
         m.returnType = ProbeModifyTypeEventJS.override(null, returnType);
@@ -215,7 +220,7 @@ public final class ClassEditor {
     // ==================== Field level ====================
 
     public boolean hasField(String name) {
-        for (FieldDecl f : decl.fields) if (f.name.equals(name)) return true;
+        for (FieldDecl f : target.get().fields) if (f.name.equals(name)) return true;
         return false;
     }
 
@@ -242,6 +247,7 @@ public final class ClassEditor {
     // ==================== Internals ====================
 
     private List<MethodDecl> matchingMethods(String name) {
+        TypeDecl decl = target.get();
         List<MethodDecl> out = new ArrayList<>();
         for (MethodDecl m : decl.methods) if (m.name.equals(name)) out.add(m);
         for (MethodDecl c : decl.constructors) if (c.name.equals(name)) out.add(c);
@@ -255,10 +261,10 @@ public final class ClassEditor {
     private ClassEditor editMethods(String name, Predicate<MethodDecl> hasTarget, Consumer<MethodDecl> op) {
         List<MethodDecl> matches = matchingMethods(name);
         if (matches.isEmpty()) {
-            NekoJS.LOGGER.debug("probe.modify_type: method '{}' not found in {}", name, decl.fqn);
+            NekoJS.LOGGER.debug("probe.modify_type: method '{}' not found in {}", name, target.get().fqn);
             return this;
         }
-        touched();
+        TypeDecl decl = touched();
         boolean matched = false;
         for (MethodDecl m : matches) {
             // Missing parameter selectors remain no-ops, while existing edit validation still runs.
@@ -275,6 +281,7 @@ public final class ClassEditor {
     }
 
     private ClassEditor editField(String name, Consumer<FieldDecl> op) {
+        TypeDecl decl = target.get();
         FieldDecl found = null;
         for (FieldDecl f : decl.fields) if (f.name.equals(name)) { found = f; break; }
         if (found == null) {

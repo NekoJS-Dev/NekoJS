@@ -13,9 +13,14 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /// Routes Fabric item hooks to the shared [ItemEvents] buses.
@@ -74,6 +79,45 @@ public final class FabricItemEventBindingsV2 {
     public static boolean postDropped(Player player, ItemStack stack) {
         return ItemEvents.DROPPED.hasListeners() && !stack.isEmpty()
                 && ItemEvents.DROPPED.post(new ItemDroppedEventJS(player, stack), stack.getItem());
+    }
+
+    /// Finds the original stack before a menu click clears the cursor or removes items from a slot.
+    public static ItemStack menuDropSource(int slotId, int button, ContainerInput action,
+                                           ItemStack carried, List<Slot> slots) {
+        if (slotId == AbstractContainerMenu.SLOT_CLICKED_OUTSIDE && (button == 0 || button == 1)
+                && (action == ContainerInput.PICKUP || action == ContainerInput.QUICK_MOVE)) {
+            return carried;
+        }
+        if (action == ContainerInput.THROW && carried.isEmpty() && slotId >= 0 && slotId < slots.size()) {
+            return slots.get(slotId).getItem();
+        }
+        return ItemStack.EMPTY;
+    }
+
+    /// Returns the overflow that still needs vanilla recovery after a denied drop.
+    public static ItemStack restoreDeniedDrop(ServerPlayer player, ItemStack stack) {
+        var menu = player.containerMenu != null ? player.containerMenu : player.inventoryMenu;
+        return restoreDeniedDrop(stack, player.getInventory()::add, menu.getCarried(), menu::setCarried);
+    }
+
+    static ItemStack restoreDeniedDrop(ItemStack stack, Consumer<ItemStack> insert,
+                                       ItemStack carried, Consumer<ItemStack> setCarried) {
+        if (stack.isEmpty()) return ItemStack.EMPTY;
+        ItemStack remaining = stack.copy();
+        insert.accept(remaining);
+        if (remaining.isEmpty()) return ItemStack.EMPTY;
+        if (carried.isEmpty()) {
+            setCarried.accept(remaining);
+            return ItemStack.EMPTY;
+        }
+        if (ItemStack.isSameItemSameComponents(carried, remaining)) {
+            int moved = Math.min(carried.getMaxStackSize() - carried.getCount(), remaining.getCount());
+            if (moved > 0) {
+                carried.grow(moved);
+                remaining.shrink(moved);
+            }
+        }
+        return remaining;
     }
 
     private static boolean postPlayerToss(Player player, ItemEntity entity) {

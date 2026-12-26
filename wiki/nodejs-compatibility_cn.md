@@ -89,7 +89,7 @@ console.info('等了 1 秒')
 
 - 回调在游戏的 tick 里执行，时间不是精确到毫秒的。
 - `setTimeout` 返回一个数字 ID，没有 `.ref()`、`.unref()` 方法。用 `clearTimeout(id)` 取消。
-- **启动脚本里不能用 `setInterval`，也不能用延时大于 0 的 `setTimeout`**，会直接报错。延时为 0 的 `setTimeout` 和 `setImmediate` 可以用。
+- **启动脚本不允许使用 `setInterval` 或延时大于 0 的 `setTimeout`**。零延时的 `setTimeout` 和 `setImmediate` 会把任务加入启动队列。NekoJS 在分发 `ScriptEvents.server` 和 `ScriptEvents.client` 之前、两个事件都结束之后各处理一批任务，每批都有数量上限。启动脚本没有常规 tick，需要重复执行的任务请放在服务端或客户端脚本里。
 - 同一时间最多挂着 1024 个定时器。用完记得清掉。
 - 重载脚本时，旧脚本的定时器会被取消。
 

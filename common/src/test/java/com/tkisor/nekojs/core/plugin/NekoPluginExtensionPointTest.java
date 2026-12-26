@@ -230,7 +230,7 @@ class NekoPluginExtensionPointTest {
         Field instance = Platform.class.getDeclaredField("INSTANCE");
         instance.setAccessible(true);
         Object original = instance.get(null);
-        Path gameDir = Path.of(System.getProperty("java.io.tmpdir"), "nekojs-test-gamedir");
+        Path gameDir = TestPlatformInit.defaultGameDir();
         IPlatform clientPlatform = (IPlatform) Proxy.newProxyInstance(
                 IPlatform.class.getClassLoader(),
                 new Class<?>[]{IPlatform.class},

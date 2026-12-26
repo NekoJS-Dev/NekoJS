@@ -153,6 +153,45 @@ class EventBusJSCallbackValidationTest {
         assertFalse(bus.hasListeners());
     }
 
+    @Test
+    void onlyBooleanTrueStopsDispatchBeforeTheHighestPriorityKeyedListener() {
+        EventBusJS<String, String> bus = newBus(true, true);
+        context.getBindings("js").putMember("listen", bus);
+        String previous = ScriptContextRegistry.switchCurrentScriptId(context, "scripts/keyed.js");
+        try {
+            context.eval("js", """
+                    globalThis.seen = []
+                    listen('HIGHEST', 'zombie', event => seen.push('zombie'))
+                    listen('HIGH', event => seen.push('literal-HIGH'))
+                    """);
+            ScriptContextRegistry.switchCurrentScriptId(context, "scripts/all.js");
+            context.eval("js", """
+                    listen(event => {
+                        seen.push('all')
+                        if (event === 'error') throw Error('deliberate listener failure')
+                        if (event === 'number') return 1
+                        if (event === 'string') return 'true'
+                        return event === 'cancel'
+                    })
+                    """);
+        } finally {
+            ScriptContextRegistry.restoreCurrentScriptId(context, previous);
+        }
+        assertTrue(bus.post("cancel", "zombie"));
+        assertEquals("all", context.eval("js", "seen.splice(0).join(',')").asString());
+        for (String event : List.of("normal", "number", "string", "error")) {
+            assertFalse(bus.post(event, "zombie"), event);
+            assertEquals("all,zombie", context.eval("js", "seen.splice(0).join(',')").asString(), event);
+        }
+        assertFalse(bus.post("normal", "HIGH"));
+        assertEquals("all,literal-HIGH", context.eval("js", "seen.splice(0).join(',')").asString());
+        bus.clearTokens(ScriptType.SERVER, "scripts/all.js");
+        assertFalse(bus.post("cancel", "zombie"));
+        assertEquals("zombie", context.eval("js", "seen.join(',')").asString());
+        bus.clearTokens(ScriptType.SERVER, "scripts/keyed.js");
+        assertFalse(bus.hasListeners());
+    }
+
     private static EventBusJS<String, String> newBus(boolean cancellable, boolean keyed) {
         return EventBusJS.of(String.class, cancellable, keyed ? DispatchKey.string() : null);
     }

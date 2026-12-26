@@ -7,7 +7,7 @@
 
 NekoJS is a Minecraft scripting mod. Write scripts in JavaScript (or TypeScript, or Python) to change recipes, react to game events, and add new items and blocks — no Java and no recompiling.
 
-If you have used KubeJS, this will feel familiar: scripts live in your game folder, and one command applies your changes.
+If you have used KubeJS, this will feel familiar. Scripts live in your game folder. You can reload server and client scripts with a command. Changes to startup scripts require a game or dedicated server restart.
 
 <a id="wiki-section-2"></a>
 ## Where should I start?
@@ -40,13 +40,15 @@ For the full walkthrough — changing a recipe, adding an item, and turning on c
 <a id="wiki-section-4"></a>
 ## What can NekoJS do?
 
+Import the Event Groups in this table from an event module, for example `import { ServerEvents } from "nekojs:event/versioned"`. The available events and their members can vary by loader.
+
 | You want to… | Use | Details |
 |---|---|---|
 | Add, remove or change recipes | `ServerEvents.recipes` | [Recipe system](recipe-system_us) |
-| Add new items, blocks or entities | `StartupEvents.registry` (startup scripts) | [Registering new content](registering-new-content_us) |
+| Add new items, blocks or entities | `StartupEvents.registry` (startup scripts, partial support on Fabric) | [Registering new content](registering-new-content_us) |
 | Run code when players act, blocks break, and so on | `PlayerEvents`, `BlockEvents` and other events | [Event reference](event-reference_us) |
 | Add custom commands | `CommandEvents.register` | [Event reference](event-reference_us#wiki-command-events) |
-| Draw a HUD or build screens | `ClientEvents`, JSX screens | [Client rendering](client-rendering_us), [JSX client UI](jsx-client-ui_us) |
+| Draw a HUD or build screens | `ClientEvents.hud`, JSX screens (NeoForge 26.x only) | [Client rendering](client-rendering_us), [JSX client UI](jsx-client-ui_us) |
 | Get code completion in your editor | `/nekojs probe` generates type declarations | [Probe type generation](probe-type-generation_us) |
 | Use pure-JavaScript libraries from npm | `import` / `require` | [Module system](module-system_us) |
 

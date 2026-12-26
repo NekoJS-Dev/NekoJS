@@ -4,6 +4,7 @@ import com.tkisor.nekojs.api.event.ScriptEventGroupJS;
 import com.tkisor.nekojs.api.event.ScriptEventRegistrar;
 import com.tkisor.nekojs.api.event.ScriptEventRegistry;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
+import com.tkisor.nekojs.api.plugin.BootstrapRollback;
 import com.tkisor.nekojs.api.ScriptType;
 import graal.graalvm.polyglot.Value;
 import com.tkisor.nekojs.api.event.EventBusJS;
@@ -25,6 +26,8 @@ public class DefaultScriptEventBridge implements ScriptEventBridge {
     }
 
     public void setPluginRuntime(IPluginRuntime pluginRuntime) {
+        var previous = this.pluginRuntime;
+        BootstrapRollback.onFailure(() -> { if (this.pluginRuntime == pluginRuntime) this.pluginRuntime = previous; });
         this.pluginRuntime = pluginRuntime;
     }
 

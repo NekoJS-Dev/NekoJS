@@ -1,5 +1,7 @@
 package com.tkisor.nekojs.probe;
 
+import com.tkisor.nekojs.api.plugin.BootstrapRollback;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -40,6 +42,8 @@ public final class ProbeBackendRegistry {
      * replaces the old singleton with the new registry instead of throwing, because reload can re-enter.
      */
     public static synchronized void setInstance(ProbeBackendRegistry registry) {
+        var previous = INSTANCE;
+        BootstrapRollback.onFailure(() -> { if (INSTANCE == registry) INSTANCE = previous; });
         INSTANCE = Objects.requireNonNull(registry, "registry");
     }
 

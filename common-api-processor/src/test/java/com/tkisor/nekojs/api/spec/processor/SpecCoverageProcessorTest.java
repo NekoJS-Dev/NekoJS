@@ -213,6 +213,35 @@ class SpecCoverageProcessorTest {
     }
 
     @Test
+    void genericAncestorCannotCoverTheSpecDefaultThatOverridesIt() throws Exception {
+        String hierarchy = """
+                package demo;
+                import com.tkisor.nekojs.api.spec.PlatformAvailability;
+                interface Parent<T> { void neko$accept(T value); }
+                @PlatformAvailability interface Spec extends Parent<String> {
+                    @Override default void neko$accept(String value) { throw new UnsupportedOperationException(); }
+                }
+                @PlatformAvailability interface Left extends Spec {}
+                @PlatformAvailability interface Right extends Spec {}
+                """;
+        CompileResult inherited = compile(List.of(), source("demo.Inherited", hierarchy + """
+                interface Inherited extends Left, Right {}
+                """));
+        assertFalse(inherited.success());
+        assertTrue(inherited.errors().stream().anyMatch(e ->
+                e.contains("demo.Inherited does not override demo.Spec.neko$accept")),
+                () -> String.join("; ", inherited.errors()));
+
+        CompileResult covered = compile(List.of(), source("demo.Covered", hierarchy + """
+                interface Impl extends Left, Right {
+                    @Override default void neko$accept(String value) {}
+                }
+                interface Covered extends Impl {}
+                """));
+        assertTrue(covered.success(), () -> String.join("; ", covered.errors()));
+    }
+
+    @Test
     void unrelatedOverloadCannotCoverAGenericSentinel() throws Exception {
         CompileResult result = compile(List.of(), source("demo.WrongOverload", """
                 package demo;

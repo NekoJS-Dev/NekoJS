@@ -140,7 +140,7 @@ Resources fall into two lifetimes:
 | Runtime root | Plugin Runtime, `ScriptManager`s, shared `Engine`, module cache | The game shuts down |
 | Script generation | The GraalJS Context of one load, plus its listeners, timers and so on | A new generation replaces it, or its load fails |
 
-A full reload is transactional. NekoJS builds a candidate generation and, once every phase passes, switches to it in one step on the owning thread. If any step fails, all of the candidate's resources are closed and the current generation stays in use. Startup scripts don't use this flow.
+When reloading a whole Script Type, NekoJS prepares a candidate generation and commits the switch in one step on the owning thread. If preparation fails before commit, NekoJS releases the candidate's resources and keeps the current generation running. After commit, the new generation stays active even if cleanup of the old generation or other follow-up work fails. Startup scripts don't use this flow.
 
 Core classes:
 
@@ -208,7 +208,7 @@ The engine layer gets platform information through a few interfaces. They are no
 
 `IPlatform.capabilities()` returns a set of `PlatformCapability` values. There are currently 11: `TAGS`, `RESOURCE_PACKS`, `CLIENT_SCREENS`, `CLIENT_KEYBINDS`, `CLIENT_RENDERERS`, `RECIPE_HOT_RELOAD`, `RECIPE_SCHEMA_AWARE`, `NETWORK_CUSTOM_CHANNEL`, `NBT_BINARY_IO`, `RECIPE_VIEWER` and `CAPABILITIES`. Scripts read them through the global `Platform.capabilities()` as lowercase, hyphenated strings such as `"recipe-viewer"`. They exist only so scripts can check whether a feature is available. The engine itself trims features through `IPlatform` default methods (a platform that doesn't implement one returns empty or `null`), not through these flags.
 
-Spec platform scope is a separate mechanism, declared with `@PlatformAvailability(Scope)`: `ALL`, `NF_ONLY` (26.x and 1.21.1), `NF26_ONLY`, and `CR_ONLY` (a legacy value that matches no current node). NeoForge nodes run `SpecCoverageProcessor` at compile time with `-Anekojs.platform=nf26|nf121`. Fabric nodes don't use this annotation processor; `platformGateTest` checks coverage instead.
+Specs declare their supported loaders and Minecraft versions with `@PlatformAvailability` using `loaders`, `minMc` and `maxMc`. Both NeoForge and Fabric run `SpecCoverageProcessor` at compile time with `-Anekojs.loader=neoforge` or `-Anekojs.loader=fabric` and `-Anekojs.mc=<version>`. Each node also runs `platformGateTest` to check coverage.
 
 <a id="wiki-section-14"></a>
 ## Adding interfaces to vanilla classes

@@ -1,9 +1,14 @@
 package com.tkisor.nekojs.probe.events;
 
+import com.tkisor.nekojs.api.annotation.HideFromJS;
 import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroup;
+import com.tkisor.nekojs.probe.ir.TypeDecl;
 
-/// Register listeners for `/nekojs probe` in `server_scripts` only.
+import java.util.Map;
+
+/// Where the platform publishes this group, `startup_scripts` and `server_scripts` can
+/// register listeners for `/nekojs probe` through `nekojs:event/versioned`.
 public interface ProbeEvents {
     EventGroup GROUP = EventGroup.of("ProbeEvents");
 
@@ -19,6 +24,17 @@ public interface ProbeEvents {
     /// ```
     EventBusJS<ProbeModifyTypeEventJS, Void> MODIFY_TYPE =
             GROUP.server("modifyType", ProbeModifyTypeEventJS.class);
+
+    /// Hand the declarations back to renderers only after all editors have expired.
+    @HideFromJS
+    static void postModifyType(Map<String, TypeDecl> declarations) {
+        var event = new ProbeModifyTypeEventJS(declarations, Thread.currentThread());
+        try {
+            MODIFY_TYPE.post(event);
+        } finally {
+            event.finishDispatch();
+        }
+    }
 
     /// Replaces references to a fully qualified Java class name with a custom type
     /// throughout the generated TypeScript and Python declarations.

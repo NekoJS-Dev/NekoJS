@@ -21,8 +21,12 @@ public final class TestPlatformInit {
         if (initialized) {
             return;
         }
-        ensureInitialized(Path.of(System.getProperty("java.io.tmpdir"), "nekojs-test-gamedir"));
+        ensureInitialized(defaultGameDir());
         initialized = true;
+    }
+
+    public static Path defaultGameDir() {
+        return uniqueGameDir("nekojs-test-gamedir");
     }
 
     /// Uses the process ID to isolate parallel test JVMs. Within a JVM the first

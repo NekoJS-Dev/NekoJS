@@ -28,5 +28,13 @@ public class NekoErrorUIHelper {
     public static Component getSuccessComponent() {
         return Component.translatable("nekojs.error.tracker.success");
     }
+
+    /// A server command may trigger more than one replay before it has a final outcome.
+    public static Component recipeReplayStatus(boolean succeeded, int errorCount) {
+        if (errorCount > 0) return getErrorComponent(errorCount);
+        return Component.translatable(succeeded
+                ? "nekojs.recipe.replay_completed"
+                : "nekojs.command.reload.recipe_replay_failed");
+    }
 }
 

@@ -175,7 +175,7 @@ NekoJS 模组 jar 不内嵌 ICU4J。两个加载器均要求 GraalMC 25.5.0 或�
 | `sandboxCheck` | `guardLint` + 所有节点的 `check` + `verifyExternalAddonIsolation`（确认测试用的 addon 夹具没有混进正式 jar） |
 | `:<NeoForge 节点>:nbtSmokeTest` | NBT 相关的 JVM 测试 |
 
-这些都是 JVM 测试和产物检查，不会启动游戏。CI 里的 Fabric `runServer` 冒烟测试也只确认服务端能启动、启动脚本能执行，不等于完整的游戏内验收。
+这些 JVM 测试和产物检查不会启动游戏。CI 还会核对测试报告，包括 `platformGateTest` 的 XML。独立的 Fabric `runServer` 冒烟测试会执行服务端脚本，检查 NBT、配方，并按实体 ID 和 UUID 核对闪电实体。CI 会检查控制台、服务端日志、主动关服记录和退出状态。客户端行为仍需单独测试。
 
 <a id="wiki-section-11"></a>
 ## 独立 addon：NekuJS
@@ -207,9 +207,9 @@ NekoJS 模组 jar 不内嵌 ICU4J。两个加载器均要求 GraalMC 25.5.0 或�
 4. `npm run test:probe-types`（对生成的声明文件做 TypeScript 类型检查）
 5. 九个节点的 `build`
 6. 原生配方 probe、JSX 声明、各节点源码覆盖选择、构建门禁报告（`tools/nekojs-ci-gates.py`）等额外检查
-7. 每个 Fabric 节点：通过 `jar` 任务构建并校验本 job 的最终产物（26.x 无需重映射），再跑开发服务端冒烟测试；常规 Fabric Dev-Jars 仍作为 CI 产物，不上传单独的冒烟 jar 产物。
+7. 每个 Fabric 冒烟任务都从构建任务下载最终 JAR 并检查其结构。运行测试使用开发服务端的类路径，这一步无法证明正式安装环境能加载该 JAR。
 
-另有一个 job 用 JDK 21 再跑一次 `:common:check`，防止依赖 Gradle 守护进程的 JDK 版本。
+`common-jdk21` 任务还会单独运行 `:common:check` 和 `:common-api-processor:test`。Gradle 守护进程使用 JDK 25，`common` 使用 Java 21 工具链。
 
 **发版**由提交标题触发：
 

@@ -214,7 +214,7 @@ NekoJS 用 Spec 接口描述“每个平台都要实现的一组脚本方法”�
 ```java
 // Spec: the cross-platform script surface
 @RemapByPrefix("neko$")
-@PlatformAvailability(PlatformAvailability.Scope.ALL)
+@PlatformAvailability
 public interface EntitySpec {
     String neko$getId();
     void neko$kill();
@@ -231,23 +231,17 @@ public interface EntityExtension extends EntitySpec {
 }
 ```
 
-`Scope` 的取值：
+`@PlatformAvailability` 的参数限定接口适用的节点。方法上也可以使用这个注解，说明单个操作适用于哪些平台。
 
-| 取值 | 含义 |
+| 参数 | 含义 |
 |---|---|
-| `ALL` | 所有平台都要实现 |
-| `NF_ONLY` | 只有 NeoForge（1.21.1 和 26.x） |
-| `NF26_ONLY` | 只有 NeoForge 26.x |
-| `CR_ONLY` | 旧的 Cleanroom 标记，目前没有对应的受支持构建 |
+| `loaders` | 加载器 ID 数组，不区分大小写。留空表示所有加载器 |
+| `minMc` | 支持的最低 Minecraft 版本，包含该版本。留空表示不设下限 |
+| `maxMc` | 支持的最高 Minecraft 版本，包含该版本。留空表示不设上限 |
 
-Fabric 的支持情况需要单独确认，`@PlatformAvailability` 本身不会实现任何方法。
+例如，`@PlatformAvailability(loaders = {"neoforge"}, minMc = "26.1")` 指定 NeoForge 的 26.1 及以上版本。
 
-**编译期检查**：NekoJS 自己的 NeoForge 构建接入了 `common-api-processor` 注解处理器，它会检查：
-
-- 直接继承 Spec 的 Extension 接口必须自己实现 Spec 的每个 `neko$` 方法，漏掉就编译报错。
-- 编译时传了 `-Anekojs.platform=nf26` 或 `nf121`（`cr` 也接受）后，还会检查当前平台要求的 Spec 是否都有 Extension 实现。旧值 `nf` 会报错。
-
-NekoJS 的 Fabric 构建目前没有接入这个处理器。第三方插件通常也没有，这时 Spec 接口只是一种写法约定：`neko$` 前缀和改名照样有用，但没有编译期检查。
+NeoForge 和 Fabric 构建都会运行 `common-api-processor`。构建脚本传入 `-Anekojs.loader` 和 `-Anekojs.mc`，处理器据此核对当前节点需要的 Spec 及对应的 Extension 实现。第三方插件要获得同样的编译期检查，也需要接入处理器。
 
 <a id="wiki-section-17"></a>
 ## @CalledByDynamicCode

@@ -10,7 +10,7 @@ public final class RuntimeCommandResultFormatter {
 
     public static String reloadResult(NekoRuntimeRoot.ReloadResult result, boolean activeIsolated) {
         if (result.success()) {
-            String phase = "generation=" + result.generation() + " phase=" + result.phase();
+            String phase = "generation=" + result.generation() + " phase=" + result.phase() + cleanupSummary(result);
             if (result.phase() == ReloadPhase.FILE) {
                 return "NekoJS " + result.type().name + " script reload completed: " + phase
                         + source(result.sourceLocation());
@@ -57,7 +57,12 @@ public final class RuntimeCommandResultFormatter {
     public static String postReloadFailure(NekoRuntimeRoot.ReloadResult result, String stage, Throwable failure) {
         return "NekoJS " + result.type().name + " reload committed (generation=" + result.generation()
                 + " phase=" + result.phase() + "); post-reload " + stage + " failed"
-                + (failure == null ? "." : ": " + errorMessage(failure));
+                + (failure == null ? "." : ": " + errorMessage(failure)) + cleanupSummary(result);
+    }
+
+    private static String cleanupSummary(NekoRuntimeRoot.ReloadResult result) {
+        if (result.cleanupFailures().isEmpty()) return "";
+        return " (previous generation cleanup failures: " + result.cleanupFailures().size() + ", see log)";
     }
 
     public static String testResult(NekoRuntimeRoot.TestRunResult result) {

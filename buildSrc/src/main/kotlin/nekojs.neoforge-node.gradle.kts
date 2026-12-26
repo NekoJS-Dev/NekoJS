@@ -372,6 +372,8 @@ val nativeRecipeProbeTest = tasks.register<Test>("nativeRecipeProbeTest") {
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform { includeTags("native-recipe-probe") }
+    inputs.file(rootProject.file("common/src/test/probe-ts/recipe-filter.ts"))
+        .withPropertyName("recipeFilterConsumer").withPathSensitivity(PathSensitivity.RELATIVE)
     // Keep the generated strict consumer with the results of its isolated producer task.
     outputs.dir(layout.buildDirectory.dir("probe-ts-recipe-filter"))
         .withPropertyName("nativeRecipeProbeFixture")

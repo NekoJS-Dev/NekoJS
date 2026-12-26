@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /// The first binding registered under a name wins. A duplicate returns `false` without replacing it.
@@ -33,6 +34,26 @@ class BindingRegistryDuplicateTest {
         assertSame(first, view.get("dup"), "必须保留首个 binding，不得被后者覆盖");
         assertEquals("first", view.get("dup").value());
         assertEquals(String.class, view.get("dup").valueType());
+    }
+
+    @Test
+    void moduleExportsLeaveTheGlobalNameAvailableAndEnforceTheirOwnOwnerBoundary() {
+        var registry = new BindingRegistry.BindingRegistryImpl(ScriptType.SERVER);
+        var core = registry.scopedTo("nekojs");
+        var plugin = registry.scopedTo("fixture");
+        var helper = Binding.of("Item", "module");
+        var global = Binding.of("Item", "global");
+        assertTrue(core.register(helper, api -> api.versioned()));
+        assertTrue(registry.viewRegistered().isEmpty());
+        assertTrue(core.register(global));
+        assertFalse(plugin.register("Item", "later"));
+        assertSame(global, registry.viewRegistered().get("Item"));
+        assertTrue(plugin.register(Binding.of("Item", "plugin"), api -> api.versioned()));
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> core.register(helper, api -> api.versioned())).getMessage().contains("NEKO-4057"));
+        assertEquals(2, registry.moduleBindings().size());
+        assertSame(helper, registry.moduleBindings().getFirst().binding());
+        assertEquals("fixture", registry.moduleBindings().getLast().owner());
     }
 
     @Test

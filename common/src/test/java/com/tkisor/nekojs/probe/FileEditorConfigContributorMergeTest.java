@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.probe;
 
+import com.tkisor.nekojs.api.workspace.JSConfigModel;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -54,7 +55,7 @@ class FileEditorConfigContributorMergeTest {
         Files.writeString(jsconfig, """
                 {
                   "compilerOptions": {
-                    "typeRoots": ["./my-types", "../../.neko_probe/@package"]
+                    "typeRoots": ["./my-types", "../../.neko_probe/@package", "../team/node_modules/@types"]
                   }
                 }
                 """);
@@ -64,8 +65,28 @@ class FileEditorConfigContributorMergeTest {
 
         String json = Files.readString(jsconfig);
         assertTrue(json.contains("\"./my-types\""), "user typeRoots entry must survive");
+        assertTrue(json.contains("\"../team/node_modules/@types\""), "user package roots must survive");
         assertTrue(json.contains(".neko_probe/typescript/@package"));
         assertTrue(!json.contains(".neko_probe/@package\""), "stale probe typeRoot must be replaced");
+    }
+
+    @Test
+    void malformedOrCommentedConfigIsPreservedWithoutPartialWrites() throws Exception {
+        Path jsconfig = dir.resolve("jsconfig.json");
+        var model = new JSConfigModel();
+        model.compilerOptions.paths.put("java:*", List.of("../../types/@package/*"));
+        model.compilerOptions.typeRoots = List.of("../../types/@package");
+        for (String original : List.of("{", "[]", "null", "{}", "{\"compilerOptions\":false}",
+                "{\"include\":[1]}", "{\"compilerOptions\":{\"typeRoots\":{}}}",
+                "{\n // Keep this user comment\n \"include\":[\"src\"]\n}")) {
+            Files.writeString(jsconfig, original);
+            contributor().mergeJsConfig(jsconfig, model);
+            if (original.equals("{}")) {
+                assertTrue(Files.readString(jsconfig).contains("java:*"), "An empty object is a valid config");
+            } else {
+                assertEquals(original, Files.readString(jsconfig), "Unsupported input must be preserved");
+            }
+        }
     }
 
     @Test

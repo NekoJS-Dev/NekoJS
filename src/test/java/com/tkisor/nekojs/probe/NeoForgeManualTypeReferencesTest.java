@@ -39,6 +39,11 @@ class NeoForgeManualTypeReferencesTest {
         expected.forEach((name, type) -> assertEquals(type, references.get(name).targetType(), name));
         assertTrue(references.get("IngredientInput").input());
         assertFalse(references.get("Ingredient").input());
+        var pdata = entries.stream().filter(entry -> entry.id().equals("nekojs.persistent-data-js"))
+                .findFirst().orElseThrow();
+        assertEquals(CompoundTag.class, pdata.references().get("CompoundTag").targetType());
+        assertTrue(pdata.declaration().contains("edit(editor: (tag: CompoundTag) => void): PersistentDataJS;"),
+                "The manual PData interface must expose the chainable batch editor.");
         assertTrue(entries.stream().filter(entry -> entry.id().equals("nekojs.entity-goal"))
                 .findFirst().orElseThrow().references().containsKey("EntityType"));
         assertFalse(entries.stream().filter(entry -> entry.id().equals("nekojs.recipe-filter"))

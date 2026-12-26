@@ -426,7 +426,8 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
     return value != null && typeof value === 'object' && value.$$nekoJsx === true
   }
 
-  function freezeValue(value, seen) {
+  function freezeValue(value, seen, child = false) {
+    if (child && value === undefined) return value
     if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value
     if (typeof value === 'function') return value
     if (isVNode(value) && Object.isFrozen(value)) return value
@@ -435,7 +436,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
     seen.add(value)
     let result
     if (Array.isArray(value)) {
-      result = Object.freeze(value.map(item => freezeValue(item, seen)))
+      result = Object.freeze(value.map(item => freezeValue(item, seen, child)))
     } else {
       const prototype = Object.getPrototypeOf(value)
       if (prototype !== Object.prototype && prototype !== null) {
@@ -463,12 +464,13 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
     const merged = Object.create(null)
     if (props != null) {
       if (typeof props !== 'object' || Array.isArray(props)) throw new TypeError('JSX props must be an object or null')
+      const seen = new WeakSet()
       for (const name of Object.keys(props)) {
-        if (name !== 'key') merged[name] = props[name]
+        if (name !== 'key') merged[name] = freezeValue(props[name], seen, name === 'children')
       }
     }
     const resolvedKey = normalizeKey(key === undefined ? (props == null ? null : props.key) : key)
-    const frozenProps = freezeValue(merged, new WeakSet())
+    const frozenProps = Object.freeze(merged)
     const rawChildren = frozenProps.children
     const children = rawChildren === undefined ? [] : Array.isArray(rawChildren) ? rawChildren : [rawChildren]
     return Object.freeze({
@@ -1171,10 +1173,11 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
       hostProps[name] = props[name]
     }
     if (TEXT_CHILDREN.has(type) && children.length > 0) {
-      if (children.some(child => typeof child !== 'string' && typeof child !== 'number')) {
+      hostProps.text = children.map(child => {
+        if (typeof child === 'string' || typeof child === 'number') return String(child)
+        if (child.type === '#text') return child.props.text
         throw fail('layout', type + ' children must be text')
-      }
-      hostProps.text = children.map(String).join('')
+      }).join('')
       children = []
     }
     if (type === 'label' && hostProps.text == null && children.length === 0) hostProps.text = ''

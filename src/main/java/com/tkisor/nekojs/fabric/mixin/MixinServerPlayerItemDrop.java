@@ -15,8 +15,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
-//? if <26.3 {
 import org.spongepowered.asm.mixin.Unique;
+//? if <26.3 {
 import org.spongepowered.asm.mixin.injection.At;
 //?}
 
@@ -28,24 +28,42 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(ServerPlayer.class)
 public abstract class MixinServerPlayerItemDrop {
 
+    @Unique
+    private ItemStack nekojs$restoringDeniedDrop;
+
+    @Unique
+    private void nekojs$restoreDeniedDrop(ServerPlayer player, ItemStack stack) {
+        ItemStack overflow = FabricItemEventBindingsV2.restoreDeniedDrop(player, stack);
+        if (!overflow.isEmpty()) {
+            // Vanilla may call drop again when no slot can hold an already detached stack.
+            ItemStack previous = nekojs$restoringDeniedDrop;
+            nekojs$restoringDeniedDrop = overflow;
+            try {
+                //? if >=26.3 {
+                //player.getInventory().placeItemBackInInventory(overflow, Prediction.SERVER_ONLY);
+                //?} else {
+                player.getInventory().placeItemBackInInventory(overflow);
+                //?}
+            } finally {
+                nekojs$restoringDeniedDrop = previous;
+            }
+        }
+        player.inventoryMenu.broadcastChanges();
+        if (player.containerMenu != null && player.containerMenu != player.inventoryMenu) {
+            player.containerMenu.broadcastChanges();
+        }
+    }
+
     //? if >=26.3 {
     //@WrapMethod(method = "drop(Lnet/minecraft/world/item/ItemStack;ZLnet/minecraft/util/Prediction;)Lnet/minecraft/world/entity/item/ItemEntity;")
     //private ItemEntity nekojs$onDrop(ItemStack stack, boolean retainOwnership, Prediction prediction,
     //                                 Operation<ItemEntity> original) {
     //    ServerPlayer self = (ServerPlayer) (Object) this;
-    //    if (self.isDeadOrDying() || stack.isEmpty()) {
+    //    if (nekojs$restoringDeniedDrop == stack || self.isDeadOrDying() || stack.isEmpty()) {
     //        return original.call(stack, retainOwnership, prediction);
     //    }
     //    if (!StageGateEnforcer.allowDropItem(self, stack)) {
-    //        ItemStack restored = stack.copy();
-    //        self.getInventory().add(restored);
-    //        if (!restored.isEmpty() && self.containerMenu != null && self.containerMenu.getCarried().isEmpty()) {
-    //            self.containerMenu.setCarried(restored);
-    //        }
-    //        self.inventoryMenu.broadcastChanges();
-    //        if (self.containerMenu != null && self.containerMenu != self.inventoryMenu) {
-    //            self.containerMenu.broadcastChanges();
-    //        }
+    //        nekojs$restoreDeniedDrop(self, stack);
     //        return null;
     //    }
     //    if (FabricItemEventBindingsV2.postDropped(self, stack)) return null;
@@ -53,9 +71,6 @@ public abstract class MixinServerPlayerItemDrop {
     //            () -> original.call(stack, retainOwnership, prediction));
     //}
     //?} else {
-    @Unique
-    private boolean nekojs$restoringDeniedDrop;
-
     @WrapOperation(method = "drop(Z)V", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ServerPlayer;drop(Lnet/minecraft/world/item/ItemStack;ZZ)Lnet/minecraft/world/entity/item/ItemEntity;"))
     private ItemEntity nekojs$hotbarToss(ServerPlayer player, ItemStack stack, boolean spread, boolean retainOwnership,
@@ -69,40 +84,14 @@ public abstract class MixinServerPlayerItemDrop {
                                      Operation<ItemEntity> original) {
         ServerPlayer self = (ServerPlayer) (Object) this;
         boolean playerToss = FabricItemEventBindingsV2.takePlayerToss(self, stack);
-        if (nekojs$restoringDeniedDrop || self.isDeadOrDying() || stack.isEmpty()) {
+        if (nekojs$restoringDeniedDrop == stack || self.isDeadOrDying() || stack.isEmpty()) {
             // Death drops and overflow restoration bypass player toss gates and events.
             return playerToss
                     ? FabricItemEventBindingsV2.finishPlayerToss(self, stack, () -> original.call(stack, spread, retainOwnership))
                     : original.call(stack, spread, retainOwnership);
         }
         if (!StageGateEnforcer.allowDropItem(self, stack)) {
-            ItemStack restored = stack.copy();
-            self.getInventory().add(restored);
-            if (!restored.isEmpty()) {
-                ItemStack carried = self.containerMenu.getCarried();
-                if (carried.isEmpty()) {
-                    self.containerMenu.setCarried(restored);
-                    restored = ItemStack.EMPTY;
-                } else if (ItemStack.isSameItemSameComponents(carried, restored)
-                        && carried.getCount() < carried.getMaxStackSize()) {
-                    int space = carried.getMaxStackSize() - carried.getCount();
-                    int moved = Math.min(space, restored.getCount());
-                    carried.grow(moved);
-                    restored.shrink(moved);
-                }
-            }
-            if (!restored.isEmpty()) {
-                nekojs$restoringDeniedDrop = true;
-                try {
-                    self.getInventory().placeItemBackInInventory(restored);
-                } finally {
-                    nekojs$restoringDeniedDrop = false;
-                }
-            }
-            self.inventoryMenu.broadcastChanges();
-            if (self.containerMenu != self.inventoryMenu) {
-                self.containerMenu.broadcastChanges();
-            }
+            nekojs$restoreDeniedDrop(self, stack);
             return null;
         }
         if (FabricItemEventBindingsV2.postDropped(self, stack)) return null;

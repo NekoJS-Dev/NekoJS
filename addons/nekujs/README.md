@@ -36,10 +36,12 @@ After updating NekuJS or an addon, restart the game and run `/nekojs probe` agai
 
 ## What works
 
-- **Addon plugins load.** NekuJS reads each addon's `kubejs.plugins.txt`, checks its dependencies and side, and runs the plugin inside NekoJS. Addon events, bindings, type wrappers and component codecs become normal NekoJS features.
+- **Addon plugins load.** NekuJS reads each addon's `kubejs.plugins.txt`, checks its dependencies and side, and runs the plugin inside NekoJS. Import supported event groups from `nekojs:event/versioned/nekujs`. For example, KubeJS Additions provides `import { CommonAddedEvents } from "nekojs:event/versioned/nekujs"`. Targeted events are unavailable. Bindings, type wrappers and component codecs use the NekoJS runtime.
 - **Addon recipe types work in scripts.** Recipe schemas shipped by an addon are turned into NekoJS recipe definitions, so they show up in code completion and can be called from `ServerEvents.recipes`:
 
 ```js
+import { ServerEvents } from "nekojs:event/versioned";
+
 ServerEvents.recipes(event => {
   event.recipes.mekanism.crushing(
     { id: "minecraft:gravel", count: 2 },

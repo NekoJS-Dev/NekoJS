@@ -431,6 +431,33 @@ class DataSyncGenerationBoundaryTest {
     }
 
     @Test
+    void replacementKeepsOldReadsDetachedAcrossClientReloadUntilTheStoreIsCleared() throws Exception {
+        try (ManagerHarness harness = new ManagerHarness(ScriptType.CLIENT)) {
+            var client = new ClientDataJS();
+            pushClientData("hud:mana", "{\"v\":1,\"max\":20}");
+            Object previous = client.get("hud:mana");
+            harness.writeScript("entry.js", "Recorder.record('v1', clientData.get('hud:mana').v);");
+            harness.loadAndRun();
+            assertEquals(1, harness.recorder.valueOf("v1"));
+
+            pushClientData("hud:mana", "{\"v\":2}");
+            assertEquals(1, client.size());
+            assertEquals(Map.of("v", 2L), client.get("hud:mana"));
+            harness.writeScript("entry.js", "Recorder.record('v2', clientData.get('hud:mana').v);");
+            harness.reload();
+            assertEquals(2, harness.recorder.valueOf("v2"));
+            assertEquals(Map.of("v", 1L, "max", 20L), previous);
+
+            pushClientData("hud:mana", "null");
+            assertNull(client.get("hud:mana"));
+            assertTrue(client.has("hud:mana"));
+            ClientDataStore.SHARED.clear();
+            assertFalse(client.has("hud:mana"));
+            assertTrue(client.keys().isEmpty());
+        }
+    }
+
+    @Test
     void clientReloadKeepsClientStores() throws Exception {
         try (ManagerHarness harness = new ManagerHarness(ScriptType.CLIENT)) {
             pushClientData("hud:mana", "77");
