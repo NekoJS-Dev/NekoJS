@@ -26,6 +26,7 @@ import java.io.ByteArrayInputStream;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +50,7 @@ import java.nio.file.Path;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.font.FontOption;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.narration.NarratedElementType;
 //? if >=26.3 {
@@ -67,6 +69,7 @@ final class NativeUiScreenFixture implements AutoCloseable {
     final JsxHostAdapter adapter;
     final JsxScreen screen;
     final MemoryResources resources = new MemoryResources();
+    final Set<FontOption> fontOptions = EnumSet.noneOf(FontOption.class);
     private final Field clientField;
     private final Minecraft previous;
     McClientCompat.Impl dashboardScreens;
@@ -110,7 +113,7 @@ final class NativeUiScreenFixture implements AutoCloseable {
             public void release(Identifier slot) {
                 throw new AssertionError("Text fixture owns no images");
             }
-        }, () -> resources.revision));
+        }, () -> resources.revision, () -> fontOptions));
         screen = allocate(JsxScreen.class);
         setField(screen, "adapter", adapter);
         setScreenField("minecraft", minecraft);

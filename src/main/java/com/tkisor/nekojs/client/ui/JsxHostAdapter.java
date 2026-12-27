@@ -393,13 +393,8 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     public InspectorSnapshot inspect() {
         requireUsable("inspect the UI root");
         if (lastSnapshot == null) return null;
-        if (resources.refresh()) {
-            try {
-                relayout();
-            } catch (RuntimeException failure) {
-                reportHostFailure("resource-refresh", failure);
-            }
-        }
+        resources.refresh();
+        refreshPreparedLayout();
         // The capture metadata describes the retained frame, not the live viewport: a
         // resize that has not been laid out yet must not relabel the measured frame.
         InspectorScreenshot screenshot = retainedScreenshot != null
@@ -515,12 +510,14 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         Map<String, Object> liveViewport = viewport();
         prepareVisuals(nodes, candidate.viewport().designScale(),
                 Math.min(candidate.viewport().width(), integer(liveViewport.get("width"), candidate.viewport().width())),
-                Math.min(candidate.viewport().height(), integer(liveViewport.get("height"), candidate.viewport().height())));
+                Math.min(candidate.viewport().height(), integer(liveViewport.get("height"), candidate.viewport().height())),
+                resources.textLayoutRevision());
         return new InspectorSnapshot(candidate.rootId(), candidate.source(), candidate.viewport(),
                 measured, candidate.diagnostics(), candidate.errors(), candidate.screenshot());
     }
 
-    private void prepareVisuals(List<JsxHostTree.Node> nodes, double designScale, int paintWidth, int paintHeight) {
+    private void prepareVisuals(List<JsxHostTree.Node> nodes, double designScale, int paintWidth, int paintHeight,
+                                long layoutRevision) {
         for (JsxHostTree.Node node : nodes) {
             node.coordinateScale = "design".equals(node.props.get("coordinateSpace")) ? designScale : 1;
             if (!"#text".equals(node.type)) {
@@ -563,7 +560,6 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                     fontSize = (fontSize <= 0 ? fontAdapter.lineHeight() : fontSize) * designScale;
                 }
                 String font = node.props.get("font") instanceof String name ? name : null;
-                long layoutRevision = resources.textLayoutRevision();
                 node.textFont = selectedFont(font, layoutRevision);
                 boolean truncate = node.visual != null && Boolean.TRUE.equals(node.visual.truncate());
                 boolean preserveWhitespace = node.visual != null && Boolean.TRUE.equals(node.visual.preserveWhitespace());
@@ -572,7 +568,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
                         layoutRevision);
                 node.textScale = fontSize <= 0 ? 1 : fontSize / fontAdapter.lineHeight();
             }
-            prepareVisuals(node.children, designScale, paintWidth, paintHeight);
+            prepareVisuals(node.children, designScale, paintWidth, paintHeight, layoutRevision);
         }
     }
 
@@ -907,6 +903,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     }
 
     private void paintNodesInternal(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        refreshPreparedLayout();
         inputRoots();
         JsxHostTree.Node hoveredWindow = JsxWorkspaceScope.chromeAt(tree.roots(), mouseX, mouseY);
         List<JsxWindowChrome.Control> hoveredControls = hoveredWindow != null
@@ -1890,6 +1887,15 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             if (eligible) return node;
         }
         return null;
+    }
+
+    private void refreshPreparedLayout() {
+        if (layoutBasis == null || !resources.preparedLayoutChanged()) return;
+        try {
+            relayout();
+        } catch (RuntimeException failure) {
+            reportHostFailure("resource-refresh", failure);
+        }
     }
 
     private void relayout() {

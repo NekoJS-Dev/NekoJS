@@ -4,6 +4,7 @@ package com.tkisor.nekojs.client.ui;
 import com.tkisor.nekojs.api.event.ScriptErrorReporter;
 import com.tkisor.nekojs.api.ui.ResourceStatus;
 import com.tkisor.nekojs.api.ui.UiErrorCodes;
+import net.minecraft.client.gui.font.FontOption;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.AfterEach;
@@ -93,6 +94,22 @@ class Ticket44NativeTextPaintingTest {
                     && failure.getCause() != null));
             assertEquals(UiErrorCodes.RESOURCE_LOAD_FAILED,
                     fixture.adapter.inspect().nodes().getFirst().resources().getFirst().code());
+        }
+    }
+
+    @Test
+    void changingFontOptionsUpdatesRetainedTextEvenAfterAnInterveningMeasurement() throws Exception {
+        try (NativeUiScreenFixture fixture = new NativeUiScreenFixture()) {
+            fixture.resources.add("demo:font/wide.json", """
+                    {"providers":[{"type":"reference","id":"demo:missing","filter":{"uniform":true}}]}
+                    """);
+            fixture.commitLabel(Map.of("id", "label", "text", "AAAA", "font", "demo:wide"), 44, 9);
+            assertEquals(44, fixture.paint().getFirst().width());
+            fixture.fontOptions.add(FontOption.UNIFORM);
+            assertEquals(24, fixture.adapter.measureText("AAAA", 9, 100, "demo:wide").get("width"));
+            assertEquals(24, fixture.paint().getFirst().width());
+            fixture.fontOptions.clear();
+            assertEquals(44, fixture.paint().getFirst().width());
         }
     }
 

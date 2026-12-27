@@ -24,7 +24,6 @@ import java.util.function.Supplier;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import java.nio.charset.StandardCharsets;
-import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
@@ -53,8 +52,10 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
     private final List<Texture> retiredTextures = new ArrayList<>();
     private final Map<String, FontResult> fonts = new HashMap<>();
     private Object currentRevision;
+    private Set<FontOption> currentFontOptions;
     private long nextSlot;
     private long layoutRevision;
+    private long preparedLayoutRevision;
     private boolean closed;
 
     public MinecraftUiResourceResolver(ResourceManager resources, TextureManager textures) {
@@ -75,6 +76,7 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
         this.fontOptions = fontOptions;
         this.ownerThread = Thread.currentThread();
         this.currentRevision = revision.get();
+        this.currentFontOptions = Set.copyOf(fontOptions.get());
     }
 
     @Override
@@ -158,7 +160,7 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
             List<GlyphProviderDefinition.Conditional> providers,
             Set<Identifier> resolving) {
         for (var conditional : providers) {
-            if (!conditional.filter().apply(fontOptions.get())) continue;
+            if (!conditional.filter().apply(currentFontOptions)) continue;
             var definition = conditional.definition();
             var unpacked = definition.unpack();
             var loader = unpacked.left();
@@ -193,18 +195,14 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
         }
     }
 
-    /** The host adapter is created only from a running client, so the option set is always queryable. */
     private static Set<FontOption> gameFontOptions() {
         Minecraft minecraft = Minecraft.getInstance();
-        EnumSet<FontOption> options =
-                EnumSet.noneOf(FontOption.class);
-        if (minecraft.options.forceUnicodeFont().get()) {
-            options.add(FontOption.UNIFORM);
-        }
-        if (minecraft.options.japaneseGlyphVariants().get()) {
-            options.add(FontOption.JAPANESE_VARIANTS);
-        }
-        return Set.copyOf(options);
+        if (minecraft == null || minecraft.options == null) return Set.of();
+        boolean uniform = minecraft.options.forceUnicodeFont().get();
+        boolean japanese = minecraft.options.japaneseGlyphVariants().get();
+        if (uniform && japanese) return Set.of(FontOption.UNIFORM, FontOption.JAPANESE_VARIANTS);
+        if (uniform) return Set.of(FontOption.UNIFORM);
+        return japanese ? Set.of(FontOption.JAPANESE_VARIANTS) : Set.of();
     }
 
     private static final class NativeProviderLoadFailure extends RuntimeException {
@@ -231,22 +229,40 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
         }
     }
 
-    /** Returns whether cached texture plans must be prepared again after a pack reload. */
+    /// Returns whether a pack reload or a font option change invalidated the cached layout.
     public boolean refresh() {
         requireOpen();
         Object nextRevision = revision.get();
-        if (Objects.equals(currentRevision, nextRevision)) return false;
-        invalidate();
-        currentRevision = nextRevision;
+        Set<FontOption> nextOptions = fontOptions.get();
+        if (!Objects.equals(currentRevision, nextRevision)) {
+            invalidate();
+            currentRevision = nextRevision;
+        } else if (!currentFontOptions.equals(nextOptions)) {
+            invalidateFonts();
+        } else {
+            return false;
+        }
+        currentFontOptions = Set.copyOf(nextOptions);
         return true;
     }
 
     public void invalidate() {
         requireOpen();
-        layoutRevision++;
         retiredTextures.addAll(textures.values());
         textures.clear();
+        invalidateFonts();
+    }
+
+    private void invalidateFonts() {
+        layoutRevision++;
         fonts.clear();
+    }
+
+    /// A measurement can refresh the cache before the retained nodes are prepared again.
+    /// Avoid enumerating the resource packs on every frame.
+    boolean preparedLayoutChanged() {
+        requireOpen();
+        return preparedLayoutRevision != layoutRevision || !currentFontOptions.equals(fontOptions.get());
     }
 
     long textLayoutRevision() {
@@ -257,6 +273,7 @@ public final class MinecraftUiResourceResolver implements UiResourceResolver, Au
     /** Releases retired slots after the caller successfully publishes the prepared host plan. */
     public void commitPrepared() {
         requireOpen();
+        preparedLayoutRevision = layoutRevision;
         List<Texture> retired = List.copyOf(retiredTextures);
         retiredTextures.clear();
         releaseTextures(retired);
