@@ -77,6 +77,29 @@ class FabricPDataPersistenceTest {
     }
 
     @Test
+    void emptyTrackingAndRemovalDoNotPublishTombstonesForUnusedIds() throws Exception {
+        for (int id = 1; id <= 512; id++) {
+            FixtureEntity unused = entity(id);
+            PDataSyncService.syncTo(unused, null);
+            PDataSyncService.clearFor(unused, null);
+            PDataSyncService.onEntityRemoved(unused);
+        }
+        assertTrue(sent.isEmpty());
+
+        FixtureEntity reused = entity(1);
+        reused.neko$pdata().putInt("mana", 3);
+        PDataSyncService.syncTo(reused, null);
+        PDataSyncService.onEntityRemoved(reused);
+        PDataSyncService.flush(null);
+        assertEquals(2, sent.size());
+        assertEquals(1, sent.getFirst().revision());
+        assertTrue(sent.getLast().data().isEmpty());
+        PDataSyncService.acceptClientSync(sent.getLast());
+        PDataSyncService.acceptClientSync(sent.getFirst());
+        assertFalse(PDataSyncService.hasPendingClientData(1));
+    }
+
+    @Test
     void neoForgeSaveIsVisibleToScriptsAndSyncWithoutAnExtraPayloadKey() throws Exception {
         CompoundTag payload = new CompoundTag();
         payload.putInt("mana", 303);
