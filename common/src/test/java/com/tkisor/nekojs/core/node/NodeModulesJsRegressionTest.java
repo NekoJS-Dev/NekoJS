@@ -240,6 +240,8 @@ class NodeModulesJsRegressionTest {
                       check(await preservesError(() => assert.rejects(Promise.reject(error), filter)), 'rejects mismatch')
                       check(await preservesError(() => assert.doesNotReject(Promise.reject(error), filter)), 'doesNotReject mismatch')
                     }
+                    check(await assert.doesNotReject(Promise.resolve(7)) === undefined, 'doesNotReject resolves without a value')
+                    check(await assert.doesNotReject(() => Promise.resolve(7), 'pass') === undefined, 'message overload')
                     check(assert.deepEqual({ code: 1 }, { code: '1' }), 'loose helper still accepts numeric strings')
                     """);
         }

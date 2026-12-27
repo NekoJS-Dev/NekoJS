@@ -1,4 +1,8 @@
 ;(function () {
+  interface NekoAssertHost {
+    __nekoNodeDefine(ids: string[], value: unknown): void
+  }
+
   interface NekoAssertOptions {
     message?: string
     actual?: unknown
@@ -222,8 +226,8 @@
   }
 
   function throws(fn: NekoSyncFn, expected?: NekoAssertExpected | string, message?: string): unknown {
-    if (typeof expected === 'string' && message === undefined) {
-      message = expected
+    if (typeof expected === 'string') {
+      if (message === undefined) message = expected
       expected = undefined
     }
     if (typeof fn !== 'function') fail(fn, 'function', message, 'throws')
@@ -239,8 +243,8 @@
   }
 
   function doesNotThrow(fn: NekoSyncFn, expected?: NekoAssertExpected | string, message?: string): void {
-    if (typeof expected === 'string' && message === undefined) {
-      message = expected
+    if (typeof expected === 'string') {
+      if (message === undefined) message = expected
       expected = undefined
     }
     if (typeof fn !== 'function') fail(fn, 'function', message, 'doesNotThrow')
@@ -264,8 +268,8 @@
   }
 
   function rejects(fn: NekoMaybeAsyncFn, expected?: NekoAssertExpected | string, message?: string): Promise<unknown> {
-    if (typeof expected === 'string' && message === undefined) {
-      message = expected
+    if (typeof expected === 'string') {
+      if (message === undefined) message = expected
       expected = undefined
     }
     const promise = toMaybePromise(fn)
@@ -279,12 +283,12 @@
   }
 
   function doesNotReject(fn: NekoMaybeAsyncFn, expected?: NekoAssertExpected | string, message?: string): Promise<void> {
-    if (typeof expected === 'string' && message === undefined) {
-      message = expected
+    if (typeof expected === 'string') {
+      if (message === undefined) message = expected
       expected = undefined
     }
     const promise = toMaybePromise(fn)
-    return Promise.resolve(promise).catch((error: unknown) => {
+    return Promise.resolve(promise).then(() => undefined, (error: unknown) => {
       if (expected && !matchesExpected(error, expected)) throw error
       const reason = (error && (error as Error).message) || error
       fail(error, undefined, message || `Got unwanted rejection: ${reason}`, 'doesNotReject')
@@ -355,7 +359,8 @@
     doesNotMatch,
     ifError
   })
-  ;(assert as NekoAssert).default = assert
+  const assertModule = assert as NekoAssert
+  assertModule.default = assertModule
 
   function strict(value: unknown, message?: string): void { ok(value, message) }
   Object.assign(strict, assert, {
@@ -365,6 +370,7 @@
     notDeepEqual: notDeepStrictEqual,
     default: strict
   })
-  globalThis.__nekoNodeDefine(['assert', 'node:assert'], assert as NekoAssert)
-  globalThis.__nekoNodeDefine(['assert/strict', 'node:assert/strict'], strict)
+  const host = globalThis as unknown as NekoAssertHost
+  host.__nekoNodeDefine(['assert', 'node:assert'], assertModule)
+  host.__nekoNodeDefine(['assert/strict', 'node:assert/strict'], strict)
 })()
