@@ -3,6 +3,7 @@ package com.tkisor.nekojs.wrapper.event.server;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.tkisor.nekojs.api.recipe.RecipeJsonPath;
 
 import java.util.Set;
 import java.util.function.Function;
@@ -26,6 +27,18 @@ record RecipeJsonReplacement(Predicate<JsonElement> matchesField,
 
     boolean apply(JsonObject recipe, Set<String> slotKeys) {
         return visit(recipe, slotKeys, false);
+    }
+
+    boolean apply(JsonObject recipe, RecipeEventSchemas.Slots slots) {
+        if (slots.recursive()) return apply(recipe, slots.keys());
+        boolean modified = false;
+        for (String path : slots.keys()) {
+            modified |= RecipeJsonPath.replaceIfPresent(recipe, path, value -> {
+                if (matchesField.test(value)) return replacement.apply(value);
+                return visit(value, Set.of(), true) ? value : null;
+            });
+        }
+        return modified;
     }
 
     private boolean visit(JsonElement node, Set<String> slotKeys, boolean inSlot) {

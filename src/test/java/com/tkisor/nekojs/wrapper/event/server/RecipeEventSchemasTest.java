@@ -30,8 +30,7 @@ class RecipeEventSchemasTest {
 
         schemas.register("mod", "cut", schema("mod:other", "direct"));
         assertEquals(inputKeys("direct"), schemas.inputKeysFor(cut));
-        assertEquals(Set.of("result", "results", "output", "outputs", "product", "leaf"),
-                schemas.outputKeysFor(cut));
+        assertEquals(Set.of("nested.leaf"), schemas.outputKeysFor(cut).keys());
         assertEquals(inputKeys("first"), new RecipeEventSchemas(base).inputKeysFor(cut));
     }
 
@@ -55,8 +54,8 @@ class RecipeEventSchemasTest {
         });
     }
 
-    private static Set<String> inputKeys(String field) {
-        return Set.of("ingredient", "ingredients", "input", "inputs", "key", field);
+    private static RecipeEventSchemas.Slots inputKeys(String field) {
+        return new RecipeEventSchemas.Slots(Set.of(field), false);
     }
 
     private static JsonObject recipe(String type) {

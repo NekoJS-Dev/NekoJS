@@ -187,6 +187,7 @@ NekoJS does not stop a script for running too long. An infinite loop or an `awai
 | `NEKO-5010` | Invalid loot pool roll range | Supply both endpoints as `[min, max]`. |
 | `NEKO-5011` | No usable fluids matched | Check the selector and its alternatives. Wildcards and patterns exclude the empty fluid. |
 | `NEKO-5012` | Invalid fluid amount prefix | Use a positive divisor and a finite amount between 1 and 2,147,483,647 mB. |
+| `NEKO-5013` | Invalid recipe array index | Use `[2]` for an array index. A quoted key such as `['02']` addresses an object. |
 | `NEKO-5200` | selected recipe method threw a checked exception; no overload or schema fallback | — |
 | `NEKO-5201` | selected recipe method is inaccessible; invocation rejected | — |
 | `NEKO-5202` | native type adapter acceptance or conversion failed; original cause preserved, not an overload mismatch | — |

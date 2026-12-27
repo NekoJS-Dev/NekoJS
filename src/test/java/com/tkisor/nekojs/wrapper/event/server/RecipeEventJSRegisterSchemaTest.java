@@ -221,10 +221,8 @@ class RecipeEventJSRegisterSchemaTest {
             }
 
             JsonObject json = JsonParser.parseString(event.getJson("coolmod:multi_listener_recipe")).getAsJsonObject();
-            Set<String> inputKeys = event.inputKeysFor(json);
-            Set<String> outputKeys = event.outputKeysFor(json);
-            assertTrue(inputKeys.contains("feedstock_in"), "custom input path key missing: " + inputKeys);
-            assertTrue(outputKeys.contains("powder_out"), "custom output path key missing: " + outputKeys);
+            assertEquals(Set.of("nested.feedstock_in"), event.inputKeysFor(json).keys());
+            assertEquals(Set.of("nested.powder_out"), event.outputKeysFor(json).keys());
             return null;
         });
     }

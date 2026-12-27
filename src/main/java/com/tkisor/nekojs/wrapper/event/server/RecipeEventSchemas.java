@@ -10,7 +10,7 @@ import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionRegistry;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionStorage;
 
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -48,28 +48,27 @@ final class RecipeEventSchemas {
         RecipeTypeDefinitionStorage.updateScriptDraft(script);
     }
 
-    Set<String> inputKeysFor(JsonObject recipe) {
+    /// Schemas address exact paths. Only recipes without a schema use recursive key matching.
+    record Slots(Set<String> keys, boolean recursive) {}
+
+    Slots inputKeysFor(JsonObject recipe) {
         return keysFor(recipe, RecipeFieldRole.INPUT, INPUT_KEYS);
     }
 
-    Set<String> outputKeysFor(JsonObject recipe) {
+    Slots outputKeysFor(JsonObject recipe) {
         return keysFor(recipe, RecipeFieldRole.OUTPUT, OUTPUT_KEYS);
     }
 
-    private Set<String> keysFor(JsonObject recipe, RecipeFieldRole role, Set<String> defaults) {
+    private Slots keysFor(JsonObject recipe, RecipeFieldRole role, Set<String> defaults) {
         RecipeTypeDefinition definition = definitionOf(recipe);
-        if (definition == null) return defaults;
-        Set<String> keys = null;
+        if (definition == null) return new Slots(defaults, true);
+        Set<String> paths = new LinkedHashSet<>();
         for (RecipeFieldDefinition field : definition.fields().values()) {
             if (field.role() != role) continue;
-            if (keys == null) keys = new HashSet<>(defaults);
-            keys.add(field.name());
             String path = field.path();
-            if (path != null && !path.isBlank()) {
-                keys.add(path.substring(path.lastIndexOf('.') + 1));
-            }
+            paths.add(path == null || path.isBlank() ? field.name() : path);
         }
-        return keys == null ? defaults : keys;
+        return new Slots(paths, false);
     }
 
     /// Prefer the registered name; aliases sharing a serializer follow registry order.

@@ -318,11 +318,11 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         return Arrays.stream(match.getItems()).anyMatch(stack -> BuiltInRegistries.ITEM.getKey(stack.getItem()).equals(id));
     }
 
-    Set<String> inputKeysFor(JsonObject json) {
+    RecipeEventSchemas.Slots inputKeysFor(JsonObject json) {
         return schemas.inputKeysFor(json);
     }
 
-    Set<String> outputKeysFor(JsonObject json) {
+    RecipeEventSchemas.Slots outputKeysFor(JsonObject json) {
         return schemas.outputKeysFor(json);
     }
 

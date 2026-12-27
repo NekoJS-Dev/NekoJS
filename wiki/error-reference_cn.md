@@ -187,6 +187,7 @@ NekoJS 不会因为脚本运行太久而中断它。死循环或永远不会完�
 | `NEKO-5010` | Invalid loot pool roll range | 用 `[min, max]` 同时提供战利品池抽取次数的下限和上限。 |
 | `NEKO-5011` | No usable fluids matched | 未匹配到可用流体。请检查筛选条件及其组合。通配符和模式匹配会排除空流体。 |
 | `NEKO-5012` | Invalid fluid amount prefix | 流体数量前缀无效。除数必须为正，数量必须是 1 到 2,147,483,647 mB 之间的有限值。 |
+| `NEKO-5013` | Invalid recipe array index | 配方数组下标应写成 `[2]`。带引号的 `['02']` 表示对象中的键。 |
 | `NEKO-5200` | selected recipe method threw a checked exception; no overload or schema fallback | 所选配方方法抛出受检异常；保留原因，不再尝试其他重载 |
 | `NEKO-5201` | selected recipe method is inaccessible; invocation rejected | 已选配方方法不可访问，调用被拒绝 |
 | `NEKO-5202` | native type adapter acceptance or conversion failed; original cause preserved, not an overload mismatch | 原生类型适配器判断或转换失败；保留原始原因，不算作重载不匹配 |

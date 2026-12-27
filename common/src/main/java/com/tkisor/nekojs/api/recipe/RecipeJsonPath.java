@@ -6,26 +6,34 @@ import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
-final class RecipeJsonPath {
+/// Addresses fields in recipe JSON using dot notation and bracketed keys or indices.
+public final class RecipeJsonPath {
     private RecipeJsonPath() {}
 
+    private record Segment(String key, boolean quoted) {
+        boolean isIndex() {
+            return !quoted && isInteger(key);
+        }
+    }
+
     static void set(JsonObject root, String path, JsonElement value) {
-        List<String> segments = segments(path);
+        List<Segment> segments = segments(path);
         if (segments.isEmpty()) {
             throw new IllegalArgumentException("Recipe JSON path cannot be empty");
         }
 
         JsonElement current = root;
         for (int i = 0; i < segments.size() - 1; i++) {
-            String segment = segments.get(i);
-            String next = segments.get(i + 1);
+            Segment segment = segments.get(i);
+            Segment next = segments.get(i + 1);
             current = childOrCreate(current, segment, next, path);
         }
 
-        String last = segments.getLast();
+        Segment last = segments.getLast();
         if (current.isJsonObject()) {
-            current.getAsJsonObject().add(last, value);
+            current.getAsJsonObject().add(last.key(), value);
             return;
         }
         if (current.isJsonArray()) {
@@ -39,7 +47,7 @@ final class RecipeJsonPath {
     }
 
     static void remove(JsonObject root, String path) {
-        List<String> segments = segments(path);
+        List<Segment> segments = segments(path);
         if (segments.isEmpty()) {
             throw new IllegalArgumentException("Recipe JSON path cannot be empty");
         }
@@ -49,9 +57,9 @@ final class RecipeJsonPath {
             current = child(current, segments.get(i), path);
         }
 
-        String last = segments.getLast();
+        Segment last = segments.getLast();
         if (current.isJsonObject()) {
-            current.getAsJsonObject().remove(last);
+            current.getAsJsonObject().remove(last.key());
             return;
         }
         if (current.isJsonArray()) {
@@ -66,13 +74,48 @@ final class RecipeJsonPath {
         throw new IllegalArgumentException("Recipe JSON path does not point into an object or array: " + path);
     }
 
-    private static JsonElement childOrCreate(JsonElement parent, String segment, String next, String path) {
+    /// Applies an edit to an existing field without creating missing containers.
+    /// Returning `null` from the edit leaves the field alone.
+    /// Returns whether the edit supplied a replacement.
+    public static boolean replaceIfPresent(JsonObject root, String path, UnaryOperator<JsonElement> edit) {
+        List<Segment> segments = segments(path);
+        JsonElement value = root;
+        for (int i = 0; i < segments.size(); i++) {
+            Segment part = segments.get(i);
+            boolean last = i == segments.size() - 1;
+            if (value instanceof JsonObject object) {
+                value = object.get(part.key());
+                if (value == null) return false;
+                if (last) {
+                    JsonElement changed = edit.apply(value);
+                    if (changed == null) return false;
+                    object.add(part.key(), changed);
+                    return true;
+                }
+            } else if (value instanceof JsonArray array && part.isIndex()) {
+                int index = index(part, path);
+                if (index < 0 || index >= array.size()) return false;
+                value = array.get(index);
+                if (last) {
+                    JsonElement changed = edit.apply(value);
+                    if (changed == null) return false;
+                    array.set(index, changed);
+                    return true;
+                }
+            } else {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static JsonElement childOrCreate(JsonElement parent, Segment segment, Segment next, String path) {
         if (parent.isJsonObject()) {
             JsonObject object = parent.getAsJsonObject();
-            JsonElement child = object.get(segment);
+            JsonElement child = object.get(segment.key());
             if (child == null || child.isJsonNull()) {
                 child = nextContainer(next);
-                object.add(segment, child);
+                object.add(segment.key(), child);
             }
             return child;
         }
@@ -90,9 +133,9 @@ final class RecipeJsonPath {
         throw new IllegalArgumentException("Recipe JSON path cannot traverse primitive value: " + path);
     }
 
-    private static JsonElement child(JsonElement parent, String segment, String path) {
+    private static JsonElement child(JsonElement parent, Segment segment, String path) {
         if (parent.isJsonObject()) {
-            JsonElement child = parent.getAsJsonObject().get(segment);
+            JsonElement child = parent.getAsJsonObject().get(segment.key());
             if (child == null) {
                 throw new IllegalArgumentException("Recipe JSON path does not exist: " + path);
             }
@@ -109,8 +152,8 @@ final class RecipeJsonPath {
         throw new IllegalArgumentException("Recipe JSON path cannot traverse primitive value: " + path);
     }
 
-    private static JsonElement nextContainer(String next) {
-        return next != null && isInteger(next) ? new JsonArray() : new JsonObject();
+    private static JsonElement nextContainer(Segment next) {
+        return next != null && next.isIndex() ? new JsonArray() : new JsonObject();
     }
 
     private static void grow(JsonArray array, int index, JsonElement filler) {
@@ -122,10 +165,10 @@ final class RecipeJsonPath {
         }
     }
 
-    private static List<String> segments(String path) {
+    private static List<Segment> segments(String path) {
         if (path == null || path.isBlank()) return List.of();
 
-        List<String> segments = new ArrayList<>();
+        List<Segment> segments = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean escaped = false;
         boolean bracket = false;
@@ -149,7 +192,7 @@ final class RecipeJsonPath {
                     quote = c;
                     bracketQuoted = true;
                 } else if (c == ']') {
-                    segments.add(current.toString());
+                    segments.add(new Segment(current.toString(), bracketQuoted));
                     current.setLength(0);
                     bracket = false;
                     bracketQuoted = false;
@@ -158,13 +201,13 @@ final class RecipeJsonPath {
                 }
             } else if (c == '[') {
                 if (!current.isEmpty()) {
-                    segments.add(current.toString());
+                    segments.add(new Segment(current.toString(), false));
                     current.setLength(0);
                 }
                 bracket = true;
             } else if (c == '.') {
                 if (!current.isEmpty()) {
-                    segments.add(current.toString());
+                    segments.add(new Segment(current.toString(), false));
                     current.setLength(0);
                 }
             } else {
@@ -175,15 +218,19 @@ final class RecipeJsonPath {
         if (quote != 0 || bracket) {
             throw new IllegalArgumentException("Recipe JSON path has an unterminated bracket or quote: " + path);
         }
-        if (!current.isEmpty()) segments.add(current.toString());
+        if (!current.isEmpty()) segments.add(new Segment(current.toString(), false));
         return segments;
     }
 
-    private static int index(String segment, String path) {
+    private static int index(Segment segment, String path) {
+        if (segment.quoted()) {
+            throw new IllegalArgumentException("[NEKO-5013] Quoted recipe key cannot select an array element in " + path);
+        }
         try {
-            return Integer.parseInt(segment);
+            return Integer.parseInt(segment.key());
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Recipe JSON path segment is not an array index in " + path + ": " + segment, e);
+            throw new IllegalArgumentException("[NEKO-5013] Recipe JSON path segment is not an array index in "
+                    + path + ": " + segment.key(), e);
         }
     }
 
