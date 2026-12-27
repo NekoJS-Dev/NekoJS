@@ -1,7 +1,7 @@
 ;(function () {
   const internal = globalThis.__nekoNodeInternal
   const { runtime, callbackResult, promiseResult, encodingFromOptions, recursiveFromOptions, forceFromOptions } = internal
-  const { wrapBuffer, unwrapBuffer } = globalThis.__nekoNodeBuffer
+  const { Buffer, wrapBuffer, unwrapBuffer } = globalThis.__nekoNodeBuffer
 
   interface NekoStats {
     dev: number; ino: number; mode: number; nlink: number; uid: number; gid: number; rdev: number
@@ -51,8 +51,8 @@
   interface NekoWriteFlag { append: boolean; exclusive: boolean }
 
   /** Reject unsupported write flags and preserve exclusive creation for `wx`, `x` and `ax`. */
-  function writeFlagFromOptions(options: unknown): NekoWriteFlag {
-    let flag = 'w'
+  function writeFlagFromOptions(options: unknown, defaultFlag: string): NekoWriteFlag {
+    let flag = defaultFlag
     if (options && typeof options === 'object' && typeof (options as Record<string, unknown>).flag === 'string') {
       flag = String((options as Record<string, unknown>).flag)
     }
@@ -70,16 +70,25 @@
     if (encoding) return String(runtime.fs().readFileString(String(path), encoding))
     return wrapBuffer(runtime.fs().readFileBuffer(String(path)))
   }
-  function writeFileSync(path: unknown, data: unknown, options?: unknown): void {
-    const buffer = unwrapBuffer(data)
-    const flag = writeFlagFromOptions(options)
+  function writeData(path: unknown, data: unknown, options: unknown, defaultFlag: string): void {
+    const flag = writeFlagFromOptions(options, defaultFlag)
+    const buffer = unwrapBuffer(ArrayBuffer.isView(data) ? Buffer.from(data) : data)
     if (buffer) runtime.fs().writeFileBuffer(String(path), buffer, flag.append, flag.exclusive)
     else runtime.fs().writeFile(String(path), String(data ?? ''), encodingFromOptions(options) || 'utf8', flag.append, flag.exclusive)
   }
-  function appendFileSync(path: unknown, data: unknown, options?: unknown): void { runtime.fs().appendFile(String(path), String(data ?? ''), encodingFromOptions(options) || 'utf8') }
+  function writeFileSync(path: unknown, data: unknown, options?: unknown): void { writeData(path, data, options, 'w') }
+  function appendFileSync(path: unknown, data: unknown, options?: unknown): void { writeData(path, data, options, 'a') }
   function mkdirSync(path: unknown, options?: unknown): void { runtime.fs().mkdir(String(path), recursiveFromOptions(options)) }
   function rmSync(path: unknown, options?: unknown): void { runtime.fs().rm(String(path), recursiveFromOptions(options), forceFromOptions(options)) }
-  function unlinkSync(path: unknown): void { runtime.fs().unlink(String(path)) }
+  function unlinkSync(path: unknown): void {
+    try {
+      runtime.fs().unlink(String(path))
+    } catch (error) {
+      const message = String(error)
+      if (!message.includes('[NEKO-2006]')) throw error
+      throw Object.assign(new Error(message), { code: 'EISDIR', cause: error })
+    }
+  }
   function withFileTypesFromOptions(options: unknown): boolean {
     return !!(options && typeof options === 'object' && (options as Record<string, unknown>).withFileTypes)
   }

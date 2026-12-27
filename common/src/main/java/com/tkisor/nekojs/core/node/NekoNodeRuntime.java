@@ -84,6 +84,10 @@ public final class NekoNodeRuntime implements AutoCloseable {
         return NekoNodeBuffer.concat(buffers);
     }
 
+    public NekoNodeBuffer bufferConcat(NekoNodeBuffer[] buffers, int totalLength) {
+        return NekoNodeBuffer.concat(buffers, totalLength);
+    }
+
     public int bufferByteLength(String value, String encoding) {
         return NekoNodeBuffer.byteLength(value, encoding);
     }

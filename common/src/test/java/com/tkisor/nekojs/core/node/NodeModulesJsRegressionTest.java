@@ -61,6 +61,19 @@ class NodeModulesJsRegressionTest {
             context.eval("js", js);
         }
 
+        void checkAsync(String js) throws InterruptedException {
+            eval("""
+                    (async () => {
+                      const req = globalThis.__nekoNodeResolve
+                      const check = (ok, label) => { if (!ok) throw new Error(label) }
+                    """ + js + """
+                    })().then(() => __marks.add('done'), error => __out.add(String(error) + ' ' + error.stack))
+                    """);
+            drainTimers();
+            assertTrue(failures.isEmpty(), "Script failed: " + failures);
+            assertTrue(marks.contains("done"), "Script did not settle");
+        }
+
         /** Mirrors the drive loop of ScriptManager.flushTestTimers and forces the promise microtask queue to
          * drain. */
         void drainTimers() throws InterruptedException {
@@ -113,6 +126,95 @@ class NodeModulesJsRegressionTest {
         try (Installed installed = new Installed()) {
             installed.eval(SYNC_CHECKS_JS);
             assertTrue(installed.failures.isEmpty(), "failed checks: " + installed.failures);
+        }
+    }
+
+    @Test
+    void binaryOperationsPreserveBytesViewsAndCopies() throws InterruptedException {
+        try (Installed installed = new Installed()) {
+            installed.checkAsync("""
+                    const { Buffer, Blob } = req('node:buffer')
+                    const low = Buffer.from([0x7f]), high = Buffer.from([0x80]), last = Buffer.from([0xff])
+                    check(Buffer.compare(high, low) === 1 && low.compare(high) === -1, 'unsigned compare')
+                    check(last.compare(low) === 1 && last.compare(last) === 0, 'normalized comparison')
+                    for (const [text, encoding, size] of [['cafebabe', 'hex', 4], ['YWJj', 'base64', 3],
+                            ['--8', 'base64url', 2], ['日', 'utf8', 3]]) {
+                      check(Buffer.byteLength(text, encoding) === size && Buffer.from(text, encoding).length === size, encoding)
+                    }
+                    const original = Buffer.from([5, 6, 7])
+                    const copy = Buffer.from(original), view = original.subarray(1, 2)
+                    check(copy.length === 3 && view.length === 1, 'buffer lengths')
+                    copy[0] = 40
+                    view[0] = 44
+                    check(original[0] === 5 && original[1] === 44 && copy[1] === 6, 'copy and view aliasing')
+                    check(Buffer.concat([copy, view], 1).toString('hex') === '28', 'truncate')
+                    check(Buffer.concat([view], 3).toString('hex') === '2c0000', 'zero pad')
+                    check(Buffer.concat([copy, view]).toString('hex') === '2806072c', 'auto length')
+                    check(Buffer.concat([copy], 0).length === 0, 'explicit zero length')
+                    const bytes = new Uint8Array([9, 16, 255, 8])
+                    const blob = new Blob([bytes.subarray(1, 3)])
+                    bytes[2] = 0
+                    const saved = new Uint8Array(await blob.arrayBuffer())
+                    check(blob.size === 2 && saved[0] === 16 && saved[1] === 255, 'binary blob snapshot')
+                    saved[0] = 33
+                    check(new Uint8Array(await blob.arrayBuffer())[0] === 16, 'independent arrayBuffer results')
+                    check(await new Blob(['éA']).slice(2, 3).text() === 'A', 'byte slice')
+                    check(new Uint8Array(await new Blob([blob, view]).arrayBuffer()).join() === '16,255,44', 'nested blob')
+                    """);
+        }
+    }
+
+    @Test
+    void fsPreservesBinaryDataAndReportsEachResultOnce() throws InterruptedException {
+        try (Installed installed = new Installed()) {
+            installed.checkAsync("""
+                    const fs = req('node:fs')
+                    const dir = 'nekojs/node-fs-binary-' + Date.now(), file = dir + '/data'
+                    fs.mkdirSync(dir, {recursive: true})
+                    try {
+                      const raw = Buffer.from([0xc3, 0x28, 0xff])
+                      for (const append of [
+                        () => fs.appendFileSync(file, raw),
+                        () => new Promise((resolve, reject) => fs.appendFile(file, raw, e => e ? reject(e) : resolve())),
+                        () => fs.promises.appendFile(file, raw),
+                        () => fs.writeFileSync(file, raw, {flag: 'a'}),
+                        () => fs.appendFileSync(file, new Uint8Array([0, 195, 40, 255]).subarray(1)),
+                      ]) {
+                        fs.writeFileSync(file, 'q')
+                        await append()
+                        check(fs.readFileSync(file, 'hex') === '71c328ff', 'raw append')
+                        check(fs.statSync(file).size === 4, 'written size')
+                      }
+                      fs.writeFileSync(file, 'QUI=', 'base64')
+                      fs.appendFileSync(file, 'ff', { encoding: 'hex' })
+                      check(await fs.promises.readFile(file, 'hex') === '4142ff', 'encoded file')
+                      const sentinel = new Error('callback')
+                      for (const name of [file, file + '-missing']) {
+                        let calls = 0, caught
+                        try {
+                          fs.readFile(name, 'hex', (err, result) => {
+                            calls++
+                            check(name === file ? !err && result === '4142ff' : !!err, 'read callback')
+                            throw sentinel
+                          })
+                        } catch (error) { caught = error }
+                        check(calls === 1 && caught === sentinel, 'callback exception propagation')
+                      }
+                      fs.unlinkSync(file)
+                      check(!fs.existsSync(file), 'regular file removed')
+                      for (const unlink of [
+                        () => fs.unlinkSync(dir),
+                        () => new Promise((resolve, reject) => fs.unlink(dir, e => e ? reject(e) : resolve())),
+                        () => fs.promises.unlink(dir),
+                      ]) {
+                        let caught
+                        try { await unlink() } catch (error) { caught = error }
+                        check(caught && caught.code === 'EISDIR' && fs.existsSync(dir), 'directory preserved: ' + caught)
+                      }
+                    } finally {
+                      fs.rmSync(dir, {recursive: true, force: true})
+                    }
+                    """);
         }
     }
 

@@ -11,10 +11,12 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class NekoNodeFSTest {
     private final NekoNodeFS fs = new NekoNodeFS(SandboxConfig.defaultConfig());
@@ -29,6 +31,22 @@ class NekoNodeFSTest {
     void cleanup() throws IOException {
         if (oversizedFile != null) {
             Files.deleteIfExists(oversizedFile);
+        }
+    }
+
+    @Test
+    void unixStatReadsChangeTimeIndependentlyOfModificationTime() throws IOException {
+        Path root = NekoJSPaths.get().root();
+        assumeTrue(root.getFileSystem().supportedFileAttributeViews().contains("unix"));
+        Files.createDirectories(root);
+        Path file = Files.createTempFile(root, "node-stat-", ".txt");
+        try {
+            Files.setLastModifiedTime(file, FileTime.fromMillis(1234567890000L));
+            NekoNodeStats stat = fs.stat(file.toString());
+            assertEquals(Files.getLastModifiedTime(file).toMillis(), stat.mtimeMs());
+            assertEquals(((FileTime) Files.getAttribute(file, "unix:ctime")).toMillis(), stat.ctimeMs());
+        } finally {
+            Files.deleteIfExists(file);
         }
     }
 
