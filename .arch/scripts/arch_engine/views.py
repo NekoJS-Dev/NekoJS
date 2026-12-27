@@ -93,8 +93,13 @@ def op_focus(node_id: Optional[str] = None, scope: str = "") -> str:
     if skeleton:
         out.append(_skeleton_banner(container, skeleton))
 
+    fog_backlog = [{"id": n["id"], "label": n["label"]} for n in c_nodes if n["status"] == "fog"]
     if not target:
-        out.append("当前图为空。")
+        if fog_backlog:
+            out.append("No active nodes. Inspect a backlog node with focus --node <id>.")
+            out.append(json.dumps({"fog_backlog": fog_backlog}, indent=2, ensure_ascii=False))
+        else:
+            out.append("当前图为空。")
         return "\n".join(out)
 
     tid = target["id"]
@@ -112,7 +117,6 @@ def op_focus(node_id: Optional[str] = None, scope: str = "") -> str:
         | {e["from"] for e in out_edges}
         | {e["to"] for e in out_edges}
     ) - {tid}
-    fog_nodes = [n for n in c_nodes if n["status"] == "fog"]
 
     slice_payload: Dict[str, Any] = {
         "current_step": graph["step"],
@@ -120,7 +124,7 @@ def op_focus(node_id: Optional[str] = None, scope: str = "") -> str:
         "upstream_edges": [_public_edge(e) for e in in_edges],
         "downstream_edges": [_public_edge(e) for e in out_edges],
         "neighbors": [_node_view(nodes[nid]) for nid in neighbor_ids if nid in nodes],
-        "fog_backlog": [{"id": f["id"], "label": f["label"]} for f in fog_nodes],
+        "fog_backlog": fog_backlog,
     }
     if topo != "pipeline" or scope:
         slice_payload["topology"] = topo
@@ -194,6 +198,10 @@ def op_export_task(node_id: str, scope: str = "") -> str:
     node = nodes[node_id]
     if node["status"] == "hole":
         raise ArchEngineError(f"节点 '{node_id}' 仍处于 '?' 待定状态，请先通过 collapse 确定节点规范后再导出编码任务。")
+    if node["status"] == "fog":
+        raise ArchEngineError(
+            f"Node '{node_id}' is inactive. Activate it and finalize its specification with collapse before export."
+        )
 
     _check_node_drift(node)
 

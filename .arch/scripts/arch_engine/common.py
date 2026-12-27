@@ -279,7 +279,9 @@ def _init_shadow_git() -> None:
 
 
 def _shadow_state_targets() -> List[str]:
-    return [str(p) for p in SHADOW_STATE_FILES if p.exists()]
+    # Keep deleted tracked files in the pathspec, but never stage generated dashboards or scripts.
+    tracked = _run_shadow_git(["ls-files", "-z", "--", *(p.as_posix() for p in SHADOW_STATE_FILES)]).stdout.split("\0")
+    return [p.as_posix() for p in SHADOW_STATE_FILES if p.exists() or p.as_posix() in tracked]
 
 
 def _tracked_arch_extras(rev: str = "") -> List[str]:
@@ -317,12 +319,11 @@ def _shadow_commit(tag_name: str, message: str, paths: Optional[List[str]] = Non
             elif Path(p).exists():
                 targets.append(p)
     for p in dict.fromkeys(targets):
-        if Path(p).exists():
-            add_res = _run_shadow_git(["add", "-f", "--", p], check=False)
-            if add_res.returncode != 0:
-                raise ArchEngineError(
-                    f"Shadow Git 暂存 '{p}' 失败：{add_res.stderr.strip() or add_res.stdout.strip()}"
-                )
+        add_res = _run_shadow_git(["add", "-A", "-f", "--", p], check=False)
+        if add_res.returncode != 0:
+            raise ArchEngineError(
+                f"Shadow Git 暂存 '{p}' 失败：{add_res.stderr.strip() or add_res.stdout.strip()}"
+            )
     res = _run_shadow_git(["diff", "--cached", "--quiet"], check=False)
     if res.returncode != 0:
         com_res = _run_shadow_git(["commit", "-m", message], check=False)
