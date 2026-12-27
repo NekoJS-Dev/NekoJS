@@ -102,6 +102,76 @@ class NekoModuleIdentityLifecycleTest {
     }
 
     @Test
+    void autoDetectionTreatsReservedMemberNamesAsProperties() throws IOException {
+        Path dir = paths.serverScripts().resolve("src");
+        Files.writeString(dir.resolve("properties.js"), """
+                const o = {};
+                o.export = 9;
+                o. /* comment */ import = () => o.export;
+                function read() { return o['export'] }
+                module.exports = [o.export, o?.import(), read()];
+                """);
+        Value result = asValue(host.loadEntry("./server_scripts/src/properties.js"));
+        for (int i = 0; i < 3; i++) assertEquals(9, result.getArrayElement(i).asInt());
+        Files.writeString(dir.resolve("genuine.js"), """
+                import o from './properties.js';
+                const obj = { import: () => o[1], export: o[0] };
+                obj.import();
+                export const number = obj.export;
+                """);
+        assertEquals(9, asValue(host.loadEntry("./server_scripts/src/genuine.js")).getMember("number").asInt());
+    }
+
+    @Test
+    void everyJsLineTerminatorEndsALineCommentBeforeAnExport() throws IOException {
+        int id = 0;
+        for (String terminator : List.of("\n", "\r", "\r\n", "\u2028", "\u2029")) {
+            String name = "after-comment-" + id++ + ".js";
+            Files.writeString(paths.serverScripts().resolve("src").resolve(name),
+                    "// export const value = 0" + terminator + "export const value = 42");
+            assertEquals(42, asValue(host.loadEntry("./server_scripts/src/" + name)).getMember("value").asInt());
+        }
+    }
+
+    @Test
+    void commonJsReceiverStaysBoundToOriginalExports() throws IOException {
+        Path dir = paths.serverScripts().resolve("src");
+        Files.writeString(dir.resolve("child.cjs"), "this.initial = this === exports && this !== globalThis;");
+        Files.writeString(dir.resolve("receiver.cjs"), """
+                'use strict';
+                const initial = exports;
+                module.exports = { child: require('./child.cjs').initial };
+                module.exports.same = this === initial && this !== module.exports;
+                """);
+        Value result = asValue(host.loadEntry("./server_scripts/src/receiver.cjs"));
+        assertTrue(result.getMember("same").asBoolean());
+        assertTrue(result.getMember("child").asBoolean());
+    }
+
+    @Test
+    void esmRequireResolvesFromTheDeclaringModuleAndAllowsShadowing() throws IOException {
+        Path dir = paths.serverScripts().resolve("src");
+        Files.writeString(paths.root().resolve("where.cjs"), "module.exports = 'root';");
+        Files.writeString(dir.resolve("where.cjs"), "module.exports = { tag: 'sibling' };");
+        Files.writeString(dir.resolve("solo.cjs"), "module.exports = 42;");
+        Files.writeString(dir.resolve("require.mjs"), """
+                import sibling from './where.cjs';
+                const required = require('./where.cjs');
+                export const same = sibling === required && sibling.tag === 'sibling';
+                export const resolved = require.resolve('./where.cjs');
+                export const inner = (require => require('arg'))(x => 'local-' + x);
+                export function later() { return require('./solo.cjs') }
+                """);
+        Value result = asValue(host.loadEntry("./server_scripts/src/require.mjs"));
+        assertTrue(result.getMember("same").asBoolean());
+        assertEquals("server_scripts/src/where.cjs", result.getMember("resolved").asString());
+        assertEquals("local-arg", result.getMember("inner").asString());
+        assertEquals(42, result.getMember("later").execute().asInt());
+        Files.writeString(dir.resolve("local.mjs"), "const require = id => id; export const value = require('own');");
+        assertEquals("own", asValue(host.loadEntry("./server_scripts/src/local.mjs")).getMember("value").asString());
+    }
+
+    @Test
     void apiModulesShareCjsAndEsmNamespacesWithoutCreatingGlobals() throws Exception {
         try (var in = getClass().getResourceAsStream("/nekojs/node/internal/define.js")) {
             assertNotNull(in);

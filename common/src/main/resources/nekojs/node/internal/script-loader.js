@@ -18,16 +18,21 @@
     return brace < 0 ? 0 : text.slice(0, brace).split('\n').length
   }
 
-  function executeModule(module, requireFn, resolveFn, filename, dirname, code, compiled) {
+  function createRequire(requireFn, resolveFn) {
     const localRequire = function require(id) {
       return requireFn(String(id))
     }
     localRequire.resolve = function resolve(id) {
       return resolveFn(String(id))
     }
+    return localRequire
+  }
+
+  function executeModule(module, requireFn, resolveFn, filename, dirname, code, compiled) {
+    const localRequire = createRequire(requireFn, resolveFn)
     const source = `${code}\n//# sourceURL=${filename}`
     const fn = compiled || new Function('exports', 'require', 'module', '__filename', '__dirname', source)
-    fn(module.exports, localRequire, module, filename, dirname)
+    fn.call(module.exports, module.exports, localRequire, module, filename, dirname)
   }
 
   function resolveSpecial(specifier) {
@@ -53,6 +58,10 @@
     },
     requireFrom(parentPath, specifier) {
       return requireHost().requireFrom(String(parentPath), String(specifier))
+    },
+    createRequire(parentPath) {
+      const parent = String(parentPath)
+      return createRequire(id => requireHost().requireFrom(parent, id), id => requireHost().resolveToString(parent, id))
     },
     clearCache() {
       requireHost().clearCache()

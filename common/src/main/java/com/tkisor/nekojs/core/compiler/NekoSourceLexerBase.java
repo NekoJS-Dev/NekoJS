@@ -160,9 +160,13 @@ public final class NekoSourceLexerBase {
         return length;
     }
 
+    public static boolean isLineTerminator(char c) {
+        return c == '\n' || c == '\r' || c == '\u2028' || c == '\u2029';
+    }
+
     public static int skipLineComment(CharSequence source, int length, int start) {
         int i = start;
-        while (i < length && source.charAt(i) != '\n' && source.charAt(i) != '\r') i++;
+        while (i < length && !isLineTerminator(source.charAt(i))) i++;
         return i;
     }
 
@@ -231,7 +235,7 @@ public final class NekoSourceLexerBase {
             if (i < 0) return -1;
 
             int lineStart = i;
-            while (lineStart > 0 && source.charAt(lineStart - 1) != '\n' && source.charAt(lineStart - 1) != '\r') {
+            while (lineStart > 0 && !isLineTerminator(source.charAt(lineStart - 1))) {
                 lineStart--;
             }
 
@@ -475,7 +479,7 @@ public final class NekoSourceLexerBase {
         int column = 1;
         for (int i = 0; i < clamped; i++) {
             char c = source.charAt(i);
-            if (c == '\n' || c == '\r') {
+            if (isLineTerminator(c)) {
                 if (c == '\r' && i + 1 < clamped && source.charAt(i + 1) == '\n') i++;
                 line++;
                 column = 1;
@@ -517,13 +521,13 @@ public final class NekoSourceLexerBase {
         while (i < length) {
             char c = source.charAt(i);
             if (c == '\\') {
-                if (i + 1 < length && (source.charAt(i + 1) == '\n' || source.charAt(i + 1) == '\r')) {
+                if (i + 1 < length && isLineTerminator(source.charAt(i + 1))) {
                     return slash;
                 }
                 i += 2;
                 continue;
             }
-            if (c == '\n' || c == '\r') return slash;
+            if (isLineTerminator(c)) return slash;
             if (c == '[') inClass = true;
             else if (c == ']') inClass = false;
             else if (c == '/' && !inClass) {

@@ -42,7 +42,7 @@ public final class NekoEsmParser {
         int i = 0;
         while (i < length) {
             char c = code.charAt(i);
-            int nextIndex = skipLiteralOrComment(i, c);
+            int nextIndex = skipLiteralCommentOrProperty(i, c);
             if (nextIndex != i) {
                 i = nextIndex;
                 continue;
@@ -144,7 +144,7 @@ public final class NekoEsmParser {
         int scopeId = declarationScopeId(kind);
         while (i < length) {
             i = nextNonWhitespace(i);
-            if (i >= length || code.charAt(i) == ';' || code.charAt(i) == '\n' || code.charAt(i) == '\r') {
+            if (i >= length || code.charAt(i) == ';' || NekoSourceLexerBase.isLineTerminator(code.charAt(i))) {
                 return;
             }
             char first = code.charAt(i);
@@ -192,7 +192,7 @@ public final class NekoEsmParser {
             else if (c == '}' || c == ']' || c == ')') {
                 if (depth == 0) return i;
                 depth--;
-            } else if ((c == ',' || c == ';' || c == '\n' || c == '\r') && depth == 0) {
+            } else if ((c == ',' || c == ';' || NekoSourceLexerBase.isLineTerminator(c)) && depth == 0) {
                 return i;
             }
             i++;
@@ -216,7 +216,7 @@ public final class NekoEsmParser {
             if (c == '{' || c == '[' || c == '(') depth++;
             else if (c == '}' || c == ']' || c == ')') depth = Math.max(0, depth - 1);
             else if (c == '=' && depth == 0) return i;
-            else if ((c == ';' || c == '\n' || c == '\r') && depth == 0) return i;
+            else if ((c == ';' || NekoSourceLexerBase.isLineTerminator(c)) && depth == 0) return i;
             i++;
         }
         return length;
@@ -644,7 +644,7 @@ public final class NekoEsmParser {
                 }
                 return;
             }
-            if (c == ';' || c == '\n' || c == '\r') {
+            if (c == ';' || NekoSourceLexerBase.isLineTerminator(c)) {
                 return;
             }
             i++;
@@ -860,7 +860,7 @@ public final class NekoEsmParser {
                         return i + 1;
                     }
                 }
-                case '\n', '\r' -> {
+                case '\n', '\r', '\u2028', '\u2029' -> {
                     if (localBrace == 0 && localParen == 0 && localBracket == 0 && newlineTerminatesModuleStatement(start)) {
                         addStatement(start, i);
                         return i;
@@ -901,7 +901,7 @@ public final class NekoEsmParser {
         int localBracket = 0;
         while (i < end && i < length) {
             char c = code.charAt(i);
-            int nextIndex = skipLiteralOrComment(i, c);
+            int nextIndex = skipLiteralCommentOrProperty(i, c);
             if (nextIndex != i) {
                 i = nextIndex;
                 continue;
@@ -934,7 +934,7 @@ public final class NekoEsmParser {
         int depth = 0;
         while (i < end && i < length) {
             char c = code.charAt(i);
-            int nextIndex = skipLiteralOrComment(i, c);
+            int nextIndex = skipLiteralCommentOrProperty(i, c);
             if (nextIndex != i) {
                 i = nextIndex;
                 continue;
@@ -1288,6 +1288,14 @@ public final class NekoEsmParser {
     }
 
     // ---- Scanner primitives: delegate to the shared NekoSourceLexerBase ----
+
+    // Reserved words are valid member names, including after optional chaining and comments.
+    private int skipLiteralCommentOrProperty(int i, char c) {
+        if (c != '.') return skipLiteralOrComment(i, c);
+        if (NekoSourceLexerBase.isSpreadOperator(code, length, i)) return i + 3;
+        int name = NekoSourceLexerBase.skipCommentOrWhitespace(code, length, i + 1);
+        return name < length && isIdentifierStart(code.charAt(name)) ? readIdentifierEnd(name + 1) : i;
+    }
 
     private int skipLiteralOrComment(int i, char c) {
         if (c == '\'' || c == '"') return skipString(i, c);
