@@ -1,7 +1,5 @@
 package com.tkisor.nekojs.api.ui;
 
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -35,7 +33,7 @@ public record InspectorNode(
         List<ResourceStatus> resources,
         List<InspectorNode> children) {
     public InspectorNode {
-        style = Collections.unmodifiableMap(new LinkedHashMap<>(style));
+        style = InspectorSnapshots.freezeStyle(style);
         bindings = List.copyOf(bindings);
         resources = List.copyOf(resources);
         children = List.copyOf(children);
