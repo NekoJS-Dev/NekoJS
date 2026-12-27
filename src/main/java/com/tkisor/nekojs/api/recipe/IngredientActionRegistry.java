@@ -78,6 +78,11 @@ public final class IngredientActionRegistry {
         writableActions().computeIfAbsent(recipeId, k -> new ArrayList<>()).add(action);
     }
 
+    /// Discards the removed recipe's actions even when a new recipe later reuses its ID.
+    public static void remove(Identifier recipeId) {
+        if (recipeId != null) writableActions().remove(recipeId);
+    }
+
     /** Re-keys any actions recorded under {@code oldId} to {@code newId}. */
     public static void rekey(Identifier oldId, Identifier newId) {
         if (oldId == null || newId == null || oldId.equals(newId)) return;
