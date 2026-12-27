@@ -37,6 +37,29 @@ class RegistryRepositoryTest {
     }
 
     @Test
+    void mainAndDerivedCollisionsRejectOnlyTheSecondEntryInEitherOrder() {
+        var id = Identifier.parse("test:tool");
+        for (boolean derivedFirst : List.of(true, false)) {
+            var repository = new RegistryRepository();
+            var main = new RegistryObjectBuilder<Object>(id) {
+                @Override public Object build() { return fail("Collection must not build the main object"); }
+            };
+            Runnable addMain = () -> repository.add(Registries.ITEM, main);
+            Runnable addDerived = () -> repository.addAdditional(Registries.ITEM, id, LAZY, id);
+            (derivedFirst ? addDerived : addMain).run();
+            var failure = assertThrows(IllegalStateException.class, (derivedFirst ? addMain : addDerived)::run);
+            assertTrue(failure.getMessage().contains("Duplicate registration 'test:tool' in registry 'minecraft:item'"));
+            assertEquals(derivedFirst, repository.undrained().isEmpty());
+            assertEquals(!derivedFirst, repository.undeliveredAdditional().isEmpty());
+            repository.add(Registries.BLOCK, main);
+            assertSame(main, repository.drain(Registries.BLOCK).getFirst().builder());
+            assertEquals(derivedFirst ? 0 : 1, repository.drain(Registries.ITEM).size());
+            assertEquals(derivedFirst ? 1 : 0, repository.drainAdditional(Registries.ITEM).size());
+            assertTrue(repository.isEmpty());
+        }
+    }
+
+    @Test
     void invalidAndConflictingIdsDoNotPublishDerivedEntries() {
         var repository = new RegistryRepository();
         var id = Identifier.parse("test:item");

@@ -53,15 +53,21 @@ public final class RegistryRepository {
      * custom or bare supplier). */
     public void add(
             ResourceKey<? extends Registry<?>> registry, RegistryObjectBuilder<?> builder, String typeName, String origin) {
-        LinkedHashMap<Identifier, Entry> builders =
-                byRegistry.computeIfAbsent(registry, key -> new LinkedHashMap<>());
-        Entry previous = builders.get(builder.id);
+        var additional = additionalByRegistry.get(registry);
+        Additional conflict = additional == null ? null : additional.get(builder.id);
+        if (conflict != null) {
+            throw new IllegalStateException("Duplicate registration '" + builder.id + "' in registry '" + name(registry)
+                    + "' (main entry from " + origin + " collides with an additional object of '" + conflict.source() + "')");
+        }
+        var builders = byRegistry.get(registry);
+        Entry previous = builders == null ? null : builders.get(builder.id);
         if (previous != null) {
             throw new IllegalStateException("Duplicate registration '" + builder.id + "' in registry '" + name(registry)
                     + "' (first from " + previous.origin() + ", second from " + origin + ")");
         }
         builder.freezeDefinition();
-        builders.put(builder.id, new Entry(builder, typeName, origin));
+        byRegistry.computeIfAbsent(registry, key -> new LinkedHashMap<>())
+                .put(builder.id, new Entry(builder, typeName, origin));
     }
 
     /** Drains all main entries of one registry: removes them and returns a frozen snapshot in collection
