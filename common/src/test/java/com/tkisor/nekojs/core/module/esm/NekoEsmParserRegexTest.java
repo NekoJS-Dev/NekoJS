@@ -12,6 +12,28 @@ import static org.junit.jupiter.api.Assertions.*;
 class NekoEsmParserRegexTest {
 
     @Test
+    void lineTerminationAndPositionsFollowJavaScriptRules() {
+        for (String separator : new String[]{"\r", "\n", "\r\n", "\u2028", "\u2029"}) {
+            String code = "// export const hidden = 0" + separator + "  export const value = 42";
+            NekoEsmModuleAst ast = new NekoEsmParser(Path.of("test.js"), code).parse();
+            assertEquals(1, ast.exports().size());
+            var diagnostic = NekoEsmDiagnostic.fromSource(null, code, ast.exports().getFirst().span(), "test");
+            assertEquals(2, diagnostic.line());
+            assertEquals(3, diagnostic.column());
+        }
+    }
+
+    @Test
+    void decimalPointsCannotHideTheNextModuleStatement() {
+        for (String expression : new String[]{"1.", "1_234.", "obj2.\nexport", "_1.export", "1.2.import"}) {
+            String code = "const x = " + expression + "\nexport { x }";
+            var ast = new NekoEsmParser(Path.of("test.js"), code).parse();
+            assertEquals(1, ast.exports().size(), code);
+            assertEquals(code.lastIndexOf("export"), ast.exports().getFirst().span().start(), code);
+        }
+    }
+
+    @Test
     void looksLikeRegexStartAfterCloseBrace() {
         String s = "}/x/";
         assertTrue(NekoSourceLexerBase.looksLikeRegexStart(s, s.length(), 1));

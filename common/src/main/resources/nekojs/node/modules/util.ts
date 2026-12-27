@@ -6,6 +6,7 @@
     let index = 0
     return (format as string).replace(/%[sdjifoO%]/g, token => {
       if (token === '%%') return '%'
+      if (index >= args.length) return token
       const value = args[index++]
       if (token === '%j') {
         try { return JSON.stringify(value) } catch { return '[Circular]' }
@@ -29,14 +30,14 @@
 
   function promisify(fn: Function): Function {
     return function promisified(...args: unknown[]): Promise<unknown> {
-      return new Promise((resolve, reject) => fn(...args, (err, value) => { if (err) reject(err); else resolve(value) }))
+      return new Promise((resolve, reject) => fn.call(this, ...args, (err, value) => { if (err) reject(err); else resolve(value) }))
     }
   }
 
   function callbackify(fn: Function): Function {
     return function callbackified(...args: unknown[]): void {
       const cb = args.pop() as Function
-      Promise.resolve(fn(...args)).then(value => cb(null, value), err => cb(err))
+      Promise.resolve(fn.call(this, ...args)).then(value => cb(null, value), err => cb(err))
     }
   }
 
@@ -156,17 +157,12 @@
     }
     if (ArrayBuffer.isView(value)) {
       const ctor = (value as object).constructor as NekoTypedArrayCtor
-      if (typeof ctor === 'function' && ctor !== DataView) {
-        const copy = new ctor(value as never)
-        seen.set(value, copy)
-        return copy
-      }
-      if (ctor === DataView) {
-        const source = value as DataView
-        const copy = new DataView(source.buffer.slice(0), source.byteOffset, source.byteLength)
-        seen.set(value, copy)
-        return copy
-      }
+      const buffer = cloneValue(value.buffer, seen) as ArrayBuffer
+      let copy: unknown
+      if (value instanceof DataView) copy = new DataView(buffer, value.byteOffset, value.byteLength)
+      else copy = new ctor(buffer, value.byteOffset, (value as Uint8Array).length)
+      seen.set(value, copy)
+      return copy
     }
     if (Array.isArray(value)) {
       const copy: unknown[] = []
@@ -185,7 +181,7 @@
     return copy
   }
 
-  interface NekoTypedArrayCtor { new (source: unknown): unknown }
+  interface NekoTypedArrayCtor { new (buffer: ArrayBuffer, offset: number, length: number): unknown }
 
   function structuredClone(value: unknown): unknown {
     return cloneValue(value, new Map())

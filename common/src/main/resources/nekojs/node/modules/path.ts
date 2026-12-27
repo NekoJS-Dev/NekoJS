@@ -42,13 +42,14 @@
   function baseFromPathObject(value: unknown): string {
     const o = (value || {}) as Record<string, unknown>
     if (o.base !== undefined && String(o.base) !== '') return String(o.base)
-    return String(o.name ?? '') + String(o.ext ?? '')
+    const ext = String(o.ext ?? '')
+    return String(o.name ?? '') + (ext && !ext.startsWith('.') ? '.' : '') + ext
   }
 
   function formatPlatform(value: unknown): string {
     const o = (value || {}) as Record<string, unknown>
     const base = baseFromPathObject(o)
-    const dir = String(o.dir ?? '')
+    const dir = String(o.dir || o.root || '')
     if (dir === '') return base
     const sep = String(runtime.path().sep())
     const dirStr = dir.endsWith(sep) || dir.endsWith('/') || dir.endsWith('\\') ? dir : dir + sep
@@ -65,29 +66,12 @@
   // ---- posix 独立实现（不依赖宿主平台语义） ----
 
   function posixResolveImpl(...parts: string[]): string {
-    const segments: string[] = []
-    let absolute = false
-    for (const part of parts.map(String)) {
-      if (!part) continue
-      if (part.startsWith('/')) {
-        absolute = true
-        segments.length = 0
-      }
-      for (const segment of part.split('/')) {
-        if (!segment || segment === '.') continue
-        if (segment === '..') {
-          if (segments.length > 0 && segments[segments.length - 1] !== '..') segments.pop()
-          else if (!absolute) segments.push('..')
-        } else {
-          segments.push(segment)
-        }
-      }
-    }
-    const joined = segments.join('/')
-    if (absolute) return '/' + joined
-    const cwd = String(runtime.process().cwd()).replace(/\\/g, '/').replace(/\/+$/, '')
-    if (!joined) return cwd || '.'
-    return (cwd ? cwd + '/' : '') + joined
+    let cwd = String(runtime.process().cwd())
+    if (isWinHost()) cwd = cwd.replace(/\\/g, '/').replace(/^[A-Za-z]:/, '')
+    const all = [cwd, ...parts.map(String)]
+    let start = all.length - 1
+    while (start > 0 && !all[start].startsWith('/')) start--
+    return String(runtime.path().posix().join(...all.slice(start)))
   }
 
   function posixRelativeImpl(from: string, to: string): string {
@@ -121,7 +105,7 @@
   function posixFormatImpl(value: unknown): string {
     const o = (value || {}) as Record<string, unknown>
     const base = baseFromPathObject(o)
-    const dir = String(o.dir ?? '')
+    const dir = String(o.dir || o.root || '')
     if (dir === '') return base
     if (dir === '/') return '/' + base
     return dir.replace(/\/+$/, '') + '/' + base
@@ -197,8 +181,8 @@
   function win32RelativeImpl(from: string, to: string): string {
     const fromResolved = win32ResolveImpl(String(from))
     const toResolved = win32ResolveImpl(String(to))
-    const fromDrive = /^[A-Za-z]:/.exec(fromResolved)
-    const toDrive = /^[A-Za-z]:/.exec(toResolved)
+    const fromDrive = /^([A-Za-z]:)/.exec(fromResolved)
+    const toDrive = /^([A-Za-z]:)/.exec(toResolved)
     if (fromDrive && toDrive && fromDrive[1].toLowerCase() !== toDrive[1].toLowerCase()) return toResolved
     const fromSegs = fromResolved.split('\\').filter(Boolean)
     const toSegs = toResolved.split('\\').filter(Boolean)
@@ -240,7 +224,7 @@
   function win32FormatImpl(value: unknown): string {
     const o = (value || {}) as Record<string, unknown>
     const base = baseFromPathObject(o)
-    const dir = String(o.dir ?? '')
+    const dir = String(o.dir || o.root || '')
     if (dir === '') return base
     if (dir.endsWith('\\')) return dir + base
     return dir + '\\' + base

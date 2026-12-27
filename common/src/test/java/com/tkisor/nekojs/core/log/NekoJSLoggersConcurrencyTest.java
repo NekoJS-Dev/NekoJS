@@ -5,6 +5,7 @@ import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.slf4j.Logger;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -63,26 +64,28 @@ class NekoJSLoggersConcurrencyTest {
     @Test
     void loggerShutdownDrainsPendingDuplicatesBeforeTheAsyncAppenderStops() throws Exception {
         String name = newLoggerName("shutdown");
-        Object logger = NekoJSLoggers.class.getMethod("get", String.class).invoke(null, name);
+        Logger logger = NekoJSLoggers.get(name);
         Object config = log4jConfiguration();
         Object collapse = cfgAppender(config, "NekoJS-Collapse-" + name);
         Object async = cfgAppender(config, "NekoJS-Async-" + name);
         Object loggerConfig = config.getClass().getMethod("getLoggerConfig", String.class)
                 .invoke(config, "nekojs." + name);
-        Method log = Class.forName("org.slf4j.Logger").getMethod("info", String.class);
         Method stop = Class.forName("org.apache.logging.log4j.core.LifeCycle2")
                 .getMethod("stop", long.class, TimeUnit.class);
 
         synchronized (collapse) {
-            log.invoke(logger, "last event");
-            log.invoke(logger, "last event");
+            logger.info("last event");
+            logger.error("last event");
+            logger.warn("last event");
+            logger.warn("last event");
             stop.invoke(loggerConfig, 5L, TimeUnit.SECONDS);
             stop.invoke(async, 5L, TimeUnit.SECONDS);
             invokeNoArgs(collapse, "flush");
         }
 
         Path file = NekoJSPaths.get().gameDir().resolve("logs/nekojs/" + name + ".log");
-        assertEquals(1, Files.readAllLines(file).stream().filter(line -> line.endsWith("last event (x2)")).count());
+        assertEquals(List.of("[INFO] last event", "[ERROR] last event", "[WARN] last event (x2)"),
+                Files.readAllLines(file).stream().map(line -> line.substring(line.indexOf("] ") + 2)).toList());
         assertEquals(0, appenderListCount("NekoJS-Collapse-" + name));
     }
 

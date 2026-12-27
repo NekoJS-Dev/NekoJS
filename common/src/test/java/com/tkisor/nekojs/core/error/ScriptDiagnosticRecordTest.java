@@ -100,6 +100,25 @@ class ScriptDiagnosticRecordTest {
     }
 
     @Test
+    void stagedExecutionPositionAlsoDrivesConciseLogsAndDeduplication() throws Exception {
+        try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
+            String authored = "server_scripts/broken.ts";
+            NekoModuleError failure = NekoModuleError.execute("server_scripts/gen.js", authored, 3, 7,
+                    "mapped failure", throwingPolyglot(context, "server_scripts/gen.js"));
+            tracker.recordCallbackError(context, ScriptType.SERVER, "event", failure);
+            tracker.recordCallbackError(context, ScriptType.SERVER, "event", failure);
+            ScriptError error = onlyError();
+            assertEquals(2, error.getOccurrenceCount());
+            assertEquals(authored, error.diagnostic().sourcePath());
+            assertEquals(3, error.diagnostic().line());
+            assertEquals(7, error.diagnostic().column());
+            String concise = error.getConciseDetailText();
+            assertTrue(concise.contains(authored + ":3:7"), concise);
+            assertTrue(concise.contains("(" + authored + ":3)"), concise);
+        }
+    }
+
+    @Test
     void recordIsFrozenAgainstLaterRegistryAndOccurrenceMutations() throws Exception {
         SourceMapRegistry maps = new SourceMapRegistry(paths.root());
         maps.register("server_scripts/gen.js",

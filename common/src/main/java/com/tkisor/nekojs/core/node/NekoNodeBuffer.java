@@ -4,6 +4,8 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.HexFormat;
+import java.util.Locale;
 
 public final class NekoNodeBuffer {
     /** Maximum number of bytes a single buffer may allocate, guarding against script-triggered OOM. */
@@ -39,21 +41,27 @@ public final class NekoNodeBuffer {
     }
 
     public static NekoNodeBuffer fromString(String value, String encoding) {
+        return new NekoNodeBuffer(encode(value, encoding));
+    }
+
+    static byte[] encode(String value, String encoding) {
         if (value == null) {
-            return new NekoNodeBuffer(new byte[0]);
+            return new byte[0];
         }
         String normalized = normalizeEncoding(encoding);
-        return switch (normalized) {
+        byte[] result = switch (normalized) {
             // The MIME decoder skips characters outside the Base64 alphabet.
-            case "base64" -> new NekoNodeBuffer(Base64.getMimeDecoder().decode(value));
-            case "base64url" -> new NekoNodeBuffer(Base64.getUrlDecoder().decode(value));
-            case "hex" -> new NekoNodeBuffer(hexToBytes(value));
+            case "base64" -> Base64.getMimeDecoder().decode(value);
+            case "base64url" -> Base64.getUrlDecoder().decode(value);
+            case "hex" -> hexToBytes(value);
             default -> {
                 Charset charset = charset(normalized);
                 checkAllocSize((long) Math.ceil(value.length() * (double) charset.newEncoder().maxBytesPerChar()));
-                yield new NekoNodeBuffer(value.getBytes(charset));
+                yield value.getBytes(charset);
             }
         };
+        checkAllocSize(result.length);
+        return result;
     }
 
     public static NekoNodeBuffer fromBytes(byte[] bytes) {
@@ -83,23 +91,23 @@ public final class NekoNodeBuffer {
             }
         }
         checkAllocSize(size);
-        byte[] joined = new byte[(int) size];
+        return concat(buffers, (int) size);
+    }
+
+    static NekoNodeBuffer concat(NekoNodeBuffer[] buffers, int size) {
+        if (buffers == null || buffers.length == 0) return alloc(0);
+        NekoNodeBuffer joined = alloc(size);
         int offset = 0;
         for (NekoNodeBuffer buffer : buffers) {
+            if (offset == size) break;
             if (buffer == null) continue;
-            System.arraycopy(buffer.bytes, buffer.offset, joined, offset, buffer.length);
-            offset += buffer.length;
+            offset += buffer.copy(joined, offset, 0, buffer.length);
         }
-        return new NekoNodeBuffer(joined);
+        return joined;
     }
 
     public static int byteLength(String value, String encoding) {
-        if (value == null) {
-            return 0;
-        }
-        Charset charset = charset(encoding);
-        checkAllocSize((long) Math.ceil(value.length() * (double) charset.newEncoder().maxBytesPerChar()));
-        return value.getBytes(charset).length;
+        return encode(value, encoding).length;
     }
 
     public int length() {
@@ -123,7 +131,7 @@ public final class NekoNodeBuffer {
         return switch (normalized) {
             case "base64" -> Base64.getEncoder().encodeToString(Arrays.copyOfRange(bytes, offset, offset + length));
             case "base64url" -> Base64.getUrlEncoder().withoutPadding().encodeToString(Arrays.copyOfRange(bytes, offset, offset + length));
-            case "hex" -> toHex();
+            case "hex" -> HexFormat.of().formatHex(bytes, offset, offset + length);
             default -> new String(bytes, offset, length, charset(normalized));
         };
     }
@@ -222,7 +230,8 @@ public final class NekoNodeBuffer {
 
     public int compare(NekoNodeBuffer other) {
         if (other == null) return 1;
-        return Arrays.compare(bytes, offset, offset + length, other.bytes, other.offset, other.offset + other.length);
+        return Integer.signum(Arrays.compareUnsigned(bytes, offset, offset + length,
+                other.bytes, other.offset, other.offset + other.length));
     }
 
     // Multi-byte read helpers
@@ -332,14 +341,6 @@ public final class NekoNodeBuffer {
         return offset + index;
     }
 
-    private String toHex() {
-        StringBuilder builder = new StringBuilder(length * 2);
-        for (int i = 0; i < length; i++) {
-            builder.append(String.format("%02x", bytes[offset + i] & 0xFF));
-        }
-        return builder.toString();
-    }
-
     /// Ignores non-hex characters and drops an unmatched final digit.
     private static byte[] hexToBytes(String value) {
         StringBuilder digits = new StringBuilder(value.length());
@@ -362,6 +363,13 @@ public final class NekoNodeBuffer {
         return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
     }
 
+    static boolean isBinaryEncoding(String encoding) {
+        return switch (normalizeEncoding(encoding)) {
+            case "hex", "base64", "base64url" -> true;
+            default -> false;
+        };
+    }
+
     static Charset charset(String encoding) {
         return switch (normalizeEncoding(encoding)) {
             case "utf8", "utf-8" -> StandardCharsets.UTF_8;
@@ -373,6 +381,6 @@ public final class NekoNodeBuffer {
     }
 
     private static String normalizeEncoding(String encoding) {
-        return encoding == null || encoding.isBlank() ? "utf8" : encoding.toLowerCase().replace("_", "-");
+        return encoding == null || encoding.isBlank() ? "utf8" : encoding.toLowerCase(Locale.ROOT).replace("_", "-");
     }
 }

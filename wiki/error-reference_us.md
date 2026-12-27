@@ -73,6 +73,7 @@ Codes such as `CONTROL_DISABLED` and `INDEX_UNAVAILABLE` returned by the AI quer
 | Code | English summary | Details |
 |---|---|---|
 | `NEKO-2004` | script output line limit reached | Chinese log text: 脚本输出行数超过行上限 |
+| `NEKO-2006` | `fs.unlink` rejected a directory | The directory is unchanged. Use `fs.rm` only if removing the directory is intended. |
 
 Script standard output and error output each log at most 100,000 lines; anything after that is dropped, with a single warning. This limits the log only, not script execution.
 

@@ -18,7 +18,7 @@ public final class NekoNodeRuntime implements AutoCloseable {
     private final ScriptType scriptType;
     private final NekoScriptModuleLoaderHost moduleLoaderHost;
     private final NekoNodeFS fs;
-    private final NekoNodePath path = new NekoNodePath();
+    private final NekoNodePath path;
     private final NekoNodeOS os = new NekoNodeOS();
     private final NekoNodeTimers timers;
     private final NekoNodeProcess process;
@@ -28,6 +28,7 @@ public final class NekoNodeRuntime implements AutoCloseable {
         this.scriptType = scriptType;
         this.moduleLoaderHost = moduleLoaderHost;
         this.fs = new NekoNodeFS(sandboxConfig);
+        this.path = new NekoNodePath(fs::cwd);
         this.process = new NekoNodeProcess(fs);
         this.timers = new NekoNodeTimers(scriptType, errorTracker);
     }
@@ -82,6 +83,10 @@ public final class NekoNodeRuntime implements AutoCloseable {
 
     public NekoNodeBuffer bufferConcat(NekoNodeBuffer[] buffers) {
         return NekoNodeBuffer.concat(buffers);
+    }
+
+    public NekoNodeBuffer bufferConcat(NekoNodeBuffer[] buffers, int totalLength) {
+        return NekoNodeBuffer.concat(buffers, totalLength);
     }
 
     public int bufferByteLength(String value, String encoding) {

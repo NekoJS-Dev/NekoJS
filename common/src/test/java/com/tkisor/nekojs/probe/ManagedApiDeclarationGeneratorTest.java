@@ -52,6 +52,18 @@ class ManagedApiDeclarationGeneratorTest {
     }
 
     @Test
+    void keepsNestedTypeArgumentsAndGroupsCallbacksInUnions() {
+        ApiTypeRef text = ApiTypeRef.primitive("string");
+        ApiTypeRef callback = ApiTypeRef.callback(ApiSignature.function(List.of(), text));
+        ApiTypeRef nullable = ApiTypeRef.union(List.of(ApiTypeRef.primitive("null"), callback));
+        ApiTypeRef box = ApiTypeRef.symbol(ApiSymbolId.parse("type:Box"), List.of(text));
+        ApiTypeRef pair = ApiTypeRef.symbol(ApiSymbolId.parse("type:Pair"), List.of(box, nullable));
+        assertEquals("(() => string) | null", ManagedApiDeclarationGenerator.renderTypeRef(nullable));
+        assertEquals("$Pair<$Box<string>, (() => string) | null>[]",
+                ManagedApiDeclarationGenerator.renderTypeRef(ApiTypeRef.array(pair)));
+    }
+
+    @Test
     void rendersMultipleGlobalsSortedByName() {
         ApiSymbol alpha = new ApiSymbol(
                 ApiSymbolId.parse("global:Alpha"),

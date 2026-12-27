@@ -41,24 +41,25 @@
       }
     }
 
-    once(name: string | symbol, listener: NekoEventListener): this {
+    private onceWrapper(name: string | symbol, listener: NekoEventListener): NekoEventListener {
       checkListener(listener)
+      let fired = false
       const wrap: NekoEventListener = (...args: unknown[]): void => {
+        if (fired) return
+        fired = true
         this.off(name, wrap)
-        listener(...args)
+        listener.apply(this, args)
       }
       ;(wrap as unknown as Record<string, NekoEventListener>).listener = listener
-      return this.on(name, wrap)
+      return wrap
+    }
+
+    once(name: string | symbol, listener: NekoEventListener): this {
+      return this.on(name, this.onceWrapper(name, listener))
     }
 
     prependOnceListener(name: string | symbol, listener: NekoEventListener): this {
-      checkListener(listener)
-      const wrap: NekoEventListener = (...args: unknown[]): void => {
-        this.off(name, wrap)
-        listener(...args)
-      }
-      ;(wrap as unknown as Record<string, NekoEventListener>).listener = listener
-      return this.prependListener(name, wrap)
+      return this.prependListener(name, this.onceWrapper(name, listener))
     }
 
     off(name: string | symbol, listener: NekoEventListener): this { return this.removeListener(name, listener) }
@@ -75,19 +76,15 @@
     }
 
     emit(name: string | symbol, ...args: unknown[]): boolean {
+      if (name === 'error' && this._events[errorMonitor]) this.emit(errorMonitor, ...args)
       const list = this._events[name]
       if ((!list || list.length === 0) && name === 'error') {
-        // errorMonitor 监听器先于抛出被调用，且不阻止抛出（Node 语义）
-        const monitors = this._events[errorMonitor]
-        if (monitors) {
-          for (const listener of [...monitors]) listener(...args)
-        }
         const error = args[0]
         if (error instanceof Error) throw error
         throw new Error('Unhandled error.' + (error === undefined ? '' : ' ' + String(error)))
       }
       if (!list || list.length === 0) return false
-      for (const listener of [...list]) listener(...args)
+      for (const listener of [...list]) listener.apply(this, args)
       return true
     }
 
@@ -133,17 +130,67 @@
     if (typeof listener !== 'function') throw new TypeError('listener must be a function')
   }
 
-  async function *on(emitter: EventEmitter, name: string | symbol): AsyncIterableIterator<unknown[]> {
-    while (true) yield await oncePromise(emitter, name)
+  interface NekoEventWaiter {
+    resolve(result: IteratorResult<unknown[]>): void
+    reject(error: unknown): void
+  }
+
+  function on(emitter: EventEmitter, name: string | symbol): AsyncIterableIterator<unknown[]> {
+    const queued: unknown[][] = []
+    const waiting: NekoEventWaiter[] = []
+    const done = { done: true, value: undefined }
+    let closed = false
+    let failure: { error: unknown } | undefined
+
+    function push(...args: unknown[]): void {
+      if (closed) return
+      const waiter = waiting.shift()
+      if (waiter) waiter.resolve({ done: false, value: args })
+      else queued.push(args)
+    }
+
+    function close(): void {
+      if (closed) return
+      closed = true
+      emitter.off(name, push)
+      if (name !== 'error') emitter.off('error', fail)
+      for (const waiter of waiting) waiter.resolve(done)
+      waiting.length = 0
+    }
+
+    function fail(error: unknown): void {
+      if (closed) return
+      const waiter = waiting.shift()
+      if (waiter) waiter.reject(error)
+      else failure = { error }
+      close()
+    }
+
+    emitter.on(name, push)
+    if (name !== 'error') emitter.on('error', fail)
+    return {
+      [Symbol.asyncIterator]() { return this },
+      next() {
+        if (queued.length) return Promise.resolve({ done: false, value: queued.shift() })
+        if (failure) {
+          const error = failure.error
+          failure = undefined
+          return Promise.reject(error)
+        }
+        if (closed) return Promise.resolve(done)
+        return new Promise((resolve, reject) => waiting.push({ resolve, reject }))
+      },
+      return() {
+        close()
+        queued.length = 0
+        failure = undefined
+        return Promise.resolve(done)
+      }
+    }
   }
 
   function oncePromise(emitter: EventEmitter, name: string | symbol): Promise<unknown[]> {
     return new Promise(resolve => emitter.once(name, (...args: unknown[]) => resolve(args)))
-  }
-
-  function onIterable(emitter: EventEmitter, name: string | symbol): AsyncIterable<unknown[]> {
-    const iterable: AsyncIterable<unknown[]> = { [Symbol.asyncIterator]() { return on(emitter, name) } }
-    return iterable
   }
 
   function listenerCountOf(emitter: EventEmitter, name: string | symbol): number {
@@ -156,7 +203,7 @@
     get defaultMaxListeners(): number { return EventEmitter.defaultMaxListeners },
     set defaultMaxListeners(value: number) { EventEmitter.defaultMaxListeners = Number(value) },
     once: oncePromise,
-    on: onIterable,
+    on,
     listenerCount: listenerCountOf
   }
 

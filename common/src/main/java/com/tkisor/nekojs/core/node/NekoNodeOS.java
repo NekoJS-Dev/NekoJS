@@ -1,26 +1,36 @@
 package com.tkisor.nekojs.core.node;
 
+import com.sun.management.OperatingSystemMXBean;
+
+import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import com.sun.management.OperatingSystemMXBean;
 
 /// Host bridge backing the Node.js `os` built-in module.
 public final class NekoNodeOS {
     public String arch() {
-        return System.getProperty("os.arch", "x64");
+        return switch (System.getProperty("os.arch", "unknown").toLowerCase(Locale.ROOT)) {
+            case "amd64", "x86_64" -> "x64";
+            case "x86", "i386", "i486", "i586", "i686" -> "ia32";
+            case "aarch64" -> "arm64";
+            case "ppc64le" -> "ppc64";
+            default -> System.getProperty("os.arch", "unknown");
+        };
     }
 
     static String currentPlatform() {
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-        if (os.contains("win")) return "win32";
         if (os.contains("mac") || os.contains("darwin")) return "darwin";
+        if (os.contains("win")) return "win32";
         return "linux";
     }
 
@@ -45,11 +55,13 @@ public final class NekoNodeOS {
     }
 
     public long freemem() {
-        return Runtime.getRuntime().freeMemory();
+        return ManagementFactory.getOperatingSystemMXBean() instanceof OperatingSystemMXBean os
+                ? os.getFreeMemorySize() : -1L;
     }
 
     public long totalmem() {
-        return Runtime.getRuntime().maxMemory();
+        return ManagementFactory.getOperatingSystemMXBean() instanceof OperatingSystemMXBean os
+                ? os.getTotalMemorySize() : -1L;
     }
 
     public String homedir() {
@@ -69,7 +81,42 @@ public final class NekoNodeOS {
     }
 
     public double uptime() {
-        return ManagementFactory.getRuntimeMXBean().getUptime() / 1000.0;
+        if (isLinux()) {
+            try {
+                String uptime = Files.readString(Path.of("/proc/uptime")).strip();
+                return Double.parseDouble(uptime.split(" ", 2)[0]);
+            } catch (IOException | SecurityException | NumberFormatException ignored) {
+                // A container may not expose procfs.
+            }
+        }
+        // HotSpot uses a system monotonic clock on Windows, macOS and Linux. Its estimate
+        // can exclude suspend time. Other JVMs may choose a process-relative origin.
+        String vm = System.getProperty("java.vm.name", "");
+        if (vm.contains("HotSpot") || vm.contains("OpenJDK")) {
+            long nanos = System.nanoTime();
+            if (nanos >= 0) return nanos / 1_000_000_000.0;
+        }
+        return -1;
+    }
+
+    public String release() {
+        return System.getProperty("os.version", "unknown");
+    }
+
+    public String version() {
+        if (isLinux()) {
+            try {
+                String version = Files.readString(Path.of("/proc/sys/kernel/version")).strip();
+                if (!version.isEmpty()) return version;
+            } catch (IOException | SecurityException ignored) {
+                // Use the OS description if the kernel build information is unavailable.
+            }
+        }
+        return System.getProperty("os.name", "unknown") + " " + release();
+    }
+
+    private static boolean isLinux() {
+        return "Linux".equalsIgnoreCase(System.getProperty("os.name", ""));
     }
 
     public UserInfo userInfo() {
