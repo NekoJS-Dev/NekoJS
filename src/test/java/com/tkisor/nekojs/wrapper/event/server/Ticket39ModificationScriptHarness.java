@@ -12,14 +12,20 @@ import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
-import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
-import com.tkisor.nekojs.script.ScriptTypeEnv;
+import com.tkisor.nekojs.core.lifecycle.ResourceTracker;
+import com.tkisor.nekojs.core.state.GlobalStateStores;
+import com.tkisor.nekojs.script.ScriptContainer;
+import com.tkisor.nekojs.script.ScriptEnvironmentFactory;
+import com.tkisor.nekojs.script.ScriptManager;
 import com.tkisor.nekojs.script.prop.ScriptProperty;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import graal.graalvm.polyglot.Engine;
 
+import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +33,8 @@ import com.tkisor.nekojs.TestGameDirs;
 import com.tkisor.nekojs.api.JSTypeAdapter;
 import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
+import com.tkisor.nekojs.api.data.ScriptId;
+import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
 import com.tkisor.nekojs.api.event.ModuleEventGroup;
 import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
@@ -35,7 +43,6 @@ import com.tkisor.nekojs.api.surface.ApiRuntimeView;
 import com.tkisor.nekojs.api.surface.ApiSymbolId;
 import com.tkisor.nekojs.api.surface.EnvironmentKey;
 import com.tkisor.nekojs.core.DefaultScriptEventBridge;
-import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.platform.IModInfo;
 import com.tkisor.nekojs.platform.IPlatform;
 import com.tkisor.nekojs.platform.Platform;
@@ -44,38 +51,52 @@ import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
 import java.lang.reflect.Field;
 import java.util.Set;
 
-/// Runs modification scripts with vanilla registries and an isolated runtime root.
-/// Tests observe native item and block changes applied by {@link ModificationDomainOwner}
+/// Runs modification scripts with vanilla registries and an isolated server manager.
+/// Tests observe native item and block changes applied by [ModificationDomainOwner]
 /// through reload results, component reads and diagnostics.
 final class Ticket39ModificationScriptHarness implements AutoCloseable {
 
-    /** Extra event groups. The block half passes {@code BlockEvents.GROUP} in the 26.x tests. */
-    private final Map<String, EventGroup> groups = new LinkedHashMap<>();
-    private final DefaultScriptEventBridge bridge =
-            new DefaultScriptEventBridge(null);
-    private final StubPluginRuntime pluginRuntime = new StubPluginRuntime(groups);
+    private final ResourceTracker resources = new ResourceTracker();
+    final GlobalStateStores globals = new GlobalStateStores();
+    final Path entry;
+    final ModificationDomainOwner owner;
+    final ScriptManager manager;
 
-    final Engine engine = Engine.newBuilder().build();
-    final ModificationDomainOwner owner = new ModificationDomainOwner();
-    final NekoRuntimeRoot root;
+    Ticket39ModificationScriptHarness(Path gameDir, Map<String, EventGroup> extraGroups) throws IOException {
+        NekoJSPaths paths = NekoJSPaths.fromGameDir(gameDir);
+        entry = Files.createDirectories(paths.serverScripts().resolve("src")).resolve("example.js");
+        Files.createFile(entry);
+        try {
+            var groups = new LinkedHashMap<String, EventGroup>();
+            groups.put("ItemEvents", ItemEvents.GROUP);
+            groups.putAll(extraGroups);
+            var pluginRuntime = new StubPluginRuntime(groups);
+            var bridge = new FixtureEventBridge();
+            bridge.setPluginRuntime(pluginRuntime);
+            var engine = resources.track("engine", Engine.newBuilder().build());
+            owner = resources.track("modification baselines", new ModificationDomainOwner());
+            resources.cleanup("generation stores", globals::closeAll);
+            var config = new SandboxConfig(false, false, false, false, true, true, false, true);
+            var tracker = new DefaultErrorTracker(paths, config);
+            var core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
+            var compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+            var cache = resources.track("module cache", NekoModuleTestFixtures.newCache(paths, compilers, config));
+            var sandbox = new NekoSandboxFactory(core, paths, compilers, pluginRuntime, cache);
+            var environments = new ScriptEnvironmentFactory(bridge, pluginRuntime, sandbox, globals);
+            var properties = newPropertyRegistry();
 
-    Ticket39ModificationScriptHarness(Map<String, EventGroup> extraGroups) {
-        groups.put("ItemEvents", ItemEvents.GROUP);
-        groups.putAll(extraGroups);
-        bridge.setPluginRuntime(pluginRuntime);
-        NekoJSPaths paths = NekoJSPaths.get();
-        SandboxConfig config = new SandboxConfig(false, false, false, false, true, true, false, true);
-        DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
-        NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        NekoModulePipelineCache cache =
-                NekoModuleTestFixtures.newCache(paths,
-                        compilers, config);
-        NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(
-                core, paths, compilers, pluginRuntime, cache);
-        root = new NekoRuntimeRoot(core, pluginRuntime, bridge, newPropertyRegistry(), sandboxFactory, cache);
-        root.registerDomainCollector(owner);
-        root.createScriptManager(ScriptType.SERVER).discoverScripts();
+            // The runtime root always builds its executor against the active game and scans its packs.
+            // Keep the executor, sandbox and discovery on one JUnit-owned workspace instead.
+            manager = resources.track("server scripts", new ScriptManager(ScriptType.SERVER, bridge,
+                    pluginRuntime, properties, tracker, paths, config, environments, List.of(owner), cache));
+            var id = ScriptId.of("nekojs", ScriptType.SERVER.name + "/src/example.js");
+            manager.configurePackPartition(null, () ->
+                    Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS) && cache.filePolicy().isSupportedScriptFile(entry)
+                            ? List.of(new ScriptContainer(id, ScriptType.SERVER, entry, properties)) : List.of());
+        } catch (RuntimeException | Error failure) {
+            try { resources.close(); } catch (Throwable cleanup) { failure.addSuppressed(cleanup); }
+            throw failure;
+        }
     }
 
     /** Platform stub and gameDir. The test tree uses {@code TestGameDirs.unique}, isolated by PID. */
@@ -103,11 +124,9 @@ final class Ticket39ModificationScriptHarness implements AutoCloseable {
         }
     }
 
-    /** Writes a server script, overwriting any file with the same name. */
-    void writeServerScript(String name, String source) throws Exception {
-        Path dir = ScriptTypeEnv.scriptsDir(ScriptType.SERVER);
-        Files.createDirectories(dir);
-        Files.writeString(dir.resolve(name), source);
+    void writeServerScript(String source) throws IOException {
+        Files.writeString(entry, source, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING,
+                LinkOption.NOFOLLOW_LINKS);
     }
 
     /** Collection point of the initial generation; production triggers it on server about-to-start. */
@@ -115,27 +134,26 @@ final class Ticket39ModificationScriptHarness implements AutoCloseable {
         owner.applyInitialPlan(null);
     }
 
-    /** Clears the server script directory so one case leaves nothing behind for the next. */
-    static void clearServerScripts() throws Exception {
-        Path dir = ScriptTypeEnv.scriptsDir(ScriptType.SERVER);
-        Files.createDirectories(dir);
-        try (var stream = Files.list(dir)) {
-            for (Path path : stream.toList()) {
-                Files.deleteIfExists(path);
-            }
-        }
-    }
-
     @Override
     public void close() {
-        try {
-            groups.values().forEach(group -> group.clearListeners(ScriptType.SERVER));
-            root.closeSilently();
-        } finally {
-            engine.close();
-        }
+        resources.close();
     }
 
+    /// The event groups are shared with the game. Replace only this fixture's listeners.
+    private final class FixtureEventBridge extends DefaultScriptEventBridge {
+        FixtureEventBridge() { super(null); }
+
+        @Override
+        public ListenerBatch prepareCandidateListeners(ScriptType type, List<EventBusJS.PendingListener> pending) {
+            var previous = manager.activeContextForPackOwner();
+            return preparePackListeners(type, pending, previous == null ? Set.of() : Set.of(previous));
+        }
+
+        @Override
+        public void clearListeners(ScriptType type) {
+            prepareCandidateListeners(type, List.of()).finish();
+        }
+    }
 
     /** Plugin runtime stub: it exposes the event groups and nothing to bind. */
     private static final class StubPluginRuntime implements IPluginRuntime {

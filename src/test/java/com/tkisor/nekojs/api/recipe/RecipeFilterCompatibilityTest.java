@@ -10,6 +10,8 @@ import graal.graalvm.polyglot.Context;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import org.junit.jupiter.api.BeforeAll;
@@ -25,7 +27,7 @@ import org.junit.jupiter.api.Assumptions;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Exercises recipe filter selection against native decoded recipes, not class-shape fixtures. */
+/// Exercises recipe filter selection against recipes decoded by the native codec.
 @Tag("native-recipe-probe")
 class RecipeFilterCompatibilityTest {
     @BeforeAll
@@ -45,14 +47,16 @@ class RecipeFilterCompatibilityTest {
             RecipeFilter filter = new RecipeFilterAdapter().apply(context.eval("js", "({type:'minecraft:crafting_shaped'})"));
             assertTrue(filter.test(holder, registries), "A shaped serializer must match its exact serializer id");
             assertTrue(new RecipeFilterAdapter().apply(context.eval("js", "({type:'crafting_shaped'})")).test(holder, registries));
+            var ops = registries.createSerializationContext(JsonOps.INSTANCE);
             var shapelessJson = JsonParser.parseString("""
-                    {"type":"minecraft:crafting_shapeless","ingredients":[{"item":"minecraft:stone"}],
+                    {"type":"minecraft:crafting_shapeless","ingredients":[],
                      "result":{"id":"minecraft:stone","count":1}}
-                    """);
+                    """).getAsJsonObject();
+            shapelessJson.getAsJsonArray("ingredients").add(Ingredient.CODEC.encodeStart(ops, Ingredient.of(Items.STONE)).getOrThrow());
 //? if >=26.3 {
-/*            Recipe<?> shapeless = Recipe.DIRECT_CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), shapelessJson).getOrThrow();
+/*            Recipe<?> shapeless = Recipe.DIRECT_CODEC.parse(ops, shapelessJson).getOrThrow();
 *///?} else {
-            Recipe<?> shapeless = Recipe.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), shapelessJson).getOrThrow();
+            Recipe<?> shapeless = Recipe.CODEC.parse(ops, shapelessJson).getOrThrow();
 //?}
             RecipeHolder<?> shapelessHolder = holder(shapeless);
             assertFalse(filter.test(shapelessHolder, registries), "A shaped serializer must not match shapeless crafting");
@@ -159,15 +163,17 @@ class RecipeFilterCompatibilityTest {
     }
 
     private static RecipeHolder<?> shaped(HolderLookup.Provider registries) {
+        var ops = registries.createSerializationContext(JsonOps.INSTANCE);
         var json = JsonParser.parseString("""
                 {"type":"minecraft:crafting_shaped","group":"compat_group","category":"misc",
-                 "pattern":["A"],"key":{"A":{"item":"minecraft:stone"}},
+                 "pattern":["A"],"key":{},
                  "result":{"id":"minecraft:stone","count":1}}
-                """);
+                """).getAsJsonObject();
+        json.getAsJsonObject("key").add("A", Ingredient.CODEC.encodeStart(ops, Ingredient.of(Items.STONE)).getOrThrow());
 //? if >=26.3 {
-/*        Recipe<?> recipe = Recipe.DIRECT_CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), json).getOrThrow();
+/*        Recipe<?> recipe = Recipe.DIRECT_CODEC.parse(ops, json).getOrThrow();
 *///?} else {
-        Recipe<?> recipe = Recipe.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), json).getOrThrow();
+        Recipe<?> recipe = Recipe.CODEC.parse(ops, json).getOrThrow();
 //?}
         return holder(recipe);
     }

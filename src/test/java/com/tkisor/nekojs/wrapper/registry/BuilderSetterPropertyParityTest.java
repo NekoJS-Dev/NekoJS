@@ -163,8 +163,9 @@ class BuilderSetterPropertyParityTest {
         org.junit.jupiter.api.Assumptions.assumeTrue(
                 com.tkisor.nekojs.testfixture.VanillaRegistryProbe.available(),
                 "block builder class init needs vanilla registries (no FML loader in bare JUnit)");
-        BlockBuilder blockViaProperty = new BlockBuilder(net.minecraft.resources.Identifier.parse("mymod:prop_block"));
-        BlockBuilder blockViaMethod = new BlockBuilder(net.minecraft.resources.Identifier.parse("mymod:method_block"));
+        Identifier id = Identifier.parse("mymod:parity_block");
+        BlockBuilder blockViaProperty = new BlockBuilder(id);
+        BlockBuilder blockViaMethod = new BlockBuilder(id);
 
         // Property form: nested child builders are surfaces too, so writes go through the same setter.
         evalOn(blockViaProperty, "b.hardness = 3; b.item.maxStackSize = 16;");
@@ -178,6 +179,29 @@ class BuilderSetterPropertyParityTest {
 
         StartupRegistryRuntime runtime = new StartupRegistryRuntime(NODE);
         assertEquals(runtime.definitionFingerprint(blockViaMethod), runtime.definitionFingerprint(blockViaProperty));
+    }
+
+    @Test
+    void nestedBlockFingerprintDistinguishesIdHardnessAndItemStackSize() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                com.tkisor.nekojs.testfixture.VanillaRegistryProbe.available(),
+                "Block builder initialization requires vanilla registries");
+        StartupRegistryRuntime runtime = new StartupRegistryRuntime(NODE);
+        String id = "mymod:parity_block";
+        String reference = runtime.definitionFingerprint(configuredBlock(id, 3, 16));
+        assertNotEquals(reference, runtime.definitionFingerprint(configuredBlock("mymod:other_block", 3, 16)),
+                "Changing only the definition ID must change its fingerprint");
+        assertNotEquals(reference, runtime.definitionFingerprint(configuredBlock(id, 4, 16)),
+                "Changing only the block hardness must change the fingerprint");
+        assertNotEquals(reference, runtime.definitionFingerprint(configuredBlock(id, 3, 32)),
+                "Changing only the nested item stack size must change the fingerprint");
+    }
+
+    private static BlockBuilder configuredBlock(String id, float hardness, int maxStackSize) {
+        BlockBuilder block = new BlockBuilder(Identifier.parse(id));
+        block.setHardness(hardness);
+        block.getItem().setMaxStackSize(maxStackSize);
+        return block;
     }
 
     @Test

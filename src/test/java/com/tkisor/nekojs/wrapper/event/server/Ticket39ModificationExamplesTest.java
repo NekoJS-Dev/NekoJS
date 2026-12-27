@@ -4,6 +4,8 @@ package com.tkisor.nekojs.wrapper.event.server;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.bindings.event.BlockEvents;
+import com.tkisor.nekojs.bindings.event.ItemEvents;
+import com.tkisor.nekojs.core.pack.PackScriptView;
 import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.Items;
@@ -13,7 +15,11 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -24,6 +30,8 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /// Checks item and block modifications, equivalence of property writes and setters,
 /// and restoration of baseline values when a reload removes a declaration.
@@ -95,6 +103,8 @@ class Ticket39ModificationExamplesTest {
             })
             """;
 
+    @TempDir
+    Path gameDir;
     private Ticket39ModificationScriptHarness harness;
 
     @BeforeAll
@@ -106,25 +116,38 @@ class Ticket39ModificationExamplesTest {
     void setUp() throws Exception {
         Assumptions.assumeTrue(VanillaRegistryProbe.available(),
                 "vanilla registries unavailable in this JVM (no FML loader?)");
-        Ticket39ModificationScriptHarness.clearServerScripts();
-        harness = new Ticket39ModificationScriptHarness(Map.of("BlockEvents", BlockEvents.GROUP));
+        assertFalse(ItemEvents.MODIFICATION.hasListeners(), "The item collection bus must be isolated");
+        assertFalse(BlockEvents.MODIFICATION.hasListeners(), "The block collection bus must be isolated");
+        harness = new Ticket39ModificationScriptHarness(gameDir, Map.of("BlockEvents", BlockEvents.GROUP));
     }
 
     @AfterEach
-    void tearDown() throws Exception {
+    void tearDown() {
         if (harness != null) {
             harness.close();
-            harness = null;
+            assertFalse(ItemEvents.MODIFICATION.hasListeners(), "A fixture item listener survived teardown");
+            assertFalse(BlockEvents.MODIFICATION.hasListeners(), "A fixture block listener survived teardown");
         }
-        Ticket39ModificationScriptHarness.clearServerScripts();
     }
 
     private void run(String script) throws Exception {
-        harness.writeServerScript("example.js", script);
-        harness.root.scriptManagerOf(ScriptType.SERVER).loadScripts();
+        harness.writeServerScript(script);
+        harness.manager.discoverScripts();
+        harness.manager.loadScripts();
+        assertExampleExecuted();
         harness.applyInitialPlan();
         assertEquals(ModificationDomainOwner.Outcome.APPLIED, harness.owner.lastDiagnostics().outcome(),
                 "example must commit at the startup collection point: " + harness.owner.lastDiagnostics());
+    }
+
+    private void assertExampleExecuted() {
+        var view = harness.manager.packRuntimeView();
+        assertFalse(view.activeFailed());
+        assertEquals(1, view.entries().size(), view.toString());
+        var entry = view.entries().getFirst();
+        assertEquals(harness.entry, entry.source());
+        assertEquals("nekojs:server/src/example.js", entry.scriptId());
+        assertEquals(PackScriptView.Status.EXECUTED, entry.status(), entry.toString());
     }
 
     private static int maxStack(Item item) {
@@ -169,12 +192,30 @@ class Ticket39ModificationExamplesTest {
         run(REMOVAL_EXAMPLE);
         assertEquals(16, maxStack(Items.DIAMOND));
 
-        // Part B: the script no longer declares it, so a successful reload restores the baseline
-        // first and then applies the new, empty plan
-        harness.writeServerScript("example.js", "global.noModification = true\n");
-        harness.root.reload(ScriptType.SERVER);
+        long previous = harness.manager.generationId();
+        assertTrue(ItemEvents.MODIFICATION.hasListeners());
+        harness.writeServerScript("global.noModification = true\n");
+        assertEquals(List.of(), harness.manager.reloadWithCleanupReport());
+        assertEquals(previous + 1, harness.manager.generationId());
+        assertExampleExecuted();
+        assertEquals(Boolean.TRUE, harness.globals.storeFor(ScriptType.SERVER).get("noModification"));
+        assertFalse(ItemEvents.MODIFICATION.hasListeners(), "The previous declaration must retire on reload");
         assertEquals(64, maxStack(Items.DIAMOND));
         assertEquals(ModificationDomainOwner.Outcome.RESTORED, harness.owner.lastDiagnostics().outcome());
+        assertEquals(List.of("item:minecraft:diamond"), harness.owner.lastDiagnostics().restoredTargets());
+    }
+
+    @Test
+    void isolatedDiscoveryPreservesSiblingScriptsAndCloseRestoresTheBaseline() throws Exception {
+        var other = Files.createDirectories(gameDir.resolve("nekojs/server_scripts/src/other")).resolve("main.js");
+        String source = "throw new Error('The fixture must not execute another script')\n";
+        Files.writeString(other, source);
+        var original = Items.DIAMOND.components();
+        run(REMOVAL_EXAMPLE);
+        assertEquals(16, maxStack(Items.DIAMOND));
+        harness.close();
+        assertEquals(original, Items.DIAMOND.components());
+        assertEquals(source, Files.readString(other));
     }
 
     private static Set<Integer> lightValuesOf(Block block) {

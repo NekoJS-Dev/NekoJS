@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Assumptions;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Exercises existing object conversion with real native components in the isolated codec profile. */
+/// Exercises object conversion with native components in the isolated codec profile.
 @Tag("native-recipe-probe")
 class ItemStackAdapterComponentsTest {
     private static RecipeFilterPlatformFixture platformScope;
@@ -102,23 +102,41 @@ class ItemStackAdapterComponentsTest {
         }
     }
 
+    private static String canBreakPatch(String block) {
+//? if >=26 {
+        return """
+                {"minecraft:can_break":[{"blocks":["%s"]}]}
+                """.formatted(block);
+//?} else {
+/*        return """
+                {"minecraft:can_break":{"predicates":[{"blocks":["%s"]}]}}
+                """.formatted(block);
+*///?}
+    }
+
     @Test
     void objectComponentsDecodeNestedRegistryValuesThroughTheNativeCodec() {
-        JsonElement patchJson = JsonParser.parseString("""
-                {"minecraft:can_break":{"predicates":[{"blocks":["minecraft:stone"]}]}}
-                """);
+        String patch = canBreakPatch("minecraft:stone");
+        JsonElement patchJson = JsonParser.parseString(patch);
         var ops = ItemStackStringRegistries.current().createSerializationContext(JsonOps.INSTANCE);
         DataComponentPatch expected = DataComponentPatch.CODEC.parse(ops, patchJson).getOrThrow();
+//? if >=26 {
+        JsonElement canonical = JsonParser.parseString("""
+                {"minecraft:can_break":{"blocks":"minecraft:stone"}}
+                """);
+//?} else {
+/*        JsonElement canonical = JsonParser.parseString("""
+                {"minecraft:can_break":{"predicates":[{"blocks":"minecraft:stone"}]}}
+                """);
+*///?}
+        assertEquals(canonical, DataComponentPatch.CODEC.encodeStart(ops, expected).getOrThrow(),
+                "The predicate must still select stone after native decoding");
         try (Context context = Context.newBuilder("js").build()) {
-            ItemStack converted = new ItemStackAdapter().apply(context.eval("js", """
-                    ({id:'minecraft:stone',count:2,components:{
-                      'minecraft:can_break':{predicates:[{blocks:['minecraft:stone']}]}
-                    }})
-                    """));
+            ItemStack converted = new ItemStackAdapter().apply(context.eval("js",
+                    "({id:'minecraft:stone',count:2,components:" + patch + "})"));
             assertEquals(2, converted.getCount());
             assertNotNull(converted.get(DataComponents.CAN_BREAK));
-            assertEquals(DataComponentPatch.CODEC.encodeStart(ops, expected).getOrThrow(),
-                    DataComponentPatch.CODEC.encodeStart(ops, converted.getComponentsPatch()).getOrThrow());
+            assertEquals(canonical, DataComponentPatch.CODEC.encodeStart(ops, converted.getComponentsPatch()).getOrThrow());
             JsonElement encodedStack = ItemStack.CODEC.encodeStart(ops, converted).getOrThrow();
             ItemStack decoded = ItemStack.CODEC.parse(ops, encodedStack).getOrThrow();
             assertTrue(ItemStack.isSameItemSameComponents(converted, decoded));
@@ -154,21 +172,32 @@ class ItemStackAdapterComponentsTest {
 
     @Test
     void nestedRegistryReferencesFollowTheNativeCodecAcceptanceContract() {
-        JsonElement nativeInput = JsonParser.parseString("""
-                {"minecraft:can_break":{"predicates":[{"blocks":["nekojs:no_such_block"]}]}}
-                """);
+        String patch = canBreakPatch("nekojs:no_such_block");
         var ops = ItemStackStringRegistries.current().createSerializationContext(JsonOps.INSTANCE);
-        // AdventureModePredicate permits a simpler alternative when the full predicate shape fails.
-        DataComponentPatch expected = DataComponentPatch.CODEC.parse(ops, nativeInput).getOrThrow();
         try (Context context = Context.newBuilder("js").build()) {
-            ItemStack converted = new ItemStackAdapter().apply(context.eval("js", """
-                    ({id:'minecraft:stone',components:{
-                      'minecraft:can_break':{predicates:[{blocks:['nekojs:no_such_block']}]}
-                    }})
-                    """));
+//? if <26 {
+/*            // 1.21.1 retries a malformed full predicate as a simple one, ignoring the wrapper.
+            // Pin that native fallback separately from the invalid block lookup below.
+            var fallback = DataComponentPatch.CODEC.parse(ops, JsonParser.parseString(patch)).getOrThrow();
+            var emptyPredicate = JsonParser.parseString("""
+                    {"minecraft:can_break":{"predicates":[{}]}}
+                    """);
+            assertEquals(emptyPredicate, DataComponentPatch.CODEC.encodeStart(ops, fallback).getOrThrow());
+            ItemStack converted = new ItemStackAdapter().apply(context.eval("js",
+                    "({id:'minecraft:stone',components:" + patch + "})"));
             assertNotNull(converted.get(DataComponents.CAN_BREAK));
-            assertEquals(DataComponentPatch.CODEC.encodeStart(ops, expected).getOrThrow(),
-                    DataComponentPatch.CODEC.encodeStart(ops, converted.getComponentsPatch()).getOrThrow());
+            assertEquals(emptyPredicate, DataComponentPatch.CODEC.encodeStart(ops, converted.getComponentsPatch()).getOrThrow());
+            patch = """
+                    {"minecraft:can_break":{"blocks":["nekojs:no_such_block"]}}
+                    """;
+*///?}
+            var nativeError = DataComponentPatch.CODEC.parse(ops, JsonParser.parseString(patch))
+                    .error().orElseThrow(() -> new AssertionError("An unknown block must fail native lookup"));
+            assertTrue(nativeError.message().contains("nekojs:no_such_block"), nativeError.message());
+            var input = context.eval("js", "({id:'minecraft:stone',components:" + patch + "})");
+            var failure = assertThrows(ValueConversionException.class, () -> new ItemStackAdapter().apply(input));
+            assertTrue(failure.getMessage().contains("NEKO-4054"), failure.getMessage());
+            assertEquals(nativeError.message(), assertInstanceOf(IllegalStateException.class, failure.getCause()).getMessage());
         }
     }
 

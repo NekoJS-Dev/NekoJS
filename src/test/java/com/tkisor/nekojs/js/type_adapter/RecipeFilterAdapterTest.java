@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.BeforeAll;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import com.tkisor.nekojs.testfixture.NativeLoadingServicesTestFixture;
 import com.tkisor.nekojs.testfixture.VanillaRegistryProbe;
@@ -28,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.tkisor.nekojs.api.data.ValueConversionException;
 import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
 import com.tkisor.nekojs.core.NekoSharedHostAccess;
 import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
 import graal.graalvm.polyglot.PolyglotException;
@@ -36,10 +39,7 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import org.junit.jupiter.api.Assumptions;
 
-/**
- * Smoke test for {@link RecipeFilterAdapter}: pure logic with no MC objects; it only asserts the
- * combinator type returned.
- */
+/// Checks filter shapes in isolation and callback behavior through the native recipe event.
 class RecipeFilterAdapterTest {
 
     private final RecipeFilterAdapter adapter = new RecipeFilterAdapter();
@@ -200,22 +200,29 @@ class RecipeFilterAdapterTest {
         void callbackFailuresPropagateThroughTheActualEventRatherThanBecomingNonMatches() {
             var registries = RegistryAccess.fromRegistryOfRegistries(
                     BuiltInRegistries.REGISTRY);
+            var ops = registries.createSerializationContext(JsonOps.INSTANCE);
+            var id = Identifier.parse("nekojs:callback_failure");
             var recipe = JsonParser.parseString("""
                     {"type":"minecraft:crafting_shaped","pattern":["A"],
-                     "key":{"A":{"item":"minecraft:stone"}},"result":{"id":"minecraft:stone"}}
-                    """);
-            var event = new RecipeEventJS(
-                    Map.of(Identifier.parse("nekojs:callback_failure"), recipe), registries);
+                     "key":{},"result":{"id":"minecraft:stone"}}
+                    """).getAsJsonObject();
+            recipe.getAsJsonObject("key").add("A", Ingredient.CODEC.encodeStart(ops, Ingredient.of(Items.STONE)).getOrThrow());
+            var event = new RecipeEventJS(Map.of(id, recipe), registries);
+            // Event filters skip malformed recipes before reaching the script callback.
+            event.validateRecipe(id, recipe);
             try (var context = Context.newBuilder("js").allowExperimentalOptions(true).allowHostAccess(
                     new NekoSharedHostAccess(List.of(new RecipeFilterAdapter())).get())
                     .option("js.nashorn-compat", "true").option("js.ecmascript-version", "latest").build()) {
-                var throwing = new RecipeFilterAdapter().apply(context.eval("js",
-                        "match => { throw new Error('visible callback failure'); }"));
+                var bindings = context.getBindings("js");
+                bindings.putMember("calls", 0);
+                var throwing = adapter.apply(context.eval("js",
+                        "match => { calls++; throw new Error('visible callback failure'); }"));
                 var failure = assertThrows(PolyglotException.class, () -> event.count(throwing));
                 assertTrue(failure.getMessage().contains("visible callback failure"));
+                assertEquals(1, bindings.getMember("calls").asInt(), "The adapted callback must run exactly once");
                 assertEquals(0, event.count(new RecipeFilterAdapter().apply(context.eval("js", "match => false"))));
                 assertEquals(1, event.count(new RecipeFilterAdapter().apply(context.asValue("*"))));
-                context.getBindings("js").putMember("event", event);
+                bindings.putMember("event", event);
                 assertEquals(0, context.eval("js", "event.count(match => false)").asInt());
                 assertEquals(1, context.eval("js", "event.count(match => true)").asInt());
                 assertEquals(1, context.eval("js", """
@@ -226,8 +233,9 @@ class RecipeFilterAdapterTest {
                             && match.recipe.getOrCreateId() === 'nekojs:callback_failure')
                         """).asInt(), "The real host boundary must use the native context adapter, not the two-argument SAM");
                 var hostFailure = assertThrows(PolyglotException.class, () -> context.eval("js",
-                        "event.count(match => { throw Error('host callback failure'); })"));
+                        "event.count(match => { calls++; throw Error('host callback failure'); })"));
                 assertTrue(hostFailure.getMessage().contains("host callback failure"));
+                assertEquals(2, bindings.getMember("calls").asInt(), "The host call must invoke one more callback");
             }
         }
     }

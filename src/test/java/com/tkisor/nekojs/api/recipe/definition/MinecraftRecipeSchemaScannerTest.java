@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import com.google.gson.reflect.TypeToken;
 import com.tkisor.nekojs.api.recipe.RecipeBuilder;
 import com.tkisor.nekojs.api.JSTypeAdapter;
 import com.tkisor.nekojs.api.ScriptType;
@@ -30,11 +31,14 @@ import com.mojang.serialization.JsonOps;
 import graal.graalvm.polyglot.proxy.ProxyExecutable;
 import java.lang.reflect.Method;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;
@@ -58,6 +62,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Tag("native-recipe-probe")
 class MinecraftRecipeSchemaScannerTest {
+//? if >=26 {
+    private static final boolean SHAPED_HAS_GROUP = false;
+//?} else {
+    /*private static final boolean SHAPED_HAS_GROUP = true;
+*///?}
+
     @BeforeAll
     static void requireVanillaRegistry() {
         NativeLoadingServicesTestFixture.initialize();
@@ -175,26 +185,20 @@ class MinecraftRecipeSchemaScannerTest {
         assertEquals(2, methods.size());
         assertEquals(2, namespace.handlerMethods().stream().filter(method -> method.methodName().equals("crafting_shaped")).count());
         assertEquals(2, declarations.lines().filter(line -> line.stripLeading().startsWith("crafting_shaped(")).count(), declarations);
-        boolean group = methods.stream().anyMatch(method -> method.getParameterTypes()[method.getParameterCount() - 1] == Optional.class);
-        assertEquals(group, declarations.contains("group?: string"), declarations);
-        for (Method method : methods) {
-            assertEquals(RecipeJsonBuilder.class, method.getReturnType());
-            String result = TypeScriptClassRenderer.renderTypeRef(TypeReflector.toRef(method.getGenericReturnType()), aliases, false);
-            assertTrue(declarations.contains("): " + result + ";"), declarations);
-            for (int index = 0; index < method.getParameterCount(); index++) {
-                if (method.getParameterTypes()[index] == Optional.class) continue;
-                String parameter = FunctionalInterfaceAliasGenerator.renderJavaTypeInput(method.getGenericParameterTypes()[index], aliases,
-                        new LinkedHashSet<>());
-                assertTrue(declarations.contains(parameter), parameter + "\n" + declarations);
-            }
-        }
+        assertFalse(declarations.contains("crafting_shaped(options:"), declarations);
+        Method normal = shapedOverload(methods, ItemStack.class, new TypeToken<List<String>>() {}.getType(),
+                new TypeToken<Map<String, Ingredient>>() {}.getType());
+        Method inline = shapedOverload(methods, ItemStack.class, new TypeToken<List<List<Ingredient>>>() {}.getType());
+        var expected = List.of(
+                shapedSignature(normal, aliases, "result", "pattern", "keys"),
+                shapedSignature(inline, aliases, "result", "inlinePattern"));
+        assertEquals(expected.stream().sorted().toList(), declaredShapedSignatures(declarations));
         int start = declarations.indexOf("export class Minecraft$CraftingShaped ");
         assertTrue(start >= 0, declarations);
         String schema = declarations.substring(start, declarations.indexOf("\n    }", start));
         assertTrue(schema.contains("pattern(pattern:"), schema);
         assertTrue(schema.contains("key(key:"), schema);
         assertFalse(schema.contains("ingredients("), schema);
-        assertFalse(declarations.contains("crafting_shaped(options:"), declarations);
 
         if (!VanillaRegistryProbe.available()) {
             Files.writeString(preview.resolveSibling("runtime-status.txt"),
@@ -206,8 +210,6 @@ class MinecraftRecipeSchemaScannerTest {
         var registries = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
         var event = new RecipeEventJS(Map.of(), registries, discovered);
         var handler = new MinecraftRecipeHandler(event);
-        Method normal = methods.stream().filter(method -> Arrays.asList(method.getParameterTypes()).contains(Map.class)).findFirst().orElseThrow();
-        Method inline = methods.stream().filter(method -> !Arrays.asList(method.getParameterTypes()).contains(Map.class)).findFirst().orElseThrow();
         try (var context = Context.newBuilder("js").allowHostAccess(new NekoSharedHostAccess(adapters).get())
                 .option("engine.WarnInterpreterOnly", "false").build()) {
             ScriptContextRegistry.bind(context, ScriptType.SERVER);
@@ -215,9 +217,9 @@ class MinecraftRecipeSchemaScannerTest {
             try {
                 context.getBindings("js").putMember("normal", (ProxyExecutable) values -> invokeNative(normal, handler, values));
                 context.getBindings("js").putMember("inline", (ProxyExecutable) values -> invokeNative(inline, handler, values));
-                context.eval("js", "normal('minecraft:stick',['A'],{A:'minecraft:stone'}" + (group ? ",'normal-group'" : "")
+                context.eval("js", "normal('minecraft:stick',['A'],{A:'minecraft:stone'}" + (SHAPED_HAS_GROUP ? ",'normal-group'" : "")
                         + ").id('nekojs:native_shaped');");
-                context.eval("js", "inline('minecraft:stick',[['minecraft:stone','minecraft:dirt']]" + (group ? ",'inline-group'" : "")
+                context.eval("js", "inline('minecraft:stick',[['minecraft:stone','minecraft:dirt']]" + (SHAPED_HAS_GROUP ? ",'inline-group'" : "")
                         + ").id('nekojs:native_inline');");
             } finally {
                 context.leave();
@@ -240,7 +242,14 @@ class MinecraftRecipeSchemaScannerTest {
             assertNotNull(serializer.codec().codec().parse(ops, recipe).getOrThrow());
         }
         assertTrue(Ingredient.CODEC.parse(ops, normalJson.getAsJsonObject("key").get("A")).getOrThrow().test(new ItemStack(Items.STONE)));
-        if (group) {
+        var inlineKeys = inlineJson.getAsJsonObject("key");
+        var first = Ingredient.CODEC.parse(ops, inlineKeys.get("A")).getOrThrow();
+        var second = Ingredient.CODEC.parse(ops, inlineKeys.get("B")).getOrThrow();
+        assertTrue(first.test(new ItemStack(Items.STONE)));
+        assertFalse(first.test(new ItemStack(Items.DIRT)));
+        assertTrue(second.test(new ItemStack(Items.DIRT)));
+        assertFalse(second.test(new ItemStack(Items.STONE)));
+        if (SHAPED_HAS_GROUP) {
             assertEquals("normal-group", normalJson.get("group").getAsString());
             assertEquals("inline-group", inlineJson.get("group").getAsString());
         } else {
@@ -248,6 +257,49 @@ class MinecraftRecipeSchemaScannerTest {
             assertFalse(inlineJson.has("group"));
         }
         Files.writeString(preview.resolveSibling("runtime-status.txt"), "Real native shaped and inline handler JSON validated by the vanilla serializer.\n");
+    }
+
+    private static Method shapedOverload(List<Method> methods, Type... required) {
+        var types = new ArrayList<>(List.of(required));
+        if (SHAPED_HAS_GROUP) types.add(new TypeToken<Optional<String>>() {}.getType());
+        var matches = methods.stream()
+                .filter(method -> types.equals(Arrays.asList(method.getGenericParameterTypes()))).toList();
+        assertEquals(1, matches.size(), () -> "Expected exactly one crafting_shaped overload with parameters " + types);
+        return matches.getFirst();
+    }
+
+    private static String shapedSignature(Method method, TypeAliasRegistry aliases, String... requiredNames) {
+        assertEquals(RecipeJsonBuilder.class, method.getReturnType());
+        var parameters = method.getParameters();
+        assertEquals(requiredNames.length + (SHAPED_HAS_GROUP ? 1 : 0), parameters.length);
+        var parts = new ArrayList<String>();
+        for (int i = 0; i < requiredNames.length; i++) {
+            assertEquals(requiredNames[i], parameters[i].getName(), method.toGenericString());
+            String input = FunctionalInterfaceAliasGenerator.renderJavaTypeInput(
+                    parameters[i].getParameterizedType(), aliases, new LinkedHashSet<>());
+            parts.add(requiredNames[i] + ": " + input);
+        }
+        if (SHAPED_HAS_GROUP) {
+            assertEquals("group", parameters[requiredNames.length].getName(), method.toGenericString());
+            parts.add("group?: string");
+        }
+        String result = TypeScriptClassRenderer.renderTypeRef(TypeReflector.toRef(method.getGenericReturnType()), aliases, false);
+        return "crafting_shaped(" + String.join(", ", parts) + "): " + result + ";";
+    }
+
+    private static List<String> declaredShapedSignatures(String declarations) {
+        int registry = declarations.indexOf("export class DocumentedRecipes {");
+        assertTrue(registry >= 0, declarations);
+        int minecraft = declarations.indexOf("\n        minecraft: {", registry);
+        assertTrue(minecraft >= 0, declarations);
+        int end = declarations.indexOf("\n        };", minecraft);
+        assertTrue(end > minecraft, declarations);
+        // Match whole methods across wrapped lines. Nested unions and generic maps contain
+        // parentheses and commas, so splitting the parameter list would lose type information.
+        return Pattern.compile("(?m)^\\h*crafting_shaped\\s*\\([^;]*;")
+                .matcher(declarations.substring(minecraft, end)).results()
+                .map(match -> match.group().strip().replaceAll("\\s+", " ").replace("( ", "(").replace(" )", ")"))
+                .sorted().toList();
     }
 
     private static Object invokeNative(Method method, MinecraftRecipeHandler handler, Value[] values) {
