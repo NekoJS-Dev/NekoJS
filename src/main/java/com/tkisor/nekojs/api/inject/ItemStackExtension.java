@@ -92,17 +92,12 @@ public interface ItemStackExtension extends ItemStackSpec {
 
     @Remap("hasGlint")
     default boolean neko$hasGlint() {
-        Boolean glint = self().get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE);
-        return glint != null ? glint : self().isEnchanted();
+        return self().hasFoil();
     }
 
     @Remap("setGlint")
     default void neko$setGlint(boolean enchanted) {
-        if (enchanted) {
-            self().set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
-        } else {
-            self().remove(DataComponents.ENCHANTMENT_GLINT_OVERRIDE);
-        }
+        self().set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, enchanted);
     }
 
     private static MinecraftServer currentServer() {

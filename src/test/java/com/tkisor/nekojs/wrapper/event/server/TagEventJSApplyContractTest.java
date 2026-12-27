@@ -100,6 +100,21 @@ class TagEventJSApplyContractTest {
     }
 
     @Test
+    void emptyReplacementDeletesTheDefinitionAndAdditionsCanRecreateIt() {
+        var map = sourceMap();
+        var event = new TagEventJS(id("minecraft:item"), map);
+        event.replaceAll("nekojs:existing");
+        event.apply();
+        assertFalse(map.containsKey(id("nekojs:existing")));
+
+        var next = new TagEventJS(id("minecraft:item"), map);
+        next.removeAll("nekojs:existing");
+        next.add("nekojs:existing", "minecraft:coal");
+        next.apply();
+        assertEquals(List.of("minecraft:coal"), entryIds(map, "nekojs:existing"));
+    }
+
+    @Test
     void replaceAllWinsOverPriorContentButLaterAddsStillAppend() {
         Map<Identifier, List<TagLoader.EntryWithSource>> sourceMap = sourceMap();
         TagEventJS event = new TagEventJS(id("minecraft:item"), sourceMap);

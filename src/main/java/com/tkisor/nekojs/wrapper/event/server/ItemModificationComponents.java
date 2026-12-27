@@ -22,33 +22,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.LinkedHashMap;
 
-/**
- * Maps the {@code food}, {@code tool}, {@code attackDamage}, and {@code attackSpeed} properties on
- * {@link ItemModificationJS} to 26.x data components. {@link ItemModificationJS} holds the pending
- * values, while parsing, defaults, validation, and component construction live here.
- *
- * <h2>26.x component model (differences from 1.21.1)</h2>
- * <ul>
- *   <li>Food combines {@code FOOD} (nutrition values via {@link FoodProperties}) and
- *       {@code CONSUMABLE} (eating animation and duration via {@link Consumable}). Writing
- *       {@code FOOD} alone does not make an item edible because {@code Item#use} checks
- *       {@code CONSUMABLE}, and {@code eatSeconds} maps to {@code CONSUMABLE#consumeSeconds}
- *       rather than {@code FoodProperties}.</li>
- *   <li>Attack attributes map to the {@code minecraft:base_attack_damage} and
- *       {@code minecraft:base_attack_speed} modifiers in {@code ATTRIBUTE_MODIFIERS}
- *       ({@link AttributeModifier.Operation#ADD_VALUE} on mainhand). Matching KubeJS's
- *       {@code attackDamage}/{@code attackSpeed}, only entries for those attributes are replaced
- *       while all other modifiers are preserved.</li>
- *   <li>Tool maps to {@code TOOL} ({@link Tool}). In 26.x, mining tiers live on block components
- *       rather than items; "effective on all blocks" is represented by a direct {@link HolderSet}
- *       listing the block registry (vanilla has no all-blocks tag, and default components serialize
- *       only patches rather than writing the full set to NBT).</li>
- * </ul>
- *
- * <p>Script object literals arrive at {@code setter(Object)} as {@code Map<String, Object>} via
- * GraalJS conversion. Parsers accept only map objects (rejecting bare numbers and other primitives)
- * and fail on unknown keys with the list of valid keys, matching {@code rarity} error messages.
- */
+/// Maps food, tool and attack attribute declarations to 26.x item components.
+/// Food controls nutrition while the consumable controls use duration, animation and effects.
+/// Attack edits replace only the selected main-hand base modifier. Tool rules use
+/// a direct block set because 26.x tracks mining tiers on blocks.
 public final class ItemModificationComponents {
 
     private static final Set<String> FOOD_KEYS = Set.of("nutrition", "saturation", "canAlwaysEat", "eatSeconds");
@@ -216,11 +193,15 @@ public final class ItemModificationComponents {
         ItemAttributeModifiers.Display damageDisplay = null;
         ItemAttributeModifiers.Display speedDisplay = null;
         for (ItemAttributeModifiers.Entry entry : current.modifiers()) {
-            if (attackDamage != null && entry.attribute().equals(Attributes.ATTACK_DAMAGE)) {
+            boolean mainHandBonus = entry.slot() == EquipmentSlotGroup.MAINHAND
+                    && entry.modifier().operation() == AttributeModifier.Operation.ADD_VALUE;
+            if (attackDamage != null && mainHandBonus
+                    && entry.matches(Attributes.ATTACK_DAMAGE, Item.BASE_ATTACK_DAMAGE_ID)) {
                 if (damageDisplay == null) damageDisplay = entry.display();
                 continue;
             }
-            if (attackSpeed != null && entry.attribute().equals(Attributes.ATTACK_SPEED)) {
+            if (attackSpeed != null && mainHandBonus
+                    && entry.matches(Attributes.ATTACK_SPEED, Item.BASE_ATTACK_SPEED_ID)) {
                 if (speedDisplay == null) speedDisplay = entry.display();
                 continue;
             }

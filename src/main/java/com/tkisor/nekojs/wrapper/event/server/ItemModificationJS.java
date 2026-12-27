@@ -126,6 +126,7 @@ public class ItemModificationJS implements ProxyObject {
     @Doc("Replaces the item's food component (minecraft:food).")
     @Doc("Options: nutrition (default 1), saturation (default 0.1, a modifier: absolute saturation = nutrition * saturation * 2), canAlwaysEat (default false), eatSeconds (optional eating duration in seconds).")
     @Doc("The item also gets a consumable component so it can actually be eaten: a default one (1.6s) when it had none, the existing one when eatSeconds is omitted, or a fresh one with the given duration when eatSeconds is set.")
+    @Doc("Setting eatSeconds resets the use animation and sound to eating defaults and removes existing consume effects.")
     @Doc("Pass null to remove food entirely: a previously edible item loses its eating animation component too; drink-only items (potions) keep theirs.")
     @Param(name = "value", value = "Object like { nutrition: 4, saturation: 0.6, canAlwaysEat: true, eatSeconds: 1.6 }, or null to remove food.")
     public void setFood(Object value) {

@@ -51,7 +51,8 @@ public final class TagEventJS {
         removals.computeIfAbsent(tag, k -> new HashSet<>()).add(entry);
     }
 
-    /** Clears every entry of the tag (applied later, so it composes correctly with add/remove). */
+    /// Deletes the tag definition when applied. Additions in the same batch recreate it.
+    /// A required reference to a missing tag can prevent the referring tag from loading.
     public void removeAll(String tag) {
         removeAll(Identifier.parse(tag));
     }
@@ -60,7 +61,7 @@ public final class TagEventJS {
         replacements.put(tag, new ArrayList<>());
     }
 
-    /** Replaces the whole content of the tag with the given entries. */
+    /// Replaces the tag's entries. With no entries, this deletes the definition like [#removeAll(String)].
     public void replaceAll(String tag, String... entries) {
         replaceAll(Identifier.parse(tag), entries);
     }
