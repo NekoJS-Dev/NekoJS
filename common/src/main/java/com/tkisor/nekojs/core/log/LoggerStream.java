@@ -5,13 +5,12 @@ import org.slf4j.Logger;
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
+import java.nio.CharBuffer;
 import java.nio.charset.Charset;
-import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 
 public class LoggerStream extends OutputStream {
-    /** Per-line buffer limit: output without newlines is forced into segments so memory cannot grow without bound. */
+    /// Segment output without newlines to bound memory usage.
     private static final int MAX_LINE_BYTES = 64 * 1024;
 
     /// After this many lines, the stream drops new output lines and warns once.
@@ -60,12 +59,12 @@ public class LoggerStream extends OutputStream {
         append(b, segmentStart, off + len);
     }
 
-    /** Appends in segments so the buffer never exceeds {@link #MAX_LINE_BYTES}. */
+    /// Appends in segments so the buffer never exceeds [#MAX_LINE_BYTES].
     private void append(byte[] b, int from, int to) {
         while (from < to) {
             int chunk = Math.min(MAX_LINE_BYTES - buffer.size(), to - from);
             if (chunk <= 0) {
-                flush();
+                flushSegment(false);
                 continue;
             }
             buffer.write(b, from, chunk);
@@ -73,18 +72,28 @@ public class LoggerStream extends OutputStream {
         }
     }
 
+    @Override
     public void flush() {
+        flushSegment(true);
+    }
+
+    private void flushSegment(boolean endOfLine) {
         if (buffer.size() > 0) {
-            String msg = decode(buffer.toByteArray());
+            ByteBuffer input = ByteBuffer.wrap(buffer.toByteArray());
 
             if (flushedLines < MAX_TOTAL_LINES) {
-                emit(msg);
+                emit(decode(input, endOfLine));
             } else if (!overflowWarned) {
                 overflowWarned = true;
                 logger.warn("[NEKO-2004] 脚本输出行数超过 {} 行上限，后续输出将被丢弃（防止日志无限增长） — script output line limit reached", MAX_TOTAL_LINES);
             }
             flushedLines++;
             buffer.reset();
+            // A forced split can end with an incomplete UTF-8 sequence. The decoder leaves
+            // those bytes unconsumed so they can be decoded with the next segment.
+            if (input.hasRemaining() && flushedLines < MAX_TOTAL_LINES) {
+                buffer.write(input.array(), input.position(), input.remaining());
+            }
         }
     }
 
@@ -113,15 +122,12 @@ public class LoggerStream extends OutputStream {
         flush();
     }
 
-    private static String decode(byte[] bytes) {
-        try {
-            return StandardCharsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(bytes))
-                    .toString();
-        } catch (CharacterCodingException ignored) {
-            return new String(bytes, Charset.defaultCharset());
+    private static String decode(ByteBuffer input, boolean endOfLine) {
+        CharBuffer text = CharBuffer.allocate(input.remaining());
+        if (StandardCharsets.UTF_8.newDecoder().decode(input, text, endOfLine).isError()) {
+            input.position(input.limit());
+            return new String(input.array(), Charset.defaultCharset());
         }
+        return text.flip().toString();
     }
 }

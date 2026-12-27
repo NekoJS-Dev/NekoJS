@@ -99,9 +99,7 @@ final class ScriptLoadOrderSorter {
             while (end < scripts.size() && scripts.get(end).properties.getOrDefault(ScriptProperty.PRIORITY) == priority) {
                 end++;
             }
-            if (end - i > 1) {
-                topoSortGroup(scripts, i, end, shouldRun, knownKeys, problems);
-            }
+            topoSortGroup(scripts, i, end, shouldRun, knownKeys, problems);
             i = end;
         }
 
@@ -210,8 +208,6 @@ final class ScriptLoadOrderSorter {
             problems.add(formatProblems(unresolved.size() + " 个 after 引用无法解析，已忽略", unresolved));
         }
 
-        List<ScriptContainer> originalOrder = new ArrayList<>(scripts.subList(from, to));
-
         // Seed the queue in discovery order.
         ArrayDeque<Integer> ready = new ArrayDeque<>();
         for (int k = 0; k < n; k++) {
@@ -232,20 +228,72 @@ final class ScriptLoadOrderSorter {
         }
 
         if (sorted.size() < n) {
+            boolean[] members = cycleMembers(successors, inDegree);
             List<String> cycled = new ArrayList<>();
+            List<String> blocked = new ArrayList<>();
             for (int k = 0; k < n; k++) {
                 if (inDegree[k] > 0) {
-                    cycled.add(display(scripts.get(from + k)));
+                    (members[k] ? cycled : blocked).add(display(scripts.get(from + k)));
                 }
             }
-            sorted.clear();
-            sorted.addAll(originalOrder);
             problems.add(formatProblems(cycled.size() + " 个脚本构成 after 循环依赖，回退到原始顺序", cycled));
+            if (!blocked.isEmpty()) {
+                problems.add(formatProblems(blocked.size() + " downstream scripts blocked by after cycles", blocked));
+            }
+            return;
         }
 
         for (int k = 0; k < n; k++) {
             scripts.set(from + k, sorted.get(k));
         }
+    }
+
+    // Kahn's remaining nodes include dependents of cycles. Only non-trivial strongly
+    // connected components are cyclic because self-references were ignored above.
+    private static boolean[] cycleMembers(List<List<Integer>> successors, int[] inDegree) {
+        int n = inDegree.length;
+        List<List<Integer>> predecessors = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) predecessors.add(new ArrayList<>());
+        boolean[] seen = new boolean[n];
+        int[] next = new int[n];
+        ArrayDeque<Integer> stack = new ArrayDeque<>();
+        ArrayDeque<Integer> finished = new ArrayDeque<>();
+        for (int root = 0; root < n; root++) {
+            if (inDegree[root] == 0 || seen[root]) continue;
+            seen[root] = true;
+            stack.push(root);
+            while (!stack.isEmpty()) {
+                int node = stack.peek();
+                List<Integer> edges = successors.get(node);
+                if (next[node] == edges.size()) {
+                    finished.push(stack.pop());
+                    continue;
+                }
+                int child = edges.get(next[node]++);
+                predecessors.get(child).add(node);
+                if (!seen[child]) {
+                    seen[child] = true;
+                    stack.push(child);
+                }
+            }
+        }
+
+        boolean[] members = new boolean[n];
+        for (int root : finished) {
+            if (!seen[root]) continue;
+            seen[root] = false;
+            stack.push(root);
+            while (!stack.isEmpty()) {
+                int node = stack.pop();
+                if (node != root) members[node] = members[root] = true;
+                for (int parent : predecessors.get(node)) {
+                    if (!seen[parent]) continue;
+                    seen[parent] = false;
+                    stack.push(parent);
+                }
+            }
+        }
+        return members;
     }
 
     private static void addEdge(int target, int dependent, int[] inDegree, List<List<Integer>> successors) {

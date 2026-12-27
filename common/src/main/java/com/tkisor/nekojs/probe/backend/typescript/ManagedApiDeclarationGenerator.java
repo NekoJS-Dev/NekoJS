@@ -180,25 +180,22 @@ public final class ManagedApiDeclarationGenerator {
                 // ApiTypeRef.symbol() stores kind:qualifiedName; extract qualifiedName
                 String symName = type.name();
                 int colonIdx = symName.indexOf(':');
-                yield "$" + (colonIdx >= 0 ? symName.substring(colonIdx + 1) : symName);
+                String name = "$" + (colonIdx >= 0 ? symName.substring(colonIdx + 1) : symName);
+                if (type.arguments().isEmpty()) yield name;
+                List<String> arguments = type.arguments().stream()
+                        .map(ManagedApiDeclarationGenerator::renderTypeRef).toList();
+                yield name + "<" + String.join(", ", arguments) + ">";
             }
             case ARRAY -> TypeScriptTypeExpressions.arrayOf(renderTypeRef(type.arguments().getFirst()));
             case UNION -> {
                 List<String> members = new ArrayList<>();
                 for (ApiTypeRef arg : type.arguments()) {
-                    members.add(renderTypeRef(arg));
+                    String member = renderTypeRef(arg);
+                    members.add(arg.kind() == ApiTypeRef.Kind.CALLBACK ? "(" + member + ")" : member);
                 }
                 yield String.join(" | ", members);
             }
-            case CALLBACK -> {
-                ApiSignature sig = type.callbackSignature();
-                StringBuilder cb = new StringBuilder();
-                cb.append("(");
-                renderParameters(cb, sig.parameters());
-                cb.append(") => ");
-                cb.append(renderTypeRef(sig.returnType()));
-                yield cb.toString();
-            }
+            case CALLBACK -> renderFunctionSignature(type.callbackSignature());
             case VOID -> "void";
             case TYPE_VARIABLE -> type.name();
         };

@@ -1,5 +1,7 @@
 package com.tkisor.nekojs.core.module.esm;
 
+import com.tkisor.nekojs.core.compiler.NekoSourceLexerBase;
+
 import java.nio.file.Path;
 
 public record NekoEsmDiagnostic(
@@ -10,19 +12,8 @@ public record NekoEsmDiagnostic(
         String message
 ) {
     public static NekoEsmDiagnostic fromSource(Path file, String source, NekoEsmSpan span, String message) {
-        int line = 1;
-        int column = 1;
-        int end = Math.min(span == null ? 0 : span.start(), source == null ? 0 : source.length());
-        for (int i = 0; i < end; i++) {
-            char c = source.charAt(i);
-            if (c == '\n') {
-                line++;
-                column = 1;
-            } else {
-                column++;
-            }
-        }
-        return new NekoEsmDiagnostic(file, span, line, column, message);
+        int[] location = NekoSourceLexerBase.lineColumn(source == null ? "" : source, span == null ? 0 : span.start());
+        return new NekoEsmDiagnostic(file, span, location[0], location[1], message);
     }
 
     @Override

@@ -1,15 +1,27 @@
 package com.tkisor.nekojs.core.node;
 
+import java.io.File;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
-import java.io.File;
+import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * Host bridge backing the Node.js {@code path} built-in module, including POSIX and Win32 helpers.
  */
 public final class NekoNodePath {
+    private final Supplier<String> cwd;
+
+    public NekoNodePath() {
+        this(() -> Path.of("").toAbsolutePath().toString());
+    }
+
+    NekoNodePath(Supplier<String> cwd) {
+        this.cwd = cwd;
+    }
+
     public String sep() {
         return File.separator;
     }
@@ -19,16 +31,11 @@ public final class NekoNodePath {
     }
 
     public String join(String... parts) {
-        if (parts == null || parts.length == 0) return ".";
-        Path path = Paths.get(parts[0] == null ? "" : parts[0]);
-        for (int i = 1; i < parts.length; i++) {
-            path = path.resolve(parts[i] == null ? "" : parts[i]);
-        }
-        return normalize(path.toString());
+        return normalize(String.join(sep(), clean(parts)));
     }
 
     public String resolve(String... parts) {
-        Path path = Paths.get("");
+        Path path = Paths.get(cwd.get());
         if (parts != null) {
             for (String part : parts) {
                 if (part == null || part.isEmpty()) continue;
@@ -41,12 +48,15 @@ public final class NekoNodePath {
 
     public String normalize(String path) {
         if (path == null || path.isEmpty()) return ".";
-        return Paths.get(path).normalize().toString();
+        String normalized = Paths.get(path).normalize().toString();
+        return normalized.isEmpty() ? "." : normalized;
     }
 
     public String dirname(String path) {
-        Path parent = Paths.get(path == null ? "" : path).getParent();
-        return parent == null ? "." : parent.toString();
+        Path parsed = Paths.get(path == null ? "" : path);
+        Path parent = parsed.getParent();
+        if (parent != null) return parent.toString();
+        return parsed.getRoot() == null ? "." : parsed.getRoot().toString();
     }
 
     public String basename(String path) {
@@ -69,7 +79,9 @@ public final class NekoNodePath {
     }
 
     public String relative(String from, String to) {
-        return Paths.get(from == null ? "" : from).normalize().relativize(Paths.get(to == null ? "" : to).normalize()).toString();
+        Path source = Path.of(resolve(from));
+        Path target = Path.of(resolve(to));
+        return Objects.equals(source.getRoot(), target.getRoot()) ? source.relativize(target).toString() : target.toString();
     }
 
     public boolean isAbsolute(String path) {
@@ -140,7 +152,7 @@ public final class NekoNodePath {
 
     private static String normalizeSeparated(String path, String separator) {
         if (path == null || path.isEmpty()) return ".";
-        String unified = path.replace("\\", "/");
+        String unified = "\\".equals(separator) ? path.replace("\\", "/") : path;
         String drivePrefix = "";
         if ("\\".equals(separator) && unified.length() >= 2
                 && Character.isLetter(unified.charAt(0)) && unified.charAt(1) == ':') {

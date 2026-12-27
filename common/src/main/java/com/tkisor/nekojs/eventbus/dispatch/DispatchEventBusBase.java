@@ -79,13 +79,12 @@ abstract class DispatchEventBusBase<EVENT, KEY, BUS extends EventBusBase<EVENT, 
     }
 
     public final boolean unregister(EventListenerToken<EVENT> token) {
-        if (token == null) {
+        if (!(token instanceof EventListenerTokenImpl<?, ?> impl)) {
             return false;
         }
-        var impl = (EventListenerTokenImpl<EVENT, ?>) token;
         Object tokenKey = impl.key();
         if (tokenKey == null) {
-            return mainBus.unregister(impl);
+            return mainBus.unregister(token);
         }
 
         @SuppressWarnings("unchecked")

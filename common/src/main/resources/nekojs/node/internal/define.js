@@ -15,12 +15,14 @@
   }
 
   function callbackResult(callback, fn) {
+    let value
     try {
-      const value = fn()
-      if (typeof callback === 'function') callback(null, value)
+      value = fn()
     } catch (error) {
       if (typeof callback === 'function') callback(asError(error))
+      return
     }
+    if (typeof callback === 'function') callback(null, value)
   }
 
   function promiseResult(fn) {

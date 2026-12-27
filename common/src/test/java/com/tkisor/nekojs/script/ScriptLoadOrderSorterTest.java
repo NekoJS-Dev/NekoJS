@@ -119,6 +119,37 @@ class ScriptLoadOrderSorterTest {
     // ---- (c) A missing reference falls back without throwing ----
 
     @Test
+    void missingReferenceIsReportedEvenInASingletonPriorityGroup() {
+        var missing = script("a.js", 0, "missing.js");
+        var alone = sort(new ArrayList<>(List.of(missing)));
+        assertTrue(alone.describe().contains("missing.js"));
+        assertEquals(alone.problems(), sort(new ArrayList<>(List.of(missing, script("b.js", 10)))).problems());
+        assertEquals(alone.problems(), sort(new ArrayList<>(List.of(missing, script("b.js", 0)))).problems());
+    }
+
+    @Test
+    void cycleWarningSeparatesMembersFromBlockedScriptsIncludingBridges() {
+        var batch = new ArrayList<>(List.of(
+                script("a.js", 0, "b.js"), script("b.js", 0, "a.js"),
+                script("bridge.js", 0, "b.js"), script("c.js", 0, "bridge.js", "d.js"),
+                script("d.js", 0, "c.js"), script("tail.js", 0, "d.js"),
+                script("end.js", 0, "tail.js"), script("free.js", 0)));
+        var initial = keys(batch);
+        List<String> problems = sort(batch).problems();
+        assertEquals(initial, keys(batch));
+        assertEquals(2, problems.size());
+        for (String member : List.of("/a.js", "/b.js", "/c.js", "/d.js")) {
+            assertTrue(problems.getFirst().contains(member));
+            assertFalse(problems.getLast().contains(member));
+        }
+        for (String dependent : List.of("/bridge.js", "/tail.js", "/end.js")) {
+            assertFalse(problems.getFirst().contains(dependent));
+            assertTrue(problems.getLast().contains(dependent));
+        }
+        assertTrue(problems.stream().noneMatch(problem -> problem.contains("/free.js")));
+    }
+
+    @Test
     void missingAfterReferenceFallsBackWithoutError() {
         List<ScriptContainer> batch = new ArrayList<>(List.of(
                 script("a.js", 0, "nope/missing.js"),

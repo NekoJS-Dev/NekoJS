@@ -247,7 +247,7 @@
     return hooks
   }
 
-  function createContext(name: string, ancestors: NekoNodeTestSuite[]): NekoNodeTestContext {
+  function createContext(name: string, ancestors: NekoNodeTestSuite[], outcome?: NekoNodeTestOptions): NekoNodeTestContext {
     const context: NekoNodeTestContext = {
       name,
       diagnostic(message) { info(`[NekoJS Test][DIAG] ${message}`) },
@@ -256,8 +256,14 @@
         const node = createTest(args.name, args.options, args.fn, false)
         return runTest(node, ancestors)
       },
-      skip(message) { logSkip(name, message) },
-      todo(message) { logTodo(name, message) }
+      skip(message) {
+        if (outcome) outcome.skip = message || true
+        else logSkip(name, message)
+      },
+      todo(message) {
+        if (outcome) outcome.todo = message || true
+        else logTodo(name, message)
+      }
     }
     return context
   }
@@ -336,20 +342,32 @@
     }
 
     logSection(node.name)
-    const context = createContext(node.name, ancestors)
+    const outcome: NekoNodeTestOptions = {}
+    const context = createContext(node.name, ancestors, outcome)
+    const failures: unknown[] = []
     try {
       await runHooks(collectBeforeEach(ancestors), context)
       await callMaybeAsync(node.fn, context)
-      await runHooks(collectAfterEach(ancestors), context)
+    } catch (error) {
+      failures.push(error)
+    }
+    for (const hook of collectAfterEach(ancestors)) {
+      try {
+        await callMaybeAsync(hook, context)
+      } catch (afterError) {
+        failures.push(afterError)
+      }
+    }
+    if (failures.length) {
+      logFail(node.name, failures[0])
+      for (const error of failures.slice(1)) info(`[NekoJS Test][DIAG] ${node.name} afterEach: ${formatError(error)}`)
+    } else if (outcome.skip) {
+      logSkip(node.name, reason(outcome, 'skip'))
+    } else if (outcome.todo) {
+      logTodo(node.name, reason(outcome, 'todo'))
+    } else {
       state.passed++
       logPass(node.name)
-    } catch (error) {
-      try {
-        await runHooks(collectAfterEach(ancestors), context)
-      } catch (afterError) {
-        logFail(`${node.name} afterEach`, afterError)
-      }
-      logFail(node.name, error)
     }
   }
 

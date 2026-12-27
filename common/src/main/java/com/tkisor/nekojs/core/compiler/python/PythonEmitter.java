@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Emits JavaScript source from a {@link PythonNode} AST. Compound expressions self-parenthesize
@@ -427,6 +428,8 @@ public final class PythonEmitter {
     private String unpack;
     private String inPlaceAdd;
     private String dictGet;
+    private String sequenceSearch;
+    private final IdentityHashMap<Param, String> defaultValues = new IdentityHashMap<>();
     private int jsLine = 0;   // 0-based number of the next line to be emitted
     private final List<int[]> mappings = new ArrayList<>();
     private final IdentityHashMap<PythonNode, Integer> srcLines;
@@ -541,6 +544,18 @@ public final class PythonEmitter {
         if (needsZfill) line0(ZFILL_HELPER);
         if (needsIn) line0(IN_HELPER);
         if (needsIter) line0(ITER_HELPER);
+        if (sequenceSearch != null) {
+            sequenceSearch = availableName(sequenceSearch);
+            line0("const " + sequenceSearch + " = (obj, operation) => {"
+                    + " const method = obj[operation];"
+                    + " if (typeof method === 'function') return method.bind(obj);"
+                    + " return value => {"
+                    + " const index = obj.indexOf(value);"
+                    + " if (index < 0) throw new ValueError(operation === 'remove' ? 'list.remove(x): x not in list'"
+                    + " : typeof obj === 'string' ? 'substring not found' : 'value is not in list');"
+                    + " if (operation === 'index') return index;"
+                    + " obj.splice(index, 1); return null; }; };");
+        }
         if (dictGet != null) {
             // Resolve the receiver before evaluating the arguments, preserving method arity and this.
             dictGet = availableName(dictGet);
@@ -573,6 +588,7 @@ public final class PythonEmitter {
         switch (node) {
             case PythonNode.Module m -> throw err("nested module");
             case PythonNode.FunctionDef f -> {
+                prepareDefaults(f.params(), this::capture);
                 if (hasKwargs(f.params())) {
                     // **kwargs → empty signature; a prologue reconstructs binding from `arguments`.
                     line("function" + (f.isGenerator() ? "* " : " ") + jsName(f.name()) + "() {");
@@ -1299,6 +1315,10 @@ public final class PythonEmitter {
         } else if (node instanceof PythonNode.Call call && call.func() instanceof PythonNode.Attribute attr
                 && !bindings.isNamespace(attr.obj())) {
             switch (attr.attr()) {
+                case "index", "remove" -> {
+                    sequenceSearch = "__nekoPySearch";
+                    needsExc = true;
+                }
                 case "get" -> dictGet = "__nekoDictGet";
                 case "replace" -> needsReplace = true;
                 case "count" -> needsStrCount = true;
@@ -1444,7 +1464,7 @@ public final class PythonEmitter {
         line("var __posCount = arguments.length - (__nekoHasKw ? 1 : 0);");
         for (int i = start; i < positional.size(); i++) {
             Param p = positional.get(i);
-            String def = p.defaultValue() != null ? emitExpr(p.defaultValue()) : "undefined";
+            String def = defaultValues.getOrDefault(p, "undefined");
             String pick = "(__posCount > " + (i - start) + ") ? arguments[" + (i - start) + "]"
                     + " : (\"" + p.name() + "\" in __kw ? __kw[\"" + p.name() + "\"] : " + def + ")";
             line("var " + jsName(p.name()) + " = " + pick + ";");
@@ -1671,7 +1691,20 @@ public final class PythonEmitter {
     private void emitClass(PythonNode.ClassDef c) {
         classNames.add(c.name());   // track so calls like Counter(10) emit `new Counter(10)`
         StringBuilder header = new StringBuilder("class ").append(jsName(c.name()));
-        if (c.base() != null) header.append(" extends ").append(emitExpr(c.base()));
+        if (c.base() != null) {
+            String base = emitExpr(c.base());
+            boolean hasDefaults = c.body().stream().anyMatch(member -> member instanceof PythonNode.FunctionDef method
+                    && method.params().stream().anyMatch(p -> p.defaultValue() != null));
+            header.append(" extends ").append(hasDefaults ? capture(base) : base);
+        }
+        // Method defaults belong to the class definition, before any instance is created.
+        for (PythonNode member : c.body()) {
+            if (member instanceof PythonNode.FunctionDef method) {
+                currentStatement = member;
+                prepareDefaults(method.params(), this::capture);
+            }
+        }
+        currentStatement = c;
         header.append(" {");
         line(header.toString());
         indent++;
@@ -1864,12 +1897,9 @@ public final class PythonEmitter {
             case "rstrip" -> args.isEmpty() ? obj + ".trimEnd()" : null;
             case "find" -> args.size() == 1 ? obj + ".indexOf(" + emitArgAt(args, argCache, 0) + ")" : null;
             case "rfind" -> args.size() == 1 ? obj + ".lastIndexOf(" + emitArgAt(args, argCache, 0) + ")" : null;
-            case "index" -> {
+            case "index", "remove" -> {
                 if (args.size() != 1 || hijackReceiverIsUserInstance(attr)) yield null;
-                String a0 = emitArgAt(args, argCache, 0);
-                yield hijackReceiverIsPlain(attr)
-                        ? rtDispatch(obj, "index", obj + ".index(" + a0 + ")", obj + ".indexOf(" + a0 + ")")
-                        : obj + ".indexOf(" + a0 + ")";
+                yield sequenceSearch + "(" + obj + ", " + jsString(m) + ")(" + emitArgAt(args, argCache, 0) + ")";
             }
             case "ljust" -> args.size() == 1 ? obj + ".padEnd(" + emitArgAt(args, argCache, 0) + ")" : null;
             case "rjust" -> args.size() == 1 ? obj + ".padStart(" + emitArgAt(args, argCache, 0) + ")" : null;
@@ -1943,14 +1973,6 @@ public final class PythonEmitter {
                 String arrForm = obj + ".splice(" + e0 + ", 0, " + e1 + ")";
                 yield hijackReceiverIsPlain(attr)
                         ? rtArrayDispatch(obj, "insert", arrForm, obj + ".insert(" + e0 + ", " + e1 + ")")
-                        : arrForm;
-            }
-            case "remove" -> {
-                if (args.size() != 1 || hijackReceiverIsUserInstance(attr)) yield null;
-                String e0 = emitArgAt(args, argCache, 0);
-                String arrForm = "((function (arr, v) { var i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); })(" + obj + ", " + e0 + "))";
-                yield hijackReceiverIsPlain(attr)
-                        ? rtArrayDispatch(obj, "remove", arrForm, obj + ".remove(" + e0 + ")")
                         : arrForm;
             }
             case "pop" -> {
@@ -2238,7 +2260,18 @@ public final class PythonEmitter {
                 if (hasKwargs(lam.params())) {
                     throw err("python **kwargs is not supported in a lambda (use a def)");
                 }
-                yield "((" + emitParams(lam.params()) + ") => (" + emitExpr(lam.body()) + "))";
+                // An expression can create many lambdas, each with its own captured defaults.
+                List<String> names = new ArrayList<>();
+                List<String> values = new ArrayList<>();
+                prepareDefaults(lam.params(), expression -> {
+                    String name = availableName("__neko_py_t" + tempCounter++);
+                    names.add(name);
+                    values.add(expression);
+                    return name;
+                });
+                String lambda = "((" + emitParams(lam.params()) + ") => (" + emitExpr(lam.body()) + "))";
+                yield names.isEmpty() ? lambda : "((" + String.join(", ", names) + ") => " + lambda
+                        + ")(" + String.join(", ", values) + ")";
             }
             case PythonNode.ListComp lc -> "Array.from(" + comprehension(lc.clauses(), emitExpr(lc.element())) + ")";
             case PythonNode.Yield y -> y.from()
@@ -2634,6 +2667,20 @@ public final class PythonEmitter {
         return sb.toString();
     }
 
+    /// Python evaluates defaults left to right in the defining scope. Immutable literal
+    /// primitives can stay inline, but names, calls and containers need a stable binding.
+    private void prepareDefaults(List<Param> params, Function<String, String> bind) {
+        for (Param param : params) {
+            PythonNode value = param.defaultValue();
+            if (value == null) continue;
+            String expression = emitExpr(value);
+            boolean literal = value instanceof PythonNode.IntLit || value instanceof PythonNode.FloatLit
+                    || value instanceof PythonNode.StrLit || value instanceof PythonNode.BoolLit
+                    || value instanceof PythonNode.NoneLit;
+            defaultValues.put(param, literal ? expression : bind.apply(expression));
+        }
+    }
+
     private String emitParams(List<Param> params) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < params.size(); i++) {
@@ -2641,7 +2688,7 @@ public final class PythonEmitter {
             Param p = params.get(i);
             if (p.starArg()) sb.append("...");
             sb.append(jsName(p.name()));
-            if (p.defaultValue() != null) sb.append(" = ").append(emitExpr(p.defaultValue()));
+            if (p.defaultValue() != null) sb.append(" = ").append(defaultValues.get(p));
         }
         return sb.toString();
     }

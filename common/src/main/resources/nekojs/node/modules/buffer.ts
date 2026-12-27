@@ -47,7 +47,6 @@
   interface NekoHostBytes { buffer: ArrayBuffer }
   interface NekoBufferJson { type: 'Buffer'; data: number[] }
   interface NekoBlobOptions { type?: string }
-  interface NekoPartLike { toString: () => string }
   type NekoAnyFn = (...a: unknown[]) => unknown
 
   /** 运行时 Buffer 实例形态（Proxy 包装的宿主 buffer）。 */
@@ -117,10 +116,9 @@
           return start + written
         }
         if (typeof prop === 'string' && /^\d+$/.test(prop)) return t.get(Number(prop))
+        if (prop === 'slice' || prop === 'subarray') return (start, end) => wrapBuffer(t.slice(Number(start) || 0, end === undefined ? t.length() : Number(end))) as Buffer
         const value = (t as unknown as Record<string | symbol, unknown>)[prop]
         if (typeof value === 'function') {
-          if (prop === 'slice') return (start, end) => wrapBuffer(t.slice(Number(start) || 0, end === undefined ? t.length() : Number(end))) as Buffer
-          if (prop === 'subarray') return (start, end) => wrapBuffer(t.slice(Number(start) || 0, end === undefined ? t.length() : Number(end))) as Buffer
           if (prop === 'fill') return (v, start, end) => {
           const from = Number(start) || 0
           const to = end === undefined ? t.length() : Number(end)
@@ -220,38 +218,37 @@
     return out
   }
 
-  function partToString(part: unknown): string {
-    if (part && typeof (part as Record<string, unknown>).toString === 'function') return (part as unknown as NekoPartLike).toString()
-    return String(part ?? '')
+  const blobData = new WeakMap<Blob, Buffer>()
+
+  function blobPart(part: unknown): Buffer {
+    if (part instanceof Blob) return blobData.get(part) as Buffer
+    if (Buffer.isBuffer(part)) return part
+    if (ArrayBuffer.isView(part) || part instanceof ArrayBuffer ||
+        (typeof SharedArrayBuffer !== 'undefined' && part instanceof SharedArrayBuffer)) return Buffer.from(part)
+    return Buffer.from(String(part), 'utf8')
   }
 
   class Blob {
-    _text: string
     type: string
     size: number
 
     constructor(parts?: unknown[], options?: NekoBlobOptions) {
-      let typeStr = ''
-      if (options && options.type) typeStr = String(options.type)
-      this.type = typeStr
-      this._text = Array.from(parts || []).map(partToString).join('')
-      this.size = Buffer.byteLength(this._text, 'utf8')
+      this.type = String(options?.type || '')
+      const data = Buffer.concat(Array.from(parts || [], blobPart))
+      blobData.set(this, data)
+      this.size = data.length
     }
 
     text(): Promise<string> {
-      return Promise.resolve(this._text)
+      return Promise.resolve((blobData.get(this) as Buffer).toString('utf8'))
     }
 
     arrayBuffer(): Promise<ArrayBuffer> {
-      const buf = Buffer.from(this._text, 'utf8')
-      const out = new ArrayBuffer(buf.length)
-      const view = new Uint8Array(out)
-      for (let i = 0; i < buf.length; i++) view[i] = buf[i]
-      return Promise.resolve(out)
+      return Promise.resolve((blobData.get(this) as Buffer).buffer)
     }
 
     slice(start?: number, end?: number, type?: string): Blob {
-      return new Blob([this._text.slice(start || 0, end)], { type: type || this.type })
+      return new Blob([(blobData.get(this) as Buffer).slice(start, end)], { type })
     }
   }
 
@@ -260,7 +257,8 @@
   } as BufferConstructor
 
   Buffer.from = function (value: unknown, encoding?: string): Buffer {
-    if (value && typeof (value as Record<string, unknown>).bytes === 'function') return wrapBuffer(value as unknown as NekoHostBuffer) as Buffer
+    const source = unwrapBuffer(value)
+    if (source) return wrapBuffer(runtime.bufferConcat([source])) as Buffer
     if (value instanceof ArrayBuffer || (typeof SharedArrayBuffer !== 'undefined' && value instanceof SharedArrayBuffer)) {
       return wrapBuffer(runtime.bufferFromString(latin1FromByteValues(new Uint8Array(value)), 'latin1')) as Buffer
     }
@@ -280,7 +278,8 @@
   Buffer.allocUnsafeSlow = function (size: number): Buffer { return Buffer.alloc(size) }
   Buffer.isBuffer = function (value: unknown): value is Buffer { return !!unwrapBuffer(value) }
   Buffer.byteLength = function (value: unknown, encoding?: string): number {
-    if (unwrapBuffer(value)) return (value as Buffer).length
+    const buffer = unwrapBuffer(value)
+    if (buffer) return buffer.length()
     if (value instanceof ArrayBuffer || (typeof SharedArrayBuffer !== 'undefined' && value instanceof SharedArrayBuffer)) return value.byteLength
     if (ArrayBuffer.isView(value)) return (value as ArrayBufferView).byteLength
     return runtime.bufferByteLength(String(value ?? ''), encoding || 'utf8')
@@ -302,7 +301,11 @@
       src.copy(target, offset, 0, Math.min(src.length(), buf.length - offset))
     }
   }
-  Buffer.concat = function (values: Buffer[], totalLength?: number): Buffer { return wrapBuffer(runtime.bufferConcat((values || []).map((v: Buffer) => unwrapBuffer(v)).filter(Boolean) as NekoHostBuffer[])) as Buffer }
+  Buffer.concat = function (values: Buffer[], totalLength?: number): Buffer {
+    const sources = (values || []).map((v: Buffer) => unwrapBuffer(v)).filter(Boolean) as NekoHostBuffer[]
+    const joined = totalLength === undefined ? runtime.bufferConcat(sources) : runtime.bufferConcat(sources, totalLength)
+    return wrapBuffer(joined) as Buffer
+  }
   Buffer.compare = function (a: unknown, b: unknown): number {
     const ua = unwrapBuffer(a), ub = unwrapBuffer(b)
     if (!ua && !ub) return 0

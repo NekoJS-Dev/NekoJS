@@ -37,8 +37,7 @@ public class ScriptError {
     /** Generation the error was recorded under (-1 when none was published); frozen with the Context view. */
     private final long recordedGeneration;
     private final boolean recordedDuringCandidate;
-    /** Callback kind (e.g. {@code event}/{@code timer}/{@code preflight-validator}); used only for phase classification. */
-    private final String callbackKind;
+    private final ScriptDiagnostics.Classification classification;
     /** Frozen diagnostic record: built once after parsing and never mutated afterwards. */
     private ScriptDiagnosticRecord diagnostic;
 
@@ -53,7 +52,7 @@ public class ScriptError {
         this.script = script;
         this.scriptType = script.type;
         this.rawException = rawException;
-        this.callbackKind = callbackKind;
+        this.classification = ScriptDiagnostics.classify(rawException, callbackKind);
         DefaultErrorTracker.ModuleViews views = tracker.moduleViews(context, script.type);
         this.sourceMaps = views.sourceMaps();
         this.virtualModules = views.virtualModules();
@@ -74,7 +73,7 @@ public class ScriptError {
         this.scriptType = scriptType;
         this.fallbackPath = fallbackPath;
         this.rawException = rawException;
-        this.callbackKind = callbackKind;
+        this.classification = ScriptDiagnostics.classify(rawException, callbackKind);
         DefaultErrorTracker.ModuleViews views = tracker.moduleViews(context, scriptType);
         this.sourceMaps = views.sourceMaps();
         this.virtualModules = views.virtualModules();
@@ -116,7 +115,8 @@ public class ScriptError {
     }
 
     private void parseException() {
-        ErrorSignature signature = parseSignature(tracker, rawException, script, scriptType, sourceMaps, virtualModules);
+        ErrorSignature signature = parseSignature(tracker, rawException, script, scriptType, sourceMaps,
+                virtualModules, classification);
         applySignature(signature);
         this.diagnostic = buildDiagnostic(signature);
     }
@@ -128,7 +128,6 @@ public class ScriptError {
      * never a UI fallback path.
      */
     private ScriptDiagnosticRecord buildDiagnostic(ErrorSignature signature) {
-        ScriptDiagnostics.Classification classification = ScriptDiagnostics.classify(rawException, callbackKind);
         String sourcePath = classification.stagedSourcePath();
         if (sourcePath == null) {
             sourcePath = signature.errorPath;
@@ -198,6 +197,14 @@ public class ScriptError {
                                          ScriptContainer script, ScriptType type,
                                          NekoSourceMapView sourceMaps,
                                          NekoVirtualModuleView virtualModules) {
+        return parseSignature(tracker, rawException, script, type, sourceMaps, virtualModules,
+                ScriptDiagnostics.classify(rawException, null));
+    }
+
+    private static ErrorSignature parseSignature(DefaultErrorTracker tracker, Throwable rawException,
+                                                 ScriptContainer script, ScriptType type,
+                                                 NekoSourceMapView sourceMaps, NekoVirtualModuleView virtualModules,
+                                                 ScriptDiagnostics.Classification classification) {
         Throwable primary = primaryCause(rawException);
         if (primary instanceof NekoEsmLinkException linkException) {
             NekoEsmDiagnostic diagnostic = linkException.diagnostic();
@@ -222,17 +229,36 @@ public class ScriptError {
                 String jsSnippet = chars != null ? chars.toString().trim() : "";
 
                 String displayPath = extractRelativePath(tracker, type, sourceLocation, virtualModules);
-                SourceMapRegistry.OriginalPosition pos = sourceMaps.getMappedPosition(displayPath, rawLine, rawColumn);
+                SourceMapRegistry.OriginalPosition pos = executionPosition(classification,
+                        sourceMaps.getMappedPosition(displayPath, rawLine, rawColumn));
                 String errorPath = pos.path != null && !pos.path.isBlank() ? pos.path : displayPath;
                 return new ErrorSignature(errorMessage, errorPath, pos.line, pos.column, pos.name,
                         true, false, pos.sourceContent, usefulFallbackSnippet(jsSnippet),
                         displayPath, true);
             }
-            return new ErrorSignature(errorMessage, null, -1, -1, null, false, false, null, "",
-                    null, false);
+        }
+        if (hasExecutionLocation(classification)) {
+            return new ErrorSignature(bestMessage(primary), classification.stagedSourcePath(),
+                    classification.stagedLine(), classification.stagedColumn(), null, true, false,
+                    null, "", classification.moduleIdentity(), true);
         }
         return new ErrorSignature(bestMessage(primary), null, -1, -1, null, false, false, null, "",
                 null, false);
+    }
+
+    private static boolean hasExecutionLocation(ScriptDiagnostics.Classification classification) {
+        return classification.phase() == DiagnosticPhase.EXECUTION
+                && classification.stagedSourcePath() != null && classification.stagedLine() > 0;
+    }
+
+    /// The module loader already accounts for generated wrapper lines. Use its authored
+    /// location for the concise message, snippet, first guest frame and deduplication.
+    private static SourceMapRegistry.OriginalPosition executionPosition(
+            ScriptDiagnostics.Classification classification, SourceMapRegistry.OriginalPosition mapped) {
+        if (!hasExecutionLocation(classification)) return mapped;
+        return new SourceMapRegistry.OriginalPosition(classification.stagedSourcePath(), classification.stagedLine(),
+                classification.stagedColumn() > 0 ? classification.stagedColumn() : mapped.column,
+                mapped.name, mapped.sourceContent);
     }
 
     /** Copies the lightweight parse result into the instance fields; only {@code buildSnippet} reads the source file. */
@@ -518,7 +544,8 @@ public class ScriptError {
             if (isInternalFrame(path)) {
                 continue;
             }
-            SourceMapRegistry.OriginalPosition pos = sourceMaps.getMappedPosition(path, loc.getStartLine(), loc.getStartColumn());
+            SourceMapRegistry.OriginalPosition pos = executionPosition(classification,
+                    sourceMaps.getMappedPosition(path, loc.getStartLine(), loc.getStartColumn()));
             String mappedPath = pos.path != null && !pos.path.isBlank() ? pos.path : path;
             String rootName = frame.getRootName();
             if (pos.name != null && !pos.name.isEmpty()) {

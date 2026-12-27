@@ -78,10 +78,18 @@ declare module 'assert' {
 
 declare module 'node:assert/strict' {
     export * from 'node:assert';
-    export { default } from 'node:assert';
+    import type { NekoAssert } from 'node:assert';
+    export function deepEqual(actual: unknown, expected: unknown, message?: string): void;
+    export interface NekoStrictAssert extends Omit<NekoAssert, 'deepEqual' | 'default'> {
+        (value: unknown, message?: string): void;
+        deepEqual: typeof deepEqual;
+        default: NekoStrictAssert;
+    }
+    const __nekoNodeDefaultExport: NekoStrictAssert;
+    export default __nekoNodeDefaultExport;
 }
 
 declare module 'assert/strict' {
-    export * from 'node:assert';
-    export { default } from 'node:assert';
+    export * from 'node:assert/strict';
+    export { default } from 'node:assert/strict';
 }

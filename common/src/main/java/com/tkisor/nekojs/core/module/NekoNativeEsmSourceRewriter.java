@@ -154,6 +154,13 @@ public final class NekoNativeEsmSourceRewriter {
                     }
                 }
             }
+            if (code.contains("require") && !ast.hasLocalBinding("require")) {
+                // A hoisted import keeps the original line numbers and respects nested shadowing.
+                URI localRequire = virtualModules.register(moduleId + "#cjs-interop-require",
+                        "export default globalThis.__nekoScriptLoader.createRequire(" + jsString(moduleId) + ");\n");
+                replacements.add(new Replacement(code.length(), code.length(),
+                        "\nimport require from " + jsString(localRequire.toString()) + ";\n"));
+            }
             replacements.sort(Comparator.comparingInt(Replacement::start));
             return applyReplacements(replacements);
         }

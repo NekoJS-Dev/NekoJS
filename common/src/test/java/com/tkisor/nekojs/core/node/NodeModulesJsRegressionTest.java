@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.node;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.core.NekoSharedHostAccess;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -16,6 +17,8 @@ import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -33,8 +36,8 @@ class NodeModulesJsRegressionTest {
     }
 
     private static final class Installed implements AutoCloseable {
-        final Context context = Context.newBuilder("js").allowAllAccess(true).build();
-        final NekoNodeRuntime runtime = install(context);
+        final Context context;
+        final NekoNodeRuntime runtime;
         final List<String> failures = new ArrayList<>();
         final List<String> marks = new ArrayList<>();
 
@@ -53,12 +56,43 @@ class NodeModulesJsRegressionTest {
         }
 
         Installed() {
+            this(false);
+        }
+
+        Installed(boolean sandboxInterop) {
+            Context.Builder builder = Context.newBuilder("js");
+            if (sandboxInterop) {
+                builder.allowExperimentalOptions(true)
+                        .allowHostAccess(new NekoSharedHostAccess(List.of()).get())
+                        .option("js.foreign-object-prototype", "true")
+                        .option("js.nashorn-compat", "true")
+                        .option("js.ecmascript-version", "latest")
+                        .option("js.strict", "true")
+                        .option("js.v8-compat", "true");
+            } else {
+                builder.allowAllAccess(true);
+            }
+            context = builder.build();
+            runtime = install(context);
             context.getBindings("js").putMember("__out", failures);
             context.getBindings("js").putMember("__marks", marks);
         }
 
         void eval(String js) {
             context.eval("js", js);
+        }
+
+        void checkAsync(String js) throws InterruptedException {
+            eval("""
+                    (async () => {
+                      const req = globalThis.__nekoNodeResolve
+                      const check = (ok, label) => { if (!ok) throw new Error(label) }
+                    """ + js + """
+                    })().then(() => __marks.add('done'), error => __out.add(String(error) + ' ' + error.stack))
+                    """);
+            drainTimers();
+            assertTrue(failures.isEmpty(), "Script failed: " + failures);
+            assertTrue(marks.contains("done"), "Script did not settle");
         }
 
         /** Mirrors the drive loop of ScriptManager.flushTestTimers and forces the promise microtask queue to
@@ -113,6 +147,260 @@ class NodeModulesJsRegressionTest {
         try (Installed installed = new Installed()) {
             installed.eval(SYNC_CHECKS_JS);
             assertTrue(installed.failures.isEmpty(), "failed checks: " + installed.failures);
+        }
+    }
+
+    @Test
+    void strictAssertionsAndErrorPredicatesRespectTheOriginalValues() throws InterruptedException {
+        try (Installed installed = new Installed()) {
+            installed.checkAsync("""
+                    const assert = req('node:assert'), strict = req('node:assert/strict')
+                    function fails(fn) {
+                      try { fn() } catch (e) { return e instanceof assert.AssertionError }
+                      return false
+                    }
+                    assert.equal('7', 7)
+                    check(fails(() => strict.equal('7', 7)), 'strict equality')
+                    assert.strictEqual(NaN, NaN)
+                    check(fails(() => assert.strictEqual(0, -0)), 'signed zero')
+                    check(fails(() => strict.notEqual(NaN, NaN)), 'negated NaN')
+                    check(assert.deepEqual([1], ['1']) && !assert.deepEqual([1], [2]), 'loose boolean helper')
+                    check(fails(() => strict.deepEqual([1], ['1'])), 'strict deep equality')
+                    const left = new Map([['v', { a: 1 }]]), right = new Map([['v', { a: 2 }]])
+                    check(fails(() => assert.deepStrictEqual(left, right)), 'map values')
+                    check(fails(() => assert.deepStrictEqual(new Set(['a']), new Set(['b']))), 'set elements')
+                    strict.deepEqual(new Set([{n: 1}, 'b']), new Set(['b', {n: 1}]))
+                    strict.deepEqual(new Map([[{k: 1}, 1], [{k: 1}, 2]]), new Map([[{k: 1}, 2], [{k: 1}, 1]]))
+                    const a = new Map(), b = new Map()
+                    a.set('self', a)
+                    b.set('self', b)
+                    strict.deepEqual(a, b)
+                    const embedded = new Map([['self', b]])
+                    check(fails(() => strict.deepEqual(a, embedded)), 'different cycle depths')
+                    check(fails(() => strict.deepEqual(embedded, a)), 'symmetric cycle comparison')
+                    const ex = new RangeError('wrong')
+                    const throwing = () => { throw ex }
+                    assert.throws(throwing, error => error === ex)
+                    assert.throws(throwing, { name: 'RangeError' })
+                    assert.throws(throwing, RangeError)
+                    let sync, asyncError
+                    try { assert.doesNotThrow(throwing, /missing/) } catch (e) { sync = e }
+                    try { await assert.doesNotReject(Promise.reject(ex), /missing/) } catch (e) { asyncError = e }
+                    check(sync === ex && asyncError === ex, 'unmatched errors rethrown')
+                    check(fails(() => assert.doesNotThrow(throwing, e => e === ex)), 'matched predicate')
+                    """);
+        }
+    }
+
+    @Test
+    void eventSnapshotsDoNotRefireOnceOrDropBursts() throws InterruptedException {
+        try (Installed installed = new Installed()) {
+            installed.checkAsync("""
+                    const events = req('node:events'), emitter = new events.EventEmitter()
+                    const trace = []
+                    emitter.once('event', function() { trace.push(1); this.emit('event') })
+                    emitter.once('event', function() { trace.push(this === emitter ? 2 : -2) })
+                    emitter.emit('event')
+                    check(trace.join() === '1,2', 'reentrant once')
+                    emitter.on('before', function() { trace.push(this === emitter ? 4 : -4) })
+                    emitter.prependOnceListener('before', function() { trace.push(this === emitter ? 3 : -3) })
+                    emitter.emit('before')
+                    check(trace.join() === '1,2,3,4', 'listener receivers')
+                    emitter.on(events.errorMonitor, () => trace.push(5))
+                    emitter.on('error', () => trace.push(6))
+                    emitter.emit('error', new Error('handled'))
+                    check(trace.join() === '1,2,3,4,5,6', 'error monitoring order')
+                    const stream = events.on(emitter, 'value')
+                    const first = stream.next()
+                    emitter.emit('value', 'first')
+                    emitter.emit('value', 'second')
+                    check((await first).value[0] === 'first', 'first queued event')
+                    check((await stream.next()).value[0] === 'second', 'second queued event')
+                    const waiting = stream.next()
+                    await stream.return()
+                    check((await waiting).done && emitter.listenerCount('value') === 0, 'iterator return releases listeners')
+                    check(emitter.listenerCount('error') === 1, 'existing error listener preserved')
+                    const other = new events.EventEmitter()
+                    const iter = events.on(other, 'value')[Symbol.asyncIterator]()
+                    const sentinel = new Error('early')
+                    other.emit('value', 7)
+                    other.emit('error', sentinel)
+                    check((await iter.next()).value[0] === 7, 'queued before error')
+                    let caught
+                    try { await iter.next() } catch (e) { caught = e }
+                    check(caught === sentinel && (await iter.next()).done && other.eventNames().length === 0, 'iterator failure')
+                    """);
+        }
+    }
+
+    @Test
+    void testCasesAreCountedOnceAndCleanupIsNotRetried() throws InterruptedException {
+        try (Installed installed = new Installed()) {
+            installed.eval("""
+                    const test = __nekoNodeResolve('node:test')
+                    console.info = line => __marks.add(String(line))
+                    test.afterEach(t => {
+                      if (t.name === 'cleanup') {
+                        __marks.add('hook')
+                        throw new Error('cleanup failed')
+                      }
+                    })
+                    test.afterEach(t => __marks.add('finished:' + t.name))
+                    test('cleanup', () => {})
+                    test('dynamic', t => { t.skip(); t.skip('again') })
+                    test.skip('declared', () => { throw new Error('not reached') })
+                    test.run()
+                    """);
+            installed.drainTimers();
+            assertTrue(installed.marks.contains("[NekoJS Test][SUMMARY] passed=0 failed=1 skipped=2 todo=0"),
+                    "Unexpected summary: " + installed.marks);
+            assertTrue(installed.marks.stream().filter("hook"::equals).count() == 1, "Cleanup must run once");
+            assertTrue(installed.marks.contains("finished:cleanup"), "Later cleanup hooks must still run");
+            assertFalse(installed.marks.contains("[NekoJS Test][PASS] dynamic"), "A skipped test must not pass");
+        }
+    }
+
+    @Test
+    void utilityAdaptersKeepReceiversAndArrayBufferAliases() throws InterruptedException {
+        try (Installed installed = new Installed()) {
+            installed.checkAsync("""
+                    const util = req('node:util')
+                    const obj = { key: 'value', get(cb) { cb(null, this.key) } }
+                    check(await util.promisify(obj.get).call(obj) === 'value', 'promisify receiver')
+                    check(util.format('r: %s %d', 'x') === 'r: x %d', 'unfilled placeholder')
+                    check(util.format('r: %s %% %d', 'x', 3, 'y') === 'r: x % 3 y', 'extra argument')
+                    const b = new ArrayBuffer(12), v = new Uint8Array(b, 4, 3), data = new DataView(b, 4, 4)
+                    const copy = structuredClone({v, b, w: v, data})
+                    check(copy.v.buffer === copy.b && copy.v === copy.w && copy.v.byteOffset === 4, 'view and backing buffer')
+                    check(copy.v.length === 3 && copy.data.byteLength === 4 && copy.data.buffer === copy.b, 'view bounds')
+                    copy.v[0] = 8
+                    check(copy.data.getUint8(0) === 8 && v[0] === 0, 'view alias and original isolation')
+                    """);
+        }
+    }
+
+    @Test
+    void pathsUseTheCurrentScriptDirectoryAndPreserveRootComponents() throws InterruptedException {
+        try (Installed installed = new Installed()) {
+            installed.checkAsync("""
+                    const path = req('node:path'), fs = req('node:fs')
+                    const dir = 'nekojs/node-path-' + Date.now()
+                    const initial = process.cwd()
+                    fs.mkdirSync(dir, {recursive: true})
+                    try {
+                      process.chdir(dir)
+                      check(path.resolve('x') === path.resolve(process.cwd(), 'x'), 'current directory')
+                      check(path.resolve(initial) === initial, 'absolute path')
+                      check(path.relative('part', path.resolve('part', 'tail')) === 'tail', 'relative inputs')
+                      check(path.join('a', '/b') === 'a' + path.sep + 'b', 'joined prefix')
+                      check(path.normalize('x/..') === '.', 'empty normalization')
+                      check(path.dirname(path.sep) === path.sep, 'root dirname')
+                      const posix = path.posix
+                      check(posix.resolve('..', 'db') === posix.dirname(posix.resolve()) + '/db', 'parent path')
+                      check(posix.resolve('x', '/absolute', '..', 'db') === '/db', 'absolute reset')
+                      check(posix.format({root: '/', name: 'base', ext: '.log'}) === '/base.log', 'format root')
+                      check(posix.format({dir: '/a', name: 'base', ext: 'log'}) === '/a/base.log', 'format dot')
+                      check(posix.relative('/hi', '/hi') === '.', 'same path')
+                    } finally {
+                      process.chdir(initial)
+                      fs.rmSync(dir, {recursive: true, force: true})
+                    }
+                    const os = req('node:os')
+                    check(os.release() === String(__nekoNodeRuntime.os().release()), 'OS release')
+                    check(os.version() === String(__nekoNodeRuntime.os().version()), 'OS version')
+                    """);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void binaryOperationsPreserveBytesViewsAndCopies(boolean sandboxInterop) throws InterruptedException {
+        try (Installed installed = new Installed(sandboxInterop)) {
+            installed.checkAsync("""
+                    const { Buffer, Blob } = req('node:buffer')
+                    const low = Buffer.from([0x7f]), high = Buffer.from([0x80]), last = Buffer.from([0xff])
+                    check(Buffer.compare(high, low) === 1 && low.compare(high) === -1, 'unsigned compare')
+                    check(last.compare(low) === 1 && last.compare(last) === 0, 'normalized comparison')
+                    for (const [text, encoding, size] of [['cafebabe', 'hex', 4], ['YWJj', 'base64', 3],
+                            ['--8', 'base64url', 2], ['\u65e5', 'utf8', 3]]) {
+                      check(Buffer.byteLength(text, encoding) === size && Buffer.from(text, encoding).length === size, encoding)
+                    }
+                    const original = Buffer.from([5, 6, 7])
+                    const copy = Buffer.from(original), view = original.subarray(1, 2)
+                    check(copy.length === 3 && view.length === 1, 'buffer lengths')
+                    copy[0] = 40
+                    view[0] = 44
+                    check(original[0] === 5 && original[1] === 44 && copy[1] === 6, 'copy and view aliasing')
+                    check(Buffer.concat([copy, view], 1).toString('hex') === '28', 'truncate')
+                    check(Buffer.concat([view], 3).toString('hex') === '2c0000', 'zero pad')
+                    check(Buffer.concat([copy, view]).toString('hex') === '2806072c', 'auto length')
+                    check(Buffer.concat([copy], 0).length === 0, 'explicit zero length')
+                    const bytes = new Uint8Array([9, 16, 255, 8])
+                    const blob = new Blob([bytes.subarray(1, 3)])
+                    bytes[2] = 0
+                    const saved = new Uint8Array(await blob.arrayBuffer())
+                    check(blob.size === 2 && saved[0] === 16 && saved[1] === 255, 'binary blob snapshot')
+                    saved[0] = 33
+                    check(new Uint8Array(await blob.arrayBuffer())[0] === 16, 'independent arrayBuffer results')
+                    check(await new Blob(['éA']).slice(2, 3).text() === 'A', 'byte slice')
+                    const nested = new Uint8Array(await new Blob([blob, view]).arrayBuffer())
+                    check(nested.length === 3 && nested[0] === 16 && nested[1] === 255 && nested[2] === 44, 'nested blob')
+                    """);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void fsPreservesBinaryDataAndReportsEachResultOnce(boolean sandboxInterop) throws InterruptedException {
+        try (Installed installed = new Installed(sandboxInterop)) {
+            installed.checkAsync("""
+                    const fs = req('node:fs')
+                    const dir = 'nekojs/node-fs-binary-' + Date.now(), file = dir + '/data'
+                    fs.mkdirSync(dir, {recursive: true})
+                    try {
+                      const raw = Buffer.from([0xc3, 0x28, 0xff])
+                      for (const append of [
+                        () => fs.appendFileSync(file, raw),
+                        () => new Promise((resolve, reject) => fs.appendFile(file, raw, e => e ? reject(e) : resolve())),
+                        () => fs.promises.appendFile(file, raw),
+                        () => fs.writeFileSync(file, raw, {flag: 'a'}),
+                        () => fs.appendFileSync(file, new Uint8Array([0, 195, 40, 255]).subarray(1)),
+                      ]) {
+                        fs.writeFileSync(file, 'q')
+                        await append()
+                        check(fs.readFileSync(file, 'hex') === '71c328ff', 'raw append')
+                        check(fs.statSync(file).size === 4, 'written size')
+                      }
+                      fs.writeFileSync(file, 'QUI=', 'base64')
+                      fs.appendFileSync(file, 'ff', { encoding: 'hex' })
+                      check(await fs.promises.readFile(file, 'hex') === '4142ff', 'encoded file')
+                      const sentinel = new Error('callback')
+                      for (const name of [file, file + '-missing']) {
+                        let calls = 0, caught
+                        try {
+                          fs.readFile(name, 'hex', (err, result) => {
+                            calls++
+                            check(name === file ? !err && result === '4142ff' : !!err, 'read callback')
+                            throw sentinel
+                          })
+                        } catch (error) { caught = error }
+                        check(calls === 1 && caught === sentinel, 'callback exception propagation')
+                      }
+                      fs.unlinkSync(file)
+                      check(!fs.existsSync(file), 'regular file removed')
+                      for (const unlink of [
+                        () => fs.unlinkSync(dir),
+                        () => new Promise((resolve, reject) => fs.unlink(dir, e => e ? reject(e) : resolve())),
+                        () => fs.promises.unlink(dir),
+                      ]) {
+                        let caught
+                        try { await unlink() } catch (error) { caught = error }
+                        check(caught && caught.code === 'EISDIR' && fs.existsSync(dir), 'directory preserved: ' + caught)
+                      }
+                    } finally {
+                      fs.rmSync(dir, {recursive: true, force: true})
+                    }
+                    """);
         }
     }
 

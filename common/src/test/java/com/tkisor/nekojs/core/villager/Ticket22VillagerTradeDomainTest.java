@@ -350,6 +350,23 @@ class Ticket22VillagerTradeDomainTest {
     }
 
     @Test
+    void distinctPriceMultipliersSurviveDeduplication() throws Exception {
+        try (Harness harness = new Harness()) {
+            harness.applier.seed("synthetic:set", 0);
+            harness.writeServerScript("trades.js", """
+                    TradeEvents.declaration(event => {
+                      for (const priceMultiplier of [0.123441, 0.123449, 0.123441]) {
+                        event.add('synthetic:set', { cost: '1x minecraft:emerald', result: '1x minecraft:apple', priceMultiplier })
+                      }
+                    })
+                    """);
+            harness.load();
+            harness.root.reload(ScriptType.SERVER);
+            assertEquals(2, harness.applier.live.get("synthetic:set"));
+        }
+    }
+
+    @Test
     void duplicateDeclarationsInOneBatchCollapseIntoOneTrade() throws Exception {
         try (Harness harness = new Harness()) {
             harness.applier.seed("synthetic:set", 0);

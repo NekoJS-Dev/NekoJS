@@ -58,13 +58,19 @@ public final class NekoNodeFS {
             throw new IOException("File is too large to read into a string (" + size
                     + " bytes; maximum is " + NekoNodeBuffer.MAX_ALLOC_BYTES + "): " + target);
         }
-        return new String(Files.readAllBytes(target), NekoNodeBuffer.charset(encoding));
+        return new NekoNodeBuffer(Files.readAllBytes(target)).toString(encoding);
     }
 
     public synchronized void writeFile(String path, String data, String encoding, boolean append, boolean exclusive) throws IOException {
         Path target = resolveWrite(path);
         createParentDirectories(target);
-        Files.writeString(target, data == null ? "" : data, NekoNodeBuffer.charset(encoding), openOptions(append, exclusive));
+        OpenOption[] options = openOptions(append, exclusive);
+        if (NekoNodeBuffer.isBinaryEncoding(encoding)) {
+            Files.write(target, NekoNodeBuffer.encode(data, encoding), options);
+        } else {
+            // Keep the charset writer's error reporting for malformed or unmappable text.
+            Files.writeString(target, data == null ? "" : data, NekoNodeBuffer.charset(encoding), options);
+        }
     }
 
     public synchronized void writeFileBuffer(String path, NekoNodeBuffer data, boolean append, boolean exclusive) throws IOException {
@@ -129,7 +135,11 @@ public final class NekoNodeFS {
     }
 
     public synchronized void unlink(String path) throws IOException {
-        Files.delete(resolveWriteExisting(path));
+        Path target = resolveWriteExisting(path);
+        if (Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
+            throw new FileSystemException(target.toString(), null, "[NEKO-2006] EISDIR: cannot unlink a directory");
+        }
+        Files.delete(target);
     }
 
     public synchronized List<String> readdir(String path) throws IOException {
