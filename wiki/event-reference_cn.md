@@ -927,7 +927,7 @@ Assets.texture('mymod:my_item', 'item')  // → textures/item/my_item.png
 |---|---|---|
 | `addEntries` | `'item'` 或 `'fluid'` | 在 JEI 列表里添加条目：`event.add(id)` |
 | `removeEntries` | `'item'` 或 `'fluid'` | 从 JEI 列表里隐藏条目：`event.add(id)`。只是隐藏，不影响游戏 |
-| `removeRecipes` | — | 按配方 id 隐藏配方：`event.remove(配方 id)` |
+| `removeRecipes` | — | `event.remove(recipeId)` 在所有分类中隐藏该配方。同一轮事件中，所有监听器的 `event.removeFromCategory(categoryId, recipeId)` 请求共用最后一次指定的分类。调用顺序不影响全局隐藏 |
 | `removeCategories` | — | 隐藏整个配方分类：`event.remove(分类 id)` |
 | `addInformation` | — | 给条目加说明页：`event.add(id, 文字)` |
 

@@ -927,7 +927,7 @@ Changes what JEI shows. Goes in `client_scripts`. Only available on NeoForge wit
 |---|---|---|
 | `addEntries` | `'item'` or `'fluid'` | Add entries to the JEI list: `event.add(id)` |
 | `removeEntries` | `'item'` or `'fluid'` | Hide entries from the JEI list: `event.add(id)`. Only hides them; the game is unaffected |
-| `removeRecipes` | — | Hide recipes by recipe id: `event.remove(recipeId)` |
+| `removeRecipes` | — | `event.remove(recipeId)` hides a recipe in every category. All `event.removeFromCategory(categoryId, recipeId)` calls across listeners in the same event use the last category specified. Call order never limits a global removal |
 | `removeCategories` | — | Hide a whole recipe category: `event.remove(categoryId)` |
 | `addInformation` | — | Add an information page to an entry: `event.add(id, text)` |
 
