@@ -175,6 +175,19 @@ class ApiSurfaceModelTest {
     }
 
     @Test
+    void prereleaseNumericIdentifiersRejectLeadingZerosAndHaveNoLongLimit() {
+        assertThrows(IllegalArgumentException.class, () -> ApiVersion.parse("1.0.0-rc.09"));
+        assertThrows(IllegalArgumentException.class, () -> new ApiVersion(1, 0, 0, "00", null));
+        assertEquals("1.0.0-rc.0.000abc+09", ApiVersion.parse("1.0.0-rc.0.000abc+09").toString());
+        ApiVersion large = ApiVersion.parse("1.0.0-9223372036854775808");
+        assertEquals(0, large.compareTo(large));
+        assertTrue(large.compareTo(ApiVersion.parse("1.0.0-9223372036854775807")) > 0);
+        assertTrue(large.compareTo(ApiVersion.parse("1.0.0-9223372036854775809")) < 0);
+        assertTrue(large.compareTo(ApiVersion.parse("1.0.0-1" + "0".repeat(100))) < 0);
+        assertTrue(large.compareTo(ApiVersion.parse("1.0.0-alpha")) < 0);
+    }
+
+    @Test
     void apiVersionComparison() {
         ApiVersion v1 = ApiVersion.parse("1.0.0");
         ApiVersion v2 = ApiVersion.parse("1.0.1");
