@@ -22,6 +22,7 @@ val libs = the<LibrariesForLibs>()
 val mcVersion = property("deps.minecraft") as String
 val neoVersion = property("deps.neo") as String
 val jeiFileId = property("deps.jei") as String
+val mezzConfigVersion = findProperty("deps.mezz_config") as String?
 val mcRange = property("deps.mc_range") as String
 val neoRange = property("deps.neo_range") as String
 val javaRelease = (property("deps.java") as String).toInt()
@@ -52,6 +53,9 @@ tasks.withType<Jar>().configureEach { archiveVersion.set("$mcVersion-$modVersion
 
 repositories {
     mavenCentral()
+    if (mezzConfigVersion != null) {
+        maven("https://maven.blamejared.com/") { content { includeGroup("net.mezzdev.config") } }
+    }
     exclusiveContent {
         forRepository { maven { url = uri("https://cursemaven.com") } }
         filter { includeGroup("curse.maven") }
@@ -166,6 +170,10 @@ neoForge {
 dependencies {
     implementation(project(":common"))
     implementation("curse.maven:jei-238222:$jeiFileId")
+    // CurseMaven does not publish the required mod dependencies of newer JEI files.
+    mezzConfigVersion?.let { version ->
+        runtimeOnly("net.mezzdev.config:mezz_config-${mcVersion.removeSuffix(".0")}-neoforge:$version")
+    }
 
     compileOnly(libs.lombok)
     annotationProcessor(libs.lombok)
