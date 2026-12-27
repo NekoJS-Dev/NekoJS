@@ -487,7 +487,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         layoutCount++;
         rootId = candidateRootId;
         InspectorSnapshot candidate = InspectorSnapshots.read(rootId == null ? "unknown" : rootId,
-                "neoforge-host", Value.asValue(snapshot));
+                "minecraft-host", Value.asValue(snapshot));
         if (publish) {
             JsxHostTree.Transaction transaction = this.tree.begin();
             try {
@@ -1442,6 +1442,10 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     }
 
     boolean dispatchScroll(double mouseX, double mouseY, double delta) {
+        return dispatchScroll(mouseX, mouseY, 0, delta);
+    }
+
+    boolean dispatchScroll(double mouseX, double mouseY, double scrollX, double scrollY) {
         requireUsable("route a scroll event");
         List<JsxHostTree.Node> scope = inputRoots();
         JsxHostTree.Node window = null;
@@ -1456,8 +1460,10 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             if (!bool(window.props.get("active")) || bool(window.props.get("disabled"))) return true;
             scope = List.of(window);
         }
-        JsxHostTree.Node node = scrollHit(scope, mouseX, mouseY);
+        JsxHostTree.Node node = scrollHit(scope, mouseX, mouseY, scrollY == 0);
         if (node == null) return modalActive() || window != null || presentation != null;
+        double delta = scrollX != 0 && "row".equals(node.props.get("direction")) ? scrollX : scrollY;
+        if (delta == 0) return modalActive() || window != null || presentation != null;
         double current = number(node.props.get("scrollOffset"), 0);
         double next = clamp(current - delta * 12, 0, node.scrollRange);
         node.props.put("scrollOffset", next);
@@ -1559,7 +1565,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             }
             if (shortcutKey == compat.shortcutKeyX()) {
                 node.replaceSelection("");
-                publishInput(node);
+                publishInput(node, true);
             }
             return true;
         }
@@ -1573,7 +1579,7 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
             }
             String previous = node.inputValue;
             if (pasted != null) node.insertText(pasted, integer(node.props.get("maxLength"), Integer.MAX_VALUE));
-            if (!previous.equals(node.inputValue)) publishInput(node);
+            if (!previous.equals(node.inputValue)) publishInput(node, true);
             return true;
         }
         if (control && shortcutKey == compat.shortcutKeyA()) {
@@ -1604,14 +1610,14 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         } else {
             return false;
         }
-        publishInput(node);
+        publishInput(node, true);
         return true;
     }
 
-    private void publishInput(JsxHostTree.Node node) {
+    private void publishInput(JsxHostTree.Node node, boolean changed) {
         node.props.put("value", node.inputValue);
         dispatch(node, "textInput", Map.of("value", node.inputValue));
-        dispatch(node, "change", Map.of("value", node.inputValue));
+        if (changed) dispatch(node, "change", Map.of("value", node.inputValue));
     }
 
     boolean textInput(int codepoint) {
@@ -1620,8 +1626,9 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
         if (focused == null || !"input".equals(focused.type) || bool(focused.props.get("disabled"))) return modalActive();
         String next = new String(Character.toChars(codepoint));
         int maxLength = integer(focused.props.get("maxLength"), Integer.MAX_VALUE);
+        String previous = focused.inputValue;
         focused.insertText(next, maxLength);
-        publishInput(focused);
+        publishInput(focused, !previous.equals(focused.inputValue));
         return true;
     }
 
@@ -1868,14 +1875,19 @@ public final class JsxHostAdapter implements GenerationGlobals.UiRoot, UiInspect
     }
 
     static JsxHostTree.Node scrollHit(List<JsxHostTree.Node> values, double x, double y) {
+        return scrollHit(values, x, y, false);
+    }
+
+    private static JsxHostTree.Node scrollHit(List<JsxHostTree.Node> values, double x, double y, boolean horizontalOnly) {
         for (int i = values.size() - 1; i >= 0; i--) {
             JsxHostTree.Node node = values.get(i);
             if (!node.isVisible() || !node.containsPoint(x, y)) continue;
-            JsxScrollBar.Geometry bar = JsxScrollBar.geometry(node);
+            boolean eligible = "scroll".equals(node.type) && (!horizontalOnly || "row".equals(node.props.get("direction")));
+            JsxScrollBar.Geometry bar = eligible ? JsxScrollBar.geometry(node) : null;
             if (bar != null && bar.contains(x, y)) return node;
-            JsxHostTree.Node child = scrollHit(node.children, x, y);
+            JsxHostTree.Node child = scrollHit(node.children, x, y, horizontalOnly);
             if (child != null) return child;
-            if ("scroll".equals(node.type)) return node;
+            if (eligible) return node;
         }
         return null;
     }

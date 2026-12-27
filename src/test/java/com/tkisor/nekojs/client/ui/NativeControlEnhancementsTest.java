@@ -32,6 +32,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Native adapter checks use an in-memory clipboard and a recording painter, never an OS window. */
 class NativeControlEnhancementsTest {
     @Test
+    void typingAtCapacityReportsEachInputButOnlyActualChanges() throws Exception {
+        try (Harness fixture = new Harness("input", Map.of("value", "A", "maxLength", 3))) {
+            JsxHostTree.Node node = fixture.node();
+            node.focused = true;
+            node.collapseSelection(1);
+            for (char c : "BCD".toCharArray()) assertTrue(fixture.base.adapter.textInput(c));
+            assertEquals("ABC", node.inputValue);
+            assertEquals(List.of("AB", "ABC", "ABC"), fixture.inputs);
+            assertEquals(List.of("AB", "ABC"), fixture.changes);
+            node.moveCursor(2, true);
+            assertTrue(fixture.base.adapter.textInput('C'));
+            assertEquals(List.of("AB", "ABC"), fixture.changes);
+            node.moveCursor(2, true);
+            assertTrue(fixture.base.adapter.textInput('F'));
+            assertEquals(List.of("AB", "ABC", "ABF"), fixture.changes);
+        }
+    }
+
+    @Test
     void copyCutAndPastePreserveUnicodeAndCodePointCapacity() throws Exception {
         try (Harness fixture = new Harness("input", Map.of("value", "a😀bc", "maxLength", 4))) {
             JsxHostTree.Node node = fixture.node();
@@ -368,6 +387,7 @@ class NativeControlEnhancementsTest {
         final NativeUiScreenFixture base = new NativeUiScreenFixture();
         final JsxHostTree tree = new JsxHostTree();
         final MemoryClipboard clipboard = new MemoryClipboard();
+        final List<String> inputs = new ArrayList<>();
         final List<String> changes = new ArrayList<>();
         Runnable onChange = () -> { };
 
@@ -377,6 +397,7 @@ class NativeControlEnhancementsTest {
             field.set(base.adapter, tree);
             base.adapter.clipboard(clipboard);
             ProxyExecutable dispatch = args -> {
+                if (args[1].asString().equals("textInput")) inputs.add(args[2].getHashValue("value").asString());
                 if (args[1].asString().equals("change")) {
                     assertTrue(args[2].hasHashEntries());
                     assertTrue(args[2].getHashValue("value").isString());

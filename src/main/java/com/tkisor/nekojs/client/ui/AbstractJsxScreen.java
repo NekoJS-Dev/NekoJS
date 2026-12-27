@@ -46,7 +46,7 @@ public abstract class AbstractJsxScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        return !disposed && adapter.dispatchScroll(mouseX, mouseY, scrollY);
+        return !disposed && adapter.dispatchScroll(mouseX, mouseY, scrollX, scrollY);
     }
 
     protected final boolean dispatchKey(int key, int modifiers) {

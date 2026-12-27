@@ -14,6 +14,45 @@ class NativeScrollBarTest {
     private static final int THUMB = 0xFF7D8A9A;
     private static final int TRACK = 0xFF252D38;
 
+    @Test
+    void horizontalScrollUsesNativeXAndFallsBackToVerticalWheel() throws Exception {
+        try (NativeUiScreenFixture fixture = fixture(1280, true)) {
+            var inner = find(fixture.adapter.roots(), "inner");
+            var x = inner.x + 2;
+            var y = inner.y + 2;
+            for (int i = 1; i <= 4; i++) {
+                assertTrue(fixture.screen.mouseScrolled(x, y, i % 2 == 1 ? -2 : 0, i % 2 == 1 ? 0 : -2));
+                fixture.screen.tick();
+                assertEquals(24.0 * i, offset(find(fixture.adapter.roots(), "inner")));
+            }
+            assertEquals("-2,-2,-2,-2", fixture.context.eval("js", "deltas.join(',')").asString());
+            assertTrue(fixture.screen.mouseScrolled(x, y, -1, 2));
+            assertEquals(108.0, offset(find(fixture.adapter.roots(), "inner")));
+            assertTrue(fixture.screen.mouseScrolled(x, y, -10000, 0));
+            assertEquals(inner.scrollRange, offset(find(fixture.adapter.roots(), "inner")), 0.000001);
+            assertTrue(fixture.screen.mouseScrolled(x, y, 10000, 0));
+            assertEquals(0, offset(find(fixture.adapter.roots(), "inner")));
+            assertEquals(0, offset(find(fixture.adapter.roots(), "outer")));
+        }
+    }
+
+    @Test
+    void verticalScrollPassesHorizontalOnlyInputThrough() throws Exception {
+        try (NativeUiScreenFixture fixture = fixture(1280)) {
+            var inner = find(fixture.adapter.roots(), "inner");
+            assertFalse(fixture.screen.mouseScrolled(inner.x + 2, inner.y + 2, -2, 0));
+            assertEquals(0, fixture.context.eval("js", "scrolls").asInt());
+            assertEquals(0, offset(inner));
+        }
+    }
+
+    @Test
+    void inspectorIdentifiesTheSharedNativeHost() throws Exception {
+        try (NativeUiScreenFixture fixture = fixture(1280)) {
+            assertEquals("minecraft-host", fixture.adapter.inspect().source());
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {426, 427, 854, 1280})
     void thumbShowsProgressAndDisappearsWithoutOverflow(int width) throws Exception {
@@ -120,13 +159,13 @@ class NativeScrollBarTest {
         fixture.context.getBindings("js").putMember("horizontal", horizontal);
         fixture.context.eval("js", """
                 globalThis.short=false; globalThis.modal=false; globalThis.clicks=0;
-                globalThis.cover=false; globalThis.coverClicks=0; globalThis.scrolls=0;
+                globalThis.cover=false; globalThis.coverClicks=0; globalThis.scrolls=0; globalThis.deltas=[];
                 globalThis.root=UI.createRoot(()=>UI.element('screen',{
                   width:'fill',height:'fill',layout:'stack',children:[
                     UI.element('scroll',{id:'outer',width:200,height:110,scrollY:true,coordinateSpace:'design',children:
                       UI.element('column',{width:'fill',coordinateSpace:'design',children:[
                         UI.element('scroll',{id:'inner',width:160,height:60,scrollY:true,
-                          direction:horizontal?'row':'column',onScroll:()=>scrolls++,coordinateSpace:'design',children:
+                          direction:horizontal?'row':'column',onScroll:event=>{scrolls++;deltas.push(event.delta)},coordinateSpace:'design',children:
                           UI.element('panel',{id:'content',width:horizontal?(short?20:300):'fill',
                             height:horizontal?'fill':(short?20:300),
                             coordinateSpace:'design',onClick:()=>clicks++})}),

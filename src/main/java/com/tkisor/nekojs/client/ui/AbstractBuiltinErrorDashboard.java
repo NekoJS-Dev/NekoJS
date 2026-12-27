@@ -179,7 +179,7 @@ public abstract class AbstractBuiltinErrorDashboard extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        return route(() -> host.dispatchScroll(mouseX, mouseY, scrollY));
+        return route(() -> host.dispatchScroll(mouseX, mouseY, scrollX, scrollY));
     }
 
     protected final boolean handleKeyPressed(int key, int modifiers) {
