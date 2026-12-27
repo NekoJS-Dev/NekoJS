@@ -121,6 +121,16 @@ python3 tools/nekojs-ci-gates.py source-roots --node <node>
 | Runtime reload, state, persistence, or threading | Targeted lifecycle/state/reload tests under `:common:check`; add `:26.1.2:runGameTestServer` when crossing into Minecraft. |
 | Loader startup, Mixin, GUI/chat, or game behavior | Affected `:<node>:build`, Fabric `:<node>:runServer` smoke, and `./gradlew :26.1.2:runGameTestServer` (check `All <N> required tests passed` in `versions/26.1.2/run/logs/`). |
 
+### Registry-dependent tests on NeoForge 26.x
+
+Bare JUnit skips tests that need a populated Minecraft registry. Run the same test classes on a GameTest server with the target node's codecs and frozen registries.
+
+```bash
+./gradlew -I tools/nekojs-registry-tests.init.gradle :26.4.0:runRegistryTests
+```
+
+Replace `26.4.0` with the target 26.x NeoForge node. The run uses `versions/<node>/build/registry-test-server/` and writes per-method results to `junit-summary.txt` there. Missing results, empty runs, failures, skipped tests and aborts fail the task. Add new registry-dependent suites to [RegistryChecks](../../tools/registry-tests/RegistryChecks.java). For 1.21.1, use `:1.21.1:nativeRecipeProbeTest`.
+
 ### Optional TypeScript 7 comparison
 
 ```bash

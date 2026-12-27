@@ -1,0 +1,46 @@
+// Run with -I tools/nekojs-registry-tests.init.gradle :26.4.0:runRegistryTests.
+// Use a private game directory and launch the regular test bytecode after registry freeze.
+gradle.beforeProject { p ->
+    if (!p.name.startsWith("26.") || p.name.endsWith("-fabric")) return
+    p.plugins.withId("net.neoforged.moddev") {
+        def game = p.layout.buildDirectory.dir("registry-test-server").get().asFile
+        def report = new File(game, "junit-summary.txt")
+        def checks = p.sourceSets.create("registryChecks")
+        def tests = p.sourceSets.test
+        checks.java.srcDir(p.rootProject.file("tools/registry-tests"))
+        // Keep package-private loader test stubs out of the real NeoForge module.
+        p.tasks.named(checks.processResourcesTaskName).configure {
+            from(tests.output.classesDirs) { include("com/tkisor/nekojs/**") }
+        }
+        p.neoForge.mods.configureEach { mod ->
+            if (mod.name == "nekojs") mod.sourceSet(checks)
+        }
+        p.neoForge.runs.create("registryTests") { run ->
+            run.type.set("gameTestServer")
+            run.disableIdeRun()
+            run.systemProperty("neoforge.enabledGameTestNamespaces", "nekojs")
+            run.gameDirectory.set(game)
+            run.systemProperty("nekojs.node", p.name)
+            run.systemProperty("user.language", "en")
+            run.systemProperty("user.country", "US")
+            run.sourceSet.set(checks)
+        }
+        p.configurations.named(checks.runtimeOnlyConfigurationName).configure {
+            extendsFrom(p.configurations.testImplementation, p.configurations.testRuntimeOnly)
+        }
+        p.afterEvaluate {
+            checks.compileClasspath = tests.runtimeClasspath + tests.compileClasspath
+            checks.runtimeClasspath += p.sourceSets.main.runtimeClasspath
+            p.tasks.named("runRegistryTests").configure {
+                dependsOn(checks.classesTaskName)
+                doFirst { java.nio.file.Files.deleteIfExists(report.toPath()) }
+                doLast {
+                    if (!report.isFile() || !report.getText("UTF-8").startsWith("PASS ")) {
+                        throw new GradleException("Registry-backed JUnit tests did not pass. See " + report)
+                    }
+                    logger.lifecycle("Registry-backed JUnit tests: " + report.readLines("UTF-8").first())
+                }
+            }
+        }
+    }
+}
