@@ -88,11 +88,11 @@
   }
 
   function strictEqual(actual: unknown, expected: unknown, message?: string): void {
-    if (actual !== expected) fail(actual, expected, message, '===')
+    if (!Object.is(actual, expected)) fail(actual, expected, message, '===')
   }
 
   function notStrictEqual(actual: unknown, expected: unknown, message?: string): void {
-    if (actual === expected) fail(actual, expected, message, '!==')
+    if (Object.is(actual, expected)) fail(actual, expected, message, '!==')
   }
 
   function deepStrictEqual(actual: unknown, expected: unknown, message?: string): void {
@@ -126,15 +126,48 @@
     return !!counterparts && counterparts.indexOf(b) >= 0
   }
 
-  function isDeepStrictEqualValues(a: unknown, b: unknown, seen: NekoSeenPairs): boolean {
+  type NekoActivePairs = WeakMap<object, object>
+  type NekoCollection = Map<unknown, unknown> | Set<unknown>
+
+  function equalCollection(a: NekoCollection, b: NekoCollection, seen: NekoActivePairs): boolean {
+    if (a.size !== b.size) return false
+    // Primitive keys have a direct lookup. Structural keys must match one-to-one,
+    // including their associated values when a map has several equal-looking keys.
+    const structural = (key: unknown) => key !== null && typeof key === 'object'
+    const remaining = Array.from(b.entries()).filter(entry => structural(entry[0]))
+    for (const [key, value] of a.entries()) {
+      if (!structural(key)) {
+        if (!b.has(key)) return false
+        if (b instanceof Map && !isDeepStrictEqualValues(value, b.get(key), seen)) return false
+        continue
+      }
+      const index = remaining.findIndex(entry => isDeepStrictEqualValues(key, entry[0], seen)
+        && (!(a instanceof Map) || isDeepStrictEqualValues(value, entry[1], seen)))
+      if (index < 0) return false
+      remaining.splice(index, 1)
+    }
+    return true
+  }
+
+  function isDeepStrictEqualValues(a: unknown, b: unknown, seen: NekoActivePairs): boolean {
     if (Object.is(a, b)) return true
-    if (typeof a !== typeof b) return false
-    if (!a || !b || typeof a !== 'object') return false
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
     if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false
     if (Array.isArray(a) !== Array.isArray(b)) return false
-    if (seenBefore(seen, a, b)) return true
+    if (seen.has(a)) return seen.get(a) === b
+    seen.set(a, b)
+    try {
+      return equalContents(a, b, seen)
+    } finally {
+      // A failed candidate must not make the next unordered comparison succeed.
+      seen.delete(a)
+    }
+  }
+
+  function equalContents(a: object, b: object, seen: NekoActivePairs): boolean {
     if (a instanceof Date) return Object.is((a as Date).getTime(), (b as Date).getTime())
     if (a instanceof RegExp) return String(a) === String(b)
+    if ((a instanceof Map || a instanceof Set) && !equalCollection(a, b as NekoCollection, seen)) return false
     if (Array.isArray(a)) {
       if ((a as unknown[]).length !== (b as unknown[]).length) return false
       for (let i = 0; i < (a as unknown[]).length; i++) {
@@ -193,10 +226,9 @@
     try {
       fn()
     } catch (error) {
-      if (!expected || matchesExpected(error, expected)) {
-        const reason = (error as Error).message || error
-        fail(error, undefined, message || `Got unwanted exception: ${reason}`, 'doesNotThrow')
-      }
+      if (expected && !matchesExpected(error, expected)) throw error
+      const reason = (error && (error as Error).message) || error
+      fail(error, undefined, message || `Got unwanted exception: ${reason}`, 'doesNotThrow')
     }
   }
 
@@ -232,16 +264,19 @@
     }
     const promise = toMaybePromise(fn)
     return Promise.resolve(promise).catch((error: unknown) => {
-      if (!expected || matchesExpected(error, expected)) {
-        const reason = (error as Error).message || error
-        fail(error, undefined, message || `Got unwanted rejection: ${reason}`, 'doesNotReject')
-      }
+      if (expected && !matchesExpected(error, expected)) throw error
+      const reason = (error && (error as Error).message) || error
+      fail(error, undefined, message || `Got unwanted rejection: ${reason}`, 'doesNotReject')
     })
   }
 
   function matchesExpected(error: unknown, expected: NekoAssertExpected): boolean {
     if (expected instanceof RegExp) return expected.test(String((error && (error as Error).message) || error))
-    if (typeof expected === 'function') return error instanceof (expected as NekoErrorCtor) || (expected as NekoErrorPredicate)(error) === true
+    if (typeof expected === 'function') {
+      if (expected.prototype && error instanceof (expected as NekoErrorCtor)) return true
+      if (expected === Error || expected.prototype instanceof Error) return false
+      return (expected as NekoErrorPredicate)(error) === true
+    }
     if (expected && typeof expected === 'object') {
       for (const key of Object.keys(expected)) {
         const expectedValue = (expected as Record<string, unknown>)[key]
@@ -294,5 +329,14 @@
   })
   ;(assert as NekoAssert).default = assert
 
-  globalThis.__nekoNodeDefine(['assert', 'node:assert', 'assert/strict', 'node:assert/strict'], assert as NekoAssert)
+  function strict(value: unknown, message?: string): void { ok(value, message) }
+  Object.assign(strict, assert, {
+    equal: strictEqual,
+    notEqual: notStrictEqual,
+    deepEqual: deepStrictEqual,
+    notDeepEqual: notDeepStrictEqual,
+    default: strict
+  })
+  globalThis.__nekoNodeDefine(['assert', 'node:assert'], assert as NekoAssert)
+  globalThis.__nekoNodeDefine(['assert/strict', 'node:assert/strict'], strict)
 })()

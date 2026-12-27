@@ -26,7 +26,7 @@ declare module 'node:events' {
     export const errorMonitor: symbol;
     export let defaultMaxListeners: number;
     export function once(emitter: EventEmitter, name: string | symbol): Promise<unknown[]>;
-    export function on(emitter: EventEmitter, name: string | symbol): AsyncIterable<unknown[]>;
+    export function on(emitter: EventEmitter, name: string | symbol): AsyncIterableIterator<unknown[]>;
     export function listenerCount(emitter: EventEmitter, name: string | symbol): number;
 
     export interface NekoEventsModule {

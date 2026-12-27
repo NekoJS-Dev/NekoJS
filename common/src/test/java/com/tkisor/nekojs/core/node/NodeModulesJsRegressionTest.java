@@ -130,6 +130,132 @@ class NodeModulesJsRegressionTest {
     }
 
     @Test
+    void strictAssertionsAndErrorPredicatesRespectTheOriginalValues() throws InterruptedException {
+        try (Installed installed = new Installed()) {
+            installed.checkAsync("""
+                    const assert = req('node:assert'), strict = req('node:assert/strict')
+                    function fails(fn) {
+                      try { fn() } catch (e) { return e instanceof assert.AssertionError }
+                      return false
+                    }
+                    assert.equal('7', 7)
+                    check(fails(() => strict.equal('7', 7)), 'strict equality')
+                    assert.strictEqual(NaN, NaN)
+                    check(fails(() => assert.strictEqual(0, -0)), 'signed zero')
+                    check(fails(() => strict.notEqual(NaN, NaN)), 'negated NaN')
+                    check(assert.deepEqual([1], ['1']) && !assert.deepEqual([1], [2]), 'loose boolean helper')
+                    check(fails(() => strict.deepEqual([1], ['1'])), 'strict deep equality')
+                    const left = new Map([['v', { a: 1 }]]), right = new Map([['v', { a: 2 }]])
+                    check(fails(() => assert.deepStrictEqual(left, right)), 'map values')
+                    check(fails(() => assert.deepStrictEqual(new Set(['a']), new Set(['b']))), 'set elements')
+                    strict.deepEqual(new Set([{n: 1}, 'b']), new Set(['b', {n: 1}]))
+                    strict.deepEqual(new Map([[{k: 1}, 1], [{k: 1}, 2]]), new Map([[{k: 1}, 2], [{k: 1}, 1]]))
+                    const a = new Map(), b = new Map()
+                    a.set('self', a)
+                    b.set('self', b)
+                    strict.deepEqual(a, b)
+                    const ex = new RangeError('wrong')
+                    const throwing = () => { throw ex }
+                    assert.throws(throwing, error => error === ex)
+                    assert.throws(throwing, { name: 'RangeError' })
+                    assert.throws(throwing, RangeError)
+                    let sync, asyncError
+                    try { assert.doesNotThrow(throwing, /missing/) } catch (e) { sync = e }
+                    try { await assert.doesNotReject(Promise.reject(ex), /missing/) } catch (e) { asyncError = e }
+                    check(sync === ex && asyncError === ex, 'unmatched errors rethrown')
+                    check(fails(() => assert.doesNotThrow(throwing, e => e === ex)), 'matched predicate')
+                    """);
+        }
+    }
+
+    @Test
+    void eventSnapshotsDoNotRefireOnceOrDropBursts() throws InterruptedException {
+        try (Installed installed = new Installed()) {
+            installed.checkAsync("""
+                    const events = req('node:events'), emitter = new events.EventEmitter()
+                    const trace = []
+                    emitter.once('event', function() { trace.push(1); this.emit('event') })
+                    emitter.once('event', function() { trace.push(this === emitter ? 2 : -2) })
+                    emitter.emit('event')
+                    check(trace.join() === '1,2', 'reentrant once')
+                    emitter.on('before', function() { trace.push(this === emitter ? 4 : -4) })
+                    emitter.prependOnceListener('before', function() { trace.push(this === emitter ? 3 : -3) })
+                    emitter.emit('before')
+                    check(trace.join() === '1,2,3,4', 'listener receivers')
+                    emitter.on(events.errorMonitor, () => trace.push(5))
+                    emitter.on('error', () => trace.push(6))
+                    emitter.emit('error', new Error('handled'))
+                    check(trace.join() === '1,2,3,4,5,6', 'error monitoring order')
+                    const stream = events.on(emitter, 'value')
+                    const first = stream.next()
+                    emitter.emit('value', 'first')
+                    emitter.emit('value', 'second')
+                    check((await first).value[0] === 'first', 'first queued event')
+                    check((await stream.next()).value[0] === 'second', 'second queued event')
+                    const waiting = stream.next()
+                    await stream.return()
+                    check((await waiting).done && emitter.listenerCount('value') === 0, 'iterator return releases listeners')
+                    check(emitter.listenerCount('error') === 1, 'existing error listener preserved')
+                    const other = new events.EventEmitter()
+                    const iter = events.on(other, 'value')[Symbol.asyncIterator]()
+                    const sentinel = new Error('early')
+                    other.emit('value', 7)
+                    other.emit('error', sentinel)
+                    check((await iter.next()).value[0] === 7, 'queued before error')
+                    let caught
+                    try { await iter.next() } catch (e) { caught = e }
+                    check(caught === sentinel && (await iter.next()).done && other.eventNames().length === 0, 'iterator failure')
+                    """);
+        }
+    }
+
+    @Test
+    void testCasesAreCountedOnceAndCleanupIsNotRetried() throws InterruptedException {
+        try (Installed installed = new Installed()) {
+            installed.eval("""
+                    const test = __nekoNodeResolve('node:test')
+                    console.info = line => __marks.add(String(line))
+                    test.afterEach(t => {
+                      if (t.name === 'cleanup') {
+                        __marks.add('hook')
+                        throw new Error('cleanup failed')
+                      }
+                    })
+                    test.afterEach(t => __marks.add('finished:' + t.name))
+                    test('cleanup', () => {})
+                    test('dynamic', t => { t.skip(); t.skip('again') })
+                    test.skip('declared', () => { throw new Error('not reached') })
+                    test.run()
+                    """);
+            installed.drainTimers();
+            assertTrue(installed.marks.contains("[NekoJS Test][SUMMARY] passed=0 failed=1 skipped=2 todo=0"),
+                    "Unexpected summary: " + installed.marks);
+            assertTrue(installed.marks.stream().filter("hook"::equals).count() == 1, "Cleanup must run once");
+            assertTrue(installed.marks.contains("finished:cleanup"), "Later cleanup hooks must still run");
+            assertFalse(installed.marks.contains("[NekoJS Test][PASS] dynamic"), "A skipped test must not pass");
+        }
+    }
+
+    @Test
+    void utilityAdaptersKeepReceiversAndArrayBufferAliases() throws InterruptedException {
+        try (Installed installed = new Installed()) {
+            installed.checkAsync("""
+                    const util = req('node:util')
+                    const obj = { key: 'value', get(cb) { cb(null, this.key) } }
+                    check(await util.promisify(obj.get).call(obj) === 'value', 'promisify receiver')
+                    check(util.format('r: %s %d', 'x') === 'r: x %d', 'unfilled placeholder')
+                    check(util.format('r: %s %% %d', 'x', 3, 'y') === 'r: x % 3 y', 'extra argument')
+                    const b = new ArrayBuffer(12), v = new Uint8Array(b, 4, 3), data = new DataView(b, 4, 4)
+                    const copy = structuredClone({v, b, w: v, data})
+                    check(copy.v.buffer === copy.b && copy.v === copy.w && copy.v.byteOffset === 4, 'view and backing buffer')
+                    check(copy.v.length === 3 && copy.data.byteLength === 4 && copy.data.buffer === copy.b, 'view bounds')
+                    copy.v[0] = 8
+                    check(copy.data.getUint8(0) === 8 && v[0] === 0, 'view alias and original isolation')
+                    """);
+        }
+    }
+
+    @Test
     void pathsUseTheCurrentScriptDirectoryAndPreserveRootComponents() throws InterruptedException {
         try (Installed installed = new Installed()) {
             installed.checkAsync("""
