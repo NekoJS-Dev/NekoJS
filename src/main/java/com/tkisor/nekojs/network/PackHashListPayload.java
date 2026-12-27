@@ -19,9 +19,11 @@ public record PackHashListPayload(List<HashEntry> entries) implements CustomPack
 
     private static final int MAX_SYNC_ID_LENGTH = 256;
     private static final int MAX_HASH_LENGTH = 128;
-    private static final int MAX_ENTRIES = 256;
 
     public PackHashListPayload {
+        if (entries.size() > PackSyncClient.MAX_HASH_ENTRIES) {
+            throw new IllegalArgumentException("[NEKO-3017] Too many pack hash entries: " + entries.size());
+        }
         entries = List.copyOf(entries);
     }
 
@@ -51,7 +53,7 @@ public record PackHashListPayload(List<HashEntry> entries) implements CustomPack
 
     private static PackHashListPayload read(FriendlyByteBuf buf) {
         int count = buf.readVarInt();
-        if (count > MAX_ENTRIES) {
+        if (count < 0 || count > PackSyncClient.MAX_HASH_ENTRIES) {
             throw new IllegalArgumentException("Too many pack hash entries: " + count);
         }
         List<HashEntry> entries = new ArrayList<>(count);

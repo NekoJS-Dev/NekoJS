@@ -2,6 +2,7 @@ package com.tkisor.nekojs.network;
 
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.core.pack.sync.PackContentFile;
+import com.tkisor.nekojs.core.pack.sync.PackSyncClient;
 import com.tkisor.nekojs.core.pack.sync.SyncedPack;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -30,18 +31,28 @@ public record PackBundlePayload(List<PackEntry> packs) implements CustomPacketPa
         }
     }
 
-    public record FileEntry(String relativePath, byte[] bytes) {}
+    public record FileEntry(String relativePath, byte[] bytes) {
+        public FileEntry {
+            if (relativePath.length() > PackSyncClient.MAX_PATH_LENGTH) {
+                throw new IllegalArgumentException("[NEKO-3017] Client package path exceeds "
+                        + PackSyncClient.MAX_PATH_LENGTH + " characters: " + relativePath);
+            }
+        }
+    }
 
     private static final int MAX_SYNC_ID_LENGTH = 256;
     private static final int MAX_SCOPE_LENGTH = 32;
-    private static final int MAX_PATH_LENGTH = 512;
-    private static final int MAX_PACKS = 256;
-    private static final int MAX_FILES = 4096;
-    private static final int MAX_MANIFEST_BYTES = 512 * 1024;
-    private static final int MAX_FILE_BYTES = 8 * 1024 * 1024;
 
     public PackBundlePayload {
+        checkCount(packs.size());
         packs = List.copyOf(packs);
+    }
+
+    private static void checkCount(int count) {
+        if (count < 0 || count > PackSyncClient.MAX_PACKS_PER_BUNDLE) {
+            throw new IllegalArgumentException("[NEKO-3017] Invalid script pack count: " + count
+                    + " (maximum " + PackSyncClient.MAX_PACKS_PER_BUNDLE + ")");
+        }
     }
 
     /** Conversion shared by every platform's push side: a list of {@link SyncedPack} becomes the wire bundle. */
@@ -85,21 +96,19 @@ public record PackBundlePayload(List<PackEntry> packs) implements CustomPacketPa
 
     private static PackBundlePayload read(FriendlyByteBuf buf) {
         int packCount = buf.readVarInt();
-        if (packCount > MAX_PACKS) {
-            throw new IllegalArgumentException("Too many packs in bundle: " + packCount);
-        }
+        checkCount(packCount);
         List<PackEntry> packs = new ArrayList<>(packCount);
         for (int i = 0; i < packCount; i++) {
             String syncId = buf.readUtf(MAX_SYNC_ID_LENGTH);
             String scope = buf.readUtf(MAX_SCOPE_LENGTH);
-            byte[] manifest = buf.readByteArray(MAX_MANIFEST_BYTES);
+            byte[] manifest = buf.readByteArray(PackSyncClient.MAX_MANIFEST_BYTES);
             int fileCount = buf.readVarInt();
-            if (fileCount > MAX_FILES) {
+            if (fileCount < 0 || fileCount > PackSyncClient.MAX_FILES_PER_PACK) {
                 throw new IllegalArgumentException("Too many files in pack " + syncId + ": " + fileCount);
             }
             List<FileEntry> files = new ArrayList<>(fileCount);
             for (int f = 0; f < fileCount; f++) {
-                files.add(new FileEntry(buf.readUtf(MAX_PATH_LENGTH), buf.readByteArray(MAX_FILE_BYTES)));
+                files.add(new FileEntry(buf.readUtf(PackSyncClient.MAX_PATH_LENGTH), buf.readByteArray(PackSyncClient.MAX_FILE_BYTES)));
             }
             packs.add(new PackEntry(syncId, scope, manifest, files));
         }
@@ -114,7 +123,7 @@ public record PackBundlePayload(List<PackEntry> packs) implements CustomPacketPa
             buf.writeByteArray(pack.manifestJson());
             buf.writeVarInt(pack.files().size());
             for (FileEntry file : pack.files()) {
-                buf.writeUtf(file.relativePath(), MAX_PATH_LENGTH);
+                buf.writeUtf(file.relativePath(), PackSyncClient.MAX_PATH_LENGTH);
                 buf.writeByteArray(file.bytes());
             }
         }

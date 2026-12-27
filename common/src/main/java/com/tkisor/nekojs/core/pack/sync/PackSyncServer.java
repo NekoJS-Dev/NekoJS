@@ -39,7 +39,8 @@ public final class PackSyncServer {
     /// Send hashes first during configuration. Follow with a bundle only if at least one pack
     /// was collected and the mode is not `hashOnly`.
     public static boolean shouldSendBundle(int gatheredPackCount) {
-        return gatheredPackCount > 0 && !hashOnly();
+        return enabled() && !hashOnly() && gatheredPackCount > 0
+                && gatheredPackCount <= PackSyncClient.MAX_PACKS_PER_BUNDLE;
     }
 
     /// Keep disabled or private providers visible during resolution so a same-name package
@@ -75,6 +76,12 @@ public final class PackSyncServer {
             } catch (Exception failure) {
                 NekoJS.LOGGER.warn("[NEKO-3016] Skipped sync of {}: {}", pack.selector(), failure.toString());
             }
+        }
+        // Check the complete dependency closure before either loader advertises any hashes.
+        int limit = hashOnly() ? PackSyncClient.MAX_HASH_ENTRIES : PackSyncClient.MAX_PACKS_PER_BUNDLE;
+        if (enabled() && snapshots.size() > limit) {
+            throw new IllegalStateException("[NEKO-3017] Too many script packs for synchronization: "
+                    + snapshots.size() + " (maximum " + limit + ")");
         }
         // Preserve registry order for resource overrides, independent of dependency order.
         return sources.stream().map(pack -> snapshots.get(pack.selector())).filter(Objects::nonNull).toList();

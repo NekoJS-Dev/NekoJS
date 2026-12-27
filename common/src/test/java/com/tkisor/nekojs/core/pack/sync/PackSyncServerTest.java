@@ -189,6 +189,28 @@ class PackSyncServerTest {
     }
 
     @Test
+    void contentLimitIsCheckedBeforeAdvertisingHashesAndDoesNotRestrictHashOnly() throws Exception {
+        config("all", true);
+        for (int i = 0; i < 64; i++) {
+            pack(packsRoot, "test" + i, "{\"id\":\"test" + i + "\",\"clientSync\":true}");
+        }
+        ScriptPackRegistry.get().refreshGlobalPacks(packsRoot);
+        var selected = PackSyncServer.collectSyncPacks();
+        assertEquals(64, selected.size());
+        assertTrue(PackSyncServer.shouldSendBundle(selected.size()));
+
+        pack(packsRoot, "extra", "{\"id\":\"extra\",\"clientSync\":true}");
+        ScriptPackRegistry.get().refreshGlobalPacks(packsRoot);
+        var failure = assertThrows(IllegalStateException.class, PackSyncServer::collectSyncPacks);
+        assertTrue(failure.getMessage().contains("65 (maximum 64)"), failure.getMessage());
+        assertFalse(PackSyncServer.shouldSendBundle(65));
+
+        config("hashOnly", true);
+        assertEquals(65, PackSyncServer.collectSyncPacks().size());
+        assertFalse(PackSyncServer.shouldSendBundle(65));
+    }
+
+    @Test
     void enabledAndModeReadFromEngineConfig() {
         assertFalse(PackSyncServer.enabled()); // Off by default.
         config("hashOnly");

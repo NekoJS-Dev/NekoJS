@@ -40,7 +40,7 @@ public class PackSyncConfigurationTask implements ConfigurationTask {
             PackHashListPayload hashes = PackHashListPayload.of(packs);
             listener.send(hashes);
             if (PackSyncServer.shouldSendBundle(packs.size())) {
-                if (packs.size() <= Long.SIZE && listener.hasChannel(PackCacheExchange.Query.TYPE)
+                if (listener.hasChannel(PackCacheExchange.Query.TYPE)
                         && listener.hasChannel(PackCacheExchange.Reply.TYPE)) {
                     var connection = listener.getConnection();
                     PackCacheExchange.begin(connection, packs, listener::send);

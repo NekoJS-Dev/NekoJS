@@ -18,7 +18,6 @@ import java.util.stream.Collectors;
 /// The offline signer and the server must select exactly the same public metadata and files.
 /// Full local archives keep their own manifest and content hash.
 record ClientPackProjection(JsonObject manifest, List<PackContentFile> files) {
-    private static final List<String> DIRECTORIES = List.of("client_scripts", "assets");
     private static final Set<String> METADATA = Set.of("id", "name", "version", "description",
             "authors", "enabled", "clientSync", "signature");
     private static final Set<String> DESCRIPTOR = Set.of("formatVersion", "entries", "capabilities",
@@ -67,7 +66,7 @@ record ClientPackProjection(JsonObject manifest, List<PackContentFile> files) {
             signature.keySet().retainAll(Set.of("algorithm", "keyId", "publicKey", "signature"));
         }
         var descriptor = ScriptPackManifest.parse(client, id).descriptor();
-        var files = PackTools.readFiles(root, DIRECTORIES, 0);
+        var files = PackTools.readFiles(root, PackTools.CLIENT_CONTENT_DIRS, 0);
         if (descriptor != null) {
             Set<String> names = files.stream().map(PackContentFile::relativePath).collect(Collectors.toSet());
             for (String entry : descriptor.entries().getOrDefault(ScriptType.CLIENT, List.of())) {
@@ -81,7 +80,7 @@ record ClientPackProjection(JsonObject manifest, List<PackContentFile> files) {
 
     static boolean isClientPath(String relativePath) {
         int slash = relativePath.indexOf('/');
-        if (slash <= 0 || !DIRECTORIES.contains(relativePath.substring(0, slash))) return false;
+        if (slash <= 0 || !PackTools.CLIENT_CONTENT_DIRS.contains(relativePath.substring(0, slash))) return false;
         try {
             PackTools.validatePath(relativePath, false);
             return true;

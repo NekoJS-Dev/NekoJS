@@ -40,7 +40,9 @@ import java.util.stream.Collectors;
 public final class PackSyncClient {
 
     /// Limits on bundle counts and byte sizes before staging.
-    public static final int MAX_PACKS_PER_BUNDLE = 64;
+    public static final int MAX_PACKS_PER_BUNDLE = Long.SIZE;
+    public static final int MAX_HASH_ENTRIES = 256;
+    public static final int MAX_PATH_LENGTH = 512;
     public static final int MAX_FILES_PER_PACK = 4096;
     public static final int MAX_FILE_BYTES = 8 * 1024 * 1024;
     public static final int MAX_MANIFEST_BYTES = 256 * 1024;

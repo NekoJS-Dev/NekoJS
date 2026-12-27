@@ -45,6 +45,7 @@ import java.util.Set;
 /** Author tooling shares the manifest parser, content hash, limits and transactional installer. */
 public final class PackTools {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    public static final List<String> CLIENT_CONTENT_DIRS = List.of("client_scripts", "assets");
     private static final String INVENTORY = "nekojs-pack.json";
     // ZIP stores local time. Stay clear of the DOS epoch sentinel, which adds a UTC extra field.
     private static final LocalDateTime ZIP_TIME = LocalDateTime.of(1980, 1, 2, 0, 0);
@@ -358,6 +359,10 @@ public final class PackTools {
             }
         }
         String first = relative.split("/", 2)[0];
+        if (CLIENT_CONTENT_DIRS.contains(first) && relative.length() > PackSyncClient.MAX_PATH_LENGTH) {
+            throw new IOException("[NEKO-1018] Client package path exceeds " + PackSyncClient.MAX_PATH_LENGTH
+                    + " characters (" + relative.length() + "): " + relative);
+        }
         if (!PackHasher.CONTENT_DIRS.contains(first) && !(metadata && (relative.equals(INVENTORY) || relative.equals(ScriptPackManifest.FILE_NAME)))) {
             throw new IOException("[NEKO-1018] Path is outside package content directories: " + relative);
         }

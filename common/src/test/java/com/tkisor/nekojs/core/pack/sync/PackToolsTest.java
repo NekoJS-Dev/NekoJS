@@ -32,6 +32,31 @@ import static org.junit.jupiter.api.Assertions.*;
 class PackToolsTest {
     @TempDir Path temporary;
 
+    @Test void authoringAndClientProjectionEnforceTheWirePathBudget() throws Exception {
+        Path root = PackTools.create(temporary.resolve("source"), "handbook", List.of(ScriptType.CLIENT));
+        String directory = "assets/handbook/" + ("x".repeat(100) + "/").repeat(4);
+        Files.createDirectories(root.resolve(directory));
+        for (int length : List.of(511, 512, 513)) {
+            String name = directory + "a".repeat(length - directory.length() - 4) + ".txt";
+            Files.writeString(root.resolve(name), "text");
+            var manifest = ClientPackProjection.readManifest(root);
+            if (length <= 512) {
+                assertTrue(PackTools.validate(root).files().stream().anyMatch(f -> f.relativePath().equals(name)));
+                assertTrue(ClientPackProjection.read(root, manifest, "handbook").files().stream()
+                        .anyMatch(f -> f.relativePath().equals(name)));
+                assertTrue(ClientPackProjection.isClientPath(name));
+            } else {
+                var error = assertThrows(IOException.class, () -> PackTools.validate(root));
+                assertTrue(error.getMessage().contains(name), error.getMessage());
+                assertTrue(error.getMessage().contains("512"), error.getMessage());
+                var sync = assertThrows(IOException.class, () -> ClientPackProjection.read(root, manifest, "handbook"));
+                assertTrue(sync.getMessage().contains(name), sync.getMessage());
+                assertFalse(ClientPackProjection.isClientPath(name));
+            }
+        }
+        PackTools.validatePath("server_scripts/" + directory + "s".repeat(100), false);
+    }
+
     @Test void bundledEntriesRoundTripWithoutTreatingDeclarationsAsScripts() throws Exception {
         Path pack = PackTools.create(temporary.resolve("source"), "polyglot", List.of(ScriptType.SERVER));
         Path scripts = pack.resolve("server_scripts");
