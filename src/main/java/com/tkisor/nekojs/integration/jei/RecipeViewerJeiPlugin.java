@@ -118,12 +118,11 @@ public class RecipeViewerJeiPlugin implements IModPlugin {
 
         Object targetCategory = event.category();
         Identifier categoryId = targetCategory == null ? null : Identifier.parse(String.valueOf(targetCategory));
+        Set<Identifier> globalIds = categoryId == null ? ids : parseIds(event.globalRecipes());
 
         for (IRecipeCategory<?> category : recipeManager.createRecipeCategoryLookup().get().toList()) {
-            if (categoryId != null && !categoryId.equals(category.getRecipeType().getUid())) {
-                continue;
-            }
-            hideRecipesFromCategory(recipeManager, category, ids);
+            Set<Identifier> selected = category.getRecipeType().getUid().equals(categoryId) ? ids : globalIds;
+            if (!selected.isEmpty()) hideRecipesFromCategory(recipeManager, category, selected);
         }
     }
 

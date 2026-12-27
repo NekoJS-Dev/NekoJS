@@ -16,6 +16,42 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RecipeJsonReplacementTest {
     @Test
+    void schemaPathsIsolateIdenticallyNamedInputAndOutputFields() {
+        var schemas = new RecipeEventSchemas(null);
+        schemas.register("test", "press", JsonParser.parseString("""
+                {"fields":{"feed":{"path":"used.mat","role":"input"},
+                           "product":{"path":"dest[1]['slot.2']","role":"output"},
+                           "decor":{"path":"display.mat","role":"other"},
+                           "result":{"role":"other"}}}
+                """));
+        var recipe = JsonParser.parseString("""
+                {"type":"test:press","used":{"mat":"old"},"display":{"mat":"old"},
+                 "dest":[{"slot.2":"old"},{"slot.2":"old"}],"result":"old","feed":"old"}
+                """).getAsJsonObject();
+        var old = new JsonPrimitive("old");
+        var input = RecipeJsonReplacement.input(new JsonPrimitive("input"), old::equals, old::equals, JsonObject::keySet);
+        var output = RecipeJsonReplacement.output(new JsonPrimitive("output"), old::equals, JsonObject::keySet);
+        assertTrue(input.apply(recipe, schemas.inputKeysFor(recipe)));
+        assertTrue(output.apply(recipe, schemas.outputKeysFor(recipe)));
+        assertEquals(JsonParser.parseString("""
+                {"type":"test:press","used":{"mat":"input"},"display":{"mat":"old"},
+                 "dest":[{"slot.2":"old"},{"slot.2":"output"}],"result":"old","feed":"old"}
+                """), recipe);
+        assertFalse(output.apply(recipe, schemas.outputKeysFor(recipe)));
+    }
+
+    @Test
+    void unschematizedRecipesStillMatchNestedDefaultKeys() {
+        var schemas = new RecipeEventSchemas(null);
+        var recipe = JsonParser.parseString("""
+                {"type":"test:missing","wrapper":{"result":"old"}}
+                """).getAsJsonObject();
+        var output = RecipeJsonReplacement.output(new JsonPrimitive("new"), new JsonPrimitive("old")::equals, JsonObject::keySet);
+        assertTrue(output.apply(recipe, schemas.outputKeysFor(recipe)));
+        assertEquals("new", recipe.getAsJsonObject("wrapper").get("result").getAsString());
+    }
+
+    @Test
     void nestedInputsMatchFieldsAndArrayElementsSeparately() {
         JsonObject recipe = JsonParser.parseString("""
                 {"outside":"field","entries":[{"slot":["element","field",null,{"a":"field","b":"element"}]}]}

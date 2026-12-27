@@ -57,6 +57,7 @@ public final class RecipeTypeDefinitionJsonLoader {
         String idPrefix = parseIdPrefix(json, key, namespace + "_" + name);
         Map<String, RecipeFieldDefinition> fields = fields(json, key);
         List<List<String>> constructors = constructors(json, fields, key);
+        RecipeTypeDefinition.validateConstructors(namespace, name, fields, constructors);
         List<String> unique = parseUnique(json, key);
         return new RecipeTypeDefinition(namespace, name, type, idPrefix, constructors, fields, unique);
     }

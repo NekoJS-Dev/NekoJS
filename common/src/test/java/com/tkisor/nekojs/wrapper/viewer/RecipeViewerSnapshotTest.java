@@ -41,5 +41,26 @@ class RecipeViewerSnapshotTest {
         assertEquals(List.of("stick"), recipeIds);
         assertEquals("blasting", recipes.category());
         assertEquals(List.of("stick", "glass", "iron"), recipes.recipes());
+        assertEquals(List.of("stick"), recipes.globalRecipes());
+    }
+
+    @Test
+    void targetedRequestsNeverRestrictGlobalRequestsRegardlessOfListenerOrder() {
+        for (int globalPosition = 0; globalPosition <= 2; globalPosition++) {
+            var event = new RecipeViewerRecipeListJS();
+            if (globalPosition == 0) event.remove("demo:g");
+            event.removeFromCategory("demo:a", "demo:one");
+            if (globalPosition == 1) event.remove("demo:g");
+            event.removeFromCategory("demo:b", "demo:two");
+            if (globalPosition == 2) event.remove("demo:g");
+
+            assertEquals("demo:b", event.category());
+            assertEquals(3, event.recipes().size());
+            assertTrue(event.recipes().containsAll(List.of("demo:one", "demo:two", "demo:g")));
+            var global = event.globalRecipes();
+            event.remove("demo:next");
+            assertEquals(List.of("demo:g"), global);
+            assertThrows(UnsupportedOperationException.class, global::clear);
+        }
     }
 }

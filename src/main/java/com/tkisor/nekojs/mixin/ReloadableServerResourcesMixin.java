@@ -116,6 +116,9 @@ public abstract class ReloadableServerResourcesMixin {
         if (this.recipes instanceof RecipeTypeDefinitionResources.Prepared prepared) {
             prepared.nekojs$publishDataPackSchemas();
         }
+        if (this.recipes instanceof RecipeTypeDefinitionResources.RecipeSourceCache cache) {
+            cache.nekojs$publishJsonTypes();
+        }
         StageDomainOwner owner = StageDomainOwner.current();
         if (owner != null && owner.finishResourceScripts((ReloadableServerResources) (Object) this, this.recipes)) return;
         if (this.recipes instanceof IRecipeManagerExtension ext) {

@@ -85,13 +85,18 @@ public record RecipeTypeDefinition(
         boolean prepared = fieldFunctions != null || executionFactory != null
                 || !fieldAliases.isEmpty() || !functions.isEmpty() || !constructorOverrides.isEmpty()
                 || fields.values().stream().anyMatch(field -> field.valueCodec() != null || !field.writeDefault());
-        if (prepared) {
-            var arities = new HashSet<Integer>();
-            for (var constructor : constructors) {
-                if (!arities.add(constructor.size()) || new HashSet<>(constructor).size() != constructor.size()
-                        || !fields.keySet().containsAll(constructor)) {
-                    throw invalid(namespace, name, "Ambiguous or invalid constructor: " + constructor);
-                }
+        if (prepared) validateConstructors(namespace, name, fields, constructors);
+    }
+
+    // Plain JSON and prepared schemas both select positional constructors by arity.
+    // Legacy Java handlers can supply positional parameter names without declaring JSON fields.
+    static void validateConstructors(String namespace, String name, Map<String, RecipeFieldDefinition> fields,
+                                     List<List<String>> constructors) {
+        var arities = new HashSet<Integer>();
+        for (var constructor : constructors) {
+            if (!arities.add(constructor.size()) || new HashSet<>(constructor).size() != constructor.size()
+                    || !fields.keySet().containsAll(constructor)) {
+                throw invalid(namespace, name, "Ambiguous or invalid constructor: " + constructor);
             }
         }
     }

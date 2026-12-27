@@ -37,6 +37,7 @@ public class RecipeEntryJS {
 //? if >=26 {
         IngredientActionRegistry.rekey(oldId, id);
 //?}
+        event.rekeyInlineStage(oldId, id);
         event.getFinalJsons().put(id, json);
         event.setRecipeContext(id, context);
         return this;
@@ -116,7 +117,6 @@ public class RecipeEntryJS {
     }
 
     public void remove() {
-        event.getFinalJsons().remove(id);
-        event.removeRecipeContext(id);
+        event.removeById(id.toString());
     }
 }

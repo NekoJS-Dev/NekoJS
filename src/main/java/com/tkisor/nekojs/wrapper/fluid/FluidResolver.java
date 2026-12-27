@@ -19,22 +19,17 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.fluids.crafting.CompoundFluidIngredient;
+import net.neoforged.neoforge.fluids.crafting.DifferenceFluidIngredient;
 import net.neoforged.neoforge.fluids.crafting.FluidIngredient;
+import net.neoforged.neoforge.fluids.crafting.IntersectionFluidIngredient;
 import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
-import net.neoforged.neoforge.registries.holdersets.AnyHolderSet;
-//? if >=26 {
-import java.lang.reflect.Method;
-//?} else {
-/*import java.util.Arrays;
-*///?}
 import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 public final class FluidResolver {
     private FluidResolver() {}
@@ -46,18 +41,6 @@ public final class FluidResolver {
     /// Reuses compiled patterns by script-supplied source. Invalid patterns throw
     /// `PatternSyntaxException` and are not cached.
     private static final Map<String, Pattern> REGEX_CACHE = new ConcurrentHashMap<>();
-
-//? if >=26 {
-    private static final Method GET_MATCHING_STACKS = resolveMatchingStacksMethod();
-
-    private static Method resolveMatchingStacksMethod() {
-        try {
-            return FluidIngredient.class.getMethod("getMatchingStacks");
-        } catch (NoSuchMethodException e) {
-            return null;
-        }
-    }
-//?}
 
     private static Pattern compiledRegex(String regex) {
         Pattern cached = REGEX_CACHE.get(regex);
@@ -71,15 +54,15 @@ public final class FluidResolver {
     // ===================== FluidStack (a concrete stack: no tag/wildcard/namespace/regex) =====================
 
     public static FluidStack stackFromString(String raw) {
-        String s = normalizeRaw(raw);
+        FluidInput input = FluidInput.parse(normalizeRaw(raw));
+        String s = input.selector();
         char c = s.charAt(0);
         if (c == '*' || c == '@' || c == '/' || c == '#') {
             throw new ValueConversionException(FluidStack.class,
                 "fluid id (no tag/mod/regex/wildcard prefix)", s,
                 "FluidStack cannot be created from '" + c + "' syntax; use FluidIngredient instead");
         }
-        ParsedFluidInput input = parseFluidInput(s, false);
-        return stackFromFluid(getFluid(input.id()), input.amount());
+        return stackFromFluid(getFluid(s), input.amount());
     }
 
     public static FluidStack stackFromFluid(Fluid fluid) {
@@ -121,20 +104,20 @@ public final class FluidResolver {
     // ===================== FluidIngredient =====================
 
     public static FluidIngredient ingredientFromString(String raw) {
-        String s = normalizeRaw(raw);
+        return ingredientFromSelector(FluidInput.parse(normalizeRaw(raw)).selector());
+    }
+
+    private static FluidIngredient ingredientFromSelector(String s) {
         char c = s.charAt(0);
-        if (c == '*') return allFluids();
+        if (s.equals("*")) return allFluids();
         if (c == '@') return ingredientOfHolders(new NamespaceHolderSet<>(FLUID_LOOKUP, s.substring(1)));
         if (c == '/') {
             String body = (s.length() > 2 && s.charAt(s.length() - 1) == '/')
                 ? s.substring(1, s.length() - 1) : s.substring(1);
             return ingredientOfHolders(new RegexHolderSet<>(FLUID_LOOKUP, compiledRegex(body)));
         }
-        ParsedFluidInput input = parseFluidInput(s, true);
-        if (input.tag()) {
-            return ingredientFromTag(input.id());
-        }
-        return ingredientFromFluid(getFluid(input.id()));
+        if (c == '#') return ingredientFromTag(normalizeFluidTagId(s));
+        return ingredientFromFluid(getFluid(s));
     }
 
     public static FluidIngredient ingredientFromFluid(Fluid fluid) {
@@ -175,6 +158,7 @@ public final class FluidResolver {
     }
 
     private static FluidIngredient fromFluidObject(Value value) {
+        if (value.hasMember("ingredient")) return ingredientFromValue(value.getMember("ingredient"));
         if (value.hasMember("filter")) return filterFluids(value.getMember("filter"));
         if (value.hasMember("any")) return combineFluids(toIngredientList(value.getMember("any")));
         if (value.hasMember("all")) return intersectFluidIngredients(toIngredientList(value.getMember("all")));
@@ -193,18 +177,15 @@ public final class FluidResolver {
             return ingredientFromString(tag.startsWith("#") ? tag : "#" + tag);
         }
         throw new ValueConversionException(FluidIngredient.class,
-            "recognized field (fluid|id|tag|mod|regex|wildcard|filter|any|all|not)", value,
+            "recognized field (ingredient|fluid|id|tag|mod|regex|wildcard|filter|any|all|not)", value,
             "no recognized field in fluid ingredient object");
     }
 
     // ===================== SizedFluidIngredient =====================
 
     public static SizedFluidIngredient sizedFromString(String raw) {
-        ParsedFluidInput input = parseFluidInput(raw, true);
-        FluidIngredient ingredient = input.tag()
-            ? ingredientFromTag(input.id())
-            : ingredientFromFluid(getFluid(input.id()));
-        return new SizedFluidIngredient(ingredient, input.amount());
+        FluidInput input = FluidInput.parse(normalizeRaw(raw));
+        return sizedFromIngredient(ingredientFromSelector(input.selector()), input.amount());
     }
 
     public static SizedFluidIngredient sizedFromValue(Value value) {
@@ -224,20 +205,7 @@ public final class FluidResolver {
         }
         if (value.hasMembers()) {
             int amount = memberAmount(value, FluidAmounts.BUCKET);
-            FluidIngredient base;
-            if (value.hasMember("ingredient")) {
-                base = ingredientFromValue(value.getMember("ingredient"));
-            } else if (value.hasMember("fluid") || value.hasMember("id") || value.hasMember("tag")
-                || value.hasMember("mod") || value.hasMember("regex") || value.hasMember("wildcard")
-                || value.hasMember("filter") || value.hasMember("any") || value.hasMember("all")
-                || value.hasMember("not")) {
-                base = ingredientFromValue(value);
-            } else {
-                throw new ValueConversionException(SizedFluidIngredient.class,
-                    "sized fluid ingredient object (ingredient or fluid+amount)", value,
-                    "missing ingredient or fluid field");
-            }
-            return sizedFromIngredient(base, amount);
+            return sizedFromIngredient(ingredientFromValue(value), amount);
         }
         throw new ValueConversionException(SizedFluidIngredient.class,
             "fluid / sized fluid ingredient object", value, "unsupported sized fluid ingredient value");
@@ -286,16 +254,20 @@ public final class FluidResolver {
     }
 
     private static FluidIngredient ingredientOfHolders(HolderSet<Fluid> holders) {
-        Fluid[] fluids = holders.stream().map(Holder::value).toArray(Fluid[]::new);
-        return FluidIngredient.of(fluids);
+        return ingredientOfFluids(holders.stream().map(Holder::value));
     }
 
     private static FluidIngredient allFluids() {
-//? if >=26.4 {
-/*        return FluidIngredient.of(FLUID_LOOKUP.listElements().map(Holder::value).toArray(Fluid[]::new));
-*///?} else {
-        return ingredientOfHolders(new AnyHolderSet<>(FLUID_LOOKUP));
-//?}
+        return ingredientOfFluids(FLUID_LOOKUP.listElements().map(Holder::value));
+    }
+
+    private static FluidIngredient ingredientOfFluids(Stream<Fluid> matches) {
+        Fluid[] fluids = matches.filter(fluid -> fluid != Fluids.EMPTY).toArray(Fluid[]::new);
+        if (fluids.length == 0) {
+            throw new ValueConversionException(FluidIngredient.class, "at least one non-empty fluid", fluids,
+                "[NEKO-5011] Fluid selector matched no usable fluids.");
+        }
+        return FluidIngredient.of(fluids);
     }
 
     private static FluidIngredient filterFluids(Value fn) {
@@ -313,17 +285,11 @@ public final class FluidResolver {
     }
 
     private static FluidIngredient combineFluids(List<FluidIngredient> ings) {
-        Set<Fluid> set = new LinkedHashSet<>();
-        for (FluidIngredient fi : ings) {
-            for (FluidStack s : matchingStacks(fi)) {
-                if (s != null && !s.isEmpty()) set.add(s.getFluid());
-            }
-        }
-        if (set.isEmpty()) {
+        if (ings.isEmpty()) {
             throw new ValueConversionException(FluidIngredient.class, "non-empty fluid array", ings,
                 "combined fluid ingredient is empty");
         }
-        return FluidIngredient.of(set.toArray(Fluid[]::new));
+        return requireMatches(CompoundFluidIngredient.of(ings));
     }
 
     private static FluidIngredient intersectFluidIngredients(List<FluidIngredient> ings) {
@@ -331,36 +297,11 @@ public final class FluidResolver {
             throw new ValueConversionException(FluidIngredient.class, "non-empty 'all' array", ings,
                 "'all' array is empty");
         }
-        Set<Fluid> result = null;
-        for (FluidIngredient fi : ings) {
-            Set<Fluid> cur = new HashSet<>();
-            for (FluidStack s : matchingStacks(fi)) {
-                if (s != null && !s.isEmpty()) cur.add(s.getFluid());
-            }
-            if (result == null) result = cur;
-            else result.retainAll(cur);
-            if (result.isEmpty()) break;
-        }
-        if (result == null || result.isEmpty()) {
-            throw new ValueConversionException(FluidIngredient.class, "non-empty fluid intersection", ings,
-                "fluid intersection is empty");
-        }
-        return FluidIngredient.of(result.toArray(Fluid[]::new));
+        return requireMatches(IntersectionFluidIngredient.of(ings.toArray(FluidIngredient[]::new)));
     }
 
     private static FluidIngredient exceptFluidIngredients(FluidIngredient base, FluidIngredient sub) {
-        Set<Fluid> set = new LinkedHashSet<>();
-        for (FluidStack s : matchingStacks(base)) {
-            if (s != null && !s.isEmpty()) set.add(s.getFluid());
-        }
-        for (FluidStack s : matchingStacks(sub)) {
-            if (s != null && !s.isEmpty()) set.remove(s.getFluid());
-        }
-        if (set.isEmpty()) {
-            throw new ValueConversionException(FluidIngredient.class, "non-empty 'not' result", base + " - " + sub,
-                "difference is empty");
-        }
-        return FluidIngredient.of(set.toArray(Fluid[]::new));
+        return requireMatches(DifferenceFluidIngredient.of(base, sub));
     }
 
     private static List<FluidIngredient> toIngredientList(Value arr) {
@@ -372,22 +313,16 @@ public final class FluidResolver {
         return list;
     }
 
-    @SuppressWarnings("unchecked") // Reflective call on 26.x FluidIngredient.getMatchingStacks()
-    private static List<FluidStack> matchingStacks(FluidIngredient fi) {
+    // Non-simple ingredients can accept component variants absent from their display list.
+    private static FluidIngredient requireMatches(FluidIngredient ingredient) {
+        if (!ingredient.isSimple()) return ingredient;
 //? if >=26 {
-        if (GET_MATCHING_STACKS == null) {
-            throw new ValueConversionException(FluidIngredient.class, "fluid ingredient", fi,
-                "FluidIngredient.getMatchingStacks unavailable");
-        }
-        try {
-            return (List<FluidStack>) GET_MATCHING_STACKS.invoke(fi);
-        } catch (ReflectiveOperationException e) {
-            throw new ValueConversionException(FluidIngredient.class, "fluid ingredient", fi,
-                "FluidIngredient.getMatchingStacks unavailable: " + e.getMessage());
-        }
+        if (!ingredient.fluids().isEmpty()) return ingredient;
 //?} else {
-        /*return Arrays.asList(fi.getStacks());
+        /*if (ingredient.getStacks().length > 0) return ingredient;
 *///?}
+        throw new ValueConversionException(FluidIngredient.class, "non-empty fluid selection", ingredient,
+            "[NEKO-5011] Combined fluid ingredient matched no usable fluids.");
     }
 
     public static Fluid getFluid(String raw) {
@@ -421,44 +356,6 @@ public final class FluidResolver {
         return tag.contains(":") ? tag : "minecraft:" + tag;
     }
 
-    private static ParsedFluidInput parseFluidInput(String raw, boolean allowTag) {
-        String value = normalizeRaw(raw);
-        int amount = FluidAmounts.BUCKET;
-        int xIndex = value.indexOf('x');
-        if (xIndex > 0 && value.length() > xIndex + 1 && Character.isWhitespace(value.charAt(xIndex + 1))) {
-            amount = parseAmount(value.substring(0, xIndex).trim());
-            value = value.substring(xIndex + 1).trim();
-        }
-        boolean tag = value.startsWith("#");
-        if (tag && !allowTag) {
-            throw new ValueConversionException(FluidStack.class, "fluid id (no '#' tag prefix)", raw,
-                "FluidStack cannot be created from a tag");
-        }
-        String id = tag ? normalizeFluidTagId(value) : normalizeFluidId(value);
-        return new ParsedFluidInput(id, amount, tag);
-    }
-
-    private static int parseAmount(String raw) {
-        String value = raw.trim().toLowerCase();
-        int divisor = 1;
-        int slashIndex = value.indexOf('/');
-        if (slashIndex >= 0) {
-            divisor = Integer.parseInt(value.substring(slashIndex + 1));
-            value = value.substring(0, slashIndex);
-        }
-        int multiplier = 1;
-        if (value.endsWith("b")) {
-            multiplier = FluidAmounts.BUCKET;
-            value = value.substring(0, value.length() - 1);
-        }
-        int amount = (int) Math.floor(Double.parseDouble(value) * multiplier / divisor);
-        if (amount < 1) {
-            throw new ValueConversionException(FluidIngredient.class, "positive integer amount", raw,
-                "fluid amount must be positive");
-        }
-        return amount;
-    }
-
     private static int memberAmount(Value value, int fallback) {
         if (!value.hasMember("amount")) return fallback;
         Value amount = value.getMember("amount");
@@ -482,6 +379,5 @@ public final class FluidResolver {
         return raw.trim();
     }
 
-    private record ParsedFluidInput(String id, int amount, boolean tag) {}
 }
 //?}

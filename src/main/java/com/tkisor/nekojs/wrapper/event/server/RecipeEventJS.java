@@ -8,6 +8,7 @@ import com.tkisor.nekojs.api.annotation.HideFromJS;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
 import com.tkisor.nekojs.api.data.NekoId;
+import com.tkisor.nekojs.api.recipe.IngredientActionRegistry;
 import com.tkisor.nekojs.api.recipe.RecipeCreationContext;
 import com.tkisor.nekojs.api.recipe.RecipeBuilderSession;
 import com.tkisor.nekojs.api.recipe.RecipeEntryJS;
@@ -199,8 +200,13 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         Identifier parsedId = RecipeJsonBuilder.parseId(id);
         if (parsedId == null) return;
         jsons.remove(parsedId);
-        contexts.remove(parsedId);
-        InlineRecipeStageRegistry.current().remove(NekoId.resource(parsedId.getNamespace(), parsedId.getPath()));
+        discardRecipeMetadata(parsedId);
+    }
+
+    private void discardRecipeMetadata(Identifier id) {
+        contexts.remove(id);
+        IngredientActionRegistry.remove(id);
+        InlineRecipeStageRegistry.current().remove(NekoId.resource(id.getNamespace(), id.getPath()));
     }
 
     public void setRecipeContext(Identifier id, RecipeCreationContext context) {
@@ -345,11 +351,11 @@ public class RecipeEventJS implements RecipeLifecycleContext {
         return match.items().anyMatch(holder -> BuiltInRegistries.ITEM.getKey(holder.value()).equals(id));
     }
 
-    Set<String> inputKeysFor(JsonObject json) {
+    RecipeEventSchemas.Slots inputKeysFor(JsonObject json) {
         return schemas.inputKeysFor(json);
     }
 
-    Set<String> outputKeysFor(JsonObject json) {
+    RecipeEventSchemas.Slots outputKeysFor(JsonObject json) {
         return schemas.outputKeysFor(json);
     }
 
@@ -361,11 +367,7 @@ public class RecipeEventJS implements RecipeLifecycleContext {
             boolean remove = entry.getValue() instanceof JsonObject json
                     ? passFilter(entry.getKey(), json, filter)
                     : Boolean.TRUE.equals(filter.testRaw(entry.getKey(), null));
-            if (remove) {
-                contexts.remove(entry.getKey());
-                InlineRecipeStageRegistry.current().remove(
-                        NekoId.resource(entry.getKey().getNamespace(), entry.getKey().getPath()));
-            }
+            if (remove) discardRecipeMetadata(entry.getKey());
             return remove;
         }));
         NekoJS.LOGGER.debug("Removed {} recipes matching the filter", before - jsons.size());

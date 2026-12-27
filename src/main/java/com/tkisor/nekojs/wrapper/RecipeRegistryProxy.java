@@ -59,6 +59,11 @@ public class RecipeRegistryProxy implements ProxyObject {
     public Map<String, Object> describeType(String namespace, String type) {
         var def = event.getRecipeTypeDefinitions().get(namespace, type);
         if (def == null) {
+            if (hasType(namespace, type)) {
+                return Map.of("exists", true, "hasHandler", true, "namespace", namespace,
+                        "type", namespace + ":" + type, "idPrefix", namespace + "_" + type,
+                        "fields", List.of(), "constructors", List.of());
+            }
             return Map.of("exists", false, "namespace", namespace, "type", type);
         }
         Map<String, Object> result = new LinkedHashMap<>();

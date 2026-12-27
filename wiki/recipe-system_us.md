@@ -393,6 +393,7 @@ These mistakes make the file fail to load, with the error in the game log:
 - `fields` is missing or an empty object.
 - A field definition is not an object.
 - An entry in `constructors` is not an array, or names a field that is not in `fields`.
+- A constructor repeats a field name, or two constructors take the same number of arguments.
 - `kind` has an unknown value.
 
 The field name determines the role only when `role` is omitted or `null`. A misspelled `role` rejects the whole schema.
