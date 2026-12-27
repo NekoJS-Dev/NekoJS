@@ -35,6 +35,6 @@ public final class ClientDataSyncJS {
     }
 
     private static ClientDataSyncPacket createPacket(String key, Object value) {
-        return new ClientDataSyncPacket(key, ClientDataStore.toJsonElement(value).toString());
+        return ClientDataSyncPacket.fromScript(key, ClientDataStore.toJsonElement(value).toString());
     }
 }

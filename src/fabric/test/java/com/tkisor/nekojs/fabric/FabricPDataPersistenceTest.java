@@ -77,6 +77,34 @@ class FabricPDataPersistenceTest {
     }
 
     @Test
+    void emptyPlayerRefreshDoesNotCreateARevisionOrDropExplicitChanges() throws Exception {
+        for (int id = 1; id <= 512; id++) {
+            var unused = player(id);
+            PDataSyncService.refresh(unused);
+            PDataSyncService.flush(null);
+            PDataSyncService.onEntityRemoved(unused);
+        }
+        assertTrue(sent.isEmpty());
+
+        var active = player(1);
+        active.neko$pdata().putInt("mana", 1);
+        PDataSyncService.refresh(active);
+        PDataSyncService.flush(null);
+        assertEquals(1, sent.getFirst().revision());
+        assertEquals(1, sent.getFirst().data().getIntOr("mana", -1));
+        PDataSyncService.onEntityRemoved(active);
+        assertTrue(sent.getLast().data().isEmpty());
+        sent.clear();
+
+        var edited = entity(2);
+        edited.neko$pdata().putInt("mana", 1).clear();
+        PDataSyncService.refresh(edited);
+        PDataSyncService.flush(null);
+        assertEquals(1, sent.size());
+        assertTrue(sent.getFirst().data().isEmpty());
+    }
+
+    @Test
     void emptyTrackingAndRemovalDoNotPublishTombstonesForUnusedIds() throws Exception {
         for (int id = 1; id <= 512; id++) {
             FixtureEntity unused = entity(id);
