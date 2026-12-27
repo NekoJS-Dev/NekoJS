@@ -125,26 +125,74 @@ public final class NekoEsmParser {
         if (!"const".equals(word) && !"let".equals(word) && !"var".equals(word) && !"function".equals(word) && !"class".equals(word)) {
             return;
         }
-        int declarationStart = nextNonWhitespace(start + word.length());
+        int declarationStart = nextNonTrivia(start + word.length());
         if (declarationStart >= length) {
             return;
         }
         if ("const".equals(word) || "let".equals(word) || "var".equals(word)) {
+            // A lexical declaration immediately inside '(' belongs to the for loop.
+            if (!"var".equals(word) && peek(previousNonTrivia(start - 1)) == '(') return;
             recordVariableDeclarationBindings(declarationStart, word);
             return;
         }
-        if (isIdentifierStart(code.charAt(declarationStart))) {
+        if (!startsNamedDeclaration(start, word)) return;
+        if ("function".equals(word) && peek(declarationStart) == '*') {
+            declarationStart = nextNonTrivia(declarationStart + 1);
+            word = "function*";
+        }
+        if (isIdentifierStart(peek(declarationStart))) {
             int nameEnd = readIdentifierEnd(declarationStart + 1);
             localBindings.add(new NekoEsmLocalBinding(code.substring(declarationStart, nameEnd), word, NekoEsmBindingSource.DECLARATION, new NekoEsmSpan(declarationStart, nameEnd), declarationScopeId(word)));
         }
+    }
+
+    // Named expressions bind their name only inside the function or class itself.
+    private boolean startsNamedDeclaration(int start, String word) {
+        if (currentScopeId() == 0 && !topLevel()) return false;
+        int previous = previousNonTrivia(start - 1);
+        int asyncStart = previous + 1 - "async".length();
+        if ("function".equals(word) && NekoSourceLexerBase.startsWithKeyword(code, length, asyncStart, "async")
+                && !hasLineBreak(previous + 1, start)) {
+            start = asyncStart;
+            previous = previousNonTrivia(start - 1);
+        }
+        if (previous < 0 || ";{}".indexOf(code.charAt(previous)) >= 0) return true;
+        return hasLineBreak(previous + 1, start) && canEndStatement(previous);
+    }
+
+    // A line break permits a new declaration only after a complete statement.
+    private boolean canEndStatement(int previous) {
+        if (previous < 0) return true;
+        char last = code.charAt(previous);
+        if (last == '+' || last == '-') return peek(previous - 1) == last;
+        if (last == '/') {
+            // A regex literal can end a statement, a division operator cannot.
+            int line = previous;
+            while (line > 0 && !NekoSourceLexerBase.isLineTerminator(code.charAt(line - 1))) line--;
+            for (int i = line; i <= previous; ) {
+                int next = skipLiteralOrComment(i, code.charAt(i));
+                if (next > previous) return true;
+                i = Math.max(i + 1, next);
+            }
+            return false;
+        }
+        if ("=(:,[!&|?<>*%^~".indexOf(last) >= 0) return false;
+        if (!isIdentifierPart(last)) return true;
+        int begin = previous;
+        while (begin > 0 && isIdentifierPart(code.charAt(begin - 1))) begin--;
+        if (peek(previousNonWhitespace(begin - 1)) == '.') return true;
+        return switch (code.substring(begin, previous + 1)) {
+            case "await", "class", "delete", "extends", "function", "in", "instanceof", "new", "typeof", "void" -> false;
+            default -> true;
+        };
     }
 
     private void recordVariableDeclarationBindings(int declarationStart, String kind) {
         int i = declarationStart;
         int scopeId = declarationScopeId(kind);
         while (i < length) {
-            i = nextNonWhitespace(i);
-            if (i >= length || code.charAt(i) == ';' || NekoSourceLexerBase.isLineTerminator(code.charAt(i))) {
+            i = nextNonTrivia(i);
+            if (i >= length || code.charAt(i) == ';') {
                 return;
             }
             char first = code.charAt(i);
@@ -161,7 +209,7 @@ public final class NekoEsmParser {
             } else {
                 return;
             }
-            i = nextNonWhitespace(i);
+            i = nextNonTrivia(i);
             if (i < length && code.charAt(i) == ',') {
                 i++;
                 continue;
@@ -171,11 +219,11 @@ public final class NekoEsmParser {
     }
 
     private int skipVariableInitializer(int start) {
-        int i = nextNonWhitespace(start);
+        int i = nextNonTrivia(start);
         if (i >= length || code.charAt(i) != '=') {
             return start;
         }
-        return skipVariableExpression(i + 1);
+        return skipVariableExpression(nextNonTrivia(i + 1));
     }
 
     private int skipVariableExpression(int start) {
@@ -192,12 +240,24 @@ public final class NekoEsmParser {
             else if (c == '}' || c == ']' || c == ')') {
                 if (depth == 0) return i;
                 depth--;
-            } else if ((c == ',' || c == ';' || NekoSourceLexerBase.isLineTerminator(c)) && depth == 0) {
+            } else if ((c == ',' || c == ';') && depth == 0) {
                 return i;
+            } else if (depth == 0 && NekoSourceLexerBase.isLineTerminator(c)) {
+                int next = nextNonTrivia(i);
+                if (next >= length || !continuesExpression(next) && canEndStatement(previousNonTrivia(i - 1))) return i;
+                i = next;
+                continue;
             }
             i++;
         }
         return length;
+    }
+
+    private boolean continuesExpression(int next) {
+        if (NekoSourceLexerBase.isUpdateOperator(code, length, next)) return false;
+        return ".([`=,?:&|<>+-*/%^".indexOf(code.charAt(next)) >= 0
+                || NekoSourceLexerBase.startsWithKeyword(code, length, next, "in")
+                || NekoSourceLexerBase.startsWithKeyword(code, length, next, "instanceof");
     }
 
     private int findDeclarationPatternEnd(int start) {
@@ -205,12 +265,9 @@ public final class NekoEsmParser {
         int depth = 0;
         while (i < length) {
             char c = code.charAt(i);
-            if (c == '\'' || c == '"') {
-                i = skipString(i, c);
-                continue;
-            }
-            if (c == '`') {
-                i = skipTemplate(i);
+            int next = skipLiteralOrComment(i, c);
+            if (next != i) {
+                i = next;
                 continue;
             }
             if (c == '{' || c == '[' || c == '(') depth++;
@@ -250,7 +307,7 @@ public final class NekoEsmParser {
         }
 
         private List<NekoEsmLocalBinding> read() {
-            int start = nextPatternNonWhitespace(pattern, 0);
+            int start = nextPatternNonTrivia(pattern, 0);
             if (start < pattern.length()) {
                 readBindingPattern(start, pattern.length());
             }
@@ -258,7 +315,7 @@ public final class NekoEsmParser {
         }
 
         private int readBindingPattern(int start, int end) {
-            int i = nextPatternNonWhitespace(pattern, start);
+            int i = nextPatternNonTrivia(pattern, start);
             if (i >= end) return end;
             char c = pattern.charAt(i);
             if (c == '{') return readObjectPattern(i, end);
@@ -274,7 +331,7 @@ public final class NekoEsmParser {
         private int readObjectPattern(int start, int end) {
             int i = start + 1;
             while (i < end) {
-                i = nextPatternNonWhitespace(pattern, i);
+                i = nextPatternNonTrivia(pattern, i);
                 if (i >= end || pattern.charAt(i) == '}') return i + 1;
                 if (pattern.startsWith("...", i)) {
                     i = readBindingPattern(i + 3, end);
@@ -283,7 +340,7 @@ public final class NekoEsmParser {
                 if (isPropertyNameStart(i)) {
                     int nameStart = i;
                     i = readPropertyName(i, end);
-                    int afterName = nextPatternNonWhitespace(pattern, i);
+                    int afterName = nextPatternNonTrivia(pattern, i);
                     if (afterName < end && pattern.charAt(afterName) == ':') {
                         i = readBindingPattern(afterName + 1, end);
                     } else if (isIdentifierStart(pattern.charAt(nameStart))) {
@@ -292,7 +349,7 @@ public final class NekoEsmParser {
                     }
                 } else if (pattern.charAt(i) == '[') {
                     int computedEnd = skipComputedPropertyName(i, end);
-                    int afterComputed = nextPatternNonWhitespace(pattern, computedEnd);
+                    int afterComputed = nextPatternNonTrivia(pattern, computedEnd);
                     if (afterComputed < end && pattern.charAt(afterComputed) == ':') {
                         i = readBindingPattern(afterComputed + 1, end);
                     } else {
@@ -313,12 +370,9 @@ public final class NekoEsmParser {
             int depth = 0;
             while (i < end) {
                 char c = pattern.charAt(i);
-                if (c == '\'' || c == '"') {
-                    i = skipPatternString(pattern, i, c);
-                    continue;
-                }
-                if (c == '`') {
-                    i = skipPatternTemplate(pattern, i);
+                int next = skipLiteralOrComment(pattern, i, c);
+                if (next != i) {
+                    i = next;
                     continue;
                 }
                 if (c == '[' || c == '{' || c == '(') depth++;
@@ -332,7 +386,7 @@ public final class NekoEsmParser {
         private int readArrayPattern(int start, int end) {
             int i = start + 1;
             while (i < end) {
-                i = nextPatternNonWhitespace(pattern, i);
+                i = nextPatternNonTrivia(pattern, i);
                 if (i >= end || pattern.charAt(i) == ']') return i + 1;
                 if (pattern.charAt(i) == ',') {
                     i++;
@@ -356,12 +410,12 @@ public final class NekoEsmParser {
 
         private int readPropertyName(int start, int end) {
             char c = pattern.charAt(start);
-            if (c == '\'' || c == '"') return skipPatternString(pattern, start, c);
+            if (c == '\'' || c == '"') return NekoSourceLexerBase.skipString(pattern, pattern.length(), start, c);
             return readPatternIdentifierEnd(pattern, start + 1);
         }
 
         private int skipDefaultValue(int start, int end) {
-            int i = nextPatternNonWhitespace(pattern, start);
+            int i = nextPatternNonTrivia(pattern, start);
             if (i >= end || pattern.charAt(i) != '=') return start;
             return skipExpression(i + 1, end);
         }
@@ -371,12 +425,9 @@ public final class NekoEsmParser {
             int depth = 0;
             while (i < end) {
                 char c = pattern.charAt(i);
-                if (c == '\'' || c == '"') {
-                    i = skipPatternString(pattern, i, c);
-                    continue;
-                }
-                if (c == '`') {
-                    i = skipPatternTemplate(pattern, i);
+                int next = skipLiteralOrComment(pattern, i, c);
+                if (next != i) {
+                    i = next;
                     continue;
                 }
                 if (c == '{' || c == '[' || c == '(') depth++;
@@ -404,20 +455,6 @@ public final class NekoEsmParser {
         }
     }
 
-    private int skipPatternString(String text, int start, char quote) {
-        int i = start + 1;
-        while (i < text.length()) {
-            char c = text.charAt(i);
-            if (c == '\\') {
-                i += 2;
-                continue;
-            }
-            if (c == quote) return i + 1;
-            i++;
-        }
-        return text.length();
-    }
-
     private int declarationScopeId(String kind) {
         if (kind != null && kind.contains("function")) {
             return currentScopeId();
@@ -435,7 +472,7 @@ public final class NekoEsmParser {
     }
 
     private boolean previousKeyword(int position, String keyword) {
-        int i = previousNonWhitespace(position - 1);
+        int i = previousNonTrivia(position - 1);
         if (i < 0 || code.charAt(i) != ')') {
             int end = i + 1;
             while (i >= 0 && isIdentifierPart(code.charAt(i))) i--;
@@ -484,7 +521,7 @@ public final class NekoEsmParser {
         if (functionBodyStarts.contains(bodyStart)) {
             return;
         }
-        int previous = previousNonWhitespace(bodyStart - 1);
+        int previous = previousNonTrivia(bodyStart - 1);
         if (previous < 0) return;
         if (code.charAt(previous) == '>' && previousNonWhitespace(previous - 1) >= 0 && code.charAt(previousNonWhitespace(previous - 1)) == '=') {
             functionBodyStarts.add(bodyStart);
@@ -501,12 +538,12 @@ public final class NekoEsmParser {
     }
 
     private void markArrowFunctionParameters(int arrowEquals) {
-        int previous = previousNonWhitespace(arrowEquals - 1);
+        int previous = previousNonTrivia(arrowEquals - 1);
         if (previous < 0) return;
         if (code.charAt(previous) == ')') {
             int open = matchingOpenParen(previous);
             if (open >= 0) {
-                pendingFunctionParameters.add(new PendingFunctionParameters(nextNonWhitespace(arrowEquals + 2), code.substring(open + 1, previous), open + 1));
+                pendingFunctionParameters.add(new PendingFunctionParameters(nextNonTrivia(arrowEquals + 2), code.substring(open + 1, previous), open + 1));
             }
             return;
         }
@@ -514,19 +551,22 @@ public final class NekoEsmParser {
             int end = previous + 1;
             while (previous >= 0 && isIdentifierPart(code.charAt(previous))) previous--;
             int start = previous + 1;
-            pendingFunctionParameters.add(new PendingFunctionParameters(nextNonWhitespace(arrowEquals + 2), code.substring(start, end), start));
+            pendingFunctionParameters.add(new PendingFunctionParameters(nextNonTrivia(arrowEquals + 2), code.substring(start, end), start));
         }
     }
 
     private boolean methodBodyAfterParameters(int parameterOpen) {
+        if (!methodContainerAllowsMembers()) return false;
+        char last = peek(previousNonTrivia(parameterOpen - 1));
+        if (last == '\'' || last == '"') return true;
         int memberStart = methodMemberStart(parameterOpen);
-        if (memberStart < 0 || !methodContainerAllowsMembers()) return false;
-        int previous = previousNonWhitespace(memberStart - 1);
+        if (memberStart < 0) return false;
+        int previous = previousNonTrivia(memberStart - 1);
         return previous >= 0 && (code.charAt(previous) == '{' || code.charAt(previous) == ',' || code.charAt(previous) == ';' || code.charAt(previous) == '}');
     }
 
     private int methodMemberStart(int parameterOpen) {
-        int previous = previousNonWhitespace(parameterOpen - 1);
+        int previous = previousNonTrivia(parameterOpen - 1);
         if (previous < 0) return -1;
         int start;
         if (isIdentifierPart(code.charAt(previous))) {
@@ -546,7 +586,7 @@ public final class NekoEsmParser {
     private int includeMethodModifiers(int start) {
         int current = start;
         while (true) {
-            int previous = previousNonWhitespace(current - 1);
+            int previous = previousNonTrivia(current - 1);
             if (previous >= 0 && code.charAt(previous) == '*') {
                 current = previous;
                 continue;
@@ -569,7 +609,7 @@ public final class NekoEsmParser {
         ScopeFrame frame = scopeStack.peek();
         if (frame == null || frame.start < 0 || frame.start >= length || code.charAt(frame.start) != '{') return false;
         if (frame.classBody) return true;
-        int previous = previousNonWhitespace(frame.start - 1);
+        int previous = previousNonTrivia(frame.start - 1);
         return previous >= 0 && "=(:,[,{".indexOf(code.charAt(previous)) >= 0;
     }
 
@@ -603,51 +643,16 @@ public final class NekoEsmParser {
     }
 
     private void markFunctionBodyStart(int from) {
-        int i = from;
-        int parameterStart = -1;
-        int parameterEnd = -1;
-        while (i < length) {
-            char c = code.charAt(i);
-            if (c == '\'' || c == '"') {
-                i = skipString(i, c);
-                continue;
-            }
-            if (c == '`') {
-                i = skipTemplate(i);
-                continue;
-            }
-            if (c == '/') {
-                if (peek(i + 1) == '/') {
-                    i = skipLineComment(i + 2);
-                    continue;
-                }
-                if (peek(i + 1) == '*') {
-                    i = skipBlockComment(i + 2);
-                    continue;
-                }
-            }
-            if (c == '(') {
-                int close = matchingCloseParen(i);
-                if (close < 0) return;
-                parameterStart = i + 1;
-                parameterEnd = close;
-                i = close + 1;
-                continue;
-            }
-            if (c == '{') {
-                // Exported functions may be visited twice. Queue their parameters only once.
-                if (!functionBodyStarts.add(i)) {
-                    return;
-                }
-                if (parameterStart >= 0) {
-                    pendingFunctionParameters.add(new PendingFunctionParameters(i, code.substring(parameterStart, parameterEnd), parameterStart));
-                }
-                return;
-            }
-            if (c == ';' || NekoSourceLexerBase.isLineTerminator(c)) {
-                return;
-            }
-            i++;
+        int open = nextNonTrivia(from);
+        if (peek(open) == '*') open = nextNonTrivia(open + 1);
+        if (isIdentifierStart(peek(open))) open = nextNonTrivia(readIdentifierEnd(open + 1));
+        if (peek(open) != '(') return;
+        int close = matchingCloseParen(open);
+        if (close < 0) return;
+        int body = nextNonTrivia(close + 1);
+        // Exported functions may be visited twice. Queue their parameters only once.
+        if (peek(body) == '{' && functionBodyStarts.add(body)) {
+            pendingFunctionParameters.add(new PendingFunctionParameters(body, code.substring(open + 1, close), open + 1));
         }
     }
 
@@ -656,12 +661,9 @@ public final class NekoEsmParser {
         int i = open;
         while (i < length) {
             char c = code.charAt(i);
-            if (c == '\'' || c == '"') {
-                i = skipString(i, c);
-                continue;
-            }
-            if (c == '`') {
-                i = skipTemplate(i);
+            int next = skipLiteralOrComment(i, c);
+            if (next != i) {
+                i = next;
                 continue;
             }
             if (c == '(') depth++;
@@ -747,10 +749,9 @@ public final class NekoEsmParser {
         int depth = 0;
         for (int i = 0; i < raw.length(); i++) {
             char c = raw.charAt(i);
-            if (c == '\'' || c == '"') {
-                i = skipPatternString(raw, i, c) - 1;
-            } else if (c == '`') {
-                i = skipPatternTemplate(raw, i) - 1;
+            int next = skipLiteralOrComment(raw, i, c);
+            if (next != i) {
+                i = next - 1;
             } else if (c == '{' || c == '[' || c == '(') {
                 depth++;
             } else if (c == '}' || c == ']' || c == ')') {
@@ -768,10 +769,9 @@ public final class NekoEsmParser {
         int depth = 0;
         for (int i = 0; i < raw.length(); i++) {
             char c = raw.charAt(i);
-            if (c == '\'' || c == '"') {
-                i = skipPatternString(raw, i, c) - 1;
-            } else if (c == '`') {
-                i = skipPatternTemplate(raw, i) - 1;
+            int next = skipLiteralOrComment(raw, i, c);
+            if (next != i) {
+                i = next - 1;
             } else if (c == '{' || c == '[' || c == '(') {
                 depth++;
             } else if (c == '}' || c == ']' || c == ')') {
@@ -795,30 +795,14 @@ public final class NekoEsmParser {
         scopes.add(new NekoEsmScope(frame.id, frame.parentId, frame.kind, new NekoEsmSpan(frame.start, end), frame.classBody));
     }
 
-    private int skipPatternTemplate(String text, int start) {
-        int i = start + 1;
-        while (i < text.length()) {
-            char c = text.charAt(i);
-            if (c == '\\') {
-                i += 2;
-                continue;
-            }
-            if (c == '`') return i + 1;
-            i++;
-        }
-        return text.length();
-    }
-
     private int readPatternIdentifierEnd(String text, int start) {
         int i = start;
         while (i < text.length() && isIdentifierPart(text.charAt(i))) i++;
         return i;
     }
 
-    private int nextPatternNonWhitespace(String text, int index) {
-        int i = index;
-        while (i < text.length() && Character.isWhitespace(text.charAt(i))) i++;
-        return i;
+    private int nextPatternNonTrivia(String text, int index) {
+        return NekoSourceLexerBase.skipCommentOrWhitespace(text, text.length(), index);
     }
 
     private boolean isPatternKeyword(String word) {
@@ -1308,15 +1292,16 @@ public final class NekoEsmParser {
     }
 
     private int skipLiteralOrComment(int i, char c) {
-        if (c == '\'' || c == '"') return skipString(i, c);
-        if (c == '`') return skipTemplate(i);
-        if (c == '/') {
-            char next = peek(i + 1);
-            if (next == '/') return skipLineComment(i + 2);
-            if (next == '*') return skipBlockComment(i + 2);
-            if (looksLikeRegexStart(i)) return skipRegex(i + 1);
-        }
-        return i;
+        return skipLiteralOrComment(code, i, c);
+    }
+
+    private static int skipLiteralOrComment(String text, int i, char c) {
+        return switch (c) {
+            case '\'', '"' -> NekoSourceLexerBase.skipString(text, text.length(), i, c);
+            case '`' -> NekoSourceLexerBase.skipTemplate(text, text.length(), i);
+            case '/' -> NekoSourceLexerBase.skipSlash(text, text.length(), i);
+            default -> i;
+        };
     }
 
     private int skipString(int start, char quote) {
@@ -1327,24 +1312,25 @@ public final class NekoEsmParser {
         return NekoSourceLexerBase.skipTemplate(code, length, start);
     }
 
-    private int skipLineComment(int start) {
-        return NekoSourceLexerBase.skipLineComment(code, length, start);
-    }
-
-    private int skipBlockComment(int start) {
-        return NekoSourceLexerBase.skipBlockComment(code, length, start);
-    }
-
-    private int skipRegex(int start) {
-        return NekoSourceLexerBase.skipRegex(code, length, start);
-    }
-
-    private boolean looksLikeRegexStart(int slash) {
-        return NekoSourceLexerBase.looksLikeRegexStart(code, length, slash);
-    }
-
     private int previousNonWhitespace(int index) {
         return NekoSourceLexerBase.previousNonWhitespace(code, length, index);
+    }
+
+    private boolean hasLineBreak(int start, int end) {
+        for (int i = start; i < end; i++) {
+            if (NekoSourceLexerBase.isLineTerminator(code.charAt(i))) return true;
+        }
+        return false;
+    }
+
+    private int previousNonTrivia(int index) {
+        int previous = previousNonWhitespace(index);
+        if (previous < 0 || peek(previous) != '/' && !hasLineBreak(previous + 1, index + 1)) return previous;
+        return NekoSourceLexerBase.previousNonTrivia(code, length, previous);
+    }
+
+    private int nextNonTrivia(int index) {
+        return NekoSourceLexerBase.skipCommentOrWhitespace(code, length, index);
     }
 
     private int nextNonWhitespace(int index) {

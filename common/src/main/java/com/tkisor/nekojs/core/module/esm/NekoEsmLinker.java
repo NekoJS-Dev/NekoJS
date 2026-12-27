@@ -3,6 +3,7 @@ package com.tkisor.nekojs.core.module.esm;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.module.NekoModuleResolver;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
+import com.tkisor.nekojs.core.compiler.NekoSourceLexerBase;
 import com.tkisor.nekojs.core.module.NekoPreparedModule;
 import com.tkisor.nekojs.core.module.NekoResolvedModule;
 import com.tkisor.nekojs.core.module.NekoModuleError;
@@ -91,16 +92,10 @@ public final class NekoEsmLinker {
         if (source == null || scope.kind() != NekoEsmScopeKind.BLOCK) {
             return false;
         }
-        int previous = previousNonWhitespace(source, scope.span().start() - 1);
+        int previous = NekoSourceLexerBase.previousNonTrivia(source, source.length(), scope.span().start() - 1);
         int end = previous + 1;
         while (previous >= 0 && isIdentifierPart(source.charAt(previous))) previous--;
         return "static".equals(source.substring(previous + 1, end));
-    }
-
-    private int previousNonWhitespace(String source, int index) {
-        int i = index;
-        while (i >= 0 && Character.isWhitespace(source.charAt(i))) i--;
-        return i;
     }
 
     private Map<Integer, NekoEsmScope> scopesById(NekoEsmModuleAst ast) {

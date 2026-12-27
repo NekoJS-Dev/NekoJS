@@ -34,6 +34,55 @@ class NekoEsmParserRegexTest {
     }
 
     @Test
+    void moduleBindingsIncludeCommentedAndGeneratorDeclarations() {
+        for (String source : new String[]{
+                "const /* local */ require = id => id;",
+                "let // local\n require;",
+                "const first /* init */ =\n 0, /* another */ require = 1;",
+                "const first = 1 +\n 2, require = 1;",
+                "const first = load\n (1), require = 1;",
+                "const { alias /* key */ : /* } */ require } = obj;",
+                "const [first = 1 /*,]*/, /* alias */ require] = xs;",
+                "const [first = /[,\\]]/, require] = xs;",
+                "function* require() {}",
+                "async /* test */ function /* a */ * /* b */ require() {}",
+                "const n = 0 // previous statement\nfunction require() {}",
+                "const re = /a/\nfunction require() {}",
+                "class /* local */ require {}",
+                "for (var require of []) {}",
+                "export default function* require() {}",
+                "import { load as require } from './local.mjs';"
+        }) {
+            assertTrue(new NekoEsmParser(Path.of("test.mjs"), source).parse().hasLocalBinding("require"), source);
+        }
+    }
+
+    @Test
+    void expressionNamesAndLoopLexicalsDoNotEscapeToModuleScope() {
+        for (String source : new String[]{
+                "const f = function require() {};",
+                "const g =\n async /* test */ function* require() {};",
+                "const C = class require {};",
+                "const f = ready ? function require() {} : null;",
+                "const f = [function require() {}];",
+                "const f = () => class require {};",
+                "const f = function\n () /* ) */ {\n var require; };",
+                "const f = () => /* local */ { var require; };",
+                "const f = 1 /\n function require() {};",
+                "const f = { /* local */ m /* parameters */ () { var require; } };",
+                "const f = { 'm'() { var require; } };",
+                "class C { static /* local */ { var require; } }",
+                "for (const require of []) {}",
+                "for ( /* key */ let require in obj) {}",
+                "for (let require = 0; require < 1; require++) {}",
+                "for (; function require() {}; ) { break; }",
+                "const {require /* key */ : own} = obj;"
+        }) {
+            assertFalse(new NekoEsmParser(Path.of("test.mjs"), source).parse().hasLocalBinding("require"), source);
+        }
+    }
+
+    @Test
     void looksLikeRegexStartAfterCloseBrace() {
         String s = "}/x/";
         assertTrue(NekoSourceLexerBase.looksLikeRegexStart(s, s.length(), 1));
