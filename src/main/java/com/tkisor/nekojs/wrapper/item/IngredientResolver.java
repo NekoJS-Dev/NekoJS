@@ -50,32 +50,55 @@ public final class IngredientResolver {
     private static final TagKey<Item> EMPTY_INGREDIENT_TAG =
         TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("nekojs", "empty"));
 
-    private static final HolderSet<Item> EMPTY_HOLDER_SET = new HolderSet.ListBacked<>() {
+    private static final HolderSet<Item> EMPTY_HOLDER_SET =
+            new ItemTagReference(EMPTY_INGREDIENT_TAG, HolderSet.direct(List.of()));
+
+    /// Keep the live membership for tests, but let nested ingredient codecs write just the
+    /// tag ID. The reload's registry can have a different owner than the built-in item tag.
+    private static final class ItemTagReference extends HolderSet.ListBacked<Item> {
+        private final TagKey<Item> key;
+        private final HolderSet<Item> members;
+
+        private ItemTagReference(TagKey<Item> key, HolderSet<Item> members) {
+            this.key = key;
+            this.members = members;
+        }
+
         @Override
         protected List<Holder<Item>> contents() {
-            return List.of();
+            return members.stream().toList();
+        }
+
+        @Override
+        public Stream<Holder<Item>> stream() {
+            return members.stream();
+        }
+
+        @Override
+        public int size() {
+            return members.size();
         }
 
         @Override
         public boolean isBound() {
-            return true;
+            return members.isBound();
         }
 
         @Override
         public Either<TagKey<Item>, List<Holder<Item>>> unwrap() {
-            return Either.left(EMPTY_INGREDIENT_TAG);
+            return Either.left(key);
         }
 
         @Override
         public Optional<TagKey<Item>> unwrapKey() {
-            return Optional.of(EMPTY_INGREDIENT_TAG);
+            return Optional.of(key);
         }
 
         @Override
         public boolean contains(Holder<Item> value) {
-            return false;
+            return members.contains(value);
         }
-    };
+    }
 
     private static Ingredient emptyIngredient() {
         return Ingredient.of(EMPTY_HOLDER_SET);
@@ -133,7 +156,7 @@ public final class IngredientResolver {
             if (tag.isEmpty()) {
                 throw new ValueConversionException(Ingredient.class, "existing item tag", s, "item tag not found: " + s);
             }
-            Ingredient ingredient = Ingredient.of(tag.get());
+            Ingredient ingredient = Ingredient.of(new ItemTagReference(tagKey, tag.get()));
             TAG_ORIGIN.put(ingredient, tagKey);
             return ingredient;
         }

@@ -33,6 +33,12 @@ ServerEvents.recipes(event => {
       throw new Error("An encoded ingredient lost its stack predicate")
     }
   }
+  const tagged = Ingredient.of(sword.strictNBT(), "#minecraft:planks")
+  const taggedJson = String(event.serializeIngredient(tagged.unwrap()))
+  if (!tagged.test(Item.of("minecraft:oak_planks")) || tagged.test(ordinary)
+      || !taggedJson.includes("#minecraft:planks") || !taggedJson.includes("nekojs:exact_stack")) {
+    throw new Error("A combined ingredient must retain both its item tag and its stack predicate")
+  }
   if (event.getJson(disabledRecipeId) != null) {
     throw new Error("Fabric exposed a disabled datapack recipe to scripts")
   }
