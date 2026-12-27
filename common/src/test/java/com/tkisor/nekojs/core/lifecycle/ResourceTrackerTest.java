@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -63,6 +64,21 @@ class ResourceTrackerTest {
         assertEquals("boom-a", ex.getSuppressed()[0].getMessage());
         assertEquals(List.of("c", "b", "a"), order,
                 "every cleanup must run even when earlier cleanups fail");
+    }
+
+    @Test
+    void repeatedFailureInstanceDoesNotInterruptCleanup() {
+        ResourceTracker tracker = new ResourceTracker();
+        AtomicInteger calls = new AtomicInteger();
+        RuntimeException shared = new RuntimeException("shared");
+        tracker.cleanup("tail", calls::incrementAndGet);
+        tracker.cleanup("middle", () -> { throw shared; });
+        tracker.cleanup("first", () -> { throw shared; });
+
+        assertSame(shared, assertThrows(RuntimeException.class, tracker::close));
+        assertEquals(0, shared.getSuppressed().length);
+        tracker.close();
+        assertEquals(1, calls.get());
     }
 
     @Test

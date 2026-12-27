@@ -1,6 +1,6 @@
 package com.tkisor.nekojs.core.villager;
 
-import java.util.Locale;
+import java.math.BigDecimal;
 import java.util.Objects;
 
 /// Declares a trade to append to an existing trade set. The platform adapter updates
@@ -110,17 +110,9 @@ public final class VillagerTradeDeclaration {
         return tradeSetId + "|" + listingKey();
     }
 
-    /** Stable, locale-independent rendering of the price multiplier ({@code 0.05} stays {@code 0.05}). */
+    /// Preserve the full multiplier while keeping plain decimal keys for existing declarations.
     private String canonicalPrice() {
-        String text = String.format(Locale.ROOT, "%.4f", priceMultiplier);
-        int end = text.length();
-        while (end > 0 && text.charAt(end - 1) == '0') {
-            end--;
-        }
-        if (end > 0 && text.charAt(end - 1) == '.') {
-            end--;
-        }
-        return text.substring(0, end);
+        return BigDecimal.valueOf(priceMultiplier).stripTrailingZeros().toPlainString();
     }
 
     private static String requireId(String value, String what) {

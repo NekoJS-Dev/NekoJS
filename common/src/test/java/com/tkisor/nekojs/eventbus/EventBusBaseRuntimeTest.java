@@ -1,5 +1,7 @@
 package com.tkisor.nekojs.eventbus;
 
+import com.tkisor.nekojs.api.event.DispatchEventBus;
+import com.tkisor.nekojs.api.event.DispatchKey;
 import com.tkisor.nekojs.api.event.EventBus;
 import com.tkisor.nekojs.api.event.EventListenerToken;
 import org.junit.jupiter.api.Test;
@@ -37,6 +39,22 @@ class EventBusBaseRuntimeTest {
         EventBus<String> other = new EventBusImpl<>(String.class, null);
         EventListenerToken<String> foreign = other.listen(e -> {});
         assertFalse(bus.unregister(foreign));
+    }
+
+    @Test
+    void dispatchUnregisterIgnoresUnknownTokens() {
+        DispatchEventBus<String, String> bus = DispatchEventBus.create(String.class, DispatchKey.string());
+        var known = bus.listen("key", ignored -> {});
+        var custom = new EventListenerToken<String>() {
+            @Override public Class<String> eventType() { return String.class; }
+            @Override public byte priority() { return 0; }
+        };
+        assertFalse(bus.unregister(custom));
+        assertFalse(bus.unregister(null));
+        assertFalse(bus.unregister(EventBus.create(String.class).listen(ignored -> {})));
+        assertTrue(bus.unregister(known));
+        assertFalse(bus.unregister(known));
+        assertTrue(bus.registeredKeys().isEmpty());
     }
 
     @Test

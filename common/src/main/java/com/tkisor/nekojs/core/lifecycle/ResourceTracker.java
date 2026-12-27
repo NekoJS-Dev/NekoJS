@@ -70,7 +70,7 @@ public final class ResourceTracker implements AutoCloseable {
                 NekoJS.LOGGER.error("Resource cleanup failed for '{}': {}", entry.name(), t.toString(), t);
                 if (first == null) {
                     first = t;
-                } else {
+                } else if (first != t) {
                     first.addSuppressed(t);
                 }
             }
