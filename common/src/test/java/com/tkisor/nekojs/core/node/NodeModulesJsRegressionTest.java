@@ -130,6 +130,39 @@ class NodeModulesJsRegressionTest {
     }
 
     @Test
+    void pathsUseTheCurrentScriptDirectoryAndPreserveRootComponents() throws InterruptedException {
+        try (Installed installed = new Installed()) {
+            installed.checkAsync("""
+                    const path = req('node:path'), fs = req('node:fs')
+                    const dir = 'nekojs/node-path-' + Date.now()
+                    const initial = process.cwd()
+                    fs.mkdirSync(dir, {recursive: true})
+                    try {
+                      process.chdir(dir)
+                      check(path.resolve('x') === path.resolve(process.cwd(), 'x'), 'current directory')
+                      check(path.resolve(initial) === initial, 'absolute path')
+                      check(path.relative('part', path.resolve('part', 'tail')) === 'tail', 'relative inputs')
+                      check(path.join('a', '/b') === 'a' + path.sep + 'b', 'joined prefix')
+                      check(path.normalize('x/..') === '.', 'empty normalization')
+                      check(path.dirname(path.sep) === path.sep, 'root dirname')
+                      const posix = path.posix
+                      check(posix.resolve('..', 'db') === posix.dirname(posix.resolve()) + '/db', 'parent path')
+                      check(posix.resolve('x', '/absolute', '..', 'db') === '/db', 'absolute reset')
+                      check(posix.format({root: '/', name: 'base', ext: '.log'}) === '/base.log', 'format root')
+                      check(posix.format({dir: '/a', name: 'base', ext: 'log'}) === '/a/base.log', 'format dot')
+                      check(posix.relative('/hi', '/hi') === '.', 'same path')
+                    } finally {
+                      process.chdir(initial)
+                      fs.rmSync(dir, {recursive: true, force: true})
+                    }
+                    const os = req('node:os')
+                    check(os.release() === String(__nekoNodeRuntime.os().release()), 'OS release')
+                    check(os.version() === String(__nekoNodeRuntime.os().version()), 'OS version')
+                    """);
+        }
+    }
+
+    @Test
     void binaryOperationsPreserveBytesViewsAndCopies() throws InterruptedException {
         try (Installed installed = new Installed()) {
             installed.checkAsync("""

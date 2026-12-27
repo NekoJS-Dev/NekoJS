@@ -1,7 +1,12 @@
 package com.tkisor.nekojs.core.node;
 
+import com.sun.management.OperatingSystemMXBean;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.lang.management.ManagementFactory;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -10,6 +15,27 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NekoNodeOSTest {
+
+    @Test
+    void reportsSystemMemoryArchitectureAndKernelInformation() throws IOException {
+        NekoNodeOS os = new NekoNodeOS();
+        if (ManagementFactory.getOperatingSystemMXBean() instanceof OperatingSystemMXBean bean) {
+            assertEquals(bean.getTotalMemorySize(), os.totalmem());
+            long free = os.freemem();
+            assertTrue(free >= 0 && free <= os.totalmem());
+        }
+        if ("amd64".equals(System.getProperty("os.arch"))) assertEquals("x64", os.arch());
+        assertEquals(System.getProperty("os.version"), os.release());
+        if ("Linux".equals(System.getProperty("os.name")) && Files.isReadable(Path.of("/proc/uptime"))) {
+            double observed = os.uptime();
+            double expected = Double.parseDouble(Files.readString(Path.of("/proc/uptime")).split(" ", 2)[0]);
+            assertEquals(expected, observed, 5.0);
+            Path version = Path.of("/proc/sys/kernel/version");
+            if (Files.isReadable(version)) assertEquals(Files.readString(version).strip(), os.version());
+        } else {
+            assertTrue(os.version().contains(System.getProperty("os.name")));
+        }
+    }
 
     @Test
     void ipVersionDetectsIpv6ByColon() {
