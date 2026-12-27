@@ -11,10 +11,17 @@ import net.minecraft.resources.Identifier;
 /// Sends a key followed by JSON text from server to client, both as UTF-8 strings.
 public record ClientDataSyncPacket(String key, String json) implements CustomPacketPayload {
 
+    private static final int MAX_JSON_CHARS = 32_768;
+
     public ClientDataSyncPacket {
         if (key == null || key.isBlank() || key.length() > ClientDataStore.MAX_KEY_LENGTH) {
             throw new IllegalArgumentException("Client data key must be non-blank and at most "
                     + ClientDataStore.MAX_KEY_LENGTH + " characters");
+        }
+        if (json.length() > MAX_JSON_CHARS) {
+            throw new IllegalArgumentException(
+                    "client data value for key '" + key + "' serializes to " + json.length()
+                            + " chars, over the " + MAX_JSON_CHARS + " limit");
         }
     }
 
@@ -24,7 +31,7 @@ public record ClientDataSyncPacket(String key, String json) implements CustomPac
     public static final StreamCodec<RegistryFriendlyByteBuf, ClientDataSyncPacket> STREAM_CODEC =
             StreamCodec.composite(
                     ByteBufCodecs.STRING_UTF8, ClientDataSyncPacket::key,
-                    ByteBufCodecs.STRING_UTF8, ClientDataSyncPacket::json,
+                    ByteBufCodecs.stringUtf8(MAX_JSON_CHARS), ClientDataSyncPacket::json,
                     ClientDataSyncPacket::new
             );
 
