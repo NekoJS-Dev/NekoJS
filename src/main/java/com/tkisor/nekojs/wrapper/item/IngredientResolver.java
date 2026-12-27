@@ -156,7 +156,12 @@ public final class IngredientResolver {
             if (tag.isEmpty()) {
                 throw new ValueConversionException(Ingredient.class, "existing item tag", s, "item tag not found: " + s);
             }
+            // 26.3+ checks for a native Named set and allows the reload's registry owner.
+//? if >=26.3 {
+/*            Ingredient ingredient = Ingredient.of(tag.get());
+*///?} else {
             Ingredient ingredient = Ingredient.of(new ItemTagReference(tagKey, tag.get()));
+//?}
             TAG_ORIGIN.put(ingredient, tagKey);
             return ingredient;
         }
