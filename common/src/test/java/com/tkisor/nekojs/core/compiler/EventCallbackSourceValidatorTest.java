@@ -421,6 +421,64 @@ class EventCallbackSourceValidatorTest {
     }
 
     @Test
+    void preflightKeepsCallbackParametersAndAliasesLexical() {
+        registerBindingGroup("TestEvents");
+        for (String inner : List.of(
+                "[{v:1}].map(e => e.v)",
+                "[{v:1}].map(x => x.v)",
+                "function local(e) { const x = e; x.v }",
+                "{ const e = {v:1}; e.v }",
+                "const x = e; [1].map(x => x.v)")) {
+            ScriptSourcePreflight.validate(serverScript("inner"),
+                    "TestEvents.started(e => { " + inner + "; e.server })", view);
+            assertTrue(reported.isEmpty(), inner + " produced " + reported);
+        }
+        ScriptSourcePreflight.validate(serverScript("closure"), """
+                TestEvents.started(e => {
+                    const alias = e;
+                    [1].map(e => alias.missingViaAlias)
+                    function local(x) { e.missingViaClosure }
+                })
+                """, view);
+        assertEquals(2, reported.size(), reported.toString());
+        assertTrue(reported.stream().anyMatch(message -> message.contains("missingViaAlias")));
+        assertTrue(reported.stream().anyMatch(message -> message.contains("missingViaClosure")));
+    }
+
+    @Test
+    void preflightResolvesEachComputedAccessAgainstItsOwnBlock() {
+        registerBindingGroup("TestEvents");
+        ScriptSourcePreflight.validate(serverScript("key-shadow"), """
+                TestEvents.started(e => {
+                    const k = 'server'; const x = e[k];
+                    { const k = 'missing'; }
+                    e[k];
+                })
+                """, view);
+        assertTrue(reported.isEmpty(), reported.toString());
+        ScriptSourcePreflight.validate(serverScript("key-shadow-inverse"), """
+                TestEvents.started(e => {
+                    const k = 'missing'; const x = e[k];
+                    { const k = 'server'; e[k]; }
+                })
+                """, view);
+        assertEquals(1, reported.size(), reported.toString());
+        assertTrue(reported.getFirst().contains("missing"));
+    }
+
+    @Test
+    void typedCallbackInputCanBeShadowedByAnInnerFunction() {
+        registerRegistryBinding();
+        validate(serverScript("nested-builder"), """
+                DynamicRegistry.item('demo:x', b => {
+                    [1].map(b => b.someMethod());
+                    [1].map(x => b.maxStackSize(1));
+                })
+                """);
+        assertTrue(reported.isEmpty(), reported.toString());
+    }
+
+    @Test
     void blockShadowingDoesNotLeakConstKey() {
         registerBindingGroup("TestEvents");
         validate(serverScript("shadow"),

@@ -96,15 +96,15 @@ public final class EventCallbackSourceValidator {
                 displayName = SourceValidationReporter.classNames(first);
             }
 
-            Env env = new Env();
-            for (ValNode s : body) {
-                collectDecls(s, params.getFirst(), env);
+            TypeContext context = new TypeContext(managed, eventClass, group, displayName, file, src, reported, view);
+            Env env = new Env(null);
+            if (callbackParamTypes.isEmpty()) {
+                env.put(params.getFirst(), new Binding.Input(rootValue(context)));
+            } else {
+                callbackParamTypes.forEach((name, types) ->
+                        env.put(name, new Binding.Input(new ResolvedValue.JavaTypes(types))));
             }
-            TypeContext context = new TypeContext(managed, eventClass, group, displayName,
-                    callbackParamTypes, file, src, reported, view);
-            for (ValNode s : body) {
-                resolveStatement(s, params.getFirst(), env, context);
-            }
+            resolveBody(body, env, context);
         }
     }
 
@@ -137,19 +137,23 @@ public final class EventCallbackSourceValidator {
 
     // ==================== Lexical environment: const aliases and constant strings ====================
 
-    /** Block-scoped lexical binding: only const bindings whose initializer can be evaluated directly
-     *  (payload alias, string literal, or forwarding another variable). */
-    private sealed interface Binding permits Binding.Alias, Binding.ConstantString, Binding.Unknown {
-        record Alias(String target) implements Binding {}
+    private sealed interface Binding {
+        record Input(ResolvedValue value) implements Binding {}
         record ConstantString(String value) implements Binding {}
         record Unknown() implements Binding {}
     }
 
     private static final class Env {
+        private final Env parent;
         private final Map<String, Binding> bindings = new HashMap<>();
 
+        Env(Env parent) {
+            this.parent = parent;
+        }
+
         Binding lookup(String name) {
-            return bindings.get(name);
+            Binding local = bindings.get(name);
+            return local != null || parent == null ? local : parent.lookup(name);
         }
 
         void put(String name, Binding binding) {
@@ -157,26 +161,27 @@ public final class EventCallbackSourceValidator {
         }
     }
 
-    private static void collectDecls(ValNode node, String param, Env env) {
-        if (node == null) return;
-        if (node instanceof ValNode.VarDecl decl) {
-            if (decl.kind() == ValNode.DeclarationKind.CONST) {
-                env.put(decl.name(), constBindingOf(decl.init()));
-            } else {
+    private static void resolveBody(List<ValNode> body, Env env, TypeContext context) {
+        // Only declarations in this scope can shadow its inherited bindings.
+        for (ValNode node : body) {
+            if (node instanceof ValNode.VarDecl decl) {
                 env.put(decl.name(), new Binding.Unknown());
+            } else if (node instanceof ValNode.FuncDecl function && !function.name().isEmpty()) {
+                env.put(function.name(), new Binding.Unknown());
             }
         }
-        node.forEachChild(child -> collectDecls(child, param, env));
-    }
-
-    private static Binding constBindingOf(ValNode init) {
-        if (init instanceof ValNode.Identifier id) {
-            return new Binding.Alias(id.name());
+        for (ValNode node : body) {
+            if (node instanceof ValNode.VarDecl decl && decl.kind() == ValNode.DeclarationKind.CONST) {
+                if (decl.init() instanceof ValNode.StringLiteral literal) {
+                    env.put(decl.name(), new Binding.ConstantString(literal.value()));
+                } else if (decl.init() instanceof ValNode.Identifier id) {
+                    // Capture the binding itself so shadowing its name cannot redirect an existing alias.
+                    Binding target = env.lookup(id.name());
+                    if (target != null) env.put(decl.name(), target);
+                }
+            }
         }
-        if (init instanceof ValNode.StringLiteral literal) {
-            return new Binding.ConstantString(literal.value());
-        }
-        return new Binding.Unknown();
+        for (ValNode node : body) resolveStatement(node, env, context);
     }
 
     /** Resolves a computed key to a string literal or a const string variable. Returns null when
@@ -210,29 +215,23 @@ public final class EventCallbackSourceValidator {
         record Unknown() implements ResolvedValue {}
     }
 
-    /** Check context: the contract schema, the platform event class, parameter types of non-event
-     *  callbacks, and the report sink. */
     private static final class TypeContext {
         final ManagedCallbackSchemaRegistry.CallbackSchema managed;
         final Class<?> eventClass;
         final String group;
         final String displayName;
-        /** Non-event callback parameter name -> types derived from its signature. Always an empty map
-         *  on the event path. */
-        final Map<String, Set<Class<?>>> callbackParamTypes;
         final Path file;
         final String source;
         final Set<String> reported;
         final ScriptBindingSchema.View schemaView;
 
         TypeContext(ManagedCallbackSchemaRegistry.CallbackSchema managed, Class<?> eventClass,
-                     String group, String displayName, Map<String, Set<Class<?>>> callbackParamTypes,
+                     String group, String displayName,
                      Path file, String source, Set<String> reported, ScriptBindingSchema.View schemaView) {
             this.managed = managed;
             this.eventClass = eventClass;
             this.group = group;
             this.displayName = displayName;
-            this.callbackParamTypes = callbackParamTypes;
             this.file = file;
             this.source = source;
             this.reported = reported;
@@ -240,43 +239,31 @@ public final class EventCallbackSourceValidator {
         }
     }
 
-    private static void resolveStatement(ValNode node, String param, Env env, TypeContext context) {
-        if (node == null) return;
-        resolveExpr(node, param, env, context);
-        node.forEachChild(child -> resolveStatement(child, param, env, context));
+    private static void resolveStatement(ValNode node, Env env, TypeContext context) {
+        if (node instanceof ValNode.Block block) {
+            resolveBody(block.stmts(), new Env(env), context);
+        } else if (node instanceof ValNode.ArrowFunc arrow) {
+            Env local = new Env(env);
+            for (String name : arrow.params()) local.put(name, new Binding.Unknown());
+            resolveBody(arrow.body(), local, context);
+        } else if (node instanceof ValNode.FuncDecl function) {
+            Env local = new Env(env);
+            if (!function.name().isEmpty()) local.put(function.name(), new Binding.Unknown());
+            for (String name : function.params()) local.put(name, new Binding.Unknown());
+            resolveBody(function.body(), local, context);
+        } else if (node != null) {
+            resolveExpr(node, env, context);
+            node.forEachChild(child -> resolveStatement(child, env, context));
+        }
     }
 
-    /** Resolves an expression and returns its type flow, reporting any unknown member access found
-     *  in it. */
-    private static ResolvedValue resolveExpr(ValNode node, String param, Env env, TypeContext context) {
+    /// Resolves the type of an expression and reports accesses to unknown members.
+    private static ResolvedValue resolveExpr(ValNode node, Env env, TypeContext context) {
         if (node instanceof ValNode.Identifier id) {
-            // Parameter of a non-event callback (derived from the signature). Checked before the event root
-            // type; the two paths never occur together
-            Set<Class<?>> typed = context.callbackParamTypes.get(id.name());
-            if (typed != null && !typed.isEmpty()) {
-                return new ResolvedValue.JavaTypes(typed);
-            }
-            if (param.equals(id.name())) {
-                return rootValue(context);
-            }
-            Binding b = env.lookup(id.name());
-            if (b instanceof Binding.Alias alias) {
-                if (alias.target().equals(param)) {
-                    return rootValue(context);
-                }
-                Set<Class<?>> aliasTyped = context.callbackParamTypes.get(alias.target());
-                if (aliasTyped != null && !aliasTyped.isEmpty()) {
-                    return new ResolvedValue.JavaTypes(aliasTyped);
-                }
-                return new ResolvedValue.Unknown();
-            }
-            return new ResolvedValue.Unknown();
-        }
-        if (node instanceof ValNode.StringLiteral || node instanceof ValNode.ArrowFunc || node instanceof ValNode.FuncDecl) {
-            return new ResolvedValue.Unknown();
+            return env.lookup(id.name()) instanceof Binding.Input input ? input.value() : new ResolvedValue.Unknown();
         }
         if (node instanceof ValNode.MemberAccess access) {
-            ResolvedValue obj = resolveExpr(access.object(), param, env, context);
+            ResolvedValue obj = resolveExpr(access.object(), env, context);
             return resolveMemberAccess(obj, access.member(), access.start(), access.bracket(), context);
         }
         if (node instanceof ValNode.ComputedMemberAccess computed) {
@@ -285,12 +272,12 @@ public final class EventCallbackSourceValidator {
                 // Dynamic key at runtime: nothing can be proven statically, so nothing is reported
                 return new ResolvedValue.Unknown();
             }
-            ResolvedValue obj = resolveExpr(computed.object(), param, env, context);
+            ResolvedValue obj = resolveExpr(computed.object(), env, context);
             return resolveMemberAccess(obj, key, computed.start(), true, context);
         }
         if (node instanceof ValNode.CallExpr call) {
             if (call.callee() instanceof ValNode.MemberAccess access) {
-                ResolvedValue obj = resolveExpr(access.object(), param, env, context);
+                ResolvedValue obj = resolveExpr(access.object(), env, context);
                 if (obj instanceof ResolvedValue.Unknown) {
                     return new ResolvedValue.Unknown();
                 }
@@ -302,22 +289,12 @@ public final class EventCallbackSourceValidator {
                     // Dynamic key at runtime: nothing can be proven statically, so nothing is reported
                     return new ResolvedValue.Unknown();
                 }
-                ResolvedValue obj = resolveExpr(computed.object(), param, env, context);
+                ResolvedValue obj = resolveExpr(computed.object(), env, context);
                 if (obj instanceof ResolvedValue.Unknown) {
                     return new ResolvedValue.Unknown();
                 }
                 return resolveCall(obj, key, call.args().size(), computed.start(), context);
             }
-            return new ResolvedValue.Unknown();
-        }
-        if (node instanceof ValNode.VarDecl decl) {
-            if (decl.init() != null) {
-                return resolveExpr(decl.init(), param, env, context);
-            }
-            return new ResolvedValue.Unknown();
-        }
-        if (node instanceof ValNode.Block b) {
-            for (ValNode s : b.stmts()) resolveStatement(s, param, env, context);
             return new ResolvedValue.Unknown();
         }
         return new ResolvedValue.Unknown();
