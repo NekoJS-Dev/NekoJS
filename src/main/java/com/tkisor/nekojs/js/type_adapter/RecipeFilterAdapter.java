@@ -19,7 +19,7 @@ import java.util.Set;
 
 /// Converts native filters, ID expressions, predicates, and nested conditions.
 /// Object fields combine with AND; plain arrays combine with OR. An empty object
-/// matches every recipe. Unknown keys fail rather than broadening the match.
+/// matches every recipe. Unknown keys and missing operands fail before matching.
 public final class RecipeFilterAdapter implements JSTypeAdapter<RecipeFilter> {
     /// Supported filter object keys.
     public static final Set<String> KNOWN_KEYS = Set.of(
@@ -81,12 +81,7 @@ public final class RecipeFilterAdapter implements JSTypeAdapter<RecipeFilter> {
         if (value.isString()) return RecipeFilterExpressions.forId(value);
 
         if (value.hasArrayElements()) {
-            List<RecipeFilter> list = new ArrayList<>();
-            for (long i = 0; i < value.getArraySize(); i++) {
-                RecipeFilter sub = apply(value.getArrayElement(i));
-                if (sub != null) list.add(sub);
-            }
-            return new RecipeFilter.Or(list);
+            return new RecipeFilter.Or(children(value));
         }
 
         // Unsupported scalars must not fall through to an empty, match-all conjunction.
@@ -106,29 +101,21 @@ public final class RecipeFilterAdapter implements JSTypeAdapter<RecipeFilter> {
         List<RecipeFilter> andFilters = new ArrayList<>();
 
         if (value.hasMember("not")) {
-            RecipeFilter sub = apply(value.getMember("not"));
-            if (sub != null) andFilters.add(new RecipeFilter.Not(sub));
+            andFilters.add(new RecipeFilter.Not(operand(value.getMember("not"), "not")));
         }
 
         if (value.hasMember("and")) {
             Value group = value.getMember("and");
             if (group != null && group.hasArrayElements()) {
                 // Explicit conjunction arrays must not inherit the top-level array OR rule.
-                List<RecipeFilter> children = new ArrayList<>();
-                for (long i = 0; i < group.getArraySize(); i++) {
-                    RecipeFilter child = apply(group.getArrayElement(i));
-                    if (child != null) children.add(child);
-                }
-                andFilters.add(new RecipeFilter.And(children));
+                andFilters.add(new RecipeFilter.And(children(group)));
             } else {
-                RecipeFilter sub = apply(group);
-                if (sub != null) andFilters.add(sub);
+                andFilters.add(operand(group, "and"));
             }
         }
 
         if (value.hasMember("or")) {
-            RecipeFilter sub = apply(value.getMember("or"));
-            if (sub != null) andFilters.add(sub);
+            andFilters.add(operand(value.getMember("or"), "or"));
         }
 
         if (value.hasMember("output")) {
@@ -174,5 +161,30 @@ public final class RecipeFilterAdapter implements JSTypeAdapter<RecipeFilter> {
             return new RecipeFilter.And(List.of());
         }
         return andFilters.size() == 1 ? andFilters.get(0) : new RecipeFilter.And(andFilters);
+    }
+
+    private RecipeFilter operand(Value value, String operator) {
+        RecipeFilter filter = apply(value);
+        if (filter == null) {
+            throw new ValueConversionException(RecipeFilter.class, "recipe filter", value,
+                    "[NEKO-5008] Missing recipe filter for '" + operator + "'.");
+        }
+        return filter;
+    }
+
+    private List<RecipeFilter> children(Value array) {
+        List<RecipeFilter> children = new ArrayList<>();
+        long size = array.getArraySize();
+        for (long i = 0; i < size; i++) {
+            RecipeFilter child = apply(array.getArrayElement(i));
+            if (child != null) children.add(child);
+        }
+        // Keep optional entries in mixed arrays and the identities of explicit [].
+        // Silently dropping every child could turn AND or a negated OR into match-all.
+        if (size > 0 && children.isEmpty()) {
+            throw new ValueConversionException(RecipeFilter.class, "recipe filter array", array,
+                    "[NEKO-5008] A nonempty recipe filter array must contain a filter.");
+        }
+        return children;
     }
 }

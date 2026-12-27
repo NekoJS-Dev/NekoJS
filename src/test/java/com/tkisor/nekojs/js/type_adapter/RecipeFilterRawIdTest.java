@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.js.type_adapter;
 
 import com.google.gson.JsonParser;
+import com.tkisor.nekojs.api.data.ValueConversionException;
 import com.tkisor.nekojs.api.recipe.RecipeFilter;
 import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
 import graal.graalvm.polyglot.Context;
@@ -8,14 +9,41 @@ import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class RecipeFilterRawIdTest {
+    @Test
+    void missingLogicalOperandsCannotBroadenRemovalEvenUnderNegation() {
+        var event = new RecipeEventJS(Map.of(), null);
+        event.setJson("test:one", "{}");
+        event.setJson("test:two", "{}");
+        try (var context = Context.newBuilder("js").build()) {
+            var adapter = new RecipeFilterAdapter();
+            for (String expression : List.of("({not:null})", "({and:null})", "({or:null})",
+                    "({and:[null]})", "({not:[null]})", "({not:{or:[undefined]}})",
+                    "({or:[{not:null}]})", "({not:null,id:'test:one'})")) {
+                var input = context.eval("js", expression);
+                var failure = assertThrows(ValueConversionException.class, () -> event.count(adapter.apply(input)), expression);
+                assertTrue(failure.getMessage().contains("NEKO-5008"));
+                assertThrows(ValueConversionException.class, () -> event.remove(adapter.apply(input)), expression);
+                assertEquals(2, event.count(), expression);
+            }
+            assertEquals(2, event.count(adapter.apply(context.eval("js", "({})"))));
+            assertEquals(2, event.count(adapter.apply(context.eval("js", "({and:[]})"))));
+            assertEquals(0, event.count(adapter.apply(context.eval("js", "({or:[]})"))));
+            event.remove(adapter.apply(context.eval("js", "({and:[null,{not:'test:two'}]})")));
+            assertEquals(Set.of("test:two"), event.ids());
+        }
+    }
+
     @Test
     void idRemovalAcceptsNonObjectJsonWithoutInvokingNativePredicates() {
         var event = new RecipeEventJS(Map.of(), null);
