@@ -170,10 +170,25 @@
     }
   }
 
+  function binaryBytes(value: object): Uint8Array | undefined {
+    if (value instanceof DataView) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+    if (value instanceof ArrayBuffer || (typeof SharedArrayBuffer !== 'undefined' && value instanceof SharedArrayBuffer)) {
+      return new Uint8Array(value)
+    }
+    return undefined
+  }
+
   function equalContents(a: object, b: object, seen: NekoActivePairs): boolean {
     if (a instanceof Date) return Object.is((a as Date).getTime(), (b as Date).getTime())
     if (a instanceof RegExp) return String(a) === String(b)
     if ((a instanceof Map || a instanceof Set) && !equalCollection(a, b as NekoCollection, seen)) return false
+    const left = binaryBytes(a), right = binaryBytes(b)
+    if (left || right) {
+      if (!left || !right || left.length !== right.length) return false
+      for (let i = 0; i < left.length; i++) {
+        if (left[i] !== right[i]) return false
+      }
+    }
     if (Array.isArray(a)) {
       if ((a as unknown[]).length !== (b as unknown[]).length) return false
       for (let i = 0; i < (a as unknown[]).length; i++) {
@@ -284,12 +299,19 @@
       return (expected as NekoErrorPredicate)(error) === true
     }
     if (expected && typeof expected === 'object') {
-      for (const key of Object.keys(expected)) {
+      if (error === null || (typeof error !== 'object' && typeof error !== 'function')) return false
+      const keys = new Set(Object.keys(expected))
+      if (expected instanceof Error) {
+        keys.add('name')
+        keys.add('message')
+      }
+      for (const key of keys) {
+        if (!(key in error)) return false
         const expectedValue = (expected as Record<string, unknown>)[key]
-        const actualValue = error && (error as Record<string, unknown>)[key]
+        const actualValue = (error as Record<string, unknown>)[key]
         if (expectedValue instanceof RegExp) {
           if (!expectedValue.test(String(actualValue))) return false
-        } else if (!deepEqual(actualValue, expectedValue)) {
+        } else if (!isDeepStrictEqualValues(actualValue, expectedValue, activePairs())) {
           return false
         }
       }

@@ -193,6 +193,59 @@ class NodeModulesJsRegressionTest {
     }
 
     @Test
+    void strictCollectionsCompareBuffersAndOnlyTheVisibleBytesOfDataViews() throws InterruptedException {
+        try (Installed installed = new Installed()) {
+            installed.checkAsync("""
+                    const assert = req('node:assert')
+                    const bytes = (...values) => Uint8Array.from(values).buffer
+                    const map = data => new Map([['payload', data]])
+                    assert.notDeepStrictEqual(map(bytes(1)), map(bytes(2)))
+                    assert.notDeepStrictEqual(map(bytes(1)), map(bytes(1, 0)))
+                    assert.deepStrictEqual(map(bytes(1, 2)), map(bytes(1, 2)))
+                    const slice = new DataView(bytes(0, 1, 2, 9), 1, 2)
+                    const same = new DataView(bytes(1, 2, 3), 0, 2)
+                    const different = new DataView(bytes(0, 1, 4, 9), 1, 2)
+                    assert.deepStrictEqual(new Set([slice]), new Set([same]))
+                    assert.notDeepStrictEqual(new Set([slice]), new Set([different]))
+                    assert.notDeepStrictEqual(new Set([slice]), new Set([new DataView(bytes(1))]))
+                    assert.deepStrictEqual(new Map([[slice, 'x']]), new Map([[same, 'x']]))
+                    slice.label = 'only on the left'
+                    assert.notDeepStrictEqual(slice, same)
+                    if (typeof SharedArrayBuffer !== 'undefined') {
+                      const left = new SharedArrayBuffer(2), right = new SharedArrayBuffer(2)
+                      new Uint8Array(right)[1] = 1
+                      assert.notDeepStrictEqual(map(left), map(right))
+                    }
+                    """);
+        }
+    }
+
+    @Test
+    void exceptionObjectMatchersKeepTypesAndNonEnumerableErrorFields() throws InterruptedException {
+        try (Installed installed = new Installed()) {
+            installed.checkAsync("""
+                    const assert = req('node:assert')
+                    const error = Object.assign(new Error('original'), { code: 1, details: { values: [1] } })
+                    const throwing = () => { throw error }
+                    assert.throws(throwing, { name: 'Error', message: /^orig/, code: 1 })
+                    await assert.rejects(Promise.reject(error), new Error('original'))
+                    async function preservesError(invoke) {
+                      try { await invoke() } catch (caught) { return caught === error }
+                      return false
+                    }
+                    for (const filter of [{ code: '1' }, { details: { values: ['1'] } }, { absent: undefined },
+                        new Error('different'), new TypeError('original')]) {
+                      check(await preservesError(() => assert.throws(throwing, filter)), 'throws mismatch')
+                      check(await preservesError(() => assert.doesNotThrow(throwing, filter)), 'doesNotThrow mismatch')
+                      check(await preservesError(() => assert.rejects(Promise.reject(error), filter)), 'rejects mismatch')
+                      check(await preservesError(() => assert.doesNotReject(Promise.reject(error), filter)), 'doesNotReject mismatch')
+                    }
+                    check(assert.deepEqual({ code: 1 }, { code: '1' }), 'loose helper still accepts numeric strings')
+                    """);
+        }
+    }
+
+    @Test
     void eventSnapshotsDoNotRefireOnceOrDropBursts() throws InterruptedException {
         try (Installed installed = new Installed()) {
             installed.checkAsync("""
