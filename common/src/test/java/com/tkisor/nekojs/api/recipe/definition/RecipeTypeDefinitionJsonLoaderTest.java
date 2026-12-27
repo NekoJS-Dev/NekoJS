@@ -74,6 +74,21 @@ class RecipeTypeDefinitionJsonLoaderTest {
     }
 
     @Test
+    void plainJsonConstructorsRequireDistinctFieldsAndDistinctArities() {
+        String schema = """
+                {"fields":{"a":{"optional":true},"b":{"optional":true}},"constructors":%s}
+                """;
+        for (String invalid : List.of("[[\"a\",\"a\"]]", "[[\"a\"],[\"b\"]]", "[[\"b\"],[\"a\"]]", "[[],[]]")) {
+            var failure = assertThrows(IllegalArgumentException.class, () ->
+                    RecipeTypeDefinitionJsonLoader.parse("test", "press", obj(schema.formatted(invalid))));
+            assertTrue(failure.getMessage().contains("NEKO-5210"), invalid);
+        }
+        var valid = RecipeTypeDefinitionJsonLoader.parse("test", "press",
+                obj(schema.formatted("[[\"a\"],[\"a\",\"b\"]]")));
+        assertEquals(List.of(List.of("a"), List.of("a", "b")), valid.constructors());
+    }
+
+    @Test
     void parseTypeIdValidatesNamespaceAndName() {
         var parsed = RecipeTypeDefinitionJsonLoader.parseTypeId("coolmod:crusher");
         assertEquals("coolmod", parsed.namespace());
