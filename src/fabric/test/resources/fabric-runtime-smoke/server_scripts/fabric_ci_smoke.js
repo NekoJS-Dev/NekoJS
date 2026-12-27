@@ -10,6 +10,19 @@ ServerEvents.recipes(event => {
       || RecipeSchema.jsonTypes("absent_ci_namespace").size() !== 0) {
     throw new Error("RecipeSchema did not discover the active recipe serializers")
   }
+  const before = event.count()
+  for (const filter of [{not: null}, {and: [null]}, {or: [{not: null}]}]) {
+    try {
+      event.remove(filter)
+      throw new Error("An incomplete recipe filter was accepted")
+    } catch (error) {
+      if (!String(error).includes("NEKO-5008")) throw error
+    }
+  }
+  if (before === 0 || event.count({}) !== before) {
+    throw new Error("Invalid recipe filters changed the active recipe set")
+  }
+
   const ordinary = Item.of("minecraft:iron_sword")
   const sword = ordinary.copy()
   sword.setGlint(true)
